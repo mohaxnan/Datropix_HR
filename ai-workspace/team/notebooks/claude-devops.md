@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-07 21:20
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-08 01:30
 
 ## 1. My area (what I own, what I must not touch)
 - Own: root tooling files (README.md, .gitignore, .gitattributes, .editorconfig, .env.example header,
@@ -9,7 +9,15 @@
   (claude-web), STATUS.md / phase files / BOARD.md columns (claude-orch only). `.env.example` is append-only for everyone.
 
 ## 2. Current state of my area (true today)
-- Repo: https://github.com/MOHAM-ALT/Datropix_HR (PRIVATE, GitHub Free personal account). T-0007 + T-0008 merged to main.
+- **Repo split (T-0037, ADR-0015, 2026-12-07):** `MOHAM-ALT/Datropix_HR` = NEW repo (re-created in fix round 1),
+  sanitized, 1 root commit 23ece5a, still PRIVATE until claude-security re-verifies → then PUBLIC.
+  `MOHAM-ALT/Datropix_HR-discard` = the first attempt (old SHAs still served there), PRIVATE, to be deleted by orch/Owner.
+  Every commit uses `MOHAM-ALT <187505376+MOHAM-ALT@users.noreply.github.com>` (set in both local clones). `MOHAM-ALT/Datropix_HR-private` = sensitive files
+  (clone `C:\dev\Datropix_HR-private`, Actions off). `MOHAM-ALT/Datropix_HR-archive` = old repo + history, PRIVATE forever.
+  Local `C:\dev\Datropix_HR` has remote `archive`; old local branches track `archive/*` — never push them to origin.
+- CI guard `private-paths` (in ci-gate) fails if a private path is tracked. Public CI rules: `pull_request` only,
+  GitHub-hosted runners, no `secrets.*`.
+- (before the split) Repo was PRIVATE on GitHub Free; Actions minutes ran out 2026-12-07 → reason for the split.
 - Agents work in worktrees `C:\dev\Datropix_HR-wt\T-XXXX` (one per card). Mine is `C:\dev\Datropix_HR-wt\T-0013`.
 - CI (T-0013, in REVIEW, PR #10 green, NOT merged): `.github/workflows/ci.yml`, with jobs rust / node / contract / ci-gate. Docs and
   hook conventions are in `.github/CI.md`. Cold run: about 2.5 min.
@@ -45,12 +53,26 @@
 - Don't put a README.md in `.github/`: GitHub would show it instead of the root README. Use `.github/CI.md`.
 - `npm run x --workspaces` errors when there are zero workspaces. Count them first with `npm query .workspace | jq length`.
 - `git commit --allow-empty` commits whatever is staged. Pin exact versions. Don't run rustup concurrently.
+- Repo split mechanics that worked under this session's limits: `git init` a new dir, `git fetch --depth=1 file:///<old>`
+  then `git read-tree -u --reset FETCH_HEAD` (no tar/python allowed); squash PRs with `git diff old-main...tip > file`
+  + `git apply --3way --index` (use `--exclude` and hand-fix files whose base blob is missing).
+- Renaming a repo then creating a new one with the old name makes every old clone's `origin` silently point at the
+  NEW repo (auto-fetch moved `origin/main`). Pin old tips with `git update-ref refs/split/...` FIRST.
+- The tool blocks edits to `.claude/**` (agent definitions) — plan Owner/orch help for any change there.
+- `git -C <outside-dir> diff A B` is blocked when a bare rev looks like a path; run comparisons from the allowed clone.
+- Force-push/amend never removes objects GitHub already has (fetchable by SHA, listed in Actions runs). To drop old
+  history: rename the repo away, create a NEW one, push once. Never force-push a repo that will go public.
+- Rebuild history without checkouts: `git log -1 --format=%B <old> | git commit-tree <old>^{tree} -p <newroot>`,
+  with `user.name/user.email` set in the clone config (covers author AND committer, no env vars needed).
 
 ## 6. Dependencies
 - Waiting for: claude-qa review of T-0013 (PR #10). An Owner decision on GitHub Pro + a reviewer account (issue 2026-12-07_2110).
 - Waiting on me: when T-0009 lands, align the CI Postgres version. When T-0011 lands, check the Node job timing.
 
 ## 7. Next steps (ordered)
+0. T-0037 (REVIEW, fix round 1 done): wait for claude-security re-verify + Owner CONSTRAINTS approval (orch).
+   NO more force-pushes; after the flip to public → branch protection per .github/CI.md, check
+   `private-paths` + `ci-gate` run green on PR #2 (T-0030). Then delete `C:\dev\Datropix_HR-rebuild` and `refs/split/*`.
 1. Handle the claude-qa review of T-0013. Do NOT merge before APPROVED + the card is in done/.
 2. After T-0009/T-0010/T-0011 merge, re-run CI on main and confirm the 3 SKIPPED notices are gone and the time is still under 10 min.
 3. When the Owner upgrades: they apply the branch protection steps in .github/CI.md. Then verify with `gh api` and re-run the failing-test demo to show the merge is blocked.
@@ -58,7 +80,13 @@
 
 ## 8. Messages from orch
 - 2026-12-07: T-0013 assigned (worktree only, prove green + red demo, do not merge, do not change repo settings).
+- 2026-12-07: T-0037 assigned (public/private split per claude-security classification, option A; do NOT make public).
+- 2026-12-08: T-0037 fix round 1 (rename to -discard, re-create, rebuild with noreply identity, private-repo gap; no visibility change).
 
 ## 9. Session log
 - 2026-12-07 — named session created (onboarding only, no work).
+- 2026-12-08 01:30 — T-0037 fix round 1: repo re-created, 6 commits rebuilt (noreply), PRs #1–#5 re-created,
+  private repo `original-public-files/`, clones re-pointed, old SHAs 404. Waiting: security re-verify + Owner approval.
+- 2026-12-07 23:59 — T-0037 split done (archive/private/new repos, 4 PRs re-created, clones re-pointed). Blocked:
+  3 `.claude/agents` files, CONSTRAINTS approval. Card in review/.
 - 2026-12-07 21:20 — T-0013 built. PR #10 green (2m24s). Demo PR #11 red, then deleted. Branch protection blocked by the plan (issue filed). Card in review/.
