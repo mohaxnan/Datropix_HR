@@ -4,8 +4,10 @@ This repository is **public**. Some project knowledge is not: Owner conversation
 company's details, the detailed connector design for third-party HR systems, legal questions,
 and security reports with open findings. That material lives in a separate **private** repository:
 
-- GitHub: `MOHAM-ALT/Datropix_HR-private` (private, access via the Owner)
+- GitHub: `MOHAM-ALT/Datropix_HR-private` (private, access via the Owner; `mohaxnan` has write access)
 - Local clone: `C:\dev\Datropix_HR-private`
+
+The public repository itself is `mohaxnan/Datropix_HR` (owner account chosen in ADR-0015).
 
 A reference written as `(private: Datropix_HR-private/<path>)` points to a file in that repository,
 at the same relative path it would have here.

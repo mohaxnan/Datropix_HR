@@ -37,7 +37,7 @@ Run commands in PowerShell. Install tools once; versions are pinned by files in 
    ```powershell
    mkdir C:\dev -Force
    cd C:\dev
-   git clone https://github.com/MOHAM-ALT/Datropix_HR.git
+   git clone https://github.com/mohaxnan/Datropix_HR.git
    cd Datropix_HR
    ```
    The repository is public. Write access: ask the Owner. `gh auth login` (GitHub CLI,

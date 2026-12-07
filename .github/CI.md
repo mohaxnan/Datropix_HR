@@ -85,7 +85,7 @@ Same thing from a terminal (Owner only, after the plan change). `required_approv
 with a single shared account, `1` means no PR can ever merge. Raise it to `1` only once a separate reviewer account exists.
 
 ```bash
-gh api -X PUT repos/MOHAM-ALT/Datropix_HR/branches/main/protection --input - <<'JSON'
+gh api -X PUT repos/mohaxnan/Datropix_HR/branches/main/protection --input - <<'JSON'
 {
   "required_status_checks": { "strict": true, "checks": [ { "context": "ci-gate" } ] },
   "enforce_admins": true,
@@ -98,5 +98,5 @@ gh api -X PUT repos/MOHAM-ALT/Datropix_HR/branches/main/protection --input - <<'
 JSON
 ```
 
-Check it: `gh api repos/MOHAM-ALT/Datropix_HR/branches/main/protection --jq '.required_status_checks.checks'`
+Check it: `gh api repos/mohaxnan/Datropix_HR/branches/main/protection --jq '.required_status_checks.checks'`
 must show `ci-gate`.

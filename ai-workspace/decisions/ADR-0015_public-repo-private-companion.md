@@ -13,8 +13,9 @@ conversations, pilot-company details, detailed connector design for third-party 
 security findings) in both its files and its history.
 
 ## Decision
-1. `MOHAM-ALT/Datropix_HR` is re-created as a NEW repository with ONE fresh initial commit holding a
-   sanitized tree (no old history). It is made public only after claude-security verifies it.
+1. The public repository is a NEW repository with ONE fresh initial commit holding a sanitized tree
+   (no old history): `mohaxnan/Datropix_HR` (see "Public repo owner" below). It is made public only
+   after claude-security verifies it.
 2. Sensitive files live in `MOHAM-ALT/Datropix_HR-private` (private, no Actions), at the same relative
    paths. Public files refer to them as `(private: Datropix_HR-private/<path>)`.
 3. The old repository is renamed `MOHAM-ALT/Datropix_HR-archive` and stays PRIVATE forever
@@ -25,6 +26,15 @@ security findings) in both its files and its history.
 5. CI job `private-paths` fails the build if a known private path appears in the public tree.
 6. Public-repo CI uses `pull_request` (never `pull_request_target`), GitHub-hosted runners only,
    no `secrets.*` — safe for fork PRs. Never add a self-hosted runner to the public repo.
+
+### Public repo owner (amendment 2026-12-08, T-0037)
+The public repository is owned by the Owner's second GitHub account **mohaxnan** (`mohaxnan/Datropix_HR`),
+not by `MOHAM-ALT`. Reason: GitHub writes the PR test-merge commits (`refs/pull/*/merge`) with the owning
+account's primary e-mail, and for `MOHAM-ALT` that is the Owner's personal address even with "keep my e-mail
+private" on; those commits stay readable by SHA once the repo is public. Under `mohaxnan` the test-merge
+commits carry a non-identifying address. Commits to the public repo use the identity
+`mohaxnan <181655620+mohaxnan@users.noreply.github.com>`. The private companion (`MOHAM-ALT/Datropix_HR-private`,
+`mohaxnan` = write collaborator) and the archive (`MOHAM-ALT/Datropix_HR-archive`) stay under `MOHAM-ALT`, PRIVATE.
 
 ## Consequences
 + CI runs again for free; branch protection becomes available.
