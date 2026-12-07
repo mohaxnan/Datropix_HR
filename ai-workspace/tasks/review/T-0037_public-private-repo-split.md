@@ -100,8 +100,24 @@ open work re-created as PRs, local clones re-pointed. Decision record: ADR-0015 
   review/T-0009 09d7851, review/T-0030 29c9870, and this branch (fix-round-2 local edits + round-3 edits committed
   first, identity `mohaxnan <181655620+mohaxnan@users.noreply.github.com>`). Earlier commits keep the MOHAM-ALT
   noreply identity (no personal data).
-- Merge-ref check, PR re-creation, rename to `-discard3`, collaborator, re-pointing: results in the next commit
-  (Fix round 3 — results).
+- Results (2026-12-08):
+  - PRs re-created in the same order, body "archived PR #N" (N = number in `-discard3`): #1 T-0009, #2 T-0030,
+    #3 review/T-0009, #4 review/T-0030, #5 this branch.
+  - Merge refs (`gh api repos/mohaxnan/Datropix_HR/git/commits/<sha>`): refs/pull/1..5/merge = 070f535, ea3c05c,
+    8202ec8, 4677140, 8e4a149 → committer `GitHub <noreply@github.com>`; author e-mail = the mohaxnan account's
+    address (non-identifying local part, NOT the MOHAM-ALT address — compared against -discard3 PR #1 merge e6780a6:
+    different). **Warning:** the author NAME is the mohaxnan profile display name, which is the Owner's real full
+    name → claude-orch/Owner to judge before the flip (a profile-name change only affects future merge commits).
+  - `MOHAM-ALT/Datropix_HR` → `MOHAM-ALT/Datropix_HR-discard3` (PRIVATE, verified).
+  - `mohaxnan` invited with write to `MOHAM-ALT/Datropix_HR-private`, accepted (viewerPermission WRITE).
+  - `C:\dev\Datropix_HR` origin → https://github.com/mohaxnan/Datropix_HR.git. Worktrees T-0009 → cd764b6, T-0030 →
+    b2220f1 (were clean; diff to the old tips = only the 3 governance lines of the base). T-0037 on this branch.
+    Main checkout NOT moved (not clean: claude-security's notebook + 2330 report, both already in this branch).
+  - Old SHAs on the new repo → 404: 23ece5a, ba86ac5, d9fb68d, e6780a6, e8eb9aa, c493400, 68f8e36, b0065f3.
+  - Doc URLs updated: README clone URL, `.github/CI.md` (2 gh api lines), PRIVATE-REPO.md, ADR-0003 host line,
+    ADR-0015 (decision 1 + "Public repo owner" paragraph). CLAUDE.md, AGENTS.md, ROSTER name no repo URL. Historical
+    reports/done cards and other agents' notebooks (claude-qa, claude-ux `gh repo clone MOHAM-ALT/Datropix_HR`) left
+    as written — owners to update.
 
 ### Counts (old main f0fd9ec → new main eaf344a; same as round-1 root 23ece5a plus the 3 governance lines)
 - MOVE: 38 (37 deleted + PHASE3_CONNECTORS.md replaced by the public stub) + 1 PR-branch file (security report).

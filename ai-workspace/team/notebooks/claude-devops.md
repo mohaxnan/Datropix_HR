@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-07 23:50 (system clock)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-08 10:00
 
 ## 1. My area (what I own, what I must not touch)
 - Own: root tooling files (README.md, .gitignore, .gitattributes, .editorconfig, .env.example header,
@@ -9,16 +9,15 @@
   (claude-web), STATUS.md / phase files / BOARD.md columns (claude-orch only). `.env.example` is append-only for everyone.
 
 ## 2. Current state of my area (true today)
-- **Repo split (T-0037, ADR-0015, 2026-12-07):** `MOHAM-ALT/Datropix_HR` = NEW repo (re-created in fix round 2,
-  2026-12-07 20:27Z), sanitized, 1 root commit eaf344a (already carries CONSTRAINTS v1.6 approved + ADR-0015 ACCEPTED),
-  PRs #1–#5, still PRIVATE. **BLOCKED (N1):** GitHub's `refs/pull/*/merge` commits are STILL authored with the Owner's
-  personal e-mail even after the Owner enabled e-mail privacy → do NOT make public, do NOT push more to it until fixed.
-  `MOHAM-ALT/Datropix_HR-discard` (round 0) and `-discard2` (round 1, has claude-security's PR #5 comment) = PRIVATE,
-  to be deleted by orch/Owner.
-  Local: main checkout still on old root 23ece5a (NOT re-pointed); T-0009/T-0030 worktrees still on ba86ac5/d9fb68d
-  (parent 23ece5a, which the new repo does not have) — never push them; T-0037 worktree on 7f8cb8e + local edits.
-  Every commit uses `MOHAM-ALT <187505376+MOHAM-ALT@users.noreply.github.com>` (set in both local clones). `MOHAM-ALT/Datropix_HR-private` = sensitive files
-  (clone `C:\dev\Datropix_HR-private`, Actions off). `MOHAM-ALT/Datropix_HR-archive` = old repo + history, PRIVATE forever.
+- **Repo split (T-0037, ADR-0015):** public-to-be repo = **`mohaxnan/Datropix_HR`** (Owner's 2nd account, fix round 3,
+  2026-12-08), still PRIVATE, root eaf344a, PRs #1–#5, card in review/. gh is logged in to both accounts; active =
+  mohaxnan; `gh auth switch -u MOHAM-ALT` only for MOHAM-ALT repos, then switch back.
+  New commits use `mohaxnan <181655620+mohaxnan@users.noreply.github.com>` (set in `C:\dev\Datropix_HR` config,
+  shared by all worktrees); older commits keep the MOHAM-ALT noreply identity.
+  Under MOHAM-ALT, all PRIVATE: `-archive` (old history, forever), `-private` (sensitive files, mohaxnan = write),
+  `-discard`, `-discard2`, `-discard3` (to be deleted by orch/Owner; their merge refs hold the personal e-mail).
+  Local: origin → mohaxnan; T-0009/T-0030 worktrees on cd764b6/b2220f1 (tracking origin); main checkout still on old
+  root 23ece5a (NOT reset: claude-security's 2 uncommitted files there) — never push main from it.
   Local `C:\dev\Datropix_HR` has remote `archive`; old local branches track `archive/*` — never push them to origin.
 - CI guard `private-paths` (in ci-gate) fails if a private path is tracked. Public CI rules: `pull_request` only,
   GitHub-hosted runners, no `secrets.*`.
@@ -69,7 +68,10 @@
   history: rename the repo away, create a NEW one, push once. Never force-push a repo that will go public.
 - GitHub test-merge commits (`refs/pull/N/merge`) are authored by the ACCOUNT's e-mail, not the branch commits' —
   turning on "Keep my email addresses private" did NOT change them (fix round 2). Always check them with
-  `gh api repos/<r>/git/commits/<merge sha>` right after opening a PR.
+  `gh api repos/<r>/git/commits/<merge sha>` right after opening a PR. The address is the OWNING account's, so moving
+  the repo to another account changes it (round 3). The author NAME is that account's profile name.
+- Permission rules here also block `git -C <worktree> <cmd> <file path>` (path outside allowed dirs) and `for` loops
+  with `$s`; pass directories (e.g. `git mv file dir/`) and unroll loops.
 - To swap a few files in many commits without a checkout or env vars: `git ls-tree X:dir | sed 's/^100644 blob [0-9a-f]*\tNAME$/100644 blob NEW\tNAME/' | git mktree`,
   bottom-up per directory, then `commit-tree`; prove "content unchanged" with `git diff A B | git patch-id` before/after.
   `sh script.sh`, `export`, `$VAR` and `>` into the scratchpad are blocked here; PowerShell `$env:` too.
@@ -81,12 +83,9 @@
 - Waiting on me: when T-0009 lands, align the CI Postgres version. When T-0011 lands, check the Node job timing.
 
 ## 7. Next steps (ordered)
-0. T-0037 (BLOCKED, fix round 2 stopped on N1): wait for the Owner/orch decision on the account e-mail (e.g. primary
-   e-mail set to a non-personal address, or a fresh check of the privacy setting). Then: new repo again (rename this one
-   `-discard3`), push the SAME 6 commits (eaf344a … 7f8cb8e + the uncommitted card/notebook/report edits in the T-0037
-   worktree as an evidence commit), PRs, merge-ref check FIRST, then re-point main checkout + T-0009/T-0030 worktrees
-   and check old SHAs 404 (incl. 23ece5a, aa6ea28, 5b6ac12, 42fa245, ce4101a, b8f430e, 01c4455, and this round's
-   e6780a6, e8eb9aa, c493400, 68f8e36, b0065f3).
+0. T-0037 (REVIEW, fix round 3 done): wait for claude-security re-verify on `mohaxnan/Datropix_HR` and orch's answer
+   on the merge-ref author NAME (Owner's real name, see daily 2026-12-08_1000). Main checkout: reset to origin/main
+   once claude-security's 2 local files are handled (they are already in the T-0037 branch).
    NO more force-pushes; after the flip to public → branch protection per .github/CI.md, check
    `private-paths` + `ci-gate` run green on PR #2 (T-0030). Then delete `C:\dev\Datropix_HR-rebuild` and `refs/split/*`.
 1. Handle the claude-qa review of T-0013. Do NOT merge before APPROVED + the card is in done/.
@@ -100,8 +99,13 @@
 - 2026-12-08: T-0037 fix round 1 (rename to -discard, re-create, rebuild with noreply identity, private-repo gap; no visibility change).
 - 2026-12-07 (clock): T-0037 fix round 2 (rename to -discard2, ACCEPTED governance in root, rebase branches, include
   claude-security files, re-create PRs; STOP if any merge ref shows a personal e-mail; no visibility change).
+- 2026-12-08: T-0037 fix round 3 (public repo under mohaxnan; push branch heads only; PRs "archived PR #N"; STOP if
+  a MOHAM-ALT personal address shows; rename old → -discard3; mohaxnan write on -private; re-point; ADR-0015 paragraph).
 
 ## 9. Session log
+- 2026-12-08 10:00 — T-0037 fix round 3: `mohaxnan/Datropix_HR` (PRIVATE) + 6 heads + PRs #1–#5; merge refs = mohaxnan's
+  address (not MOHAM-ALT's) but author name = Owner's real name → flagged; old repo → -discard3; collaborator done;
+  origin + T-0009/T-0030 re-pointed; docs + ADR-0015 updated; card → review/.
 - 2026-12-07 — named session created (onboarding only, no work).
 - 2026-12-07 23:50 — T-0037 fix round 2: -discard2 rename, new repo, root eaf344a (ACCEPTED governance), 5 branches
   pushed, PRs #1–#5. Merge refs STILL personal e-mail → STOPPED; card → blocked/ (local only). Not re-pointed.
