@@ -28,6 +28,7 @@ Repo lives outside cloud-synced folders (syncing `target/` and `node_modules/` s
 locks files): `C:\dev\Datropix_HR`. Backup = the Git host.
 
 ## Owner decision 2026-12-07
-Layout = architecture/repo-structure.md. Git host: GitHub (`MOHAM-ALT`), repo `MOHAM-ALT/Datropix_HR`.
+Layout = architecture/repo-structure.md. Git host: GitHub. Repo: `mohaxnan/Datropix_HR` since ADR-0015
+(originally `MOHAM-ALT/Datropix_HR`, now the private archive).
 Visibility: see ADR-0015 (public sanitized repo + private companion repo, Owner 2026-12-07) — the
 original "private repository" line of this ADR is superseded by ADR-0015.
