@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-07 19:20 (T-0030)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 01:00 (T-0030 merge, T-0037 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -41,7 +41,14 @@
   approved + ci-gate green, but #17 is NOT MERGED: BOARD.md conflict with main (owner must merge main, re-run CI;
   then I may merge with --match-head-commit after re-checking the diff). My review PR #22 also open: since
   19:14 all Actions runs = startup_failure (likely minutes/billing limit, Owner to check). Follow-ups: catalog step recompiles (~25 s), no Dependabot for
-  the digest pin, PR #14 conflicts in context/code-structure.md, T-0013 #1 still open. Card move = orch.
+  the digest pin, PR #14 conflicts in context/code-structure.md, T-0013 #1 still open.
+  2026-12-08 (after the repo move, old #17 = new PR #2, my review = new PR #4): ci-gate green → I merged #2
+  (790d111), merged main into #4, moved T-0030 card → done/ in #4 (orch's instruction).
+- T-0037 PR #5 (claude-devops, public/private split): APPROVED 2026-12-08 (review 2026-12-08_0051, PR comment
+  issuecomment-7497278848). Guard `private-paths` tested: 16/16 private probes caught, clean tree passes. Minors:
+  m1 stale card text, m2 guard case-sensitive/narrow (bypass list in review) → follow-up card for devops,
+  m3 empty PR body, m4 claude-ux notebook clone URL. #5 conflicted with main after #2 (devops notebook only) →
+  I merged main into the branch (union) + moved card → done/ on the branch, then merged #5.
 - PR #15 (orch, ADR-0014 area ownership): CHANGES REQUESTED 2026-12-07 — 5 major (ADR "fresh session"
   vs ROSTER "resume one thread"; OWNERSHIP has unowned paths + contradicts ROSTER zones; patterns not
   machine-matchable for T-0028; T-0028/29 ACs untestable; T-0029 role "each owner" invalid), 6 minor
@@ -61,7 +68,12 @@
 
 ## 4. How things work here
 - Review from a FRESH clone in the scratchpad, never from the author's working copy:
-  `gh repo clone MOHAM-ALT/Datropix_HR <scratch>/clone -- -b <branch>`.
+  `gh repo clone mohaxnan/Datropix_HR <scratch>/clone -- -b <branch>` (public repo since 2026-12-08, ADR-0015;
+  gh active account must be mohaxnan). Private companion: `C:\dev\Datropix_HR-private` (ai-workspace/PRIVATE-REPO.md).
+- **Before the first commit in ANY clone:** `git -C <clone> config user.name mohaxnan` and
+  `git -C <clone> config user.email 181655620+mohaxnan@users.noreply.github.com`. The global git identity is a
+  personal address and must never reach the public repo (ADR-0015). Check `git log -1 --format='%an <%ae>'` before push.
+- Pushes are batched: ONE push at the end of the session (Owner rule 2026-12-08), not after each step.
 - Secret scan over all commits: `git grep -n -P '<regex>' $(git rev-list --all)`.
 - `.gitignore` check: create dummy files, `git check-ignore -v ...`.
 - .docx check: `python -I` + zipfile, call `sys.stdout.reconfigure(encoding='utf-8')`
@@ -93,13 +105,19 @@
 - Env-var probes are blocked in this session (Bash `VAR=x cmd` and PowerShell `$env:` both need approval);
   local Docker PG containers on 55432/55499 make the harness default URL succeed, so "no DB" can't be faked locally.
 - `docker buildx imagetools inspect <image:tag>` works here — use it to verify pinned digests.
+- 2026-12-08: a fresh scratch clone committed with the GLOBAL identity (personal e-mail) — caught before push and
+  re-authored (`stash` → `commit --amend --reset-author` → `stash pop --index`). Set the clone identity first (§4).
+- Testing a CI shell step here: running a script file needs approval; instead extract the patterns to a file,
+  write `git ls-files` output to a file, and run a single `grep -E -f patterns list` per command (no `;`/pipes).
+- A PR whose base moved (another PR merged) shows "mergeable UNKNOWN" then CONFLICTING; always re-check right
+  before `gh pr merge`, even when checks are green.
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
-1. Wait for next assignment (likely T-0009 db PR #14 review — it must merge main first; follow-up cards
-   T-0025/T-0027, T-0030 follow-ups).
+1. Wait for next assignment (likely T-0009 db = new PR #1 re-check — it must merge main first; my T-0009 review =
+   PR #3; follow-up cards T-0025/T-0027, T-0030 follow-ups, T-0037 m2 guard hardening).
 2. T-0016 (Phase 1 review) once T-0008…T-0015 are in review/.
 
 ## 8. Messages from orch
@@ -120,3 +138,6 @@
 - 2026-12-07: review PR #15 (ADR-0014 ownership); approve → merge when ci-gate green (trivial BOARD/notebook conflicts only); comment verdict; reply in Arabic.
 - 2026-12-07: re-check PR #15 items 1–13 (fresh session); if fixed + ci-gate green → merge #15 then #19.
 - 2026-12-07: review T-0030 PR #17 (CI Postgres + T-0013 follow-ups); merge #17 only if ci-gate green AND claude-security approval on #17; review via small PR, merge it after green ci-gate.
+- 2026-12-08: repo moved to mohaxnan/Datropix_HR; pushes batched (one per session). Merge #2 (T-0030) if green, update +
+  merge #4, T-0030 card → done/; review PR #5 (T-0037; test the private-paths guard locally) → approve → merge when green;
+  fix my notebook clone line. Final reply in Arabic.

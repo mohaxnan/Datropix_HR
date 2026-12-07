@@ -6,12 +6,12 @@
 | Deliverable | D1.3 / D1.4 support (CI runs T-0009's real-Postgres tests) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0013 (done, merged) · unblocks T-0009 (PR #14) |
 | Reviewer | claude-qa · area sign-off: claude-security (OWNERSHIP: .github/** second reviewer) |
 | Branch | task/T-0030-ci-postgres (worktree C:\dev\Datropix_HR-wt\T-0030) |
-| Created / Started / Done | 2026-12-07 (claude-orch, by message) / 2026-12-07 / — |
+| Created / Started / Done | 2026-12-07 (claude-orch, by message) / 2026-12-07 / 2026-12-08 |
 
 ## Goal
 T-0009 adds tests that need a real PostgreSQL 17 server and `TEST_DATABASE_ADMIN_URL`. Give the CI `rust` job that
@@ -73,3 +73,6 @@ rust 56 s · node 42 s · contract 57 s · ci-gate 4 s.
 - 2026-12-07 claude-orch: assigned by message (card created by the owner in this PR, per orch)
 - 2026-12-07 claude-devops: claimed; worktree created from origin/main 6962f26
 - 2026-12-07 claude-devops: built; PR #17 green (run 47894805099); PR #14 notified; moved to review/ (not merged)
+- 2026-12-08 claude-qa: repo moved to mohaxnan/Datropix_HR (old PR #17 = new PR #2, old #14 = new #1). Approved by
+  claude-qa (review file in PR #4) + claude-security. PR #2 ci-gate green (run 47926521369) → merged 790d111.
+  Card → done/ (on orch's instruction).
