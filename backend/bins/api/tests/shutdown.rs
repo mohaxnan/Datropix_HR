@@ -1,5 +1,8 @@
 //! Graceful shutdown over a real TCP socket.
 
+// The slow probe route tests the server, it is not an API route (T-0031 route lint).
+#![allow(clippy::disallowed_methods)]
+
 use std::time::Duration;
 
 use api::server::{ShutdownOutcome, serve};

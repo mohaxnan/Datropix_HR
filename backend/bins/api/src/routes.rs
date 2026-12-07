@@ -1,16 +1,144 @@
 //! All routes. Business modules add their routers here under `/v1/<module>` (repo-structure.md).
+//!
+//! A route can only be added with `.routes(routes!(handler))` on [`documented`]: `routes!` reads
+//! the handler's `#[utoipa::path]`, so the route and its OpenAPI entry are one registration
+//! (T-0031). Two guards keep it that way:
+//! - clippy `disallowed-methods` forbids `Router::route` / `OpenApiRouter::route` and friends;
+//! - at runtime, a matched route that is not in the document answers 500 and logs an error
+//!   ([`finish`]), so any test that calls it fails.
 
 pub mod health;
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use axum::Router;
-use axum::routing::get;
+use axum::extract::{MatchedPath, Request, State};
+use axum::http::Method;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use kernel::AppError;
+use utoipa::OpenApi;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
-use crate::{error, openapi};
+use crate::error::{self, ApiError};
+use crate::openapi::{self, ApiDoc};
 
+/// Shared state every handler can extract with `State<AppState>`.
+#[derive(Clone)]
+pub struct AppState {
+    /// The generated OpenAPI document, built once from the registered routes.
+    pub openapi: Arc<utoipa::openapi::OpenApi>,
+}
+
+/// Every route of the API, each registered together with its OpenAPI operation.
+pub fn documented() -> OpenApiRouter<AppState> {
+    OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .routes(routes!(health::health))
+        .routes(routes!(openapi::openapi_json))
+}
+
+/// The routes of [`documented`], ready to serve (without the shared middleware).
 pub fn router() -> Router {
-    Router::new()
-        .route("/health", get(health::health))
-        .route("/openapi.json", get(openapi::openapi_json))
+    finish(documented())
+}
+
+/// Turns documented routes into the served router: the undocumented-route guard, the standard
+/// 404/405 fallbacks, and the state. Public so tests can prove the guard.
+pub fn finish(routes: OpenApiRouter<AppState>) -> Router {
+    let (router, document) = routes.split_for_parts();
+    let operations = Arc::new(DocumentedOperations::of(&document));
+    router
+        .route_layer(axum::middleware::from_fn_with_state(
+            operations,
+            require_documented,
+        ))
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)
+        .with_state(AppState {
+            openapi: Arc::new(document),
+        })
+}
+
+/// The (method, path template) pairs listed in the OpenAPI document.
+#[derive(Debug, Default)]
+pub struct DocumentedOperations(HashSet<(Method, String)>);
+
+impl DocumentedOperations {
+    pub fn of(document: &utoipa::openapi::OpenApi) -> Self {
+        let mut operations = HashSet::new();
+        for (path, item) in &document.paths.paths {
+            // Read the item through its JSON form: the keys are exactly the HTTP methods.
+            let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(item) else {
+                continue;
+            };
+            for key in fields.keys() {
+                if let Ok(method) = Method::from_bytes(key.to_ascii_uppercase().as_bytes())
+                    && is_http_method(&method)
+                {
+                    operations.insert((method, path.clone()));
+                }
+            }
+        }
+        DocumentedOperations(operations)
+    }
+
+    pub fn contains(&self, method: &Method, path: &str) -> bool {
+        // axum answers HEAD on every GET route; the document lists only GET.
+        let method = if method == Method::HEAD {
+            &Method::GET
+        } else {
+            method
+        };
+        self.0.contains(&(method.clone(), path.to_owned()))
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &(Method, String)> {
+        self.0.iter()
+    }
+}
+
+fn is_http_method(method: &Method) -> bool {
+    [
+        Method::GET,
+        Method::PUT,
+        Method::POST,
+        Method::DELETE,
+        Method::OPTIONS,
+        Method::HEAD,
+        Method::PATCH,
+        Method::TRACE,
+    ]
+    .contains(method)
+}
+
+async fn require_documented(
+    State(operations): State<Arc<DocumentedOperations>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|path| path.as_str().to_owned());
+    match route {
+        Some(route) if operations.contains(request.method(), &route) => next.run(request).await,
+        route => {
+            // The route template comes from our code, never from the client.
+            tracing::error!(
+                route = route.as_deref().unwrap_or("UNMATCHED"),
+                "route is not in the OpenAPI document"
+            );
+            ApiError(AppError::internal()).into_response()
+        }
+    }
 }

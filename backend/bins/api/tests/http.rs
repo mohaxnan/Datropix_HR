@@ -82,6 +82,7 @@ async fn wrong_method_uses_the_standard_error_format() {
 }
 
 #[tokio::test]
+#[allow(clippy::disallowed_methods)] // A probe route for the middleware, not an API route.
 async fn handler_panic_becomes_a_500_in_the_standard_format() {
     async fn boom() -> &'static str {
         panic!("synthetic failure")

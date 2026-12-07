@@ -8,3 +8,14 @@ disallowed-types = [
     { path = "axum::extract::Path", reason = "use api::extract::ApiPath (standard error format, no input echo)" },
     { path = "axum::extract::Query", reason = "use api::extract::ApiQuery (standard error format, no input echo)" },
 ]
+
+# A route must be registered with `.routes(routes!(handler))` on the OpenApiRouter, which also
+# puts it in /openapi.json. These methods add a route WITHOUT documenting it (T-0031).
+disallowed-methods = [
+    { path = "axum::routing::Router::route", reason = "register routes with OpenApiRouter::routes(routes!(..)) so they are documented (api::routes)" },
+    { path = "axum::routing::Router::route_service", reason = "register routes with OpenApiRouter::routes(routes!(..)) so they are documented (api::routes)" },
+    { path = "axum::routing::Router::nest_service", reason = "register routes with OpenApiRouter::routes(routes!(..)) so they are documented (api::routes)" },
+    { path = "utoipa_axum::router::OpenApiRouter::route", reason = "undocumented pass-through; use .routes(routes!(..))" },
+    { path = "utoipa_axum::router::OpenApiRouter::route_service", reason = "undocumented pass-through; use .routes(routes!(..))" },
+    { path = "utoipa_axum::router::OpenApiRouter::nest_service", reason = "undocumented pass-through; use .routes(routes!(..))" },
+]
