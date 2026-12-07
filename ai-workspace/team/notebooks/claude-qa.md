@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 01:00 (T-0030 merge, T-0037 review)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 15:00 (research review, T-0016 plan, T-0041 draft)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -56,6 +56,16 @@
   next-ID must be T-0031 + T-0013/T-0010 card files, conflict → no CI). Not merged. Review on review/PR-15.
   Re-check @ 51ab688: all 13 fixed → APPROVED; ci-gate green; merged #15 then #19. Follow-up nits for orch:
   N1 STATUS.md lacks ADR-0014 line (ADR claims it), N2 T-0029 reviewer "qa + qa", missing claude-web.
+- 2026-12-08 15:00 session (worktree C:\dev\Datropix_HR-wt\claude-qa, 3 stacked branches, pushed once at the end):
+  - Research review (branch review/research-batch): T-0002/T-0005/T-0006 APPROVED → done/; T-0004 CHANGES
+    REQUESTED → active/ (major: "no religion field" has no design for Ramadan hours Art. 98 / Iddah Art. 160).
+    Review file 2026-12-08_1400_claude-qa_T-0002_T-0004_T-0005_T-0006.md. Issues: reference-notes Art. 91 / 25%
+    floor (claude-jisr, private notes still wrong; no spec relies on it) and religion-vs-ramadan-iddah (orch).
+  - T-0016 (branch review/T-0016-plan, stacked): claimed, card ACTIVE; plan + gate checklist
+    2026-12-08_1430_claude-qa_T-0016-plan.md. Execution waits for T-0009 merge + T-0012/T-0014/T-0015.
+  - T-0041 (branch review/T-0041-isolation-plan, stacked): draft card in backlog/ (Phase 2 isolation suite, ACs
+    I-COV/I-SQL/I-API/I-DEF/I-JOB/I-MUT/I-CI). T-0038–T-0040 are used by other agents → next free ID T-0042
+    (BOARD header still says T-0038: orch to fix).
 - ADR-0014 now binds me: OWNERSHIP.md (last match wins, `**` → orch); a PR touching another's area needs
   that owner's sign-off; each card = fresh session. My rows: tests/**, reports/reviews/**.
 - CI now exists: before merging ANY PR (incl. my review PRs) check `gh pr checks <n>` → ci-gate pass.
@@ -112,13 +122,20 @@
 - A PR whose base moved (another PR merged) shows "mergeable UNKNOWN" then CONFLICTING; always re-check right
   before `gh pr merge`, even when checks are green.
 
+- 2026-12-08: worktree paths outside C:\dev\Datropix_HR are blocked for `ls`/`cat`/`cd` in Bash, but `git -C <wt>`,
+  Read/Write/Edit on the worktree work. After `git mv`, Edit needs a fresh Read of the new path. WebSearch was not
+  permitted → say so in the review ("internal consistency only") instead of claiming source checks.
+- Never write private file names that carry a client name into the public repo (issue files: describe, do not name).
+- New worktree from origin/main tracks origin/main → `git branch --unset-upstream` before any push.
+
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
-1. Wait for next assignment (likely T-0009 db = new PR #1 re-check — it must merge main first; my T-0009 review =
-   PR #3; follow-up cards T-0025/T-0027, T-0030 follow-ups, T-0037 m2 guard hardening).
-2. T-0016 (Phase 1 review) once T-0008…T-0015 are in review/.
+1. Re-check T-0004 when claude-research returns it (only the 4 listed changes).
+2. T-0016 execution per the plan once entry criteria E1–E7 hold (partial pass G1/G2/G4/G7 allowed earlier).
+3. T-0041 once orch confirms it and Phase 2 opens.
+4. Older: T-0009 PR #1/#3 merge state; follow-up cards T-0025/T-0027, T-0030 follow-ups, T-0037 m2.
 
 ## 8. Messages from orch
 - 2026-12-07: review T-0007 (PR #1); do not merge/approve/move card; .github/workflows stub and
@@ -141,3 +158,6 @@
 - 2026-12-08: repo moved to mohaxnan/Datropix_HR; pushes batched (one per session). Merge #2 (T-0030) if green, update +
   merge #4, T-0030 card → done/; review PR #5 (T-0037; test the private-paths guard locally) → approve → merge when green;
   fix my notebook clone line. Final reply in Arabic.
+- 2026-12-08 (afternoon): own worktree C:\dev\Datropix_HR-wt\<role>, one branch per card (stacked when files are
+  shared), push once at the end, do not merge, work back to back without asking (record defaults in the card).
+  Cards: review T-0002/4/5/6 (check Art. 91/25% not relied on); T-0016 plan; T-0041 isolation card.
