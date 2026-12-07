@@ -96,7 +96,17 @@ Deferred (not here, per claude-orch): S2, S3, S7, S8; the CI grep half of S6 (CI
 
 **Not verified:** CI run with a Postgres service (waits for PR #17 / T-0030; then merge main again) · everything listed under "Not verified / limits" above still stands.
 
+## Merge main after T-0030 (2026-12-08) — public repo mohaxnan/Datropix_HR, PR #1
+- Merged `origin/main` (86206f2: T-0030 CI Postgres service + T-0037 public/private split) → merge commit fb6bb62. No conflicts; no file in my zone changed by main (main brought `.github/**`, ai-workspace docs only).
+- CI (`.github/workflows/ci.yml`) now runs a `postgres:17.6-alpine` service with `TEST_DATABASE_ADMIN_URL` + `TEST_DATABASE_ROLE_PASSWORD`; the harness (`src/testing.rs`) reads both, so the db tests run (they FAIL without a server, never skip). The "RLS catalog test" step finds `crates/db/tests/catalog.rs` and runs it.
+- Checks on the merged tree (own compose project `db-t0009ci`, Postgres 17.6, 127.0.0.1:55471):
+  - `cargo fmt --all -- --check` → OK
+  - `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` → 0 warnings
+  - `cargo test --workspace --locked` → **108 passed, 0 failed, 0 ignored** (db 43: 7 unit + auth 5, catalog 6, isolation 4, jobs 12, migrate_bin 2, roles 2, transactions 5)
+- CI run on GitHub: link in the PR #1 comment "ready for re-review" (push happens after this evidence is written).
+
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-07 claude-db: claimed; built compose + roles bootstrap + migrations 0001–0006 + db crate + 41 tests; all green; /health wiring split out as issue; moved to review/
 - 2026-12-07 claude-db: fix round 1 (security PR #18 S1/S4/S5/S6 + QA PR #20 items 1–6); merged main; 108 tests green; /health AC moved to T-0035; card stays in review/
+- 2026-12-08 claude-db: merged main after T-0030 (CI Postgres) in the public repo; 108 tests green locally; pushed once; CI watched; PR #1 marked ready for re-review; card stays in review/
