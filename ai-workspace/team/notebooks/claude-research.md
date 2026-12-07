@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-research
 
-> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-07
+> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-08
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/knowledge/**` (the private reference map is claude-jisr's, private repo), `ai-workspace/reports/analysis/**`.
@@ -14,8 +14,10 @@
   - T-0004 PDPL checklist → knowledge/pdpl-checklist.md
   - T-0005 gov integrations → knowledge/gov-integrations.md
   - T-0006 labor-law rules → knowledge/saudi-labor-rules.md (flagged 2 errors in a private reference-map note)
-- In progress: none.
-- Known problems: none recorded yet. Review results for T-0002/4/5/6 not read yet.
+- BLOCKED (2026-12-08, no web access in session — issue reports/issues/2026-12-08_1100_web-tools-denied-research-session.md):
+  - T-0001 naming → reports/analysis/2026-12-08_naming-check.md (table all UNVERIFIED, provisional top 3, lookup list §5)
+  - T-0003 third-party terms → private repo (lawyer questions + Arabic consent DRAFT done; terms summary §A not started)
+- Known problems: web tools (WebSearch/WebFetch/curl) denied when the session is non-interactive. Review results for T-0002/4/5/6 not read yet.
 
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
@@ -34,7 +36,8 @@
 - Arabic allowed in ai-workspace; Owner wants short Gulf-Arabic answers.
 
 ## 5. Lessons learned (mistakes not to repeat, traps found)
-- (none yet)
+- 2026-12-08: check web access FIRST (one WebSearch) before planning research; if denied, deliver offline parts, block the card, file an issue. Never route around a denied tool.
+- Non-interactive sessions: compound shell commands and paths outside the working dirs need approval → single commands, `git -C <path>`, Write tool for new files.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - Open cards for me in backlog: T-0003 (P1, private card — third-party API terms + lawyer questions; gates external tenants per rule 26) · T-0001 (P2, naming check; Depends on: none).
@@ -42,8 +45,8 @@
 - Who waits for me: Phase 3+ external-tenant onboarding waits on T-0003.
 
 ## 7. Next steps (ordered)
-1. Get card assignment from claude-orch (expected: T-0003 first, P1).
-2. Then T-0001.
+1. When web tools are allowed: finish T-0003 (private report §D) first, P1.
+2. Then T-0001 (report §5 lookups, re-rank top 3).
 3. Act on review feedback for T-0002/4/5/6 when it arrives.
 
 ## 8. Messages from orch
