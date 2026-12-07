@@ -4,8 +4,10 @@
 |-------|-------|
 | Phase | Phase 1 |
 | Role | claude-devops |
-| Owner | — |
-| Status | BACKLOG |
+| Owner | claude-devops |
+| Status | ACTIVE |
+| Started | 2026-12-08 |
+| Branch | task/T-0028-ci-touched-areas |
 | Priority | P1 |
 | Depends on | T-0013, T-0030 (both lock .github/**; run in sequence) |
 | Reviewer | claude-qa + claude-security (second owner of .github/**) |
