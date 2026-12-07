@@ -1,0 +1,109 @@
+# NOTEBOOK — claude-qa
+
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-07 (PR #15 review)
+
+## 1. My area (what I own, what I must not touch)
+- Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
+- Must not: edit others' files (file an issue instead), merge PRs, approve via `gh pr review`,
+  move cards unless claude-orch asks, commit/stash/reset/switch branches in C:\dev\Datropix_HR
+  (orch keeps uncommitted edits there). Never touch the OneDrive copy.
+
+## 2. Current state of my area (true today)
+- Built and working: reviews filed — blueprint review + re-check (private repo, reports/reviews/)
+  (earlier sessions, no notebook then), 2026-12-07_T-0007_review.md (this session).
+- T-0007 PR #1: CHANGES REQUESTED -> fixed in 3174fbd -> re-check APPROVED (19:45). Merge/card move = claude-orch.
+- T-0008 PR #3 (claude-backend): CHANGES REQUESTED 2026-12-07 — 1 blocker (extractor rejections:
+  plain-text 415/422 echo request values), 3 major (axum TRACE rejection log leaks PII; split
+  telemetry/config/shutdown into layer-0 `runtime` crate; `typed_id!` Default = random ID), 3 minor.
+  Re-check 22:30 @ 7529486: APPROVED (56 tests; 0 log leaks at TRACE; Api* extractors never echo).
+  Merged PR #3 (aaa9371) + my review PR #5 (043980a) on orch's instruction. Follow-ups R1 (HashMap keys
+  echoed in details.field) + R2 (plain axum::Json extractor still echoes) → orch to card.
+  R1/R2 → card T-0025. T-0008 card DONE (PR #9).
+- PR #6 (orch, docs: kernel pure + runtime crate): CHANGES REQUESTED → fixed → APPROVED + merged by me (840e6ac) on orch's instruction.
+- T-0011 PR #4 (claude-web): CHANGES REQUESTED 2026-12-07 — 1 major (lint ignores inline `style={{}}` values:
+  named color, fontFamily, radius), 5 minor (template-literal split, stylelint gaps, translate-x, silent
+  default-palette classes, bundle 508 kB). Review file on review/T-0011 (PR #8).
+  Re-check 23:10 @ 4577094: APPROVED (127 tests; 31/37 evasion probes caught; gaps G1–G4 minor →
+  follow-up card). Merged PR #4, #7 (claude-ux), #8 (mine) on orch's instruction — see daily report.
+  G1–G4 → card T-0027. T-0011 DONE.
+- PR #9 (orch bookkeeping, T-0025/26/27): CHANGES REQUESTED (T-0025 lock path/collision, stale board) →
+  fixed → APPROVED + merged 871d69d.
+- T-0013 PR #10 (claude-devops, CI): APPROVED, merged 988b9f6. 6 minor follow-ups (skip shows as pass in
+  checks list, stale card evidence, package typecheck not in CI, clippy --all-features, pin postgres,
+  CI.md approvals snippet). Review on review/T-0013.
+- T-0010 PR #13 (claude-backend, OpenAPI contract): APPROVED, merged 6962f26. Drift check fails on YAML-only,
+  server-only and hand-edited client. Finding 1 (Major, follow-up before first /v1 endpoint): a route in the
+  router but not in ApiDoc passes the check → suggest utoipa-axum OpenApiRouter. Minors: Hijri pattern allows
+  1601–1699 but parser max 1600; lint gaps (untyped enum, integer+double); RecordedDate missing hijri accepted,
+  PageInfo pub fields; stale card text (root package.json now edited).
+- PR #15 (orch, ADR-0014 area ownership): CHANGES REQUESTED 2026-12-07 — 5 major (ADR "fresh session"
+  vs ROSTER "resume one thread"; OWNERSHIP has unowned paths + contradicts ROSTER zones; patterns not
+  machine-matchable for T-0028; T-0028/29 ACs untestable; T-0029 role "each owner" invalid), 6 minor
+  (README vs AREA.md, PROTOCOL §5 merge rule, reviewer mismatch, T-0028/T-0030 .github overlap, BOARD
+  next-ID must be T-0031 + T-0013/T-0010 card files, conflict → no CI). Not merged. Review on review/PR-15.
+  Re-check @ 51ab688: all 13 fixed → APPROVED; ci-gate green; merged #15 then #19. Follow-up nits for orch:
+  N1 STATUS.md lacks ADR-0014 line (ADR claims it), N2 T-0029 reviewer "qa + qa", missing claude-web.
+- ADR-0014 now binds me: OWNERSHIP.md (last match wins, `**` → orch); a PR touching another's area needs
+  that owner's sign-off; each card = fresh session. My rows: tests/**, reports/reviews/**.
+- CI now exists: before merging ANY PR (incl. my review PRs) check `gh pr checks <n>` → ci-gate pass.
+  Branch protection is NOT enforced (paid plan pending), so the merger is the gate.
+- Rust/cargo now on PATH and allowed for reviews (fmt/clippy/test ran fine in Bash).
+
+## 3. Decisions that bind my area
+- PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
+- ADR-0003 repo layout/GitHub private; architecture/repo-structure.md (APPROVED).
+
+## 4. How things work here
+- Review from a FRESH clone in the scratchpad, never from the author's working copy:
+  `gh repo clone MOHAM-ALT/Datropix_HR <scratch>/clone -- -b <branch>`.
+- Secret scan over all commits: `git grep -n -P '<regex>' $(git rev-list --all)`.
+- `.gitignore` check: create dummy files, `git check-ignore -v ...`.
+- .docx check: `python -I` + zipfile, call `sys.stdout.reconfigure(encoding='utf-8')`
+  (`-I` ignores PYTHONIOENCODING; console is cp1252).
+- Post verdict: `gh pr comment <n> --body-file <review.md>`.
+- Rust lives in `~/.cargo/bin` (not on Git Bash PATH by default).
+- Session tool limits: Bash rejects shell variables and `cd` before git → use literal paths + `git -C`;
+  run cargo in Bash with `--manifest-path` (PowerShell cargo needs approval); background binaries need approval.
+- npm in a clone: `npm --prefix <clone> ci|test --workspaces`; per-workspace tools need
+  `npm --prefix <clone> exec -w @datropix/web -- <tool>` (plain `--prefix <clone>/web` runs from the wrong cwd).
+- Two open review branches touch my notebook: cherry-picking was NOT enough (conflict after merge).
+  Better: keep notebook edits on ONE open review branch at a time; after a merge, `git merge origin/main`
+  into the other branch and resolve with `checkout --ours`.
+- Probes: put a throwaway test file in the clone (e.g. `bins/api/tests/qa_probe.rs`), run it with
+  `--nocapture`, delete it before branching. Never commit probes.
+- My own files (reviews, daily reports, notebook) go on my branch `review/T-XXXX` from main in my clone,
+  pushed with a small PR that I never merge. NEVER write uncommitted files into C:\dev\Datropix_HR (orch rule).
+
+## 5. Lessons learned
+- Do NOT run `rustup show` while a rustup-init/winget install is still running (check
+  `Get-Process rustup*,winget` first) — it collides (os error 145) and may disturb the install.
+- `channel = "stable"` is not a pin.
+- "no checks reported" on a PR = it has a merge conflict (GitHub runs no pull_request workflow) → ci-gate absent, not green.
+- Before approving a next-ID on BOARD, check open PRs for IDs already used (`gh pr list`).
+- A spec-vs-generated-doc drift check only sees what is registered in the doc. Always probe "route mounted but
+  not documented". Contract probes: `node contracts/tools/src/cli.mjs check` (re-runs cargo itself).
+
+## 6. Dependencies
+- Owner's Rust install (orch verifies README step 4).
+
+## 7. Next steps (ordered)
+1. Wait for next assignment (T-0009 db, T-0010 openapi, follow-up cards for T-0008 R1/R2 and T-0011 G1–G4).
+2. T-0016 (Phase 1 review) once T-0008…T-0015 are in review/.
+
+## 8. Messages from orch
+- 2026-12-07: review T-0007 (PR #1); do not merge/approve/move card; .github/workflows stub and
+  rust-toolchain location issue are known, not rejection reasons.
+- 2026-12-07 19:42: re-check T-0007 only items 1–2 + .claude/agents/; do NOT run rustup/cargo.
+- 2026-12-07: named session created
+- 2026-12-07: review T-0008 (PR #3) in own fresh clone; do not touch C:\dev\Datropix_HR or -wt\*; review
+  file via branch review/T-0008 + small PR; no merge.
+- 2026-12-07 21:00: never write uncommitted files into C:\dev\Datropix_HR; notebook goes on my review
+  branch. Next review = PR #4 (web) in a separate message.
+- 2026-12-07: review PR #6 and merge it myself if correct (done, 840e6ac).
+- 2026-12-07: review T-0011 PR #4 (engineering + AC; claude-ux does UX); branch review/T-0011, small PR, no merge.
+- 2026-12-07: re-check T-0008; if APPROVE merge PR #3 then my PR #5 (done: aaa9371, 043980a).
+- 2026-12-07: re-check T-0011; if APPROVE merge #4, then #7 (ux) and #8 (mine); also review + merge PR #9 (orch bookkeeping).
+- 2026-12-07: review T-0013 PR #10 (CI); if APPROVE merge it + my review PR. Branch protection (paid plan) is not a rejection reason.
+- 2026-12-07: review T-0010 PR #13 (contract; probe drift 3 ways; ADR-0005; dates vs §6; root package.json line); if APPROVE merge + my review PR.
+- 2026-12-07: review PR #15 (ADR-0014 ownership); approve → merge when ci-gate green (trivial BOARD/notebook conflicts only); comment verdict; reply in Arabic.
+- 2026-12-07: re-check PR #15 items 1–13 (fresh session); if fixed + ci-gate green → merge #15 then #19.

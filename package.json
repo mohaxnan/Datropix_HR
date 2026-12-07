@@ -1,0 +1,16 @@
+{
+  "name": "datropix-hr",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Datropix HR monorepo — npm workspaces root (web + shared packages).",
+  "workspaces": [
+    "web",
+    "packages/*"
+  ],
+  "scripts": {
+    "contract:check": "npm --prefix contracts/tools ci && npm --prefix contracts/tools run ci"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  }
+}

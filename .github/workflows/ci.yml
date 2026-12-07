@@ -1,0 +1,261 @@
+# Merge gate for main (T-0013). Every pull request and every push to main runs it.
+# Design notes, hook conventions for T-0009 / T-0010, and the branch protection steps: .github/CI.md
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rust:
+    name: rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      # Throwaway database for DB-backed tests (T-0009 onward). Credentials are CI-only and not a secret.
+      # The major version must match the one T-0009 pins for local/dev (infra/docker); see .github/CI.md.
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: datropix_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d datropix_ci"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://ci:ci@localhost:5432/datropix_ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend -> target
+
+      - name: Format
+        working-directory: backend
+        run: cargo fmt --all --check
+
+      - name: Clippy (warnings are errors)
+        working-directory: backend
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        working-directory: backend
+        run: cargo test --workspace --locked
+
+      - name: RLS catalog test (T-0009)
+        working-directory: backend
+        run: |
+          if [ -f crates/db/tests/rls_catalog.rs ]; then
+            cargo test -p db --test rls_catalog --locked
+          else
+            echo "::notice title=RLS catalog test SKIPPED::backend/crates/db/tests/rls_catalog.rs does not exist yet (lands with T-0009). This step is NOT a pass."
+            echo "### RLS catalog test: SKIPPED (not built yet — T-0009)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Smoke test — start the api binary, GET /health, stop it with SIGTERM
+        working-directory: backend
+        env:
+          APP_ENV: test
+          LOG_LEVEL: info
+          API_BIND_ADDR: 127.0.0.1:18080
+          SHUTDOWN_TIMEOUT_SECONDS: "5"
+        run: |
+          cargo build -p api --bin api --locked
+          log="$RUNNER_TEMP/api-smoke.log"
+          ./target/debug/api >"$log" 2>&1 &
+          pid=$!
+
+          body=""
+          for _ in $(seq 1 100); do
+            if body=$(curl -fsS "http://$API_BIND_ADDR/health" 2>/dev/null); then break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::api exited before answering /health"; cat "$log"; exit 1
+            fi
+            sleep 0.1
+          done
+          if [ -z "$body" ]; then
+            echo "::error::/health did not answer within 10 s"; kill -KILL "$pid"; cat "$log"; exit 1
+          fi
+          echo "GET /health -> $body"
+          jq -e '.status == "OK"' <<<"$body" >/dev/null
+
+          kill -TERM "$pid"
+          ( sleep 15; kill -KILL "$pid" 2>/dev/null ) &
+          watchdog=$!
+          set +e; wait "$pid"; code=$?; set -e
+          kill "$watchdog" 2>/dev/null || true
+
+          echo "--- api log ---"; cat "$log"
+          if [ "$code" -ne 0 ]; then
+            echo "::error::api exit code $code after SIGTERM (expected 0 = graceful)"; exit 1
+          fi
+          jq -se '
+            any(.[]; .message == "shutdown signal received" and .fields.signal == "sigterm")
+            and any(.[]; .message == "api stopped")
+          ' "$log" >/dev/null \
+            || { echo "::error::log does not show a SIGTERM-triggered graceful stop"; exit 1; }
+          echo "api stopped gracefully on SIGTERM (exit 0)"
+
+  node:
+    name: node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install (exactly the lockfile)
+        run: npm ci
+
+      - name: Find workspaces
+        id: ws
+        run: |
+          names=$(npm query .workspace | jq -r '[.[].name] | join(", ")')
+          count=$(npm query .workspace | jq 'length')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" -eq 0 ]; then
+            echo "::notice title=Node checks SKIPPED::no npm workspace has a package.json yet (web lands with T-0011). lint/test/build did NOT run."
+            echo "### Node lint/test/build: SKIPPED (no workspaces yet)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Workspaces ($count): $names"
+          fi
+
+      - name: Lint
+        if: steps.ws.outputs.count != '0'
+        run: npm run lint --workspaces --if-present
+
+      - name: Test
+        if: steps.ws.outputs.count != '0'
+        run: npm test --workspaces --if-present
+
+      - name: Build
+        if: steps.ws.outputs.count != '0'
+        run: npm run build --workspaces --if-present
+
+  contract:
+    name: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Is the contract drift check present? (T-0010)
+        id: detect
+        run: |
+          if jq -e '.scripts["contract:check"]' package.json >/dev/null; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Contract drift check SKIPPED::root package.json has no \"contract:check\" script yet (lands with T-0010). This step is NOT a pass."
+            echo "### Contract drift check: SKIPPED (not built yet — T-0010)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Install the pinned Rust toolchain
+        if: steps.detect.outputs.enabled == 'true'
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.detect.outputs.enabled == 'true'
+        with:
+          workspaces: backend -> target
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.detect.outputs.enabled == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Contract drift check
+        if: steps.detect.outputs.enabled == 'true'
+        run: |
+          npm ci
+          npm run contract:check
+
+  # Public-repo guard (T-0037, ADR-0015): files that live ONLY in the private companion repo
+  # (MOHAM-ALT/Datropix_HR-private) must never be tracked here. See ai-workspace/PRIVATE-REPO.md.
+  # Patterns are extended regexes over `git ls-files` output. Do not weaken this list; remove the file instead.
+  # The T-0009 security report may be published only after T-0036 is DONE and claude-security agrees.
+  private-paths:
+    name: private-paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: No private file is tracked in the public tree
+        run: |
+          patterns=(
+            '^ai-workspace/conversations/'
+            '^ai-workspace/knowledge/jisr/'
+            '\.docx$'
+            '^ai-workspace/decisions/ADR-0006_'
+            '^ai-workspace/decisions/ADR-0009_'
+            '^ai-workspace/decisions/ADR-0012_'
+            '^ai-workspace/specs/connector-jisr\.md$'
+            '^ai-workspace/tasks/[a-z]+/T-0003_'
+            '^ai-workspace/tasks/[a-z]+/T-0017_'
+            '^ai-workspace/tasks/[a-z]+/T-0023_'
+            '^ai-workspace/team/notebooks/claude-jisr\.md$'
+            '^ai-workspace/reports/analysis/[0-9-]+_jisr-map-summary'
+            '^ai-workspace/reports/analysis/[0-9-]+_blueprint-summary-ar\.md$'
+            '^ai-workspace/reports/reviews/[0-9-]+_blueprint-(review|recheck)\.md$'
+            '^ai-workspace/reports/security/2026-12-07_T-0009_security-review\.md$'
+          )
+          regex=$(IFS='|'; echo "${patterns[*]}")
+          hits=$(git ls-files | grep -E "$regex" || true)
+          if [ -n "$hits" ]; then
+            echo "::error title=Private file in public repo::these paths belong in Datropix_HR-private (ai-workspace/PRIVATE-REPO.md):"
+            echo "$hits"
+            exit 1
+          fi
+          echo "OK: no private path tracked ($(git ls-files | wc -l) files checked)"
+
+  # The single check to mark as "required" in branch protection: green only if every job above succeeded.
+  ci-gate:
+    name: ci-gate
+    if: always()
+    needs: [rust, node, contract, private-paths]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: All jobs succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          jq -e 'all(.[]; .result == "success")' <<<"$RESULTS" >/dev/null \
+            || { echo "::error::at least one CI job did not succeed"; exit 1; }

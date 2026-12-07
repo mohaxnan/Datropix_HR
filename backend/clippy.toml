@@ -1,0 +1,10 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
+
+# axum's own extractors reject in plain text and echo request input. Handlers use the
+# wrappers in bins/api/src/extract.rs instead (T-0008 review #1).
+disallowed-types = [
+    { path = "axum::extract::Path", reason = "use api::extract::ApiPath (standard error format, no input echo)" },
+    { path = "axum::extract::Query", reason = "use api::extract::ApiQuery (standard error format, no input echo)" },
+]

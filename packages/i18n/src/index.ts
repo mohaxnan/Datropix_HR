@@ -1,0 +1,40 @@
+import arCommon from '../locales/ar/common.json' with { type: 'json' };
+import enCommon from '../locales/en/common.json' with { type: 'json' };
+
+export const SUPPORTED_LOCALES = ['ar', 'en'] as const;
+export type Locale = (typeof SUPPORTED_LOCALES)[number];
+export type Direction = 'rtl' | 'ltr';
+
+/** Arabic first: the default regardless of the browser language. */
+export const DEFAULT_LOCALE: Locale = 'ar';
+
+/** Namespaces: one per product module (+ `common` for the shell). */
+export const NAMESPACES = ['common'] as const;
+export type Namespace = (typeof NAMESPACES)[number];
+export const DEFAULT_NAMESPACE: Namespace = 'common';
+
+export const resources = {
+  ar: { common: arCommon },
+  en: { common: enCommon },
+} as const satisfies Record<Locale, Record<Namespace, unknown>>;
+
+export function isSupportedLocale(value: unknown): value is Locale {
+  return typeof value === 'string' && (SUPPORTED_LOCALES as readonly string[]).includes(value);
+}
+
+export function directionOf(locale: Locale): Direction {
+  return locale === 'ar' ? 'rtl' : 'ltr';
+}
+
+/** Numeral system: Western digits by default (design-system.md §2); a tenant setting may choose Arabic-Indic. */
+export type Numerals = 'latn' | 'arab';
+export const DEFAULT_NUMERALS: Numerals = 'latn';
+
+/**
+ * BCP 47 tag for Intl formatters. Always pins the numbering system, because `ar-SA`
+ * would otherwise default to Arabic-Indic digits in most engines.
+ */
+export function intlLocaleTag(locale: Locale, numerals: Numerals = DEFAULT_NUMERALS): string {
+  const region = locale === 'ar' ? 'ar-SA' : 'en-GB';
+  return `${region}-u-nu-${numerals}`;
+}

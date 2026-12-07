@@ -1,0 +1,21 @@
+{
+  "name": "@datropix/design-tokens",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Single source of design tokens: generates CSS variables + Tailwind theme (web) and exports TS constants (mobile).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./dist/tokens.css"
+  },
+  "scripts": {
+    "build": "node scripts/generate-css.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

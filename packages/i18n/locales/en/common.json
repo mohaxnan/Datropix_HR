@@ -1,0 +1,27 @@
+{
+  "app": {
+    "productName": "Datropix HR",
+    "skipToContent": "Skip to main content",
+    "loading": "Loading…"
+  },
+  "nav": {
+    "label": "Main navigation",
+    "openMenu": "Menu",
+    "close": "Close",
+    "home": "Home"
+  },
+  "language": {
+    "label": "Language",
+    "ar": "العربية",
+    "en": "English"
+  },
+  "home": {
+    "title": "Welcome",
+    "subtitle": "Your daily work will appear here soon."
+  },
+  "error": {
+    "title": "Something went wrong",
+    "description": "Sorry about that. Reload the page, and if the error happens again, contact support.",
+    "reload": "Reload page"
+  }
+}

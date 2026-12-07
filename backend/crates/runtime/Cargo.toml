@@ -1,0 +1,28 @@
+[package]
+name = "runtime"
+description = "Layer 0 process runtime for bins only: config loading, JSON logging with PII redaction, shutdown."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Enables CapturedLogs (in-memory log sink) for tests.
+test-util = []
+
+[dependencies]
+chrono = { workspace = true }
+kernel = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+runtime = { workspace = true, features = ["test-util"] }
+serde = { workspace = true }
+
+[lints]
+workspace = true

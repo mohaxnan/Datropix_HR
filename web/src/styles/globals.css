@@ -1,0 +1,25 @@
+/* Global styles. Every value comes from @datropix/design-tokens — no literals here (stylelint-enforced). */
+@import "tailwindcss";
+@import "@datropix/design-tokens/tokens.css";
+
+/* Lint-rule fixtures contain deliberately bad class names; keep them out of the production CSS. */
+@source not "../../lint-rules";
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    font-family: var(--font-sans);
+  }
+
+  body {
+    min-block-size: 100dvh;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    line-height: var(--line-height-body);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+}

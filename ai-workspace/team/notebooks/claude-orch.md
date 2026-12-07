@@ -1,0 +1,68 @@
+# NOTEBOOK — claude-orch
+
+> Role: orchestrator / tech lead — plans, interviews the Owner, writes blueprint & specs, assigns
+> and reviews work, keeps STATUS/BOARD true. · Last updated: 2026-12-07
+
+## 1. My area
+ai-workspace structure, STATUS.md, BOARD.md, phases/, decisions/, architecture/, specs/, IDEAS.md.
+I do not write product code.
+
+## 2. Current state
+- Workspace built (ADR-0001), strategy decided (ADR-0006 side-by-side (private), ADR-0007 quality first,
+  ADR-0008 Jisr connector is a product feature, always live).
+- Reference map done by claude-jisr (private). Connector spec T-0023 (private).
+- Sensitive knowledge lives in the private companion repo (PRIVATE-REPO.md, ADR-0015).
+- Next: Owner interview (requirements) → blueprint T-0018…T-0022 → specs → Owner approval → Phase 1.
+
+## 3. Binding decisions
+ADR-0001…0008 (decisions/README.md). Owner = final approver.
+
+## 4. How I work
+- Talk to claude-jisr via cross-session messages; record every answer in its Q&A log (private).
+- Owner: short, clear Arabic. Lead with questions that have options; never pad.
+
+## 5. Lessons learned
+- 2026-12-07: Owner felt answers were long and vague → keep replies short, concrete, and act.
+- Prefer files over repeated agent queries; external checks are named and read-only.
+
+## 6. Dependencies
+Owner answers (STATUS.md "Waiting on Owner"), T-0023 (private).
+
+## 6b. Interview progress
+Rounds 1–3 done → conversations (private repo).
+
+## 7. Next steps
+1. Requirements interview round 2 (scope of first value, write model, systems, Open API only)
+2. Blueprint drafts: architecture → domain model → build order
+3. Specs per module with the Owner
+
+## 8. Messages from orch
+—
+
+## 2026-12-07 — blueprint drafts session
+- Wrote architecture v0.1: system-overview, module-boundaries, repo-structure, extensibility, domain-model (⏳ gov/labor), build-order, design-system.
+- ADR-0010 (Postgres job queue) + ADR-0011 (browser-runner: Playwright TS sidecar recommended) — PROPOSED.
+- Specs v0.1: platform-core, approvals-engine, connector-jisr, workspace-today-and-employee-360.
+- Waiting: 3 background research agents (T-0002 cloud, T-0006 labor, T-0004/5 PDPL+gov). On finish: review → merge into domain-model ⏳ sections + ADR-0004.
+- Next: Owner decisions (STATUS #2,#3,#4,#6,#10–#13) → claude-qa review of blueprint → Owner approval → unlock Phase 1 (T-0007…).
+- Lesson kept: short Arabic replies to the Owner; decisions via structured questions.
+- 2026-12-07 T-0002 cloud research landed → REVIEW. Rec: AWS Saudi (not live yet) / fallback Azure Saudi East. Open legal Q: CST registration for Datropix as SaaS.
+- 2026-12-07 T-0004/T-0005 landed → REVIEW. Merge 40 must-store gov fields into domain-model ⏳ (with T-0006). Design impacts: AI off by default + pseudonymize (cross-border), store ID numbers not scans, per-tenant keys for connector sessions, DPIA needed. Muqeem only real API; GOSI/Mudad via partners; Qiwa portal only.
+- 2026-12-07 T-0006 landed → REVIEW; all 3 research merged into domain-model (no ⏳ left).
+- ISSUE for claude-jisr: a reference-map note (private) cites Art 91 for absence deductions (wrong, Art 91 = property damage) and a "keep 25% of basic" floor not in law; real cap is Art 93 50%. Do not reuse until fixed (owner of file: claude-jisr).
+- 2026-12-07 OWNER APPROVED all recommendations: ADR-0002/3/4/5/10/11 ACCEPTED, design defaults, staging AWS UAE synthetic-only. Next: claude-qa blueprint review → one-page Arabic summary → Owner approval of blueprint (#13) → Phase 1.
+- 2026-12-07 GitHub = MOHAM-ALT; repo MOHAM-ALT/Datropix is PUBLIC (README only) — asked Owner: make private vs new repo. Nothing pushed.
+- 2026-12-07 MOHAM-ALT/Datropix now PRIVATE (verified). T-0007 unblocked except blueprint approval (#13).
+- 2026-12-07 CORRECTION: HR repo = MOHAM-ALT/Datropix_HR (new, PRIVATE). MOHAM-ALT/Datropix = umbrella project, not ours; left private, asked Owner.
+- 2026-12-07 MOHAM-ALT/Datropix restored to PUBLIC on Owner instruction (verified).
+- 2026-12-07 claude-qa blueprint review: APPROVE WITH FIXES (4B/14M/11m). Applied all B + M + most m (CONSTRAINTS v1.5, ADR-0002 A1, new ADR-0012 (private)/0013 PROPOSED, T-0024 prod env, cards T-0007..T-0015 ACs). QA re-check launched.
+- 2026-12-07 OWNER APPROVED BLUEPRINT + ADR-0012 (private) + ADR-0013. Phase 1 OPEN. Starting T-0007 (claude-devops).
+- 2026-12-07 T-0007 → REVIEW, PR #1 (MOHAM-ALT/Datropix_HR), scan clean. Blocker for T-0013: gh token lacks workflow scope (Owner #16). Rust install via winget running.
+- 2026-12-07 Owner: I coordinate only. Created .claude/agents/{devops,db,backend,web,ux,connectors,qa,security,research}. ROSTER updated (claude-db, claude-ux, claude-security). T-0009 → claude-db. claude-qa reviewing T-0007 PR #1.
+- 2026-12-07 Created 9 named role sessions (IDs kept locally, not in the repo). Dispatch = claude -p --resume <id>. Fixed .claude/agents YAML (quoted descriptions) — needs commit.
+- 2026-12-07 PR #1 + #2 merged. Worktrees C:\dev\Datropix_HR-wt\T-0008 / T-0011. Dispatched T-0008 → claude-backend session, T-0011 → claude-web session (claude -p --resume, acceptEdits + allowlist). Next: claude-qa (+ claude-ux for web, claude-security later) review each PR.
+- 2026-12-07 Decision: layer-0 split kernel (pure) + runtime (bins only); TenantId no Default. T-0008 CHANGES REQUESTED (PII echo in JSON rejection = blocker) → back to claude-backend.
+- 2026-12-07 T-0008 DONE (PR #3 merged by claude-qa). T-0025 created (input hardening). Starting T-0009 (claude-db), T-0010 (claude-backend), T-0013 (claude-devops) in worktrees.
+- 2026-12-07 Owner: NO GitHub Pro for now. Merge gate is procedural: reviewers merge only when ci-gate is green (gh pr checks). Second reviewer account not needed without protection.
+- 2026-12-07 Owner direction → ADR-0014: area ownership map, AREA.md per area, owner sign-off when touching another's yard, fresh session per task (cost + focus). Cards T-0028, T-0029.
+- 2026-12-07: PR #15 fixes after claude-qa review (CHANGES REQUESTED): OWNERSHIP one-glob rows + last-match-wins + fallback + shared own-file paths + owner-absent rule; ROSTER aligned to fresh-session-per-card; PROTOCOL §5 merge rule; README↔AREA.md relation; T-0028 testable ACs; T-0029 split per role (T-0029/32/33/34); T-0031 OpenAPI follow-ups; T-0010/T-0013 cards → done.

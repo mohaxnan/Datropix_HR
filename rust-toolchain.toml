@@ -1,0 +1,6 @@
+# Pins the exact Rust toolchain for the whole repo (rustup reads this from any subfolder, incl. backend/).
+# Bump the version deliberately, in its own commit.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

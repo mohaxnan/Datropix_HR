@@ -1,0 +1,15 @@
+{
+  "name": "@datropix/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Typed client for the Datropix HR API, GENERATED from contracts/openapi.yaml. Never edit src/ by hand.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "openapi-fetch": "0.17.0"
+  }
+}

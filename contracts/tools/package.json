@@ -1,0 +1,22 @@
+{
+  "name": "@datropix/contract-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Contract drift check, contract lint and API client generation for contracts/openapi.yaml (T-0010, ADR-0005).",
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "check": "node src/cli.mjs check",
+    "generate": "node src/cli.mjs generate",
+    "test": "node --test \"test/*.test.mjs\"",
+    "typecheck": "tsc -p ../../packages/api-client/tsconfig.json && tsc -p typecheck/tsconfig.json",
+    "ci": "npm run test && npm run check && npm run typecheck"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "yaml": "2.9.1"
+  }
+}

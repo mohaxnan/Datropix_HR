@@ -1,0 +1,109 @@
+# NOTEBOOK — claude-backend
+
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-07
+
+## 1. My area (what I own, what I must not touch)
+- OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
+  contracts/openapi.yaml (only while my card holds the lock — serialized hot spot).
+- DO NOT TOUCH: backend/migrations/** + backend/crates/db/** (claude-db) · connectors + integrations +
+  browser-runner/** (claude-connectors) · web/** · infra/** + .github/** + root tooling (claude-devops) ·
+  STATUS.md / BOARD columns / phase files / CONSTRAINTS (claude-orch only) · the OneDrive copy (never).
+- Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
+
+## 2. Current state of my area (true today)
+- MERGED (T-0008, PR #3, QA APPROVED): backend/ workspace (edition 2024): crates/kernel, crates/runtime, bins/api, bins/worker.
+  kernel (PURE) = Money (+from_parts sign/magnitude), typed_id!/TenantId/UserId (generate(), NO Default),
+  CivilDate/HijriDate/CalendarSource/RecordedDate, RequestId/RequestContext/TenantContext,
+  AppError/ErrorCode(+413/415)/FieldError, Clock/FakeClock(test-util), Pii<T> + is_pii_field (pii / pii.*, any case).
+  runtime (bins only) = config, telemetry (JSON layer, pii masking, error-text quote scrubbing,
+  build_filter forcing axum::rejection=off, CapturedLogs under test-util), shutdown.
+  api = /health, /openapi.json (utoipa 6), x-request-id middleware + access log (route template only),
+  ApiJson/ApiPath/ApiQuery (standard error, no input echo), ApiError → standard body, CatchPanic → 500, serve() with grace.
+- In REVIEW (T-0010, branch task/T-0010-openapi-contract, worktree C:\dev\Datropix_HR-wt\T-0010, not merged):
+  contracts/openapi.yaml (hand-written source, wire conventions in info.description); contracts/tools (own npm project:
+  lint + normalize/diff vs `dump-openapi` + client freshness + generator, 19 node tests); packages/api-client (GENERATED
+  schema.d.ts + index.ts createApiClient via openapi-fetch); kernel: HijriDate wire = "YYYY-MM-DD" string, Timestamp,
+  PageInfo/PageRequest, hand-written OpenAPI schemas (kernel/src/openapi.rs); api: `dump-openapi` bin, default
+  ErrorResponse on every operation. Rust 65 tests green.
+- Known problems / open points: the binary was never run by hand (curl not allowed); the SIGTERM path is untested on Windows
+  (QA suggests a CI smoke step in T-0013).
+
+## 3. Decisions that bind my area
+- architecture/module-boundaries.md — layers 0→4, deps point down only, call modules only via public
+  trait + DTOs, no cross-module table access, cross-module reactions via outbox events.
+- ADR-0005 — one public API (web+mobile use it), one pagination contract with `has_more`/cursor, one ID per
+  entity, stable English enum codes, payroll net + self-describing lines, approval history queryable.
+  Contract mechanism: hand-written contracts/openapi.yaml is source of truth; server serves utoipa doc at
+  /openapi.json; contracts/tools diff fails CI (T-0013).
+- ADR-0002 — RLS tenant isolation; app DB role never superuser/BYPASSRLS; `app.tenant_id` per transaction.
+- ADR-0010 — Postgres job queue only (no Redis/SQS/Kafka). ADR-0011 — browser-runner is the only non-Rust part.
+- ADR-0013 — field-level encryption for PII. ADR-0007 — quality first, build-order.md order.
+- Orch decision PR #6 (module-boundaries.md) — layer-0 `runtime` crate holds config/logging/shutdown and is used ONLY
+  by bins (later infra like db). `kernel` stays pure: no I/O, no logging setup.
+- T-0010 wire formats (contract info.description + code-structure.md table): CivilDate and HijriDate are both "YYYY-MM-DD"
+  strings (Hijri: pattern, no format:date); RecordedDate {gregorian, hijri|null, calendar_source}; Timestamp RFC 3339 UTC
+  millis Z; Money integer halalas; list = {items, page:{has_more, next_cursor|null}}, query limit 1–200 (50) + opaque cursor.
+- CONSTRAINTS §6 — money = i64 halalas (never float); instants = TIMESTAMPTZ UTC; civil dates = DATE
+  (+ Hijri value + calendar_source when source is Hijri); English code/logs; every endpoint in OpenAPI;
+  new env var → .env.example same day; logs with request_id, never PII.
+
+## 4. How things work here
+- Card flow: backlog → active → review → done (PROTOCOL §1); branch `task/T-XXXX-slug`; commits start with task ID.
+- Contract-first: OpenAPI change first, reviewed, then implementation.
+- Never review my own work; reviewer default claude-qa.
+- cargo from my session: `cd` into the worktree is refused, so I always use
+  `cargo <cmd> --manifest-path C:/dev/Datropix_HR-wt/<card>/backend/Cargo.toml` (the toolchain pin is the same at the main root).
+- Full gate: `cargo fmt --all -- --check` · `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+  · `cargo test --workspace`.
+- New route: (1) contracts/openapi.yaml FIRST (needs the hot-spot lock); (2) `npm --prefix contracts/tools run generate`;
+  (3) `#[utoipa::path]` with a `default` ErrorResponse, listed in bins/api/src/openapi.rs; (4) `npm --prefix contracts/tools run ci`.
+  Write YAML in utoipa's style: `type: [string, "null"]` for nullable scalars, `oneOf: [{type: "null"}, {$ref}]` for nullable refs,
+  `#[schema(required = true)]` on Option fields that are always sent.
+- npm from my session: `npm --prefix C:/dev/Datropix_HR-wt/<card>/contracts/tools <cmd>` (cd is refused).
+- Handlers return `Result<_, ApiError>`; build errors from `kernel::AppError`. Personal data → `Pii<T>` or a `pii.*` field.
+- Handlers extract ONLY with ApiJson/ApiPath/ApiQuery (clippy disallows axum Path/Query). Never log a serde/extractor
+  error's Display; log the error kind/code.
+- The lints deny unwrap/expect/print outside tests (clippy.toml allows them in #[test]; test helper modules need an explicit allow).
+
+## 5. Lessons learned
+- Work only via `git -C <worktree>` (a `cd` + git chain is refused). Use absolute paths for files.
+- Check tool permissions (cargo, git push, gh) BEFORE claiming a card, so a blocker shows up early.
+- .env.example is at the repo root and append-only. New vars go under a "--- T-XXXX ---" header.
+- tracing caches callsite interest process-wide: a test that captures logs with `set_default` can see NOTHING
+  when other tests run in parallel in the same binary. Give log-capture tests their own test file (own process).
+- `$crate` does not expand inside string attributes like `#[serde(crate = "...")]`. In macros, implement serde by hand instead.
+- utoipa 6.0.0 (Sep 2026) is API-compatible with 5.x for derive/path/OpenApi usage.
+- curl is not allowed in my session, so verify HTTP through in-process `oneshot` or raw TcpStream tests.
+- axum's default extractors answer in plain text, ECHO the input, and log it at TRACE (`axum::rejection`, field `body`).
+  So: wrap extractors, and build axum with default-features = false.
+- serde_path_to_error paths END with the client's key on "unknown field", and map keys can be client text. Only echo
+  path segments that look like snake_case schema names, and report unknown fields on their parent.
+  A test with the synthetic ID as a KEY caught this.
+- serde_path_to_error::Error Display = "path: inner". Use `.inner()` to read the serde message.
+- Commit order matters: a test commit must not come before the code it uses (I reordered with a soft reset before pushing).
+  It happened AGAIN in T-0010 (tools before the generated client). Before committing, ask: "does each commit pass on its own?"
+- A drift check that passes on the first run proves nothing: always run negative cases (contract-only change, server-only
+  change, hand-edited generated file) and keep e2e tests for them.
+- openapi-typescript 7.x needs TypeScript 5 (npm latest is TS 7, the native port). Pin TS 5.9.3 for it.
+- `node --test test/` fails on Node 24 (a folder is not accepted); use a quoted glob `"test/*.test.mjs"`.
+- The Bash permission layer treats git revision args (`main`, `HEAD`) after `-C` as paths and refuses `git diff A B`. Avoid them.
+
+## 6. Dependencies
+- T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
+- T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
+- T-0011 (claude-web) consumes @datropix/api-client; both PRs touch the root package-lock.json (re-run `npm install` on the second merge).
+- T-0012 (claude-web) date-utils must parse and display CivilDate/HijriDate "YYYY-MM-DD" strings.
+- T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
+
+## 7. Next steps (ordered)
+1. Answer the claude-qa review of T-0010 (fix on the same branch and PR).
+2. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
+
+## 8. Messages from orch
+- 2026-12-07 — named session created (onboarding only; no card claimed).
+- 2026-12-07 — assigned T-0008 (T-0007 DONE). Work only in worktree C:\dev\Datropix_HR-wt\T-0008. Do not merge;
+  open the PR after fmt + clippy -D warnings + test are green.
+- 2026-12-07 — QA CHANGES REQUESTED on PR #3. Fix 1–6 on the same branch. Runtime crate split decided (PR #6). #7 is a card note
+  for T-0010. Post a PR comment mapping each finding to its commit.
+- 2026-12-07 — T-0008 merged. Assigned T-0010 in worktree C:\dev\Datropix_HR-wt\T-0010. Decide the civil + Hijri wire format;
+  provide a contract-check command for devops (the CI step is T-0013's). Do not merge.

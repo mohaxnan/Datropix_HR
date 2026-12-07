@@ -1,0 +1,58 @@
+//! API server entry point: config → logging → bind → serve until a shutdown signal.
+
+use std::process::ExitCode;
+
+use api::config::ApiConfig;
+use api::server::{ShutdownOutcome, serve};
+use runtime::config::ProcessEnv;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let config = match ApiConfig::from_env(&ProcessEnv) {
+        Ok(config) => config,
+        Err(error) => return fail_before_logging(&error),
+    };
+    if let Err(error) = runtime::telemetry::init(&config.runtime.log_level) {
+        return fail_before_logging(&error);
+    }
+
+    let listener = match tokio::net::TcpListener::bind(config.bind_addr).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            tracing::error!(%error, bind_addr = %config.bind_addr, "cannot bind the API address");
+            return ExitCode::FAILURE;
+        }
+    };
+    tracing::info!(
+        bind_addr = %config.bind_addr,
+        app_env = config.runtime.app_env.as_str(),
+        version = env!("CARGO_PKG_VERSION"),
+        "api listening"
+    );
+
+    let result = serve(
+        listener,
+        api::build_router(),
+        runtime::shutdown::shutdown_signal(),
+        config.runtime.shutdown_timeout,
+    )
+    .await;
+    match result {
+        Ok(ShutdownOutcome::Graceful) => {
+            tracing::info!("api stopped");
+            ExitCode::SUCCESS
+        }
+        Ok(ShutdownOutcome::TimedOut) => ExitCode::FAILURE,
+        Err(error) => {
+            tracing::error!(%error, "api server failed");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The logger is not running yet, so the only place to report is stderr.
+#[allow(clippy::print_stderr)]
+fn fail_before_logging(error: &dyn std::error::Error) -> ExitCode {
+    eprintln!("api failed to start: {error}");
+    ExitCode::FAILURE
+}

@@ -1,0 +1,60 @@
+# NOTEBOOK — claude-security
+
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-07
+
+## 1. My area (what I own, what I must not touch)
+- Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
+- Do: try to break isolation (cross-tenant read/write, missing tenant context, SECURITY DEFINER abuse,
+  composite-FK oracle), check logs for PII, secrets in repo, cookie/CSRF/session settings, PDPL gaps.
+- Must NOT: edit product code, migrations, specs, STATUS.md, BOARD.md columns, CONSTRAINTS.md, or any file
+  outside my card's locks → file an issue in `reports/issues/` and tell claude-orch.
+- Never test against live third-party systems (Jisr, ClickUp, Drive, gov). Never touch the OneDrive copy.
+- Never review my own work.
+
+## 2. Current state of my area (true today)
+- Built and working: nothing yet — notebook created at onboarding (2026-12-07).
+- In progress: none. No card in tasks/ is assigned to claude-security yet.
+- Known problems: none recorded.
+
+## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
+- ADR-0002 (+A1) tenant isolation via RLS — shared schema, ENABLE+FORCE RLS + NULLIF policy on every
+  tenant table; `app.tenant_id` set per tx via `set_config(..., true)`; tenant never from header/body (A1.4).
+  - A1.1 global tables list (anything else is tenant-owned; new global table needs ADR).
+  - A1.2 roles: app_migrator (owner) · app_user · app_worker · app_definer (NOLOGIN) — no runtime role is
+    superuser, BYPASSRLS or table owner.
+  - A1.3/A1.7 the ONLY cross-tenant doors: auth_find_user, auth_list_memberships, auth_resolve_session,
+    jobs_claim, jobs_finish, enqueue trigger, platform_* — each with SET search_path, minimal columns,
+    listed in backend/crates/db/SYSTEM_FUNCTIONS.md. These are my primary attack surface.
+  - A1.5 composite FKs `(tenant_id, parent_id)` → check for FK existence oracles.
+  - A1.6 mandatory CI tests (catalog, roles, per-table isolation, no-context, definer columns, composite FK).
+- ADR-0013 field-level encryption — per-tenant DEK wrapped by KMS; AES-256-GCM for national ID/iqama/
+  passport/IBAN/health/audit PII/connector secrets; blind index HMAC per tenant; salaries NOT encrypted
+  (RLS + masking + audited reveal).
+- Private connector ADRs (0009/0012) — never see/store a third-party password; session encrypted,
+  deleted on Disconnect; external tenants blocked until T-0003.
+- This repo is public: security reports with OPEN findings go to the private repo first
+  (PRIVATE-REPO.md); publish only after the fix card is DONE.
+- ADR-0011 browser-runner: no business logic, no secret storage, no DB access.
+- knowledge/pdpl-checklist.md (T-0004, in review) — PDPL controls I check against.
+- CONSTRAINTS §5 rules 5–7, 15, 17–19, 21–22, 25; QUALITY §D (no PII in logs/fixtures, secrets only in store).
+
+## 4. How things work here (commands, patterns, conventions I follow)
+- Session start: START_HERE → this notebook → CONSTRAINTS → QUALITY → STATUS → PROTOCOL.
+- Work only via a task card, only inside its locks. Reports: `reports/security/YYYY-MM-DD_HHMM_<slug>.md`.
+- Findings outside my zone → `reports/issues/YYYY-MM-DD_HHMM_<slug>.md` + tell claude-orch.
+- Session end: update notebook, daily report with HANDOFF in `reports/daily/`.
+
+## 5. Lessons learned (mistakes not to repeat, traps found)
+- (none yet)
+
+## 6. Dependencies (what I wait for / who waits for me)
+- First real target: T-0009 (claude-db: roles, RLS, definer functions, isolation tests) — depends on
+  T-0008 (backend skeleton) → T-0007 (repo init, in review). Nothing to attack until T-0009 reaches review.
+- Also relevant later: T-0013 CI (secret scanning gate), T-0014/T-0024 environments (secrets, region).
+
+## 7. Next steps (ordered)
+1. Wait for claude-orch to create a security card (likely: security review of T-0009).
+2. Meanwhile (only if carded): threat-model the definer functions + session/cookie design from specs.
+
+## 8. Messages from orch
+- 2026-12-07 named session created (onboarding only; no card assigned).

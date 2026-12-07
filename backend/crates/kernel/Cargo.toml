@@ -1,0 +1,28 @@
+[package]
+name = "kernel"
+description = "Layer 0: pure shared types (no business logic, no I/O)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Enables FakeClock, meant only for tests.
+test-util = []
+# Derives utoipa schemas for kernel types used in the published API contract.
+openapi = ["dep:utoipa"]
+
+[dependencies]
+chrono = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+utoipa = { workspace = true, optional = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+kernel = { workspace = true, features = ["test-util"] }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
