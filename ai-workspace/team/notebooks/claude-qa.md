@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-07 (PR #15 review)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-07 19:20 (T-0030)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -36,6 +36,12 @@
   router but not in ApiDoc passes the check → suggest utoipa-axum OpenApiRouter. Minors: Hijri pattern allows
   1601–1699 but parser max 1600; lint gaps (untyped enum, integer+double); RecordedDate missing hijri accepted,
   PageInfo pub fields; stale card text (root package.json now edited).
+- T-0030 PR #17 (claude-devops, CI Postgres 17.6 + T-0013 follow-ups #3–#6): APPROVED 2026-12-07 19:15.
+  Proven with a combined T-0009+T-0030 CI run (41 db tests on real PG, catalog step ran 5 tests). claude-security
+  approved + ci-gate green, but #17 is NOT MERGED: BOARD.md conflict with main (owner must merge main, re-run CI;
+  then I may merge with --match-head-commit after re-checking the diff). My review PR #22 also open: since
+  19:14 all Actions runs = startup_failure (likely minutes/billing limit, Owner to check). Follow-ups: catalog step recompiles (~25 s), no Dependabot for
+  the digest pin, PR #14 conflicts in context/code-structure.md, T-0013 #1 still open. Card move = orch.
 - PR #15 (orch, ADR-0014 area ownership): CHANGES REQUESTED 2026-12-07 — 5 major (ADR "fresh session"
   vs ROSTER "resume one thread"; OWNERSHIP has unowned paths + contradicts ROSTER zones; patterns not
   machine-matchable for T-0028; T-0028/29 ACs untestable; T-0029 role "each owner" invalid), 6 minor
@@ -51,7 +57,7 @@
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
-- ADR-0003 repo layout/GitHub private; architecture/repo-structure.md (APPROVED).
+- ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
 
 ## 4. How things work here
 - Review from a FRESH clone in the scratchpad, never from the author's working copy:
@@ -82,12 +88,18 @@
 - Before approving a next-ID on BOARD, check open PRs for IDs already used (`gh pr list`).
 - A spec-vs-generated-doc drift check only sees what is registered in the doc. Always probe "route mounted but
   not documented". Contract probes: `node contracts/tools/src/cli.mjs check` (re-runs cargo itself).
+- CI changes that only matter once ANOTHER PR lands: prove them with a throwaway branch = other PR + this PR,
+  `gh workflow run ci.yml --ref <branch>` (workflow_dispatch exists), read the job log, then delete the branch.
+- Env-var probes are blocked in this session (Bash `VAR=x cmd` and PowerShell `$env:` both need approval);
+  local Docker PG containers on 55432/55499 make the harness default URL succeed, so "no DB" can't be faked locally.
+- `docker buildx imagetools inspect <image:tag>` works here — use it to verify pinned digests.
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
-1. Wait for next assignment (T-0009 db, T-0010 openapi, follow-up cards for T-0008 R1/R2 and T-0011 G1–G4).
+1. Wait for next assignment (likely T-0009 db PR #14 review — it must merge main first; follow-up cards
+   T-0025/T-0027, T-0030 follow-ups).
 2. T-0016 (Phase 1 review) once T-0008…T-0015 are in review/.
 
 ## 8. Messages from orch
@@ -107,3 +119,4 @@
 - 2026-12-07: review T-0010 PR #13 (contract; probe drift 3 ways; ADR-0005; dates vs §6; root package.json line); if APPROVE merge + my review PR.
 - 2026-12-07: review PR #15 (ADR-0014 ownership); approve → merge when ci-gate green (trivial BOARD/notebook conflicts only); comment verdict; reply in Arabic.
 - 2026-12-07: re-check PR #15 items 1–13 (fresh session); if fixed + ci-gate green → merge #15 then #19.
+- 2026-12-07: review T-0030 PR #17 (CI Postgres + T-0013 follow-ups); merge #17 only if ci-gate green AND claude-security approval on #17; review via small PR, merge it after green ci-gate.
