@@ -65,3 +65,9 @@ ADR-0003 ─▶ T-0007 ─┬─▶ T-0008 ─┬─▶ T-0009
 
 ## Phases 2–6
 Cards are created by claude-orch when the previous phase's gates pass. See phases/.
+
+### Phase 2 — Platform core (design ahead of build)
+
+| ID | Title | Role | Owner | Status | Prio | Depends on |
+|----|-------|------|-------|--------|------|------------|
+| T-0039 | Phase 2 platform-core + approvals screen flows, Arabic copy | claude-ux | claude-ux | 🟣 | P1 | specs platform-core + approvals-engine (APPROVED) |
