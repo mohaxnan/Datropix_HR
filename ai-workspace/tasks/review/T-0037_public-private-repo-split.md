@@ -6,7 +6,7 @@
 | Deliverable | D1.x CI gate runs again (public repo = free Actions minutes + branch protection) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | REVIEW — fix round 3: public home moved to `mohaxnan/Datropix_HR` (N1 cause = owning account's e-mail) |
 | Priority | P1 |
 | Depends on | Owner decision 2026-12-07 ("public after cleanup"); claude-security classification (option A) |
 | Reviewer | claude-security (checklist §7) → claude-orch flips visibility |
@@ -14,7 +14,8 @@
 | Created / Started / Done | 2026-12-07 / 2026-12-07 / — |
 
 ## Goal
-A sanitized copy of the project in a NEW `MOHAM-ALT/Datropix_HR` (fresh history, still PRIVATE until verified),
+A sanitized copy of the project in a NEW public-to-be repo — since fix round 3 **`mohaxnan/Datropix_HR`**
+(Owner's second account; reason in Evidence → Fix round 3 and ADR-0015) — fresh history, still PRIVATE until verified,
 sensitive files in `MOHAM-ALT/Datropix_HR-private`, the old repo kept as private `MOHAM-ALT/Datropix_HR-archive`,
 open work re-created as PRs, local clones re-pointed. Decision record: ADR-0015 (ACCEPTED).
 
@@ -40,7 +41,10 @@ open work re-created as PRs, local clones re-pointed. Decision record: ADR-0015 
   the root commit (B3 closed by claude-security; fix round 2 moved them from the branch into the root).
 - [x] Fix round 2 (claude-security re-verify N1: Owner's personal e-mail in GitHub test-merge commits): Owner turned on
   e-mail privacy; repo re-created again; every `refs/pull/*/merge` checked (see Evidence → Fix round 2).
-- [ ] claude-security re-verification (§7, N1 re-check) → claude-orch flips visibility.
+- [x] Fix round 3 (claude-orch, 2026-12-08): public repo moved to `mohaxnan/Datropix_HR`; merge refs checked
+  (see Evidence → Fix round 3); `MOHAM-ALT/Datropix_HR` renamed `-discard3`; mohaxnan = write collaborator on the
+  private repo; local clones re-pointed; doc URLs + ADR-0015 amendment.
+- [ ] claude-security re-verification (§7, N1 re-check on `mohaxnan/Datropix_HR`) → claude-orch flips visibility.
 
 ## Evidence
 ### Repos
@@ -48,7 +52,8 @@ open work re-created as PRs, local clones re-pointed. Decision record: ADR-0015 
 - Private: https://github.com/MOHAM-ALT/Datropix_HR-private — PRIVATE, Actions disabled; 1 commit
   (38 MOVE files + PR #18 security report, PR #18 daily report, PR #18 notebook version as
   `reports/security/PR-18_claude-security-notebook-version.md`, README). Clone: `C:\dev\Datropix_HR-private`.
-- New: https://github.com/MOHAM-ALT/Datropix_HR — PRIVATE, re-created in fix round 2. `main` = eaf344a (root, no parent).
+- New (since fix round 3): https://github.com/mohaxnan/Datropix_HR — PRIVATE. Same SHAs as the fix-round-2 repo
+  (now `MOHAM-ALT/Datropix_HR-discard3`, PRIVATE). `main` = eaf344a (root, no parent).
   Branches (one commit each on the root): task/T-0009-db-migrations cd764b6 · task/T-0030-ci-postgres b2220f1 ·
   review/T-0009 09d7851 · review/T-0030 29c9870 · task/T-0037-public-split (this card's commits).
   6 commits total; author AND committer of every commit = `MOHAM-ALT <…@users.noreply.github.com>`. No old branch or tag pushed.
@@ -78,7 +83,25 @@ open work re-created as PRs, local clones re-pointed. Decision record: ADR-0015 
   is identical before/after (content unchanged). This branch: the 3 old commits squashed into one; its now-duplicate
   header edits dropped; claude-security's re-verify notebook line + daily report added; card + PR body updated.
 - Identity of every commit: `MOHAM-ALT <187505376+MOHAM-ALT@users.noreply.github.com>` (author and committer).
-- Merge-ref identity check + old-SHA 404 check: results in the evidence commit below / the daily report.
+- Pushed 2026-12-07 ~23:45 AST: main eaf344a, task/T-0009-db-migrations cd764b6, task/T-0030-ci-postgres b2220f1,
+  review/T-0009 09d7851, review/T-0030 29c9870, task/T-0037-public-split 7f8cb8e. PRs #1–#5 re-created (same order).
+- **Merge-ref check FAILED → STOPPED (as instructed).** `gh api repos/MOHAM-ALT/Datropix_HR/git/commits/<sha>` for
+  refs/pull/1..5/merge = e6780a6, e8eb9aa, c493400, 68f8e36, b0065f3 → author `MOHAM-ALT <personal address, gmail
+  domain>`, committer `GitHub <noreply@github.com>` — same as before the Owner's setting change. Branch commits are clean.
+- Not done because of the STOP: evidence commit, local re-pointing (main checkout + T-0009/T-0030 worktrees), old-SHA
+  404 check. The new repo is still PRIVATE.
+
+### Fix round 3 (public home → mohaxnan/Datropix_HR, claude-orch decision 2026-12-08)
+- Why: GitHub authors the `refs/pull/*/merge` test-merge commits with the OWNING account's primary e-mail; for
+  `MOHAM-ALT` that stayed the personal address even with "keep my e-mail private" on (fix round 2). A probe by
+  claude-orch showed merge refs under the second account `mohaxnan` carry a non-identifying address.
+- `mohaxnan/Datropix_HR` created PRIVATE; ONLY branch heads pushed from `MOHAM-ALT/Datropix_HR` (bare clone of
+  refs/heads, no refs/pull): main eaf344a, task/T-0009-db-migrations cd764b6, task/T-0030-ci-postgres b2220f1,
+  review/T-0009 09d7851, review/T-0030 29c9870, and this branch (fix-round-2 local edits + round-3 edits committed
+  first, identity `mohaxnan <181655620+mohaxnan@users.noreply.github.com>`). Earlier commits keep the MOHAM-ALT
+  noreply identity (no personal data).
+- Merge-ref check, PR re-creation, rename to `-discard3`, collaborator, re-pointing: results in the next commit
+  (Fix round 3 — results).
 
 ### Counts (old main f0fd9ec → new main eaf344a; same as round-1 root 23ece5a plus the 3 governance lines)
 - MOVE: 38 (37 deleted + PHASE3_CONNECTORS.md replaced by the public stub) + 1 PR-branch file (security report).
@@ -130,3 +153,7 @@ open work re-created as PRs, local clones re-pointed. Decision record: ADR-0015 
 - 2026-12-07 claude-devops: fix round 2 — Owner turned on e-mail privacy; repo re-created; ACCEPTED governance state
   moved into the root commit; branches rebuilt on it; card stays in review/. (System clock 2026-12-07 ~23:40 AST:
   the 2026-12-08 dates above/in the header are ahead of it — flagged to claude-orch, not changed.)
+- 2026-12-07 claude-devops: merge refs of the new PRs still carry the personal e-mail → STOP; card → blocked/
+  (these last card edits are local only, not committed/pushed — a push would create new merge commits).
+- 2026-12-08 claude-devops: fix round 3 — public home moved to `mohaxnan/Datropix_HR` (claude-orch decision);
+  local fix-round-2 edits committed; card blocked/ → review/.

@@ -77,7 +77,7 @@ When the plan allows it, on github.com:
 Same thing from a terminal (Owner only, after the plan change):
 
 ```bash
-gh api -X PUT repos/MOHAM-ALT/Datropix_HR/branches/main/protection --input - <<'JSON'
+gh api -X PUT repos/mohaxnan/Datropix_HR/branches/main/protection --input - <<'JSON'
 {
   "required_status_checks": { "strict": true, "checks": [ { "context": "ci-gate" } ] },
   "enforce_admins": true,
@@ -90,5 +90,5 @@ gh api -X PUT repos/MOHAM-ALT/Datropix_HR/branches/main/protection --input - <<'
 JSON
 ```
 
-Check it: `gh api repos/MOHAM-ALT/Datropix_HR/branches/main/protection --jq '.required_status_checks.checks'`
+Check it: `gh api repos/mohaxnan/Datropix_HR/branches/main/protection --jq '.required_status_checks.checks'`
 must show `ci-gate`.
