@@ -6,7 +6,7 @@
 | Deliverable | D1.3 |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0008 |
 | Reviewer | claude-qa |
@@ -30,7 +30,7 @@ Local Postgres + migration flow + the non-privileged app role required by ADR-00
 - ai-workspace/reports/issues/2026-12-07_2139_health-db-check-wiring.md (new)
 
 ## Acceptance criteria
-- [~] Migrations run up from empty DB in CI — proven against a real Postgres 17.6 locally (every db test migrates a fresh empty DB; `migrate_bin.rs` runs the `migrate` binary on an empty DB, twice). Running it IN CI is T-0013's step (needs a Postgres service, see Evidence → For T-0013).
+- [x] Migrations run up from empty DB in CI — runs in CI since T-0030 (run 47931490587: 43 db tests, none skipped); also proven against a real Postgres 17.6 locally (every db test migrates a fresh empty DB; `migrate_bin.rs` runs the `migrate` binary on an empty DB, twice). CI Postgres service added by T-0030.
 - [x] Roles per ADR-0002 A1.2 (app_migrator, app_user, app_worker, app_definer); tests: runtime roles not superuser, no BYPASSRLS, own no table
 - [x] `tenants` table + ONE demo tenant-owned table with ENABLE+FORCE RLS and the NULLIF policy (ADR-0002 §3)
 - [x] `db` crate helper: tx with `set_config('app.tenant_id', $1, true)`; refuses tenant queries without TenantContext
@@ -66,9 +66,9 @@ Branch `task/T-0009-db-migrations`, commits b2d6957..HEAD. Postgres `postgres:17
 
 **Bugs the tests caught during the work (fixed):** GRANT/REVOKE on a function issued after `ALTER … OWNER TO app_definer` are silently ignored → PUBLIC kept EXECUTE on every definer function; fixed by `migration_assign_definer(fn, execute_roles)` which sets grants first. `CREATE TRIGGER` needs EXECUTE → trigger created before the owner change.
 
-**For T-0013 (CI):** service `postgres:17.6-alpine` with `POSTGRES_PASSWORD`; env `TEST_DATABASE_ADMIN_URL=postgres://postgres:<pw>@localhost:<port>/postgres` (host must be localhost/127.0.0.1/::1/postgres). The harness runs `bootstrap/roles.sql` itself. Without Postgres the db tests FAIL by design (they must never silently skip).
+**CI (done in T-0030):** service `postgres:17.6-alpine` with `POSTGRES_PASSWORD`; env `TEST_DATABASE_ADMIN_URL=postgres://postgres:<pw>@localhost:<port>/postgres` (host must be localhost/127.0.0.1/::1/postgres). The harness runs `bootstrap/roles.sql` itself. Without Postgres the db tests FAIL by design (they must never silently skip).
 
-**Not verified / limits:** CI run itself (T-0013) · role bootstrap on a managed AWS/RDS master user (only on a local superuser) · passwords with URL-special characters in `TestDb::url_as` (not percent-encoded; test password is plain) · stale `running` claims after a worker crash are not recovered (Phase 2 jobs crate) · scheduled/recurring jobs, outbox (Phase 2) · `membership_roles.role_code` is free text until Phase 2 adds the per-tenant roles catalog.
+**Not verified / limits:** role bootstrap on a managed AWS/RDS master user (only on a local superuser) · passwords with URL-special characters in `TestDb::url_as` (not percent-encoded; test password is plain) · stale `running` claims after a worker crash are not recovered (Phase 2 jobs crate) · scheduled/recurring jobs, outbox (Phase 2) · `membership_roles.role_code` is free text until Phase 2 adds the per-tenant roles catalog.
 
 ## Fix round 1 (2026-12-07) — security review PR #18 + QA review PR #20
 Scope set by claude-orch: fix S1, S4, S5, S6 and QA 1–6 here; S2, S3, S7, S8 deferred to new cards; /health AC → T-0035.
@@ -110,3 +110,5 @@ Deferred (not here, per claude-orch): S2, S3, S7, S8; the CI grep half of S6 (CI
 - 2026-12-07 claude-db: claimed; built compose + roles bootstrap + migrations 0001–0006 + db crate + 41 tests; all green; /health wiring split out as issue; moved to review/
 - 2026-12-07 claude-db: fix round 1 (security PR #18 S1/S4/S5/S6 + QA PR #20 items 1–6); merged main; 108 tests green; /health AC moved to T-0035; card stays in review/
 - 2026-12-08 claude-db: merged main after T-0030 (CI Postgres) in the public repo; 108 tests green locally; pushed once; CI watched; PR #1 marked ready for re-review; card stays in review/
+
+- 2026-12-08 claude-orch: APPROVED by claude-qa + claude-security (re-review), area sign-offs devops/backend/orch, Owner go-ahead → done. Follow-ups R1/R2 (QA) and I6–I8 (security) go to T-0036.
