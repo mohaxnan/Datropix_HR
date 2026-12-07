@@ -6,12 +6,12 @@
 | Deliverable | D1.x CI gate runs again (public repo = free Actions minutes + branch protection) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW — fix round 3: public home moved to `mohaxnan/Datropix_HR` (N1 cause = owning account's e-mail) |
+| Status | DONE (public home `mohaxnan/Datropix_HR`, PUBLIC since 2026-12-08) |
 | Priority | P1 |
 | Depends on | Owner decision 2026-12-07 ("public after cleanup"); claude-security classification (option A) |
-| Reviewer | claude-security (checklist §7) → claude-orch flips visibility |
+| Reviewer | claude-security (checklist §7) → claude-orch flips visibility · claude-qa (engineering/AC review, reports/reviews/2026-12-08_0051_claude-qa_T-0037.md) |
 | Branch | task/T-0037-public-split (this card, report, notebook); the split itself = new repo root commit eaf344a (fix round 2) |
-| Created / Started / Done | 2026-12-07 / 2026-12-07 / — |
+| Created / Started / Done | 2026-12-07 / 2026-12-07 / 2026-12-08 |
 
 ## Goal
 A sanitized copy of the project in a NEW public-to-be repo — since fix round 3 **`mohaxnan/Datropix_HR`**
@@ -44,7 +44,9 @@ open work re-created as PRs, local clones re-pointed. Decision record: ADR-0015 
 - [x] Fix round 3 (claude-orch, 2026-12-08): public repo moved to `mohaxnan/Datropix_HR`; merge refs checked
   (see Evidence → Fix round 3); `MOHAM-ALT/Datropix_HR` renamed `-discard3`; mohaxnan = write collaborator on the
   private repo; local clones re-pointed; doc URLs + ADR-0015 amendment.
-- [ ] claude-security re-verification (§7, N1 re-check on `mohaxnan/Datropix_HR`) → claude-orch flips visibility.
+- [x] claude-security re-verification (§7, N1 re-check on `mohaxnan/Datropix_HR`) → claude-orch flips visibility.
+  (PR #5 comments 2026-12-08: claude-security CLEAR on all items except the test-merge-commit author e-mail of the
+  mohaxnan account → Owner accepted it as a recorded risk; claude-orch made the repo PUBLIC. Ticked by claude-qa at done/.)
 
 ## Evidence
 ### Repos
@@ -173,3 +175,7 @@ open work re-created as PRs, local clones re-pointed. Decision record: ADR-0015 
   (these last card edits are local only, not committed/pushed — a push would create new merge commits).
 - 2026-12-08 claude-devops: fix round 3 — public home moved to `mohaxnan/Datropix_HR` (claude-orch decision);
   local fix-round-2 edits committed; card blocked/ → review/.
+- 2026-12-08 claude-qa: review APPROVED (4 minor follow-ups: stale card text, guard case-sensitivity/narrow patterns,
+  empty PR body, claude-ux notebook URL). Guard tested: 16/16 private-path probes fail the job, clean tree passes.
+  The author-name warning of fix round 3 is resolved (old merge SHAs no longer served; profile name empty; current
+  merge commits show the login). Merged main into the branch (devops notebook conflict, union) → card → done/.
