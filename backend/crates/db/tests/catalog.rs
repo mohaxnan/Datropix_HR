@@ -18,12 +18,14 @@ use sqlx::PgPool;
 
 /// ADR-0002 A1.1 global tables (no RLS) that exist so far, plus sqlx's bookkeeping table.
 /// Adding a global table needs an ADR; then add it here.
+/// Every relation name in this guard is schema-qualified (`schema.table`), built from the catalog,
+/// so the result never depends on the inspecting session's search_path (security I7).
 const GLOBAL_TABLES: [&str; 5] = [
-    "_sqlx_migrations",
-    "job_claims",
-    "sessions",
-    "tenants",
-    "users",
+    "public._sqlx_migrations",
+    "public.job_claims",
+    "public.sessions",
+    "public.tenants",
+    "public.users",
 ];
 
 /// The ONLY policies besides `tenant_isolation` allowed anywhere: `(table, policy)`, each
@@ -31,9 +33,13 @@ const GLOBAL_TABLES: [&str; 5] = [
 /// tenants. Every other extra policy fails CI, because it would hand EVERY definer function a
 /// cross-tenant view of that table. Adding a pair needs an ADR-0002 amendment + claude-security review.
 const DEFINER_READ_POLICIES: [(&str, &str); 2] = [
-    ("membership_roles", "definer_read"),
-    ("user_memberships", "definer_read"),
+    ("public.membership_roles", "definer_read"),
+    ("public.user_memberships", "definer_read"),
 ];
+
+/// Roles whose per-role or per-database defaults (`pg_db_role_setting`) must never carry
+/// `app.*` or `search_path` (security I8): such a default survives `RESET ALL` and new connections.
+const APP_ROLES: [&str; 4] = [roles::MIGRATOR, roles::USER, roles::WORKER, roles::DEFINER];
 
 /// The exact policy expression of ADR-0002 §3 as PostgreSQL prints it back.
 const TENANT_POLICY_EXPR: &str =
@@ -55,9 +61,21 @@ macro_rules! user_schema {
     };
 }
 
+/// SQL expression: the schema-qualified, quoted-if-needed name of relation `$oid` (`public.users`).
+macro_rules! qualified {
+    ($oid:literal) => {
+        concat!(
+            "(SELECT format('%I.%I', qn.nspname, qc.relname) FROM pg_class qc
+              JOIN pg_namespace qn ON qn.oid = qc.relnamespace WHERE qc.oid = ",
+            $oid,
+            ")"
+        )
+    };
+}
+
 #[derive(Debug, sqlx::FromRow)]
 struct Relation {
-    /// `regclass` text: bare for `public`, schema-qualified otherwise (e.g. `hr.leaky`).
+    /// Always schema-qualified (`public.demo_notes`, `hr.leaky`).
     name: String,
     kind: String,
     rls: bool,
@@ -69,7 +87,7 @@ struct Relation {
 
 async fn relations(pool: &PgPool) -> Vec<Relation> {
     sqlx::query_as(concat!(
-        "SELECT c.oid::regclass::text AS name, c.relkind::text AS kind,
+        "SELECT format('%I.%I', n.nspname, c.relname) AS name, c.relkind::text AS kind,
                 c.relrowsecurity AS rls, c.relforcerowsecurity AS force,
                 EXISTS (SELECT 1 FROM pg_attribute a
                         WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
@@ -77,8 +95,11 @@ async fn relations(pool: &PgPool) -> Vec<Relation> {
                 EXISTS (SELECT 1 FROM unnest(c.reloptions) AS o(option)
                         WHERE o.option IN ('security_invoker=true', 'security_invoker=on',
                                            'security_invoker=1')) AS security_invoker,
+                -- Column-level grants count too (QA R1): has_table_privilege alone misses them.
                 (has_table_privilege('app_user', c.oid, 'SELECT, INSERT, UPDATE, DELETE')
-                 OR has_table_privilege('app_worker', c.oid, 'SELECT, INSERT, UPDATE, DELETE'))
+                 OR has_table_privilege('app_worker', c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+                 OR has_any_column_privilege('app_user', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+                 OR has_any_column_privilege('app_worker', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
                     AS runtime_access
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE c.relkind IN ('r', 'p', 'm', 'f', 'v') AND ",
@@ -190,7 +211,7 @@ struct Policy {
 /// `DEFINER_READ_POLICIES` allow-list, FOR SELECT, TO app_definer only.
 async fn policy_problems(pool: &PgPool, tenant_tables: &BTreeSet<String>) -> Vec<String> {
     let policies: Vec<Policy> = sqlx::query_as(concat!(
-        "SELECT format('%I.%I', schemaname, tablename)::regclass::text AS table_name,
+        "SELECT format('%I.%I', schemaname, tablename) AS table_name,
                 policyname::text AS name, cmd::text AS command,
                 permissive = 'PERMISSIVE' AS permissive, roles::text[] AS roles, qual, with_check
          FROM pg_policies WHERE ",
@@ -290,8 +311,11 @@ async fn key_problems(pool: &PgPool, tenant_tables: &BTreeSet<String>) -> Vec<St
 /// Foreign keys whose source AND target are tenant tables.
 async fn tenant_foreign_keys(pool: &PgPool, tenant_tables: &BTreeSet<String>) -> Vec<ForeignKey> {
     let keys: Vec<ForeignKey> = sqlx::query_as(concat!(
-        "SELECT k.conname::text AS name, k.conrelid::regclass::text AS source,
-                k.confrelid::regclass::text AS target,
+        "SELECT k.conname::text AS name, ",
+        qualified!("k.conrelid"),
+        " AS source, ",
+        qualified!("k.confrelid"),
+        " AS target,
                 ARRAY(SELECT a.attname::text
                       FROM unnest(k.conkey) WITH ORDINALITY AS col(num, position)
                       JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = col.num
@@ -311,6 +335,111 @@ async fn tenant_foreign_keys(pool: &PgPool, tenant_tables: &BTreeSet<String>) ->
     .unwrap();
     keys.into_iter()
         .filter(|k| tenant_tables.contains(&k.source) && tenant_tables.contains(&k.target))
+        .collect()
+}
+
+/// Security S3: no id-existence oracle across tenants. `id` is unique across ALL tenants, so a
+/// runtime role that may choose or change an `id` can probe other tenants' ids via a key conflict:
+/// the runtime roles must not INSERT or UPDATE column `id` (the database generates it), and every
+/// other unique index of a tenant table must contain `tenant_id`.
+async fn id_problems(pool: &PgPool, tenant_tables: &BTreeSet<String>) -> Vec<String> {
+    let mut problems = Vec::new();
+    for table in tenant_tables {
+        for role in [roles::USER, roles::WORKER] {
+            let writes_id: bool = sqlx::query_scalar(
+                "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_attribute
+                                         WHERE attrelid = $2::regclass AND attname = 'id'
+                                           AND NOT attisdropped)
+                             THEN has_column_privilege($1, $2::regclass, 'id', 'INSERT')
+                                  OR has_column_privilege($1, $2::regclass, 'id', 'UPDATE')
+                             ELSE false END",
+            )
+            .bind(role)
+            .bind(table)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if writes_id {
+                problems.push(format!(
+                    "{table}: {role} may INSERT/UPDATE column id (ids must be generated by the database)"
+                ));
+            }
+        }
+        let cross_tenant_unique: Vec<String> = sqlx::query_scalar(
+            "SELECT ic.relname::text
+             FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
+             WHERE i.indrelid = $1::regclass AND i.indisunique
+               AND NOT EXISTS (SELECT 1 FROM unnest(i.indkey) AS k(num)
+                               JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.num
+                               WHERE a.attname = 'tenant_id')
+               AND NOT (i.indnatts = 1 AND i.indexprs IS NULL AND
+                        (SELECT a.attname FROM pg_attribute a
+                         WHERE a.attrelid = i.indrelid AND a.attnum = i.indkey[0]) = 'id')
+             ORDER BY 1",
+        )
+        .bind(table)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        for index in cross_tenant_unique {
+            problems.push(format!(
+                "{table}: unique index {index} does not contain tenant_id (cross-tenant existence oracle)"
+            ));
+        }
+    }
+    problems
+}
+
+/// ADR-0002 A1.1: the runtime roles reach global tables only through definer functions — no table
+/// privilege and no COLUMN privilege either (QA R1).
+async fn global_access_problems(pool: &PgPool) -> Vec<String> {
+    let mut problems = Vec::new();
+    for role in [roles::USER, roles::WORKER] {
+        for table in GLOBAL_TABLES {
+            let any: bool = sqlx::query_scalar(
+                "SELECT has_table_privilege($1, $2::regclass,
+                            'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                        OR has_any_column_privilege($1, $2::regclass,
+                            'SELECT, INSERT, UPDATE, REFERENCES')",
+            )
+            .bind(role)
+            .bind(table)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if any {
+                problems.push(format!(
+                    "{table}: {role} has a direct (table or column) privilege on a global table"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// Security I8: no database-wide or per-role default for `app.*` (e.g. `app.tenant_id`) or
+/// `search_path` on this database for the app roles. Such a default would survive the pool's
+/// `RESET ALL` and apply to every new connection.
+async fn setting_problems(pool: &PgPool) -> Vec<String> {
+    let settings: Vec<String> = sqlx::query_scalar(
+        "SELECT coalesce(d.datname::text, '(every database)') || ' / '
+                || coalesce(r.rolname::text, '(every role)') || ': ' || setting
+         FROM pg_db_role_setting s
+         LEFT JOIN pg_database d ON d.oid = s.setdatabase
+         LEFT JOIN pg_roles r ON r.oid = s.setrole
+         CROSS JOIN unnest(s.setconfig) AS setting
+         WHERE (s.setdatabase = 0 OR d.datname = current_database())
+           AND (s.setrole = 0 OR r.rolname = ANY ($1))
+           AND (setting LIKE 'app.%' OR setting LIKE 'search\\_path=%')
+         ORDER BY 1",
+    )
+    .bind(APP_ROLES)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    settings
+        .into_iter()
+        .map(|setting| format!("{setting}: default for app.* / search_path not allowed"))
         .collect()
 }
 
@@ -458,6 +587,9 @@ async fn all_problems(pool: &PgPool) -> Vec<String> {
     problems.extend(tenant_column_problems(pool, &tenant_tables).await);
     problems.extend(policy_problems(pool, &tenant_tables).await);
     problems.extend(key_problems(pool, &tenant_tables).await);
+    problems.extend(id_problems(pool, &tenant_tables).await);
+    problems.extend(global_access_problems(pool).await);
+    problems.extend(setting_problems(pool).await);
     problems.extend(function_problems(pool).await);
     problems
 }
@@ -490,7 +622,10 @@ async fn the_migrated_schema_passes_every_catalog_guard() {
 async fn every_tenant_table_has_read_and_write_isolation_fixtures() {
     let db = TestDb::create().await;
     let admin = db.admin_pool().await;
-    let tested: BTreeSet<String> = TENANT_TABLES.iter().map(|t| t.name.to_owned()).collect();
+    let tested: BTreeSet<String> = TENANT_TABLES
+        .iter()
+        .map(|t| format!("public.{}", t.name))
+        .collect();
     assert_eq!(
         catalog_tenant_tables(&admin).await,
         tested,
@@ -501,38 +636,29 @@ async fn every_tenant_table_has_read_and_write_isolation_fixtures() {
     db.drop_database().await;
 }
 
-#[tokio::test]
-async fn runtime_roles_have_no_direct_access_to_global_tables() {
-    let db = TestDb::create().await;
-    let admin = db.admin_pool().await;
-    for role in [roles::USER, roles::WORKER] {
-        for table in GLOBAL_TABLES {
-            let any: bool = sqlx::query_scalar(
-                "SELECT has_table_privilege($1, $2::regclass, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')",
-            )
-            .bind(role)
-            .bind(table)
-            .fetch_one(&admin)
-            .await
-            .unwrap();
-            assert!(!any, "{role} must not access global table {table} directly");
-        }
-    }
-    admin.close().await;
-    db.drop_database().await;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Mutation tests: each applies a known-bad migration and asserts the guard reports it.
 
 /// Applies `ddl` as app_migrator (what a future migration could do) and returns the guard report.
 async fn problems_after(ddl: &'static str) -> Vec<String> {
+    problems_after_with_search_path(ddl, None).await
+}
+
+/// Like [`problems_after`]; with `Some(path)` the guard inspects through a session whose
+/// search_path is `path` (a hostile admin session setting).
+async fn problems_after_with_search_path(
+    ddl: &'static str,
+    search_path: Option<&'static str>,
+) -> Vec<String> {
     let db = TestDb::create().await;
     sqlx::raw_sql(ddl)
         .execute(db.migrator())
         .await
         .expect("bad migration applies");
-    let admin = db.admin_pool().await;
+    let admin = match search_path {
+        Some(path) => db.admin_pool_with_search_path(path).await,
+        None => db.admin_pool().await,
+    };
     let problems = all_problems(&admin).await;
     admin.close().await;
     db.drop_database().await;
@@ -591,8 +717,136 @@ async fn the_guard_allows_definer_read_policies_only_on_the_listed_tables() {
     assert_reported(
         &problems,
         &[
-            "demo_notes.definer_read: extra policy not allowed",
-            "user_memberships.definer_write: extra policy not allowed",
+            "public.demo_notes.definer_read: extra policy not allowed",
+            "public.user_memberships.definer_write: extra policy not allowed",
+        ],
+    );
+    assert_eq!(problems.len(), 2, "{problems:?}");
+}
+
+#[tokio::test]
+async fn the_guard_names_tables_by_schema_whatever_the_search_path() {
+    // Security I7: tables named like allow-listed ones, in a schema that comes FIRST in the
+    // inspecting session's search_path. A name printed via regclass would lose its schema here
+    // ("sessions" -> treated as the global table, "user_memberships" -> allow-listed policy).
+    let problems = problems_after_with_search_path(
+        "CREATE SCHEMA shadow;
+         CREATE TABLE shadow.sessions (id uuid PRIMARY KEY, tenant_id uuid);
+         CREATE TABLE shadow.user_memberships (
+             id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES public.tenants (id),
+             UNIQUE (tenant_id, id));
+         ALTER TABLE shadow.user_memberships ENABLE ROW LEVEL SECURITY;
+         ALTER TABLE shadow.user_memberships FORCE ROW LEVEL SECURITY;
+         CREATE POLICY tenant_isolation ON shadow.user_memberships
+             USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+             WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+         CREATE POLICY definer_read ON shadow.user_memberships FOR SELECT TO app_definer USING (true);",
+        Some("shadow, public"),
+    )
+    .await;
+    assert_reported(
+        &problems,
+        &[
+            "shadow.sessions: ROW LEVEL SECURITY not ENABLED",
+            "shadow.user_memberships.definer_read: extra policy not allowed",
+        ],
+    );
+    // The real tables are still recognised by their qualified names: no noise about them.
+    assert!(
+        !problems.iter().any(|p| p.starts_with("public.")),
+        "{problems:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_guard_sees_column_level_grants_on_global_tables_and_views() {
+    // QA R1: column grants are invisible to has_table_privilege.
+    let problems = problems_after(
+        "GRANT SELECT (id, tenant_id, user_id) ON public.sessions TO app_user;
+         CREATE VIEW public.session_peek AS SELECT id, tenant_id FROM public.sessions;
+         GRANT SELECT (id, tenant_id) ON public.session_peek TO app_worker;",
+    )
+    .await;
+    assert_reported(
+        &problems,
+        &[
+            "public.sessions: app_user has a direct (table or column) privilege on a global table",
+            "public.session_peek: a view usable by a runtime role must be security_invoker",
+        ],
+    );
+    assert_eq!(problems.len(), 2, "{problems:?}");
+}
+
+#[tokio::test]
+async fn the_guard_refuses_runtime_written_ids_and_cross_tenant_unique_keys() {
+    // Security S3: a runtime role that may set `id`, or a unique key without tenant_id, lets one
+    // tenant learn whether a value exists in another tenant (unique violation vs. success).
+    let problems = problems_after(
+        "CREATE TABLE open_ids (
+             id        uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+             tenant_id uuid NOT NULL REFERENCES tenants (id),
+             code      text NOT NULL UNIQUE,
+             UNIQUE (tenant_id, id)
+         );
+         CREATE UNIQUE INDEX open_ids_lower_code ON open_ids (lower(code));
+         ALTER TABLE open_ids ENABLE ROW LEVEL SECURITY;
+         ALTER TABLE open_ids FORCE ROW LEVEL SECURITY;
+         CREATE POLICY tenant_isolation ON open_ids
+             USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+             WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+         GRANT SELECT, INSERT ON open_ids TO app_user;
+         GRANT UPDATE (id) ON open_ids TO app_worker;",
+    )
+    .await;
+    assert_reported(
+        &problems,
+        &[
+            "public.open_ids: app_user may INSERT/UPDATE column id",
+            "public.open_ids: app_worker may INSERT/UPDATE column id",
+            "public.open_ids: unique index open_ids_code_key does not contain tenant_id",
+            "public.open_ids: unique index open_ids_lower_code does not contain tenant_id",
+        ],
+    );
+    assert_eq!(problems.len(), 4, "{problems:?}");
+}
+
+#[tokio::test]
+async fn the_guard_refuses_database_defaults_for_the_tenant_setting_and_search_path() {
+    // Security I8. app_migrator owns the database: a migration can set a database default for
+    // search_path. For app.tenant_id PostgreSQL 17 already refuses it (a placeholder setting needs a
+    // superuser), but an operator (superuser) could still do it by hand.
+    const SET_TENANT: &str = "DO $$ BEGIN
+             EXECUTE format('ALTER DATABASE %I SET app.tenant_id = %L',
+                            current_database(), '00000000-0000-0000-0000-000000000001');
+         END $$;";
+    let db = TestDb::create().await;
+    let refused = sqlx::raw_sql(SET_TENANT)
+        .execute(db.migrator())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        db::DbError::from(refused).sqlstate().as_deref(),
+        Some("42501"),
+        "app_migrator must not be able to set a database default for app.tenant_id"
+    );
+    sqlx::raw_sql(
+        "DO $$ BEGIN
+             EXECUTE format('ALTER DATABASE %I SET search_path = public', current_database());
+         END $$;",
+    )
+    .execute(db.migrator())
+    .await
+    .expect("a migration can set a database default search_path");
+    let admin = db.admin_pool().await;
+    sqlx::raw_sql(SET_TENANT).execute(&admin).await.unwrap();
+    let problems = all_problems(&admin).await;
+    admin.close().await;
+    db.drop_database().await;
+    assert_reported(
+        &problems,
+        &[
+            "(every role): app.tenant_id=00000000-0000-0000-0000-000000000001: default for app.* / search_path not allowed",
+            "(every role): search_path=public: default for app.* / search_path not allowed",
         ],
     );
     assert_eq!(problems.len(), 2, "{problems:?}");
@@ -619,9 +873,9 @@ async fn the_guard_enforces_tenant_id_column_rules_and_composite_key_pairing() {
     assert_reported(
         &problems,
         &[
-            "weak_links: tenant_id must be NOT NULL",
-            "weak_links: tenant_id has no FOREIGN KEY (tenant_id) REFERENCES tenants (id)",
-            "weak_links_swapped_fk (weak_links -> user_memberships): must map tenant_id to tenant_id",
+            "public.weak_links: tenant_id must be NOT NULL",
+            "public.weak_links: tenant_id has no FOREIGN KEY (tenant_id) REFERENCES tenants (id)",
+            "weak_links_swapped_fk (public.weak_links -> public.user_memberships): must map tenant_id to tenant_id",
         ],
     );
     assert_eq!(problems.len(), 3, "{problems:?}");
