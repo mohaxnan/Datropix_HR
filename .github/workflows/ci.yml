@@ -30,25 +30,44 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
-      # Throwaway database for DB-backed tests (T-0009 onward). Credentials are CI-only and not a secret.
-      # The major version must match the one T-0009 pins for local/dev (infra/docker); see .github/CI.md.
+      # Throwaway database for the db crate's real-Postgres tests (T-0009, harness: backend/crates/db/src/testing.rs).
+      # Same server version as local dev (infra/docker/docker-compose.yml: postgres:17.6-alpine), pinned by the
+      # multi-arch index digest. Credentials are CI-only, for a container that lives as long as this job: not a secret.
       postgres:
-        image: postgres:18
+        image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
         env:
-          POSTGRES_USER: ci
-          POSTGRES_PASSWORD: ci
-          POSTGRES_DB: datropix_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-throwaway
+          POSTGRES_DB: postgres
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U ci -d datropix_ci"
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
     env:
-      DATABASE_URL: postgres://ci:ci@localhost:5432/datropix_ci
+      # Superuser URL the db test harness uses to bootstrap roles and create one database per test.
+      # Without a reachable server the db tests FAIL (they never skip).
+      TEST_DATABASE_ADMIN_URL: postgres://postgres:ci-throwaway@localhost:5432/postgres
+      # Password the harness gives app_migrator / app_user / app_worker inside the throwaway server.
+      TEST_DATABASE_ROLE_PASSWORD: ci-throwaway-roles
+      EXPECTED_POSTGRES_VERSION: "17.6"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: PostgreSQL service is up, reachable and the pinned version
+        run: |
+          # The runner image ships a psql client; the server is the service container above.
+          version=$(psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -Atc "SHOW server_version")
+          super=$(psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -Atc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+          echo "server_version=$version superuser=$super"
+          case "$version" in
+            "$EXPECTED_POSTGRES_VERSION"|"$EXPECTED_POSTGRES_VERSION "*) ;;
+            *) echo "::error::PostgreSQL service is $version, expected $EXPECTED_POSTGRES_VERSION (keep ci.yml and infra/docker in step)"; exit 1 ;;
+          esac
+          [ "$super" = "t" ] || { echo "::error::the admin URL is not a superuser (the db test harness needs one)"; exit 1; }
+          echo "### PostgreSQL service: $version, healthy, admin login OK" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: |
@@ -66,7 +85,7 @@ jobs:
 
       - name: Clippy (warnings are errors)
         working-directory: backend
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Test
         working-directory: backend
@@ -75,10 +94,11 @@ jobs:
       - name: RLS catalog test (T-0009)
         working-directory: backend
         run: |
-          if [ -f crates/db/tests/rls_catalog.rs ]; then
-            cargo test -p db --test rls_catalog --locked
+          # T-0009 named the guard tests/catalog.rs (not rls_catalog.rs as first planned in CI.md).
+          if [ -f crates/db/tests/catalog.rs ]; then
+            cargo test -p db --test catalog --locked
           else
-            echo "::notice title=RLS catalog test SKIPPED::backend/crates/db/tests/rls_catalog.rs does not exist yet (lands with T-0009). This step is NOT a pass."
+            echo "::notice title=RLS catalog test SKIPPED::backend/crates/db/tests/catalog.rs does not exist yet (lands with T-0009). This step is NOT a pass."
             echo "### RLS catalog test: SKIPPED (not built yet — T-0009)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -157,6 +177,10 @@ jobs:
       - name: Lint
         if: steps.ws.outputs.count != '0'
         run: npm run lint --workspaces --if-present
+
+      - name: Typecheck
+        if: steps.ws.outputs.count != '0'
+        run: npm run typecheck --workspaces --if-present
 
       - name: Test
         if: steps.ws.outputs.count != '0'

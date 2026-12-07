@@ -7,8 +7,8 @@ Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every pu
 
 | Job | What it proves | Fails when |
 |-----|----------------|-----------|
-| `rust` | Toolchain pinned by `rust-toolchain.toml`; `cargo fmt --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace`; RLS catalog test; smoke test | any format diff, any clippy warning, any failing test, or the api binary does not answer `GET /health` with `status: OK` and does not exit 0 after SIGTERM with the "shutdown signal received (sigterm)" and "api stopped" log lines |
-| `node` | `npm ci` (exact lockfile), then `lint`, `test`, `build` in every npm workspace that defines the script | lockfile out of date, or any lint/test/build failure |
+| `rust` | PostgreSQL service is up and is the pinned version; toolchain pinned by `rust-toolchain.toml`; `cargo fmt --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings`; `cargo test --workspace` (db tests on the real Postgres service); RLS catalog test; smoke test | the Postgres service is not 17.6 or not reachable as superuser, any format diff, any clippy warning, any failing test (a db test with no reachable Postgres FAILS, it never skips), or the api binary does not answer `GET /health` with `status: OK` and does not exit 0 after SIGTERM with the "shutdown signal received (sigterm)" and "api stopped" log lines |
+| `node` | `npm ci` (exact lockfile), then `lint`, `typecheck`, `test`, `build` in every npm workspace that defines the script | lockfile out of date, or any lint/typecheck/test/build failure |
 | `contract` | `npm run contract:check` (OpenAPI contract vs the server's served document) | the contract and the server disagree |
 | `private-paths` | No file from the private companion repo (ai-workspace/PRIVATE-REPO.md, ADR-0015) is in the public tree | a known private path (or `ai-workspace/conversations/**`, `ai-workspace/knowledge/jisr/**`, any `*.docx`) is tracked |
 | `ci-gate` | All jobs above ended with `success` | any job failed, was cancelled, or was skipped |
@@ -26,15 +26,21 @@ It turns on by itself when the owning card lands the file below. **Owning cards:
 
 | Step | Turns on when | Command CI runs | Owning card |
 |------|---------------|-----------------|-------------|
-| RLS catalog test | `backend/crates/db/tests/rls_catalog.rs` exists | `cargo test -p db --test rls_catalog --locked` (in `backend/`) | T-0009 |
+| RLS catalog test | `backend/crates/db/tests/catalog.rs` exists | `cargo test -p db --test catalog --locked` (in `backend/`) | T-0009 |
 | Contract drift check | root `package.json` has a `contract:check` script | `npm ci && npm run contract:check` (repo root; Rust toolchain + Node available) | T-0010 |
-| Node lint/test/build | at least one npm workspace (`web`, `packages/*`) has a `package.json` | `npm run lint\|test\|build --workspaces --if-present` | T-0011 |
+| Node lint/typecheck/test/build | at least one npm workspace (`web`, `packages/*`) has a `package.json` | `npm run lint\|typecheck\|test\|build --workspaces --if-present` | T-0011 |
 
 Notes for the owning cards:
-- **Database (T-0009):** the `rust` job has a throwaway PostgreSQL service. `DATABASE_URL=postgres://ci:ci@localhost:5432/datropix_ci`
-  (a superuser of that throwaway instance — CI only, not a secret). Tests must create their own roles/schema from it
-  (e.g. run migrations, then connect as `app_user`). The image is `postgres:18` — **provisional**: T-0009 pins the
-  project's PostgreSQL major version; the CI image must then be changed to match (claude-devops).
+- **Database (T-0009, wired by T-0030):** the `rust` job has a throwaway PostgreSQL service,
+  `postgres:17.6-alpine` pinned by digest — the same version as `infra/docker/docker-compose.yml`. Job env:
+  - `TEST_DATABASE_ADMIN_URL=postgres://postgres:ci-throwaway@localhost:5432/postgres` — superuser of that
+    throwaway instance (CI only, not a secret). The db harness (`backend/crates/db/src/testing.rs`) runs
+    `bootstrap/roles.sql` with it and creates one migrated database per test.
+  - `TEST_DATABASE_ROLE_PASSWORD=ci-throwaway-roles` — the password the harness gives the login roles.
+  - The first `rust` step checks the server answers as superuser and is exactly `17.6`; it fails otherwise.
+  - Without a reachable Postgres the db tests **fail** (by design, they never skip).
+  - **Changing the Postgres version** = one PR that changes the compose image, the CI `image:` (tag + digest; get the
+    digest with `docker buildx imagetools inspect postgres:<tag>`) and `EXPECTED_POSTGRES_VERSION` together.
   The catalog test also runs inside `cargo test --workspace`; the named step exists so the gate shows it explicitly.
 - **Contract (T-0010):** `contract:check` must exit non-zero on drift and must work on a clean checkout after `npm ci`
   (it may call `cargo`). It must not need secrets or network services.
@@ -64,7 +70,8 @@ When the plan allows it, on github.com:
 1. Open the repo → **Settings** → **Branches** → **Add classic branch protection rule**.
 2. **Branch name pattern:** `main`
 3. Tick **Require a pull request before merging**
-   - **Require approvals:** `1` (only after point "1 approving review" above is settled)
+   - **Require approvals:** `0` while every agent shares one GitHub account (review stays in `ai-workspace/reports/reviews/`).
+     Change it to `1` only after a second (reviewer) account exists — see point "1 approving review" above.
    - Tick **Dismiss stale pull request approvals when new commits are pushed**
 4. Tick **Require status checks to pass before merging**
    - Tick **Require branches to be up to date before merging**
@@ -74,14 +81,15 @@ When the plan allows it, on github.com:
 7. Leave **Allow force pushes** and **Allow deletions** unticked.
 8. Click **Create**.
 
-Same thing from a terminal (Owner only, after the plan change):
+Same thing from a terminal (Owner only, after the plan change). `required_approving_review_count` is `0` on purpose:
+with a single shared account, `1` means no PR can ever merge. Raise it to `1` only once a separate reviewer account exists.
 
 ```bash
 gh api -X PUT repos/mohaxnan/Datropix_HR/branches/main/protection --input - <<'JSON'
 {
   "required_status_checks": { "strict": true, "checks": [ { "context": "ci-gate" } ] },
   "enforce_admins": true,
-  "required_pull_request_reviews": { "required_approving_review_count": 1, "dismiss_stale_reviews": true },
+  "required_pull_request_reviews": { "required_approving_review_count": 0, "dismiss_stale_reviews": true },
   "required_conversation_resolution": true,
   "restrictions": null,
   "allow_force_pushes": false,
