@@ -45,7 +45,11 @@
 - Session end: update notebook, daily report with HANDOFF in `reports/daily/`.
 
 ## 5. Lessons learned (mistakes not to repeat, traps found)
-- (none yet)
+- Force-push / amend does NOT remove commits GitHub already received: they stay fetchable by SHA
+  (`gh api repos/<r>/commits/<sha>`) and are listed in Actions runs + PR force-push events. Before any
+  private→public flip, check old SHAs via the API, not only `git log --all` of a clone.
+- Verify every reachable commit with `git grep <pattern> <sha...>` and `git log -p <root>..` (not just tips);
+  also read PR bodies/comments and Actions run list — all become public.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - First real target: T-0009 (claude-db: roles, RLS, definer functions, isolation tests) — depends on
@@ -56,5 +60,13 @@
 1. Wait for claude-orch to create a security card (likely: security review of T-0009).
 2. Meanwhile (only if carded): threat-model the definer functions + session/cookie design from specs.
 
+## 7a. Open item (2026-12-07)
+- T-0037 pre-publication verification: NOT CLEAR (PR #5 comment). Blockers: old commits still served by
+  GitHub (recreate repo), T-0037 card quotes removed wording, CONSTRAINTS v1.6/ADR-0015 approval pending.
+  Gap: pre-redaction CONSTRAINTS v1.5 + agent defs not as files in the private repo. Re-verify after fixes.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
+- 2026-12-07 T-0037 re-verify of re-created repo: NOT CLEAR (N1 — GitHub test-merge commits carry the Owner's
+  personal e-mail; dangling ones stay served by SHA). B1/B2/B3/G1 closed. Comment posted on PR #5.
+  Lesson: check `refs/pull/*/merge` authors and Actions-log SHAs, not only branch commits.

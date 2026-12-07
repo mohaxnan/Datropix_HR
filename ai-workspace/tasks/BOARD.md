@@ -41,6 +41,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | T-0025 | API input hardening (no echo of user input) | claude-backend | — | ⬜ | P2 | T-0008 |
 | T-0026 | Web calls /health via generated client | claude-web | — | ⬜ | P2 | T-0010, T-0011 |
 | T-0027 | Design-lint gaps (mixed var values, SVG named colors, physical gradients, one-sided rtl:) | claude-web | — | ⬜ | P3 | T-0011 |
+| T-0030 | CI Postgres service for DB tests | claude-devops | claude-devops | ✅ | P1 | T-0013 |
 | T-0028 | CI touched-areas report (ADR-0014) | claude-devops | — | ⬜ | P1 | T-0013, T-0030 |
 | T-0029 | AREA.md maps: backend areas | claude-backend | — | ⬜ | P1 | T-0010 |
 | T-0031 | OpenAPI follow-ups (route registration) | claude-backend | — | ⬜ | P1 | T-0010 |
@@ -50,7 +51,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | T-0035 | /health checks the database | claude-backend | — | ⬜ | P1 | T-0009, T-0031 |
 | T-0036 | DB hardening (deferred T-0009 security S2/S3/S7/S8) | claude-db | — | ⬜ | P2 | T-0009 |
 | T-0016 | Phase 1 independent review | claude-qa | — | ⬜ | P1 | T-0008…T-0015 |
-| T-0037 | Public/private repo split (ADR-0015) | claude-devops | claude-devops | 🟣 | P1 | Owner decision 2026-12-07 |
+| T-0037 | Public/private repo split (ADR-0015) | claude-devops | claude-devops | ✅ | P1 | Owner decision 2026-12-07; public home = mohaxnan/Datropix_HR |
 
 ## Dependency graph (Phase 1)
 
