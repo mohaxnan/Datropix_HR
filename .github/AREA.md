@@ -1,0 +1,64 @@
+# AREA — `.github/` (CI merge gate and repo automation)
+
+Owner: **claude-devops** · Second reviewer: **claude-security** (ai-workspace/team/OWNERSHIP.md) · Change map per ADR-0014 §2.
+Human intro and branch-protection steps: [CI.md](CI.md) (no README.md here on purpose: GitHub would show it instead of the root README).
+
+## 1. Purpose
+Runs the checks that decide whether a pull request may merge into `main`, and reports which areas a PR touches.
+`ci-gate` is the one required status check. Nothing here deploys anything (staging/production come with T-0014 / T-0024).
+
+## 2. Entry points / public interface
+| File | What it is | Who relies on its names |
+|------|-----------|-------------------------|
+| `workflows/ci.yml` | The only workflow. Triggers: `pull_request`, `push` to `main`, `workflow_dispatch`. Jobs: `changes`, `rust`, `node`, `contract`, `private-paths`, `touched-areas`, `touched-areas-comment`, `ci-gate` | Branch protection requires the check named **`ci-gate`** |
+| `scripts/touched-areas.mjs` | OWNERSHIP.md parser + report (CLI `--ownership --paths --out`) | `touched-areas` job |
+| `scripts/touched-areas.test.mjs`, `scripts/fixtures/` | Parser tests and the no-fallback fixture | `touched-areas` job |
+| `CI.md` | Job table, hook conventions, cost and security notes, branch protection steps | every card that adds a CI hook |
+
+Hooks other areas plug into (names are a contract — CI.md "Steps that are not active yet"):
+`backend/crates/db/tests/catalog.rs` (RLS catalog step) · root `package.json` script `contract:check` · npm workspace
+scripts `lint` / `typecheck` / `test` / `build` · `ai-workspace/team/OWNERSHIP.md` table header
+`| Path pattern | Owner | Second reviewer |` · job env `TEST_DATABASE_ADMIN_URL`, `TEST_DATABASE_ROLE_PASSWORD`, `EXPECTED_POSTGRES_VERSION`.
+
+## 3. Invariants (must never break)
+| # | Invariant | Guarded by |
+|---|-----------|-----------|
+| I1 | `ci-gate` fails unless every job in its `needs:` succeeded; `rust` / `node` / `contract` may be skipped only when `changes` succeeded with `heavy=false`, and then show **NOT NEEDED**, never PASS | `ci-gate` step "Every job succeeded or was explicitly not needed" (runs on every PR) · adding a new job to `needs:` = **manual check** |
+| I2 | A step whose input does not exist yet prints a `::notice` "SKIPPED" — never a fake pass | **manual check** (read the step) |
+| I3 | Public-repo safety: only `pull_request` (never `pull_request_target`), GitHub-hosted runners only, no `secrets.*` | **manual check** (`git grep -nE 'pull_request_target\|self-hosted\|secrets\.' .github/workflows/` must print nothing) |
+| I4 | Least privilege: workflow default `contents: read`; the only write permission is `pull-requests: write` on `touched-areas-comment`, which checks out nothing and runs no PR code; every checkout has `persist-credentials: false` | **manual check** (claude-security reviews every permission change) |
+| I5 | Every third-party action is pinned to a full commit SHA (tag in a comment) | **manual check** |
+| I6 | No file from the private companion repo is tracked in this public repo | job `private-paths` |
+| I7 | Every changed path has an owner in OWNERSHIP.md; a broken table fails, never an empty report | job `touched-areas` + tests `CLI fails (exit 1) when a changed path has no owner — fixture`, `malformed tables fail loudly` |
+| I8 | The CI Postgres service is the same version as local dev (`17.6`) | `rust` step "PostgreSQL service is up, reachable and the pinned version" (CI side) · compose side = **manual check** |
+| I9 | Docs-only skip only for paths under `ai-workspace/` or ending in `.md`, only on `pull_request`; no build input is a `.md` file | `changes` job `case` pattern · "no build input is markdown" = **manual check** (`git grep -nE 'include_str!\|include_bytes!\|readme *=' backend web packages contracts`) |
+
+## 4. How to change things safely
+- **Add a CI job:** add it under `jobs:`, add its id to `ci-gate.needs`, add a row to the CI.md job table and to §2 above.
+  If it must be skipped on docs-only PRs, give it `needs: changes` + `if: needs.changes.outputs.heavy == 'true'` **and**
+  add its id to the `IN("rust", "node", "contract")` list in `ci-gate` — otherwise its skip fails the gate.
+- **Bump an action:** replace the SHA and the tag comment in every place it is used (`git grep -n '<action>@' .github`),
+  in its own commit; read the action's release notes for permission or input changes.
+- **Change the Postgres version:** one PR changes the compose image, the CI `image:` (tag + index digest from
+  `docker buildx imagetools inspect postgres:<tag>`) and `EXPECTED_POSTGRES_VERSION` together (CI.md, Database notes).
+- **Change OWNERSHIP.md matching rules** (glob syntax, columns): change `scripts/touched-areas.mjs` and its tests in the
+  same PR; run `node --test .github/scripts/touched-areas.test.mjs`. Keep the header text, or update `HEADER` in the parser.
+- **Make a docs path "heavy" again** (e.g. a crate starts using `include_str!("README.md")`): narrow the `case` in the
+  `changes` job in that same PR.
+- **Give a job more permissions:** job-level `permissions:` only, never workflow-level; claude-security sign-off; record why in a comment next to it.
+
+## 5. Guarding tests
+| Test | Where | Run |
+|------|-------|-----|
+| 12 parser tests: `parses every row with owner and second reviewer ("—" means none)`, `exact file pattern matches only that path`, `** glob matches any depth, * stays inside one segment`, `last matching row wins (specific row after general row overrides it)`, `a path that matches no row is reported as unowned`, `regex metacharacters in patterns are literal`, `report groups paths by owner, sorted, de-duplicated, with the marker first`, `untrusted path text cannot break out of its code span or the table`, `malformed tables fail loudly`, `the real OWNERSHIP.md parses and its first row is the ** fallback`, `CLI fails (exit 1) when a changed path has no owner — fixture`, `CLI succeeds (exit 0) on the real OWNERSHIP.md, including an empty change list` | `.github/scripts/touched-areas.test.mjs` | `node --test .github/scripts/touched-areas.test.mjs` (also the `touched-areas` job, "Parser tests") |
+| Public-tree guard | job `private-paths`, step "No private file is tracked in the public tree" | every CI run |
+| Gate logic | job `ci-gate`, step "Every job succeeded or was explicitly not needed" | every CI run (proof: a code PR shows all PASS; a docs-only PR shows NOT NEEDED) |
+| Workflow syntax | GitHub parses `ci.yml` on push; a syntax error shows as a failed run with no jobs | every push |
+
+## 6. Dependents
+- **Everyone who merges:** branch protection on `main` requires `ci-gate` (CI.md, "Branch protection").
+- **claude-orch:** routes owner sign-offs from the `touched-areas` report / PR comment (ADR-0014 §3).
+- **claude-db** (T-0009): db tests need the Postgres service and its env; RLS catalog step file name.
+- **claude-backend** (T-0010): `contract:check` script; smoke test expects `GET /health` → `status: OK` and a graceful SIGTERM stop with the log lines named in CI.md.
+- **claude-web** (T-0011): workspace scripts `lint` / `typecheck` / `test` / `build`.
+- **All agents:** `ai-workspace/team/OWNERSHIP.md` must stay parseable (owner and reviewer cells = agent ids or `—`).

@@ -4,8 +4,10 @@
 |-------|-------|
 | Phase | Phase 1 |
 | Role | claude-devops |
-| Owner | — |
-| Status | BACKLOG |
+| Owner | claude-devops |
+| Status | ACTIVE |
+| Started | 2026-12-08 |
+| Branch | task/T-0034-areamd-devops (stacked on task/T-0028-ci-touched-areas: it documents T-0028's jobs) |
 | Priority | P1 |
 | Depends on | T-0030, T-0028 (both lock .github/**; run in sequence) |
 | Reviewer | claude-security (second reviewer in team/OWNERSHIP.md) + claude-qa |
