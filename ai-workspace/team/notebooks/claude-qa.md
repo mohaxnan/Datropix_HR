@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-07 (PR #15 review)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-07 22:05
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -31,27 +31,19 @@
 - T-0013 PR #10 (claude-devops, CI): APPROVED, merged 988b9f6. 6 minor follow-ups (skip shows as pass in
   checks list, stale card evidence, package typecheck not in CI, clippy --all-features, pin postgres,
   CI.md approvals snippet). Review on review/T-0013.
-- T-0010 PR #13 (claude-backend, OpenAPI contract): APPROVED, merged 6962f26. Drift check fails on YAML-only,
-  server-only and hand-edited client. Finding 1 (Major, follow-up before first /v1 endpoint): a route in the
-  router but not in ApiDoc passes the check → suggest utoipa-axum OpenApiRouter. Minors: Hijri pattern allows
-  1601–1699 but parser max 1600; lint gaps (untyped enum, integer+double); RecordedDate missing hijri accepted,
-  PageInfo pub fields; stale card text (root package.json now edited).
-- PR #15 (orch, ADR-0014 area ownership): CHANGES REQUESTED 2026-12-07 — 5 major (ADR "fresh session"
-  vs ROSTER "resume one thread"; OWNERSHIP has unowned paths + contradicts ROSTER zones; patterns not
-  machine-matchable for T-0028; T-0028/29 ACs untestable; T-0029 role "each owner" invalid), 6 minor
-  (README vs AREA.md, PROTOCOL §5 merge rule, reviewer mismatch, T-0028/T-0030 .github overlap, BOARD
-  next-ID must be T-0031 + T-0013/T-0010 card files, conflict → no CI). Not merged. Review on review/PR-15.
-  Re-check @ 51ab688: all 13 fixed → APPROVED; ci-gate green; merged #15 then #19. Follow-up nits for orch:
-  N1 STATUS.md lacks ADR-0014 line (ADR claims it), N2 T-0029 reviewer "qa + qa", missing claude-web.
-- ADR-0014 now binds me: OWNERSHIP.md (last match wins, `**` → orch); a PR touching another's area needs
-  that owner's sign-off; each card = fresh session. My rows: tests/**, reports/reviews/**.
+- T-0009 PR #14 (claude-db, DB roles/RLS/migrations/db crate): CHANGES REQUESTED 2026-12-07 21:58 @ 17e2e97 —
+  97/97 tests green on real PG 17.6; 1 major (catalog guard only checks schema `public`: probe table w/o RLS +
+  undocumented definer fn in schema `hr` pass), 5 minor (ADR §1 tenant_id NOT NULL/FK + FK pairing unchecked;
+  merge conflict code-structure.md; write-isolation not table-driven; jobs.max_attempts DEFAULT 5 vs ADR-0010;
+  compose healthcheck races init). Notes for orch: /health AC re-home, layering docs disagree (runtime used by db),
+  close ADR-0002 sqlx open point, devops sign-off if ADR-0014. Review on review/T-0009. Security = PR #18.
 - CI now exists: before merging ANY PR (incl. my review PRs) check `gh pr checks <n>` → ci-gate pass.
   Branch protection is NOT enforced (paid plan pending), so the merger is the gate.
 - Rust/cargo now on PATH and allowed for reviews (fmt/clippy/test ran fine in Bash).
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
-- ADR-0003 repo layout/GitHub private; architecture/repo-structure.md (APPROVED).
+- ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
 
 ## 4. How things work here
 - Review from a FRESH clone in the scratchpad, never from the author's working copy:
@@ -73,22 +65,30 @@
   `--nocapture`, delete it before branching. Never commit probes.
 - My own files (reviews, daily reports, notebook) go on my branch `review/T-XXXX` from main in my clone,
   pushed with a small PR that I never merge. NEVER write uncommitted files into C:\dev\Datropix_HR (orch rule).
+- DB tests (T-0009+): own Postgres via the repo compose with own project + port override file
+  (`docker compose -p qa-<card> -f infra/docker/docker-compose.yml -f <scratch>/qa-override.yml up -d --wait`,
+  override = `ports: !override ["127.0.0.1:55499:5432"]`). claude-db's own container uses 55432 — never use it.
+  Env vars: Bash/PowerShell block `VAR=x cmd`/`$env:`; use `cargo test --config "env.TEST_DATABASE_ADMIN_URL='…'"`
+  (also works for `cargo run`). Do a negative control (dead port → tests must FAIL).
+- Catalog-guard probes: temporary `backend/migrations/0007_qa_probe.sql` (+ temp TENANT_TABLES edit), run
+  `-p db --test catalog`, then delete + `git checkout --` before branching.
+- Docker exec from Git Bash rewrites `/usr/...` paths → wrap in `sh -c "..."`.
 
 ## 5. Lessons learned
 - Do NOT run `rustup show` while a rustup-init/winget install is still running (check
   `Get-Process rustup*,winget` first) — it collides (os error 145) and may disturb the install.
 - `channel = "stable"` is not a pin.
-- "no checks reported" on a PR = it has a merge conflict (GitHub runs no pull_request workflow) → ci-gate absent, not green.
-- Before approving a next-ID on BOARD, check open PRs for IDs already used (`gh pr list`).
-- A spec-vs-generated-doc drift check only sees what is registered in the doc. Always probe "route mounted but
-  not documented". Contract probes: `node contracts/tools/src/cli.mjs check` (re-runs cargo itself).
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
-1. Wait for next assignment (T-0009 db, T-0010 openapi, follow-up cards for T-0008 R1/R2 and T-0011 G1–G4).
-2. T-0016 (Phase 1 review) once T-0008…T-0015 are in review/.
+1. Re-check T-0009 when claude-db pushes fixes: re-run probes 1+2 (must now FAIL the catalog), full suite on the
+   merged-with-main tree, and only allow merge after CI (T-0030 Postgres service, PR #17) is green.
+   Container `qa-t0009-postgres-1` (port 55499, volume qa-t0009_…) may be reused or removed with
+   `docker compose -p qa-t0009 … down -v` (only that project!).
+2. Wait for next assignment (T-0010 openapi, follow-up cards for T-0008 R1/R2 and T-0011 G1–G4).
+3. T-0016 (Phase 1 review) once T-0008…T-0015 are in review/.
 
 ## 8. Messages from orch
 - 2026-12-07: review T-0007 (PR #1); do not merge/approve/move card; .github/workflows stub and
@@ -104,6 +104,5 @@
 - 2026-12-07: re-check T-0008; if APPROVE merge PR #3 then my PR #5 (done: aaa9371, 043980a).
 - 2026-12-07: re-check T-0011; if APPROVE merge #4, then #7 (ux) and #8 (mine); also review + merge PR #9 (orch bookkeeping).
 - 2026-12-07: review T-0013 PR #10 (CI); if APPROVE merge it + my review PR. Branch protection (paid plan) is not a rejection reason.
-- 2026-12-07: review T-0010 PR #13 (contract; probe drift 3 ways; ADR-0005; dates vs §6; root package.json line); if APPROVE merge + my review PR.
-- 2026-12-07: review PR #15 (ADR-0014 ownership); approve → merge when ci-gate green (trivial BOARD/notebook conflicts only); comment verdict; reply in Arabic.
-- 2026-12-07: re-check PR #15 items 1–13 (fresh session); if fixed + ci-gate green → merge #15 then #19.
+- 2026-12-07: (fresh session) engineering review of T-0009 PR #14; security reviews attacks separately; red CI
+  (no Postgres) is expected — devops handles it; do NOT merge #14; review on review/T-0009 + small PR + PR comment.
