@@ -2,7 +2,7 @@
 
 Owner of this file: whoever changes the structure updates it in the same task.
 Target layout: architecture/repo-structure.md · layers: architecture/module-boundaries.md.
-Last updated: 2026-12-07 by claude-backend (T-0010).
+Last updated: 2026-12-07 by claude-db (T-0009; previous: claude-backend T-0010).
 
 ## Repo root + how to run locally
 - Repo: `C:\dev\Datropix_HR`. Rust toolchain pinned by root `rust-toolchain.toml` (1.100.1).
@@ -16,7 +16,8 @@ Last updated: 2026-12-07 by claude-backend (T-0010).
 | `crates/runtime` | 0 | Process runtime, used ONLY by bins (and later infra crates like `db`): env config (`RuntimeConfig`), JSON logging + PII redaction (`telemetry`), shutdown signal. Orchestrator decision PR #6. |
 | `bins/api` | top | Axum server: routes, middleware, extractors (`ApiJson`/`ApiPath`/`ApiQuery`), error rendering, `/openapi.json`, graceful shutdown; bin `dump-openapi` (prints the generated document, used by the contract check) |
 | `bins/worker` | top | Job runner skeleton (no jobs until the `jobs` crate, Phase 2) |
-| `crates/db`, `migrations/` | 0 | NOT YET — T-0009 (claude-db) |
+| `crates/db` | 0 | Infra (T-0009, claude-db): `Database` pool per runtime role, `TenantTx` (transaction-local `app.tenant_id`), `SystemTx` (definer calls), `DbError`, embedded migrations + `migrate` bin, `testing::TestDb` (feature `test-util`). Uses `runtime` for config. Details: `backend/crates/db/README.md` |
+| `migrations/` | — | `NNNN_<module>_<what>.sql`, linear, never edited after merge. Roles come first from `crates/db/bootstrap/roles.sql` |
 
 Domain and platform crates depend on `kernel` (and emit `tracing` events) but never on `runtime`.
 
@@ -112,6 +113,9 @@ Wire formats (decided in T-0010):
   `tests/logging.rs` (request_id + no PII) and `tests/logging_trace.rs` (TRACE, unfiltered).
 - `tests/extract.rs`: every rejection kind returns the standard body and never echoes the synthetic ID.
 - Time-dependent code takes a `&dyn Clock`; tests use `FakeClock`.
+- DB tests: `backend/crates/db/tests/` against a REAL Postgres (`db::testing::TestDb`, one throwaway
+  database per test, real `app_user`/`app_worker` logins). `tests/catalog.rs` is the CI guard for RLS,
+  policies, composite keys, isolation-test coverage and `SYSTEM_FUNCTIONS.md`.
 
 ## Commands (inside backend/)
 | What | Command |
@@ -121,7 +125,8 @@ Wire formats (decided in T-0010):
 | format check | `cargo fmt --all -- --check` |
 | lint | `cargo clippy --workspace --all-targets --all-features -- -D warnings` |
 | run api / worker | `cargo run -p api` · `cargo run -p worker` |
-| migrate | — (T-0009) |
+| local Postgres | `docker compose -f ../infra/docker/docker-compose.yml up -d --wait` (17.6, 127.0.0.1:55432) |
+| migrate | `cargo run -p db --bin migrate` (DATABASE_MIGRATOR_URL as app_migrator) |
 | generate client (repo root) | `npm --prefix contracts/tools run generate` |
 | contract check (repo root) | `npm --prefix contracts/tools run ci` (test + drift check + client typecheck) |
 
