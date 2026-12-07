@@ -91,7 +91,11 @@ or a path parameter name), never a client-chosen key. `details[].code` is one of
   conventions below. Change it FIRST, then regenerate the client, then implement the server.
 - The server serves its utoipa-generated document at `GET /openapi.json`; `cargo run -p api --bin dump-openapi`
   prints the same document without a server. Every route needs a `#[utoipa::path]` with a `default`
-  `ErrorResponse` and must be listed in `bins/api/src/openapi.rs`, and so must every schema in the YAML.
+  `ErrorResponse` and is registered ONLY as `.routes(routes!(handler))` in `bins/api/src/routes.rs::documented`
+  (utoipa-axum `OpenApiRouter`, T-0031): route and document entry are one registration. clippy
+  `disallowed-methods` forbids `Router::route`/`route_service`/`nest_service` (and the `OpenApiRouter` pass-throughs),
+  and a matched route missing from the document answers 500 at runtime. Every schema in the YAML must still be
+  listed in `bins/api/src/openapi.rs` (`ApiDoc` components).
 - `contracts/tools` lints the YAML, normalizes and diffs both documents, and checks the generated client is fresh.
   CI runs `npm --prefix contracts/tools run ci` (see contracts/tools/README.md).
 - `packages/api-client` is GENERATED (`npm --prefix contracts/tools run generate`): types + `createApiClient`.
