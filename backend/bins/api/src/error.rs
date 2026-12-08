@@ -4,7 +4,6 @@
 //! {"error": {"code": "NOT_FOUND", "message": "...", "request_id": "...", "details": []}}
 //! ```
 
-use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use kernel::{AppError, ErrorCode, FieldError, RequestId};
@@ -72,7 +71,7 @@ impl IntoResponse for ApiError {
                 details,
             },
         };
-        (status, Json(body)).into_response()
+        (status, crate::extract::ApiJson(body)).into_response()
     }
 }
 

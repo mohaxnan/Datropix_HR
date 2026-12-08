@@ -7,11 +7,11 @@
 //! must be listed below (the wire convention types too, even before an endpoint uses them), or
 //! the diff fails.
 
-use axum::Json;
 use axum::extract::State;
 use utoipa::OpenApi;
 
 use crate::error::{ErrorBody, ErrorResponse};
+use crate::extract::ApiJson;
 use crate::routes::AppState;
 use crate::routes::health::{HealthResponse, HealthStatus};
 
@@ -57,6 +57,6 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
-pub async fn openapi_json(State(state): State<AppState>) -> Json<utoipa::openapi::OpenApi> {
-    Json(state.openapi.as_ref().clone())
+pub async fn openapi_json(State(state): State<AppState>) -> ApiJson<utoipa::openapi::OpenApi> {
+    ApiJson(state.openapi.as_ref().clone())
 }
