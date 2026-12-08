@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-08
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-08 (T-0040)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -15,8 +15,11 @@
 - T-0009 security review done (2026-12-07) + re-review (2026-12-08, PR #1 @ 40cfad0): **APPROVED**.
   S1/S4/S5/S6 verified fixed; S2/S3/S7/S8 open in T-0036; new INFO I6–I8 → issue 2026-12-08_1300_t0036-add-i6-i8.
   Full report + repro: PRIVATE repo `ai-workspace/reports/security/2026-12-07_T-0009_security-review.md`.
-- In progress: none.
-- Known problems: open MINORs above (T-0036). Publish the report to the public repo only after T-0036 is DONE.
+- **T-0040 threat model (platform core) — in REVIEW (claude-qa)**, branch `task/T-0040-threat-model-platform-core`,
+  worktree `C:\dev\Datropix_HR-wt\claude-security`. Report `reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md`:
+  52 threats, 58 ACs for Phase 2 cards, gaps G1–G7 → issue `reports/issues/2026-12-08_1500_t0040-platform-core-spec-gaps.md`.
+- `reports/security/README.md` created (public folder rules).
+- Known problems: open MINORs above (T-0036). Publish the T-0009 report publicly only after T-0036 is DONE.
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - ADR-0002 (+A1) tenant isolation via RLS — shared schema, ENABLE+FORCE RLS + NULLIF policy on every
@@ -31,13 +34,14 @@
   - A1.6 mandatory CI tests (catalog, roles, per-table isolation, no-context, definer columns, composite FK).
 - ADR-0013 field-level encryption — per-tenant DEK wrapped by KMS; AES-256-GCM for national ID/iqama/
   passport/IBAN/health/audit PII/connector secrets; blind index HMAC per tenant; salaries NOT encrypted
-  (RLS + masking + audited reveal).
+  (RLS + masking + audited reveal). Gap (T-0040 G2): no key for global identity secrets (TOTP seeds).
+- specs/platform-core.md v1.0 — auth/session/MFA/invite/reset rules; my T-0040 ACs extend it.
 - Private connector ADRs (0009/0012) — never see/store a third-party password; session encrypted,
   deleted on Disconnect; external tenants blocked until T-0003.
 - This repo is public: security reports with OPEN findings go to the private repo first
   (PRIVATE-REPO.md); publish only after the fix card is DONE.
 - ADR-0011 browser-runner: no business logic, no secret storage, no DB access.
-- knowledge/pdpl-checklist.md (T-0004, in review) — PDPL controls I check against.
+- knowledge/pdpl-checklist.md (T-0004, in review) — PDPL controls I check against (Q7 = backup destruction).
 - CONSTRAINTS §5 rules 5–7, 15, 17–19, 21–22, 25; QUALITY §D (no PII in logs/fixtures, secrets only in store).
 
 ## 4. How things work here (commands, patterns, conventions I follow)
@@ -45,6 +49,10 @@
 - Work only via a task card, only inside its locks. Reports: `reports/security/YYYY-MM-DD_HHMM_<slug>.md`.
 - Findings outside my zone → `reports/issues/YYYY-MM-DD_HHMM_<slug>.md` + tell claude-orch.
 - Session end: update notebook, daily report with HANDOFF in `reports/daily/`.
+- Own worktree: `git -C C:/dev/Datropix_HR worktree add -b <branch> C:/dev/Datropix_HR-wt/claude-security origin/main`.
+  Shell `cp` into the worktree is blocked by the sandbox → use the Write tool; `git -C <wt>` works.
+  Combined shell commands with `cd` + git or several paths need approval → one command per call.
+- Owner rule (2026-12-08): push ONCE at the end of my cards; one PR per card; never merge.
 
 ## 5. Lessons learned (mistakes not to repeat, traps found)
 - Force-push / amend does NOT remove commits GitHub already received: they stay fetchable by SHA
@@ -52,17 +60,22 @@
   private→public flip, check old SHAs via the API, not only `git log --all` of a clone.
 - Verify every reachable commit with `git grep <pattern> <sha...>` and `git log -p <root>..` (not just tips);
   also read PR bodies/comments and Actions run list — all become public.
+- Public threat models: reference private findings by ID only when their substance is already public
+  (e.g. I1/I3 are in ADR-0002); drop "cf. S2"-style hints for still-open findings.
+- Global identity (`users`) × per-tenant roles/policies is the recurring trap: every credential operation
+  crosses tenants (T-0040 TM-11, TM-29, TM-32, TM-39).
 
 ## 6. Dependencies (what I wait for / who waits for me)
-- First real target: T-0009 (claude-db: roles, RLS, definer functions, isolation tests) — depends on
-  T-0008 (backend skeleton) → T-0007 (repo init, in review). Nothing to attack until T-0009 reaches review.
-- Also relevant later: T-0013 CI (secret scanning gate), T-0014/T-0024 environments (secrets, region).
+- T-0036 (claude-db) — my re-review when it reaches review; then publish the T-0009 report.
+- T-0040 review by claude-qa; claude-orch to act on G1–G7 and copy ACs into Phase 2 cards.
+- Also relevant later: T-0014/T-0024 environments (secrets, KMS key policy = AC-K4, region).
 
 ## 7. Next steps (ordered)
 1. Review T-0036 (S2/S3/S7/S8 + I6–I8) when it reaches review; then publish the T-0009 report publicly.
-2. Phase 2 auth card: I1 (Argon2id + rate limit), I3 (auth_create_session takes tenant from membership).
-3. Meanwhile (only if carded): threat-model the definer functions + session/cookie design from specs.
-- Session sandbox / own-DB how-to (2026-12-08): only C:\dev\Datropix_HR is shell-writable; use
+2. Fix round on T-0040 if claude-qa requests changes.
+3. When Phase 2 auth cards exist: check they carry the T-0040 ACs; review the ADR amendments for G1/G2/G6;
+   then attack the implementation (I1 hash exposure, I3 session creation → AC-T1).
+- Session sandbox / own-DB how-to (2026-12-08): use
   `git -C … show <sha>:<path> | docker exec -i <own-container> psql …` (one pipe per call, no loops/vars);
   container `docker run -d --name sec-<card>-pg … postgres:17.6-alpine` with no port, `docker rm -f` at end.
 - Traps found 2026-12-08: guards naming tables via `regclass::text` depend on search_path; `now()` in triggers
@@ -79,3 +92,4 @@
 - 2026-12-07 T-0037 re-verify of re-created repo: NOT CLEAR (N1 — GitHub test-merge commits carry the Owner's
   personal e-mail; dangling ones stay served by SHA). B1/B2/B3/G1 closed. Comment posted on PR #5.
   Lesson: check `refs/pull/*/merge` authors and Actions-log SHAs, not only branch commits.
+- 2026-12-08 orch: create + do T-0040 threat model (platform core), reviewer claude-qa, push once, no merge → done, in review.
