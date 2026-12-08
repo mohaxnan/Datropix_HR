@@ -3,8 +3,11 @@
 // - Tailwind arbitrary values like `bg-[#fff]`, `rounded-[3px]`, `font-[Tahoma]`, `[color:red]`, `bg-[${v}]`;
 // - Tailwind DEFAULT palette colors (`text-red-500`, `bg-white`): the palette is reset, so they would
 //   silently produce no CSS — fail loudly instead;
-// - inline `style={{…}}` values that are not design tokens. Allowed: `var(--token)` strings, and custom
-//   properties (`'--progress': value`) that a token-aware utility consumes (`w-(--progress)`).
+// - inline `style={{…}}` values that are not design tokens. Allowed: exactly one `var(--token)` string
+//   (`var(--font-sans), Tahoma` fails), and custom properties (`'--progress': value`) that a token-aware
+//   utility consumes (`w-(--progress)`);
+// - SVG color attributes with a literal color (`fill="red"`, `stroke="#000"`): only currentColor, none,
+//   transparent, inherit, url(#id) or var(--token).
 // Allowed: token utilities (`bg-primary`) and CSS-variable shorthands (`w-(--sidebar-width)`).
 import { stringValueOf, tokensOf, utilityOf } from './class-tokens.js';
 
@@ -22,6 +25,22 @@ const DEFAULT_PALETTE_COLOR = new RegExp(
 );
 
 const TOKEN_VARIABLE = /^var\(--[\w-]+\)$/;
+
+/** SVG presentation attributes that take a color (`fill="red"` would bypass the palette). */
+const SVG_COLOR_ATTRIBUTES = new Set([
+  'fill',
+  'stroke',
+  'color',
+  'stopColor',
+  'stop-color',
+  'floodColor',
+  'flood-color',
+  'lightingColor',
+  'lighting-color',
+]);
+/** Values that carry no hard-coded color: inherit the text color, nothing, a gradient/pattern id, or a token. */
+const SVG_ID_REFERENCE = /url\(#[\w-]+\)/g;
+const SVG_COLOR_ALLOWED =/^(?:currentColor|none|transparent|inherit|url\(#[\w-]+\)|var\(--[\w-]+\))$/;
 
 function propertyKeyOf(property) {
   if (property.key.type === 'Identifier') return property.key.name;
@@ -44,6 +63,8 @@ export default {
         'Inline style must be an object literal of design tokens: use `var(--token)` values or custom properties (`--name`).',
       inlineStyleValue:
         'Inline style "{{key}}" has a hard-coded value; use a token utility class, `var(--token)`, or set a custom property (`--name`) consumed by a utility.',
+      svgColor:
+        'SVG attribute {{name}}="{{value}}" is a hard-coded color; use currentColor (with a text-* token class), none, url(#id) or var(--token).',
     },
   },
   create(context) {
@@ -57,7 +78,9 @@ export default {
     function checkString(node) {
       const text = stringValueOf(node);
       if (text === null || isHrefOrId(node)) return;
-      if (HEX_COLOR.test(text) || COLOR_FUNCTION.test(text)) {
+      // `url(#fade)` references an SVG gradient/pattern id, not a color (`#fade` looks like hex).
+      const withoutIdReferences = text.replace(SVG_ID_REFERENCE, '');
+      if (HEX_COLOR.test(withoutIdReferences) || COLOR_FUNCTION.test(withoutIdReferences)) {
         context.report({ node, messageId: 'color', data: { text: text.slice(0, 60) } });
       }
       for (const token of tokensOf(text)) {
@@ -68,6 +91,16 @@ export default {
           context.report({ node, messageId: 'palette', data: { token } });
         }
       }
+    }
+
+    function checkSvgColor(attribute) {
+      if (attribute.name.type !== 'JSXIdentifier' || !SVG_COLOR_ATTRIBUTES.has(attribute.name.name)) return;
+      const value =
+        attribute.value?.type === 'JSXExpressionContainer' ? attribute.value.expression : attribute.value;
+      // A variable or prop cannot be judged here; a literal string (or template) can.
+      const text = value ? stringValueOf(value) : null;
+      if (text === null || SVG_COLOR_ALLOWED.test(text.trim())) return;
+      context.report({ node: attribute, messageId: 'svgColor', data: { name: attribute.name.name, value: text.slice(0, 40) } });
     }
 
     function checkInlineStyle(attribute) {
@@ -92,6 +125,13 @@ export default {
       }
     }
 
-    return { Literal: checkString, TemplateLiteral: checkString, JSXAttribute: checkInlineStyle };
+    return {
+      Literal: checkString,
+      TemplateLiteral: checkString,
+      JSXAttribute(attribute) {
+        checkSvgColor(attribute);
+        checkInlineStyle(attribute);
+      },
+    };
   },
 };
