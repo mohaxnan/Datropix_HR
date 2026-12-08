@@ -3,6 +3,12 @@
 // Fixture tests: lint-rules/stylelint-config.test.js (one bad case per rule).
 const FOUR_VALUES = '/^\\S+\\s+\\S+\\s+\\S+\\s+\\S+$/';
 const LEFT_OR_RIGHT = '/\\b(left|right)\\b/';
+// A linear gradient at an angle other than 0/180 (vertical) has a horizontal part that does not flip in RTL.
+const HORIZONTAL_GRADIENT_ANGLE = '/linear-gradient\\(\\s*(?!(0|180)deg\\b)-?[\\d.]+(deg|grad|rad|turn)\\b/';
+// Exactly one token variable, nothing mixed in (`var(--font-sans), Tahoma` or `var(--radius-card) 3px` fail).
+const ONE_FONT_TOKEN = '/^var\\(--font-[\\w-]+\\)$/';
+const ONE_RADIUS_TOKEN = '/^var\\(--radius-[\\w-]+\\)$/';
+const ONE_TOKEN = '/^var\\(--[\\w-]+\\)$/';
 
 /** @type {import('stylelint').Config} */
 export default {
@@ -24,16 +30,17 @@ export default {
       clear: ['left', 'right'],
       // 4-value shorthands set left and right separately = physical; use the logical longhands.
       '/^(margin|padding|inset|scroll-margin|scroll-padding|border-width|border-color|border-style)$/': [FOUR_VALUES],
-      '/^(background|background-position|background-position-x|mask|mask-position|object-position|transform-origin|perspective-origin)$/':
-        [LEFT_OR_RIGHT],
+      // `left`/`right` also catches gradients `to right` / `to top left`.
+      '/^(background|background-image|background-position|background-position-x|(-webkit-)?mask|(-webkit-)?mask-image|mask-position|border-image|border-image-source|list-style-image|object-position|transform-origin|perspective-origin)$/':
+        [LEFT_OR_RIGHT, HORIZONTAL_GRADIENT_ANGLE],
       // Horizontal translation does not flip in RTL.
       transform: ['/translateX\\(/', '/translate3d\\(/', '/translate\\(/'],
     },
     'declaration-property-value-allowed-list': {
-      'font-family': ['/^var\\(--font-/'],
+      'font-family': [ONE_FONT_TOKEN],
       // Every radius property, physical or logical (border-start-start-radius, ...), only via tokens.
-      '/radius$/': ['/^var\\(--radius-/', '0'],
-      translate: ['/^var\\(/', 'none', '0'],
+      '/radius$/': [ONE_RADIUS_TOKEN, '0'],
+      translate: [ONE_TOKEN, 'none', '0'],
     },
   },
 };
