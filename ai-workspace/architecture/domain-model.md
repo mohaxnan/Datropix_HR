@@ -130,6 +130,13 @@ deduction cap 50% (Art 93). All stored as dated, versioned rule tables so a law 
 ## 9. Not stored (PDPL minimization)
 religion, criminal record, disability, medical details, document scans by default (pdpl-checklist §7).
 
+Rules that differ by religion are applied **without a religion field** (decision 2026-12-08, from claude-qa issue 2026-12-08_1400):
+- **Ramadan working hours** (Art. 98, R-WH-02): a per-employee schedule assignment "Ramadan reduced hours applies",
+  set by HR (default ON, legal basis `law`, audited), read by the time module. Because the flag can reveal religion,
+  it is treated as SENSITIVE: restricted role, DPIA, and lawyer question Q4 answered before Phase 4.
+- **Iddah leave** (Art. 160, R-OL-04): HR chooses the duration per leave request from the two statutory values
+  (same pattern as Hajj eligibility). Nothing about religion is stored on the employee.
+
 ## 10. Gov fields: target tables (from claude-qa review m5)
 The gov-integrations §8 fields go in through the Phase 2 and Phase 4 migrations, not T-0009:
 - establishment fields #1–7 → `LegalEntity` (+ `national_address`)

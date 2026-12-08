@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-07
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-08
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -12,9 +12,11 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
-- Built and working: nothing yet — notebook created at onboarding (2026-12-07).
-- In progress: none. No card in tasks/ is assigned to claude-security yet.
-- Known problems: none recorded.
+- T-0009 security review done (2026-12-07) + re-review (2026-12-08, PR #1 @ 40cfad0): **APPROVED**.
+  S1/S4/S5/S6 verified fixed; S2/S3/S7/S8 open in T-0036; new INFO I6–I8 → issue 2026-12-08_1300_t0036-add-i6-i8.
+  Full report + repro: PRIVATE repo `ai-workspace/reports/security/2026-12-07_T-0009_security-review.md`.
+- In progress: none.
+- Known problems: open MINORs above (T-0036). Publish the report to the public repo only after T-0036 is DONE.
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - ADR-0002 (+A1) tenant isolation via RLS — shared schema, ENABLE+FORCE RLS + NULLIF policy on every
@@ -57,8 +59,14 @@
 - Also relevant later: T-0013 CI (secret scanning gate), T-0014/T-0024 environments (secrets, region).
 
 ## 7. Next steps (ordered)
-1. Wait for claude-orch to create a security card (likely: security review of T-0009).
-2. Meanwhile (only if carded): threat-model the definer functions + session/cookie design from specs.
+1. Review T-0036 (S2/S3/S7/S8 + I6–I8) when it reaches review; then publish the T-0009 report publicly.
+2. Phase 2 auth card: I1 (Argon2id + rate limit), I3 (auth_create_session takes tenant from membership).
+3. Meanwhile (only if carded): threat-model the definer functions + session/cookie design from specs.
+- Session sandbox / own-DB how-to (2026-12-08): only C:\dev\Datropix_HR is shell-writable; use
+  `git -C … show <sha>:<path> | docker exec -i <own-container> psql …` (one pipe per call, no loops/vars);
+  container `docker run -d --name sec-<card>-pg … postgres:17.6-alpine` with no port, `docker rm -f` at end.
+- Traps found 2026-12-08: guards naming tables via `regclass::text` depend on search_path; `now()` in triggers
+  is tx start (use `clock_timestamp()`); PG17 blocks `ALTER ROLE self SET app.tenant_id`, DB owner can `ALTER DATABASE SET`.
 
 ## 7a. Open item (2026-12-07)
 - T-0037 pre-publication verification: NOT CLEAR (PR #5 comment). Blockers: old commits still served by
@@ -67,6 +75,7 @@
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
+- 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
 - 2026-12-07 T-0037 re-verify of re-created repo: NOT CLEAR (N1 — GitHub test-merge commits carry the Owner's
   personal e-mail; dangling ones stay served by SHA). B1/B2/B3/G1 closed. Comment posted on PR #5.
   Lesson: check `refs/pull/*/merge` authors and Actions-log SHAs, not only branch commits.
