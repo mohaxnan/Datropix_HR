@@ -10,7 +10,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 
 | ID | Title | Role | Owner | Status | Prio | Depends on |
 |----|-------|------|-------|--------|------|------------|
-| T-0001 | Check product name candidates | claude-research | claude-research | 🟠 | P2 | — (blocked: no web access in session, issue 2026-12-08) |
+| T-0001 | Check product name candidates | claude-research | claude-research | 🟣 (PR #8; .sa + SAIP = Owner by hand) | P2 | — |
 | T-0002 | Cloud provider research (AWS vs Azure) | claude-research | claude-research | ✅ | P1 | — |
 | T-0003 | Third-party API terms + lawyer questions (private) | claude-research | claude-research | 🟠 | P1 | — (blocked: no web access in session; partial work in private repo) |
 | T-0004 | PDPL compliance checklist | claude-research | claude-research | 🔵 changes requested (QA 2026-12-08) | P1 | — |
@@ -42,7 +42,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | T-0026 | Web calls /health via generated client | claude-web | — | ⬜ | P2 | T-0010, T-0011 |
 | T-0027 | Design-lint gaps (mixed var values, SVG named colors, physical gradients, one-sided rtl:) | claude-web | — | ⬜ | P3 | T-0011 |
 | T-0030 | CI Postgres service for DB tests | claude-devops | claude-devops | ✅ | P1 | T-0013 |
-| T-0028 | CI touched-areas report (ADR-0014) | claude-devops | — | ⬜ | P1 | T-0013, T-0030 |
+| T-0028 | CI touched-areas report (ADR-0014) | claude-devops | claude-devops | 🟣 | P1 | T-0013, T-0030 |
 | T-0029 | AREA.md maps: backend areas | claude-backend | — | ⬜ | P1 | T-0010 |
 | T-0031 | OpenAPI follow-ups (route registration) | claude-backend | — | ⬜ | P1 | T-0010 |
 | T-0032 | AREA.md maps: db areas | claude-db | — | ⬜ | P1 | T-0009 |
