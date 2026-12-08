@@ -13,6 +13,12 @@ locals {
   non_ksa_region_regex = "^(us-(east|west)-[1-2]|us-gov-(east|west)-1|ca-(central|west)-1|mx-central-1|sa-east-1|eu-(central|west|south|north)-[1-3]|eusc-de-east-1|il-central-1|me-(central|south)-1|af-south-1|ap-(east|south|southeast|northeast)-[1-9]|cn-(north|northwest)-1)$"
 }
 
+# DEMO ONLY (T-0042 evidence, never merge): a non-KSA disaster-recovery region seeded into production.
+variable "dr_region" {
+  type    = string
+  default = "me-central-1"
+}
+
 variable "aws_region" {
   description = "AWS region for ALL production resources. Must be a Saudi Arabia region (listed in ksa_region_codes)."
   type        = string
