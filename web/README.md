@@ -2,6 +2,7 @@
 
 React + Vite + TypeScript web app, Arabic RTL first. Owner: claude-web (skeleton: T-0011).
 Specs: `ai-workspace/architecture/design-system.md`, `extensibility.md`, `repo-structure.md`.
+Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
 
 ## Commands (from the repo root)
 | Command | What |
@@ -13,14 +14,27 @@ Specs: `ai-workspace/architecture/design-system.md`, `extensibility.md`, `repo-s
 | `npm run lint -w @datropix/web` | ESLint (incl. design-system rules) + Stylelint |
 | `npm test --workspaces` | all workspace tests (web, design-tokens, i18n) |
 
+## Talking to the API (T-0026)
+- Screens reach the API only through the generated client (`packages/api-client`) via `useApiClient()`
+  (`src/lib/api.tsx`); no hand-written `fetch`. The browser calls the API on the web origin (no CORS, no API
+  address in the bundle).
+- `vite dev` / `vite preview` forward `/health` and `/v1` to `WEB_API_PROXY_TARGET` (shell env, read only by
+  `vite.config.ts`, never sent to the browser; default `http://127.0.0.1:8080` = the API's default bind address).
+- Manual check against a local API: 1) start the API (`cargo run -p api`, listens on `API_BIND_ADDR`, default
+  `127.0.0.1:8080`); 2) `npm run dev -w @datropix/web`; 3) the top bar shows "متصل / Connected". Stop the API →
+  within 60 s (or after "re-check") it shows "غير متاح / Unavailable" with a re-check button. When the API runs but its
+  database does not (T-0035 contract: 503 `SERVICE_UNAVAILABLE`, `details: [{field: database, code: UNAVAILABLE}]`)
+  it shows "البيانات غير متاحة مؤقتاً / Data temporarily unavailable". Each state also has its own icon shape
+  (check / triangle / X / spinner), so colour is never the only signal (WCAG 1.4.1). Polling pauses while the tab is hidden and re-checks when it is shown again.
+
 ## Layout
 | Path | What |
 |------|------|
 | `src/app/` | `App` (lazy page routes), providers (i18n, Radix direction, Motion, `AppErrorBoundary`), `i18n.ts`, `layout/` (AppShell, SideNav, MobileNav drawer, NavLinks, TopBar) |
 | `src/modules/<module>/` | one folder per product module (mirrors backend modules), each page lazy-loaded; today only `home` |
 | `src/components/ui/` | shadcn/ui primitives, adapted to tokens + logical CSS (`components.json` for the CLI) |
-| `src/components/common/` | shared composed components (LanguageSwitcher) |
-| `src/lib/` | `cn()`; later: API client wrapper, dates, money, permissions |
+| `src/components/common/` | shared composed components (LanguageSwitcher, ApiStatus) |
+| `src/lib/` | `cn()`, API client provider (`api.tsx`), `/health` check hook (`apiHealth.ts`); later: dates, money, permissions |
 | `src/styles/globals.css` | imports Tailwind + generated `@datropix/design-tokens/tokens.css` |
 | `lint-rules/` | local ESLint plugin `datropix`, RuleTester tests, Stylelint fixture tests (excluded from Tailwind scanning) |
 | `scripts/` | build guards: `check-built-css.js`, `check-bundle-budget.js` |

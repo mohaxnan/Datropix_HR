@@ -22,8 +22,8 @@ backlog/  ──claim──▶  active/  ──submit──▶  review/  ──a
 | tasks/review/  | Work finished, waiting for an independent review | the owner agent |
 | tasks/done/    | Reviewed, acceptance criteria verified | the reviewer (or claude-orch) |
 
-tasks/BOARD.md is the one-page view of all cards. Whoever moves a card updates
-its row in BOARD.md in the same step.
+tasks/BOARD.md is the one-page view of all cards. Authors move the card file only; claude-orch
+syncs BOARD.md in batches (§5). Do not edit BOARD.md yourself.
 
 ---
 
@@ -34,7 +34,7 @@ its row in BOARD.md in the same step.
 2. Check the `Files / areas locked` list does not overlap any card in active/ or review/.
 3. Edit the card: set `Owner`, `Status: ACTIVE`, `Started`.
 4. Move the file to tasks/active/.
-5. Update its row in tasks/BOARD.md.
+5. Do not edit tasks/BOARD.md — claude-orch syncs it from the card folders (§5).
 
 If two agents claim the same card, the earlier `Started` time wins; the other agent stops
 and picks something else.

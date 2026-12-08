@@ -146,3 +146,4 @@ pin `break_glass_psql_image` by digest at first apply.
 - 2026-12-09 claude-devops: fix round 2 (QA #30: hard non-KSA deny-list + tftests, G7 cross-region paths, alert_emails required, restore outputs, G4 patterns); → review
 
 - 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)
+- 2026-12-09 claude-orch: IaC merged, not applied; first apply + post-apply ACs moved to T-0046 (Phase 3 gate)
