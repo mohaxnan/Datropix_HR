@@ -145,6 +145,64 @@ test('Cargo.toml [lints.clippy] = "allow" and rustflags -A in .cargo/config.toml
   assert.equal(run(repo).violations.length, 1);
 });
 
+// --- Second-round forms (PR #41 review, claude-qa + claude-security). Seeded violations, one per form. ---
+
+test('rustc group `warnings` in an allow/expect/cfg_attr attribute fails, even in a listed file', () => {
+  assert.deepEqual(scanRust('#[allow(warnings)]\nfn f() {}'), [{ line: 1, lint: 'warnings' }]);
+  assert.equal(scanRust('#![expect(warnings)]')[0].lint, 'warnings');
+  assert.equal(scanRust('#[cfg_attr(test, allow(unused, warnings))]')[0].lint, 'warnings');
+  assert.deepEqual(scanRust('#[deny(warnings)]\n#[allow(clippy::warnings_like_name)]'), []);
+  const r = run(fixture({ ...CLEAN, 'backend/bins/api/tests/probe.rs': '#![allow(warnings)]\n' }));
+  assert.equal(r.violations.length, 1);
+  assert.match(r.violations[0].why, /`warnings`/);
+});
+
+test('lint attribute built from a macro metavariable fails (definition and call site)', () => {
+  const seeded = [
+    'macro_rules! m { ($l:ident, $i:item) => { #[allow(clippy::$l)] $i }; }',
+    'm!(disallowed_methods, fn f() {});',
+  ].join('\n');
+  const hits = scanRust(seeded);
+  assert.deepEqual(hits.map((h) => h.lint).sort(), ['bare-lint-name', 'macro-built']);
+  assert.equal(scanRust('macro_rules! m { ($($t:tt)*) => { #[allow($($t)*)] fn f() {} }; }')[0].lint, 'macro-built');
+  // whole attribute passed in by the caller: the caller's tokens are caught outside the attribute
+  assert.equal(scanRust('m!(allow(warnings), fn f() {});')[0].lint, 'bare-lint-name');
+  assert.equal(scanRust('m!(allow(clippy::all), fn f() {});')[0].lint, 'bare-lint-name');
+  const r = run(fixture({ ...CLEAN, 'backend/bins/api/tests/probe.rs': seeded }));
+  assert.equal(r.violations.length, 2, 'never allowed, even in a listed file');
+});
+
+test('the usual $(#[$meta])* pass-through and comments/strings are not switch-offs', () => {
+  assert.deepEqual(scanRust('macro_rules! id { ($(#[$meta:meta])* $n:ident) => { $(#[$meta])* pub struct $n; }; }'), []);
+  assert.deepEqual(scanRust('// #[allow(clippy::disallowed_methods)] disallowed_types\n/* allow(warnings) /* nested */ */\nfn f() {}'), []);
+  assert.deepEqual(scanRust('#[doc = "allow(clippy::disallowed_methods)"]\nconst S: &str = r#"disallowed_types"#;\nconst C: char = \'"\';'), []);
+  // a string or char before a real attribute on the same line does not hide it
+  assert.equal(scanRust('const S: &str = "//"; const C: char = \'"\'; #[allow(clippy::disallowed_methods)] fn f() {}').length, 1);
+});
+
+test('TOML dotted keys and inline tables under [lints] / [workspace.lints] fail', () => {
+  assert.deepEqual(scanToml('[lints]\nclippy.disallowed_methods = "allow"\n'), [{ line: 2, lint: 'disallowed_methods' }]);
+  assert.equal(scanToml('[workspace.lints]\nclippy = { disallowed_types = "allow" }\n')[0].lint, 'disallowed_types');
+  assert.equal(scanToml('[workspace]\nlints.clippy.all = { level = "allow", priority = -1 }\n')[0].lint, 'all');
+  assert.equal(scanToml('lints = { clippy = { style = "allow" } }\n')[0].lint, 'style');
+  assert.equal(scanToml('[lints.clippy.disallowed_methods]\nlevel = "allow"\n')[0].lint, 'disallowed_methods');
+  assert.equal(scanToml('[lints.rust]\nwarnings = "allow"\n')[0].lint, 'warnings');
+  assert.equal(scanToml('[build]\nrustflags = ["-A", "warnings"]\n')[0].lint, 'warnings');
+  assert.deepEqual(scanToml('[lints]\nworkspace = true\n[lints.clippy]\nunwrap_used = "allow"\nall = "warn"\n'), []);
+});
+
+test('repo-root .cargo/config[.toml] is scanned; #[path] in backend/ fails', () => {
+  for (const name of ['config.toml', 'config']) {
+    const repo = fixture({ ...CLEAN, [`.cargo/${name}`]: '[build]\nrustflags = ["-A", "clippy::disallowed_methods"]\n' });
+    const r = run(repo);
+    assert.equal(r.violations.length, 1, name);
+    assert.equal(r.violations[0].file, `.cargo/${name}`);
+  }
+  const r = run(fixture({ ...CLEAN, 'backend/crates/kernel/src/lib.rs': '#[path = "../../x.rs"]\nmod x;\n' }));
+  assert.equal(r.violations.length, 1);
+  assert.equal(r.violations[0].lint, 'path-attr');
+});
+
 test('target/ is not scanned', () => {
   const repo = fixture({ ...CLEAN, 'backend/target/debug/build/x/out/gen.rs': '#![allow(clippy::disallowed_methods)]\n' });
   assert.deepEqual(run(repo).violations, []);
