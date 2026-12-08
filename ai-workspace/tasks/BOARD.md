@@ -44,7 +44,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | T-0038 | Shared screen states (loading/empty/error/denied/stale) | claude-web | claude-web | 🟣 | P1 | T-0011, T-0012 |
 | T-0030 | CI Postgres service for DB tests | claude-devops | claude-devops | ✅ | P1 | T-0013 |
 | T-0028 | CI touched-areas report (ADR-0014) | claude-devops | claude-devops | 🟣 | P1 | T-0013, T-0030 |
-| T-0029 | AREA.md maps: backend areas | claude-backend | — | ⬜ | P1 | T-0010 |
+| T-0029 | AREA.md maps: backend areas | claude-backend | claude-backend | ✅ | P1 | T-0010 |
 | T-0031 | OpenAPI follow-ups (route registration) | claude-backend | claude-backend | ✅ | P1 | T-0010 |
 | T-0032 | AREA.md maps: db areas | claude-db | claude-db | 🟣 | P1 | T-0009 |
 | T-0033 | AREA.md maps: web areas | claude-web | — | ⬜ | P1 | T-0011 |
