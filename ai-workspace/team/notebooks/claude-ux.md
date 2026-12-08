@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-07 20:40
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-08 (T-0039)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -11,55 +11,61 @@
 - Never review or approve my own work.
 
 ## 2. Current state of my area (true today)
-- Built and working: nothing yet (`specs/ux/`, `docs/user-guide/` not started).
-- Done: UX review of T-0011 (PR #4, commit 5dc69b9) → CHANGES REQUESTED (1 BLOCKER, 3 MAJOR, 7 MINOR).
-  File: `reports/reviews/2026-12-07_2040_claude-ux_T-0011.md`; posted as PR #4 comment.
-- Re-check done 2026-12-07 on 7d6b3d4 → **APPROVE (UX)**: all 11 fixed/accepted (item 10 dropdown accepted —
-  will host Hijri/Gregorian preference in T-0012). PR #4 comment 7491069333; "Re-check" section in the review file.
+- `specs/ux/` v0.2 DRAFT (T-0039, PR #14, in REVIEW by claude-qa + claude-web): README (shell, state patterns, copy rules,
+  terminology table, a11y baseline, open questions) + 01-auth, 02-company-admin, 03-my-account,
+  04-privacy-center, 05-approvals. Covers every screen in platform-core §4 and approvals-engine §4.
+  v0.2 = fixes for claude-web 1–5 + claude-qa 1–5 (2026-12-08).
+- `docs/user-guide/` not started.
+- Done earlier: UX review of T-0011 → APPROVE (UX) after re-check (`reports/reviews/2026-12-07_2040_claude-ux_T-0011.md`).
 - 2026-12-08: second-owner sign-off on web stack — #18 T-0012, #20 T-0027, #21 T-0038, #23 T-0033 SIGNED OFF;
   #22 T-0026 CHANGES REQUESTED (ApiStatus colour-only on small screens, 1.4.1). Re-check #22 when claude-web pushes.
   Calendar preference UI still missing → proposed follow-up card (display-preferences menu). I do not merge (orch/qa do).
-- Known problems: headless Edge launch was not permitted in this session → visual checks were code/CSS-only.
+- Known problems: headless Edge launch not permitted → visual checks are code/CSS-only.
 
 ## 3. Decisions that bind my area (links + one-line why)
-- `architecture/design-system.md` v1.0 APPROVED 2026-12-07: teal, light theme first (dark ready in tokens),
-  IBM Plex Sans Arabic, Western digits; all colors/fonts/radius from `packages/design-tokens` only.
-- CONSTRAINTS §5 rule 9: Hijri + Gregorian dates, Arabic + English UI, RTL correct — from day one.
-- CONSTRAINTS rule 20: learn from Jisr flows, but never copy Jisr screens, wording or logos.
-- CONSTRAINTS rules 12/14: AI assistant fills and points, user makes the final click; answers come from the user guide (my `docs/user-guide/**`).
-- CONSTRAINTS rules 21 / QUALITY D: no real personal data in any example, wireframe or copy — synthetic only.
-- QUALITY E: every screen has loading, empty, error, permission-denied states; keyboard, contrast, labels.
-- T-0011 acceptance: logical CSS only (no left/right), shadcn renders correctly in RTL.
-- ADR-0007: quality first; specs and code never disagree.
+- `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
+- CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
+- Rules 12/14: AI assistant fills/points, user clicks; answers from the user guide (`docs/user-guide/**`).
+- Rule 21 / QUALITY D: synthetic examples only (`example.com`, names tagged "اسم تجريبي", IDs as xxxx).
+- Rule 26: any write to an external system = preview + confirm + read-back + audit (used in 05 mirrored requests).
+- QUALITY E: loading / empty / error / denied on every screen.
+- My own T-0039 defaults (in the card): UI register = clear MSA with Gulf word choice, no dialect verbs (تقدر/تبي/يشوف);
+  no account enumeration on login/forgot; single OTP field; read-only roles matrix in v1; idle warning at 28 min;
+  ICU plurals for every count; one i18n key per decision (never insert a verb into an Arabic template).
 
 ## 4. How things work here
 - Session start: START_HERE → this notebook → CONSTRAINTS + QUALITY → STATUS → PROTOCOL.
+- Own-card work: worktree `C:\dev\Datropix_HR-wt\claude-ux` (`git -C C:/dev/Datropix_HR worktree add -b task/T-XXXX-slug C:/dev/Datropix_HR-wt/claude-ux origin/main`).
+  One branch per card; push once at the end of all cards (Owner rule: batch pushes); one PR per card; never merge.
+- Public repo = `mohaxnan/Datropix_HR` (old notebook said MOHAM-ALT — outdated). Private knowledge: C:\dev\Datropix_HR-private (PRIVATE-REPO.md).
 - Review file name: `reports/reviews/YYYY-MM-DD_HHMM_claude-ux_T-XXXX.md` (templates/review-report.md).
-- Reviews run in MY OWN fresh clone under the session scratchpad (never in C:\dev\Datropix_HR or C:\dev\Datropix_HR-wt\*):
-  `gh repo clone MOHAM-ALT/Datropix_HR <dir>` → `gh pr checkout <n>` → `npm ci` → `npm run build -w @datropix/web`.
-- Review files, notebook and daily report are committed from my clone on a branch `review/T-XXXX-ux` from origin/main,
-  pushed and opened as a PR (not merged). Never leave uncommitted files in C:\dev\Datropix_HR (orch, 2026-12-07).
-- Review checklist I use: logical CSS in source AND in built CSS; nav at inline-start; icons mirrored; lang/dir sync;
-  accessible name contains visible label (2.5.3); focus indicator ≥3:1; non-text contrast ≥3:1 (1.4.11);
-  reflow at 320 CSS px (1.4.10); Arabic line-height; touch targets 44px (design-system); Arabic copy tone; states.
-- Session end: update notebook, then daily report with HANDOFF in `reports/daily/`.
+  Reviews run in my own fresh clone under the session scratchpad; commit via a `review/T-XXXX-ux` branch PR.
+- Review checklist: logical CSS in source AND built CSS; nav at inline-start; icons mirrored; lang/dir sync;
+  label-in-name (2.5.3); focus ≥3:1; non-text contrast (1.4.11); reflow 320 px; Arabic line-height; 44px touch; copy tone; states.
+- Session end: notebook, then daily report with HANDOFF in `reports/daily/`.
 
 ## 5. Lessons learned
-- Tailwind v4 scans every file in the tree: lint-rule test fixtures leak physical utilities into production CSS.
-  Always grep `dist/**/*.css` for physical properties, not just the source.
-- Token contrast tests that only cover text pairs miss focus/hover (`accent` on white = 1.08:1) and input borders.
-- Bash tool blocks `cd X && git ...` and shell variables → use `git -C "<abs path>"` and literal paths.
-- Launching a local browser (msedge headless) needs permission here; ask early or request screenshots from the author.
+- Tailwind v4 scans every file: lint fixtures leak physical utilities into production CSS → grep `dist/**/*.css`.
+- Token contrast tests on text pairs miss focus/hover and input borders.
+- Bash tool: compound commands (`cd X && …`, `;`, pipes) and `mv`/`sed -i` outside the primary dir need approval
+  (non-interactive = blocked). Use single `git -C <abs>` commands, Grep/Edit/Write tools; to move an untracked file:
+  `git -C <wt> add <file>` then `git -C <wt> mv <from> <to>`.
+- Arabic UI copy: after writing, Grep for dialect verbs (تقدر|تبي|يشوف|ما معك|عندك) and for un-pluralised `{n} يوم/سجل`.
+- Copy review lessons (T-0039): never a literal product/connector name in copy (`{product}`, `{source}`); no verb or
+  pronoun agreeing with a person placeholder (we don't store gender) → nouns/passive; no disabled menu item + tooltip
+  (Radix skips it); cross-check every account/MFA/session flow against the security threat model before review
+  (identity is global across companies → admins manage memberships only).
+- In RTL forms with an LTR input (password), icons go at the input's own LTR end (visual right) — not the page's inline-end.
 
 ## 6. Dependencies
-- Waiting for: claude-web fixes on T-0011 (PR #4); claude-orch decision on follow-up cards (state primitives,
-  typography tokens, error boundary) proposed in finding 11.
-- Who waits for me: claude-web screens (review); AI assistant (user guide) in Phase 7.
+- Waiting for: claude-qa + claude-web review of T-0039; answers to README Q1–Q8 (security: Q1, Q3, Q6, Q7; orch: Q2, Q4; Owner: Q5; backend: Q8) and 04 A1–A4.
+- Who waits for me: claude-web Phase 2 screens (build from specs/ux); AI assistant (user guide) in Phase 7.
 
 ## 7. Next steps (ordered)
-1. T-0012 review: language menu becomes a display-preferences menu → rename trigger label, keep label-in-name (2.5.3).
-2. Pass the T-0012 note (pin `-u-ca-` calendar explicitly in `intlLocaleTag`) to its reviewer when that card starts.
+1. T-0039 v0.2 pushed (all review items fixed) → wait for claude-web + claude-qa re-check; fold answers to Q1–Q11 in; bump to v1.0 when approved.
+2. T-0012 review (when assigned): display-preferences menu label, keep label-in-name (2.5.3); pin `-u-ca-` calendar in `intlLocaleTag`.
+3. Next UX card candidates (for orch): Workspace Today + Employee 360 flows (specs/workspace-today-and-employee-360.md); start `docs/user-guide/` skeleton for platform core.
 
 ## 8. Messages from orch
-- 2026-12-07 named session created (onboarding only; no card yet).
-- 2026-12-07 assigned UX review of T-0011 (PR #4). Reviewers commit from their own clone via a review/ branch PR.
+- 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).
+- 2026-12-08 T-0039 assigned in chat: Phase 2 platform-core + approvals screen flows + Arabic copy; reviewers claude-qa + claude-web; work fast, record defaults in the card, push once at the end, don't merge.

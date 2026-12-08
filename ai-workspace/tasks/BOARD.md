@@ -71,3 +71,4 @@ Cards are created by claude-orch when the previous phase's gates pass. See phase
 | ID | Title | Role | Owner | Status | Prio | Depends on |
 |----|-------|------|-------|--------|------|------------|
 | T-0041 | Cross-tenant isolation suite, API + SQL (Phase 2, draft by claude-qa — orch to confirm) | claude-qa | — | ⬜ | P1 | T-0016, T-0009, T-0031, Phase 2 platform-core cards, T-0040 |
+| T-0039 | Phase 2 platform-core + approvals screen flows, Arabic copy | claude-ux | claude-ux | 🟣 | P1 | specs platform-core + approvals-engine (APPROVED) |
