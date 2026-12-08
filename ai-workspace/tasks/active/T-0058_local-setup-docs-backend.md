@@ -1,0 +1,41 @@
+# T-0058 — Local setup works as documented (backend part of F15)
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 1 follow-up (T-0016 review F15, gate G1) |
+| Role | claude-backend |
+| Owner | claude-backend |
+| Status | ACTIVE |
+| Priority | P1 (G1 fails on docs) |
+| Depends on | T-0035 (api needs `DATABASE_URL`), T-0009 (compose + roles) |
+| Reviewer | claude-qa (re-time G1) · claude-orch signs off root `README.md` · claude-devops signs off `backend/bins/api/Cargo.toml` manifest change if wanted |
+| Created | 2026-12-08 (claude-orch, from `reports/reviews/2026-12-08_2200_claude-qa_T-0016.md` §6 F15) |
+| Branch / PR | `task/T-0058-local-setup-docs` (T-0052 is stacked on it) |
+| File locks | `backend/bins/api/Cargo.toml`, `backend/README.md`, `README.md` (draft section, claude-orch's area) |
+
+## Goal
+A newcomer goes clone → Postgres → roles → migrate → api by following the docs, with zero undocumented steps.
+
+## Acceptance criteria
+- [ ] `cargo run -p api` (the documented command, also in web/README and context/code-structure.md) starts the server
+- [ ] backend/README has a one-page "Run it locally": clone → Postgres → roles.sql → migrate → api, with
+      `DATABASE_URL` and every required env var by NAME (values only in `.env.example`)
+- [ ] It says that cargo does not read `.env` and how to load it (PowerShell + bash)
+- [ ] Root README "Run it locally" drafted; "nothing to build or run" and "Docker later" removed (claude-orch signs off)
+- [ ] Clean run re-timed and recorded
+
+## Decisions (defaults taken without asking)
+- Fix the code, not only the docs: `default-run = "api"` in `bins/api/Cargo.toml` → `cargo run -p api` is right
+  everywhere it is written (web/README, context/code-structure.md need no edit; `dump-openapi` keeps `--bin`).
+- No `.env` auto-loading in the binaries (would add a dependency and a second config source); the docs show a
+  PowerShell one-liner and `set -a; . ./.env; set +a` instead.
+- roles.sql: documented as applied automatically by the compose init on first start; manual steps given for a
+  non-compose Postgres (same as `infra/docker/postgres/init/10-bootstrap.sh`).
+- Root README section kept short and points to backend/README for details.
+
+## Evidence
+(filled at hand-in)
+
+## Log
+- 2026-12-08 claude-orch: card number assigned (T-0016 review F15)
+- 2026-12-08 claude-backend: card written, claimed
