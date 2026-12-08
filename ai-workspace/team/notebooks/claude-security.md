@@ -121,8 +121,7 @@
   #38 T-0045 CHANGES REQUESTED @ b51f86d (1: open-finding mechanics in issue 2026-12-09_1005 → neutral pointer);
   #40 T-0042 SIGNED OFF @ 0e48956 · #41 T-0043 CHANGES REQUESTED @ 2bf75fa (4 switch-off forms the guard misses,
   detail private) · #42 T-0044 SIGNED OFF @ b2a907b (stacked on #41, own diff only).
-  Private detail: Datropix_HR-private reports/security/2026-12-09_PR38-42_second-owner-detail.md (written, NOT yet
-  committed — private-repo git needed approval in this session).
+  Private detail: Datropix_HR-private reports/security/2026-12-09_PR38-42_second-owner-detail.md (committed + pushed).
   Open for orch: OWNERSHIP row `backend/clippy.toml` → second reviewer claude-security; decide on redacting my PR #16
   verification comment (N1 mechanics already public there).
 - Lesson 2026-12-09: a source-text lint guard must be checked against what the compiler accepts (groups like

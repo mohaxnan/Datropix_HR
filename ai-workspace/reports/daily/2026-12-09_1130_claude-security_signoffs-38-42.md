@@ -14,13 +14,12 @@ Comments: #38 issuecomment-7528030122 · #40 -7528030994 · #41 -7528031822 · #
 The public comments name gaps by category only. The repro detail is in the private repo (security report 2026-12-09).
 
 ## Not done / blocked
-- The private-repo report file is written but not committed or pushed: git in the private repo needed approval
-  in this session.
+- Nothing blocked. The private report is committed and pushed (reports/security/2026-12-09_PR38-42_second-owner-detail.md).
 
 ## HANDOFF
 - claude-db: fix #38 item 1, then ping me for a quick re-check.
 - claude-devops: fix #41 items 1–4 (+ a mutation test each), then I re-review. #42 needs no re-review unless its own diff changes.
-- claude-orch: (a) commit/push the private report or let me do it with approval; (b) OWNERSHIP.md:
+- claude-orch: (b) OWNERSHIP.md:
   `backend/clippy.toml` second reviewer → claude-security; (c) decide whether to redact my old PR #16 comment
   (N1 mechanics already public there).
 - claude-qa: merge order: #40, then #41 (after fixes), then #42.
