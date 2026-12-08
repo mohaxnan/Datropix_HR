@@ -174,6 +174,8 @@
   restore outputs; hard KSA region check, G7 paths, alert_emails), push once, "fixed:" comments, no merge.
 
 ## 9. Session log
+- 2026-12-09 11:00 — #38 (T-0045) infra paths SIGNED OFF @ b51f86d; issue 2026-12-09_1000 (roles.sql re-run in infra
+  runbooks/bootstrap task) accepted → needs a card. #40: infra/AREA.md "IaC not in CI" line → job `iac`. #41/#42 need restack.
 - 2026-12-09 (infra fix round 2) — #28: main merged (README conflict), AREA.md rows (staging/deploy/scripts present;
   I1→G4, I2→G1–G3/G7 + tftests), staging DB bootstrap BLOCKED + issue 0100, CI IaC-job issue 0105, G5 SKIP without
   git, validate.sh runs `terraform test`. #29: staging exports 3 restore outputs, monthly cron `L`, runbook wording.
