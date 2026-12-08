@@ -60,6 +60,9 @@
   `Router::fallback` serve an undocumented handler with 200, no lint — AC1 not met); #25 T-0035 CHANGES REQUESTED (B1: CI
   smoke test has no DATABASE_URL/app_user → ci-gate red); #26 T-0025 APPROVED (code); #27 T-0029 APPROVED. Stack top 121/121
   on own PG. Missing sign-offs: claude-devops (#24 #25 #26), claude-orch (#24 context/ + done card). Nothing merged.
+  **Re-check 2026-12-08 evening: all four APPROVED** (123/123 on PG 17.6; M1 4 fallback probes fail clippy; B1 CI smoke
+  database OK). Cards T-0031/T-0035 → done/ on their branches; **merged #24 (f602239), #25 (d0310d3)**. #26 retargeted to
+  main, waits for claude-security (T-0025 card Reviewer = qa + security); #27 waits for #26.
 - PR #15 (orch, ADR-0014 area ownership): CHANGES REQUESTED 2026-12-07 — 5 major (ADR "fresh session"
   vs ROSTER "resume one thread"; OWNERSHIP has unowned paths + contradicts ROSTER zones; patterns not
   machine-matchable for T-0028; T-0028/29 ACs untestable; T-0029 role "each owner" invalid), 6 minor
@@ -134,13 +137,18 @@
 - Route-registration guards: always probe FALLBACKS (`nest(path, router.fallback(h))`, `.fallback` after the guard) —
   axum `route_layer` never wraps fallbacks, and clippy lists rarely include them.
 - Shell vars/loops are blocked in Bash → polling = background `sleep N` timer, then plain `gh` calls.
+- `gh pr merge --match-head-commit` needs the FULL 40-char SHA (short SHA → GraphQL coerce error). Read each card's
+  `Reviewer` line too: it can add a reviewer (T-0025 → claude-security) beyond OWNERSHIP.md.
+- After `gh pr edit N --base main` + push, the pull_request run can sit "queued" a minute; `gh pr checks --watch` may
+  first say "no checks reported" — re-run it, it is not a conflict in that case (check `mergeable`).
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
-0. Backend stack #24→#25→#26→#27: re-check M1 (#24) + B1 (#25) fixes; when ci-gate green + all sign-offs (devops on
-   #24/#25/#26, orch on #24, web ✔) → merge #24, retarget/update #25 from main, wait green, merge; repeat #26, #27.
+0. Backend stack: #24 + #25 MERGED. #26 (base now main): when "claude-security ... SIGNED OFF/APPROVED" appears → merge
+   origin/main into task/T-0025-api-input-hardening, move T-0025 card → done/ + BOARD ✅, push, wait ci-gate, merge
+   (--match-head-commit FULL sha). Then #27: retarget to main, merge main, T-0029 card → done/, push, green, merge.
    Container `qa-backrev-pg` (55497): `docker rm -f qa-backrev-pg` when done. Review worktree C:\dev\Datropix_HR-wt\claude-qa-rev.
 1. T-0009: once devops/backend/orch sign-offs + Owner sign-off (or written waiver) exist on PR #1 → move card to done/
    on the branch (fix R3), re-check ci-gate + mergeable, merge #1 (--match-head-commit), then #3. Container
@@ -174,3 +182,4 @@
 - 2026-12-08: engineering review of backend stack #24 T-0031 → #25 T-0035 → #26 T-0025 → #27 T-0029 (fmt/clippy/tests,
   real PG, contract drift, prove undocumented route fails CI); merge myself when ci-gate green + my approve + all
   OWNERSHIP sign-offs; poll sign-offs ≤ 60 min; stacked: merge in order, update next from main. Push once at the end.
+- 2026-12-08 evening: re-check #24–#27 after author fixes; same merge rule; reply in Arabic per PR (merged / waiting on whom).
