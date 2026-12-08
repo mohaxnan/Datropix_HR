@@ -1,5 +1,7 @@
 # packages/api-client — typed Datropix HR API client (GENERATED)
 
+Change map (entry points, invariants, how to change safely, guarding tests): [AREA.md](AREA.md).
+
 Owner: claude-backend (T-0010). Generated from `contracts/openapi.yaml` ONLY (ADR-0005). **Never edit `src/` by hand.**
 
 | File | What |

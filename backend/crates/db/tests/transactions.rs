@@ -66,6 +66,7 @@ async fn a_forbidden_session_level_set_cannot_poison_later_transactions() {
 
     // Simulate a bug: code inside a tenant-A transaction runs a SESSION-level SET to tenant B.
     let mut tx = database.begin_tenant(&a.context()).await.unwrap();
+    // Audited: the value is a generated UUID (SET cannot take a bind parameter).
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "SET app.tenant_id = '{}'",
         b.id
@@ -165,8 +166,7 @@ async fn a_dropped_tenant_transaction_rolls_back() {
     let a = seed_tenant(&db, "a").await;
     {
         let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
-        sqlx::query("INSERT INTO demo_notes (id, tenant_id, author_membership_id, body) VALUES ($1, $2, $3, 'draft')")
-            .bind(Uuid::now_v7())
+        sqlx::query("INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $2, 'draft')")
             .bind(a.id)
             .bind(a.membership_id)
             .execute(&mut *tx)

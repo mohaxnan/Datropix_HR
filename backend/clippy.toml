@@ -3,8 +3,29 @@ allow-expect-in-tests = true
 allow-print-in-tests = true
 
 # axum's own extractors reject in plain text and echo request input. Handlers use the
-# wrappers in bins/api/src/extract.rs instead (T-0008 review #1).
+# wrappers in bins/api/src/extract.rs instead (T-0008 review #1, T-0025). `ApiJson` is also the
+# response type, so axum's Json is banned everywhere (one way to send and receive JSON).
 disallowed-types = [
+    { path = "axum::Json", reason = "use api::extract::ApiJson (standard error format, no input echo; also the JSON response type)" },
     { path = "axum::extract::Path", reason = "use api::extract::ApiPath (standard error format, no input echo)" },
     { path = "axum::extract::Query", reason = "use api::extract::ApiQuery (standard error format, no input echo)" },
+]
+
+# A route must be registered with `.routes(routes!(handler))` on the OpenApiRouter, which also
+# puts it in /openapi.json. These methods add a route WITHOUT documenting it (T-0031).
+disallowed-methods = [
+    { path = "axum::routing::Router::route", reason = "register routes with OpenApiRouter::routes(routes!(..)) so they are documented (api::routes)" },
+    { path = "axum::routing::Router::route_service", reason = "register routes with OpenApiRouter::routes(routes!(..)) so they are documented (api::routes)" },
+    { path = "axum::routing::Router::nest_service", reason = "register routes with OpenApiRouter::routes(routes!(..)) so they are documented (api::routes)" },
+    { path = "utoipa_axum::router::OpenApiRouter::route", reason = "undocumented pass-through; use .routes(routes!(..))" },
+    { path = "utoipa_axum::router::OpenApiRouter::route_service", reason = "undocumented pass-through; use .routes(routes!(..))" },
+    { path = "utoipa_axum::router::OpenApiRouter::nest_service", reason = "undocumented pass-through; use .routes(routes!(..))" },
+    # A fallback answers every unmatched path with a handler that is not in /openapi.json, and
+    # `route_layer` (the runtime guard) does not wrap it. Only api::routes::finish sets the
+    # standard 404/405 fallbacks (T-0031 review M1).
+    { path = "axum::routing::Router::fallback", reason = "fallbacks serve undocumented responses; only api::routes::finish sets the standard 404" },
+    { path = "axum::routing::Router::fallback_service", reason = "fallbacks serve undocumented responses; only api::routes::finish sets the standard 404" },
+    { path = "axum::routing::Router::method_not_allowed_fallback", reason = "fallbacks serve undocumented responses; only api::routes::finish sets the standard 405" },
+    { path = "utoipa_axum::router::OpenApiRouter::fallback", reason = "fallbacks serve undocumented responses; only api::routes::finish sets the standard 404" },
+    { path = "utoipa_axum::router::OpenApiRouter::fallback_service", reason = "fallbacks serve undocumented responses; only api::routes::finish sets the standard 404" },
 ]

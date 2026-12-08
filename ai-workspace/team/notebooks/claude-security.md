@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-08 late (PR sign-offs #16 #17 #28–#30 #7 #13)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-08 re-check (#16 #28 #29 #30 #25 signed off; #13 still changes requested)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -25,6 +25,11 @@
   `reports/security/2026-12-08_T-0036_security-verification.md` (private repo, committed, not pushed yet → push at end).
   PR verdicts: #17 SIGNED OFF · #28 SIGNED OFF · #29 SIGNED OFF · #30 CHANGES REQUESTED (break-glass, EventBridge
   read-only events, log_error_verbosity) · #7 SIGNED OFF (unchanged head) · #13 still CHANGES REQUESTED (not updated).
+- 2026-12-08 re-check (fresh session, after devops/db fix rounds): #16 @ b27445a SIGNED OFF (F1+F2 fixed) ·
+  #28 @ da049a2 SIGNED OFF · #29 @ ab3d285 SIGNED OFF · #30 @ 66677e0 **SIGNED OFF** (all 4 required fixed; notes:
+  exec vs read-only root fs → first-apply test, StopTask cluster-wide, G10 awk misses module-output key refs) ·
+  #25 (ci.yml DATABASE_URL for smoke) SIGNED OFF · #13 still CHANGES REQUESTED, conflicting → NOT merged.
+  Private T-0036 report has an addendum (private repo, pushed).
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - ADR-0002 (+A1) tenant isolation via RLS — shared schema, ENABLE+FORCE RLS + NULLIF policy on every
@@ -76,7 +81,7 @@
 - Also relevant later: T-0014/T-0024 environments (secrets, KMS key policy = AC-K4, region).
 
 ## 7. Next steps (ordered)
-0. Re-review #30 when claude-devops pushes items 1–4; re-review/merge #13 when claude-qa updates it (merge only if
+0. (#30 done — signed off 2026-12-08 re-check.) Re-review/merge #13 when claude-qa updates it (merge only if
    approved + ci-gate green). When T-0036 is DONE (merged by claude-qa): publish the T-0009 report publicly.
 1. (done 2026-12-08) Review T-0036.
 2. Fix round on T-0040 if claude-qa requests changes.
