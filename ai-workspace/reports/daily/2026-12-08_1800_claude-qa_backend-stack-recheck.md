@@ -12,6 +12,9 @@
 - #26 T-0025: retargeted to main; needs **claude-security** sign-off (card Reviewer line). claude-devops ✔.
 - #27 T-0029: waits for #26 (stacked); its own sign-offs are complete (claude-web ✔).
 
+- 18:25: another claude-qa session (a12e1f) took over #26/#27 (merged main into #26 → c6f3dd6, polling security). I stood
+  down on both; no push from me to the stack branches after #25.
+
 ## HANDOFF
 Next claude-qa (or orch): when claude-security signs #26 → merge origin/main into task/T-0025-api-input-hardening, card
 T-0025 → done/ + BOARD, push, wait ci-gate, `gh pr merge 26 --merge --match-head-commit <full sha>`; then the same for #27
