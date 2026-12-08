@@ -28,14 +28,15 @@ infra/
 - Encryption at rest with customer-managed KMS keys: RDS (+ its backups/snapshots), files bucket, ECR,
   Secrets Manager, CloudWatch logs. The web bucket holds only the public JS bundle (SSE-S3, see web.tf).
 - TLS everywhere: ALB TLS 1.2+/1.3 policy, `rds.force_ssl = 1`, buckets deny non-TLS.
-- Secrets: Terraform creates secret **names** only; values are put in by the Owner / migration bootstrap.
+- Secrets: Terraform creates the secret names; the app DB role passwords + URLs are generated as ephemeral
+  values and written through write-only arguments (never in plan, state or git; Terraform >= 1.11).
   RDS master password is generated and stored by RDS itself (`manage_master_user_password`).
 - No shell into containers (`enable_execute_command = false`), containers run read-only as a non-root user.
 
 ## Validate (offline)
 ```
 bash infra/scripts/validate.sh          # terraform fmt -check + init -backend=false + validate (Docker)
-bash infra/scripts/check-guardrails.sh  # G1–G10 guardrails (list at the top of the script)
+bash infra/scripts/check-guardrails.sh  # G1–G11 guardrails (list at the top of the script)
 bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seeded violation
 ```
 
@@ -48,15 +49,22 @@ bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seede
    then `terraform output dns_validation_records` → add the CNAMEs at the DNS provider (skip if Route 53 zone given).
 6. `terraform apply -var-file=staging.tfvars` (waits for the certificates), then point the hosts from
    `dns_records_to_point`.
-7. DB roles — **BLOCKED in staging today**: RDS is private, ECS exec is off, there is no bastion and no
-   break-glass task in staging (that exists only in `envs/production/break_glass.tf`). Until the one-off ECS
-   bootstrap/migration task exists (issue 2026-12-09_0100), the API runs without `DATABASE_URL`
-   (`inject_database_url = false`). Once that task exists it will, with the RDS master secret passed via
-   `secrets.valueFrom` only, run `backend/crates/db/bootstrap/roles.sql` once,
-   set the passwords of `app_user` / `app_worker` / `app_migrator`, then the Owner puts the three URLs:
-   `aws secretsmanager put-secret-value --secret-id dxhr-staging/app/database-url ...` (api, app_user),
-   `.../app/worker-database-url` (app_worker), `.../app/migrator-database-url` (app_migrator).
-   Use `?sslmode=verify-full`. Then set `inject_database_url = true` and apply again.
+7. DB roles + migrations — run the one-off task **`bootstrap-migrate`** once (`modules/platform/bootstrap.tf`, T-0049).
+   - Step 6 already wrote, write-only (never in plan/state/git), the passwords secret `<name>/db/role-passwords`
+     and the three URL secrets `<name>/app/{database-url,worker-database-url,migrator-database-url}`
+     (`?sslmode=verify-full`). Nobody types or sees a password.
+   - Set `bootstrap_migrate_image` in the tfvars (T-0052 image; staging: immutable tag or digest; production:
+     digest only) and apply: this creates the task definition and lets ONLY the GitHub deploy role run it.
+   - From the deploy workflow (role `<name>-github-deploy`), with NO `--overrides` (guardrail G11):
+     `aws ecs run-task --cluster <name> --task-definition <name>-bootstrap-migrate --launch-type FARGATE
+     --network-configuration "awsvpcConfiguration={subnets=[<private_subnet_ids>],securityGroups=[<tasks_security_group_id>],assignPublicIp=DISABLED}"`
+     then `aws ecs wait tasks-stopped` and `aws ecs describe-tasks ... --query 'tasks[0].containers[0].exitCode'` → must be `0`.
+     The task runs `roles.sql` as the RDS master user, sets the three role passwords (as SCRAM verifiers, because
+     RDS logs DDL), then `migrate` as `app_migrator`. Its log group `/<name>/bootstrap-migrate` shows step names
+     and the exit status only. In production its read of the master secret alerts the Owner (expected, once).
+   - Then set `inject_database_url = true` and apply again (api/worker get `DATABASE_URL`).
+   - Later migrations: run the same task again with the new image. Password rotation: bump
+     `db_role_password_version`, apply, run the task, then roll the api/worker services.
 8. GitHub → Settings → Environments → `staging`: variable `AWS_DEPLOY_ROLE_ARN` = output `deploy_role_arn`
    (+ `AWS_REGION`, `ECR_REGISTRY`, `WEB_BUCKET`, `CF_DISTRIBUTION_ID`). Variables, not secrets.
 
@@ -70,6 +78,5 @@ and ARNs are all derived from the region; nothing else is hard-coded.
 ## What is NOT here yet (and who owns it)
 - Dockerfiles for api / worker / browser-runner → backend / connectors areas.
 - The deploy workflow file under `.github/workflows/` → see `deploy/README.md` and the issue it links.
-- A one-off ECS migration task (runs `migrate` as app_migrator) → after the backend Dockerfile exists.
+- The `bootstrap-migrate` image + entry point (contract in card T-0049) → claude-backend, T-0052.
 - Synthetic seed data + its seed-source test → claude-db (issue 2026-12-08_1205).
-- The staging DB bootstrap path (step 7) → issue 2026-12-09_0100 (one-off ECS bootstrap/migration task).

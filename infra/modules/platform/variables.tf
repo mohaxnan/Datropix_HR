@@ -139,6 +139,30 @@ variable "inject_database_url" {
   default     = false
 }
 
+# ---- one-off DB bootstrap + migration task (bootstrap.tf, T-0049) ----
+variable "bootstrap_migrate_image" {
+  description = "Full image reference for the bootstrap-migrate task (built by T-0052; contract in card T-0049). null = task not created yet."
+  type        = string
+  default     = null
+  validation {
+    # Pinned: an immutable ECR tag or a digest. Never "latest".
+    condition     = var.bootstrap_migrate_image == null || can(regex("^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$", var.bootstrap_migrate_image)) && !endswith(coalesce(var.bootstrap_migrate_image, "-"), ":latest")
+    error_message = "bootstrap_migrate_image must be registry/repo:tag or registry/repo@sha256:<digest>, not :latest."
+  }
+}
+
+variable "bootstrap_migrate_command" {
+  description = "Container command of the bootstrap-migrate task (entry point provided by the T-0052 image)."
+  type        = list(string)
+  default     = ["bootstrap-migrate"]
+}
+
+variable "db_role_password_version" {
+  description = "Bump to generate and write NEW app role passwords + URLs (write-only, never in state). Then run bootstrap-migrate and roll the services."
+  type        = number
+  default     = 1
+}
+
 variable "log_level" {
   type    = string
   default = "info"

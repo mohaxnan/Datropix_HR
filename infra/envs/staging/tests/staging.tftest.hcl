@@ -24,6 +24,52 @@ variables {
   aws_account_id = "000000000000"
   api_domain     = "api.staging.example.sa"
   web_domain     = "app.staging.example.sa"
+  alert_emails   = ["owner@example.sa"]
+}
+
+# T-0016 review F8: like production, staging refuses an apply that would alert nobody.
+run "rejects_no_alert_recipient" {
+  command = plan
+  variables {
+    alert_emails = []
+  }
+  expect_failures = [var.alert_emails]
+}
+
+run "rejects_malformed_alert_recipient" {
+  command = plan
+  variables {
+    alert_emails = ["not-an-address"]
+  }
+  expect_failures = [var.alert_emails]
+}
+
+# T-0049: no image yet → no bootstrap task (and no RunTask grant); with a pinned image → the task exists.
+run "no_bootstrap_task_without_image" {
+  command = plan
+  assert {
+    condition     = module.platform.bootstrap_task_family == null
+    error_message = "bootstrap-migrate must not be created before its image exists"
+  }
+}
+
+run "bootstrap_task_with_pinned_image" {
+  command = plan
+  variables {
+    bootstrap_migrate_image = "000000000000.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/api:bootstrap-1"
+  }
+  assert {
+    condition     = module.platform.bootstrap_task_family == "dxhr-staging-bootstrap-migrate"
+    error_message = "bootstrap-migrate task family missing"
+  }
+}
+
+run "rejects_latest_bootstrap_image" {
+  command = plan
+  variables {
+    bootstrap_migrate_image = "000000000000.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/api:latest"
+  }
+  expect_failures = [var.bootstrap_migrate_image]
 }
 
 run "plans_in_uae_by_default" {

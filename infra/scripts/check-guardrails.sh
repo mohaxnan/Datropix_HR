@@ -21,6 +21,9 @@
 #   G10 no personal data from the DB into logs (log_error_verbosity terse, log_min_error_statement panic,
 #       no log_statement all/mod) and every kms:Decrypt on the data key (module, module output or variable
 #       reference) has a kms:ViaService condition
+#   G11 bootstrap-migrate task: every credential via secrets.valueFrom (never a plain env value), no task role;
+#       every ecs:RunTask grant is limited to one family (deploy role: bootstrap-migrate only); no RunTask
+#       --overrides in infra docs/scripts
 set -uo pipefail
 
 root="${1:-infra}"
@@ -63,7 +66,7 @@ fi
 # --- G4 ---
 hits=$(find "$root" -type f -not -path '*/.terraform/*' -not -name '.terraform.lock.hcl' \
          -not -name 'check-guardrails.sh' -not -name 'test-guardrails.sh' \
-         -exec grep -nHE '(AKIA|ASIA)[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(password|secret_string|secret_key)[[:space:]]*=[[:space:]]*"[^"$]+"|"[A-Z_]*PASSWORD"[[:space:]]*,[[:space:]]*value[[:space:]]*=[[:space:]]*"[^"$]+"|://[^:/"$<[:space:]]+:[^@"$<[:space:]]+@' {} + 2>/dev/null || true)
+         -exec grep -nHE '(AKIA|ASIA)[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(password|secret_string|secret_string_wo|secret_key)[[:space:]]*=[[:space:]]*"[^"$]+"|"[A-Z_]*PASSWORD"[[:space:]]*,[[:space:]]*value[[:space:]]*=[[:space:]]*"[^"$]+"|://[^:/"$<[:space:]]+:[^@"$<[:space:]]+@' {} + 2>/dev/null || true)
 [ -z "$hits" ] || bad G4 "possible secret material:
 $hits"
 
@@ -243,6 +246,46 @@ for f in $(tf_files); do
              inst=0 } }
     END { exit bad }' "$f" || fail=1
 done
+
+# --- G11 --- one-off bootstrap-migrate task (T-0049): credentials only via secrets.valueFrom, no AWS
+# credentials in the container, RunTask only on that family, never RunTask overrides in our docs/scripts.
+bs="$root/modules/platform/bootstrap.tf"
+if [ -f "$bs" ]; then
+  for n in PGUSER PGPASSWORD APP_USER_PASSWORD APP_WORKER_PASSWORD APP_MIGRATOR_PASSWORD DATABASE_MIGRATOR_URL; do
+    grep -Eq "\\{[[:space:]]*name[[:space:]]*=[[:space:]]*\"$n\",[[:space:]]*valueFrom[[:space:]]*=" "$bs" \
+      || bad G11 "bootstrap task must get $n from secrets valueFrom"
+  done
+  hits=$(grep -nE 'name[[:space:]]*=[[:space:]]*"[A-Z_]*(PASSWORD|SECRET|TOKEN|URL|PGUSER)[A-Z_]*",[[:space:]]*value[[:space:]]*=' "$bs" || true)
+  [ -z "$hits" ] || bad G11 "bootstrap task sets a credential as a plain environment value:
+$hits"
+  awk '/^[[:space:]]*#/ { next }
+       /resource "aws_ecs_task_definition" "bootstrap_migrate"/ { inb=1; d=0 }
+       inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); d+=n-m; if ($0 ~ /task_role_arn[[:space:]]*=/) found=1; if (d<=0 && (n>0||m>0)) inb=0 }
+       END { exit found ? 1 : 0 }' "$bs" \
+    || bad G11 "bootstrap task must have no task_role_arn (the container gets no AWS credentials)"
+fi
+# Every ecs:RunTask grant names one task-definition family (never task-definition/* or "*"); the deploy
+# role's RunTask is the bootstrap-migrate family only.
+for f in $(tf_files); do
+  awk -v file="$f" -v deploy="$([ "${f##*/}" = deploy_role.tf ] && echo 1 || echo 0)" '
+    /^[[:space:]]*#/ { next }
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; run=0; wide=0; fam=0; start=NR } }
+    inst { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m;
+           if ($0 ~ /"ecs:RunTask"|"ecs:\*"/) run=1;
+           if ($0 ~ /task-definition\/\*|resources[[:space:]]*=[[:space:]]*\["\*"\]/) wide=1;
+           if ($0 ~ /task-definition\/\$\{local\.bootstrap_family\}:\*/) fam=1;
+           if (depth<=0 && (n>0||m>0)) {
+             if (run && wide) { print "FAIL G11: " file ":" start ": ecs:RunTask on any task definition"; bad=1 }
+             else if (run && deploy==1 && !fam) { print "FAIL G11: " file ":" start ": deploy role may RunTask only the bootstrap-migrate family"; bad=1 }
+             inst=0 } }
+    END { exit bad }' "$f" || fail=1
+done
+# Our runbooks/scripts never pass RunTask overrides (they would put values into CloudTrail for 400 days).
+hits=$(find "$root" -type f \( -name '*.sh' -o -name '*.md' -o -name '*.yml' \) -not -path '*/.terraform/*' \
+         -not -name 'check-guardrails.sh' -not -name 'test-guardrails.sh' \
+         -exec grep -nHE 'run-task.*--overrides|--overrides.*run-task|RunTask.*overrides' {} + 2>/dev/null || true)
+[ -z "$hits" ] || bad G11 "ecs run-task with --overrides (secrets would land in CloudTrail):
+$hits"
 
 if [ "$fail" -eq 0 ]; then say "guardrails: all checks passed ($root)"; fi
 exit "$fail"

@@ -93,6 +93,32 @@ expect 1 "G10 kms:* on the data key variable in monitoring" "$d"; rm -rf "$d"
 d=$(fresh); printf '\ndata "aws_iam_policy_document" "leak" {\n  statement {\n    sid       = "BackupServiceDataKey"\n    actions   = ["kms:Decrypt*"]\n    resources = [module.platform.kms_data_key_arn]\n  }\n}\n' >> "$d/envs/staging/main.tf"
 expect 1 "G10 backup exception sid reused outside monitoring/backup.tf" "$d"; rm -rf "$d"
 
+# T-0049 G11 bootstrap-migrate task.
+d=$(fresh); sed -i 's|{ name = "PGPASSWORD", valueFrom = .*|{ name = "PGPASSWORD", value = "x" },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap master password as plain env" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "APP_USER_PASSWORD", valueFrom = .*|{ name = "APP_USER_PASSWORD", value = var.app_user_password },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap role password from a variable" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "DATABASE_MIGRATOR_URL", valueFrom = .*||' "$d/modules/platform/bootstrap.tf"
+sed -i 's|{ name = "PGPORT", value = "5432" },|{ name = "PGPORT", value = "5432" },\n      { name = "DATABASE_MIGRATOR_URL", value = local.url },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap migrator URL moved to environment" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|  # no task_role_arn on purpose.*|  task_role_arn = aws_iam_role.execution.arn|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap task gets a task role" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|task-definition/${local.bootstrap_family}:\*|task-definition/*|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role may RunTask any family" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|task-definition/${local.bootstrap_family}:\*|task-definition/${var.name}-api:*|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role RunTask on another family" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\naws ecs run-task --cluster c --task-definition dxhr-staging-bootstrap-migrate --overrides file://o.json\n' >> "$d/deploy/README.md"
+expect 1 "G11 run-task with overrides in a runbook" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_secretsmanager_secret_version" "x" {\n  secret_id        = "x"\n  secret_string_wo = "hunter2hunter2"\n}\n' >> "$d/modules/platform/secrets.tf"
+expect 1 "G4 literal write-only secret value" "$d"; rm -rf "$d"
+
 d=$(fresh); sed -i '/kms_key_arn = var.kms_data_key_arn/d' "$d/monitoring/backup.tf"
 expect 1 "G8 backup vault without KMS" "$d"; rm -rf "$d"
 

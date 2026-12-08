@@ -149,3 +149,23 @@ run "rejects_empty_ksa_list" {
   }
   expect_failures = [var.ksa_region_codes]
 }
+
+# T-0049: production runs the bootstrap-migrate image only when pinned by digest.
+run "bootstrap_task_with_digest_image" {
+  command = plan
+  variables {
+    bootstrap_migrate_image = "000000000000.dkr.ecr.xx-ksa-1.amazonaws.com/dxhr-production/api@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  }
+  assert {
+    condition     = module.platform.bootstrap_task_family == "dxhr-production-bootstrap-migrate"
+    error_message = "bootstrap-migrate task family missing"
+  }
+}
+
+run "rejects_bootstrap_image_by_tag" {
+  command = plan
+  variables {
+    bootstrap_migrate_image = "000000000000.dkr.ecr.xx-ksa-1.amazonaws.com/dxhr-production/api:v1"
+  }
+  expect_failures = [var.bootstrap_migrate_image]
+}

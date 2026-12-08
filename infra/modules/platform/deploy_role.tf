@@ -85,6 +85,42 @@ data "aws_iam_policy_document" "deploy" {
       values   = ["ecs-tasks.amazonaws.com"]
     }
   }
+  # One-off bootstrap-migrate task (bootstrap.tf): only this family, only in this cluster; no overrides are
+  # needed (everything is in the task definition), see infra/README.md step 7.
+  dynamic "statement" {
+    for_each = local.bootstrap_enabled ? [1] : []
+    content {
+      sid       = "RunBootstrapMigrateOnly"
+      actions   = ["ecs:RunTask"]
+      resources = ["arn:${local.partition}:ecs:${local.region}:${local.account_id}:task-definition/${local.bootstrap_family}:*"]
+      condition {
+        test     = "ArnEquals"
+        variable = "ecs:cluster"
+        values   = [aws_ecs_cluster.this.arn]
+      }
+    }
+  }
+  dynamic "statement" {
+    for_each = local.bootstrap_enabled ? [1] : []
+    content {
+      sid       = "WatchBootstrapTask"
+      actions   = ["ecs:DescribeTasks"]
+      resources = ["arn:${local.partition}:ecs:${local.region}:${local.account_id}:task/${aws_ecs_cluster.this.name}/*"]
+    }
+  }
+  dynamic "statement" {
+    for_each = local.bootstrap_enabled ? [1] : []
+    content {
+      sid       = "PassBootstrapExecutionRole"
+      actions   = ["iam:PassRole"]
+      resources = [aws_iam_role.bootstrap_execution[0].arn]
+      condition {
+        test     = "StringEquals"
+        variable = "iam:PassedToService"
+        values   = ["ecs-tasks.amazonaws.com"]
+      }
+    }
+  }
   statement {
     sid       = "WebBundle"
     actions   = ["s3:ListBucket", "s3:PutObject", "s3:DeleteObject", "s3:GetObject"]

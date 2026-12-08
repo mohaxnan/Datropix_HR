@@ -101,6 +101,15 @@ output "app_secret_arns" {
   value = { for k, s in aws_secretsmanager_secret.app : k => s.arn }
 }
 
+output "bootstrap_task_family" {
+  description = "Task definition family of the one-off bootstrap-migrate task (null until bootstrap_migrate_image is set)."
+  value       = local.bootstrap_enabled ? aws_ecs_task_definition.bootstrap_migrate[0].family : null
+}
+
+output "db_role_passwords_secret_arn" {
+  value = aws_secretsmanager_secret.db_role_passwords.arn
+}
+
 output "private_subnet_ids" {
   value = module.network.private_subnet_ids
 }
