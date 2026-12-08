@@ -173,7 +173,19 @@
 - 2026-12-09 (Owner via orch): fix round 2 on #28/#29/#30 per claude-qa (main merge + AREA.md, step 7, CI issue;
   restore outputs; hard KSA region check, G7 paths, alert_emails), push once, "fixed:" comments, no merge.
 
+- 2026-12-09 (Owner via orch): T-0042, T-0043, T-0044 back to back, stacked (.github/**), push once, no merge, do NOT
+  edit BOARD.md (PROTOCOL §5, PR #36) — only my card files.
+
 ## 9. Session log
+- 2026-12-09 (CI guards) — T-0042 PR #40 (job `iac`: offline fmt/validate/test every infra dir + guardrails, in
+  ci-gate, NOT NEEDED when infra/ untouched; demo red PR #43), T-0043 PR #41 (job `repo-guards`: clippy
+  disallowed_* switch-offs only on the ci.yml allow-list, 13 tests), T-0044 PR #42 (@datropix/* must be workspace
+  links in every lockfile, 9 tests; Owner: claim npm scope). Cards were not on main (PR #36 open) → added in review/
+  on my branches; orch removes the backlog/ copies when syncing. Follow-up: infra/AREA.md line "IaC checks do NOT
+  run in CI yet" → job `iac` (needs infra/** lock).
+  Lesson: `terraform validate` on a module with `configuration_aliases` fails standalone ("Provider configuration
+  not present") → validate it through the env roots. Lesson: this session could not run docker/terraform or bash
+  scripts in the worktree (approval needed) → `node --test` with absolute paths works; CI is the Terraform proof.
 - 2026-12-09 (infra fix round 2) — #28: main merged (README conflict), AREA.md rows (staging/deploy/scripts present;
   I1→G4, I2→G1–G3/G7 + tftests), staging DB bootstrap BLOCKED + issue 0100, CI IaC-job issue 0105, G5 SKIP without
   git, validate.sh runs `terraform test`. #29: staging exports 3 restore outputs, monthly cron `L`, runbook wording.
