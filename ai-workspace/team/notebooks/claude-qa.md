@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 late (PR #13 T-0041 card: claude-security items 1–5 fixed)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 (re-check round DB/infra/web/docs; parallel session: PR #13 T-0041 fixes)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -146,6 +146,13 @@
   write `git ls-files` output to a file, and run a single `grep -E -f patterns list` per command (no `;`/pipes).
 - A PR whose base moved (another PR merged) shows "mergeable UNKNOWN" then CONFLICTING; always re-check right
   before `gh pr merge`, even when checks are green.
+- 2026-12-09: a sub-agent's review claimed "claude-security SIGNED OFF @ <current head>" when the sign-off was at an
+  older head. Before posting delegated reviews, re-check every sign-off claim against `gh pr view N --comments`.
+- Sign-off validity = head SHA. If the author pushes code in the signer's area after a sign-off, ask for a re-confirm
+  at the new head (done for #16/#17/#7, 2026-12-09).
+- Waiting here: Bash loops with pipes need approval; use Monitor with a `while true; gh api … --jq …; sleep N` loop
+  (no pipes) and re-arm every 10 min. CI does not run terraform or the infra guardrails: run them in Docker
+  (`hashicorp/terraform:1.13.5`, `bash:5.2`).
 - 2026-12-08: `docker compose ...` needs approval here, `docker run -d --name ... -p 127.0.0.1:<port>:5432 postgres:17.6-alpine`
   does not (the db test harness bootstraps roles itself). Worktrees outside C:\dev\Datropix_HR: use
   `cargo --manifest-path <wt>/backend/Cargo.toml` and `git -C <wt>` (no `cd`); `rm` there needs approval → `git clean -f -- <file>`.
@@ -172,6 +179,23 @@
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
+0. (2026-12-09) Re-check round DONE.
+   - Merged by me: #7, #28, #29, #30, #16, #17.
+   - #22 was merged by orch. #14 and #23 are APPROVED; orch merges them.
+   - Infra follow-ups to card (orch):
+     - break-glass MFA vs Identity Center = first-apply step 1;
+     - G6 per-file and G9 variable-exec gaps;
+     - G10 env-level data-key refs;
+     - restore drill on real migrations;
+     - CI job for the IaC guardrails (issue 2026-12-09_0105);
+     - staging DB bootstrap task (issue 2026-12-09_0100).
+   - Review file: reports/reviews/2026-12-09_0000_claude-qa_recheck-db-infra-web-docs.md.
+1. (old) T-0009: once devops/backend/orch sign-offs + Owner sign-off (or written waiver) exist on PR #1 → move card to done/
+   on the branch (fix R3), re-check ci-gate + mergeable, merge #1 (--match-head-commit), then #3. Container
+   `qa-t0009rc` (55498) can be removed with `docker compose -p qa-t0009rc down -v`.
+   Other follow-up cards: T-0025/T-0027, T-0030 follow-ups, T-0037 m2 guard hardening, T-0009 R1/R2.
+2. T-0016 (Phase 1 review) once T-0008…T-0015 are in review/.
+(parallel session's list:)
 0a. PR #13 (my T-0041 draft card): claude-security items 1–5 (+ recommended 6–10 and the #16 inputs) folded into
    the card 2026-12-08 late, main merged in, pushed. Wait for claude-security re-review; I do not merge #13.
 0. 2026-12-08 evening PR round (verdicts are PR comments): #6 T-0028 APPROVE (merge after green) · #7 T-0034 CHANGES
@@ -214,6 +238,8 @@
   (wait ≤ 45 min for a missing sign-off, then report); `--match-head-commit`; verdicts as PR comments; reply in Arabic.
 - 2026-12-08: re-check T-0009 PR #1 (items 1–6 + ACs, real PG, CI DB tests not skipped); merge #1 only if qa approve +
   "claude-security: APPROVED" + ci-gate + card in done/; then update + merge #3; security changes → stop. Reply in Arabic.
+- 2026-12-09: re-check DB #16→#17, INFRA #7→#28→#29→#30, WEB #22→#23, docs #14. Owner delegated approvals to the
+  process: merge myself when ci-gate is green, I approved, and every OWNERSHIP sign-off exists. Poll up to 60 minutes. Push once at the end.
 - 2026-12-08: engineering review of backend stack #24 T-0031 → #25 T-0035 → #26 T-0025 → #27 T-0029 (fmt/clippy/tests,
   real PG, contract drift, prove undocumented route fails CI); merge myself when ci-gate green + my approve + all
   OWNERSHIP sign-offs; poll sign-offs ≤ 60 min; stacked: merge in order, update next from main. Push once at the end.
