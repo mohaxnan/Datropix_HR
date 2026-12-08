@@ -14,13 +14,13 @@ data; every rule lives in the API. It reaches the API only through the generated
 | `src/app/providers.tsx` | `AppProviders({ i18n, apiClient })`: i18n, Radix direction, Motion (reduced motion), `AppErrorBoundary`, `ApiClientProvider` | every test that renders the app |
 | `src/app/App.tsx` | page routes (each page a `lazy()` chunk), `LoadingState` as the chunk fallback | — |
 | `src/app/i18n.ts` | `createI18n()`, `LOCALE_STORAGE_KEY` (`datropix.locale`), keeps `<html lang dir>` in step | tests, LanguageSwitcher |
-| `src/app/layout/` | AppShell, SideNav (inline-start), MobileNav drawer, NavLinks, TopBar (ApiStatus + LanguageSwitcher) | every page |
+| `src/app/layout/` | AppShell, SideNav (inline-start), MobileNav drawer, NavLinks, TopBar (TodayDate + ApiStatus + LanguageSwitcher) | every page |
 | `src/components/ui/` | shadcn primitives adapted to tokens + logical CSS | all components |
 | `src/components/states/` | `LoadingState`, `EmptyState`, `ErrorState`, `DeniedState`, `StaleNotice`, `errorMessage` (T-0038) | every future screen |
-| `src/components/common/` | `LanguageSwitcher`, `ApiStatus` | TopBar |
+| `src/components/common/` | `LanguageSwitcher`, `ApiStatus`, `TodayDate` (today in Hijri + Gregorian, T-0050) | TopBar |
 | `src/lib/api.tsx` | `createWebApiClient`, `ApiClientProvider`, `useApiClient()` — the ONLY way to call the API | every future screen |
 | `src/lib/apiHealth.ts` | `checkApiHealth`, `useApiHealth` (`/health`, T-0026) | ApiStatus |
-| `src/lib/date.ts` | `useDateFormatters()` over `@datropix/date-utils` + the user's display settings | any screen that shows a date |
+| `src/lib/date.ts` | `useDateFormatters()` over `@datropix/date-utils` + the user's display settings; `useTodayCivilDate()` (Saudi time, turns over at midnight) | any screen that shows a date |
 | `src/modules/<module>/` | one folder per product module (today: `home`) | — |
 | `lint-rules/` | ESLint plugin `datropix` (`logical-properties-only`, `no-hardcoded-design-values`) + Stylelint config | `npm run lint` |
 | `scripts/check-built-css.js`, `scripts/check-bundle-budget.js` | build guards (no physical CSS shipped; JS chunk ≤ 500 kB) | `npm run build` |
@@ -64,6 +64,8 @@ data; every rule lives in the API. It reaches the API only through the generated
 | `src/components/states/states.test.tsx` | same |
 | `src/components/common/ApiStatus.test.tsx` | same |
 | `src/lib/date.test.tsx` | same |
+| `src/components/common/TodayDate.test.tsx` (shell date: both calendars, language, Saudi time, midnight) | same |
+| `tests/e2e/specs/locale-and-dates.spec.ts` (owner claude-qa; G4 in a real browser) | `npm --prefix tests/e2e test` |
 | `lint-rules/rules.test.js` (ESLint RuleTester), `lint-rules/stylelint-config.test.js` | same |
 | `scripts/check-built-css.js`, `scripts/check-bundle-budget.js` | `npm run build -w @datropix/web` |
 | ESLint + Stylelint over the app | `npm run lint -w @datropix/web` |

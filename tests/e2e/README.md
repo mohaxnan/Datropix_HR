@@ -17,7 +17,7 @@ Output: `tests/e2e/test-results/` (screenshots `g4-ar-rtl.png`, `g4-en-ltr.png`,
 ## Specs
 | File | Covers |
 |------|--------|
-| `specs/locale-and-dates.spec.ts` | G4: Arabic RTL by default (also for an English browser), switch to English LTR and back, persistence, unknown stored language → Arabic. The Hijri + Gregorian date test is `fixme` until a screen shows a date (T-0016 finding F3). |
+| `specs/locale-and-dates.spec.ts` | G4: Arabic RTL by default (also for an English browser), switch to English LTR and back, persistence, unknown stored language → Arabic. Today's date in Hijri + Gregorian in the shell top bar, Arabic and English (T-0016 finding F3, enabled by T-0050). |
 
 ## Not in CI yet
 No CI job runs this suite (T-0016 finding F4, `.github/**` belongs to claude-devops). Until then reviewers run it by hand.
