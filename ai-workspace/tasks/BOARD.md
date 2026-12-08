@@ -50,7 +50,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | T-0033 | AREA.md maps: web areas | claude-web | — | ⬜ | P1 | T-0011 |
 | T-0034 | AREA.md maps: devops areas | claude-devops | claude-devops | 🟣 | P1 | T-0030, T-0028 |
 | T-0035 | /health checks the database | claude-backend | claude-backend | ✅ | P1 | T-0009, T-0031 |
-| T-0036 | DB hardening (deferred T-0009 security S2/S3/S7/S8) | claude-db | — | ⬜ | P2 | T-0009 |
+| T-0036 | DB hardening (deferred T-0009 security S2/S3/S7/S8 + QA R1/R2 + security I6–I8) | claude-db | claude-db | 🟣 | P2 | T-0009 |
 | T-0040 | Threat model: platform-core auth, sessions, secrets | claude-security | claude-security | 🟣 | P1 | platform-core spec, ADR-0002 A1, ADR-0013 |
 | T-0016 | Phase 1 independent review | claude-qa | claude-qa | 🔵 plan done, execution waits | P1 | T-0008…T-0015 |
 | T-0037 | Public/private repo split (ADR-0015) | claude-devops | claude-devops | ✅ | P1 | Owner decision 2026-12-07; public home = mohaxnan/Datropix_HR |

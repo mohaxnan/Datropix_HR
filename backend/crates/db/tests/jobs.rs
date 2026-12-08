@@ -105,17 +105,16 @@ async fn job_result(
     result
 }
 
+/// Enqueues a job the way the API does: without an id (the database generates it, security S3).
 async fn enqueue(db: &Database, tenant: &Tenant, max_attempts: i32) -> Uuid {
-    let id = Uuid::now_v7();
     let mut tx = db.begin_tenant(&tenant.context()).await.unwrap();
-    sqlx::query(
-        "INSERT INTO jobs (id, tenant_id, kind, payload, max_attempts) VALUES ($1, $2, $3, '{\"n\": 1}', $4)",
+    let id = sqlx::query_scalar(
+        "INSERT INTO jobs (tenant_id, kind, payload, max_attempts) VALUES ($1, $2, '{\"n\": 1}', $3) RETURNING id",
     )
-    .bind(id)
     .bind(tenant.id)
     .bind(KIND)
     .bind(max_attempts)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .unwrap();
     tx.commit().await.unwrap();
@@ -160,8 +159,7 @@ async fn enqueue_creates_a_claim_for_the_callers_tenant_only() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    let error = sqlx::query("INSERT INTO jobs (id, tenant_id, kind) VALUES ($1, $2, $3)")
-        .bind(Uuid::now_v7())
+    let error = sqlx::query("INSERT INTO jobs (tenant_id, kind) VALUES ($1, $2)")
         .bind(b.id)
         .bind(KIND)
         .execute(&mut *tx)
@@ -277,15 +275,15 @@ async fn concurrent_workers_skip_locked_claims() {
 async fn jobs_claim_respects_kind_due_time_and_arguments() {
     let db = TestDb::create().await;
     let a = seed_tenant(&db, "a").await;
-    let later = Uuid::now_v7();
     let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
-    sqlx::query("INSERT INTO jobs (id, tenant_id, kind, run_at) VALUES ($1, $2, $3, now() + interval '1 hour')")
-        .bind(later)
-        .bind(a.id)
-        .bind(KIND)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    let later: Uuid = sqlx::query_scalar(
+        "INSERT INTO jobs (tenant_id, kind, run_at) VALUES ($1, $2, now() + interval '1 hour') RETURNING id",
+    )
+    .bind(a.id)
+    .bind(KIND)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 
     let mut tx = db.app_worker().begin_without_tenant().await.unwrap();
@@ -354,9 +352,8 @@ async fn a_tenant_cannot_jump_the_queue_with_an_infinite_or_past_run_at() {
             .await
             .unwrap();
         let error = sqlx::query(
-            "INSERT INTO jobs (id, tenant_id, kind, run_at) VALUES ($1, $2, $3, $4::timestamptz)",
+            "INSERT INTO jobs (tenant_id, kind, run_at) VALUES ($1, $2, $3::timestamptz)",
         )
-        .bind(Uuid::now_v7())
         .bind(a.id)
         .bind(KIND)
         .bind(run_at)
@@ -373,15 +370,15 @@ async fn a_tenant_cannot_jump_the_queue_with_an_infinite_or_past_run_at() {
 
     // B enqueues first with "now"; A then enqueues with a run_at far in the past.
     let b_job = enqueue(db.app_user(), &b, 1).await;
-    let a_job = Uuid::now_v7();
     let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
-    sqlx::query("INSERT INTO jobs (id, tenant_id, kind, run_at) VALUES ($1, $2, $3, '1970-01-01T00:00:00Z')")
-        .bind(a_job)
-        .bind(a.id)
-        .bind(KIND)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    let a_job: Uuid = sqlx::query_scalar(
+        "INSERT INTO jobs (tenant_id, kind, run_at) VALUES ($1, $2, '1970-01-01T00:00:00Z') RETURNING id",
+    )
+    .bind(a.id)
+    .bind(KIND)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 
     // The claim row was clamped to the enqueue time, so B's earlier job is claimed first.
@@ -410,6 +407,85 @@ async fn a_tenant_cannot_jump_the_queue_with_an_infinite_or_past_run_at() {
         .unwrap_err();
     assert_eq!(sqlstate(error), "22023");
     tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+/// Seconds between `job`'s claim run_at and `since` (superuser read).
+async fn claim_run_at_after(db: &TestDb, job: Uuid, since: chrono::DateTime<chrono::Utc>) -> f64 {
+    let admin = db.admin_pool().await;
+    let seconds = sqlx::query_scalar(
+        "SELECT extract(epoch FROM run_at - $2)::float8 FROM job_claims WHERE job_id = $1",
+    )
+    .bind(job)
+    .bind(since)
+    .fetch_one(&admin)
+    .await
+    .unwrap();
+    admin.close().await;
+    seconds
+}
+
+/// Security I6: `now()` is the TRANSACTION start. A transaction held open before the enqueue (or
+/// before a retry) must not back-date the claim: the clamp uses the wall clock.
+#[tokio::test]
+async fn a_claim_is_clamped_to_the_wall_clock_not_to_the_transaction_start() {
+    const HELD: f64 = 0.5;
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    drain(db.app_worker()).await;
+
+    // Enqueue: the tenant opens its transaction, waits, then inserts with the default run_at = now().
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    let started: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SELECT pg_sleep($1)")
+        .bind(HELD)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let job: Uuid = sqlx::query_scalar(
+        "INSERT INTO jobs (tenant_id, kind, max_attempts) VALUES ($1, $2, 3) RETURNING id",
+    )
+    .bind(a.id)
+    .bind(KIND)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let delay = claim_run_at_after(&db, job, started).await;
+    assert!(
+        delay >= HELD * 0.9,
+        "enqueue: claim run_at is {delay}s after the transaction start, expected >= {HELD}s"
+    );
+
+    // Retry with a past retry_at: same rule inside the worker's transaction.
+    let lease = claim_job(db.app_worker(), job).await;
+    let mut tx = db.app_worker().begin_without_tenant().await.unwrap();
+    let started: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SELECT pg_sleep($1)")
+        .bind(HELD)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let status: String =
+        sqlx::query_scalar("SELECT jobs_finish($1, $2, 'retry', NULL, now() - interval '1 hour')")
+            .bind(job)
+            .bind(lease)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(status, "queued");
+    let delay = claim_run_at_after(&db, job, started).await;
+    assert!(
+        delay >= HELD * 0.9,
+        "retry: claim run_at is {delay}s after the transaction start, expected >= {HELD}s"
+    );
     db.drop_database().await;
 }
 
@@ -596,15 +672,14 @@ async fn retries_stop_at_max_attempts_and_the_default_is_no_retry() {
     );
 
     // ADR-0010: a job enqueued WITHOUT max_attempts (e.g. an external write) is never retried.
-    let default_job = Uuid::now_v7();
     let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
-    sqlx::query("INSERT INTO jobs (id, tenant_id, kind) VALUES ($1, $2, $3)")
-        .bind(default_job)
-        .bind(a.id)
-        .bind(KIND)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    let default_job: Uuid =
+        sqlx::query_scalar("INSERT INTO jobs (tenant_id, kind) VALUES ($1, $2) RETURNING id")
+            .bind(a.id)
+            .bind(KIND)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     let max_attempts: i32 = sqlx::query_scalar("SELECT max_attempts FROM jobs WHERE id = $1")
         .bind(default_job)
         .fetch_one(&mut *tx)
