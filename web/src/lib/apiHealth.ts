@@ -3,35 +3,56 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * - `checking`: first check in flight;
- * - `ok`: the API answered 200 with status OK (and the database is fine, if reported);
- * - `degraded`: the API answered but reports the database as unavailable (T-0035 shape);
- * - `down`: no answer, a network error, or any non-2xx response.
+ * - `ok`: the API answered 200 with `status: "OK"` (and `database: "OK"` when the field is present);
+ * - `degraded`: the API is running but its database is not: the T-0035 contract answers
+ *   503 SERVICE_UNAVAILABLE with `details: [{ field: "database", code: "UNAVAILABLE" }]`;
+ * - `down`: no answer, a network error, or any other non-2xx response.
  */
 export type ApiHealthState = 'checking' | 'ok' | 'degraded' | 'down';
 
-/** How often the shell re-checks the API while the page is open. */
+/** How often the shell re-checks the API while the page is open and visible. */
 export const API_HEALTH_INTERVAL_MS = 60_000;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
 /**
- * Reads the optional `db` field without depending on it: today's contract has no `db`;
- * T-0035 adds `db: "ok" | "unavailable"` (and answers 503 when it is unavailable).
+ * True for the T-0035 "database unavailable" answer: a 503 standard error body whose
+ * `details` names the `database` check. Read defensively so a proxy page or any other
+ * 503 body still counts as `down`.
  */
-function databaseUnavailable(body: unknown): boolean {
-  return typeof body === 'object' && body !== null && 'db' in body && body.db === 'unavailable';
+function isDatabaseUnavailable(status: number, body: unknown): boolean {
+  if (status !== 503 || !isRecord(body) || !isRecord(body.error)) return false;
+  const { code, details } = body.error;
+  return (
+    code === 'SERVICE_UNAVAILABLE' &&
+    Array.isArray(details) &&
+    details.some((detail) => isRecord(detail) && detail.field === 'database')
+  );
+}
+
+/** 200 body check: `status` must be OK; `database` (required by T-0035) must be OK when present. */
+function isHealthy(body: unknown): boolean {
+  if (!isRecord(body) || body.status !== 'OK') return false;
+  return !('database' in body) || body.database === 'OK';
 }
 
 export async function checkApiHealth(client: ApiClient, signal?: AbortSignal): Promise<Exclude<ApiHealthState, 'checking'>> {
   try {
     const { data, error, response } = await client.GET('/health', { signal });
-    if (databaseUnavailable(data ?? error)) return 'degraded';
-    return response.ok && data?.status === 'OK' ? 'ok' : 'down';
+    if (response.ok) return isHealthy(data) ? 'ok' : 'down';
+    return isDatabaseUnavailable(response.status, error) ? 'degraded' : 'down';
   } catch {
     // Network failure (server stopped, offline, proxy error) — never a crash.
     return 'down';
   }
 }
 
-/** Checks the API on mount, then every `intervalMs`; `recheck()` runs a check now. */
+/**
+ * Checks the API on mount, then every `intervalMs` while the tab is visible; a tab that
+ * becomes visible again re-checks at once. `recheck()` runs a check now.
+ */
 export function useApiHealth(client: ApiClient, intervalMs: number = API_HEALTH_INTERVAL_MS) {
   const [state, setState] = useState<ApiHealthState>('checking');
   const controller = useRef<AbortController | null>(null);
@@ -46,10 +67,29 @@ export function useApiHealth(client: ApiClient, intervalMs: number = API_HEALTH_
   }, [client]);
 
   useEffect(() => {
-    recheck();
-    const timer = window.setInterval(recheck, intervalMs);
-    return () => {
+    let timer: number | undefined;
+    const start = () => {
+      if (timer === undefined) timer = window.setInterval(recheck, intervalMs);
+    };
+    const stop = () => {
       window.clearInterval(timer);
+      timer = undefined;
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        stop();
+      } else {
+        recheck();
+        start();
+      }
+    };
+
+    recheck();
+    if (document.visibilityState !== 'hidden') start();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       controller.current?.abort();
     };
   }, [recheck, intervalMs]);

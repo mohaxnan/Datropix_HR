@@ -5,7 +5,7 @@ import { I18nextProvider } from 'react-i18next';
 import { describe, expect, it, vi } from 'vitest';
 import { createI18n } from '@/app/i18n';
 import { ApiClientProvider } from '@/lib/api';
-import { checkApiHealth } from '@/lib/apiHealth';
+import { API_HEALTH_INTERVAL_MS, checkApiHealth } from '@/lib/apiHealth';
 import { createStubApiClient, jsonResponse } from '@/test/apiStub';
 import { ApiStatus } from './ApiStatus';
 
@@ -22,7 +22,11 @@ function renderStatus(client: ApiClient, language: 'ar' | 'en' = 'ar') {
   return screen.getByRole('status');
 }
 
-const errorBody = (code: string) => ({ error: { code, message: 'x', request_id: 'r1', details: [] } });
+type Detail = { field: string; code: string };
+const errorBody = (code: string, details: Detail[] = []) => ({ error: { code, message: 'x', request_id: 'r1', details } });
+/** The T-0035 contract answer when the database does not respond. */
+const databaseDown = () =>
+  jsonResponse(503, errorBody('SERVICE_UNAVAILABLE', [{ field: 'database', code: 'UNAVAILABLE' }]));
 
 describe('checkApiHealth (generated client)', () => {
   it('calls GET /health through the generated client', async () => {
@@ -36,10 +40,13 @@ describe('checkApiHealth (generated client)', () => {
   });
 
   it.each([
-    ['200 OK, today’s shape (no db field)', () => jsonResponse(200, { status: 'OK', version: '1' }), 'ok'],
-    ['200 OK with db ok (T-0035 shape)', () => jsonResponse(200, { status: 'OK', version: '1', db: 'ok' }), 'ok'],
-    ['503 with db unavailable (T-0035 shape)', () => jsonResponse(503, { status: 'OK', version: '1', db: 'unavailable' }), 'degraded'],
-    ['503 standard error body', () => jsonResponse(503, errorBody('SERVICE_UNAVAILABLE')), 'down'],
+    ['200 OK, pre-T-0035 shape (no database field)', () => jsonResponse(200, { status: 'OK', version: '1' }), 'ok'],
+    ['200 OK with database OK (T-0035 contract)', () => jsonResponse(200, { status: 'OK', version: '1', database: 'OK' }), 'ok'],
+    ['200 with an unknown database value', () => jsonResponse(200, { status: 'OK', version: '1', database: 'X' }), 'down'],
+    ['503 database UNAVAILABLE (T-0035 contract)', databaseDown, 'degraded'],
+    ['503 without a database detail', () => jsonResponse(503, errorBody('SERVICE_UNAVAILABLE')), 'down'],
+    ['500 naming the database (not 503)', () => jsonResponse(500, errorBody('INTERNAL', [{ field: 'database', code: 'UNAVAILABLE' }])), 'down'],
+    ['503 non-JSON body (proxy page)', () => new Response('<html>Unavailable</html>', { status: 503 }), 'down'],
     ['500 non-JSON body (proxy page)', () => new Response('<html>Bad gateway</html>', { status: 502 }), 'down'],
     ['network failure', () => Promise.reject(new TypeError('Failed to fetch')), 'down'],
   ] as const)('%s → %s', async (_name, respond, expected) => {
@@ -78,11 +85,34 @@ describe('ApiStatus', () => {
     expect(respond).toHaveBeenCalledTimes(2);
   });
 
-  it('shows partly working when the database is reported unavailable', async () => {
-    const status = renderStatus(
-      createStubApiClient(() => jsonResponse(503, { status: 'OK', version: '1', db: 'unavailable' })),
-    );
+  it('shows partly working when the API answers 503 database UNAVAILABLE', async () => {
+    const status = renderStatus(createStubApiClient(databaseDown));
     await waitFor(() => expect(status).toHaveAttribute('data-state', 'degraded'));
     expect(status).toHaveTextContent('يعمل جزئياً');
+  });
+
+  it('pauses polling while the tab is hidden and re-checks when it is visible again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    try {
+      const respond = vi.fn(() => jsonResponse(200, { status: 'OK', version: '1' }));
+      const status = renderStatus(createStubApiClient(respond));
+      await waitFor(() => expect(status).toHaveAttribute('data-state', 'ok'));
+      expect(respond).toHaveBeenCalledTimes(1);
+
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(API_HEALTH_INTERVAL_MS * 3);
+      expect(respond).toHaveBeenCalledTimes(1);
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await waitFor(() => expect(respond).toHaveBeenCalledTimes(2));
+      await vi.advanceTimersByTimeAsync(API_HEALTH_INTERVAL_MS);
+      await waitFor(() => expect(respond).toHaveBeenCalledTimes(3));
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
