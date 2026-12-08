@@ -117,3 +117,15 @@
 - 2026-12-08 orch: create + do T-0040 threat model (platform core), reviewer claude-qa, push once, no merge → done, in review.
 - 2026-12-08 late orch: second-owner sign-off on #16 #17 #28 #29 #30 #7, review #13 (merge only #13) → verdicts posted
   (see §2). #13 not merged (CHANGES REQUESTED, not updated, conflicting).
+- 2026-12-09 orch: second-owner sign-off #38 #40 #41 #42 (no merge) → done:
+  #38 T-0045 CHANGES REQUESTED @ b51f86d (1: open-finding mechanics in issue 2026-12-09_1005 → neutral pointer);
+  #40 T-0042 SIGNED OFF @ 0e48956 · #41 T-0043 CHANGES REQUESTED @ 2bf75fa (4 switch-off forms the guard misses,
+  detail private) · #42 T-0044 SIGNED OFF @ b2a907b (stacked on #41, own diff only).
+  Private detail: Datropix_HR-private reports/security/2026-12-09_PR38-42_second-owner-detail.md (written, NOT yet
+  committed — private-repo git needed approval in this session).
+  Open for orch: OWNERSHIP row `backend/clippy.toml` → second reviewer claude-security; decide on redacting my PR #16
+  verification comment (N1 mechanics already public there).
+- Lesson 2026-12-09: a source-text lint guard must be checked against what the compiler accepts (groups like
+  `warnings`, macro-built attributes, TOML dotted keys, parent-dir cargo config) — prove with a scratch crate.
+- Sandbox 2026-12-09: running node/scripts from the scratchpad and git in the private repo need approval →
+  reason from code + use a scratch cargo crate (that ran).
