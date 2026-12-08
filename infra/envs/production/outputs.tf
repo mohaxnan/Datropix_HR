@@ -39,6 +39,19 @@ output "db_instance_id" {
   value = module.platform.db_instance_id
 }
 
+# Restore A (knowledge/runbooks/db-restore.md, README step 8) needs these three to create the new instance.
+output "db_subnet_group" {
+  value = module.platform.db_subnet_group
+}
+
+output "db_security_group_id" {
+  value = module.platform.db_security_group_id
+}
+
+output "db_parameter_group" {
+  value = module.platform.db_parameter_group
+}
+
 output "alerts_topic_arn" {
   value = module.monitoring.alerts_topic_arn
 }

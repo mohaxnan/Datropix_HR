@@ -105,6 +105,36 @@ Evidence (Docker, offline, nothing applied):
 Follow-ups (not blocking): `PGSSLMODE=require` now; `verify-full` needs the RDS CA bundle in a psql image we build;
 pin `break_glass_psql_image` by digest at first apply.
 
+## Fix round 2 (claude-qa CHANGES REQUESTED on #30, 2026-12-09)
+- **QA 1 — region check no longer circular.** `envs/production/variables.tf` adds a second `aws_region` validation
+  against a committed deny-list `local.non_ksa_region_regex`: one anchored regex over EVERY AWS region code known on
+  2026-12-09 (commercial, GovCloud, China, EU sovereign; UAE `me-central-1` and Bahrain `me-south-1` included).
+  Decision (no guessing): the KSA code is not published to us, so a literal one-value allow-list is impossible
+  today; the effective rule is "listed by the Owner AND not any existing non-KSA region". When AWS publishes the KSA
+  code, both checks become `var.aws_region == "<ksa-code>"` (README says so). `verify-region.sh` refuses (exit 2)
+  any deny-listed code; G7 checks the two lists are byte-identical and that the validation is wired.
+  New tftests: `rejects_uae_even_if_listed`, `rejects_bahrain_even_if_listed`, `rejects_eu_even_if_listed`,
+  `rejects_us_even_if_listed`. **Failing case proven:** with the deny-list condition weakened
+  (`var.aws_region != ""`), `terraform test` → `rejects_uae_even_if_listed… fail`, `Failure! 3 passed, 1 failed`.
+- **QA 2 — G7 covers the cross-region paths.** Scans `envs/production`, `monitoring` AND `modules/**`; fails on
+  `copy_action`, `destination_vault_arn`, `aws_s3_bucket_replication_configuration`,
+  `aws_db_instance_automated_backups_replication`, `replicate_source_db`, `aws_rds_global_cluster`,
+  `global_cluster_identifier`; any `provider "aws"` alias other than `us_east_1`, the `us_east_1` alias pinned to
+  anything but us-east-1, a provider region other than `var.aws_region`, and any resource-level `region =`
+  override (AWS provider v6) other than the env region. Seeded tests P1, P1b, P3, P4, P5, read replica,
+  resource-level region, deny-list unwired, verify-region drift.
+- **QA 3 — alert recipients.** `alert_emails` has no default and a validation (≥ 1 address, e-mail shape);
+  tftests `rejects_no_alert_recipient`, `rejects_malformed_alert_recipient`. `envs/production/outputs.tf` exports
+  `db_subnet_group`, `db_security_group_id`, `db_parameter_group` (restore runbook + README step 8).
+- QA N2: G4 now also catches `"*PASSWORD", value = "…"` and `scheme://user:pass@` (seeded tests P7, P8).
+- Not done (notes, first apply / follow-up): N1 MFA keys vs Identity Center (first-apply test, README), N3 G10 on
+  `module.platform.kms_data_key_arn`, N4 G9 non-literal exec / G6 per-block, N6 StopTask scope, N7/N8 as before.
+- Evidence (Docker, offline): `test-guardrails.sh` (bash:5.2) → `guardrail tests: 36 passed, 0 failed`;
+  `terraform fmt -recursive -check` → clean; envs/staging validate + test → `3 passed, 0 failed`; envs/production
+  validate + test → `10 passed, 0 failed`; `verify-region.sh` me-central-1 / me-south-1 / eu-west-1 / us-east-1 /
+  ap-southeast-7 → `refusing…` exit 2, stand-in `xx-ksa-1` → passes the check (reaches the aws CLI).
+- Merged the fixed T-0015 (→ T-0014 → main); conflicts in `validate.sh` and the notebook resolved.
+
 ## Open (after the Owner checklist)
 - First apply + steps 5–9 of `infra/envs/production/README.md`; paste `verify-region.sh` output and restore times here.
 - First-apply break-glass alert test (README).
@@ -113,3 +143,4 @@ pin `break_glass_psql_image` by digest at first apply.
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-devops: claimed; IaC + runbooks written, offline-validated; → review
 - 2026-12-08 claude-devops: fix round 1 (security 1–4 + all should-fix); merged fixed T-0015; → review
+- 2026-12-09 claude-devops: fix round 2 (QA #30: hard non-KSA deny-list + tftests, G7 cross-region paths, alert_emails required, restore outputs, G4 patterns); → review

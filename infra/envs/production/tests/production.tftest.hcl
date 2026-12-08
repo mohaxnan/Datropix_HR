@@ -89,6 +89,59 @@ run "rejects_region_outside_ksa" {
   expect_failures = [var.aws_region]
 }
 
+# The operator list is not trusted: a non-KSA code fails even when it is listed as "KSA".
+run "rejects_uae_even_if_listed" {
+  command = plan
+  variables {
+    ksa_region_codes = ["me-central-1"]
+    aws_region       = "me-central-1"
+  }
+  expect_failures = [var.aws_region]
+}
+
+run "rejects_bahrain_even_if_listed" {
+  command = plan
+  variables {
+    ksa_region_codes = ["me-south-1"]
+    aws_region       = "me-south-1"
+  }
+  expect_failures = [var.aws_region]
+}
+
+run "rejects_eu_even_if_listed" {
+  command = plan
+  variables {
+    ksa_region_codes = ["eu-west-1"]
+    aws_region       = "eu-west-1"
+  }
+  expect_failures = [var.aws_region]
+}
+
+run "rejects_us_even_if_listed" {
+  command = plan
+  variables {
+    ksa_region_codes = ["us-east-1"]
+    aws_region       = "us-east-1"
+  }
+  expect_failures = [var.aws_region]
+}
+
+run "rejects_no_alert_recipient" {
+  command = plan
+  variables {
+    alert_emails = []
+  }
+  expect_failures = [var.alert_emails]
+}
+
+run "rejects_malformed_alert_recipient" {
+  command = plan
+  variables {
+    alert_emails = ["not-an-address"]
+  }
+  expect_failures = [var.alert_emails]
+}
+
 run "rejects_empty_ksa_list" {
   command = plan
   variables {

@@ -17,18 +17,17 @@ Present on `main` (2026-12-08):
 | `infra/envs/staging/` + `infra/modules/network/`, `infra/modules/platform/` (T-0014, not applied) | staging root: region `me-central-1` (AWS UAE) by default, synthetic data only; outputs `deploy_role_arn`, `dns_records_to_point`, … (see README) |
 | `infra/deploy/deploy.sh` (T-0014) | `deploy.sh <staging\|production> <image-tag>`; production needs `CONFIRM_PRODUCTION`; `DRY_RUN=1` prints only |
 | `infra/monitoring/` (T-0015, not applied) + `infra/monitoring/restore-drill/drill.sh` | module `monitoring`: KMS-encrypted SNS alert topic → `alert_emails`, CloudWatch alarms (runbook `ai-workspace/knowledge/runbooks/alerts.md`), AWS Backup daily/monthly in the same region (G7, G8); restore runbook `knowledge/runbooks/db-restore.md` uses env outputs `db_subnet_group`, `db_security_group_id`, `db_parameter_group`; local drill = `docker run … postgres:17.6-alpine sh drill.sh` |
+| `infra/envs/production/` (T-0024, not applied) — [envs/production/README.md](envs/production/README.md) | production root: Saudi region only (`aws_region` ∈ `ksa_region_codes` AND not on the committed non-KSA deny-list), Multi-AZ, deletion protection, vault lock, CloudTrail audit (`audit.tf`), break-glass psql task + alerts (`break_glass.tf`), ≥ 1 `alert_emails`; `verify-region.sh <ksa-code>` lists every tagged resource per region |
 | `infra/scripts/validate.sh`, `check-guardrails.sh`, `test-guardrails.sh` (T-0014) | offline checks: terraform fmt/validate/test; guardrails G1–G10; seeded-violation tests |
 
-Planned, each arriving with its card (this map is updated in that card's PR):
-| Path | Arrives with | Interface others rely on |
-|------|-------------|--------------------------|
-| production IaC (AWS KSA) | T-0024 | region in Saudi Arabia, encryption at rest, breach runbook (PDPL) |
+Nothing planned beyond the present list; the next infra pieces come as issues (2026-12-08_1200 deploy workflow,
+2026-12-09_0100 DB bootstrap task, 2026-12-09_0105 CI job for these checks).
 
 ## 3. Invariants (must never break)
 | # | Invariant | Guarded by |
 |---|-----------|-----------|
 | I1 | No secret, key, password or token in any file here (only placeholders and CI/local throwaway values marked as such) | guardrail **G4** (`infra/scripts/check-guardrails.sh`, seeded tests in `test-guardrails.sh`) for IaC files + **manual check** (secret-scan recipe in team/notebooks/claude-devops.md §4) + claude-security review |
-| I2 | Real personal data only in a Saudi region (ADR-0004, CONSTRAINTS §4); the AWS UAE staging holds SYNTHETIC data only and no real connector secrets | guardrails **G1–G3** (staging synthetic-only, no connector secrets, synthetic seeds; seeded tests in `test-guardrails.sh`) + staging tftest `rejects_any_other_region` + **manual check** (every IaC PR: region + data source) |
+| I2 | Real personal data only in a Saudi region (ADR-0004, CONSTRAINTS §4); the AWS UAE staging holds SYNTHETIC data only and no real connector secrets | guardrails **G1–G3** (staging synthetic-only, no connector secrets, synthetic seeds) and **G7** (production: no copy/replication, no second region, deny-list wired; seeded tests in `test-guardrails.sh`) + tftests staging `rejects_any_other_region`, production `rejects_uae_even_if_listed` / `_bahrain_` / `_eu_` / `_us_` + **manual check** (every IaC PR: region + data source) |
 | I3 | Local Postgres version = CI Postgres version | CI side: `rust` job step "PostgreSQL service is up, reachable and the pinned version" · compose side (`postgres:17.6-alpine` in `infra/docker/docker-compose.yml`) = **manual check** |
 | I4 | No private-repo content here (this repo is public, ADR-0015) | job `private-paths` |
 | I5 | Every path here has an owner (claude-devops, or claude-db for `infra/docker/postgres/**`) | job `touched-areas` + test `the real OWNERSHIP.md parses and its first row is the ** fallback` |

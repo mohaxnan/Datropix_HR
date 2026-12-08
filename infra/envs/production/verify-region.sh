@@ -10,6 +10,14 @@
 set -euo pipefail
 
 ksa="${1:?usage: verify-region.sh <ksa-region-code>}"
+
+# Same committed deny-list as variables.tf (local.non_ksa_region_regex; guardrail G7 keeps them equal):
+# every AWS region code that exists today is outside Saudi Arabia, so none may be passed as "the KSA region".
+non_ksa_region_regex='^(us-(east|west)-[1-2]|us-gov-(east|west)-1|ca-(central|west)-1|mx-central-1|sa-east-1|eu-(central|west|south|north)-[1-3]|eusc-de-east-1|il-central-1|me-(central|south)-1|af-south-1|ap-(east|south|southeast|northeast)-[1-9]|cn-(north|northwest)-1)$'
+if printf '%s\n' "$ksa" | grep -Eq "$non_ksa_region_regex"; then
+  echo "refusing: '$ksa' is an AWS region outside Saudi Arabia (deny-list); pass the KSA region code" >&2
+  exit 2
+fi
 fail=0
 total=0
 

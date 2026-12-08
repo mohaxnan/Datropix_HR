@@ -1,6 +1,17 @@
 # PRODUCTION inputs. No region default on purpose: the region must be a Saudi AWS region code that the
 # Owner adds to ksa_region_codes once AWS publishes it (we do not guess the code). Guardrail G7 fails the
 # build if this file names any non-KSA region.
+#
+# The operator-supplied list alone is NOT trusted (one wrong line in a gitignored tfvars must not plan
+# production in the UAE/EU): the second validation below is a hard, committed deny-list of EVERY AWS region
+# code that exists today — none of them is in Saudi Arabia (UAE me-central-1 and Bahrain me-south-1 included).
+# It is written as one anchored regex over full codes (no bare prefixes: the future KSA code is unknown).
+# When AWS publishes the KSA code, replace both checks with `var.aws_region == "<ksa-code>"` (reviewed PR,
+# claude-security), and add any region AWS opens elsewhere in the meantime to the deny-list.
+locals {
+  # Every public, GovCloud, China and EU-sovereign AWS region code known on 2026-12-09.
+  non_ksa_region_regex = "^(us-(east|west)-[1-2]|us-gov-(east|west)-1|ca-(central|west)-1|mx-central-1|sa-east-1|eu-(central|west|south|north)-[1-3]|eusc-de-east-1|il-central-1|me-(central|south)-1|af-south-1|ap-(east|south|southeast|northeast)-[1-9]|cn-(north|northwest)-1)$"
+}
 
 variable "aws_region" {
   description = "AWS region for ALL production resources. Must be a Saudi Arabia region (listed in ksa_region_codes)."
@@ -8,6 +19,10 @@ variable "aws_region" {
   validation {
     condition     = contains(var.ksa_region_codes, var.aws_region)
     error_message = "Production must run in an AWS region located in Saudi Arabia (add its code to ksa_region_codes)."
+  }
+  validation {
+    condition     = !can(regex(local.non_ksa_region_regex, var.aws_region))
+    error_message = "This AWS region is NOT in Saudi Arabia (it is on the committed deny-list of existing non-KSA regions, UAE and Bahrain included). Production data must stay in KSA (CONSTRAINTS §4, ADR-0004)."
   }
 }
 
@@ -65,9 +80,12 @@ variable "browser_runner_enabled" {
 }
 
 variable "alert_emails" {
-  description = "Who receives alerts (the Owner). Only in production.tfvars (gitignored)."
+  description = "Who receives alerts (the Owner). Only in production.tfvars (gitignored). Required: at least one address."
   type        = list(string)
-  default     = []
+  validation {
+    condition     = length(var.alert_emails) > 0 && alltrue([for e in var.alert_emails : can(regex("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$", e))])
+    error_message = "Production needs at least one valid alert e-mail address (alarms that reach nobody are useless)."
+  }
 }
 
 variable "break_glass_principal_arns" {

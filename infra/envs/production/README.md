@@ -8,7 +8,12 @@ Same modules as staging (`modules/platform`, `monitoring`) with production setti
 (`allowed_account_ids`), its own KMS keys, RDS Multi-AZ + deletion protection + 35-day PITR, AWS Backup daily 35 d +
 monthly 365 d with vault lock, files bucket in the backup plan, NAT per AZ, 2 API tasks, logs kept 365 d,
 CloudTrail audit trail (`audit.tf`), break-glass role (`break_glass.tf`). Region = a Saudi AWS region only
-(`aws_region` must be in `ksa_region_codes`; no default — we do not guess the code).
+(`aws_region` must be in `ksa_region_codes`; no default — we do not guess the code). The operator list is not
+trusted on its own: `aws_region` is also checked against a committed deny-list of EVERY existing AWS region code
+(`local.non_ksa_region_regex` in `variables.tf`, UAE and Bahrain included), so a wrong tfvars line cannot plan
+production outside KSA (tftests `rejects_uae_even_if_listed`, `_bahrain_`, `_eu_`, `_us_`). When AWS publishes
+the KSA code, replace both checks with an equality on that code (reviewed PR). `alert_emails` must hold at least
+one valid address (tftest `rejects_no_alert_recipient`).
 
 ## First apply (claude-devops with the Owner, once)
 1. Owner checklist done (card T-0024): production account, MFA, Identity Center admin, budget alert, domain, e-mail.
@@ -20,7 +25,9 @@ CloudTrail audit trail (`audit.tf`), break-glass role (`break_glass.tf`). Region
 6. DB roles + secrets: break-glass path below, run `backend/crates/db/bootstrap/roles.sql`, set passwords, put the three
    `app/*` URLs, `inject_database_url = true`, apply.
 7. **Region proof**: `infra/envs/production/verify-region.sh <ksa-code>` → paste the output into the T-0024 card.
-8. **Restore proof**: run restore A (point-in-time) into a new instance per `knowledge/runbooks/db-restore.md`,
+   (The script refuses — exit 2 — any code on the same non-KSA deny-list; guardrail G7 keeps the two lists equal.)
+8. **Restore proof**: run restore A (point-in-time) into a new instance per `knowledge/runbooks/db-restore.md`
+   (IDs from `terraform output -raw db_subnet_group` / `db_security_group_id` / `db_parameter_group`),
    checks 1–5, then delete the test instance. Paste times (RTO) and data age (RPO) into the card.
 9. GitHub → Settings → Environments → `production`: **Required reviewers = the Owner**, deployment branch = `main`;
    variable `AWS_DEPLOY_ROLE_ARN` = output `deploy_role_arn` (+ region, registry, bucket, distribution).

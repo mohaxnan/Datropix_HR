@@ -79,6 +79,49 @@ if [ -d "$infra/envs/production" ]; then
   d=$(fresh); printf '\nvariable "fallback_region" {\n  default = "eu-west-1"\n}\n' >> "$d/envs/production/variables.tf"
   expect 1 "G7 non-KSA region in production variables" "$d"; rm -rf "$d"
 
+  # P1: a second provider region (disaster-recovery alias outside KSA)
+  d=$(fresh); printf '\nprovider "aws" {\n  alias  = "dr"\n  region = "eu-west-1"\n}\n' >> "$d/envs/production/main.tf"
+  expect 1 "G7 second provider region in production" "$d"; rm -rf "$d"
+
+  # P1b: the certificate alias re-pointed away from us-east-1
+  d=$(fresh); sed -i 's/region              = "us-east-1"/region              = "eu-central-1"/' "$d/envs/production/main.tf"
+  expect 1 "G7 us_east_1 alias pinned to another region" "$d"; rm -rf "$d"
+
+  # P3: S3 replication of the files bucket
+  d=$(fresh); printf '\nresource "aws_s3_bucket_replication_configuration" "files" {\n  bucket = "x"\n  role   = "x"\n}\n' >> "$d/envs/production/main.tf"
+  expect 1 "G7 S3 replication in production" "$d"; rm -rf "$d"
+
+  # P4: RDS automated-backup replication
+  d=$(fresh); printf '\nresource "aws_db_instance_automated_backups_replication" "dr" {\n  source_db_instance_arn = "x"\n}\n' >> "$d/envs/production/main.tf"
+  expect 1 "G7 RDS backup replication in production" "$d"; rm -rf "$d"
+
+  # P5: backup copy_action inside the shared platform module (production consumes it)
+  d=$(fresh); printf '\nresource "aws_backup_plan" "dr" {\n  rule {\n    copy_action { destination_vault_arn = "x" }\n  }\n}\n' >> "$d/modules/platform/database.tf"
+  expect 1 "G7 cross-region copy in modules/platform" "$d"; rm -rf "$d"
+
+  # Read replica in a module
+  d=$(fresh); printf '\nresource "aws_db_instance" "replica" {\n  replicate_source_db = "x"\n  storage_encrypted   = true\n}\n' >> "$d/modules/platform/database.tf"
+  expect 1 "G7 read replica in modules/platform" "$d"; rm -rf "$d"
+
+  # AWS provider v6 resource-level region override
+  d=$(fresh); printf '\nresource "aws_s3_bucket" "elsewhere" {\n  region = "eu-west-1"\n  bucket = "x"\n}\nresource "aws_s3_bucket_server_side_encryption_configuration" "elsewhere" {\n  bucket = "x"\n}\n' >> "$d/modules/platform/storage.tf"
+  expect 1 "G7 resource-level region override" "$d"; rm -rf "$d"
+
+  # Hard deny-list removed from the region validation
+  d=$(fresh); sed -i 's/!can(regex(local.non_ksa_region_regex, var.aws_region))/true/' "$d/envs/production/variables.tf"
+  expect 1 "G7 production region deny-list not applied" "$d"; rm -rf "$d"
+
+  # verify-region.sh drifts from the Terraform deny-list
+  d=$(fresh); sed -i 's/me-(central|south)-1|//' "$d/envs/production/verify-region.sh"
+  expect 1 "G7 verify-region.sh deny-list differs" "$d"; rm -rf "$d"
+
+  # P7 / P8: literal passwords in a container env value / inside a DB URL
+  d=$(fresh); printf '\nlocals { env = [{ name = "DB_PASSWORD", value = "hunter2hunter2" }] }\n' >> "$d/envs/production/main.tf"
+  expect 1 "G4 literal *PASSWORD env value" "$d"; rm -rf "$d"
+
+  d=$(fresh); printf '\nlocals { url = "postgres://app_user:S3cretS3cret@db.internal:5432/x" }\n' >> "$d/envs/production/main.tf"
+  expect 1 "G4 credentials inside a URL" "$d"; rm -rf "$d"
+
   d=$(fresh); sed -i 's/db_multi_az              = true/db_multi_az              = false/' "$d/envs/production/main.tf"
   expect 1 "G9 production DB not Multi-AZ" "$d"; rm -rf "$d"
 
