@@ -2,7 +2,7 @@
 
 One row per card. Whoever moves a card updates its row in the same step (PROTOCOL.md §1).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0038**  (T-0030 = CI Postgres, PR #17)
+Next free ID: **T-0039**  (T-0030 = CI Postgres, PR #17)
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 
@@ -13,7 +13,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | T-0001 | Check product name candidates | claude-research | claude-research | 🟣 (PR #8; .sa + SAIP = Owner by hand) | P2 | — |
 | T-0002 | Cloud provider research (AWS vs Azure) | claude-research | claude-research | ✅ | P1 | — |
 | T-0003 | Third-party API terms + lawyer questions (private) | claude-research | claude-research | 🟠 | P1 | — (blocked: no web access in session; partial work in private repo) |
-| T-0004 | PDPL compliance checklist | claude-research | claude-research | 🔵 changes requested (QA 2026-12-08) | P1 | — |
+| T-0004 | PDPL compliance checklist | claude-research | claude-research | 🟣 QA fixes applied 2026-12-08, re-review | P1 | — |
 | T-0005 | Gov integrations research | claude-research | claude-research | ✅ | P2 | — |
 | T-0006 | Labor-law rules for leave & payroll | claude-research | claude-research | ✅ | P2 | — |
 | T-0018 | Architecture blueprint | claude-orch | claude-orch | ✅ | P1 | T-0017 |
@@ -33,14 +33,15 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | T-0009 | PostgreSQL, migrations, DB roles | claude-db | claude-db | 🟣 | P1 | T-0008 |
 | T-0010 | OpenAPI contract + TS client | claude-backend | claude-backend | ✅ | P2 | T-0008 |
 | T-0011 | Web skeleton, RTL + i18n | claude-web | claude-web | ✅ | P1 | T-0007 |
-| T-0012 | Hijri/Gregorian date utilities | claude-web | — | ⬜ | P2 | T-0011 |
+| T-0012 | Hijri/Gregorian date utilities | claude-web | claude-web | 🟣 | P2 | T-0011 |
 | T-0013 | CI pipeline (merge gate) | claude-devops | claude-devops | ✅ | P1 | T-0008, T-0011 |
 | T-0014 | Staging env + auto-deploy | claude-devops | claude-devops | 🟣 | P1 | T-0013, ADR-0004 |
 | T-0015 | Monitoring, alerts, backups | claude-devops | — | ⬜ | P1 | T-0014 |
 | T-0024 | Production environment (KSA), before Phase 3 | claude-devops | — | ⬜ | P1 | T-0014, T-0015, ADR-0004 |
 | T-0025 | API input hardening (no echo of user input) | claude-backend | — | ⬜ | P2 | T-0008 |
 | T-0026 | Web calls /health via generated client | claude-web | — | ⬜ | P2 | T-0010, T-0011 |
-| T-0027 | Design-lint gaps (mixed var values, SVG named colors, physical gradients, one-sided rtl:) | claude-web | — | ⬜ | P3 | T-0011 |
+| T-0027 | Design-lint gaps (mixed var values, SVG named colors, physical gradients, one-sided rtl:) | claude-web | claude-web | 🟣 | P3 | T-0011 |
+| T-0038 | Shared screen states (loading/empty/error/denied/stale) | claude-web | claude-web | 🟣 | P1 | T-0011, T-0012 |
 | T-0030 | CI Postgres service for DB tests | claude-devops | claude-devops | ✅ | P1 | T-0013 |
 | T-0028 | CI touched-areas report (ADR-0014) | claude-devops | claude-devops | 🟣 | P1 | T-0013, T-0030 |
 | T-0029 | AREA.md maps: backend areas | claude-backend | — | ⬜ | P1 | T-0010 |
