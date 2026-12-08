@@ -16,15 +16,25 @@ pub const MAX_PAGE_LIMIT: u32 = 200;
 pub const MAX_CURSOR_LEN: usize = 512;
 
 /// The `page` object of every list response.
+///
+/// Invariant (T-0031): `next_cursor` is `Some(valid cursor)` exactly when `has_more` is true.
+/// The fields are private so the only ways to build one are [`PageInfo::last`] and
+/// [`PageInfo::more`], which checks the cursor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PageInfo {
     /// True if another page exists after this one.
-    pub has_more: bool,
+    has_more: bool,
     /// Pass as `cursor` to get the next page. Always present; null when `has_more` is false.
     #[cfg_attr(feature = "openapi", schema(required = true))]
-    pub next_cursor: Option<String>,
+    next_cursor: Option<String>,
 }
+
+/// A server-built cursor that clients could not send back (empty, too long or not URL-safe).
+/// This is a programming error in the list query, never a client error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("next_cursor must be 1 to {MAX_CURSOR_LEN} URL-safe base64 characters")]
+pub struct InvalidCursor;
 
 impl PageInfo {
     /// This is the last page.
@@ -35,12 +45,24 @@ impl PageInfo {
         }
     }
 
-    /// More items follow; `next_cursor` fetches them.
-    pub fn more(next_cursor: String) -> Self {
-        PageInfo {
+    /// More items follow; `next_cursor` fetches them. Rejects a cursor that [`PageRequest::new`]
+    /// would refuse when the client sends it back (including the empty string).
+    pub fn more(next_cursor: String) -> Result<Self, InvalidCursor> {
+        if next_cursor.is_empty() || !is_valid_cursor(&next_cursor) {
+            return Err(InvalidCursor);
+        }
+        Ok(PageInfo {
             has_more: true,
             next_cursor: Some(next_cursor),
-        }
+        })
+    }
+
+    pub const fn has_more(&self) -> bool {
+        self.has_more
+    }
+
+    pub fn next_cursor(&self) -> Option<&str> {
+        self.next_cursor.as_deref()
     }
 }
 
@@ -130,8 +152,28 @@ mod tests {
             serde_json::json!({"has_more": false, "next_cursor": null})
         );
         assert_eq!(
-            serde_json::to_value(PageInfo::more("abc".to_owned())).unwrap(),
+            serde_json::to_value(PageInfo::more("abc".to_owned()).unwrap()).unwrap(),
             serde_json::json!({"has_more": true, "next_cursor": "abc"})
         );
+    }
+
+    #[test]
+    fn page_info_never_has_more_without_a_usable_cursor() {
+        for bad in [
+            String::new(),
+            "a b".to_owned(),
+            "a".repeat(MAX_CURSOR_LEN + 1),
+        ] {
+            assert_eq!(PageInfo::more(bad), Err(InvalidCursor));
+        }
+        let page = PageInfo::more("eyJpZCI6MX0_-".to_owned()).unwrap();
+        assert!(page.has_more());
+        assert_eq!(page.next_cursor(), Some("eyJpZCI6MX0_-"));
+        // Every cursor the server can hand out is accepted when the client sends it back.
+        let echoed = PageRequest::new(None, page.next_cursor().map(str::to_owned)).unwrap();
+        assert_eq!(echoed.cursor.as_deref(), page.next_cursor());
+        let last = PageInfo::last();
+        assert!(!last.has_more());
+        assert_eq!(last.next_cursor(), None);
     }
 }
