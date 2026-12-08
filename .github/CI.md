@@ -1,5 +1,7 @@
 # CI — the merge gate for `main` (T-0013)
 
+Change map for this folder (entry points, invariants, how to change safely, guarding tests): [AREA.md](AREA.md).
+
 Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every push to `main`, and by hand
 (`workflow_dispatch`). Runner: `ubuntu-24.04` (so the SIGTERM shutdown path really runs).
 
@@ -7,16 +9,53 @@ Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every pu
 
 | Job | What it proves | Fails when |
 |-----|----------------|-----------|
-| `rust` | PostgreSQL service is up and is the pinned version; toolchain pinned by `rust-toolchain.toml`; `cargo fmt --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings`; `cargo test --workspace` (db tests on the real Postgres service); RLS catalog test; smoke test | the Postgres service is not 17.6 or not reachable as superuser, any format diff, any clippy warning, any failing test (a db test with no reachable Postgres FAILS, it never skips), or the api binary does not answer `GET /health` with `status: OK` and does not exit 0 after SIGTERM with the "shutdown signal received (sigterm)" and "api stopped" log lines |
+| `changes` | Decides if `rust` / `node` / `contract` are needed: on a pull request whose every changed path is under `ai-workspace/` or ends in `.md`, they are not (T-0028, cost hygiene) | a git error (then the heavy jobs do not run and `ci-gate` fails) |
+| `rust` | PostgreSQL service is up and is the pinned version; toolchain pinned by `rust-toolchain.toml`; `cargo fmt --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings`; `cargo test --workspace` (db tests on the real Postgres service); RLS catalog test; smoke test (the api starts with `DATABASE_URL` = `app_user` on a throwaway `datropix_smoke` database on the Postgres service; roles from `crates/db/bootstrap/roles.sql`) | the Postgres service is not 17.6 or not reachable as superuser, any format diff, any clippy warning, any failing test (a db test with no reachable Postgres FAILS, it never skips), or the api binary does not answer `GET /health` with `status: OK` and `database: OK` and does not exit 0 after SIGTERM with the "shutdown signal received (sigterm)" and "api stopped" log lines |
 | `node` | `npm ci` (exact lockfile), then `lint`, `typecheck`, `test`, `build` in every npm workspace that defines the script | lockfile out of date, or any lint/typecheck/test/build failure |
 | `contract` | `npm run contract:check` (OpenAPI contract vs the server's served document) | the contract and the server disagree |
 | `private-paths` | No file from the private companion repo (ai-workspace/PRIVATE-REPO.md, ADR-0015) is in the public tree | a known private path (or `ai-workspace/conversations/**`, `ai-workspace/knowledge/jisr/**`, any `*.docx`) is tracked |
-| `ci-gate` | All jobs above ended with `success` | any job failed, was cancelled, or was skipped |
+| `touched-areas` | Parser tests pass; every changed path maps to an owner + second reviewer in `ai-workspace/team/OWNERSHIP.md` (last matching row wins). Report in the job summary (T-0028, ADR-0014) | a parser test fails, the OWNERSHIP table is malformed, or a changed path matches no row |
+| `touched-areas-comment` | Posts the report as one PR comment and edits the same comment on every push (not in `ci-gate`, see below) | the GitHub API call fails |
+| `ci-gate` | Every job above ended with `success`, except `rust` / `node` / `contract` may be skipped when `changes` succeeded and said "not needed" | any job failed or was cancelled, or was skipped for any other reason |
 
 `ci-gate` is the **one** status check to mark as required. A new job added later only needs to be listed in
 its `needs:`; the branch protection setting does not change.
 
 All third-party actions are pinned to a full commit SHA (tag in a comment). Bump them on purpose in their own commit.
+
+## Cost hygiene (T-0028)
+
+- **One run per PR:** `concurrency` cancels a PR's run still in progress when a new commit is pushed. Pushes to
+  `main` are never cancelled.
+- **Docs-only PRs skip the heavy jobs.** If every changed path of a pull request is under `ai-workspace/` or ends in
+  `.md`, `rust`, `node` and `contract` do not run. This is never a silent pass: the `changes` job prints a notice,
+  and `ci-gate` writes a table with `NOT NEEDED (docs-only change)` next to those jobs (not `PASS`) plus a notice
+  "ci-gate passed WITHOUT build/test jobs". A skip for any other reason fails the gate. Pushes to `main` and manual
+  runs always run everything. Safe because no build input is a `.md` file (no `include_str!` / `readme =` of a
+  markdown file) — if that ever changes, narrow the `case` pattern in the `changes` job in the same PR.
+- `private-paths` and `touched-areas` always run (they are cheap and guard the public repo and ownership).
+
+## Security notes
+
+- Every `actions/checkout` sets `persist-credentials: false`: the job token is not written into `.git/config`, so
+  later steps (which run PR code: cargo, npm, node) cannot read it from there.
+- Workflow default is `contents: read`. The only write permission is `pull-requests: write` on
+  `touched-areas-comment`, which checks out nothing and runs no PR code — it decodes the report produced by the
+  read-only `touched-areas` job and calls the comments API. Paths in the report are untrusted text: the parser
+  puts them in code spans and replaces backtick, `|` and control characters; owner names must be agent ids.
+- Fork PRs get a read-only token from GitHub, so `touched-areas-comment` does not run for them (the report stays
+  in the `touched-areas` job summary). Never switch to `pull_request_target` to "fix" that.
+
+## Touched-areas report (T-0028, ADR-0014)
+
+- Parser and tests: `.github/scripts/touched-areas.mjs`, `.github/scripts/touched-areas.test.mjs`
+  (run locally: `node --test .github/scripts/touched-areas.test.mjs`). Node built-ins only, no npm install.
+- Source: the table in `ai-workspace/team/OWNERSHIP.md` as it is in the PR (so a PR that edits OWNERSHIP.md is
+  routed by its own new rows; that file is owned by claude-orch, so the change itself is visible in the report).
+- Changed paths = `git diff --name-only --no-renames HEAD^1 HEAD` on the PR merge commit (a rename lists the old
+  and the new path: both areas are touched).
+- The comment starts with `<!-- touched-areas-report -->`; the job edits the bot's comment with that marker instead
+  of adding a new one. Lists longer than 300 rows are cut in the comment (full list in the job log).
 
 ## Steps that are not active yet (visible skip, never a fake pass)
 

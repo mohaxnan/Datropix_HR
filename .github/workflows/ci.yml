@@ -8,9 +8,14 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Least privilege: every job reads only. The one exception is the touched-areas-comment job below
+# (pull-requests: write, reviewed by claude-security — T-0028). Every checkout sets persist-credentials: false,
+# so the token is never left in .git/config for later steps.
 permissions:
   contents: read
 
+# One run per PR: a new push cancels the PR's run still in progress (saves runner minutes).
+# Pushes to main are never cancelled, so every main commit gets a complete run.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -25,8 +30,56 @@ defaults:
     shell: bash
 
 jobs:
+  # Decides whether the heavy jobs (rust, node, contract) are needed. On a pull request whose every changed
+  # path is under ai-workspace/ or ends in .md they are NOT needed: no build input is markdown (checked
+  # 2026-12-08: no include_str!/include_bytes!/readme of a .md file in backend, web, packages, contracts).
+  # Pushes to main and manual runs always run everything. ci-gate reports "not needed" explicitly.
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      heavy: ${{ steps.classify.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR merge commit and its two parents: HEAD^1 = base tip, so HEAD^1..HEAD = what the PR changes.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Docs-only change? (decides whether rust / node / contract run)
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "heavy=true" >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $EVENT_NAME event, full pipeline (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git diff -z --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.z"
+          docs=0; other=0
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              *$'\n'*) other=$((other + 1)) ;;               # odd names never count as docs
+              ai-workspace/*|*.md) docs=$((docs + 1)) ;;
+              *) other=$((other + 1)) ;;
+            esac
+          done < "$RUNNER_TEMP/changed.z"
+          echo "changed paths: docs=$docs other=$other"
+          if [ "$other" -eq 0 ] && [ "$docs" -gt 0 ]; then
+            echo "heavy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=rust / node / contract NOT NEEDED::all $docs changed path(s) are under ai-workspace/ or *.md. ci-gate lists them as NOT NEEDED (not as passed)."
+            echo "### Change scope: docs-only ($docs path(s) under ai-workspace/ or *.md) → rust, node, contract NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "heavy=true" >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $other non-docs path(s), $docs docs path(s) → full pipeline" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   rust:
     name: rust
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -55,6 +108,8 @@ jobs:
       EXPECTED_POSTGRES_VERSION: "17.6"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: PostgreSQL service is up, reachable and the pinned version
         run: |
@@ -109,7 +164,19 @@ jobs:
           LOG_LEVEL: info
           API_BIND_ADDR: 127.0.0.1:18080
           SHUTDOWN_TIMEOUT_SECONDS: "5"
+          # The api refuses to start without DATABASE_URL (T-0035). It connects as app_user (RLS-bound runtime role,
+          # never the superuser) to a throwaway database on the CI Postgres service above.
+          DATABASE_URL: postgres://app_user:ci-throwaway-roles@localhost:5432/datropix_smoke
         run: |
+          # Roles exist once per server (crates/db/bootstrap/roles.sql, idempotent); app_user gets the CI-only role
+          # password (same as TEST_DATABASE_ROLE_PASSWORD); then an empty database for the probe (/health = SELECT 1).
+          psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -q -f crates/db/bootstrap/roles.sql
+          psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -q -v pw="$TEST_DATABASE_ROLE_PASSWORD" <<'SQL'
+          ALTER ROLE app_user PASSWORD :'pw';
+          DROP DATABASE IF EXISTS datropix_smoke WITH (FORCE);
+          CREATE DATABASE datropix_smoke;
+          SQL
+
           cargo build -p api --bin api --locked
           log="$RUNNER_TEMP/api-smoke.log"
           ./target/debug/api >"$log" 2>&1 &
@@ -127,7 +194,8 @@ jobs:
             echo "::error::/health did not answer within 10 s"; kill -KILL "$pid"; cat "$log"; exit 1
           fi
           echo "GET /health -> $body"
-          jq -e '.status == "OK"' <<<"$body" >/dev/null
+          jq -e '.status == "OK" and .database == "OK"' <<<"$body" >/dev/null \
+            || { echo "::error::/health is not OK with the database up: $body"; kill -KILL "$pid"; cat "$log"; exit 1; }
 
           kill -TERM "$pid"
           ( sleep 15; kill -KILL "$pid" 2>/dev/null ) &
@@ -148,10 +216,14 @@ jobs:
 
   node:
     name: node
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -192,10 +264,14 @@ jobs:
 
   contract:
     name: contract
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Is the contract drift check present? (T-0010)
         id: detect
@@ -239,6 +315,8 @@ jobs:
     timeout-minutes: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: No private file is tracked in the public tree
         run: |
@@ -268,18 +346,116 @@ jobs:
           fi
           echo "OK: no private path tracked ($(git ls-files | wc -l) files checked)"
 
-  # The single check to mark as "required" in branch protection: green only if every job above succeeded.
+  # Touched areas → owners (T-0028, ADR-0014). Parser: .github/scripts/touched-areas.mjs (tests next to it).
+  # Fails when a changed path matches no row of ai-workspace/team/OWNERSHIP.md. Read-only: it runs code from
+  # the PR, so it gets no write token; the comment is posted by the separate job below.
+  touched-areas:
+    name: touched-areas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      report: ${{ steps.report.outputs.report_b64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Parser tests
+        run: node --test .github/scripts/touched-areas.test.mjs
+
+      - name: Touched paths → area owner → second reviewer
+        id: report
+        run: |
+          git diff -z --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.z"
+          out="$RUNNER_TEMP/touched-areas.md"
+          set +e
+          node .github/scripts/touched-areas.mjs --ownership ai-workspace/team/OWNERSHIP.md \
+            --paths "$RUNNER_TEMP/changed.z" --out "$out"
+          code=$?
+          set -e
+          if [ -f "$out" ]; then
+            cat "$out" >> "$GITHUB_STEP_SUMMARY"
+            echo "report_b64=$(base64 -w0 "$out")" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$code"
+
+  # Posts the report as ONE PR comment and edits that same comment on every later push (marker in its
+  # first line). It checks out nothing and runs no PR code: it only decodes the report text and calls the API.
+  # pull-requests: write is the only write permission in this workflow (claude-security review, T-0028).
+  # Fork PRs get a read-only token from GitHub, so the job does not run for them; the report is still in the
+  # touched-areas job summary. Not in ci-gate: the comment is a convenience, the check is touched-areas.
+  touched-areas-comment:
+    name: touched-areas-comment
+    needs: touched-areas
+    if: >-
+      always() && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && needs.touched-areas.outputs.report != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Create or update the single report comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPORT_B64: ${{ needs.touched-areas.outputs.report }}
+        run: |
+          body="$RUNNER_TEMP/touched-areas.md"
+          base64 -d <<<"$REPORT_B64" > "$body"
+          marker='<!-- touched-areas-report -->'
+          [ "$(head -n1 "$body")" = "$marker" ] || { echo "::error::report does not start with the marker"; exit 1; }
+          id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$body" --jq '.html_url'
+            echo "updated the existing comment $id"
+          else
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -F "body=@$body" --jq '.html_url'
+            echo "created the report comment"
+          fi
+
+  # The single check to mark as "required" in branch protection. Every job must succeed, except that
+  # rust / node / contract may be SKIPPED when — and only when — the changes job succeeded and said they are
+  # not needed (docs-only PR). Those are printed as NOT NEEDED, never as PASS. Anything else fails the gate.
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [rust, node, contract, private-paths]
+    needs: [changes, rust, node, contract, private-paths, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: All jobs succeeded
+      - name: Every job succeeded or was explicitly not needed
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          jq -e 'all(.[]; .result == "success")' <<<"$RESULTS" >/dev/null \
-            || { echo "::error::at least one CI job did not succeed"; exit 1; }
+          verdicts=$(jq -r '
+            (.changes.result == "success" and .changes.outputs.heavy == "false") as $docs_only
+            | to_entries[]
+            | .key as $job | .value.result as $result
+            | if $result == "success" then "\($job)\tPASS"
+              elif $result == "skipped" and $docs_only and ($job | IN("rust", "node", "contract"))
+                then "\($job)\tNOT NEEDED (docs-only change: ai-workspace/ or *.md)"
+              else "\($job)\tFAIL (\($result))"
+              end' <<<"$RESULTS")
+          {
+            echo "### ci-gate"
+            echo "| Job | Verdict |"
+            echo "|-----|---------|"
+            while IFS=$'\t' read -r job verdict; do echo "| $job | $verdict |"; done <<<"$verdicts"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$verdicts" | column -t -s $'\t'
+          if grep -q $'\tFAIL' <<<"$verdicts"; then
+            echo "::error::at least one CI job did not succeed"
+            exit 1
+          fi
+          if grep -q $'\tNOT NEEDED' <<<"$verdicts"; then
+            echo "::notice title=ci-gate passed WITHOUT build/test jobs::docs-only change; rust, node and contract were not needed and did not run."
+          fi

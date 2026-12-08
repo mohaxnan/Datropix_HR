@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/kernel",
     "crates/runtime",
+    "crates/db",
     "bins/api",
     "bins/worker",
 ]
@@ -18,6 +19,7 @@ publish = false
 # Internal crates
 kernel = { path = "crates/kernel" }
 runtime = { path = "crates/runtime" }
+db = { path = "crates/db" }
 
 # HTTP
 # default-features = false drops `tracing` and `tower-log`: axum's built-in rejection events
@@ -43,8 +45,19 @@ uuid = { version = "1.29.3", features = ["v7", "serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 thiserror = "2.0.21"
 
+# Database (T-0009 decision: sqlx, not SeaORM — explicit SQL + explicit transactions, ADR-0002).
+# Runtime query API + embedded migrations; no compile-time `query!` macros yet (would need a live
+# DB or committed .sqlx data in every build).
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "macros", "migrate", "uuid", "chrono", "json"] }
+
 # API documentation (ADR-0005 contract mechanism: served at /openapi.json)
 utoipa = "6.0.0"
+# Routes are registered through OpenApiRouter + `routes!`, so a route cannot exist without being
+# in the generated document (T-0031). default-features = false: no extra axum features.
+utoipa-axum = { version = "0.3.0", default-features = false }
+
+# Test-only: checks the published Hijri pattern against the parser (T-0031).
+regex = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
