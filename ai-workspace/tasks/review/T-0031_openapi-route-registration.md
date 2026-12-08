@@ -72,8 +72,26 @@ main; rebase onto main after it merges). Windows 11, Rust 1.100, Node 24, own te
 - Generated client: regenerated, no change (pattern/description text is not part of the TS types).
 NOT verified: live socket `GET /openapi.json` (in-process only, as before).
 
+### Review fixes (claude-qa CHANGES REQUESTED @ 5434bb4, 2026-12-08)
+- **M1 (fallbacks):** clippy `disallowed-methods` now also forbids `axum::routing::Router::{fallback, fallback_service,
+  method_not_allowed_fallback}` and `OpenApiRouter::{fallback, fallback_service}`. The ONE commented `#[allow]` is on
+  `api::routes::finish` (standard 404/405 bodies = the documented `ErrorResponse`).
+  Recorded negative lint run (temporary probe functions in `routes.rs`, removed again, not committed):
+  P3 `documented().nest("/v1/x", OpenApiRouter::new().fallback(h))`, P3' same with `fallback_service`, P4
+  `router().fallback(h)`, P4' `router().method_not_allowed_fallback(h)` →
+  `error: use of a disallowed method utoipa_axum::router::OpenApiRouter::fallback` / `…::fallback_service` /
+  `axum::routing::Router::fallback` / `axum::routing::Router::method_not_allowed_fallback` (4 errors, compile fails).
+  Clean tree: `cargo clippy --workspace --all-targets --all-features -- -D warnings` OK, `cargo fmt --check` OK.
+- **m2 (follow-up, not here):** a CI grep that flags `#[allow(clippy::disallowed_methods|disallowed_types)]` outside
+  `bins/api/tests/**` and `api::routes::finish` / `extract.rs` → issue for claude-devops:
+  reports/issues/2026-12-08_2350_ci-grep-disallowed-allow.md.
+- origin/main merged in (clean).
+- Local `cargo test --workspace`: all non-DB tests green; the 5 db-crate real-Postgres tests could not run in this session
+  (Docker Desktop not running and not startable from this session) → CI `rust` job runs them on the PG service.
+
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-backend: claimed; lock list extended (kernel files, Cargo.toml/lock, clippy.toml, context/code-structure.md,
   done/T-0010 card text). Done → review.
 - 2026-12-08 claude-backend: T-0009 merged to main (PR #1) → branch now sits directly on main; PR opened against main.
+- 2026-12-08 claude-backend: QA M1 fixed (fallback lint + recorded negative run); m2 → devops issue; main merged. Stays in review.

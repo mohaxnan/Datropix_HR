@@ -3,7 +3,8 @@
 //! A route can only be added with `.routes(routes!(handler))` on [`documented`]: `routes!` reads
 //! the handler's `#[utoipa::path]`, so the route and its OpenAPI entry are one registration
 //! (T-0031). Two guards keep it that way:
-//! - clippy `disallowed-methods` forbids `Router::route` / `OpenApiRouter::route` and friends;
+//! - clippy `disallowed-methods` forbids `Router::route` / `OpenApiRouter::route` and friends,
+//!   and every `fallback` outside [`finish`] (a fallback is not wrapped by the runtime guard);
 //! - at runtime, a matched route that is not in the document answers 500 and logs an error
 //!   ([`finish`]), so any test that calls it fails.
 
@@ -49,6 +50,10 @@ pub fn router(database: Database) -> Router {
 
 /// Turns documented routes into the served router: the undocumented-route guard, the standard
 /// 404/405 fallbacks, and the state. Public so tests can prove the guard.
+// The ONE place that sets fallbacks: they answer only the standard 404/405 error bodies, which
+// every operation already documents as its `default` response. clippy forbids fallbacks
+// everywhere else, because `route_layer` (the guard) does not wrap them (T-0031 review M1).
+#[allow(clippy::disallowed_methods)]
 pub fn finish(routes: OpenApiRouter<AppState>, database: Database) -> Router {
     let (router, document) = routes.split_for_parts();
     let operations = Arc::new(DocumentedOperations::of(&document));
