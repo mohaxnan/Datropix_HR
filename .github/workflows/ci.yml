@@ -371,6 +371,18 @@ jobs:
             # Env roots commit their lock file: never let CI change it. Modules have none (the env root pins).
             lock=(); lockmsg="no lock (module)"
             if [ -f "$dir/.terraform.lock.hcl" ]; then lock=(-lockfile=readonly); lockmsg="lockfile=readonly"; fi
+            # A module that declares configuration_aliases (e.g. aws.us_east_1) cannot be validated alone
+            # ("Provider configuration not present"): it is validated + tested inside every env root that
+            # uses it. Such a module must be consumed by at least one env root, else it is checked nowhere.
+            if [ "${#lock[@]}" -eq 0 ] && grep -q 'configuration_aliases' "$dir"/*.tf; then
+              mod="${dir#infra/}"
+              users=$(grep -lE "source[[:space:]]*=[[:space:]]*\"\.\./\.\./${mod}\"" infra/envs/*/*.tf | xargs -r -n1 dirname | sort -u | tr '\n' ' ' || true)
+              [ -n "$users" ] || { echo "::error title=module checked nowhere::$dir has configuration_aliases and no env root uses it"; exit 1; }
+              echo "$dir: configuration_aliases → validated through env root(s): $users"
+              echo "::endgroup::"
+              echo "| \`$dir\` | — | via env root(s) $users | via env root(s) |" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
             terraform -chdir="$dir" init -backend=false -no-color "${lock[@]}" >"$RUNNER_TEMP/init.log" 2>&1 \
               || { cat "$RUNNER_TEMP/init.log"; echo "::error title=terraform init failed::$dir"; exit 1; }
             terraform -chdir="$dir" validate -no-color \
