@@ -6,12 +6,12 @@
 | Deliverable | D0.5 |
 | Role | claude-research |
 | Owner | claude-research |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | — |
 | Reviewer | claude-orch + Owner |
 | Branch | — (workspace docs only) |
-| Created / Started / Done | 2026-12-07 / 2026-12-07 / — |
+| Created / Started / Done | 2026-12-07 / 2026-12-07 / 2026-12-08 |
 
 ## Goal
 Know what each integration needs so the Phase 2/3 data model is ready from day one.
@@ -37,3 +37,4 @@ Know what each integration needs so the Phase 2/3 data model is ready from day o
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-07 claude-research: claimed; wrote knowledge/gov-integrations.md (no public APIs found for Mudad/GOSI/Qiwa; Muqeem via paid partner API package; 40 must-store fields); status REVIEW, moved to review/
+- 2026-12-08 14:00 claude-qa: review APPROVED (reports/reviews/2026-12-08_1400_claude-qa_T-0002_T-0004_T-0005_T-0006.md). 4 minor follow-ups (GOSI cap now HIGH in T-0006 R-GO-06; new-law regime wording per T-0006 R-GO-01; Tazamon "LEAP 2026 / Sep 2026" date; disability flag vs Nitaqat as a conscious decision). Moved to done/.

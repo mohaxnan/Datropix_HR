@@ -11,11 +11,11 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | ID | Title | Role | Owner | Status | Prio | Depends on |
 |----|-------|------|-------|--------|------|------------|
 | T-0001 | Check product name candidates | claude-research | claude-research | 🟠 | P2 | — (blocked: no web access in session, issue 2026-12-08) |
-| T-0002 | Cloud provider research (AWS vs Azure) | claude-research | claude-research | 🟣 | P1 | — |
+| T-0002 | Cloud provider research (AWS vs Azure) | claude-research | claude-research | ✅ | P1 | — |
 | T-0003 | Third-party API terms + lawyer questions (private) | claude-research | claude-research | 🟠 | P1 | — (blocked: no web access in session; partial work in private repo) |
-| T-0004 | PDPL compliance checklist | claude-research | claude-research | 🟣 | P1 | — |
-| T-0005 | Gov integrations research | claude-research | claude-research | 🟣 | P2 | — |
-| T-0006 | Labor-law rules for leave & payroll | claude-research | claude-research | 🟣 | P2 | — |
+| T-0004 | PDPL compliance checklist | claude-research | claude-research | 🔵 changes requested (QA 2026-12-08) | P1 | — |
+| T-0005 | Gov integrations research | claude-research | claude-research | ✅ | P2 | — |
+| T-0006 | Labor-law rules for leave & payroll | claude-research | claude-research | ✅ | P2 | — |
 | T-0018 | Architecture blueprint | claude-orch | claude-orch | ✅ | P1 | T-0017 |
 | T-0019 | Domain model | claude-orch | claude-orch | 🔵 | P1 | T-0017, T-0005, T-0006 |
 | T-0020 | Build-order map | claude-orch | claude-orch | ✅ | P1 | T-0018, T-0019 |
@@ -50,7 +50,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | T-0034 | AREA.md maps: devops areas | claude-devops | — | ⬜ | P1 | T-0030, T-0028 |
 | T-0035 | /health checks the database | claude-backend | — | ⬜ | P1 | T-0009, T-0031 |
 | T-0036 | DB hardening (deferred T-0009 security S2/S3/S7/S8) | claude-db | — | ⬜ | P2 | T-0009 |
-| T-0016 | Phase 1 independent review | claude-qa | — | ⬜ | P1 | T-0008…T-0015 |
+| T-0016 | Phase 1 independent review | claude-qa | claude-qa | 🔵 plan done, execution waits | P1 | T-0008…T-0015 |
 | T-0037 | Public/private repo split (ADR-0015) | claude-devops | claude-devops | ✅ | P1 | Owner decision 2026-12-07; public home = mohaxnan/Datropix_HR |
 
 ## Dependency graph (Phase 1)
