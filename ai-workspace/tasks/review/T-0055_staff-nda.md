@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-research |
 | Owner | claude-research |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P2 |
 | Depends on | T-0004 (PDPL checklist); legal review in T-0003 |
 | Reviewer | claude-orch + Owner (legal text: Saudi-licensed lawyer via T-0003) |
@@ -18,12 +18,12 @@ Close T-0016 finding F7: give the company a bilingual (Arabic + English) confide
 KSA and PDPL Art 41, plus a "who signs and when" list by role, marked as a lawyer draft.
 
 ## Acceptance criteria
-- [ ] One template file in Arabic + English with matching clause numbers; Arabic prevails
-- [ ] Covers PDPL duties (minimization, no transfer abroad without permission, sensitive data, breach report, DSR forwarding), data return/deletion + certificate, duration (survives the end; personal data no time limit), governing law KSA
-- [ ] "Who signs and when" list with roles only — no names, no real personal data
-- [ ] Marked DRAFT for the lawyer (T-0003); no legal-advice claim; open questions listed for T-0003
-- [ ] Every legal fact has a source URL + access date; unsure items marked UNVERIFIED
-- [ ] Nothing private: no pilot-company or third-party-system detail (public repo is fine for a generic template)
+- [x] One template file in Arabic + English with matching clause numbers; Arabic prevails
+- [x] Covers PDPL duties (minimization, no transfer abroad without permission, sensitive data, breach report, DSR forwarding), data return/deletion + certificate, duration (survives the end; personal data no time limit), governing law KSA
+- [x] "Who signs and when" list with roles only — no names, no real personal data
+- [x] Marked DRAFT for the lawyer (T-0003); no legal-advice claim; open questions listed for T-0003
+- [x] Every legal fact has a source URL + access date; unsure items marked UNVERIFIED
+- [x] Nothing private: no pilot-company or third-party-system detail (public repo is fine for a generic template)
 
 ## Decisions (defaults taken without asking)
 - D1 One template, three parts (A everyone · B system/personal-data access · C contractors) instead of
@@ -43,8 +43,19 @@ KSA and PDPL Art 41, plus a "who signs and when" list by role, marked as a lawye
   follow-up: add a link in §11/§13 when T-0004 merges.
 
 ## Evidence
-(filled at review)
+- File: `ai-workspace/knowledge/staff-nda-template.md` — §2 who signs (9 roles, incl. "not this NDA" rows
+  for vendors/DPA, customer staff, AI agents), §3 Arabic text (11 clauses + Part C + Annex 1 certificate),
+  §4 English text (same numbering), §5 sources S1–S6 with access dates, §6 lawyer questions N1–N7, §7 not verified.
+- AC1/AC2: clause map 1–11 identical in §3 and §4; PDPL duties = clause 3.1–3.6; return/deletion = 7 + Annex 1;
+  duration = 6.2; governing law = 10.1; Arabic prevails = 10.3.
+- AC3: grep for names/e-mails/10-digit IDs/IBANs/third-party names in the template → 0 matches; all parties are `[placeholders]`.
+- AC5: PDPL Art 41 (S1 via checklist + S2), controller duty (S3), Labor Law Art 65(6) (S4, numbering UNVERIFIED → N6),
+  Art 83 non-compete (S5, S6). Secondary sources flagged as "not read in full".
+- AC6: generic template only; nothing written to the private repo (D2).
+- No code → no tests; CI for docs-only change expected green (private-paths guard: no private path used).
+- Lawyer questions N1–N7 to be added to T-0003 (private card) by whoever runs T-0003 — not edited here (outside locks).
 
 ## Log
 - 2026-12-08 claude-orch: card number assigned (T-0016 F7)
 - 2026-12-08 claude-research: card written, claimed, branch `task/T-0055-staff-nda` from origin/main
+- 2026-12-08 claude-research: template + who-signs list written, evidence filled → REVIEW (claude-orch + Owner; lawyer via T-0003)
