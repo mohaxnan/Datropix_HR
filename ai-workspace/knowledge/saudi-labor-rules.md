@@ -72,7 +72,7 @@ Notes on the sources:
 | ID | Rule | Article | Source | Confidence |
 |----|------|---------|--------|------------|
 | R-WH-01 | Maximum actual work (التشغيل الفعلي): 8 hours per day if the employer uses the daily standard, or 48 hours per week if it uses the weekly standard | Art. 98 | S1 | HIGH |
-| R-WH-02 | **Ramadan, Muslims only**: actual hours reduced to at most 6 per day or 36 per week. Non-Muslims keep normal hours | Art. 98 | S1 | HIGH |
+| R-WH-02 | **Ramadan, Muslims only**: actual hours reduced to at most 6 per day or 36 per week. Non-Muslims keep normal hours. *Product note: the engine must apply this without a religion field — per-employee "Ramadan reduced hours applies" schedule flag set by HR, see pdpl-checklist.md §7.1* | Art. 98 | S1 | HIGH |
 | R-WH-03 | The minister may raise hours to 9/day for some categories or cut them to 7/day for hazardous work | Art. 99 | S1 | HIGH |
 | R-WH-04 | Shift (rotation) work may exceed 8/48 with ministry approval if the average over 3 weeks or less stays within 8/day or 48/week | Art. 100 | S1 | HIGH |
 | R-WH-05 | No more than 5 consecutive hours without a break of at least 30 minutes for rest, prayer and food; no more than **12 hours** at the workplace per day (M/46 text) | Art. 101 | S1 | HIGH |
@@ -249,7 +249,7 @@ Consequences for implementation:
 | R-OL-01 | **Marriage: 5 days** full pay | Art. 113 | S1 | HIGH |
 | R-OL-02 | **Death of spouse, ascendant or descendant: 5 days**; **death of brother or sister: 3 days** (new in 2025); full pay. All counted **from the date of the event** | Art. 113 | S1 | HIGH |
 | R-OL-03 | Employer may request supporting documents for Art. 113 leaves | Art. 113 | S1 | HIGH |
-| R-OL-04 | **Iddah (إجازة عدة)**: Muslim female worker whose husband dies: at least **4 months and 10 days** full pay from the death; extendable unpaid if pregnant until delivery. Non-Muslim: **15 days** full pay | Art. 160 | S1 | HIGH |
+| R-OL-04 | **Iddah (إجازة عدة)**: Muslim female worker whose husband dies: at least **4 months and 10 days** full pay from the death; extendable unpaid if pregnant until delivery. Non-Muslim: **15 days** full pay. *Product note: no religion field — HR chooses the statutory duration per leave request, see pdpl-checklist.md §7.1* | Art. 160 | S1 | HIGH |
 | R-OL-05 | **Hajj: 10 to 15 days** paid, **including** the Eid al-Adha holiday; once during service, only if not performed before; requires **2 continuous years** of service; employer may limit the number of workers per year | Art. 114 | S1 | HIGH |
 | R-OL-06 | **Exam leave**: if the employer approved enrollment: full pay for the actual exam days of a non-repeated year; unpaid for a repeated year; pay forfeited if the worker did not sit the exam. Without employer approval: exam days taken from annual leave if available, else unpaid. Request at least **15 days** before | Art. 115 | S1 | HIGH |
 | R-UL-01 | **Unpaid leave**: by agreement, for an agreed period. The contract is **suspended for the part above 20 days** unless agreed otherwise | Art. 116 | S1 | HIGH |

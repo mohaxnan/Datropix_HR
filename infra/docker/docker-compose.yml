@@ -1,0 +1,44 @@
+# Local development database (T-0009). LOCAL ONLY: synthetic data, throwaway passwords.
+#
+#   docker compose -f infra/docker/docker-compose.yml up -d --wait   # start, return once healthy
+#   docker compose -f infra/docker/docker-compose.yml down -v   # stop and wipe the data
+#
+# Listens on 127.0.0.1:55432 (not 5432, so it never collides with a Postgres already on the machine).
+# First start runs postgres/init/ : creates the four roles (backend/crates/db/bootstrap/roles.sql),
+# sets their local passwords and creates the `datropix` database owned by app_migrator.
+# Then apply migrations: `cargo run -p db --bin migrate` (inside backend/, DATABASE_MIGRATOR_URL set).
+
+name: datropix-local
+
+services:
+  postgres:
+    # Pinned: major 17, exact minor. Upgrade = new card (the server version is part of the contract).
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${LOCAL_POSTGRES_PASSWORD:-local-dev-password}
+      POSTGRES_DB: postgres
+      # Password given to app_migrator / app_user / app_worker on first start (local only).
+      APP_ROLE_PASSWORD: ${LOCAL_APP_ROLE_PASSWORD:-local-dev-password}
+      APP_DB_NAME: datropix
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - datropix-pgdata:/var/lib/postgresql/data
+      - ../../backend/crates/db/bootstrap/roles.sql:/bootstrap/roles.sql:ro
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Healthy only after init finished: TCP (the init-time server listens on the socket only),
+      # database `datropix` exists, and all four roles exist.
+      test:
+        - CMD-SHELL
+        - >-
+          psql -h 127.0.0.1 -U postgres -d datropix -tAc
+          "SELECT count(*) FROM pg_roles WHERE rolname IN ('app_definer', 'app_migrator', 'app_user', 'app_worker')"
+          | grep -qx 4
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  datropix-pgdata:

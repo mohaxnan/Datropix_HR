@@ -30,7 +30,8 @@ when a new tenant-owned table or tenant-scoped endpoint is added without being c
 ## Files / areas locked
 - tests/isolation/** (new workspace test crate `isolation-tests`, owner claude-qa per team/OWNERSHIP.md `tests/**`)
 - root `Cargo.toml` — **one line** (workspace member), shared hot spot: take the lock from claude-orch at claim time
-- .github/workflows/ci.yml — only if the suite needs its own CI step (claude-devops sign-off, ADR-0014)
+- .github/workflows/ci.yml — only if the suite needs its own CI step (claude-devops **and** claude-security
+  sign-off, ADR-0014 / OWNERSHIP `.github/**`)
 - ai-workspace/knowledge/testing-conventions.md §isolation (shared with T-0016; same owner)
 
 ## Test fixture (shared by every AC)
@@ -52,8 +53,27 @@ when a new tenant-owned table or tenant-scoped endpoint is added without being c
   classified exactly once as `tenant-scoped`, `auth/public` (login, reset, health) or `platform-admin`;
   an unclassified operation fails CI. Every `tenant-scoped` operation gets the API cases in section C
   automatically (generated from the path parameters and request schema), not hand-picked.
-- [ ] **I-COV-3** Every function in `backend/crates/db/SYSTEM_FUNCTIONS.md` has at least one
-  cross-tenant abuse test in section D; a new definer function without one fails CI.
+- [ ] **I-COV-3 definer closed world, taken from the catalog** (ADR-0002 A1.3/A1.7). The list starts from
+  `pg_proc` where `prosecdef = true` in the app schemas — **not** from the doc. Then:
+  (a) the catalog set equals the set in `backend/crates/db/SYSTEM_FUNCTIONS.md`, both directions (an
+  undocumented definer function, or a documented one that does not exist, fails CI with the name);
+  (b) each one is owned by `app_definer`;
+  (c) its `proconfig` sets `search_path` to fixed schemas, with `pg_temp` last or absent;
+  (d) EXECUTE is revoked from PUBLIC and granted only to its documented role (`auth_*` → `app_user`;
+  `jobs_claim` / `jobs_finish` → `app_worker` only; the trigger function `jobs_enqueue_claim` → no role) —
+  checked with `has_function_privilege` for every login role, not only the documented one;
+  (e) each one has at least one cross-tenant abuse test in section D;
+  (f) **search_path hijack test**: as each runtime role, create a temp object (`pg_temp`) and, where the
+  role can create in any schema, an own-schema object that shadows a name the function uses (a table,
+  function or operator), call the definer function, and assert the result and side effects are unchanged.
+- [ ] **I-COV-4 tables without `tenant_id` cannot escape** (ADR-0002 A1.1). Every table in the app
+  schemas is **either** in the tenant registry (I-COV-1) **or** on the A1.1 global allow-list kept in the
+  suite (tenants, users, plans, permissions, sessions, reference data, labor-rule tables, job_claims).
+  Any other table fails CI with its name (a tenant-owned table created without a `tenant_id` column is
+  caught here, because I-COV-1 cannot see it). For every global table: the runtime roles have no
+  INSERT/UPDATE/DELETE/TRUNCATE (table **and** column level, `has_any_column_privilege`), and
+  `sessions` / `job_claims` have **no** direct grant of any kind to a runtime role (A1.7: reached only
+  through the definer functions). (Proof: a probe migration adding `CREATE TABLE x (id uuid)` → suite red.)
 
 ### B. SQL layer — as `app_user` and as `app_worker`, for every registered table
 - [ ] **I-SQL-1 read**: with context A, `SELECT *` returns only rows with `tenant_id = A` and the count
@@ -69,17 +89,37 @@ when a new tenant-owned table or tenant-scoped endpoint is added without being c
 - [ ] **I-SQL-6 pooled-connection leak**: with a pool of size 1, tx 1 sets A and commits; tx 2 on the same
   connection without setting context sees 0 rows; tx 2 setting B sees only B. No code path uses a
   session-level `SET`/`set_config(..., false)` (static check over the code, fails CI on a hit).
-- [ ] **I-SQL-7 composite FKs**: for every FK between tenant-owned tables, inserting an A child that points
-  at a B parent fails (ADR-0002 A1.5); the catalog check confirms every such FK is `(tenant_id, …)`.
+  **Same for the worker (`app_worker`)**: with a worker pool of size 1, one connection processes an A job
+  and then a B job; during the B job every tenant table shows only B rows (never A's), the A context is
+  gone after the A job's transaction ends, and a job run with no context (context step skipped in a test
+  double) sees 0 rows and every write fails.
+- [ ] **I-SQL-7 composite FKs + FK existence oracle** (ADR-0002 A1.5): for every FK between tenant-owned
+  tables, inserting an A child that points at a B parent fails; the catalog check confirms every such FK
+  is `(tenant_id, …)`. The failure for a **real B parent id** must be **identical** to the failure for a
+  random non-existent id: same SQLSTATE and same message/detail shape (ids masked) at the DB layer, and
+  same HTTP status + body (except request_id) at the API layer. Otherwise the error tells A that B's id
+  exists. Pin today's composite-FK probe from the PR #16 attack round (same error for another tenant's id
+  and a random id) as a regression test. The `users` FK existence answer (global table, not composite)
+  stays open until the Phase 2 invite/accept path exists: it is an **expected-fail test with a tracking
+  card ID**: it is not `#[ignore]`d — it runs, asserts the known current behaviour, names the card in its
+  message, and is flipped to a normal test when that card lands. Never a silent gap.
 - [ ] **I-SQL-8 catalog hardening** (fails CI with the object name):
   every tenant table has ENABLE **and** FORCE RLS and a policy for ALL commands with both USING and
   WITH CHECK on `app.tenant_id`; every UNIQUE constraint/index on a tenant table includes `tenant_id`
   (otherwise a duplicate error reveals that B has the value); every view over tenant tables is
   `security_invoker = true`; **no materialized view** reads a tenant table (RLS does not apply to MVs);
-  runtime roles own nothing, are not superuser/BYPASSRLS, and are **not members** of `app_migrator` or
-  `app_definer` (pg_auth_members), so they cannot inherit owner rights.
+  runtime roles own nothing, are not superuser/BYPASSRLS, and their **full** `pg_auth_members` set
+  (recursive) equals the documented set — so they are not members of `app_migrator`, `app_definer`,
+  `pg_read_all_data`, `pg_write_all_data`, `pg_maintain` or any other role not listed.
 - [ ] **I-SQL-9 error side channel**: a cross-tenant write that fails returns an error whose message and
   detail contain no B value (marker absent) — checked at the DB error and again at the API error.
+- [ ] **I-SQL-10 no SQL built from strings** (static check, fails CI on a hit): backend code builds SQL only
+  with bound parameters / `query!`-family macros; no `format!`/string concatenation into `query(...)`,
+  `execute(...)` or `raw_sql(...)`. Reason: `app_user` can call `set_config('app.tenant_id', …)` itself,
+  so one SQL injection = full cross-tenant access.
+- [ ] **I-SQL-11 statistics / volume side channels**: as `app_user`, `pg_stats` returns no rows for tenant
+  tables (PG hides them when RLS is active — assert it, do not assume it); tenant tables use UUID ids,
+  not a shared sequence (a sequence would reveal B's volume).
 
 ### C. API layer — for every `tenant-scoped` operation (generated from I-COV-2)
 Caller = A's **OWNER** (highest tenant role), so a pass cannot be explained by a missing permission.
@@ -96,7 +136,11 @@ Caller = A's **OWNER** (highest tenant role), so a pass cannot be explained by a
   such as `X-Tenant-Id: <B>`, changes nothing — the session's tenant is used (ADR-0002 A1.4).
 - [ ] **I-API-5 multi-membership user**: a user in A and B with a session for A cannot reach B data with
   that session; "switch company" issues a **new** session and the old token still only reaches A; a
-  revoked/expired session reaches nothing (`auth_resolve_session` returns no row).
+  revoked/expired session reaches nothing (`auth_resolve_session` returns no row). **Suspended / deleted
+  tenant**: after A is suspended through the `platform_*` suspend function (Phase 2), an existing A
+  session reaches nothing (every tenant-scoped operation → the standard unauthenticated response), a new
+  login does not list A (`auth_list_memberships`), and `auth_resolve_session` still returns no row for the
+  old token after the suspension (also after the session cache, if any, expires). Same for a deleted tenant.
 - [ ] **I-API-6 settings and caches**: A and B both set the same `TenantSetting` / `FeatureFlag` key to
   different values; each tenant reads its own value after warm caches, after a change in the other
   tenant, and after cache expiry.
@@ -110,6 +154,9 @@ Caller = A's **OWNER** (highest tenant role), so a pass cannot be explained by a
 - [ ] **I-API-10 files (when a Phase 2/3 card adds object storage)**: object keys are prefixed by tenant;
   A cannot download, list or overwrite a B object by key or by signed URL. Until then: marked N/A with
   the card ID that will enable it.
+- [ ] **I-API-11 encryption (ADR-0013, when field encryption lands)**: B's ciphertext cannot be decrypted
+  with A's DEK; the same national ID stored in A and in B gives **different** blind indexes (no
+  cross-tenant equality oracle). Until then: marked N/A with the card ID that will enable it.
 
 ### D. Cross-tenant doors (SECURITY DEFINER) and jobs
 - [ ] **I-DEF-1** each definer function returns exactly its documented columns (from SYSTEM_FUNCTIONS.md)
@@ -126,12 +173,18 @@ Caller = A's **OWNER** (highest tenant role), so a pass cannot be explained by a
 - [ ] **I-MUT-1** In a throwaway DB, the suite runs against each deliberately broken variant and must go
   **red** for each: (a) policy `USING (true)`; (b) RLS enabled but not FORCED with a runtime role made
   owner; (c) policy without WITH CHECK; (d) a UNIQUE index without `tenant_id`; (e) a view without
-  `security_invoker`; (f) a handler query that drops the tenant filter on a table whose RLS is disabled.
+  `security_invoker`; (f) a handler query that drops the tenant filter on a table whose RLS is disabled;
+  (g) a new table with no `tenant_id` and not on the allow-list (I-COV-4); (h) a `SECURITY DEFINER`
+  function missing from SYSTEM_FUNCTIONS.md, or without a fixed `search_path`, or with EXECUTE left to
+  PUBLIC (I-COV-3); (i) a runtime role granted `pg_read_all_data` (I-SQL-8).
   These canaries are automated tests (they apply the break, run the checker function, assert failure).
 
 ### F. Runs in CI forever
-- [ ] **I-CI-1** The suite runs on every PR that touches `backend/**`, `tests/**` or migrations, is part
-  of `ci-gate`, and a red isolation test blocks merge (same rule as every test, CONSTRAINTS §5 rule 2).
+- [ ] **I-CI-1** The suite runs on every PR whose T-0028 `changes` job marks backend / tests / migrations
+  as touched (reuse that job's output — no separate path filter) **and on every push to main** (like the
+  `rust` job); it is part of `ci-gate`, and a red isolation test blocks merge (same rule as every test,
+  CONSTRAINTS §5 rule 2). Any `ci.yml` change needs claude-devops **and** claude-security as reviewers
+  (OWNERSHIP `.github/**`).
 - [ ] **I-CI-2** Runtime ≤ 5 minutes on the CI Postgres service (record the measured time); no test is
   retried or skipped silently.
 - [ ] **I-CI-3** knowledge/testing-conventions.md §isolation explains how a developer adds a new table or
@@ -139,7 +192,8 @@ Caller = A's **OWNER** (highest tenant role), so a pass cannot be explained by a
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
-- Coverage registry counts (tables / operations / definer functions):
+- Coverage registry counts (tenant tables / global allow-list tables / operations / definer functions):
+- Expected-fail (tracked) tests and their card IDs:
 - Mutation canaries: list of variants and the failing test for each:
 - CI run link + duration:
 
@@ -152,3 +206,12 @@ Caller = A's **OWNER** (highest tenant role), so a pass cannot be explained by a
 ## Log
 - 2026-12-08 14:45 claude-qa: card drafted from PHASE2_PLATFORM_CORE gates, specs/platform-core.md §6/§12,
   ADR-0002 + A1, and the T-0009 harness. Status BACKLOG until claude-orch confirms and Phase 2 opens.
+- 2026-12-08 late claude-qa: claude-security CHANGES REQUESTED on PR #13 — all folded in:
+  1 → I-COV-4 (tables without tenant_id vs A1.1 allow-list; no writes on global tables; no grants on
+  sessions/job_claims); 2 → I-COV-3 rewritten (closed world from `pg_proc`, owner, search_path, EXECUTE,
+  hijack test); 3 → I-SQL-7 FK existence oracle (DB + API error identity; #16 probe pinned; `users` FK as
+  tracked expected-fail); 4 → I-SQL-6 worker context leak; 5 → I-API-5 suspended/deleted tenant.
+  Recommended 6–10 also taken: I-SQL-8 full pg_auth_members set; I-SQL-10 no string-built SQL; I-SQL-11
+  pg_stats + UUID ids; I-API-11 ADR-0013 (conditional N/A); I-CI-1 follows T-0028 `changes` + push to main,
+  ci.yml reviewers devops + security. New canaries I-MUT-1 (g)–(i). Defaults chosen by me (Owner: speed):
+  expected-fail tests run and assert current behaviour instead of `#[ignore]`; the allow-list lives in the suite.

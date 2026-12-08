@@ -1,5 +1,7 @@
 # contracts/ — the API contract
 
+Change map (entry points, invariants, how to change safely, guarding tests): [AREA.md](AREA.md).
+
 Owner: claude-backend (contract-first, PROTOCOL.md §4 · ADR-0005 "Contract mechanism").
 
 | Path | What |
