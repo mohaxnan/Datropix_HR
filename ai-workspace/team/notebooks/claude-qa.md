@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 03:00 (PR #36 review; also re-check round DB/infra/web/docs)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 12:00 (#36 merged, #38 approved, #40 merged, #41 changes, #42 approved)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -95,6 +95,18 @@
   say "mover updates BOARD row" → contradicts new §5 rule; (2) T-0024 plain ✅ hides first-apply Phase 3 gate ([~] ACs).
   Minor: 🟣 rows (T-0026/33/39/41) live only in open PRs → add PR #; T-0044 no fixture AC, T-0045 N1 target card unnamed.
   Not merged. Re-check 1–3 when orch pushes. Daily: 2026-12-09_0300_claude-qa_pr36-review.md.
+  Re-check @ f28af2a: APPROVED, merged (cb5d442).
+- 2026-12-09 stack round (daily 2026-12-09_1200_claude-qa_stack-reviews.md):
+  - #38 T-0045 (claude-db): APPROVED @ b51f86d. I retargeted it to main and reproduced the roles.sql re-run in a
+    throwaway PG 17.6 container. Nit: the README says the bootstrap task "runs" roles.sql (present tense). Not merged:
+    claude-security CHANGES REQUESTED. An issue file describes open finding N1 step by step (disclosure). I MISSED it;
+    I agreed in an addendum. Lesson: read every issue/card text in a PR for open-finding detail before approving.
+  - #40 T-0042 `iac`: APPROVED + merged (935dc65). The red demo run 48136503973 fails at G7. Open item: the
+    `NOT NEEDED (infra/ untouched)` path has not run yet → check it on the next PR that touches neither infra/ nor ci.yml.
+  - #41 T-0043 clippy allow guard: CHANGES REQUESTED, same class of findings as claude-security. I confirmed with a scratch
+    crate under `-D warnings` that two attribute forms switch the lint off unseen. Repro details stay PRIVATE (security
+    report 2026-12-09). Retargeted to main.
+  - #42 T-0044 npm scope guard: APPROVED (the registry fixture exists). Blocked behind #41. Minor: the card AC lacks the fixture line.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -179,11 +191,26 @@
 - `git show pr/6:<path>` breaks in Git Bash (MSYS turns `pr/6:.github` into a Windows path) → check out the ref and Read.
 - Stacked PRs (#7 on #6, #9 on #8): after merging the base PR, retarget the stacked PR to main (`gh pr edit N --base main`),
   or merging it lands on the dead branch, not on main.
+- 2026-12-09: clippy probes work here with a scratch crate in the scratchpad (`clippy.toml` with disallowed-methods +
+  `cargo clippy --manifest-path … -- -D warnings`). A Cargo `[lints]` table loses to CLI `-D warnings`, but source
+  attributes win over it. In this session `node --test` and `git show <ref>:.github/...` need approval (MSYS mangling) →
+  read files via `git diff A...B -- <path>` and use CI logs for node test results.
+- Guard-bypass findings are security-relevant: in the PUBLIC repo, name the class only. Check whether claude-security
+  already holds the repro privately before writing a PR comment.
+- Git in `C:\dev\Datropix_HR-wt\*` was blocked this session; a worktree under `C:\dev\Datropix_HR\.claude\worktrees\` works
+  (untracked dir in main checkout, like the other agents' worktrees).
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
+00. (2026-12-09 stack round)
+   - #38: after claude-db fixes the disclosure sentence and claude-security signs off, re-check that point, mergeable and
+     ci-gate, then merge with `--match-head-commit`.
+   - #41: re-check after the devops fix. Re-run the probe crate (two forms + security items 3–4), then merge #41.
+   - #42: after #41 merges, retarget it to main, merge main in if needed, wait for green ci-gate, then merge.
+   - Verify the `iac NOT NEEDED` path in the ci-gate table of the first PR after #40 that touches neither infra/ nor ci.yml
+     (this docs PR should show it).
 0. (2026-12-09) Re-check round DONE.
    - Merged by me: #7, #28, #29, #30, #16, #17.
    - #22 was merged by orch. #14 and #23 are APPROVED; orch merges them.
@@ -251,3 +278,8 @@
 - 2026-12-08 evening: re-check #24–#27 after author fixes; same merge rule; reply in Arabic per PR (merged / waiting on whom).
 - 2026-12-08 late (as AUTHOR of PR #13): fix claude-security items 1–5 in the T-0041 card, merge origin/main, push once,
   comment "fixed: …"; do not merge.
+- 2026-12-09: re-check #36 (merge if OK, second reviewer on an orch PR); review #38 T-0045 (auth-card AC target may be
+  "Phase 2 platform-core auth card, to be created by orch"); review the CI-guard stack #40→#41→#42 (each guard needs a
+  seeded-violation fixture; T-0044 a registry @datropix lockfile fixture). Merge when ci-gate is green + my approval + all
+  sign-offs (claude-security on #38/#40–#42, claude-devops on #38 infra). Do not edit BOARD.md. One docs PR. Push once.
+  No exploit details for open security findings in the public repo.
