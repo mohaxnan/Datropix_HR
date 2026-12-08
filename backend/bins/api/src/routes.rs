@@ -17,6 +17,7 @@ use axum::extract::{MatchedPath, Request, State};
 use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use db::Database;
 use kernel::AppError;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
@@ -30,6 +31,8 @@ use crate::openapi::{self, ApiDoc};
 pub struct AppState {
     /// The generated OpenAPI document, built once from the registered routes.
     pub openapi: Arc<utoipa::openapi::OpenApi>,
+    /// The api's connection pool (role `app_user`).
+    pub database: Database,
 }
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -40,13 +43,13 @@ pub fn documented() -> OpenApiRouter<AppState> {
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware).
-pub fn router() -> Router {
-    finish(documented())
+pub fn router(database: Database) -> Router {
+    finish(documented(), database)
 }
 
 /// Turns documented routes into the served router: the undocumented-route guard, the standard
 /// 404/405 fallbacks, and the state. Public so tests can prove the guard.
-pub fn finish(routes: OpenApiRouter<AppState>) -> Router {
+pub fn finish(routes: OpenApiRouter<AppState>, database: Database) -> Router {
     let (router, document) = routes.split_for_parts();
     let operations = Arc::new(DocumentedOperations::of(&document));
     router
@@ -58,6 +61,7 @@ pub fn finish(routes: OpenApiRouter<AppState>) -> Router {
         .method_not_allowed_fallback(error::method_not_allowed)
         .with_state(AppState {
             openapi: Arc::new(document),
+            database,
         })
 }
 

@@ -17,7 +17,8 @@ async fn an_undocumented_route_fails_instead_of_being_served() {
         "/v1/undocumented",
         axum::routing::get(|| async { "should never be served" }),
     );
-    let router = api::middleware::apply(api::routes::finish(routes));
+    let router =
+        api::middleware::apply(api::routes::finish(routes, common::unreachable_database()));
 
     let response = send(router.clone(), common::get("/v1/undocumented")).await;
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
@@ -25,7 +26,7 @@ async fn an_undocumented_route_fails_instead_of_being_served() {
     assert_eq!(body["error"]["code"], "INTERNAL");
 
     // The documented routes of the same router still work.
-    let response = send(router, common::get("/health")).await;
+    let response = send(router, common::get("/openapi.json")).await;
     assert_eq!(response.status(), StatusCode::OK);
 }
 
@@ -36,7 +37,8 @@ async fn every_documented_operation_is_served() {
     assert!(operations.len() >= 2, "health + openapi.json at least");
     for (method, path) in operations.iter() {
         // Path parameters get a placeholder; a handler may then answer 400 or 404, but never
-        // the router's 405, and a parameterless path never the router's 404.
+        // the router's 405, and a parameterless path never the router's 404. No database here,
+        // so /health answers its documented 503.
         let uri = path
             .split('/')
             .map(|segment| {
@@ -53,7 +55,7 @@ async fn every_documented_operation_is_served() {
             .uri(&uri)
             .body(Body::empty())
             .unwrap();
-        let status = send(api::build_router(), request).await.status();
+        let status = send(common::app(), request).await.status();
         assert_ne!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
         assert_ne!(status, StatusCode::INTERNAL_SERVER_ERROR, "{method} {path}");
         if !path.contains('{') {
@@ -65,7 +67,7 @@ async fn every_documented_operation_is_served() {
 #[tokio::test]
 async fn served_document_equals_the_dumped_document() {
     // GET /openapi.json and the `dump-openapi` bin (used by the contract check) must agree.
-    let response = send(api::build_router(), common::get("/openapi.json")).await;
+    let response = send(common::app(), common::get("/openapi.json")).await;
     let served = json_body(response).await;
     let dumped = serde_json::to_value(api::openapi::document()).unwrap();
     assert_eq!(served, dumped);

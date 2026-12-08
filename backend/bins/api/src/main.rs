@@ -1,10 +1,13 @@
 //! API server entry point: config → logging → bind → serve until a shutdown signal.
 
 use std::process::ExitCode;
+use std::time::Duration;
 
 use api::config::ApiConfig;
 use api::server::{ShutdownOutcome, serve};
 use runtime::config::ProcessEnv;
+
+const DATABASE_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -30,13 +33,22 @@ async fn main() -> ExitCode {
         "api listening"
     );
 
+    // Lazy: the api starts even while the database is down; `/health` reports it (503).
+    let database = db::Database::connect_lazy(&config.database);
     let result = serve(
         listener,
-        api::build_router(),
+        api::build_router(database.clone()),
         runtime::shutdown::shutdown_signal(),
         config.runtime.shutdown_timeout,
     )
     .await;
+    // Bounded: never let a stuck connection keep the process alive after the grace period.
+    if tokio::time::timeout(DATABASE_CLOSE_TIMEOUT, database.close())
+        .await
+        .is_err()
+    {
+        tracing::warn!("database pool did not close in time");
+    }
     match result {
         Ok(ShutdownOutcome::Graceful) => {
             tracing::info!("api stopped");

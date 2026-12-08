@@ -64,14 +64,24 @@ paths:
     get:
       tags: [ops]
       operationId: getHealth
-      summary: Liveness probe.
+      summary: Health probe, including the database.
+      description: |
+        200 when the server runs AND the database answers a trivial query within 2 seconds.
+        503 SERVICE_UNAVAILABLE (standard error body, `details` = [{field: database, code: UNAVAILABLE}])
+        when the database does not answer. Reads no tenant data and needs no authentication.
       responses:
         "200":
-          description: The service is running.
+          description: The service and its database are up.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: The database is unavailable (details name the failed check).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         default:
           description: Any error, in the standard error format.
           content:
@@ -101,13 +111,16 @@ components:
     # --- operational -------------------------------------------------------------------------
     HealthResponse:
       type: object
-      required: [status, version]
+      required: [status, version, database]
       properties:
         status:
           $ref: "#/components/schemas/HealthStatus"
         version:
           type: string
           description: Server build version.
+        database:
+          $ref: "#/components/schemas/HealthStatus"
+          description: The database answered the health query (an unavailable database is a 503, not a value here).
     HealthStatus:
       type: string
       enum: [OK]
