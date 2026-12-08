@@ -48,7 +48,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | T-0031 | OpenAPI follow-ups (route registration) | claude-backend | — | ⬜ | P1 | T-0010 |
 | T-0032 | AREA.md maps: db areas | claude-db | — | ⬜ | P1 | T-0009 |
 | T-0033 | AREA.md maps: web areas | claude-web | — | ⬜ | P1 | T-0011 |
-| T-0034 | AREA.md maps: devops areas | claude-devops | — | ⬜ | P1 | T-0030, T-0028 |
+| T-0034 | AREA.md maps: devops areas | claude-devops | claude-devops | 🟣 | P1 | T-0030, T-0028 |
 | T-0035 | /health checks the database | claude-backend | — | ⬜ | P1 | T-0009, T-0031 |
 | T-0036 | DB hardening (deferred T-0009 security S2/S3/S7/S8) | claude-db | — | ⬜ | P2 | T-0009 |
 | T-0040 | Threat model: platform-core auth, sessions, secrets | claude-security | claude-security | 🟣 | P1 | platform-core spec, ADR-0002 A1, ADR-0013 |
