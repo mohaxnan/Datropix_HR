@@ -63,7 +63,9 @@ bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seede
      RDS logs DDL), then `migrate` as `app_migrator`. Its log group `/<name>/bootstrap-migrate` shows step names
      and the exit status only. In production its read of the master secret alerts the Owner (expected, once).
    - Then set `inject_database_url = true` and apply again (api/worker get `DATABASE_URL`).
-   - Later migrations: run the same task again with the new image. Password rotation: bump
+   - Every later deploy: run the same task (new image) BEFORE rolling api/worker. It re-runs `roles.sql` every time
+     (idempotent), so role changes reach existing servers without a manual step (issue 2026-12-09_1000; see
+     `backend/crates/db/README.md` "Re-run roles.sql"). Password rotation: bump
      `db_role_password_version`, apply, run the task, then roll the api/worker services.
 8. GitHub → Settings → Environments → `staging`: variable `AWS_DEPLOY_ROLE_ARN` = output `deploy_role_arn`
    (+ `AWS_REGION`, `ECR_REGISTRY`, `WEB_BUCKET`, `CF_DISTRIBUTION_ID`). Variables, not secrets.

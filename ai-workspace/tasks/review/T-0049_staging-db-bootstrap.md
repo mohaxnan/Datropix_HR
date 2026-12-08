@@ -48,6 +48,9 @@ Plus (from T-0016 review F8): staging `alert_emails` validated non-empty like pr
 - **Guardrail G11** (new): each credential name present as `valueFrom`, no credential-like name as plain `value`,
   no `task_role_arn` on the bootstrap task, every `ecs:RunTask` grant names one family (deploy role: bootstrap only),
   no `run-task … --overrides` in infra `*.sh|*.md|*.yml`. G4 also catches literal `secret_string_wo`.
+- **Issue 2026-12-09_1000 (claude-db, re-run roles.sql) folded in, option 3:** the task runs roles.sql on EVERY
+  run and every deploy runs the task before rolling the services; infra/README step 7 + production README step 6 say so
+  (production step 6 no longer uses break-glass for the bootstrap).
 - Stacked on T-0047 (same two scripts); review/merge T-0047 first.
 
 ## Evidence

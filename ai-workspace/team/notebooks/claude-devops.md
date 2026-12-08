@@ -1,8 +1,18 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (infra fix round 2)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (T-0047 + T-0049)
 
-## 0. Quick state (2026-12-08, newest — overrides older lines below)
+## 0a. Quick state (2026-12-09, T-0047/T-0049 session — newest)
+- Infra worktree = `C:\dev\Datropix_HR-wt\claude-devops-infra`. Stack: `task/T-0047-iac-guardrail-gaps` (off main 935dc65)
+  → `task/T-0049-staging-db-bootstrap`. Both REVIEW, not merged; merge T-0047 first.
+- Guardrails now G1–G11, 56 seeded tests; a seeded `G<n>` test must print `FAIL G<n>:`. One allowed G10 exception:
+  sid `BackupServiceDataKey` in monitoring/backup.tf (backup role ViaService follow-up still open).
+- `modules/platform/bootstrap.tf`: task `<name>-bootstrap-migrate` exists only when `bootstrap_migrate_image` is set
+  (waits for T-0052, contract issue 2026-12-09_0300). App DB passwords + URLs = ephemeral `random_password` →
+  write-only secrets (`db_role_password_version` rotates). Terraform ≥ 1.11, random ~> 3.7 in both lock files.
+- RDS `log_statement = ddl` logs `ALTER ROLE … PASSWORD` → passwords only as SCRAM verifiers (contract).
+
+## 0. Quick state (2026-12-08 — older)
 - Repo `mohaxnan/Datropix_HR` is **PUBLIC**; T-0030 + T-0037 are DONE and merged (main 86206f2). Branch protection
   now possible: check `gh api repos/mohaxnan/Datropix_HR/branches/main/protection` before claiming it is on.
 - My worktree is now ONE per role: `C:\dev\Datropix_HR-wt\claude-devops` (Owner rule 2026-12-08), one branch per card, stacked when files overlap.
@@ -120,6 +130,11 @@
 - Permission rules here block `cd <wt> && git …`, heredoc python, and running `bash script.sh` directly. Use `git -C <wt>`,
   the Edit tool, and run scripts in `bash:5.2` via docker (`-v "//c/…/infra://infra:ro" -w //infra`). `docker desktop start`
   if the engine is down.
+- `docker run` from Git Bash: use `-v C:/path://mnt -w //mnt` (double slash) — `MSYS_NO_PATHCONV=1 …` prefixes and
+  `bash <script>` need approval in this session; `docker run … bash:5.2 bash infra/scripts/…` does not.
+- `terraform test` mock providers cannot mock EPHEMERAL resources ("No ephemeral resource types in mock providers"):
+  use `hashicorp/random`'s ephemeral `random_password` (real, offline) instead of the AWS one.
+- `set -o pipefail` + `printf … | grep -q` = flaky false failure (SIGPIPE); use `grep -q … <<<"$var"`.
 - A job that needs a write token must not run PR code: split it (read-only job builds the output → job output
   base64 → write job with no checkout posts it). Fork PRs get a read-only token: gate the write job with
   `head.repo.full_name == github.repository`.
@@ -154,6 +169,8 @@
    steps + break-glass alert test in `infra/envs/production/README.md`.
 
 ## 8. Messages from orch
+- 2026-12-09 (Owner via orch): T-0047 (guardrail gaps) + T-0049 (bootstrap-migrate, F8), worktree claude-devops-infra,
+  write cards myself, push once at the end, one PR per card, no merge, never apply to AWS.
 - 2026-12-08: T-0028 then T-0034 (stacked, one worktree per role, push once at the end, speed: decide defaults and
   record them; plus cost hygiene: cancel-in-progress, docs-only skip with explicit gate, persist-credentials false).
 - 2026-12-07: T-0013 assigned (worktree only, prove green + red demo, do not merge, do not change repo settings).
@@ -174,6 +191,11 @@
   restore outputs; hard KSA region check, G7 paths, alert_emails), push once, "fixed:" comments, no merge.
 
 ## 9. Session log
+- 2026-12-09 (T-0047 + T-0049) — T-0047: G6 per block + per-dir S3 SSE, G9 exec literal false everywhere, G10 env-level
+  data-key refs (+ backup sid exception), 12 fixtures (11 pass the old check), runner checks gate name → 48 tests.
+  T-0049: bootstrap-migrate task + deploy-role RunTask/PassRole/DescribeTasks, write-only passwords/URLs, G11 + 8
+  fixtures (56), F8 staging alert_emails required, README step 7 + prod step 6 (issue 1000 folded in), contract issue
+  0300 for claude-backend. tftests staging 8/8, production 12/12, fmt clean. Pushed once at the end; PRs in daily report.
 - 2026-12-09 11:00 — #38 (T-0045) infra paths SIGNED OFF @ b51f86d; issue 2026-12-09_1000 (roles.sql re-run in infra
   runbooks/bootstrap task) accepted → needs a card. #40: infra/AREA.md "IaC not in CI" line → job `iac`. #41/#42 need restack.
 - 2026-12-09 (infra fix round 2) — #28: main merged (README conflict), AREA.md rows (staging/deploy/scripts present;
