@@ -1,0 +1,172 @@
+//! Shared fixtures for the db integration tests. Synthetic data only (no real names or e-mails).
+//! Fixtures are written as `app_migrator` (the owner); FORCE RLS applies to it as well, so tenant
+//! rows are written inside a transaction that sets `app.tenant_id` first.
+
+#![allow(dead_code)] // Each test file uses a different subset.
+#![allow(clippy::expect_used)]
+
+use db::testing::TestDb;
+use kernel::{TenantContext, TenantId};
+use sqlx::{PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+/// A tenant-owned table and the fixture the isolation tests use to attack it.
+#[derive(Debug, Clone, Copy)]
+pub struct TenantTable {
+    pub name: &'static str,
+    /// One valid INSERT of a new row. Binds: `$1` new id, `$2` tenant id, `$3` a user id,
+    /// `$4` a membership id of that tenant. tests/isolation.rs runs it with tenant B's ids from
+    /// inside tenant A (must fail), and runs cross-tenant UPDATE/DELETE/move on every table.
+    pub insert: &'static str,
+}
+
+/// Every tenant-owned table. The catalog test fails when the set of tables with a `tenant_id`
+/// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
+/// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
+/// insert fixture is all it takes for tests/isolation.rs to cover it.
+pub const TENANT_TABLES: [TenantTable; 4] = [
+    TenantTable {
+        name: "demo_notes",
+        insert: "INSERT INTO demo_notes (id, tenant_id, author_membership_id, body) VALUES ($1, $2, $4, 'x')",
+    },
+    TenantTable {
+        name: "jobs",
+        insert: "INSERT INTO jobs (id, tenant_id, kind) VALUES ($1, $2, 'demo.echo')",
+    },
+    TenantTable {
+        name: "membership_roles",
+        insert: "INSERT INTO membership_roles (id, tenant_id, membership_id, role_code) VALUES ($1, $2, $4, 'hr.viewer')",
+    },
+    TenantTable {
+        name: "user_memberships",
+        insert: "INSERT INTO user_memberships (id, tenant_id, user_id) VALUES ($1, $2, $3)",
+    },
+];
+
+/// One tenant with one active user membership.
+#[derive(Debug, Clone, Copy)]
+pub struct Tenant {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub membership_id: Uuid,
+}
+
+impl Tenant {
+    pub fn context(&self) -> TenantContext {
+        TenantContext {
+            tenant_id: TenantId::from_uuid(self.id),
+        }
+    }
+}
+
+/// Owner transaction bound to `tenant` (fixtures only).
+pub async fn owner_tx(pool: &PgPool, tenant: Uuid) -> Transaction<'static, Postgres> {
+    let mut tx = pool.begin().await.expect("begin");
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string())
+        .execute(&mut *tx)
+        .await
+        .expect("set tenant");
+    tx
+}
+
+pub async fn insert_tenant(pool: &PgPool, label: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO tenants (id, name_ar, name_en) VALUES ($1, $2, $3)")
+        .bind(id)
+        .bind(format!("شركة {label}"))
+        .bind(format!("Company {label}"))
+        .execute(pool)
+        .await
+        .expect("insert tenant");
+    id
+}
+
+pub async fn insert_user(pool: &PgPool, email: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO users (id, email, password_hash) VALUES ($1, $2, 'argon2-synthetic-hash')",
+    )
+    .bind(id)
+    .bind(email)
+    .execute(pool)
+    .await
+    .expect("insert user");
+    id
+}
+
+pub async fn insert_membership(pool: &PgPool, tenant: Uuid, user: Uuid, roles: &[&str]) -> Uuid {
+    let id = Uuid::now_v7();
+    let mut tx = owner_tx(pool, tenant).await;
+    sqlx::query("INSERT INTO user_memberships (id, tenant_id, user_id) VALUES ($1, $2, $3)")
+        .bind(id)
+        .bind(tenant)
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .expect("insert membership");
+    for role in roles {
+        sqlx::query(
+            "INSERT INTO membership_roles (id, tenant_id, membership_id, role_code) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(id)
+        .bind(*role)
+        .execute(&mut *tx)
+        .await
+        .expect("insert membership role");
+    }
+    tx.commit().await.expect("commit");
+    id
+}
+
+pub async fn insert_note(pool: &PgPool, tenant: Uuid, author: Uuid, body: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    let mut tx = owner_tx(pool, tenant).await;
+    sqlx::query(
+        "INSERT INTO demo_notes (id, tenant_id, author_membership_id, body) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(tenant)
+    .bind(author)
+    .bind(body)
+    .execute(&mut *tx)
+    .await
+    .expect("insert note");
+    tx.commit().await.expect("commit");
+    id
+}
+
+pub async fn insert_job(pool: &PgPool, tenant: Uuid, kind: &str, max_attempts: i32) -> Uuid {
+    let id = Uuid::now_v7();
+    let mut tx = owner_tx(pool, tenant).await;
+    sqlx::query(
+        "INSERT INTO jobs (id, tenant_id, kind, payload, max_attempts) VALUES ($1, $2, $3, '{\"step\": 1}', $4)",
+    )
+    .bind(id)
+    .bind(tenant)
+    .bind(kind)
+    .bind(max_attempts)
+    .execute(&mut *tx)
+    .await
+    .expect("insert job");
+    tx.commit().await.expect("commit");
+    id
+}
+
+/// A tenant with one user (`user-<label>@example.test`), an active membership with role
+/// `hr.admin`, and one demo note and one job.
+pub async fn seed_tenant(db: &TestDb, label: &str) -> Tenant {
+    let pool = db.migrator();
+    let id = insert_tenant(pool, label).await;
+    let user_id = insert_user(pool, &format!("user-{label}@example.test")).await;
+    let membership_id = insert_membership(pool, id, user_id, &["hr.admin"]).await;
+    insert_note(pool, id, membership_id, &format!("note of {label}")).await;
+    insert_job(pool, id, "demo.echo", 3).await;
+    Tenant {
+        id,
+        user_id,
+        membership_id,
+    }
+}
