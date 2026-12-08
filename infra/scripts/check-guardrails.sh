@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Offline guardrail checks for infra/ (no cloud access needed). Exit 1 on the first class of violation
+# found, listing every hit. Usage: infra/scripts/check-guardrails.sh [infra-dir]   (default: infra)
+#
+# What it enforces (CONSTRAINTS §4/§6, ADR-0004, PDPL Phase 1):
+#   G1 staging is declared synthetic-only and its region is UAE (me-central-1) or a listed KSA code
+#   G2 no connector secret (HR system / ClickUp / Drive) is declared or referenced in staging
+#   G3 staging seed data may only come from a path containing "synthetic"
+#   G4 no secret material in infra files (AWS keys, private keys, literal passwords)
+#   G5 no state, tfvars or backend.hcl files inside infra/ (they stay on the operator machine)
+#   G6 encryption at rest: RDS storage_encrypted, every S3 bucket has an SSE config,
+#      every CloudWatch log group has a KMS key
+#   G7 production: no cross-region backup copy and no region outside KSA by default
+set -uo pipefail
+
+root="${1:-infra}"
+fail=0
+say() { printf '%s\n' "$*"; }
+bad() { say "FAIL $1: $2"; fail=1; }
+
+tf_files() { find "$root" -name '*.tf' -not -path '*/.terraform/*' "$@"; }
+
+staging="$root/envs/staging"
+production="$root/envs/production"
+
+# --- G1 ---
+if [ -d "$staging" ]; then
+  grep -Eq 'synthetic_data_only[[:space:]]*=[[:space:]]*true' "$staging"/*.tf \
+    || bad G1 "staging does not set synthetic_data_only = true"
+  grep -Eq 'DataClassification[[:space:]]*=[[:space:]]*"synthetic-only"' "$staging"/*.tf \
+    || bad G1 "staging resources are not tagged DataClassification = synthetic-only"
+  grep -Eq 'default[[:space:]]*=[[:space:]]*"me-central-1"' "$staging/variables.tf" \
+    || bad G1 "staging aws_region default is not me-central-1"
+fi
+
+# --- G2 ---
+if [ -d "$staging" ]; then
+  # find + grep (not grep --include): works with GNU and BusyBox grep alike.
+  hits=$(find "$staging" -type f \( -name '*.tf' -o -name '*.tfvars*' -o -name '*.hcl*' \) \
+           -not -path '*/.terraform/*' -exec grep -nHEi '(connectors/|jisr|clickup|google_?drive|drive_api)' {} + 2>/dev/null || true)
+  [ -z "$hits" ] || bad G2 "connector reference in staging:
+$hits"
+fi
+
+# --- G3 ---
+if [ -d "$staging" ]; then
+  hits=$(find "$staging" "$root/deploy" -type f -not -path '*/.terraform/*' -not -name '.terraform.lock.hcl' \
+           -exec grep -nHEi 'seed' {} + 2>/dev/null | grep -vi 'synthetic' || true)
+  [ -z "$hits" ] || bad G3 "seed reference without 'synthetic' in staging/deploy:
+$hits"
+fi
+
+# --- G4 ---
+hits=$(find "$root" -type f -not -path '*/.terraform/*' -not -name '.terraform.lock.hcl' \
+         -not -name 'check-guardrails.sh' -not -name 'test-guardrails.sh' \
+         -exec grep -nHE '(AKIA|ASIA)[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(password|secret_string|secret_key)[[:space:]]*=[[:space:]]*"[^"$]+"' {} + 2>/dev/null || true)
+[ -z "$hits" ] || bad G4 "possible secret material:
+$hits"
+
+# --- G5 ---
+hits=$(find "$root" -not -path '*/.terraform/*' \( -name '*.tfstate' -o -name '*.tfstate.*' \
+         -o -name '*.tfvars' -o -name 'backend.hcl' -o -name '*.tfplan' \) -print 2>/dev/null || true)
+if [ -n "$hits" ] && command -v git >/dev/null 2>&1; then
+  # Present on disk is fine (operator machine); tracked by git is not.
+  tracked=""
+  for f in $hits; do
+    if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then tracked="$tracked $f"; fi
+  done
+  [ -z "$tracked" ] || bad G5 "operator-only files tracked by git:$tracked"
+fi
+
+# --- G6 ---
+for f in $(tf_files); do
+  if grep -q 'resource "aws_db_instance"' "$f" && ! grep -Eq 'storage_encrypted[[:space:]]*=[[:space:]]*true' "$f"; then
+    bad G6 "$f: aws_db_instance without storage_encrypted = true"
+  fi
+  # every log group block must contain kms_key_id
+  awk -v file="$f" '
+    /resource "aws_cloudwatch_log_group"/ { inlg=1; haskms=0; depth=0 }
+    inlg { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m; if ($0 ~ /kms_key_id/) haskms=1;
+           if (depth==0 && (n>0||m>0)) { if (!haskms) { print "FAIL G6: " file ": log group without kms_key_id"; bad=1 } inlg=0 } }
+    END { exit bad }' "$f" || fail=1
+done
+buckets=$(tf_files -exec grep -ho 'resource "aws_s3_bucket" "[a-z_0-9]*"' {} + | sed -E 's/.*"([a-z_0-9]+)"$/\1/' | sort -u)
+for b in $buckets; do
+  tf_files -exec grep -l "resource \"aws_s3_bucket_server_side_encryption_configuration\" \"$b\"" {} + >/dev/null 2>&1 \
+    || bad G6 "S3 bucket '$b' has no server-side encryption configuration"
+done
+
+# --- G7 ---
+if [ -d "$production" ]; then
+  hits=$(find "$production" "$root/monitoring" -type f -name '*.tf' -not -path '*/.terraform/*' \
+           -exec grep -nHE 'copy_action|destination_vault_arn' {} + 2>/dev/null || true)
+  [ -z "$hits" ] || bad G7 "cross-region/cross-vault backup copy declared (data must stay in KSA):
+$hits"
+  grep -qE '"(me-central-1|me-south-1|(us|eu|ap|ca|sa|af|il|mx)-[a-z]+-[0-9])"' "$production/variables.tf" 2>/dev/null \
+    && bad G7 "production variables.tf mentions a non-KSA region"
+fi
+
+if [ "$fail" -eq 0 ]; then say "guardrails: all checks passed ($root)"; fi
+exit "$fail"
