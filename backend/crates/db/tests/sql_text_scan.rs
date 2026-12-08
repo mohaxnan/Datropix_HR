@@ -7,13 +7,18 @@
 //!
 //! The hard gate is the compiler: sqlx 0.9 accepts only `&'static str` or an explicit
 //! `AssertSqlSafe(..)` as query text. This scan polices that escape hatch:
-//! - production code: no `AssertSqlSafe`, and no `format!` whose text starts like an SQL statement;
-//! - test code (`tests/`, `#[cfg(test)]` tails, `src/testing.rs`): allowed only with an `Audited:`
-//!   comment on the line or the [`AUDIT_WINDOW`] lines above, saying why no input reaches the text;
+//! - production code: no `AssertSqlSafe` token at all (also not in a `use … as` alias), no leaked
+//!   `String` (`Box::leak` / `String::leak` / `.leak()` turn built text into a `&'static str` that
+//!   passes the compiler gate), no `QueryBuilder`, and no `format!` / `format_args!` whose text
+//!   starts like an SQL statement or holds a placeholder plus an upper-case SQL clause
+//!   (`{verb} * FROM t WHERE …`);
+//! - test code (`tests/`, `#[cfg(test)]` tails, `src/testing.rs`): `format!` SQL and
+//!   `AssertSqlSafe(` allowed only with an `Audited:` comment on the line or the [`AUDIT_WINDOW`]
+//!   lines above, saying why no input reaches the text;
 //! - production code outside `crates/db/src/transaction.rs` never sets `app.tenant_id`.
 //!
-//! Known limits (heuristic, line based): SQL built by `+` / `push_str` / `write!` is not detected;
-//! a reviewer still reads every query. Comment lines are ignored.
+//! Known limits (heuristic, line based): SQL built by `+` / `push_str` / `write!` / `concat!` is
+//! not detected; a reviewer still reads every query. Comment lines are ignored.
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Test helpers: a failure is a test failure.
 
 use std::path::{Path, PathBuf};
@@ -56,6 +61,27 @@ const SQL_STARTS: [&str; 22] = [
     "explain",
 ];
 
+/// Upper-case SQL clauses that mark a `format!` text holding a placeholder as SQL, even when the
+/// text does not start with a statement keyword (case-sensitive: English prose rarely shouts).
+/// ` SET ` is left out: guard messages say "must SET search_path"; an `UPDATE … SET` fragment
+/// almost always carries a ` WHERE ` too.
+const SQL_CLAUSES: [&str; 8] = [
+    " WHERE ",
+    " FROM ",
+    " VALUES ",
+    " VALUES(",
+    " JOIN ",
+    " RETURNING ",
+    " ORDER BY ",
+    " GROUP BY ",
+];
+
+/// Macros whose first literal is checked for SQL text.
+const FORMAT_MACROS: [&str; 2] = ["format!(", "format_args!("];
+
+/// Ways to turn a built `String` into the `&'static str` the sqlx compile gate accepts.
+const LEAKS: [&str; 3] = ["Box::leak(", "String::leak(", ".leak()"];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Finding {
     path: String,
@@ -66,6 +92,10 @@ struct Finding {
 const DYNAMIC_SQL_IN_PRODUCTION: &str =
     "production code builds SQL text dynamically (AssertSqlSafe)";
 const FORMAT_SQL_IN_PRODUCTION: &str = "production code builds SQL text with format!";
+const LEAKED_STRING_IN_PRODUCTION: &str =
+    "production code leaks a String into &'static str (bypasses the sqlx compile gate)";
+const QUERY_BUILDER_IN_PRODUCTION: &str =
+    "production code uses QueryBuilder (needs a reviewed scanner exception)";
 const UNAUDITED_DYNAMIC_SQL: &str = "test code builds SQL text without an `Audited:` comment";
 const TENANT_SET_OUTSIDE_DB: &str =
     "app.tenant_id is set outside crates/db/src/transaction.rs (only TenantTx/SystemTx may)";
@@ -95,10 +125,13 @@ fn first_literal(rest: &str) -> Option<&str> {
 
 fn looks_like_sql(literal: &str) -> bool {
     let text = literal.trim_start().to_lowercase();
-    SQL_STARTS.iter().any(|start| {
+    let starts_like_sql = SQL_STARTS.iter().any(|start| {
         text.strip_prefix(start)
             .is_some_and(|after| after.is_empty() || after.starts_with([' ', '\n', ';', '\\']))
-    })
+    });
+    let placeholder_with_clause =
+        literal.contains('{') && SQL_CLAUSES.iter().any(|clause| literal.contains(clause));
+    starts_like_sql || placeholder_with_clause
 }
 
 fn sets_tenant(code: &str) -> bool {
@@ -137,28 +170,36 @@ fn scan(path: &str, source: &str) -> Vec<Finding> {
 
     for (index, line) in lines.iter().enumerate() {
         let code = line.trim_start();
-        if code.starts_with("//") || code.starts_with("use ") {
+        let test = index >= test_from;
+        if code.starts_with("//") || (test && code.starts_with("use ")) {
             continue;
         }
-        let test = index >= test_from;
-        // `format!(` whose text may start on one of the next lines.
+        // `format!(` / `format_args!(` whose text may start on one of the next lines.
         let window = lines[index..lines.len().min(index + 3)].join("\n");
-        let format_sql = window.match_indices("format!(").any(|(at, _)| {
-            at < line.len()
-                && first_literal(&window[at + "format!(".len()..]).is_some_and(looks_like_sql)
+        let format_sql = FORMAT_MACROS.iter().any(|mac| {
+            window.match_indices(mac).any(|(at, _)| {
+                at < line.len()
+                    && first_literal(&window[at + mac.len()..]).is_some_and(looks_like_sql)
+            })
         });
-        let assert_safe = code.contains("AssertSqlSafe(");
 
         if test {
-            if (format_sql || assert_safe) && !audited(index) {
+            if (format_sql || code.contains("AssertSqlSafe(")) && !audited(index) {
                 report(index, UNAUDITED_DYNAMIC_SQL);
             }
         } else {
-            if assert_safe {
+            // The bare token: also catches `use sqlx::AssertSqlSafe as Safe;` and `AssertSqlSafe (x)`.
+            if code.contains("AssertSqlSafe") {
                 report(index, DYNAMIC_SQL_IN_PRODUCTION);
             }
             if format_sql {
                 report(index, FORMAT_SQL_IN_PRODUCTION);
+            }
+            if LEAKS.iter().any(|leak| code.contains(leak)) {
+                report(index, LEAKED_STRING_IN_PRODUCTION);
+            }
+            if code.contains("QueryBuilder") {
+                report(index, QUERY_BUILDER_IN_PRODUCTION);
             }
             if sets_tenant(code) && !path.ends_with(TENANT_SETTER) {
                 report(index, TENANT_SET_OUTSIDE_DB);
@@ -258,6 +299,39 @@ pub async fn find(pool: &PgPool, email: &str) {
             FORMAT_SQL_IN_PRODUCTION
         ]
     );
+}
+
+#[test]
+fn production_code_may_not_hide_dynamic_sql_behind_aliases_leaks_or_fragments() {
+    // Security F1 + QA N2: evasions the first version of the scan missed.
+    let source = r#"
+use sqlx::AssertSqlSafe as Safe;
+use sqlx::QueryBuilder;
+pub async fn find(pool: &PgPool, verb: &str, v: &str) {
+    sqlx::query(AssertSqlSafe (sql));
+    let leaked: &'static str = Box::leak(format!("{verb} * FROM t WHERE x = '{v}'").into_boxed_str());
+    let other: &'static str = String::leak(text);
+    let more = text.leak();
+    let args = format_args!("DELETE FROM jobs WHERE id = {id}");
+    let tail = format!("{table} WHERE email = '{t}'");
+}
+"#;
+    assert_eq!(
+        rules("crates/platform/src/users.rs", source),
+        [
+            DYNAMIC_SQL_IN_PRODUCTION,
+            QUERY_BUILDER_IN_PRODUCTION,
+            DYNAMIC_SQL_IN_PRODUCTION,
+            FORMAT_SQL_IN_PRODUCTION,
+            LEAKED_STRING_IN_PRODUCTION,
+            LEAKED_STRING_IN_PRODUCTION,
+            LEAKED_STRING_IN_PRODUCTION,
+            FORMAT_SQL_IN_PRODUCTION,
+            FORMAT_SQL_IN_PRODUCTION,
+        ]
+    );
+    // The same `use` line in test code is only an import, not a call site.
+    assert!(rules("crates/db/tests/x.rs", "use sqlx::AssertSqlSafe;").is_empty());
 }
 
 #[test]

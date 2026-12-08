@@ -417,6 +417,32 @@ async fn global_access_problems(pool: &PgPool) -> Vec<String> {
     problems
 }
 
+/// Security F2 (migrations invariant 9): after all migrations no runtime role and not app_definer
+/// holds CREATE on any schema. A migration that grants app_definer CREATE for a function swap
+/// (0007) must revoke it in the same file; a leftover grant would let that role plant objects
+/// (functions, tables) that shadow or outlive the reviewed ones.
+async fn schema_privilege_problems(pool: &PgPool) -> Vec<String> {
+    let grants: Vec<String> = sqlx::query_scalar(
+        "SELECT n.nspname::text || ': ' || r.rolname::text
+         FROM pg_catalog.pg_namespace n
+         CROSS JOIN pg_catalog.pg_roles r
+         WHERE r.rolname = ANY ($1)
+           AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+           AND n.nspname NOT LIKE 'pg\\_temp\\_%'
+           AND n.nspname NOT LIKE 'pg\\_toast\\_temp\\_%'
+           AND pg_catalog.has_schema_privilege(r.oid, n.oid, 'CREATE')
+         ORDER BY 1",
+    )
+    .bind([roles::USER, roles::WORKER, roles::DEFINER])
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    grants
+        .into_iter()
+        .map(|grant| format!("{grant} holds CREATE on the schema (temporary grant not revoked?)"))
+        .collect()
+}
+
 /// Security I8: no database-wide or per-role default for `app.*` (e.g. `app.tenant_id`) or
 /// `search_path` on this database for the app roles. Such a default would survive the pool's
 /// `RESET ALL` and apply to every new connection.
@@ -590,6 +616,7 @@ async fn all_problems(pool: &PgPool) -> Vec<String> {
     problems.extend(id_problems(pool, &tenant_tables).await);
     problems.extend(global_access_problems(pool).await);
     problems.extend(setting_problems(pool).await);
+    problems.extend(schema_privilege_problems(pool).await);
     problems.extend(function_problems(pool).await);
     problems
 }
@@ -847,6 +874,26 @@ async fn the_guard_refuses_database_defaults_for_the_tenant_setting_and_search_p
         &[
             "(every role): app.tenant_id=00000000-0000-0000-0000-000000000001: default for app.* / search_path not allowed",
             "(every role): search_path=public: default for app.* / search_path not allowed",
+        ],
+    );
+    assert_eq!(problems.len(), 2, "{problems:?}");
+}
+
+#[tokio::test]
+async fn the_guard_refuses_leftover_create_privileges_on_schemas() {
+    // Security F2: a function-swap migration that forgets to revoke app_definer's temporary
+    // CREATE on public, and a new schema that hands CREATE to a runtime role.
+    let problems = problems_after(
+        "GRANT CREATE ON SCHEMA public TO app_definer;
+         CREATE SCHEMA scratch;
+         GRANT USAGE, CREATE ON SCHEMA scratch TO app_worker;",
+    )
+    .await;
+    assert_reported(
+        &problems,
+        &[
+            "public: app_definer holds CREATE on the schema",
+            "scratch: app_worker holds CREATE on the schema",
         ],
     );
     assert_eq!(problems.len(), 2, "{problems:?}");

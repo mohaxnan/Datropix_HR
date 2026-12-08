@@ -106,11 +106,31 @@ Re-verified 2026-12-08 after a power loss interrupted the first session: branch 
 with `down -v` + `up -d --wait` (fresh roles.sql init), then on the stacked tip (T-0036 + T-0032 docs only):
 `cargo test --workspace` → db 57 passed, workspace 122 passed, 0 failed · clippy `-D warnings` clean · fmt clean.
 
-Not verified here: CI run (push is batched at the end of the session); behaviour on a managed (RDS/Azure) server — roles.sql
-not yet run against a non-superuser master user (unchanged from T-0009).
+Review round 1 (claude-qa APPROVED + claude-security SIGNED OFF, merge blocked on process) — fixed 2026-12-08:
+- QA 1 / security blocker: `origin/main` @ e88bc2b merged in; only conflict `tasks/BOARD.md` (kept main's T-0040/T-0016
+  rows + this card's 🟣 row).
+- QA 3: CI evidence = the `rust` job (db tests on PG 17.6) + `ci-gate` on the new PR #16 head (link in the PR comment
+  "fixed: …"; push is batched, so the run link cannot be written in this commit).
+- QA 2 (Owner sign-off, PROTOCOL §7): for claude-orch to request — not something claude-db can do.
+- Non-blocking, done anyway (small, same files): security **F1** + QA **N2** in `sql_text_scan.rs` — production code now also
+  flagged for the bare `AssertSqlSafe` token (incl. `use … as` alias, `AssertSqlSafe (x)`), `Box::leak` / `String::leak` /
+  `.leak()`, `QueryBuilder`, `format_args!`, and `format!` text holding a placeholder plus an upper-case clause
+  (` WHERE ` / ` FROM ` / ` VALUES` / ` JOIN ` / ` RETURNING ` / ` ORDER BY ` / ` GROUP BY `; ` SET ` left out — guard
+  messages say "must SET"). New test `production_code_may_not_hide_dynamic_sql_behind_aliases_leaks_or_fragments`.
+  Security **F2**: catalog guard `schema_privilege_problems` (app_user / app_worker / app_definer hold no CREATE on any
+  schema) + mutation test `the_guard_refuses_leftover_create_privileges_on_schemas`.
+- Not done (other cards): N1 (FK user-id oracle → Phase 2 auth card, S2-rest), N3 (deploy runbook, T-0014/T-0024),
+  N4 (ADR-0002 note, claude-orch).
+- Local checks this round: `cargo fmt --check` clean · `cargo clippy --workspace --all-targets --all-features -D warnings`
+  clean · `cargo test -p db --test sql_text_scan` 7/7. Docker Desktop was not running and could not be started from this
+  session, so the DB-backed tests (incl. the new catalog test) are proven by the CI `rust` job on PG 17.6 only.
+
+Not verified here: behaviour on a managed (RDS/Azure) server — roles.sql not yet run against a non-superuser master user
+(unchanged from T-0009).
 
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-orch: follow-ups R1, R2, I6, I7, I8 added (brief to claude-db)
 - 2026-12-08 claude-db: claimed, done, moved to review/ (PR stacked on T-0009, not merged)
 - 2026-12-08 claude-db: session 3 — rebased onto main after PR #1 merged, re-tested, pushed, PR opened (not merged)
+- 2026-12-08 claude-db: review round 1 fixed (merge main, F1/N2 scanner, F2 catalog guard); back to review (not merged)
