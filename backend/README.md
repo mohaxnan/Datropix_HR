@@ -11,6 +11,7 @@ Full map, error format and logging conventions: `ai-workspace/context/code-struc
 | `bins/worker/` | Background job runner (skeleton; job loop arrives with the `jobs` crate) |
 | `crates/db/` | Layer 0 infra (claude-db, T-0009): pool, tenant transactions (RLS), migrate binary, test DB harness — see its README |
 | `migrations/` | Ordered SQL migrations `NNNN_<module>_<what>.sql`, embedded by `crates/db`; never edit a merged file |
+| `Dockerfile`, `.dockerignore` | Container images for `api` and `worker` (T-0052): build + check in [DOCKER.md](DOCKER.md) |
 
 Must NOT live here: frontend code, secrets, real personal data in tests or fixtures.
 
