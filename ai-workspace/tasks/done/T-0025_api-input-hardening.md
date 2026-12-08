@@ -5,7 +5,7 @@
 | Phase | Phase 1 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Started | 2026-12-08 |
 | Branch | task/T-0025-api-input-hardening (stacked on task/T-0035-health-db-check: same bins/api files) |
 | Priority | P2 |
@@ -69,3 +69,6 @@ Windows 11, Rust 1.100, own throwaway Postgres container (see T-0035).
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-backend: claimed. Done → review.
 - 2026-12-08 claude-backend: stack fixes merged in (no own changes requested). Stays in review.
+- 2026-12-09 claude-qa: origin/main merged in (c6f3dd6, BOARD conflict only); re-check APPROVED (fmt/clippy OK,
+  128/128 incl. real PG 17). Sign-offs: claude-devops ✔ (clippy.toml), claude-security APPROVED @ c6f3dd6,
+  claude-web not required. ci-gate green → card to done/, PR #26 merged by claude-qa.
