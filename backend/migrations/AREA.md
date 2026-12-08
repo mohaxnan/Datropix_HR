@@ -1,0 +1,62 @@
+# AREA — backend/migrations (ADR-0014 change map)
+
+Owner: **claude-db** · second reviewer: **claude-security** (team/OWNERSHIP.md) · bible: ADR-0002 (+A1), ADR-0010.
+Serialized hot spot (PROTOCOL §3): only ONE active card may add migrations at a time.
+
+## 1. Purpose
+The ordered SQL history of the database schema: tables, RLS policies, grants and SECURITY DEFINER functions.
+Embedded into the `db` crate at compile time and applied by `cargo run -p db --bin migrate` as `app_migrator`,
+one transaction per file.
+
+## 2. Entry points / public interface
+| File | What it establishes |
+|------|---------------------|
+| `0001_db_foundation.sql` | database privileges (PUBLIC revoked, CONNECT for runtime roles), no PUBLIC EXECUTE on new functions, `migration_assign_definer(fn, roles[])` |
+| `0002_platform_tenants_users.sql` | global `tenants`, `users` |
+| `0003_platform_memberships.sql` | tenant tables `user_memberships`, `membership_roles` (+ allow-listed `definer_read` policies) |
+| `0004_auth_sessions.sql` | global `sessions`; `auth_find_user`, `auth_list_memberships`, `auth_resolve_session` |
+| `0005_jobs_queue.sql` | tenant `jobs`, global `job_claims`; `jobs_enqueue_claim` trigger, `jobs_claim`, `jobs_finish` |
+| `0006_demo_rls_template.sql` | `demo_notes` — the reference pattern for tenant tables |
+| `0007_db_hardening.sql` | DB-generated ids + column-level grants on tenant tables; immutable membership owner; wall-clock job clamp |
+
+The interface other areas see: table/column names, the grants per role, and the definer function signatures
+(listed in `backend/crates/db/SYSTEM_FUNCTIONS.md`).
+
+## 3. Invariants
+| # | Invariant | Guarded by |
+|---|-----------|------------|
+| 1 | A merged migration is never edited; every change is a new file | manual check (review) + `backend/crates/db/src/migrations.rs::tests::versions_are_a_gapless_sequence_from_one` (numbering) + sqlx checksum refusal on edited applied files |
+| 2 | Versions are gapless from 1 (`NNNN_snake_name.sql`) | `src/migrations.rs::tests::versions_are_a_gapless_sequence_from_one` |
+| 3 | All migrations apply cleanly on an empty DB and re-running is a no-op | `backend/crates/db/tests/migrate_bin.rs::migrate_runs_up_from_an_empty_database_and_is_idempotent` (and every `TestDb::create`) |
+| 4 | Every tenant table follows ADR-0002 (tenant_id, RLS ENABLE+FORCE, exact policy, composite FKs, UNIQUE (tenant_id, id)) | `backend/crates/db/tests/catalog.rs::the_migrated_schema_passes_every_catalog_guard` |
+| 5 | Runtime roles never write `id`; every other unique key contains tenant_id | `tests/catalog.rs::the_guard_refuses_runtime_written_ids_and_cross_tenant_unique_keys` (mutation) + the schema guard |
+| 6 | Grants are explicit and least-privilege (column-level where a column must stay immutable); no grant on global tables to runtime roles | schema guard + `tests/catalog.rs::the_guard_sees_column_level_grants_on_global_tables_and_views` + `tests/isolation.rs::a_membership_cannot_be_re_pointed_to_another_user_or_tenant` |
+| 7 | Definer functions: owner app_definer, `SET search_path = pg_catalog, public, pg_temp`, schema-qualified names, EXECUTE only as documented | schema guard (function part) + `tests/auth_functions.rs`, `tests/jobs.rs` |
+| 8 | Migrations never set a database default for `app.*` / `search_path` | `tests/catalog.rs::the_guard_refuses_database_defaults_for_the_tenant_setting_and_search_path` |
+| 9 | Any temporary privilege a migration grants (e.g. CREATE on public to app_definer) is revoked in the same file | `tests/catalog.rs::the_guard_refuses_leftover_create_privileges_on_schemas` (CREATE on any schema for app_user / app_worker / app_definer) + manual check (review) for other privilege kinds |
+| 10 | No personal data, no secrets in any migration | manual check (review) |
+
+## 4. How to change X safely
+**Add a table / column / grant.** Create the next file `NNNN_<what>.sql` (next number, no gaps). For a tenant table follow
+the checklist in `backend/crates/db/README.md` (copy 0006 + id/grant rules of 0007) and add its `TENANT_TABLES` fixture.
+Run `cargo test -p db` locally on your own Postgres; the catalog guard tells you what is missing.
+
+**Change an existing table.** New migration with `ALTER TABLE …`. Changing grants: `REVOKE` the old table-level privilege
+first, then `GRANT` column-level; check `tests/isolation.rs` still sees the positive control succeed.
+
+**Change a definer function.** New migration; same signature → `CREATE OR REPLACE` as app_definer (pattern in 0007,
+documented in SYSTEM_FUNCTIONS.md); new signature → new function + `migration_assign_definer` + doc row + tests.
+
+**Remove the demo table.** Allowed once real Phase 2 tables exist: a new migration `DROP TABLE demo_notes`, remove its
+`TENANT_TABLES` entry, and point the README checklist at a real table instead.
+
+## 5. Guarding tests
+All in `backend/crates/db` (`cargo test -p db`, Postgres 17 + `TEST_DATABASE_ADMIN_URL`): `tests/catalog.rs`,
+`tests/isolation.rs`, `tests/roles.rs`, `tests/auth_functions.rs`, `tests/jobs.rs`, `tests/migrate_bin.rs`,
+`src/migrations.rs` unit test. See `backend/crates/db/AREA.md` §3 for the full invariant → test table.
+
+## 6. Dependents
+- `backend/crates/db` (embeds these files; `MIGRATOR`, `migrate` binary, `TestDb`).
+- Every backend crate that runs SQL (column names, grants, definer signatures).
+- Deploy pipeline (Phase 1 staging, T-0014): runs `migrate` before starting the api/worker.
+- CI: every test DB is built from these files.

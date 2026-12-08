@@ -1,26 +1,47 @@
 //! Request extractors that reject in the ONE error format (review T-0008 #1).
 //!
 //! Handlers MUST use `ApiJson`, `ApiPath` and `ApiQuery` instead of axum's `Json` / `Path` /
-//! `Query` extractors (clippy `disallowed-types` enforces Path/Query). axum's own rejections
+//! `Query` (clippy `disallowed-types` enforces all three, T-0025). axum's own rejections
 //! answer in plain text and echo the offending input; these wrappers answer with
 //! `{"error": {...}}`, a generic message, and `details` that name a schema field and a code,
 //! NEVER the received value or a client-chosen key.
-#![allow(clippy::disallowed_types)] // The only place allowed to wrap axum's Path/Query.
+//!
+//! A JSON error path is echoed only up to the first segment that is NOT a property name of the
+//! body type's OpenAPI schema: struct fields pass, map keys (client text, even when they look like
+//! `snake_case`) never do (T-0025).
+#![allow(clippy::disallowed_types)] // The only place allowed to wrap axum's Json/Path/Query.
 
+use std::collections::BTreeSet;
 use std::error::Error as StdError;
+use std::fmt::Write as _;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
+use axum::response::{IntoResponse, Response};
 use kernel::{AppError, ErrorCode, FieldError};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_path_to_error::Segment;
+use utoipa::ToSchema;
+use utoipa::openapi::RefOr;
+use utoipa::openapi::schema::{AdditionalProperties, ArrayItems, Schema};
 
 use crate::error::ApiError;
 
-/// JSON request body. Requires `Content-Type: application/json`.
+/// JSON request body (requires `Content-Type: application/json`) and JSON response body.
+///
+/// As an extractor, `T` must be documented (`ToSchema`): its schema tells which error-path
+/// segments are our field names and may be echoed.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ApiJson<T>(pub T);
+
+impl<T: Serialize> IntoResponse for ApiJson<T> {
+    fn into_response(self) -> Response {
+        axum::Json(self.0).into_response()
+    }
+}
 
 /// Path parameters, e.g. `ApiPath<EmployeeParams>` for `/v1/people/employees/{employee_id}`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -32,7 +53,7 @@ pub struct ApiQuery<T>(pub T);
 
 impl<T, S> FromRequest<S> for ApiJson<T>
 where
-    T: DeserializeOwned,
+    T: DeserializeOwned + ToSchema,
     S: Send + Sync,
 {
     type Rejection = ApiError;
@@ -40,7 +61,7 @@ where
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
         match axum::Json::<T>::from_request(request, state).await {
             Ok(axum::Json(value)) => Ok(ApiJson(value)),
-            Err(rejection) => Err(json_rejection(&rejection).into()),
+            Err(rejection) => Err(json_rejection(&rejection, schema_field_names::<T>).into()),
         }
     }
 }
@@ -77,11 +98,14 @@ where
 
 const INVALID_VALUE: &str = "INVALID_VALUE";
 
-fn json_rejection(rejection: &JsonRejection) -> AppError {
+fn json_rejection(
+    rejection: &JsonRejection,
+    field_names: impl FnOnce() -> BTreeSet<String>,
+) -> AppError {
     match rejection {
         JsonRejection::JsonDataError(error) => invalid(
             "The request body has invalid fields.",
-            vec![json_data_detail(error)],
+            vec![json_data_detail(error, &field_names())],
         ),
         JsonRejection::JsonSyntaxError(_) => invalid(
             "The request body is not valid JSON.",
@@ -143,33 +167,105 @@ fn by_status(status: StatusCode, message: &str) -> AppError {
 }
 
 /// The field for a JSON data error: the schema path of the bad value, or the name of a missing
-/// field. Unknown keys are reported on their parent and never named (the key is client input).
-fn json_data_detail(error: &(dyn StdError + 'static)) -> FieldError {
+/// field. Only the leading part of the path made of `field_names` (and array indices) is echoed;
+/// an unknown key is reported on its parent and never named (the key is client input).
+fn json_data_detail(
+    error: &(dyn StdError + 'static),
+    field_names: &BTreeSet<String>,
+) -> FieldError {
     let located = find_source::<serde_path_to_error::Error<serde_json::Error>>(error);
     let message = located.map_or_else(|| innermost_message(error), |l| l.inner().to_string());
-    let path = located
-        .map(|l| l.path().to_string())
-        .filter(|path| path != ".");
+    let segments: Vec<&Segment> = located
+        .map(|l| l.path().iter().collect())
+        .unwrap_or_default();
 
-    if let Some(name) = quoted_after(&message, "missing field `") {
-        // For a missing field the path points at the parent object.
-        let field = match path.as_deref().filter(|p| is_safe_field_path(p)) {
-            Some(parent) => format!("{parent}.{name}"),
-            None => name.to_owned(),
-        };
-        return detail(&field, "MISSING_FIELD");
-    }
-    if message.starts_with("unknown field") {
+    let (field, code) = if let Some(name) = quoted_after(&message, "missing field `") {
+        // For a missing field the path points at the parent object; `name` is OUR field.
+        match known_prefix(&segments, field_names) {
+            (parent, true) if parent.is_empty() => (name.to_owned(), "MISSING_FIELD"),
+            (parent, true) => (format!("{parent}.{name}"), "MISSING_FIELD"),
+            (prefix, false) => (prefix, "MISSING_FIELD"),
+        }
+    } else if message.starts_with("unknown field") {
         // The path ENDS with the client's unknown key: report the parent only.
-        let parent = path
-            .as_deref()
-            .and_then(|p| p.rsplit_once('.'))
-            .map(|(parent, _)| parent)
-            .filter(|p| is_safe_field_path(p));
-        return detail(parent.unwrap_or("body"), "UNKNOWN_FIELD");
+        let parent = segments.split_last().map_or(&[][..], |(_, parent)| parent);
+        (known_prefix(parent, field_names).0, "UNKNOWN_FIELD")
+    } else {
+        (known_prefix(&segments, field_names).0, INVALID_VALUE)
+    };
+    // Belt and braces: whatever survived must still look like a schema path.
+    let field = Some(field.as_str()).filter(|f| is_safe_field_path(f));
+    detail(field.unwrap_or("body"), code)
+}
+
+/// The longest leading part of `segments` made only of schema property names and array indices,
+/// rendered like `items[0].unit_price`, and whether it is the whole path.
+fn known_prefix(segments: &[&Segment], field_names: &BTreeSet<String>) -> (String, bool) {
+    let mut path = String::new();
+    for segment in segments {
+        match segment {
+            Segment::Seq { index } if !path.is_empty() => {
+                let _ = write!(path, "[{index}]");
+            }
+            Segment::Map { key } if field_names.contains(key) => {
+                if !path.is_empty() {
+                    path.push('.');
+                }
+                path.push_str(key);
+            }
+            _ => return (path, false),
+        }
     }
-    let field = path.as_deref().filter(|p| is_safe_field_path(p));
-    detail(field.unwrap_or("body"), INVALID_VALUE)
+    (path, true)
+}
+
+/// Every property name declared anywhere in `T`'s OpenAPI schema: its own schema and every schema
+/// it references. Map keys (`additionalProperties`) are never property names, so a client-chosen
+/// key can never pass, even when it looks like `snake_case` (T-0025).
+fn schema_field_names<T: ToSchema>() -> BTreeSet<String> {
+    let mut referenced = Vec::new();
+    T::schemas(&mut referenced);
+    let mut names = BTreeSet::new();
+    collect_names(&T::schema(), &mut names);
+    for (_, schema) in &referenced {
+        collect_names(schema, &mut names);
+    }
+    names
+}
+
+fn collect_names(schema: &RefOr<Schema>, names: &mut BTreeSet<String>) {
+    // A `$ref` target is one of the referenced schemas, walked separately.
+    if let RefOr::T(schema) = schema {
+        collect_schema_names(schema, names);
+    }
+}
+
+fn collect_schema_names(schema: &Schema, names: &mut BTreeSet<String>) {
+    match schema {
+        Schema::Object(object) => {
+            for (name, property) in &object.properties {
+                names.insert(name.clone());
+                collect_names(property, names);
+            }
+            if let Some(AdditionalProperties::RefOr(value)) =
+                object.additional_properties.as_deref()
+            {
+                collect_names(value, names);
+            }
+        }
+        Schema::Array(array) => {
+            if let ArrayItems::RefOrSchema(item) = &array.items {
+                collect_names(item, names);
+            }
+            for item in &array.prefix_items {
+                collect_schema_names(item, names);
+            }
+        }
+        Schema::OneOf(one_of) => one_of.items.iter().for_each(|s| collect_names(s, names)),
+        Schema::AllOf(all_of) => all_of.items.iter().for_each(|s| collect_names(s, names)),
+        Schema::AnyOf(any_of) => any_of.items.iter().for_each(|s| collect_names(s, names)),
+        _ => {}
+    }
 }
 
 /// The route parameter name, which comes from our route definition, not from the client.

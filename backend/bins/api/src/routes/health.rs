@@ -4,13 +4,13 @@
 //! The probe runs on the api pool (`app_user`) outside any transaction, so `app.tenant_id` is
 //! never set: it reads no tenant data (RLS would hide every tenant row anyway).
 
-use axum::Json;
 use axum::extract::State;
 use kernel::{AppError, ErrorCode, FieldError};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::error::ApiError;
+use crate::extract::ApiJson;
 use crate::routes::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -39,13 +39,13 @@ pub struct HealthResponse {
         (status = "default", description = "Any error, in the standard error format.", body = crate::error::ErrorResponse)
     )
 )]
-pub async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, ApiError> {
+pub async fn health(State(state): State<AppState>) -> Result<ApiJson<HealthResponse>, ApiError> {
     if state.database.ping().await.is_err() {
         // Fixed text only: the error's source could name the host or carry driver detail.
         tracing::warn!("database health check failed");
         return Err(database_unavailable().into());
     }
-    Ok(Json(HealthResponse {
+    Ok(ApiJson(HealthResponse {
         status: HealthStatus::Ok,
         version: env!("CARGO_PKG_VERSION").to_owned(),
         database: HealthStatus::Ok,
