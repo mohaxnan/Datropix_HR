@@ -128,3 +128,11 @@
   `warnings`, macro-built attributes, TOML dotted keys, parent-dir cargo config) — prove with a scratch crate.
 - Sandbox 2026-12-09: running node/scripts from the scratchpad and git in the private repo need approval →
   reason from code + use a scratch cargo crate (that ran).
+- 2026-12-09 orch (re-check round): #38 T-0045 SIGNED OFF @ 89e1ead (N1 sentence is now a neutral pointer).
+  #16 comment 7511696358 redacted by PATCH to verdict + private-report pointer (detail confirmed in private
+  `ai-workspace/reports/security/2026-12-08_T-0036_security-verification.md`, row S2-rest, committed + pushed).
+  #41 T-0043: claude-devops had NOT pushed a fix this session (head still 2bf75fa) → re-review open.
+  Issue raised: reports/issues/2026-12-09_1300_public-copies-of-open-finding-n1.md (comment edit history + T-0041 card).
+- Lesson 2026-12-09: editing a GitHub comment does NOT remove the old text: the "edited" history is public to
+  every reader. Only a repo admin can delete a revision (UI: edited ▾ → revision → Delete revision from history).
+  The redaction is finished only after that.
