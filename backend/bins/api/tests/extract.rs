@@ -1,6 +1,9 @@
 //! Extractor rejections (T-0008 review #1): every bad JSON body, content type, oversize body,
 //! path or query value answers in the standard error format and never echoes the input.
 
+// Probe routers test extractors in isolation; they are not API routes (T-0031 route lint).
+#![allow(clippy::disallowed_methods)]
+
 mod common;
 
 use api::extract::{ApiJson, ApiPath, ApiQuery};

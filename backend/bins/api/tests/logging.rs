@@ -14,12 +14,12 @@ const REQUEST_ID_HEADER: &str = api::middleware::REQUEST_ID_HEADER;
 async fn every_request_log_line_has_the_request_id_and_no_personal_data() {
     let (logs, _guard) = capture_logs();
     // Synthetic value shaped like a national ID, sent in the query string.
-    let request = Request::get("/health?national_id=1000000001")
+    let request = Request::get("/openapi.json?national_id=1000000001")
         .header(REQUEST_ID_HEADER, "req-log-1")
         .body(Body::empty())
         .unwrap();
-    send(api::build_router(), request).await;
-    send(api::build_router(), get("/missing")).await;
+    send(common::app(), request).await;
+    send(common::app(), get("/missing")).await;
 
     let lines = logs.lines();
     assert!(
@@ -36,7 +36,7 @@ async fn every_request_log_line_has_the_request_id_and_no_personal_data() {
         .iter()
         .find(|l| l["request_id"] == "req-log-1" && l["message"] == "request completed")
         .expect("access line for req-log-1");
-    assert_eq!(access["fields"]["route"], "/health");
+    assert_eq!(access["fields"]["route"], "/openapi.json");
     assert_eq!(access["fields"]["status"], 200);
     let missing = lines
         .iter()

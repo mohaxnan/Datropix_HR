@@ -35,7 +35,12 @@ Tabs: «بيانات الشركة» · «الكيانات النظامية».
   appear in the same drawer under a "بيانات إضافية" section when the backend exposes them — claude-web renders from
   the contract, not from this list.
 - Company-level operational fields (timezone, currency, week, weekend) are edited ONLY in Settings (one place per value).
-- A legal entity with employees cannot be deleted → menu item "حذف" disabled with tooltip `company.entity.delete_blocked`.
+- A legal entity with employees cannot be deleted → the row-menu item "حذف" stays **enabled**; selecting it opens
+  an information dialog (`company.entity.delete_blocked_title` + `company.entity.delete_blocked` + [حسناً، فهمت]),
+  focus on the button, focus returns to the "⋮" opener on close. No disabled-item-with-tooltip anywhere in the app:
+  Radix menus skip disabled items for keyboard focus, so a keyboard or screen-reader user would never reach the
+  reason (README §6). When the entity has no employees, "حذف" opens the normal destructive confirm
+  (`company.entity.delete_confirm`).
   The employee count column shows "—" until the People module exists (Phase 4).
 - Every save → audit (spec §10 "legal entity changes"); toast + "آخر تعديل: {who} · {when}" line under the title.
 
@@ -64,7 +69,10 @@ Tabs: «بيانات الشركة» · «الكيانات النظامية».
 | company.entity.col.employees | الموظفون | Employees |
 | company.entity.primary | الرئيسي | Primary |
 | company.entities.empty | لا توجد كيانات نظامية بعد. أضف الكيان الأول (السجل التجاري) لتربط به الموظفين لاحقاً. | No legal entities yet. Add the first one (commercial registration) so employees can be linked to it later. |
+| company.entity.delete | حذف | Delete |
+| company.entity.delete_blocked_title | لا يمكن حذف هذا الكيان | This legal entity can't be deleted |
 | company.entity.delete_blocked | لا يمكن حذف كيان مرتبط به موظفون. انقل الموظفين أولاً. | A legal entity with employees can't be deleted. Move the employees first. |
+| company.entity.delete_confirm | حذف الكيان «{entity}»؟ لا يمكن التراجع عن هذا الإجراء. | Delete the legal entity "{entity}"? This can't be undone. |
 | company.validation.cr | رقم السجل التجاري 10 أرقام. | The CR number has 10 digits. |
 | company.validation.unified | الرقم الموحد 10 أرقام ويبدأ بالرقم 7. | The unified number has 10 digits and starts with 7. |
 | common.last_changed | آخر تعديل: {who} · {when} | Last changed by {who} · {when} |
@@ -86,6 +94,7 @@ A11y: table has `<caption>` (visually hidden) "الكيانات النظامية
  Row menu: عرض · تعديل الأدوار · إعادة إرسال الدعوة (pending) · إلغاء الدعوة (pending) · إيقاف / إعادة تفعيل
 ```
 Statuses: نشط · بانتظار القبول · انتهت الدعوة · موقوف. Pending rows show time left on the 48 h invitation.
+A موقوف user's drawer shows `users.status.deactivated_hint` as text under the status (not a tooltip).
 
 **Invite dialog**
 ```
@@ -100,8 +109,16 @@ Statuses: نشط · بانتظار القبول · انتهت الدعوة · م
 **User drawer** (عرض / تعديل الأدوار): name, email, status, MFA on/off (badge), last sign-in, role assignments
 (role + data scope, add/remove), [إيقاف المستخدم]. Changing roles → confirm dialog naming the change
 (security alert to OWNER, spec §9) and audited.
+- **Read-only identity fields — by design, do not add actions later:** email, MFA status and password belong to
+  the user's global identity, which may also be a member of other companies. The drawer shows MFA status
+  **read-only**; there is NO "reset MFA", "reset password", "turn off MFA" or "change email" action for a company
+  admin (T-0040 TM-29 / G3 / AC-U1). A user who lost their phone follows 03 §3 (recovery code) or platform support.
+  Hint under the MFA badge: `users.mfa.readonly_note`.
 
 **Deactivate confirm** (destructive): `users.deactivate.title` + body + [إيقاف المستخدم] (danger) / [إلغاء].
+"Deactivate" ends the user's **membership in this company only** (T-0040 AC-U1): their sessions in this company
+end; their account, password and MFA, and their access to any other company, are untouched. The copy says
+"access to {company}" — never "can't sign in" (that would promise a global lock-out we must not perform).
 Guard rails: you can't deactivate yourself; the last active OWNER can't be deactivated or lose the OWNER role
 (server rule — UI shows the reason; claude-backend to confirm, README is the place to record the answer).
 
@@ -137,7 +154,10 @@ Guard rails: you can't deactivate yourself; the last active OWNER can't be deact
 | users.roles.confirm | سيتغير دور {name} من «{from}» إلى «{to}». سيصل تنبيه أمني لمالك الحساب، ويُسجَّل التغيير في سجل التدقيق. | {name}'s role will change from "{from}" to "{to}". The account owner will get a security alert, and the change is recorded in the audit log. |
 | users.deactivate | إيقاف المستخدم | Deactivate user |
 | users.deactivate.title | إيقاف {name}؟ | Deactivate {name}? |
-| users.deactivate.body | سيتم تسجيل خروجه فوراً ولن يتمكن من الدخول. تبقى بياناته وسجل عمله كما هي، ويمكنك إعادة تفعيله لاحقاً. | They'll be signed out immediately and won't be able to sign in. Their data and history stay as they are, and you can reactivate them later. |
+| users.deactivate.body | سيتم إنهاء وصول المستخدم إلى {company} فوراً. تبقى البيانات وسجل العمل كما هي، ويمكن إعادة التفعيل لاحقاً. | This user's access to {company} ends immediately. Their data and history stay as they are, and you can reactivate them later. |
+| users.status.deactivated_hint | لا يمكن الوصول إلى {company} بهذا الحساب. الوصول إلى الشركات الأخرى لا يتأثر. | This user can't access {company}. Their access to other companies isn't affected. |
+| users.mfa.readonly_note | يدير المستخدم التحقق بخطوتين وكلمة المرور من «حسابي». | The user manages two-step verification and their password in My account. |
+| users.result_count | {count, plural, zero {لا يوجد مستخدمون} one {مستخدم واحد} two {مستخدمان} few {# مستخدمين} many {# مستخدماً} other {# مستخدم}} | {count, plural, =0 {No users} one {# user} other {# users}} |
 | users.reactivate | إعادة تفعيل | Reactivate |
 | users.self_blocked | لا يمكنك إيقاف حسابك أو تغيير دورك بنفسك. | You can't deactivate your own account or change your own role. |
 | users.last_owner_blocked | يجب أن يبقى مالك حساب واحد نشط على الأقل. | There must always be at least one active account owner. |
@@ -148,7 +168,7 @@ Guard rails: you can't deactivate yourself; the last active OWNER can't be deact
 
 RTL: email column `dir="ltr"`; status badges have dot + text; row menu at inline-end of the row.
 A11y: search is `type="search"` with label; filters are labelled `<select>`/combobox; result count announced
-politely after filtering ("{count} مستخدم"); the destructive button is not the default focus in the confirm dialog.
+politely after filtering (`users.result_count`, `role="status"`); the destructive button is not the default focus in the confirm dialog.
 
 ## 3. Roles & permissions matrix — `/admin/roles` (read-only in v1)
 Spec §2 roles exist and are tested; custom role builder is out of scope (§11). The screen explains what each role can do.
@@ -275,8 +295,8 @@ Spec §4 filters: actor / entity / date. Spec §10 events. Append-only — no ed
 ┌ إدارة الشركة › سجل التدقيق ─────────────────────────────────────────────────┐
 │ المنفّذ ⟨▾ ⟩  نوع السجل ⟨▾ ⟩  العملية ⟨▾ ⟩  من ⟨📅⟩ إلى ⟨📅⟩  [ تطبيق ] [ مسح ] │
 │ الوقت                         المنفّذ             العملية            السجل               │
-│ 03 Dec 2026 · 9:14 ص          نورة (تجريبي)      تغيير دور          مستخدم: invitee@… › │
-│ 02 Dec 2026 · 11:02 م         النظام              فشل تسجيل دخول     —                 › │
+│ 03 ديسمبر 2026 · 9:14 ص       نورة (تجريبي)      تغيير دور          مستخدم: invitee@… › │
+│ 02 ديسمبر 2026 · 11:02 م       النظام              فشل تسجيل دخول     —                 › │
 │ …                                                           [ تحميل المزيد ]       │
 └──────────────────────────────────────────────────────────────────────────────┘
  Detail drawer:

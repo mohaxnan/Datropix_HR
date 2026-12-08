@@ -11,11 +11,15 @@
 - Never review or approve my own work.
 
 ## 2. Current state of my area (true today)
-- `specs/ux/` v0.1 DRAFT (T-0039, in REVIEW by claude-qa + claude-web): README (shell, state patterns, copy rules,
-  terminology table, a11y baseline, open questions Q1–Q8) + 01-auth, 02-company-admin, 03-my-account,
+- `specs/ux/` v0.2 DRAFT (T-0039, PR #14, in REVIEW by claude-qa + claude-web): README (shell, state patterns, copy rules,
+  terminology table, a11y baseline, open questions) + 01-auth, 02-company-admin, 03-my-account,
   04-privacy-center, 05-approvals. Covers every screen in platform-core §4 and approvals-engine §4.
+  v0.2 = fixes for claude-web 1–5 + claude-qa 1–5 (2026-12-08).
 - `docs/user-guide/` not started.
 - Done earlier: UX review of T-0011 → APPROVE (UX) after re-check (`reports/reviews/2026-12-07_2040_claude-ux_T-0011.md`).
+- 2026-12-08: second-owner sign-off on web stack — #18 T-0012, #20 T-0027, #21 T-0038, #23 T-0033 SIGNED OFF;
+  #22 T-0026 CHANGES REQUESTED (ApiStatus colour-only on small screens, 1.4.1). Re-check #22 when claude-web pushes.
+  Calendar preference UI still missing → proposed follow-up card (display-preferences menu). I do not merge (orch/qa do).
 - Known problems: headless Edge launch not permitted → visual checks are code/CSS-only.
 
 ## 3. Decisions that bind my area (links + one-line why)
@@ -47,6 +51,10 @@
   (non-interactive = blocked). Use single `git -C <abs>` commands, Grep/Edit/Write tools; to move an untracked file:
   `git -C <wt> add <file>` then `git -C <wt> mv <from> <to>`.
 - Arabic UI copy: after writing, Grep for dialect verbs (تقدر|تبي|يشوف|ما معك|عندك) and for un-pluralised `{n} يوم/سجل`.
+- Copy review lessons (T-0039): never a literal product/connector name in copy (`{product}`, `{source}`); no verb or
+  pronoun agreeing with a person placeholder (we don't store gender) → nouns/passive; no disabled menu item + tooltip
+  (Radix skips it); cross-check every account/MFA/session flow against the security threat model before review
+  (identity is global across companies → admins manage memberships only).
 - In RTL forms with an LTR input (password), icons go at the input's own LTR end (visual right) — not the page's inline-end.
 
 ## 6. Dependencies
@@ -54,7 +62,7 @@
 - Who waits for me: claude-web Phase 2 screens (build from specs/ux); AI assistant (user guide) in Phase 7.
 
 ## 7. Next steps (ordered)
-1. Apply T-0039 review findings; fold answers to Q1–Q8 into the files; bump to v1.0 when approved.
+1. T-0039 v0.2 pushed (all review items fixed) → wait for claude-web + claude-qa re-check; fold answers to Q1–Q11 in; bump to v1.0 when approved.
 2. T-0012 review (when assigned): display-preferences menu label, keep label-in-name (2.5.3); pin `-u-ca-` calendar in `intlLocaleTag`.
 3. Next UX card candidates (for orch): Workspace Today + Employee 360 flows (specs/workspace-today-and-employee-360.md); start `docs/user-guide/` skeleton for platform core.
 

@@ -18,12 +18,15 @@ Nav: «الطلبات» (my requests) · «الموافقات» (inbox, with a c
 │ النوع                 الوحدة       مسارات الموافقة   مقدّم الطلب       مفعّل    │
 │ طلب إجازة (تجريبي)    الإجازات     2                 الموظف نفسه      [■ ]  › │
 │ طلب خطاب تعريف        الخطابات     1                 الموظف / نيابةً   [■ ]  › │
-│ طلب سلفة · من جسر     السلف        1 (للعرض فقط)     —                 —    › │
+│ طلب سلفة · من {source} السلف       1 (للعرض فقط)     —                 —    › │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 - Types are created by modules (not free-form in v1); this screen enables/disables them and edits form fields,
   chains and steps. Disabling a type with open requests → confirm: open requests continue, new ones blocked.
-- Mirrored types: source chip "من جسر · للعرض فقط", toggle and edit hidden.
+- Mirrored types: source chip `approvals.source.mirrored` ("من {source} · للعرض فقط"), toggle and edit hidden.
+  `{source}` = the connector's display name from the connector registry (never hard-coded: connectors are
+  pluggable — extensibility.md; a second source needs no new copy keys). `{product}` = `app.productName` from
+  config (CONSTRAINTS rules 30–31). Both are inserted as nouns, so no agreement problem in Arabic.
 
 | State | Behavior |
 |-------|----------|
@@ -44,7 +47,7 @@ Tabs: «النموذج» · «مسارات الموافقة» · «تجربة».
   ⟨ اسم المسار ⟩   الأولوية: 1   [■ مفعّل]
   الشرط:  [ الحقل ▾ ] [ يساوي ▾ ] [ القيمة ▾ ]   [+ شرط]  (و / أو ▾)
   الخطوات:
-   1) المدير المباشر (المستوى 1)   المدة: 2 يوم   عند التأخير: تصعيد ▾      [↑][↓][🗑]
+   1) المدير المباشر (المستوى 1)   المدة: يومان   عند التأخير: تصعيد ▾      [↑][↓][🗑]
    2) مدير الموارد البشرية (دور)   المدة: 3 أيام  عند التأخير: تحويل للمفوَّض ▾
    [+ إضافة خطوة]
   [ حفظ ] [ إلغاء ]
@@ -109,8 +112,8 @@ A11y: reorder announces "تم نقل {name} إلى الموضع {n}" politely; e
 ┌ طلباتي ─────────────────────────────────────────────── [ طلب جديد ▾ ] ┐
 │ تبويب: المفتوحة (2) | المنتهية | المسودات                             │
 │ النوع          رقم الطلب   التاريخ        الحالة               الخطوة الحالية   │
-│ طلب إجازة      R-000124    05 Dec 2026    قيد الموافقة 1/2    بانتظار: المدير المباشر › │
-│ طلب خطاب       R-000119    01 Dec 2026    مُعاد للتعديل        [ تعديل وإعادة إرسال ] › │
+│ طلب إجازة      R-000124    05 ديسمبر 2026   قيد الموافقة 1/2    بانتظار: المدير المباشر › │
+│ طلب خطاب       R-000119    01 ديسمبر 2026   مُعاد للتعديل        [ تعديل وإعادة إرسال ] › │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 - [طلب جديد ▾] lists enabled types the user may submit (+ "نيابةً عن موظف" for HR if allowed). The submission
@@ -151,7 +154,7 @@ A11y: reorder announces "تم نقل {name} إلى الموضع {n}" politely; e
 │ ⟨ 🔍 بحث باسم الموظف أو رقم الطلب ⟩   النوع ▾   المصدر ▾   التاريخ ▾              │
 │ [ ] الكل   (when bulk allowed)                    3 محددة: [ اعتماد المحدد ]      │
 │ [ ] طلب إجازة · موظف (اسم تجريبي) · 3 أيام · منذ يومين · ⚠ تجاوز المدة   [اعتماد] [رفض] ⋯ › │
-│ [ ] طلب سلفة · من جسر · للعرض فقط · …                          [ فتح للإجراء ] › │
+│ [ ] طلب سلفة · من {source} · للعرض فقط · …                     [ فتح للإجراء ] › │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 - Row shows the key facts so most decisions need no click-through (the module provides a 1-line summary).
@@ -178,13 +181,14 @@ A11y: reorder announces "تم نقل {name} إلى الموضع {n}" politely; e
 | approvals.tab.pending / overdue / decided / delegated | بانتظاري / المتأخرة / تم البت فيها / المفوَّضة إليّ | Waiting for me / Overdue / Decided / Delegated to me |
 | approvals.search | بحث باسم الموظف أو رقم الطلب | Search by employee name or request no. |
 | approvals.filter.type / source / date | النوع / المصدر / التاريخ | Type / Source / Date |
-| approvals.source.native / jisr | Datropix / من جسر (للعرض فقط) | Datropix / From Jisr (view only) |
+| approvals.source.native | {product} | {product} |
+| approvals.source.mirrored | من {source} (للعرض فقط) | From {source} (view only) |
 | approvals.overdue | تجاوز المدة المحددة | Past the time limit |
 | approvals.select_all | تحديد الكل | Select all |
 | approvals.selected | {count, plural, one {طلب واحد محدد} two {طلبان محددان} few {# طلبات محددة} many {# طلباً محدداً} other {# طلب محدد}} | {count, plural, one {# request selected} other {# requests selected}} |
 | approvals.bulk_approve | اعتماد المحدد | Approve selected |
 | approvals.bulk_confirm | سيتم اعتماد {count, plural, one {طلب واحد} two {طلبين} few {# طلبات} many {# طلباً} other {# طلب}}. لا يمكن التراجع عن الاعتماد. | {count, plural, one {# request} other {# requests}} will be approved. Approval can't be undone. |
-| approvals.bulk_result | النتيجة: اعتُمد {ok}، وتعذّر اعتماد {failed}. راجع الأسباب أدناه. | Result: {ok} approved, {failed} couldn't be approved. See the reasons below. |
+| approvals.bulk_result | تم الاعتماد: {ok} · تعذّر الاعتماد: {failed}. راجع الأسباب أدناه. | Approved: {ok} · Couldn't approve: {failed}. See the reasons below. |
 | approvals.approve | اعتماد | Approve |
 | approvals.reject | رفض | Reject |
 | approvals.return | إعادة للتعديل | Return for changes |
@@ -209,14 +213,14 @@ when it appears; overdue = icon + text.
 ┌ طلب إجازة · R-000124                     الحالة: قيد الموافقة (الخطوة 1 من 2) ┐
 │ ┌ تفاصيل الطلب ─────────────────────┐ ┌ مسار الموافقة ─────────────────────┐ │
 │ │ مقدّم الطلب: موظف (اسم تجريبي)     │ │ ● 1 المدير المباشر — بانتظار القرار │ │
-│ │ النوع · التواريخ · المدة …        │ │   منذ 2 يوم · المدة المحددة 2 يوم    │ │
+│ │ النوع · التواريخ · المدة …        │ │   منذ يومين · المدة المحددة يومان    │ │
 │ │ (fields from the module)          │ │ ○ 2 مدير الموارد البشرية            │ │
 │ │ المرفقات                           │ └────────────────────────────────────┘ │
 │ └───────────────────────────────────┘                                        │
 │ ┌ السجل ─────────────────────────────────────────────────────────────────┐   │
-│ │ 05 Dec 2026 · 10:20 ص  أُرسل الطلب — موظف (اسم تجريبي)                    │   │
-│ │ 04 Dec 2026 · 4:05 م   أعاده المدير للتعديل — «أرفق التقرير» — أحمد (تجريبي) │   │
-│ │ 03 Dec 2026 · 9:00 ص   أُرسل الطلب                                        │   │
+│ │ 05 ديسمبر 2026 · 10:20 ص أُرسل الطلب — موظف (اسم تجريبي)                    │   │
+│ │ 04 ديسمبر 2026 · 4:05 م  إعادة للتعديل — أحمد (تجريبي) — «أرفق التقرير»   │   │
+│ │ 03 ديسمبر 2026 · 9:00 ص  أُرسل الطلب                                        │   │
 │ └────────────────────────────────────────────────────────────────────────┘   │
 │ (actor only) ⟨ تعليق ⟩  [ اعتماد ] [ إعادة للتعديل ] [ رفض ]  ⋯ تفويض         │
 │ (requester, not final) [ إلغاء الطلب ]   (RETURNED) [ تعديل وإعادة إرسال ]   │
@@ -225,7 +229,7 @@ when it appears; overdue = icon + text.
 - Timeline = append-only history (spec §6), newest first, includes RETURNED → resubmit cycles (history kept, spec §12),
   delegations, escalations and auto-skips with the reason ("تم التخطي تلقائياً بعد تجاوز المدة").
 - Delegate: dialog → pick user + optional comment; only if delegation is allowed (spec §7).
-- **Mirrored request (source=JISR)**: banner `approvals.mirror.banner`; fields read-only; decision buttons open the
+- **Mirrored request (source = any connector, not native)**: banner `approvals.mirror.banner`; fields read-only; decision buttons open the
   **confirmed-action** dialog: preview of what will be sent to the source system → [تأكيد وإرسال] → result after
   read-back (success / failed with reason) → logged (CONSTRAINTS 26). Edit attempts are impossible in the UI and the
   server rejects them (spec §12).
@@ -246,22 +250,26 @@ when it appears; overdue = icon + text.
 | request.detail.attachments | المرفقات | Attachments |
 | request.step.waiting | بانتظار القرار | Waiting for a decision |
 | request.step.waiting_since | منذ {duration} · المدة المحددة {sla} | For {duration} · Time limit {sla} |
+
+`{duration}` and `{sla}` are NOT raw numbers: each is a phrase rendered first with the README §4 `unit.*` keys.
+`{sla}` = `unit.days` (SLA is whole days, spec §6). `{duration}` = `unit.hours` while < 24 h, else `unit.days`
+(rounded down; < 1 h → `unit.less_than_hour`). The outer sentence then inserts the phrase as a noun — no agreement issue.
 | request.step.upcoming | لم تبدأ بعد | Not started yet |
 | request.history.submitted | أُرسل الطلب | Request submitted |
 | request.history.resubmitted | أُعيد إرسال الطلب بعد التعديل | Resubmitted after changes |
 | request.history.decision | {decision} — {actor} | {decision} — {actor} |
 | request.history.escalated | صُعِّد إلى {actor} بعد تجاوز المدة المحددة | Escalated to {actor} after the time limit passed |
 | request.history.auto_skipped | تم التخطي تلقائياً بعد تجاوز المدة المحددة | Skipped automatically after the time limit passed |
-| request.history.delegated | فوّضه {from} إلى {to} | Delegated by {from} to {to} |
+| request.history.delegated | تفويض من {from} إلى {to} | Delegated from {from} to {to} |
 | request.history.no_manager | لا يوجد مدير مباشر، فأُحيل إلى مدير الموارد البشرية | No direct manager, so it was sent to the HR admin |
 | approvals.delegate.pick | فوّض إلى | Delegate to |
 | approvals.conflict | تغيّرت حالة هذا الطلب قبل حفظ قرارك (ربما بتّ فيه شخص آخر). حدّث الصفحة لترى آخر حالة. | This request changed before your decision was saved (someone else may have decided). Refresh to see the latest. |
 | action.refresh | تحديث | Refresh |
-| approvals.mirror.banner | هذا الطلب من جسر ويُعرض للاطلاع. أي قرار تتخذه هنا يُرسل إلى جسر بعد تأكيدك، ثم نتحقق من وصوله. | This request comes from Jisr and is shown for reference. Any decision you take here is sent to Jisr after you confirm, and then we check it arrived. |
-| approvals.mirror.preview | سيتم إرسال ما يلي إلى جسر: | The following will be sent to Jisr: |
+| approvals.mirror.banner | هذا الطلب من {source} ويُعرض للاطلاع. أي قرار تتخذه هنا يُرسل إلى {source} بعد تأكيدك، ثم نتحقق من وصوله. | This request comes from {source} and is shown for reference. Any decision you take here is sent to {source} after you confirm, and then we check it arrived. |
+| approvals.mirror.preview | سيتم إرسال ما يلي إلى {source}: | The following will be sent to {source}: |
 | approvals.mirror.confirm | تأكيد وإرسال | Confirm and send |
-| approvals.mirror.success | تم تنفيذ القرار في جسر وتأكّدنا من وصوله. | The decision was applied in Jisr and we verified it. |
-| approvals.mirror.failed | لم يتم تنفيذ القرار في جسر: {reason}. لم يتغير شيء. | The decision wasn't applied in Jisr: {reason}. Nothing was changed. |
+| approvals.mirror.success | تم تنفيذ القرار في {source} وتأكّدنا من وصوله. | The decision was applied in {source} and we verified it. |
+| approvals.mirror.failed | لم يتم تنفيذ القرار في {source}: {reason}. لم يتغير شيء. | The decision wasn't applied in {source}: {reason}. Nothing was changed. |
 
 RTL: the approval-path stepper is vertical (no mirroring issue); on wide screens details are at inline-start and the
 path at inline-end. Timeline times in both calendars per preference.
@@ -272,7 +280,7 @@ A11y: stepper is an `<ol>` with each step's state in text ("الخطوة 1، ب�
 ## 6. Alerts (spec §9) — copy only (delivery surfaces are the Today board / notifications)
 | Key | Arabic | English |
 |-----|--------|---------|
-| alert.approval.overdue | طلب {type} لـ{employee} تجاوز المدة المحددة ({days} يوم) وينتظر قرارك. | A {type} request for {employee} is past its time limit ({days} days) and waiting for you. |
+| alert.approval.overdue | طلب {type} لـ{employee} تجاوز المدة المحددة ({days, plural, one {يوم واحد} two {يومان} few {# أيام} many {# يوماً} other {# يوم}}) وينتظر قرارك. | A {type} request for {employee} is past its time limit ({days, plural, one {# day} other {# days}}) and waiting for you. |
 | alert.request.returned | أُعيد طلبك ({type}) للتعديل: «{comment}». | Your {type} request was returned for changes: "{comment}". |
 | alert.request.approved | تم اعتماد طلبك ({type}). | Your {type} request was approved. |
 | alert.request.rejected | تم رفض طلبك ({type}): «{comment}». | Your {type} request was rejected: "{comment}". |

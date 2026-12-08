@@ -12,7 +12,7 @@
 ┌ مركز الخصوصية ─────────────────────────────────────────────────────────────┐
 │ ┌ ملخص ────────────────────────────────────────────────────────────────────┐│
 │ │ طلبات أصحاب البيانات المفتوحة: 2 (1 يقترب موعده)  · حوادث مفتوحة: 0      ││
-│ │ تجميد نظامي فعّال: 1 · آخر تحديث لقائمة المعالجين الفرعيين: 01 Dec 2026  ││
+│ │ تجميد نظامي فعّال: 1 · آخر تحديث لقائمة المعالجين الفرعيين: 01 ديسمبر 2026 ││
 │ └──────────────────────────────────────────────────────────────────────────┘│
 │ تبويبات: طلبات أصحاب البيانات | الموافقات | خريطة البيانات | الاحتفاظ والتجميد | │
 │          سجل الإفصاح | المعالجون الفرعيون | الحوادث الأمنية                  │
@@ -36,8 +36,8 @@ Alerts at day 20 and day 28 (**[DRAFT]** S5). Identity verification before actin
 ```
 [ تسجيل طلب ]                    الحالة ▾  النوع ▾
 النوع      صاحب البيانات        استُلم         الموعد النهائي         الحالة
-نسخة       موظف (اسم تجريبي)    01 Dec 2026    31 Dec 2026 · باقي 23 يوماً   قيد المعالجة ›
-تصحيح      …                                   ⚠ باقي 2 يوم                بانتظار التحقق ›
+نسخة       موظف (اسم تجريبي)    01 ديسمبر 2026  31 ديسمبر 2026 · باقي 23 يوماً   قيد المعالجة ›
+تصحيح      …                                   ⚠ باقي يومان               بانتظار التحقق ›
 ```
 Request detail: subject · type · channel received (بريد / تطبيق / رسالة نصية / حضوري / أخرى) · identity verified (who,
 when) · deadline (with extension info) · timeline of status changes · actions by type:
@@ -55,7 +55,7 @@ when) · deadline (with extension info) · timeline of status changes · actions
 | privacy.dsr.new | تسجيل طلب | Log a request |
 | privacy.dsr.type.access / copy / correct / delete | الاطلاع على البيانات / نسخة من البيانات / تصحيح البيانات / إتلاف البيانات | Access / Copy / Correction / Deletion |
 | privacy.dsr.col.subject / received / due / status | صاحب البيانات / تاريخ الاستلام / الموعد النهائي / الحالة | Data subject / Received / Due / Status |
-| privacy.dsr.days_left | باقي {days, plural, zero {أقل من يوم} one {يوم واحد} two {يومان} few {# أيام} many {# يوماً} other {# يوم}} | {days, plural, zero {Less than a day} one {# day} other {# days}} left |
+| privacy.dsr.days_left | باقي {days, plural, zero {أقل من يوم} one {يوم واحد} two {يومان} few {# أيام} many {# يوماً} other {# يوم}} | {days, plural, =0 {Less than a day} one {# day} other {# days}} left |
 | privacy.dsr.overdue | متأخر عن الموعد {days, plural, one {يوماً واحداً} two {يومين} few {# أيام} many {# يوماً} other {# يوم}} | {days, plural, one {# day} other {# days}} overdue |
 | privacy.dsr.status.received / verifying / in_progress / extended / completed / rejected | مستلم / بانتظار التحقق من الهوية / قيد المعالجة / مُدّدت المهلة / مكتمل / مرفوض | Received / Verifying identity / In progress / Extended / Completed / Rejected |
 | privacy.dsr.channel | قناة الاستلام | Received via |
@@ -150,7 +150,7 @@ Creating an incident: OWNER only, dialog with detected-at (date+time), descripti
 | privacy.tab.incidents | الحوادث الأمنية | Security incidents |
 | privacy.incident.new | تسجيل حادثة | Record an incident |
 | privacy.incident.col.detected / classes / status / sdaia | وقت الاكتشاف / البيانات المتأثرة / الحالة / إبلاغ سدايا | Detected / Data affected / Status / SDAIA notified |
-| privacy.incident.clock | باقي {hours} ساعة على مهلة إبلاغ سدايا (72 ساعة من العلم بالحادثة). | {hours} hours left of the 72-hour SDAIA notification window. |
+| privacy.incident.clock | باقي {hours, plural, zero {أقل من ساعة} one {ساعة واحدة} two {ساعتان} few {# ساعات} many {# ساعة} other {# ساعة}} على مهلة إبلاغ سدايا (72 ساعة من العلم بالحادثة). | {hours, plural, =0 {Less than an hour} one {# hour} other {# hours}} left of the 72-hour SDAIA notification window. |
 | privacy.incident.clock_passed | تجاوزت مهلة الـ72 ساعة. سجّل وقت الإبلاغ وسببه. | The 72-hour window has passed. Record when it was reported and why. |
 | privacy.incident.mark_notified | تسجيل وقت إبلاغ سدايا | Record SDAIA notification time |
 | privacy.incident.empty | لا توجد حوادث أمنية مسجلة. | No security incidents recorded. |

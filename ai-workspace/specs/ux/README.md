@@ -1,6 +1,6 @@
 # UX SPECS — screen flows, text wireframes, Arabic copy
 
-> Owner: claude-ux · Card: T-0039 · Status: DRAFT v0.1 (in review: claude-qa + claude-web) · 2026-12-08
+> Owner: claude-ux · Card: T-0039 · Status: DRAFT v0.2 (review fixes from claude-web + claude-qa, PR #14) · 2026-12-08
 > Source specs: specs/platform-core.md v1.0, specs/approvals-engine.md v1.0 · Visual rules: architecture/design-system.md v1.0
 > If this folder and a module spec disagree, the module spec wins — file an issue, do not guess.
 
@@ -55,7 +55,7 @@ English mirrors everything except the exceptions listed under each screen's "RTL
 | Empty | Icon + one-line reason + the next action button (if the user may act) | per screen |
 | Error | What happened + what to do + [إعادة المحاولة]. Show `request_id` as "رمز المرجع" (LTR, copyable) so support can trace it — never a stack trace or raw server text | `state.error.title` تعذّر تحميل البيانات · Couldn't load the data. `state.error.body` تحقّق من اتصالك ثم أعد المحاولة. إذا تكرّر الخطأ، أرسل رمز المرجع للدعم. · Check your connection and try again. If it keeps happening, send the reference code to support. `state.error.ref` رمز المرجع · Reference code `action.retry` إعادة المحاولة · Try again |
 | Denied | Lock icon + reason + who can grant it; NO data, NO counts (counts leak) | `state.denied.title` ليست لديك صلاحية لهذه الصفحة · You don't have access to this page. `state.denied.body` اطلب الصلاحية من مالك الحساب أو مدير الموارد البشرية في شركتك. · Ask your company's account owner or HR admin for access. `action.back_home` العودة للرئيسية · Back to home |
-| Stale (mirrored data only) | Source + freshness chip (design-system §4) | `state.source` من {source} · قبل {n} دقيقة · From {source} · {n} min ago |
+| Stale (mirrored data only) | Source + freshness chip (design-system §4) | `state.source` من {source} · قبل {n, plural, zero {أقل من دقيقة} one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}} · From {source} · {n, plural, =0 {less than a minute} one {# min} other {# min}} ago |
 | Saving / saved | Button shows busy state and is disabled; success = toast (role=status), failure = inline alert (role=alert) near the form, values kept | `toast.saved` تم الحفظ · Saved `error.save` لم يتم الحفظ. لم نغيّر شيئاً، راجع الحقول ثم حاول مرة أخرى. · Not saved. Nothing was changed — check the fields and try again. |
 | Session ended (401 mid-work) | Dialog, not a redirect that loses the form | see 01-auth.md §9 |
 
@@ -70,13 +70,33 @@ on submit, focus moves to an error summary at the top listing each error as a li
    destructive dialog — name the action ("إيقاف المستخدم").
 4. Errors say what happened + what to do. Never blame ("أدخلت خطأ") → neutral ("البريد غير صحيح الصيغة").
 5. Gender-neutral where possible (imperatives work for both; avoid "عزيزي"). Names of people never
-   gendered by the system.
-6. Numbers: Western digits by default (design-system §2). Counts use the Arabic number agreement rules →
-   claude-web uses ICU plural (`zero/one/two/few/many/other`) — every count string in these files is
-   given in ICU form.
-7. Dates: "12 جمادى الآخرة 1448 · 03 Dec 2026" per user preference (design-system §4). Times: 12 h with ص/م in Arabic, AM/PM in English (Gulf users read 12 h); tenant timezone, shown with the date
-   when the event is not today.
+   gendered by the system: we don't store gender, so **no verb or pronoun may agree with a `{name}`-type
+   placeholder** (`{inviter}`, `{from}`, `{actor}`, `{employee}`…). Use a noun or a passive form instead:
+   «وصلتك دعوة من {inviter}», «تفويض من {from} إلى {to}», «صُعِّد إلى {actor}». For a third person the
+   system talks about, use "المستخدم / الموظف" + noun phrases, not "خروجه / بياناته".
+6. Numbers: Western digits by default (design-system §2). Every count gets Arabic number agreement →
+   written in these files as ICU plural (`zero/one/two/few/many/other`). claude-web converts each ICU message to
+   i18next plural-suffix keys (`_zero/_one/_two/_few/_many/_other`, from Intl.PluralRules) — ICU is the source
+   format only. English has no `zero` category: English copy uses `=0` (→ i18next `_zero`).
+   Allowed without a plural: a bare number after a label or colon ("المتبقية: 3", tab badges "(5)", "3 من 10").
+   Durations are rendered with the shared unit keys below, then inserted as a noun phrase:
+   | Key | Arabic | English |
+   |-----|--------|---------|
+   | unit.seconds | {n, plural, one {ثانية واحدة} two {ثانيتان} few {# ثوانٍ} many {# ثانية} other {# ثانية}} | {n, plural, one {# second} other {# seconds}} |
+   | unit.minutes | {n, plural, one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}} | {n, plural, one {# minute} other {# minutes}} |
+   | unit.hours | {n, plural, one {ساعة واحدة} two {ساعتان} few {# ساعات} many {# ساعة} other {# ساعة}} | {n, plural, one {# hour} other {# hours}} |
+   | unit.days | {n, plural, one {يوم واحد} two {يومان} few {# أيام} many {# يوماً} other {# يوم}} | {n, plural, one {# day} other {# days}} |
+   | unit.less_than_hour | أقل من ساعة | less than an hour |
+   (Where the grammar after a preposition needs the oblique dual — «بعد ثانيتين», «خلال دقيقتين» — the screen key
+   carries its own ICU block instead of `unit.*`, as in `auth.forgot.resend_in`.)
+7. Dates: "12 جمادى الآخرة 1448 · 03 ديسمبر 2026" per user preference (design-system §4). In the **Arabic UI the
+   Gregorian month name is Arabic** (Intl `ar-SA-u-ca-gregory`, e.g. «03 ديسمبر 2026»); in the English UI
+   "03 Dec 2026". Times: 12 h with ص/م in Arabic, AM/PM in English (lowercase "am/pm" from `en-GB` is fine);
+   tenant timezone, shown with the date when the event is not today.
 8. Identifiers, emails, codes, IPs, permission codes, URLs: always LTR-isolated (`<bdi dir="ltr">`).
+9. **No hard-coded names.** The product name is `{product}` (from `app.productName` config — CONSTRAINTS rules
+   30–31). A source/connector system is `{source}` (the connector's display name from the connector registry —
+   connectors are pluggable, extensibility.md). Neither ever appears as literal text in a copy key.
 
 ## 5. Terminology (one word per concept — use these, nowhere else)
 | Concept | Arabic | English | Do not use |
@@ -109,7 +129,7 @@ on submit, focus moves to an error summary at the top listing each error as a li
 | Consent | موافقة (on personal data) | Consent | |
 | Sub-processor | معالج فرعي | Sub-processor | |
 | Security incident | حادثة أمنية | Security incident | اختراق (only when confirmed) |
-| Mirrored from Jisr | من جسر (للعرض فقط) | From Jisr (view only) | |
+| Mirrored from a source system | من {source} (للعرض فقط) | From {source} (view only) | a literal system name |
 
 Request status (approvals-engine §5) · decision (§3):
 | Code | Arabic | English |
@@ -132,7 +152,15 @@ Request status (approvals-engine §5) · decision (§3):
 - Reflow at 320 CSS px (1.4.10): tables become stacked cards or scroll inside their own region with a visible scrollbar and a caption.
 - Authentication (3.3.8): paste allowed, password managers work (`autocomplete` set), no puzzles.
 - Redundant entry (3.3.7): never ask for the same data twice in one flow.
-- Consistent help (3.2.6): "مساعدة / Help" link in the same place (top bar) on every screen.
+- Consistent help (3.2.6): `shell.help` "مساعدة / Help" link in the same place (top bar, before the bell) on every
+  screen, also on the sign-in pages (footer). Target: route `/help` → the user guide (`docs/user-guide/**`, not
+  written yet). Until it exists `/help` shows a page with `shell.help.soon` and the support contact (Q9).
+  | Key | Arabic | English |
+  |-----|--------|---------|
+  | shell.help | مساعدة | Help |
+  | shell.help.soon | دليل الاستخدام قيد الإعداد. للمساعدة الآن، تواصل مع فريق الدعم. | The user guide is being prepared. For help now, contact support. |
+- Menus: **never a disabled menu item with a tooltip** that carries a reason (Radix skips disabled items for keyboard
+  focus; tooltips need hover/focus). Keep the item enabled and explain in a dialog (pattern: 02 §1 delete entity).
 - Timing (2.2.1): any time limit is announced and can be extended (session idle warning).
 - `lang` and `dir` on `<html>` follow the UI language; mixed-direction fragments use `<bdi>`.
 - Motion respects `prefers-reduced-motion` (design-system §2).
@@ -146,5 +174,21 @@ Request status (approvals-engine §5) · decision (§3):
 | Q4 | Audit log export (CSV) — useful to auditors, not in spec | claude-orch | Not designed; candidate for IDEAS.md |
 | Q5 | Time format 12 h (ص/م) vs 24 h — preference or fixed? | Owner (via orch) | 12 h, ص/م |
 | Q6 | Is viewing the audit log (and revealing hidden before/after values) itself audited? | claude-security | Revealing a hidden value: yes (design-system §4 "reveal = permission + audit"); plain viewing: no notice designed |
-| Q7 | Does a password CHANGE (not reset) also end the user's other sessions? | claude-security | Yes, other sessions end; current stays (03 §2) |
+| Q7 | Does a password CHANGE (not reset) also end the user's other sessions? | claude-security | Yes — other sessions end **in every company** (T-0040 AC-R4); current stays (03 §2). Open: does the current one end too? |
 | Q8 | Can the last active OWNER be deactivated / demoted? | claude-backend | No — UI shows `users.last_owner_blocked` (02 §2) |
+| Q9 | `/help` target before the user guide exists — which support contact (email / in-app form)? | claude-orch | `shell.help.soon` + a support email from config (never hard-coded) |
+| Q10 | MFA re-auth = password + current factor (T-0040 AC-M5) — **aligned in v0.2** (03 §3). Open: may a recovery-code sign-in < 5 min ago count as the factor (saves a code on the lost-phone path)? | claude-security | No — ask for a second recovery code |
+| Q11 | MFA-setup contract: return the `otpauth://` URI + base32 key; web renders QR client-side | claude-backend | As stated (01 §5) |
+
+Decided in v0.2 (no longer open): deactivate = membership in this company only (02 §2, T-0040 AC-U1); company
+admins get no reset-MFA/password/email action (02 §2); sessions list + "sign out everywhere" span all companies
+(03 §4, AC-S7); no geo-IP city in sessions (03 §4, TM-24); Arabic month names in the Arabic UI (§4 rule 7).
+
+## 8. Changelog
+- v0.2 (2026-12-08) — PR #14 review fixes. claude-web: `{product}`/`{source}` instead of literal names
+  (`approvals.source.jisr` → `approvals.source.mirrored`); plural forms for every count + `unit.*` keys +
+  `users.result_count`; no verbs gendered by a name; delete-entity = enabled item + explanatory dialog; `shell.help`;
+  Arabic month names. claude-qa: membership-only deactivate copy + read-only identity fields; MFA re-auth with
+  current factor; sessions across all companies; no geo-IP city; lost-phone path via recovery code.
+  Also: sign-in email change and "no recovery codes left" now point to platform support, not the company admin (TM-29).
+- v0.1 (2026-12-08) — first draft (T-0039).

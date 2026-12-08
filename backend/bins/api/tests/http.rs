@@ -6,23 +6,15 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use axum::routing::get;
-use common::{get as get_request, json_body, send};
+use common::{app, get as get_request, json_body, send};
 
 const REQUEST_ID_HEADER: &str = api::middleware::REQUEST_ID_HEADER;
 
-#[tokio::test]
-async fn health_returns_200_json() {
-    let response = send(api::build_router(), get_request("/health")).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
-    let body = json_body(response).await;
-    assert_eq!(body["status"], "OK");
-    assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
-}
+// `/health` with a real database (up → 200) lives in tests/health.rs.
 
 #[tokio::test]
 async fn generates_a_request_id_when_none_is_sent() {
-    let response = send(api::build_router(), get_request("/health")).await;
+    let response = send(app(), get_request("/openapi.json")).await;
     let id = response.headers()[REQUEST_ID_HEADER].to_str().unwrap();
     assert!(
         uuid::Uuid::parse_str(id).is_ok(),
@@ -32,19 +24,19 @@ async fn generates_a_request_id_when_none_is_sent() {
 
 #[tokio::test]
 async fn echoes_a_safe_client_request_id_and_replaces_an_unsafe_one() {
-    let safe = Request::get("/health")
+    let safe = Request::get("/openapi.json")
         .header(REQUEST_ID_HEADER, "client-abc_1")
         .body(Body::empty())
         .unwrap();
-    let response = send(api::build_router(), safe).await;
+    let response = send(app(), safe).await;
     assert_eq!(response.headers()[REQUEST_ID_HEADER], "client-abc_1");
 
     let unsafe_id = "x".repeat(65);
-    let request = Request::get("/health")
+    let request = Request::get("/openapi.json")
         .header(REQUEST_ID_HEADER, &unsafe_id)
         .body(Body::empty())
         .unwrap();
-    let response = send(api::build_router(), request).await;
+    let response = send(app(), request).await;
     assert_ne!(response.headers()[REQUEST_ID_HEADER], unsafe_id.as_str());
 }
 
@@ -54,7 +46,7 @@ async fn unknown_path_uses_the_standard_error_format() {
         .header(REQUEST_ID_HEADER, "req-404")
         .body(Body::empty())
         .unwrap();
-    let response = send(api::build_router(), request).await;
+    let response = send(app(), request).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
     let body = json_body(response).await;
@@ -74,7 +66,7 @@ async fn unknown_path_uses_the_standard_error_format() {
 #[tokio::test]
 async fn wrong_method_uses_the_standard_error_format() {
     let request = Request::post("/health").body(Body::empty()).unwrap();
-    let response = send(api::build_router(), request).await;
+    let response = send(app(), request).await;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     let body = json_body(response).await;
     assert_eq!(body["error"]["code"], "METHOD_NOT_ALLOWED");
@@ -82,6 +74,7 @@ async fn wrong_method_uses_the_standard_error_format() {
 }
 
 #[tokio::test]
+#[allow(clippy::disallowed_methods)] // A probe route for the middleware, not an API route.
 async fn handler_panic_becomes_a_500_in_the_standard_format() {
     async fn boom() -> &'static str {
         panic!("synthetic failure")
@@ -101,7 +94,7 @@ async fn handler_panic_becomes_a_500_in_the_standard_format() {
 
 #[tokio::test]
 async fn serves_the_generated_openapi_document() {
-    let response = send(api::build_router(), get_request("/openapi.json")).await;
+    let response = send(app(), get_request("/openapi.json")).await;
     assert_eq!(response.status(), StatusCode::OK);
     let doc = json_body(response).await;
     assert!(

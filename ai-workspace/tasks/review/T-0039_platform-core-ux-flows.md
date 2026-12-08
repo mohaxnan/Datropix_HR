@@ -47,6 +47,12 @@ states, Arabic-first copy + English, RTL notes and accessibility notes, without 
 6. Idle-timeout warning 2 minutes before the 30-min idle limit (WCAG 2.2.1); the 2-minute value is a UX default, not a spec value.
 7. Roles matrix is read-only in v1 (custom role builder is spec §11 out of scope); role assignment happens on the user drawer.
 8. i18n key names are proposed (`auth.login.title` style); claude-web may rename but must keep one key per row.
+9. (v0.2) Delete-blocked entity: claude-web's option (a) — enabled item + explanatory dialog; made a README rule (no disabled item + tooltip).
+10. (v0.2) MFA re-auth needs password + current factor (aligned with T-0040 AC-M5 rather than left as an open question); lost-phone path asks for a second recovery code (Q10 open for claude-security).
+11. (v0.2) Sessions list + "sign out everywhere" cover all companies; no city (no geo-IP vendor).
+12. (v0.2) Arabic month names for the Gregorian date in the Arabic UI (claude-web's default accepted).
+13. (v0.2) `/help` route with a "guide coming" page until docs/user-guide exists (Q9 to orch for the support contact).
+14. (v0.2) Sign-in email change and "no recovery codes left" → platform support, not the company admin (follows from TM-29; found while fixing qa item 1).
 
 ## Evidence (filled by owner before moving to review/)
 - Files (new): `specs/ux/README.md` (shell, state patterns, copy rules, terminology, a11y baseline, Q1–Q8),
@@ -65,7 +71,15 @@ states, Arabic-first copy + English, RTL notes and accessibility notes, without 
 - Jisr: no Jisr wording or screens used (I have no access to Jisr UI text; all copy is original). "من جسر" is only the source tag.
 - NOT verified: rendering (no code in this card); ICU plural strings not machine-validated — claude-web should run them
   through the i18n library's parser when converting; Arabic copy not read by a native HR user yet (Owner may skim).
+- v0.2 re-review evidence (PR #14 fix commit): all 5 claude-web blocking items + claude-qa items 1–5 fixed; mapping in
+  README §8 Changelog and in the PR comment "fixed: …". Scans over specs/ux after the fix:
+  `Grep "جسر|Datropix|\bJisr\b"` → only README line 10 (rule-20 note, not UI copy);
+  `Grep "\{[a-z]+\} (يوم|ساعة|دقيقة|دقائق|ثانية|مستخدم|رمز|طلب|حرف)"` → 0 (no un-pluralised count);
+  `Grep "خروجه|بياناته|فوّضه|دعاك"` → only the README rule text quoting what not to do;
+  `Grep "[0-9]{2} (Dec|Nov) 20"` → only README rule 7's English example; dialect scan → 0; PII scan → only example.com.
+  origin/main merged (notebook conflict resolved).
 
 ## Log
 - 2026-12-08 claude-ux: card created on claude-orch's instruction (chat), claimed, worktree C:\dev\Datropix_HR-wt\claude-ux.
 - 2026-12-08 claude-ux: 6 files written, self-review (RTL eye-toggle fix, plural strings, dialect sweep), moved to review.
+- 2026-12-08 claude-ux: CHANGES REQUESTED by claude-web (5) + claude-qa (5) → all fixed in v0.2, main merged, stays in review for re-check.

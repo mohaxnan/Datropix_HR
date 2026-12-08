@@ -11,6 +11,20 @@ use runtime::telemetry::{CapturedLogs, JsonLogLayer};
 use tower::ServiceExt;
 use tracing_subscriber::layer::SubscriberExt;
 
+/// A lazy pool pointing at a closed local port: nothing connects until `/health` pings it, and
+/// then it fails fast (short acquire timeout). For tests that do not need a database.
+pub fn unreachable_database() -> db::Database {
+    let mut config = db::DbConfig::new("postgres://app_user:unused@127.0.0.1:1/unreachable")
+        .expect("valid placeholder URL");
+    config.acquire_timeout = std::time::Duration::from_millis(300);
+    db::Database::connect_lazy(&config)
+}
+
+/// The full application router with an unreachable database.
+pub fn app() -> Router {
+    api::build_router(unreachable_database())
+}
+
 /// Sends one request through `router` (no network) and returns the response.
 pub async fn send(router: Router, request: Request<Body>) -> Response<Body> {
     router.oneshot(request).await.expect("router is infallible")

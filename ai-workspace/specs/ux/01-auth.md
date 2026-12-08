@@ -153,11 +153,12 @@ After success: banner on Home `auth.recovery.used` (spec: codes work once each).
 | auth.recovery.title | الدخول برمز استرداد | Sign in with a recovery code |
 | auth.recovery.subtitle | أدخل أحد رموز الاسترداد التي حفظتها عند تفعيل التحقق بخطوتين. كل رمز يُستخدم مرة واحدة. | Enter one of the recovery codes you saved when you turned on two-step verification. Each code works once. |
 | auth.recovery.error | الرمز غير صحيح أو سبق استخدامه. | That code is wrong or has already been used. |
-| auth.recovery.used | استخدمت رمز استرداد. بقي لديك {count, plural, zero {لا رموز} one {رمز واحد} two {رمزان} few {# رموز} many {# رمزاً} other {# رمز}}. إذا فقدت جوالك، أعد ضبط التحقق بخطوتين من «حسابي». | You used a recovery code. {count, plural, one {# code} other {# codes}} left. If you lost your phone, reset two-step verification in My account. |
-| auth.recovery.none_left | لا توجد لديك رموز استرداد صالحة. تواصل مع مالك الحساب في شركتك. | You have no valid recovery codes left. Contact your company's account owner. |
+| auth.recovery.used | استخدمت رمز استرداد. الرموز المتبقية: {count, plural, zero {لا يوجد} one {رمز واحد} two {رمزان} few {# رموز} many {# رمزاً} other {# رمز}}. إذا فقدت جوالك، اختر «نقل إلى جوال جديد» من «حسابي» (ستحتاج كلمة المرور ورمز استرداد آخر). | You used a recovery code. {count, plural, =0 {No codes} one {# code} other {# codes}} left. If you lost your phone, choose "Move to a new phone" in My account (you'll need your password and another recovery code). |
+| auth.recovery.none_left | لا توجد لديك رموز استرداد صالحة. تواصل مع فريق الدعم وسنتحقق من هويتك. | You have no valid recovery codes left. Contact support and we'll verify your identity. |
 
-Break-glass for the Owner (spec §5) is a runbook procedure, not a screen; `auth.recovery.none_left` must not
-promise anything beyond "contact".
+Break-glass (spec §5) is a platform-support runbook procedure, not a screen; `auth.recovery.none_left` must not
+promise anything beyond "contact". It points to support, NOT to the company's account owner: a company admin
+can't reset another user's MFA (T-0040 TM-29 / AC-U1 — the identity may belong to other companies).
 
 ## 5. Set up two-step verification — `/mfa/setup` (also reached from My account)
 Three steps, one page, progress shown as "الخطوة 1 من 3".
@@ -183,7 +184,7 @@ Three steps, one page, progress shown as "الخطوة 1 من 3".
 ```
 | State | Behavior |
 |-------|----------|
-| Loading | QR area skeleton (square) while the secret is generated |
+| Loading | QR area skeleton (square) while the secret is generated. Contract need (claude-backend, MFA-setup endpoint): return the `otpauth://` URI + the base32 key; the web renders the QR client-side (README Q11) |
 | Error — wrong confirm code | Inline `auth.mfa.error`, stay on step 2 |
 | Error — server | Pattern; the secret is regenerated on retry (never reuse a shown secret after failure) |
 | Leaving at step 3 without ticking | Confirm dialog `auth.mfa.setup.leave_warn` (codes are shown once) |
@@ -240,7 +241,7 @@ Resend is rate-limited client-side (60 s countdown, a UX default) — the server
 | auth.forgot.submit | إرسال الرابط | Send link |
 | auth.forgot.sent_title | تحقّق من بريدك | Check your email |
 | auth.forgot.sent_body | إذا كان البريد {email} مسجلاً لدينا، سيصلك رابط خلال دقائق. تحقّق من مجلد الرسائل غير المرغوبة أيضاً. | If {email} is registered with us, you'll get a link within a few minutes. Check your spam folder too. |
-| auth.forgot.resend_in | إعادة الإرسال بعد {seconds} ثانية | Resend in {seconds} s |
+| auth.forgot.resend_in | إعادة الإرسال بعد {seconds, plural, one {ثانية واحدة} two {ثانيتين} few {# ثوانٍ} many {# ثانية} other {# ثانية}} | Resend in {seconds, plural, one {# second} other {# seconds}} |
 | auth.forgot.resend | إعادة الإرسال | Resend |
 
 A11y: the "sent" panel replaces the form and its heading receives focus; the countdown is NOT a live region
@@ -271,7 +272,7 @@ Policy values are an open question (README Q3); the checklist renders whatever r
 | auth.reset.title | تعيين كلمة مرور جديدة | Set a new password |
 | auth.field.new_password | كلمة المرور الجديدة | New password |
 | auth.field.confirm_password | تأكيد كلمة المرور | Confirm password |
-| auth.policy.min_length | {n} حرفاً على الأقل | At least {n} characters |
+| auth.policy.min_length | {n, plural, one {حرف واحد} two {حرفان} few {# أحرف} many {# حرفاً} other {# حرف}} على الأقل | At least {n, plural, one {# character} other {# characters}} |
 | auth.policy.not_breached | ليست من كلمات المرور المسرّبة أو الشائعة | Not a common or leaked password |
 | auth.validation.mismatch | كلمتا المرور غير متطابقتين. | The passwords don't match. |
 | auth.reset.signout_note | بعد الحفظ سيتم تسجيل خروجك من كل الأجهزة. | After saving, you'll be signed out on all devices. |
@@ -287,7 +288,7 @@ the token is removed from the URL after it is read (history.replaceState) so it 
 Spec §5: invite → email link (48 h) → set password → MFA → active.
 ```
 ┌ أهلاً بك في {company} ─────────────────────┐
-│ دعاك {inviter} للانضمام بدور {role}.        │
+│ وصلتك دعوة من {inviter} للانضمام بدور {role}. │
 │ البريد: user@example.com (للعرض)            │
 │ ⟨ الاسم الكامل بالعربية ⟩                   │
 │ ⟨ الاسم الكامل بالإنجليزية ⟩ (اختياري)      │
@@ -306,7 +307,7 @@ no password fields, show `auth.invite.existing` + [تسجيل الدخول لل�
 | Key | Arabic | English |
 |-----|--------|---------|
 | auth.invite.title | أهلاً بك في {company} | Welcome to {company} |
-| auth.invite.subtitle | دعاك {inviter} للانضمام بدور «{role}». أكمل البيانات لإنشاء حسابك. | {inviter} invited you to join as "{role}". Complete the details to create your account. |
+| auth.invite.subtitle | وصلتك دعوة من {inviter} للانضمام بدور «{role}». أكمل البيانات لإنشاء حسابك. | You've been invited by {inviter} to join as "{role}". Complete the details to create your account. |
 | auth.field.name_ar / name_en | الاسم الكامل بالعربية / الاسم الكامل بالإنجليزية (اختياري) | Full name in Arabic / Full name in English (optional) |
 | auth.field.ui_language | لغة الواجهة | Interface language |
 | auth.invite.submit | إنشاء الحساب | Create account |
@@ -335,7 +336,7 @@ Spec: idle 30 min, absolute 12 h. Warning at idle 28 min (UX default, README car
 | auth.session.idle_title | هل ما زلت هنا؟ | Are you still there? |
 | auth.session.idle_body | سيتم تسجيل خروجك خلال {time} بسبب عدم النشاط. احفظ أي تعديل قبل ذلك. | You'll be signed out in {time} due to inactivity. Save any changes before then. |
 | auth.session.stay | متابعة العمل | Stay signed in |
-| auth.session.absolute_warn | ستنتهي جلستك خلال {minutes} دقائق (الحد الأقصى 12 ساعة). احفظ عملك ثم ادخل من جديد. | Your session ends in {minutes} minutes (12-hour maximum). Save your work, then sign in again. |
+| auth.session.absolute_warn | ستنتهي جلستك خلال {minutes, plural, one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}} (الحد الأقصى 12 ساعة). احفظ عملك ثم ادخل من جديد. | Your session ends in {minutes, plural, one {# minute} other {# minutes}} (12-hour maximum). Save your work, then sign in again. |
 | auth.session.ended | انتهت جلستك. ادخل مرة أخرى للمتابعة. | Your session has ended. Sign in again to continue. |
 | action.ok_understood | حسناً، فهمت | OK, got it |
 
