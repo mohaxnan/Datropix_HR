@@ -9,15 +9,18 @@
 #   G4 no secret material in infra files (AWS keys, private keys, literal passwords incl. *PASSWORD
 #      container env values and credentials inside URLs)
 #   G5 no state, tfvars or backend.hcl files inside infra/ (they stay on the operator machine)
-#   G6 encryption at rest: RDS storage_encrypted, every S3 bucket has an SSE config,
-#      every CloudWatch log group has a KMS key
+#   G6 encryption at rest, per resource block: every RDS instance/cluster has a literal storage_encrypted = true,
+#      every S3 bucket has an SSE config in the same directory that references it, every CloudWatch log group
+#      has a KMS key
 #   G7 production (+ the modules it consumes): no cross-region backup copy / S3 or RDS replication, no
 #      non-KSA region literal in its variables, no second provider region (only the us_east_1 certificate
 #      alias), no resource-level region override
 #   G8 every AWS Backup vault and SNS topic is encrypted with a KMS key
-#   G9 production: Multi-AZ DB, deletion protection, not synthetic, vault lock; ECS exec never on
+#   G9 ECS exec is a literal false everywhere; production: Multi-AZ DB, deletion protection, not synthetic,
+#      vault lock, break-glass task rules
 #   G10 no personal data from the DB into logs (log_error_verbosity terse, log_min_error_statement panic,
-#       no log_statement all/mod) and every kms:Decrypt on the data key has a kms:ViaService condition
+#       no log_statement all/mod) and every kms:Decrypt on the data key (module, module output or variable
+#       reference) has a kms:ViaService condition
 set -uo pipefail
 
 root="${1:-infra}"
@@ -78,22 +81,37 @@ elif [ -n "$hits" ]; then
   say "SKIP G5: git not available here — operator-only files exist on disk, their git status was not checked"
 fi
 
-# --- G6 ---
+# --- G6 --- checked per resource BLOCK (not "somewhere in the file") and per Terraform directory (T-0047)
+# block_require <file> <gate> <resource-type ERE> <required ERE> <message>: every block of that resource type
+# must contain a non-comment line matching <required ERE>.
+block_require() {
+  awk -v file="$1" -v gate="$2" -v rt="$3" -v want="$4" -v msg="$5" '
+    /^[[:space:]]*#/ { next }
+    !inb && $0 ~ ("^[[:space:]]*resource[[:space:]]+\"(" rt ")\"[[:space:]]+\"") { inb=1; depth=0; has=0; start=NR }
+    inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m; if ($0 ~ want) has=1;
+          if (depth<=0 && (n>0||m>0)) { if (!has) { print "FAIL " gate ": " file ":" start ": " msg; bad=1 } inb=0 } }
+    END { exit bad }' "$1"
+}
 for f in $(tf_files); do
-  if grep -q 'resource "aws_db_instance"' "$f" && ! grep -Eq 'storage_encrypted[[:space:]]*=[[:space:]]*true' "$f"; then
-    bad G6 "$f: aws_db_instance without storage_encrypted = true"
-  fi
-  # every log group block must contain kms_key_id
-  awk -v file="$f" '
-    /resource "aws_cloudwatch_log_group"/ { inlg=1; haskms=0; depth=0 }
-    inlg { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m; if ($0 ~ /kms_key_id/) haskms=1;
-           if (depth==0 && (n>0||m>0)) { if (!haskms) { print "FAIL G6: " file ": log group without kms_key_id"; bad=1 } inlg=0 } }
-    END { exit bad }' "$f" || fail=1
+  # literal true only: a variable could be false in one environment
+  block_require "$f" G6 'aws_db_instance|aws_rds_cluster' 'storage_encrypted[[:space:]]*=[[:space:]]*true([[:space:]]|#|$)' \
+    "database without storage_encrypted = true (literal)" || fail=1
+  block_require "$f" G6 'aws_cloudwatch_log_group' 'kms_key_id[[:space:]]*=' "log group without kms_key_id" || fail=1
 done
-buckets=$(tf_files -exec grep -ho 'resource "aws_s3_bucket" "[a-z_0-9]*"' {} + | sed -E 's/.*"([a-z_0-9]+)"$/\1/' | sort -u)
-for b in $buckets; do
-  tf_files -exec grep -l "resource \"aws_s3_bucket_server_side_encryption_configuration\" \"$b\"" {} + >/dev/null 2>&1 \
-    || bad G6 "S3 bucket '$b' has no server-side encryption configuration"
+# Every aws_s3_bucket needs an SSE configuration IN THE SAME DIRECTORY that references it
+# (bucket = aws_s3_bucket.<name>.id|bucket); a same-named SSE config in another module does not count.
+for dir in $(tf_files -exec dirname {} \; | sort -u); do
+  buckets=$(cat "$dir"/*.tf | grep -v '^[[:space:]]*#' | grep -o 'resource "aws_s3_bucket" "[a-zA-Z_0-9-]*"' \
+              | sed -E 's/.*"([a-zA-Z_0-9-]+)"$/\1/' | sort -u)
+  [ -n "$buckets" ] || continue
+  sse=$(awk '/^[[:space:]]*#/ { next }
+             /resource "aws_s3_bucket_server_side_encryption_configuration"/ { ins=1; d=0 }
+             ins { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); d+=n-m; print; if (d<=0 && (n>0||m>0)) ins=0 }' "$dir"/*.tf)
+  for b in $buckets; do
+    # here-string, not a pipe: with pipefail, `printf | grep -q` can report SIGPIPE as a failure
+    grep -Eq "bucket[[:space:]]*=[[:space:]]*aws_s3_bucket\\.$b\\.(id|bucket)([^a-zA-Z_0-9-]|\$)" <<<"$sse" \
+      || bad G6 "$dir: S3 bucket '$b' has no server-side encryption configuration referencing aws_s3_bucket.$b in the same directory"
+  done
 done
 
 # --- G7 ---
@@ -147,6 +165,15 @@ $hits"
   done
 fi
 
+# --- G9 --- ECS exec (shell into containers) off everywhere. Only a LITERAL false is accepted: `= true`,
+# `= var.x`, `= local.x` or a conditional could switch it on in one environment (T-0047). The break-glass
+# task gets exec per RunTask call, not through this attribute.
+hits=$(tf_files -exec grep -nHE 'enable_execute_command[[:space:]]*=' {} + 2>/dev/null \
+         | grep -vE ':[0-9]+:[[:space:]]*#' \
+         | grep -vE 'enable_execute_command[[:space:]]*=[[:space:]]*false[[:space:]]*(#.*)?$' || true)
+[ -z "$hits" ] || bad G9 "ECS exec must be a literal false (not true, a variable or an expression):
+$hits"
+
 # --- G9 --- production safety flags (T-0024)
 if [ -d "$production" ]; then
   for want in 'db_multi_az[[:space:]]*=[[:space:]]*true' 'db_deletion_protection[[:space:]]*=[[:space:]]*true' \
@@ -154,10 +181,6 @@ if [ -d "$production" ]; then
               'environment[[:space:]]*=[[:space:]]*"production"'; do
     grep -Eq "$want" "$production/main.tf" || bad G9 "production/main.tf must set: $want"
   done
-  hits=$(find "$root/modules" "$production" -type f -name '*.tf' -not -path '*/.terraform/*' \
-           -exec grep -nHE 'enable_execute_command[[:space:]]*=[[:space:]]*true' {} + 2>/dev/null || true)
-  [ -z "$hits" ] || bad G9 "ECS exec (shell into containers) must stay off:
-$hits"
   # Break-glass psql task: credentials only via secrets.valueFrom, and no log driver (query output = personal data).
   bg="$production/break_glass.tf"
   if [ -f "$bg" ]; then
@@ -196,13 +219,28 @@ for f in $(tf_files); do
       && bad G10 "$f: log_statement all/mod would log statement values"
   fi
 done
-# Every IAM statement granting kms:Decrypt on the data key carries a kms:ViaService condition.
+# Every IAM statement granting kms:Decrypt (or kms:Decrypt* / kms:*) on the data key carries a kms:ViaService
+# condition. The data key is referenced as aws_kms_key.data.arn inside modules/platform, and as
+# module.<x>.kms_data_key_arn / var.kms_data_key_arn in environment roots and other modules (T-0047).
+# Known exception (reviewed, own follow-up): the AWS Backup service role statement "BackupServiceDataKey"
+# in monitoring/backup.tf — AWS Backup calls KMS through several services; a wrong ViaService list would
+# silently break backups. It is the ONLY allowed exception and is printed on every run.
 for f in $(tf_files); do
   awk -v file="$f" '
-    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; dec=0; via=0; datak=0; start=NR } }
+    /^[[:space:]]*#/ { next }
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; dec=0; via=0; datak=0; sid=""; start=NR } }
     inst { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m;
-           if ($0 ~ /kms:Decrypt"/) dec=1; if ($0 ~ /aws_kms_key\.data\.arn/) datak=1; if ($0 ~ /kms:ViaService/) via=1;
-           if (depth<=0 && (n>0||m>0)) { if (dec && datak && !via) { print "FAIL G10: " file ":" start ": kms:Decrypt on the data key without kms:ViaService"; bad=1 } inst=0 } }
+           if ($0 ~ /"kms:(Decrypt\*?|\*)"/) dec=1;
+           if ($0 ~ /aws_kms_key\.data\.arn|kms_data_key_arn/) datak=1;
+           if ($0 ~ /kms:ViaService/) via=1;
+           if (match($0, /sid[[:space:]]*=[[:space:]]*"[^"]*"/)) { s=substr($0,RSTART,RLENGTH); sub(/^[^"]*"/,"",s); sub(/"$/,"",s); sid=s }
+           if (depth<=0 && (n>0||m>0)) {
+             if (dec && datak && !via) {
+               if (sid == "BackupServiceDataKey" && file ~ /(^|\/)monitoring\/backup\.tf$/)
+                 print "NOTE G10: " file ":" start ": exception BackupServiceDataKey (AWS Backup role, follow-up open)"
+               else { print "FAIL G10: " file ":" start ": kms:Decrypt on the data key without kms:ViaService"; bad=1 }
+             }
+             inst=0 } }
     END { exit bad }' "$f" || fail=1
 done
 
