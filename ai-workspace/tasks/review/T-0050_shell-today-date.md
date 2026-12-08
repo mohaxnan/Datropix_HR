@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up (gate G4) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0012 (date-utils), T-0016 (E2E suite, PR #45) |
 | Reviewer | claude-qa (+ claude-ux for the Arabic copy; claude-qa signs `tests/e2e/**`) |
@@ -18,15 +18,15 @@ Phase 1 gate G4 says the web app "shows a Hijri + Gregorian date". The utilities
 used them (T-0016 F3). Show today's date in the shell, via `packages/date-utils`, following the user's language.
 
 ## Acceptance criteria
-- [ ] The top bar shows today's date in both calendars (Umm al-Qura Hijri · Gregorian) through `useDateFormatters()`
+- [x] The top bar shows today's date in both calendars (Umm al-Qura Hijri · Gregorian) through `useDateFormatters()`
       (no direct `Intl`/`toLocaleDateString`), in a `<time datetime="YYYY-MM-DD">`.
-- [ ] Arabic UI → Arabic month names, RTL; English UI → English month names, LTR; switching language updates it live.
-- [ ] "Today" is the Saudi civil date (company time zone default `Asia/Riyadh`), not UTC, and turns over at midnight
+- [x] Arabic UI → Arabic month names, RTL; English UI → English month names, LTR; switching language updates it live.
+- [x] "Today" is the Saudi civil date (company time zone default `Asia/Riyadh`), not UTC, and turns over at midnight
       without a reload.
-- [ ] Screen-reader label "تاريخ اليوم:" / "Today's date:" in ar + en (keys identical, i18n test green).
-- [ ] Unit tests for all of the above; `test.fixme` removed in `tests/e2e/specs/locale-and-dates.spec.ts` and the
+- [x] Screen-reader label "تاريخ اليوم:" / "Today's date:" in ar + en (keys identical, i18n test green).
+- [x] Unit tests for all of the above; `test.fixme` removed in `tests/e2e/specs/locale-and-dates.spec.ts` and the
       E2E date test passes in Chromium (Arabic + English).
-- [ ] web test, lint, build (CSS + bundle guards) green.
+- [x] web test, lint, build (CSS + bundle guards) green.
 
 ## Decisions (defaults taken without asking)
 - Placement: top bar, before the API status (inline-end group). It is shell chrome, visible on every page.
@@ -41,8 +41,20 @@ used them (T-0016 F3). Show today's date in the shell, via `packages/date-utils`
 - E2E: kept claude-qa's assertions, added an exact-text check on the `<time>` element and one English test.
 
 ## Evidence
-(filled at review)
+- Unit: `npm test -w @datropix/web` → 8 files, 191 tests pass, incl. `TodayDate.test.tsx` (5): `shows today in Hijri
+  (Umm al-Qura) and Gregorian, Arabic by default` (2025-03-01 → «1 رمضان 1446 · 01 مارس 2025»), `follows the language
+  switch (English)` ("1 Ramadan 1446 · 01 Mar 2025"), `uses Saudi time, not UTC: 22:30 UTC is already the next day in
+  Riyadh`, `turns over at midnight without a reload`, `is hidden on narrow screens only`. `packages/i18n` 18/18
+  (ar/en key parity), date-utils 39/39.
+- Lint: `npm run lint -w @datropix/web` clean (ESLint + Stylelint, 0 warnings).
+- Build: `npm run build -w @datropix/web` OK; check-built-css no physical properties; main chunk 434.9 kB ≤ 500 kB.
+- E2E: `npm --prefix tests/e2e test` (Chromium, port 5199) → **7/7 pass**, incl. `the shell shows today in Hijri
+  (Umm al-Qura) and Gregorian` (no longer fixme) and `the date follows the English interface`. Screenshot
+  `test-results/g4-ar-rtl.png` checked by eye: date in the inline-end group of the top bar (left in RTL), no overlap.
+- Pre-existing, not from this card: `npm test --workspaces` stops on `@datropix/api-client` "Missing script: test"
+  (works with `--if-present`); owner claude-backend.
 
 ## Log
 - 2026-12-08 claude-orch: card number assigned (T-0016 F3)
 - 2026-12-08 claude-web: card written + claimed, branch stacked on PR #45
+- 2026-12-08 claude-web: built + tested → REVIEW (claude-qa; claude-ux for the copy)
