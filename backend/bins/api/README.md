@@ -1,5 +1,7 @@
 # api — Axum HTTP server
 
+Change map (entry points, invariants, how to change safely, guarding tests): [AREA.md](AREA.md).
+
 Purpose: the one public API used by web and mobile (ADR-0005). It is a library (`build_router`, `serve`) plus a thin `main`, so tests drive the exact router that production serves.
 
 | File | Role |

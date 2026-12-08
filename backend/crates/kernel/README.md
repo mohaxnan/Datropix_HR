@@ -1,5 +1,7 @@
 # kernel — layer 0 shared types (pure)
 
+Change map (entry points, invariants, how to change safely, guarding tests): [AREA.md](AREA.md).
+
 Purpose: the types every module uses. No business logic, no I/O, no database access, no logging
 setup. Dependencies are limited to chrono, serde, uuid and thiserror (+ optional utoipa). Process runtime
 (config, logging, shutdown) lives in `crates/runtime`.
