@@ -71,6 +71,8 @@ if [ -n "$hits" ] && command -v git >/dev/null 2>&1; then
     if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then tracked="$tracked $f"; fi
   done
   [ -z "$tracked" ] || bad G5 "operator-only files tracked by git:$tracked"
+elif [ -n "$hits" ]; then
+  say "SKIP G5: git not available here — operator-only files exist on disk, their git status was not checked"
 fi
 
 # --- G6 ---

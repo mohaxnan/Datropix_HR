@@ -52,6 +52,12 @@ sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "r
 
 # API documentation (ADR-0005 contract mechanism: served at /openapi.json)
 utoipa = "6.0.0"
+# Routes are registered through OpenApiRouter + `routes!`, so a route cannot exist without being
+# in the generated document (T-0031). default-features = false: no extra axum features.
+utoipa-axum = { version = "0.3.0", default-features = false }
+
+# Test-only: checks the published Hijri pattern against the parser (T-0031).
+regex = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

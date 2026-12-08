@@ -25,11 +25,12 @@ The load balancer sees no healthy API target. Tasks may be running but `/health`
 Check the API log group `/<env>/api` and the `db-*` alarms.
 
 ## api-5xx-rate / alb-5xx
-More than 5 % of API requests failed (min 20 requests), or the ALB itself answered 5xx (no target).
+More than `error_rate_percent` of API requests failed (min 20 requests; set per env — module default 5 %,
+production sets its own lower value in `envs/production/main.tf`), or the ALB itself answered 5xx (no target).
 Look at the API log for the first error after the start time. Roll back if it began with a deploy.
 
 ## api-error-logs
-More than 10 ERROR lines in 5 minutes. Assumes JSON logs with `"level":"ERROR"`; if the backend logs text,
+More than the env's ERROR-line threshold in 5 minutes (module default 10). Assumes JSON logs with `"level":"ERROR"`; if the backend logs text,
 change the filter pattern (see T-0015 card).
 
 ## db

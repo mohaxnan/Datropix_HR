@@ -40,7 +40,7 @@ resource "aws_backup_plan" "this" {
     content {
       rule_name         = "monthly"
       target_vault_name = aws_backup_vault.this.name
-      schedule          = "cron(0 23 1 * ? *)" # 1st of the month, 02:00 Asia/Riyadh
+      schedule          = "cron(0 23 L * ? *)" # last day 23:00 UTC = 1st of the month, 02:00 Asia/Riyadh
       start_window      = 60
       completion_window = 720
       lifecycle {

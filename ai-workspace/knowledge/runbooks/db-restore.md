@@ -10,7 +10,7 @@ Source: `infra/modules/platform/database.tf` (RDS automated backups) + `infra/mo
 | RDS automated backup | full daily snapshot + WAL (point-in-time restore to any second) | daily 00:00–01:00 Riyadh + continuous | staging 7 d · production 35 d | environment data key (KMS, customer-managed) | same region |
 | AWS Backup, daily | recovery point of the DB (+ files bucket in production) | 01:00 Riyadh | staging 14 d · production 35 d | data key (vault key) | same region |
 | AWS Backup, monthly | recovery point | 1st of month 02:00 Riyadh | production 365 d · staging none | data key | same region |
-| S3 files bucket | object versions | on every change | old versions: staging 7 d · production per tfvars | data key | same region |
+| S3 files bucket | object versions | on every change | old versions: staging 7 d · production `files_noncurrent_days` in `envs/production/main.tf` | data key | same region |
 
 - **Nothing is copied to another region or account** (ADR-0004: Saudi data stays in KSA). Guardrail G7 fails the build
   if a cross-region copy is added.
@@ -40,7 +40,8 @@ aws rds restore-db-instance-to-point-in-time \
   --kms-key-id alias/<env-name>-data --multi-az   # --multi-az in production only
 aws rds wait db-instance-available --db-instance-identifier <env-name>-restore-<...>
 ```
-All IDs come from `terraform output` (`db_subnet_group`, `db_security_group_id`, `db_parameter_group`).
+All IDs come from `terraform output` in the env root (`terraform output -raw db_subnet_group`,
+`db_security_group_id`, `db_parameter_group` — exported by `envs/<env>/outputs.tf`).
 
 ## B. Restore an AWS Backup recovery point
 ```

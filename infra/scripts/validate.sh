@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Offline Terraform checks in Docker (no AWS credentials, no state): fmt -check, init -backend=false,
-# validate, and `terraform test` (plans with MOCK providers, envs/<env>/tests/) — for every infra/envs/ dir. Provider plugins are cached in the Docker volume
+# validate, and `terraform test` (plans with MOCK providers, envs/<env>/tests/) where a tests/ folder exists —
+# for every infra/envs/ dir. Provider plugins are cached in the Docker volume
 # dxhr-devops-tfcache so repeated runs are fast. Usage (repo root): bash infra/scripts/validate.sh
 set -euo pipefail
 
@@ -17,6 +18,6 @@ for env_dir in "$(dirname "$0")"/../envs/*/; do
   # which made Terraform write its data dir into the repo (infra/envs/<env>/C/...).
   docker run --rm --name "dxhr-devops-tf-validate-$env" \
     -v dxhr-devops-tfcache:/cache -v "$infra://infra" -w "//infra/envs/$env" \
-    --entrypoint sh "$image" -c "export TF_DATA_DIR=/tmp/tfdata TF_PLUGIN_CACHE_DIR=/cache; terraform init -backend=false -input=false -no-color >/dev/null && terraform validate -no-color && terraform test -no-color"
+    --entrypoint sh "$image" -c "export TF_DATA_DIR=/tmp/tfdata TF_PLUGIN_CACHE_DIR=/cache; terraform init -backend=false -input=false -no-color >/dev/null && terraform validate -no-color && if [ -d tests ]; then terraform test -no-color; fi"
   echo "validate + test $env: ok"
 done

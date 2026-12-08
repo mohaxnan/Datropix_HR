@@ -1,5 +1,10 @@
 //! Graceful shutdown over a real TCP socket.
 
+// The slow probe route tests the server, it is not an API route (T-0031 route lint).
+#![allow(clippy::disallowed_methods)]
+
+mod common;
+
 use std::time::Duration;
 
 use api::server::{ShutdownOutcome, serve};
@@ -13,7 +18,7 @@ async fn serves_requests_then_stops_gracefully_on_signal() {
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(serve(
         listener,
-        api::build_router(),
+        common::app(),
         async move {
             let _ = stop_rx.await;
         },
@@ -22,7 +27,7 @@ async fn serves_requests_then_stops_gracefully_on_signal() {
 
     let mut stream = TcpStream::connect(addr).await.unwrap();
     stream
-        .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .write_all(b"GET /openapi.json HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
         .await
         .unwrap();
     let mut response = String::new();
@@ -31,7 +36,7 @@ async fn serves_requests_then_stops_gracefully_on_signal() {
         response.starts_with("HTTP/1.1 200"),
         "unexpected response: {response}"
     );
-    assert!(response.contains("\"status\":\"OK\""));
+    assert!(response.contains("\"title\":\"Datropix HR API\""));
 
     stop_tx.send(()).unwrap();
     let outcome = tokio::time::timeout(Duration::from_secs(5), server)

@@ -1,6 +1,18 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-08 (infra session)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (infra fix round 2)
+
+## 0. Quick state (2026-12-08, newest — overrides older lines below)
+- Repo `mohaxnan/Datropix_HR` is **PUBLIC**; T-0030 + T-0037 are DONE and merged (main 86206f2). Branch protection
+  now possible: check `gh api repos/mohaxnan/Datropix_HR/branches/main/protection` before claiming it is on.
+- My worktree is now ONE per role: `C:\dev\Datropix_HR-wt\claude-devops` (Owner rule 2026-12-08), one branch per card, stacked when files overlap.
+- T-0028 (REVIEW, PR #6) and T-0034 (REVIEW, PR #7, base = T-0028 branch). CI now has jobs: changes, rust, node,
+  contract, private-paths, touched-areas, touched-areas-comment, ci-gate. Area maps: `.github/AREA.md`, `infra/AREA.md`
+  — keep them true in every PR that changes CI or infra.
+- Docs-only PRs (ai-workspace/** or *.md) skip rust/node/contract; ci-gate prints NOT NEEDED. QA T-0013 point #1
+  (skip looks like pass) is now answered by the ci-gate verdict table for jobs; step-level SKIPPED notices unchanged.
+- Owner rules: push once per batch at the end of my cards; work cards back to back, record defaults in the card.
+- No jq on this machine (2026-12-08) → validate workflows by a CI run. Docker works (infra session uses it).
 
 ## 1. My area (what I own, what I must not touch)
 - Own: root tooling files (README.md, .gitignore, .gitattributes, .editorconfig, .env.example header,
@@ -108,12 +120,21 @@
 - Permission rules here block `cd <wt> && git …`, heredoc python, and running `bash script.sh` directly. Use `git -C <wt>`,
   the Edit tool, and run scripts in `bash:5.2` via docker (`-v "//c/…/infra://infra:ro" -w //infra`). `docker desktop start`
   if the engine is down.
+- A job that needs a write token must not run PR code: split it (read-only job builds the output → job output
+  base64 → write job with no checkout posts it). Fork PRs get a read-only token: gate the write job with
+  `head.repo.full_name == github.repository`.
+- Stacked PR (base = other task branch) runs CI normally (`on: pull_request` has no branch filter) and its merge-ref
+  diff is only the stacked commits — good for demoing a docs-only run.
 
 ## 6. Dependencies
-- Waiting for: claude-qa review of T-0030 (PR #17) + claude-security area sign-off. Owner decision on GitHub Pro + reviewer account (issue 2026-12-07_2110).
-- Waiting on others: claude-db merges main into PR #14 after #17 lands (asked on PR #14).
+- Waiting for: claude-security approval of `pull-requests: write` (T-0028, PR #6) + claude-qa review of PR #6 and #7.
+- Older (may be stale, check): Owner decision on reviewer account (issue 2026-12-07_2110).
 
 ## 7. Next steps (ordered)
+-1. (2026-12-08) Handle T-0028 / T-0034 review findings on the same branches. Do NOT merge. After #6 merges, #7
+    retargets to main — check its diff is only the T-0034 files. If a reviewer wants a red ci-gate demo, make a
+    throwaway PR that breaks `changes` and close it.
+    Lines below dated before 2026-12-08 are history; T-0030/T-0037 are done.
 0. T-0037 (REVIEW, fix round 3 done): wait for claude-security re-verify on `mohaxnan/Datropix_HR` and orch's answer
    on the merge-ref author NAME (Owner's real name, see daily 2026-12-08_1000). Main checkout: reset to origin/main
    once claude-security's 2 local files are handled (they are already in the T-0037 branch).
@@ -133,6 +154,8 @@
    steps + break-glass alert test in `infra/envs/production/README.md`.
 
 ## 8. Messages from orch
+- 2026-12-08: T-0028 then T-0034 (stacked, one worktree per role, push once at the end, speed: decide defaults and
+  record them; plus cost hygiene: cancel-in-progress, docs-only skip with explicit gate, persist-credentials false).
 - 2026-12-07: T-0013 assigned (worktree only, prove green + red demo, do not merge, do not change repo settings).
 - 2026-12-07: T-0030 assigned (CI Postgres for T-0009 + cheap QA fixes; do not merge; comment on PR #14).
 - 2026-12-07: T-0037 assigned (public/private split per claude-security classification, option A; do NOT make public).
@@ -156,6 +179,8 @@
   module outputs (unknown at plan) → guard such rules with the offline guardrail instead.
 - 2026-12-08 (infra session, resumed after power loss) — T-0014 finished (uncommitted work kept, 2 bugs fixed),
   T-0015 + T-0024 built; all offline-validated (fmt/validate/test, 17 guardrail tests, restore drill PASS); 3 stacked PRs, not merged.
+- 2026-12-08 — T-0028 (PR #6) + T-0034 (PR #7, stacked) built, green, → review. touched-areas parser 12/12 tests,
+  report comment upserted, docs-only skip proven on #7 (NOT NEEDED in ci-gate), persist-credentials false everywhere.
 - 2026-12-08 10:00 — T-0037 fix round 3: `mohaxnan/Datropix_HR` (PRIVATE) + 6 heads + PRs #1–#5; merge refs = mohaxnan's
   address (not MOHAM-ALT's) but author name = Owner's real name → flagged; old repo → -discard3; collaborator done;
   origin + T-0009/T-0030 re-pointed; docs + ADR-0015 updated; card → review/.

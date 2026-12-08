@@ -75,8 +75,10 @@ pub enum CalendarSource {
 pub const HIJRI_YEAR_MIN: u16 = 1300;
 pub const HIJRI_YEAR_MAX: u16 = 1600;
 
-/// Regular expression of the Hijri wire format (also published in the contract).
-pub const HIJRI_DATE_PATTERN: &str = "^1[3-6][0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|30)$";
+/// Regular expression of the Hijri wire format (also published in the contract). The year part
+/// accepts exactly `HIJRI_YEAR_MIN..=HIJRI_YEAR_MAX` (1300–1600); a test checks every year.
+pub const HIJRI_DATE_PATTERN: &str =
+    "^(1[3-5][0-9]{2}|1600)-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|30)$";
 
 /// A Hijri (Umm al-Qura) date exactly as written on a document. Serialized as `"YYYY-MM-DD"`.
 /// Only the structural range is checked here (month 1–12, day 1–30); whether day 30 exists in a
@@ -225,12 +227,24 @@ impl RecordedDate {
     }
 }
 
-/// The wire shape of [`RecordedDate`]. `hijri` is always sent (null for Gregorian sources).
+/// The wire shape of [`RecordedDate`]. `hijri` is always sent (null for Gregorian sources) and
+/// is REQUIRED on input: a missing key is an error, not a silent null (contract `required`).
 #[derive(Serialize, Deserialize)]
 pub(crate) struct RecordedDateParts {
     pub(crate) gregorian: CivilDate,
+    #[serde(deserialize_with = "required_nullable")]
     pub(crate) hijri: Option<HijriDate>,
     pub(crate) calendar_source: CalendarSource,
+}
+
+/// With `deserialize_with`, serde no longer treats a missing `Option` field as `None`, so the
+/// key must be present; its value may still be `null`.
+fn required_nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer)
 }
 
 impl TryFrom<RecordedDateParts> for RecordedDate {
@@ -313,12 +327,37 @@ mod tests {
     }
 
     #[test]
-    fn hijri_pattern_matches_the_parser_shape() {
-        // The published pattern and the parser must agree on these samples.
-        for ok in ["1300-01-01", "1448-09-23", "1600-12-30"] {
-            assert!(ok.parse::<HijriDate>().is_ok(), "{ok}");
+    fn hijri_pattern_and_parser_accept_exactly_the_same_values() {
+        // The published pattern (contract) and the server parser must never disagree (T-0031).
+        let pattern = regex::Regex::new(HIJRI_DATE_PATTERN).unwrap();
+        let mut samples: Vec<String> = (1000..=1999).map(|y| format!("{y}-06-15")).collect();
+        for month in 0..=13 {
+            samples.push(format!("1448-{month:02}-01"));
         }
-        assert!(HIJRI_DATE_PATTERN.starts_with('^') && HIJRI_DATE_PATTERN.ends_with('$'));
+        for day in 0..=32 {
+            samples.push(format!("1448-01-{day:02}"));
+        }
+        samples.extend(["1448-1-01", "1448-01-1", "1448/01/01", " 1448-01-01"].map(String::from));
+        for sample in samples {
+            assert_eq!(
+                pattern.is_match(&sample),
+                sample.parse::<HijriDate>().is_ok(),
+                "pattern and parser disagree on {sample}"
+            );
+        }
+    }
+
+    #[test]
+    fn recorded_date_requires_the_hijri_key() {
+        // `hijri` is required (null allowed): a missing key is rejected, not read as null.
+        let missing = r#"{"gregorian":"2027-03-01","calendar_source":"GREGORIAN"}"#;
+        let error = serde_json::from_str::<RecordedDate>(missing).unwrap_err();
+        assert!(
+            error.to_string().contains("missing field `hijri`"),
+            "{error}"
+        );
+        let missing_hijri_source = r#"{"gregorian":"2027-03-01","calendar_source":"HIJRI"}"#;
+        assert!(serde_json::from_str::<RecordedDate>(missing_hijri_source).is_err());
     }
 
     #[test]
