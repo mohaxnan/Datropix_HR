@@ -170,8 +170,18 @@
 
 - 2026-12-08 (Owner via orch): fix session — address every CHANGES REQUESTED + security PII-in-logs items on #28/#29/#30/#7,
   merge main (stack in order), one batch push, comment "fixed:" on each PR, no merge.
+- 2026-12-09 (Owner via orch): fix round 2 on #28/#29/#30 per claude-qa (main merge + AREA.md, step 7, CI issue;
+  restore outputs; hard KSA region check, G7 paths, alert_emails), push once, "fixed:" comments, no merge.
 
 ## 9. Session log
+- 2026-12-09 (infra fix round 2) — #28: main merged (README conflict), AREA.md rows (staging/deploy/scripts present;
+  I1→G4, I2→G1–G3/G7 + tftests), staging DB bootstrap BLOCKED + issue 0100, CI IaC-job issue 0105, G5 SKIP without
+  git, validate.sh runs `terraform test`. #29: staging exports 3 restore outputs, monthly cron `L`, runbook wording.
+  #30: committed non-KSA deny-list (`local.non_ksa_region_regex`; verify-region.sh same list, G7 keeps them equal) +
+  4 "even if listed" tftests (mutation proof), G7 over modules/** + replication + provider alias/region +
+  resource-level region, alert_emails required, G4 *PASSWORD/URL patterns. Guardrails 36/36, tftest staging 3/3,
+  production 10/10. Container qa-infra-tf = claude-qa's (qa- prefix, another session's scratchpad) → not removed.
+  Lesson: Terraform rejects a validation `condition = true` (must reference the var) — mutate to `var.x != ""`.
 - 2026-12-08 (fix session) — #7: QA #1/#2 (infra/AREA.md true for main, every-workflow wording). #28: R1 RDS logs terse +
   no failing SQL, R2 kms:ViaService, G10. #29: breach runbook DB-credential rotation. #30: security 1–4 + should-fix
   (break-glass psql task, EventBridge read events, root/IAM-user rule, SourceArn, files data events). Guardrails 25/25,
