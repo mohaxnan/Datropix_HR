@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 (re-check round DB/infra/web/docs; parallel session: PR #13 T-0041 fixes)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 03:00 (PR #36 review; also re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -90,6 +90,11 @@
   Lesson: two claude-qa sessions can run in parallel — check ListAgents first and agree who merges (SendMessage);
   `git checkout -B <branch>` fails if another worktree holds it → use `--detach origin/<branch>`; shell loops/scripts need
   approval here → poll with background `sleep N` timers + `gh pr checks --watch`.
+- PR #36 (orch batch board update + PROTOCOL BOARD-by-orch/batch-push rules + cards T-0042..45): CHANGES REQUESTED
+  (comment issuecomment-7527453616). All 15 done-moves verified merged. Major: (1) PROTOCOL §1/§2.5 + BOARD header still
+  say "mover updates BOARD row" → contradicts new §5 rule; (2) T-0024 plain ✅ hides first-apply Phase 3 gate ([~] ACs).
+  Minor: 🟣 rows (T-0026/33/39/41) live only in open PRs → add PR #; T-0044 no fixture AC, T-0045 N1 target card unnamed.
+  Not merged. Re-check 1–3 when orch pushes. Daily: 2026-12-09_0300_claude-qa_pr36-review.md.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
