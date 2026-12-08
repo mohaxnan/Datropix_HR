@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Offline Terraform checks in Docker (no AWS credentials, no state): fmt -check, init -backend=false,
-# validate, and `terraform test` (mock providers) where a tests/ folder exists — for every directory under infra/envs/. Provider plugins are cached in the Docker volume
+# validate, and `terraform test` (plans with MOCK providers, envs/<env>/tests/) where a tests/ folder exists —
+# for every infra/envs/ dir. Provider plugins are cached in the Docker volume
 # dxhr-devops-tfcache so repeated runs are fast. Usage (repo root): bash infra/scripts/validate.sh
 set -euo pipefail
 

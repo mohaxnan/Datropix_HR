@@ -6,12 +6,16 @@
 #   G1 staging is declared synthetic-only and its region is UAE (me-central-1) or a listed KSA code
 #   G2 no connector secret (HR system / ClickUp / Drive) is declared or referenced in staging
 #   G3 staging seed data may only come from a path containing "synthetic"
-#   G4 no secret material in infra files (AWS keys, private keys, literal passwords)
+#   G4 no secret material in infra files (AWS keys, private keys, literal passwords incl. *PASSWORD
+#      container env values and credentials inside URLs)
 #   G5 no state, tfvars or backend.hcl files inside infra/ (they stay on the operator machine)
 #   G6 encryption at rest: RDS storage_encrypted, every S3 bucket has an SSE config,
 #      every CloudWatch log group has a KMS key
-#   G7 production: no cross-region backup copy and no region outside KSA by default
+#   G7 production (+ the modules it consumes): no cross-region backup copy / S3 or RDS replication, no
+#      non-KSA region literal in its variables, no second provider region (only the us_east_1 certificate
+#      alias), no resource-level region override
 #   G8 every AWS Backup vault and SNS topic is encrypted with a KMS key
+#   G9 production: Multi-AZ DB, deletion protection, not synthetic, vault lock; ECS exec never on
 #   G10 no personal data from the DB into logs (log_error_verbosity terse, log_min_error_statement panic,
 #       no log_statement all/mod) and every kms:Decrypt on the data key has a kms:ViaService condition
 set -uo pipefail
@@ -56,7 +60,7 @@ fi
 # --- G4 ---
 hits=$(find "$root" -type f -not -path '*/.terraform/*' -not -name '.terraform.lock.hcl' \
          -not -name 'check-guardrails.sh' -not -name 'test-guardrails.sh' \
-         -exec grep -nHE '(AKIA|ASIA)[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(password|secret_string|secret_key)[[:space:]]*=[[:space:]]*"[^"$]+"' {} + 2>/dev/null || true)
+         -exec grep -nHE '(AKIA|ASIA)[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(password|secret_string|secret_key)[[:space:]]*=[[:space:]]*"[^"$]+"|"[A-Z_]*PASSWORD"[[:space:]]*,[[:space:]]*value[[:space:]]*=[[:space:]]*"[^"$]+"|://[^:/"$<[:space:]]+:[^@"$<[:space:]]+@' {} + 2>/dev/null || true)
 [ -z "$hits" ] || bad G4 "possible secret material:
 $hits"
 
@@ -94,12 +98,80 @@ done
 
 # --- G7 ---
 if [ -d "$production" ]; then
-  hits=$(find "$production" "$root/monitoring" -type f -name '*.tf' -not -path '*/.terraform/*' \
-           -exec grep -nHE 'copy_action|destination_vault_arn' {} + 2>/dev/null || true)
-  [ -z "$hits" ] || bad G7 "cross-region/cross-vault backup copy declared (data must stay in KSA):
+  # Everything production consumes: its root, the monitoring module and the shared modules.
+  g7_dirs="$production $root/monitoring $root/modules"
+  # (a) No copy / replication of data to another vault, bucket, DB or region.
+  hits=$(find $g7_dirs -type f -name '*.tf' -not -path '*/.terraform/*' \
+           -exec grep -nHE 'copy_action|destination_vault_arn|aws_s3_bucket_replication_configuration|aws_db_instance_automated_backups_replication|replicate_source_db|aws_rds_global_cluster|global_cluster_identifier' {} + 2>/dev/null \
+           | grep -vE ':[0-9]+:[[:space:]]*#' || true)
+  [ -z "$hits" ] || bad G7 "cross-region copy/replication declared (data must stay in KSA):
 $hits"
+  # (b) No non-KSA region code literal in production variables (defaults / allow-lists).
   grep -qE '"(me-central-1|me-south-1|(us|eu|ap|ca|sa|af|il|mx)-[a-z]+-[0-9])"' "$production/variables.tf" 2>/dev/null \
     && bad G7 "production variables.tf mentions a non-KSA region"
+  # (b2) The committed non-KSA deny-list exists in variables.tf and verify-region.sh uses the same one.
+  denyre=$(sed -n 's/^[[:space:]]*non_ksa_region_regex[[:space:]]*=[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$production/variables.tf" 2>/dev/null)
+  if [ -z "$denyre" ]; then
+    bad G7 "production variables.tf must define local non_ksa_region_regex (hard deny-list of non-KSA regions)"
+  elif ! grep -qF "non_ksa_region_regex='$denyre'" "$production/verify-region.sh" 2>/dev/null; then
+    bad G7 "verify-region.sh must use the same non_ksa_region_regex as production variables.tf"
+  fi
+  grep -qF '!can(regex(local.non_ksa_region_regex, var.aws_region))' "$production/variables.tf" 2>/dev/null \
+    || bad G7 "production aws_region must be validated against local.non_ksa_region_regex"
+  # (c) Only one region per environment: the only extra provider is the data-free us_east_1 alias (CloudFront
+  #     certificate) pinned to us-east-1; no resource-level `region =` override (AWS provider v6) other than the
+  #     environment's own region.
+  for f in $(find $g7_dirs -type f -name '*.tf' -not -path '*/.terraform/*'); do
+    awk -v file="$f" '
+      /^[[:space:]]*#/ { next }
+      /^[[:space:]]*provider[[:space:]]+"aws"/ { inp=1; depth=0; alias=""; reg=""; regvar=""; start=NR }
+      {
+        if (inp) {
+          n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m
+          if (match($0, /alias[[:space:]]*=[[:space:]]*"[^"]*"/)) { a=substr($0,RSTART,RLENGTH); sub(/^[^"]*"/,"",a); sub(/"$/,"",a); alias=a }
+          if (match($0, /region[[:space:]]*=[[:space:]]*"[^"]*"/)) { r=substr($0,RSTART,RLENGTH); sub(/^[^"]*"/,"",r); sub(/"$/,"",r); reg=r }
+          else if (match($0, /region[[:space:]]*=[[:space:]]*[a-z]/) && $0 !~ /region[[:space:]]*=[[:space:]]*var\.aws_region/) regvar=$0
+          if (depth<=0 && (n>0||m>0)) {
+            if (alias != "" && alias != "us_east_1") { print "FAIL G7: " file ":" start ": extra aws provider alias \"" alias "\" (a second region)"; bad=1 }
+            if (reg != "" && !(alias=="us_east_1" && reg=="us-east-1")) { print "FAIL G7: " file ":" start ": aws provider pinned to region " reg; bad=1 }
+            if (regvar != "") { print "FAIL G7: " file ":" start ": aws provider region must be var.aws_region:" regvar; bad=1 }
+            inp=0
+          }
+          next
+        }
+        if ($0 ~ /^[[:space:]]*region[[:space:]]*=/ && $0 !~ /=[[:space:]]*(var\.aws_region|local\.region|data\.aws_region\.current\.region)[[:space:]]*(#.*)?$/) {
+          print "FAIL G7: " file ":" NR ": region override outside the environment region:" $0; bad=1
+        }
+      }
+      END { exit bad }' "$f" || fail=1
+  done
+fi
+
+# --- G9 --- production safety flags (T-0024)
+if [ -d "$production" ]; then
+  for want in 'db_multi_az[[:space:]]*=[[:space:]]*true' 'db_deletion_protection[[:space:]]*=[[:space:]]*true' \
+              'synthetic_data_only[[:space:]]*=[[:space:]]*false' 'backup_vault_lock[[:space:]]*=[[:space:]]*true' \
+              'environment[[:space:]]*=[[:space:]]*"production"'; do
+    grep -Eq "$want" "$production/main.tf" || bad G9 "production/main.tf must set: $want"
+  done
+  hits=$(find "$root/modules" "$production" -type f -name '*.tf' -not -path '*/.terraform/*' \
+           -exec grep -nHE 'enable_execute_command[[:space:]]*=[[:space:]]*true' {} + 2>/dev/null || true)
+  [ -z "$hits" ] || bad G9 "ECS exec (shell into containers) must stay off:
+$hits"
+  # Break-glass psql task: credentials only via secrets.valueFrom, and no log driver (query output = personal data).
+  bg="$production/break_glass.tf"
+  if [ -f "$bg" ]; then
+    grep -q 'logConfiguration[[:space:]]*=' "$bg" && bad G9 "break-glass task must not have a logConfiguration (query output would reach CloudWatch)"
+    grep -Eq 'name[[:space:]]*=[[:space:]]*"PGPASSWORD",[[:space:]]*valueFrom' "$bg" \
+      || bad G9 "break-glass task must get PGPASSWORD from secrets valueFrom"
+    grep -Eq 'name[[:space:]]*=[[:space:]]*"PGPASSWORD",[[:space:]]*value[[:space:]]*=' "$bg" \
+      && bad G9 "break-glass task sets PGPASSWORD as a plain environment value"
+    awk '/data "aws_iam_policy_document" "break_glass" \{/,/^}/' "$bg" | grep -q 'secretsmanager:GetSecretValue' \
+      && bad G9 "the human break-glass role must not read secrets itself"
+  fi
+  # Exec session output must not be logged anywhere.
+  grep -Eq 'logging[[:space:]]*=[[:space:]]*"NONE"' "$root/modules/platform/ecs.tf" \
+    || bad G9 "ECS cluster execute_command_configuration logging must be NONE"
 fi
 
 # --- G8 --- backups + alerts encrypted with KMS (T-0015)

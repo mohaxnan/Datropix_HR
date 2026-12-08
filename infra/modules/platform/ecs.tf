@@ -62,6 +62,15 @@ resource "aws_ecs_cluster" "this" {
     name  = "containerInsights"
     value = "enabled" # RunningTaskCount metrics → "API stopped" alarm (T-0015)
   }
+  # ECS exec is off for every service. The only task that may ever be started with exec is the production
+  # break-glass psql task (envs/production/break_glass.tf). Its session output (query results = personal
+  # data) must never be copied to CloudWatch/S3: session logging NONE. CloudTrail still records WHO ran
+  # ExecuteCommand and when.
+  configuration {
+    execute_command_configuration {
+      logging = "NONE"
+    }
+  }
 }
 
 resource "aws_ecs_cluster_capacity_providers" "this" {
