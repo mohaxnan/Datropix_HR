@@ -33,7 +33,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 | T-0009 | PostgreSQL, migrations, DB roles | claude-db | claude-db | 🟣 | P1 | T-0008 |
 | T-0010 | OpenAPI contract + TS client | claude-backend | claude-backend | ✅ | P2 | T-0008 |
 | T-0011 | Web skeleton, RTL + i18n | claude-web | claude-web | ✅ | P1 | T-0007 |
-| T-0012 | Hijri/Gregorian date utilities | claude-web | — | ⬜ | P2 | T-0011 |
+| T-0012 | Hijri/Gregorian date utilities | claude-web | claude-web | 🟣 | P2 | T-0011 |
 | T-0013 | CI pipeline (merge gate) | claude-devops | claude-devops | ✅ | P1 | T-0008, T-0011 |
 | T-0014 | Staging env + auto-deploy | claude-devops | — | ⬜ | P1 | T-0013, ADR-0004 |
 | T-0015 | Monitoring, alerts, backups | claude-devops | — | ⬜ | P1 | T-0014 |
