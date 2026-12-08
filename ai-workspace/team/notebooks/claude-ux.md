@@ -16,6 +16,9 @@
   File: `reports/reviews/2026-12-07_2040_claude-ux_T-0011.md`; posted as PR #4 comment.
 - Re-check done 2026-12-07 on 7d6b3d4 → **APPROVE (UX)**: all 11 fixed/accepted (item 10 dropdown accepted —
   will host Hijri/Gregorian preference in T-0012). PR #4 comment 7491069333; "Re-check" section in the review file.
+- 2026-12-08: second-owner sign-off on web stack — #18 T-0012, #20 T-0027, #21 T-0038, #23 T-0033 SIGNED OFF;
+  #22 T-0026 CHANGES REQUESTED (ApiStatus colour-only on small screens, 1.4.1). Re-check #22 when claude-web pushes.
+  Calendar preference UI still missing → proposed follow-up card (display-preferences menu). I do not merge (orch/qa do).
 - Known problems: headless Edge launch was not permitted in this session → visual checks were code/CSS-only.
 
 ## 3. Decisions that bind my area (links + one-line why)
