@@ -22,6 +22,41 @@
   "error": {
     "title": "Something went wrong",
     "description": "Sorry about that. Reload the page, and if the error happens again, contact support.",
-    "reload": "Reload page"
+    "reload": "Reload page",
+    "codes": {
+      "VALIDATION_FAILED": "Some details are not valid. Check the highlighted fields and try again.",
+      "UNAUTHENTICATED": "Your session has ended. Please sign in again.",
+      "FORBIDDEN": "You don't have permission to do this.",
+      "NOT_FOUND": "We couldn't find this. It may have been deleted or moved.",
+      "METHOD_NOT_ALLOWED": "This action isn't available here.",
+      "CONFLICT": "Someone else changed this a moment ago. Refresh the page and try again.",
+      "PAYLOAD_TOO_LARGE": "The file or data is larger than allowed.",
+      "UNSUPPORTED_MEDIA_TYPE": "This file type isn't supported.",
+      "RATE_LIMITED": "Too many requests in a short time. Wait a moment and try again.",
+      "INTERNAL": "A system error occurred. Please try again in a moment.",
+      "SERVICE_UNAVAILABLE": "The service is temporarily unavailable. Please try again shortly.",
+      "NETWORK": "We couldn't reach the server. Check your internet connection and try again."
+    }
+  },
+  "state": {
+    "loading": "Loading data…",
+    "empty": {
+      "title": "Nothing here yet",
+      "description": "When data is added, it will appear here."
+    },
+    "error": {
+      "title": "We couldn't load this",
+      "description": "Something went wrong while loading. Please try again in a moment.",
+      "retry": "Try again",
+      "reference": "Reference for support:"
+    },
+    "denied": {
+      "title": "You don't have access to this page",
+      "description": "If you need it for your work, ask your company's system administrator for access."
+    },
+    "stale": {
+      "asOf": "Data as of {{time}}",
+      "refresh": "Refresh"
+    }
   }
 }
