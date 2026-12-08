@@ -3,6 +3,7 @@
 Design tokens source → CSS variables + Tailwind theme (web) and TS constants (mobile). The only place
 for colors, fonts, radius, spacing, density and motion values. Owner: claude-web.
 Spec: `ai-workspace/architecture/design-system.md` §2 (defaults approved 2026-12-07).
+Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
 
 | File | What |
 |------|------|

@@ -2,6 +2,7 @@
 
 React + Vite + TypeScript web app, Arabic RTL first. Owner: claude-web (skeleton: T-0011).
 Specs: `ai-workspace/architecture/design-system.md`, `extensibility.md`, `repo-structure.md`.
+Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
 
 ## Commands (from the repo root)
 | Command | What |

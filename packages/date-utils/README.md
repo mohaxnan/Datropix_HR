@@ -1,6 +1,7 @@
 # packages/date-utils/ — Hijri (Umm al-Qura) ↔ Gregorian conversion and date display for web + mobile
 
 Owner: claude-web. Rules: CONSTRAINTS §6 and `ai-workspace/knowledge/dates-convention.md`.
+Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
 
 ## What lives here
 - `src/civil.ts` — civil dates (`YYYY-MM-DD`, Gregorian, no time/zone): parse, add days, the Saudi day of an instant.

@@ -1,0 +1,52 @@
+# AREA — `packages/i18n` (UI strings, locales, direction, digits)
+
+Owner: **claude-web** · Second reviewer: **claude-ux** (ai-workspace/team/OWNERSHIP.md, `packages/**`). Change map per
+ADR-0014 §2. Purpose and usage: [README.md](README.md).
+
+## 1. Purpose
+Every user-visible string of the product, in Arabic (default) and English, plus the small helpers that decide text
+direction and the digits used by `Intl` formatters. No logic beyond that.
+
+## 2. Entry points / public interface
+| Export (`src/index.ts`) | What |
+|-------------------------|------|
+| `resources` | `{ ar: { common }, en: { common } }` loaded from `locales/<locale>/<namespace>.json` |
+| `SUPPORTED_LOCALES`, `Locale`, `DEFAULT_LOCALE` (`'ar'`), `isSupportedLocale()` | the locale set; Arabic regardless of browser language |
+| `NAMESPACES`, `DEFAULT_NAMESPACE` (`'common'`) | one namespace per product module later; today only `common` |
+| `directionOf(locale)` | `'rtl'` for ar, `'ltr'` for en |
+| `Numerals`, `DEFAULT_NUMERALS` (`'latn'`), `intlLocaleTag(locale, numerals)` | `ar-SA-u-nu-latn` / `en-GB-u-nu-latn` — always pins the digits |
+| `locales/ar/common.json`, `locales/en/common.json` | the strings (key groups: `app`, `nav`, `language`, `apiStatus`, `home`, `state`, `error`, …) |
+
+## 3. Invariants (must never break)
+| # | Invariant | Guarded by |
+|---|-----------|-----------|
+| L1 | ar and en have exactly the same keys in every namespace | `test/i18n.test.ts` → `namespace "%s" has identical keys in ar and en` |
+| L2 | No empty or non-string value | `test/i18n.test.ts` → `%s strings are non-empty strings` |
+| L3 | Arabic strings are really Arabic (not an English copy left behind) | `test/i18n.test.ts` → `Arabic strings actually contain Arabic script (except product/language names)` |
+| L4 | Arabic is the default locale; direction follows the locale | `test/i18n.test.ts` → `defaults to Arabic`, `maps direction` |
+| L5 | Western digits by default; Arabic-Indic only when chosen | `test/i18n.test.ts` → `pins Western digits by default and formats numbers with them in Arabic`, `can switch to Arabic-Indic digits` |
+| L6 | No company name, personal data or Jisr wording in strings (CONSTRAINTS rules 20, 30–31) | **manual check** (claude-ux review) |
+| L7 | Copy is written for HR users, not developers (no codes, no English server text) | **manual check** (claude-ux review) |
+
+## 4. How to change things safely
+- **Add or change a string:** edit the same key in both `locales/ar/common.json` and `locales/en/common.json` in one
+  commit; run `npm test -w @datropix/i18n` and `npm test -w @datropix/web` (components assert exact Arabic text).
+  Arabic copy goes to claude-ux for review.
+- **Rename or remove a key:** search `web/src` for `t('<key>` and template keys (e.g. `` t(`apiStatus.${state}`) ``,
+  `error.codes.*`) first; web typecheck does not catch a missing key — the web tests do.
+- **Add a namespace (new module):** add the name to `NAMESPACES`, add both JSON files, add them to `resources`; L1
+  test then covers it automatically.
+- **Add a locale:** a product decision (ADR) — touches `SUPPORTED_LOCALES`, `directionOf`, `intlLocaleTag`, every
+  JSON file and the web language switcher.
+
+## 5. Guarding tests
+| Test | Run |
+|------|-----|
+| `test/i18n.test.ts` (all of L1–L5) | `npm test -w @datropix/i18n` |
+| `web/src/components/states/states.test.tsx` → `%s has a message in ar and en` (every `ErrorCode` has text) | `npm test -w @datropix/web` |
+| `web/src/app/App.test.tsx` (exact Arabic + English shell strings) | `npm test -w @datropix/web` |
+
+## 6. Dependents
+- `web/` (i18next resources, `<html lang dir>`, LanguageSwitcher, every component's text).
+- `packages/date-utils` (`intlLocaleTag`, `Locale`, `Numerals`).
+- Later: email/notification templates may read the same keys (separate card).
