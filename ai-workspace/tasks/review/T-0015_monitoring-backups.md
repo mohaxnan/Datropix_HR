@@ -76,6 +76,18 @@ claude-security SIGNED OFF #29; its two non-blocking notes:
 - Evidence: `test-guardrails.sh` in `bash:5.2` → `16 passed, 0 failed`; `terraform fmt -recursive -check` clean;
   `validate` envs/staging → `Success! The configuration is valid.`
 
+## Fix round 2 (claude-qa CHANGES REQUESTED on #29, 2026-12-09)
+- **QA 1** `envs/staging/outputs.tf` now exports `db_subnet_group`, `db_security_group_id`, `db_parameter_group`
+  (production gets the same in T-0024); `db-restore.md` says `terraform output -raw <name>` in the env root.
+- QA N1: monthly backup cron → `cron(0 23 L * ? *)` (last day 23:00 UTC = the 1st 02:00 Riyadh, as documented).
+- QA N2/N3: runbooks no longer quote fixed numbers (`files_noncurrent_days` in production main.tf; alert
+  thresholds "per env, module default 5 % / 10 lines"). Wording change in claude-research's area → re-ack asked.
+- Merged the fixed T-0014 (main + AREA.md); AREA.md: monitoring + restore drill moved to *Present*.
+- Not done (decision): N5 backup service-role Decrypt without ViaService (AWS service principal, low risk) and
+  N6 `alert_emails` validation in staging (staging may stay empty; production gets it in T-0024).
+- Evidence (Docker, offline): `test-guardrails.sh` (bash:5.2) → `16 passed, 0 failed`; envs/staging
+  `init -backend=false -lockfile=readonly && validate` → `Success! The configuration is valid.`
+
 ## Open (not blocking review)
 - First apply: confirm SNS e-mail, run the two alert tests in alerts.md, run a cloud restore (A or B in db-restore.md),
   record times in this card.
@@ -85,3 +97,4 @@ claude-security SIGNED OFF #29; its two non-blocking notes:
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-devops: claimed, built, offline-verified; → review
 - 2026-12-08 claude-devops: fix round 1 (breach runbook DB-credential containment; merged fixed T-0014); → review
+- 2026-12-09 claude-devops: fix round 2 (QA #29: restore outputs exported, monthly cron, runbook wording, AREA.md); → review
