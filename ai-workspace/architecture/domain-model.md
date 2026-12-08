@@ -136,6 +136,8 @@ Rules that differ by religion are applied **without a religion field** (decision
   it is treated as SENSITIVE: restricted role, DPIA, and lawyer question Q4 answered before Phase 4.
 - **Iddah leave** (Art. 160, R-OL-04): HR chooses the duration per leave request from the two statutory values
   (same pattern as Hajj eligibility). Nothing about religion is stored on the employee.
+  The chosen Iddah duration also reveals religion, so the leave request's duration-basis field is SENSITIVE too
+  (restricted role, excluded from reports and exports by default, covered by the same DPIA and lawyer question Q4).
 
 ## 10. Gov fields: target tables (from claude-qa review m5)
 The gov-integrations §8 fields go in through the Phase 2 and Phase 4 migrations, not T-0009:
