@@ -20,4 +20,12 @@ disallowed-methods = [
     { path = "utoipa_axum::router::OpenApiRouter::route", reason = "undocumented pass-through; use .routes(routes!(..))" },
     { path = "utoipa_axum::router::OpenApiRouter::route_service", reason = "undocumented pass-through; use .routes(routes!(..))" },
     { path = "utoipa_axum::router::OpenApiRouter::nest_service", reason = "undocumented pass-through; use .routes(routes!(..))" },
+    # A fallback answers every unmatched path with a handler that is not in /openapi.json, and
+    # `route_layer` (the runtime guard) does not wrap it. Only api::routes::finish sets the
+    # standard 404/405 fallbacks (T-0031 review M1).
+    { path = "axum::routing::Router::fallback", reason = "fallbacks serve undocumented responses; only api::routes::finish sets the standard 404" },
+    { path = "axum::routing::Router::fallback_service", reason = "fallbacks serve undocumented responses; only api::routes::finish sets the standard 404" },
+    { path = "axum::routing::Router::method_not_allowed_fallback", reason = "fallbacks serve undocumented responses; only api::routes::finish sets the standard 405" },
+    { path = "utoipa_axum::router::OpenApiRouter::fallback", reason = "fallbacks serve undocumented responses; only api::routes::finish sets the standard 404" },
+    { path = "utoipa_axum::router::OpenApiRouter::fallback_service", reason = "fallbacks serve undocumented responses; only api::routes::finish sets the standard 404" },
 ]

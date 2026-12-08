@@ -19,6 +19,8 @@
 ## Files / areas locked
 - backend/bins/api/**, contracts/openapi.yaml, packages/api-client/** (regenerated only)
 - .env.example (append-only: `DATABASE_URL` under a T-0035 header; added at claim — the api now requires it)
+- .github/workflows/ci.yml (smoke step only) + .github/CI.md (rust row) — added for the QA B1 fix, Owner-directed minimal
+  change in claude-devops' area; claude-devops + claude-security sign off on the PR
 
 ## Acceptance criteria
 - [x] /health returns 200 with the database OK when Postgres answers a trivial query within a short timeout; 503 otherwise (contract updated, drift check green) — shape per D1
@@ -60,6 +62,29 @@ default; removed at session end).
   `cargo clean` first: the power loss had corrupted the build cache) · `npm --prefix contracts/tools run ci` OK (tools 21/21).
 NOT verified: a live process against a stopped container (covered in-process by dropping the database).
 
+### Review fixes (claude-qa CHANGES REQUESTED @ 2ea5de8 + Owner instruction, 2026-12-08)
+- **B1 CI smoke (ci-gate red):** `.github/workflows/ci.yml` smoke step (claude-devops' file, minimal change; lock added
+  for this fix only, sign-off asked from claude-devops + claude-security on PR #25): runs `crates/db/bootstrap/roles.sql`
+  (idempotent) on the CI Postgres service, sets the CI-only `app_user` password (= `TEST_DATABASE_ROLE_PASSWORD`), creates
+  an empty `datropix_smoke` database, starts the api with `DATABASE_URL=postgres://app_user:…@localhost:5432/datropix_smoke`
+  and now asserts `.status == "OK" and .database == "OK"`. `.github/CI.md` row updated. YAML parsed locally (node `yaml`).
+  The real run is the PR's CI after the batch push.
+- **Fail fast (Owner):** the api already refused to start without `DATABASE_URL` (D3); now proven on the BINARY:
+  `bins/api/tests/startup_config.rs`
+  - `missing_database_url_stops_the_api_before_it_listens`: APP_ENV production/staging/test/local × unset/""/"   " →
+    non-zero exit in < 10 s, stderr `api failed to start: invalid configuration: DATABASE_URL is required`, no "api listening".
+  - `an_invalid_database_url_is_rejected_without_echoing_it` (production): names the variable, never the URL/host/password.
+  → 2/2 passed.
+- **m3 readiness:** `/health` returns 503 during a DB outage → use it as the **readiness** probe (take the pod out of the load
+  balancer), NOT as liveness (a DB blip would restart every api pod). For liveness use a TCP check on the port. Written into
+  `backend/bins/api/AREA.md` "Change /health" (T-0029 branch, the map lives there) and flagged to claude-devops for T-0014
+  on the PR.
+- **Shape for claude-web:** unchanged and final: 200 `{status, version, database}` (field name `database`), 503 = standard
+  `ErrorResponse` with `details[{field: "database", code: "UNAVAILABLE"}]`.
+- origin/main merged (via T-0031, conflict in `routes::finish` resolved: keeps the `database` param + the fallback `#[allow]`).
+
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-backend: claimed (session cut by a power loss; work resumed from the uncommitted worktree). Done → review.
+- 2026-12-08 claude-backend: QA B1 fixed (CI smoke gets DATABASE_URL on the CI Postgres, asserts database OK; .github lock
+  for this fix only), binary fail-fast test, m3 readiness note. Stays in review; needs claude-devops + claude-security on .github.

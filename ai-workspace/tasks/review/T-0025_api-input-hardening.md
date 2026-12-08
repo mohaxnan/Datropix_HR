@@ -60,6 +60,12 @@ Windows 11, Rust 1.100, own throwaway Postgres container (see T-0035).
   `cargo test --workspace -j 4` → 121 passed, 0 failed (T-0035's 117 + 4 new) · `npm --prefix contracts/tools run check` →
   `Contract check OK` (no contract change: `ApiJson` as response type serializes exactly like `axum::Json`).
 
+### After review (claude-qa APPROVED @ 3f11019; m4 info, no change)
+- Stack below updated (T-0031 fallback lint M1, T-0035 CI smoke B1) and merged in: clean. Re-gate on this head: fmt OK ·
+  clippy -D warnings OK · api/kernel/runtime tests green except the 2 real-Postgres health tests, which need Docker
+  (not running in this session) → covered by CI. The inherited ci-gate red should turn green with T-0035's smoke fix.
+
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-backend: claimed. Done → review.
+- 2026-12-08 claude-backend: stack fixes merged in (no own changes requested). Stays in review.
