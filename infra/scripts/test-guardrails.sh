@@ -61,8 +61,20 @@ mkdir -p "$d/envs/production"
 expect 1 "G7 cross-region copy in monitoring" "$d"; rm -rf "$d"
 
 if [ -d "$infra/envs/production" ]; then
-  d=$(fresh); printf '\n# copy_action { destination_vault_arn = "x" }\n' >> "$d/envs/production/main.tf"
+  d=$(fresh); printf '\nresource "aws_backup_plan" "dr" {\n  rule {\n    copy_action { destination_vault_arn = "x" }\n  }\n}\n' >> "$d/envs/production/main.tf"
   expect 1 "G7 cross-region backup copy" "$d"; rm -rf "$d"
+
+  d=$(fresh); printf '\nvariable "fallback_region" {\n  default = "eu-west-1"\n}\n' >> "$d/envs/production/variables.tf"
+  expect 1 "G7 non-KSA region in production variables" "$d"; rm -rf "$d"
+
+  d=$(fresh); sed -i 's/db_multi_az              = true/db_multi_az              = false/' "$d/envs/production/main.tf"
+  expect 1 "G9 production DB not Multi-AZ" "$d"; rm -rf "$d"
+
+  d=$(fresh); sed -i 's/backup_vault_lock             = true/backup_vault_lock             = false/' "$d/envs/production/main.tf"
+  expect 1 "G9 production vault lock off" "$d"; rm -rf "$d"
+
+  d=$(fresh); sed -i 's/enable_execute_command = false/enable_execute_command = true/' "$d/modules/platform/ecs.tf"
+  expect 1 "G9 ECS exec turned on" "$d"; rm -rf "$d"
 fi
 
 echo "guardrail tests: $pass passed, $failn failed"

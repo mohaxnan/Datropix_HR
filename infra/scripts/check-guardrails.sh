@@ -12,6 +12,7 @@
 #      every CloudWatch log group has a KMS key
 #   G7 production: no cross-region backup copy and no region outside KSA by default
 #   G8 every AWS Backup vault and SNS topic is encrypted with a KMS key
+#   G9 production: Multi-AZ DB, deletion protection, not synthetic, vault lock; ECS exec never on
 set -uo pipefail
 
 root="${1:-infra}"
@@ -91,11 +92,24 @@ done
 # --- G7 ---
 if [ -d "$production" ]; then
   hits=$(find "$production" "$root/monitoring" -type f -name '*.tf' -not -path '*/.terraform/*' \
-           -exec grep -nHE 'copy_action|destination_vault_arn' {} + 2>/dev/null || true)
+           -exec grep -nHE 'copy_action|destination_vault_arn' {} + 2>/dev/null | grep -vE ':[0-9]+:[[:space:]]*#' || true)
   [ -z "$hits" ] || bad G7 "cross-region/cross-vault backup copy declared (data must stay in KSA):
 $hits"
   grep -qE '"(me-central-1|me-south-1|(us|eu|ap|ca|sa|af|il|mx)-[a-z]+-[0-9])"' "$production/variables.tf" 2>/dev/null \
     && bad G7 "production variables.tf mentions a non-KSA region"
+fi
+
+# --- G9 --- production safety flags (T-0024)
+if [ -d "$production" ]; then
+  for want in 'db_multi_az[[:space:]]*=[[:space:]]*true' 'db_deletion_protection[[:space:]]*=[[:space:]]*true' \
+              'synthetic_data_only[[:space:]]*=[[:space:]]*false' 'backup_vault_lock[[:space:]]*=[[:space:]]*true' \
+              'environment[[:space:]]*=[[:space:]]*"production"'; do
+    grep -Eq "$want" "$production/main.tf" || bad G9 "production/main.tf must set: $want"
+  done
+  hits=$(find "$root/modules" "$production" -type f -name '*.tf' -not -path '*/.terraform/*' \
+           -exec grep -nHE 'enable_execute_command[[:space:]]*=[[:space:]]*true' {} + 2>/dev/null || true)
+  [ -z "$hits" ] || bad G9 "ECS exec (shell into containers) must stay off:
+$hits"
 fi
 
 # --- G8 --- backups + alerts encrypted with KMS (T-0015)

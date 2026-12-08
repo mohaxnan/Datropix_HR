@@ -1,0 +1,78 @@
+# T-0024 — Production environment (KSA)
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 1→3 (must be DONE before Phase 3 starts) |
+| Role | claude-devops |
+| Owner | claude-devops (infra session) |
+| Status | REVIEW (IaC + runbooks, offline-validated, NOT applied — no cloud credentials) |
+| Priority | P1 |
+| Depends on | T-0014, T-0015 (both in review — this branch is stacked on them), AWS KSA live (ADR-0004), else the Azure KSA fallback |
+| Reviewer | claude-qa + Owner (+ claude-security: break-glass, audit) |
+| Branch | task/T-0024-production-env (based on task/T-0015-monitoring-backups) |
+| Created / Started | 2026-12-07 (from claude-qa review M3) / 2026-12-08 |
+
+## Goal
+A real production environment in a Saudi region, so the Owner can use real pilot data from Phase 3, and native history starts accumulating early.
+
+## Scope
+- In: IaC environment separate from staging (separate account or project, separate KMS keys), RDS PostgreSQL Multi-AZ, S3, Secrets Manager, Fargate (api, worker, browser-runner), monitoring and alerts, encrypted backups, restore test, access limited to the Owner plus break-glass.
+- Out: pilot onboarding of other companies (Phase 6).
+
+## Files / areas locked
+- infra/envs/production/**
+- Added (my own T-0014/T-0015 files, same session, stacked branch): infra/scripts/** (G7 comment fix, G9 + tests,
+  `terraform test` in validate.sh), infra/envs/staging/tests/** (same mock-plan test for staging), infra/README.md
+
+## Acceptance criteria
+- [~] All resources in a KSA region, verified by listing them — enforced in code (`aws_region` must be in
+      `ksa_region_codes`, no default; mock-plan test rejects any other region; G7 blocks cross-region copies and
+      non-KSA regions in variables). Listing = `verify-region.sh` after the first apply.
+- [~] Backups encrypted, restore into a fresh DB performed and documented — KMS vault + lock, 35 d daily / 365 d monthly,
+      files bucket included; restore drilled locally (T-0015 PASS); cloud restore = step 8 of README after apply.
+- [~] Alerts reach the Owner — T-0015 module wired (+ browser-runner when on); confirmed after apply (SNS e-mail).
+- [x] No human has standing DB access; break-glass is documented and audited — `break_glass.tf` (MFA, 1 h, named
+      principals only, every use → e-mail), `audit.tf` (CloudTrail multi-region, KMS, validation, 400 d), README.
+- [x] Deploy to production is a manual, approved step (not on every merge) — OIDC only for GitHub env `production`
+      (Owner = required reviewer) + `CONFIRM_PRODUCTION=yes` gate in deploy.sh (tested: refuses, exit 2).
+
+## Decisions taken without asking (Owner asked for speed)
+- Same Terraform modules as staging (one code path), separate account + state + KMS keys.
+- Pilot sizing: RDS db.t4g.medium Multi-AZ 50 GB (autoscale ×5), api 2×(0.5 vCPU/1 GB), worker 1, NAT per AZ.
+- browser-runner defined but OFF (`browser_runner_enabled`) until the Phase 3 connector ships; then also watched by alerts.
+- CloudTrail multi-region trail, files stored only in the KSA bucket (records calls in any region, incl. global IAM/STS).
+- The CloudFront certificate is in us-east-1 (AWS rule; no data). `verify-region.sh` allows only that + CloudFront.
+- KSA region code left to the Owner (we do not guess it). Azure fallback = separate card if needed.
+- No GuardDuty / Security Hub (they cost money) — the Owner can turn them on later; noted as an idea.
+
+## Owner checklist (one time, before the first apply)
+1. **AWS accounts**: create an AWS Organization with two member accounts: `datropix-staging`, `datropix-production`.
+   Root user: MFA on, then lock it away. Turn on IAM Identity Center; one admin user for you (MFA).
+2. **Billing**: payment method; AWS Budgets alert on each account (e.g. monthly limit + 80 % warning) to your e-mail.
+   Approve the monthly cost (CONSTRAINTS §4 — paid service). Cost estimate for the KSA region follows once AWS publishes its prices.
+3. **Region**: tell us when AWS KSA is live with RDS Multi-AZ, S3, KMS, Fargate, Secrets Manager, CloudWatch (ADR-0004 gate) — we put the code in.
+4. **Domain + DNS**: pick the product domain (naming card T-0001) and who hosts DNS (Route 53 or your registrar). We need
+   `api.` and `app.` hosts for staging and production.
+5. **Alerts e-mail**: the address that gets alerts (stays in a local file, never in git). Click "Confirm subscription" after apply.
+6. **GitHub**: Settings → Environments → create `staging` and `production`; on `production` add yourself as Required reviewer.
+
+## Evidence (filled by owner before moving to review/)
+All offline; nothing applied.
+- `terraform fmt -recursive -check` (all infra) → clean
+- `terraform validate` (envs/production) → `Success! The configuration is valid.`
+- `terraform test` with mock AWS providers:
+  - production: `plans_in_ksa_region` (break-glass ≤ 1 h, multi-region trail with validation, 3 alert targets) pass;
+    `rejects_region_outside_ksa` pass; `rejects_empty_ksa_list` pass → `Success! 3 passed, 0 failed.`
+  - staging: `plans_in_uae_by_default`, `moves_to_ksa_with_one_parameter`, `rejects_any_other_region` → `3 passed, 0 failed.`
+- `test-guardrails.sh` → `guardrail tests: 17 passed, 0 failed` (new: G7 copy in production, G7 non-KSA region in
+  production variables, G9 not Multi-AZ, G9 vault lock off, G9 ECS exec on).
+- `deploy.sh production abc` without `CONFIRM_PRODUCTION=yes` → `refusing: … (manual approved step)`, exit 2.
+- `bash -n verify-region.sh` → syntax ok (real run after apply).
+- Fix: G7 matched its own comment in monitoring/backup.tf — comments are now ignored; the G7 test uses a real block.
+
+## Open (after the Owner checklist)
+- First apply + steps 5–9 of `infra/envs/production/README.md`; paste `verify-region.sh` output and restore times here.
+
+## Log
+- 2026-12-07 claude-orch: card created
+- 2026-12-08 claude-devops: claimed; IaC + runbooks written, offline-validated; → review

@@ -10,6 +10,8 @@ infra/
                        ALB + HTTPS, CloudFront web, Secrets Manager names, GitHub OIDC deploy role
   monitoring/          alerts (CloudWatch → SNS → Owner e-mail), AWS Backup plan, restore drill  (T-0015)
   envs/staging/        STAGING — synthetic data only, AWS UAE (me-central-1) until KSA is live   (T-0014)
+  envs/production/     PRODUCTION — AWS KSA only, real data from Phase 3, never applied yet; audit trail,
+                       break-glass, manual approved deploys, verify-region.sh                         (T-0024)
   deploy/              deploy.sh + the deploy workflow spec                                          (T-0014)
   scripts/             check-guardrails.sh (+ its tests), validate.sh
                        (no local bash rights? run them in the `bash:5.2` image — see T-0014 card Evidence)
