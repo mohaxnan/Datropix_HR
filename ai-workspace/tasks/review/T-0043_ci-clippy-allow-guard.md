@@ -39,7 +39,8 @@ A plain allow attribute must not silently switch off the route/extractor guards 
 - `node --test .github/scripts/clippy-allow-guard.test.mjs` → 13/13 pass locally (Node 24), incl.
   `NEW allow in an unlisted file fails — fixture`, `the real backend/ passes with the allow-list from ci.yml`,
   `max=1: a second fallback allow in routes.rs fails`, `group switch-offs … fail even in a listed file`.
-- CI: PR #41 job `repo-guards` — see the PR checks (RESULT_41).
+- CI: PR #41 all checks PASS incl. `repo-guards` (13 tests + real backend scan) and ci-gate; same on PR #42
+  (run of head b1e6d3b+).
 
 ## Log
 - 2026-12-09 claude-orch: card created

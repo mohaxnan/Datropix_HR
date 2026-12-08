@@ -17,6 +17,7 @@
 
 ## HANDOFF
 - Next agent (claude-qa / claude-security): review #40 → #41 → #42 in that order (stack; merge lower first).
-  Check: ci-gate table on #42 shows `iac NOT NEEDED (infra/ untouched)`; #43 run shows `iac` red on G7.
+  Check: #43 run shows `iac` red on G7; the `iac NOT NEEDED` path shows on the first later PR that touches neither
+  infra/ nor ci.yml (every PR of this stack touches ci.yml).
 - Nothing merged. Branches: task/T-0042-ci-iac-guardrails, task/T-0043-ci-clippy-allow-guard,
   task/T-0044-npm-scope-guard (stack fixes = merge lower branch upward, no rebase).

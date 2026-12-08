@@ -34,7 +34,7 @@ Close the dependency-confusion risk (issue 2026-12-08_2300, claude-security).
 - `node --test .github/scripts/npm-scope-guard.test.mjs` → 9/9 pass locally, incl.
   `a registry copy of @datropix/* fails — fixture (the dependency-confusion case)` and
   `every tracked package-lock.json in this repo passes` (5 links: api-client, date-utils, design-tokens, i18n, web).
-- CI: PR #42 job `repo-guards` — see the PR checks (RESULT_42).
+- CI: PR #42 all checks PASS incl. `repo-guards` (npm-scope tests + both tracked lockfiles) and ci-gate.
 
 ## Log
 - 2026-12-09 claude-orch: card created
