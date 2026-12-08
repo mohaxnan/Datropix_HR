@@ -22,8 +22,9 @@ Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
   `vite.config.ts`, never sent to the browser; default `http://127.0.0.1:8080` = the API's default bind address).
 - Manual check against a local API: 1) start the API (`cargo run -p api`, listens on `API_BIND_ADDR`, default
   `127.0.0.1:8080`); 2) `npm run dev -w @datropix/web`; 3) the top bar shows "متصل / Connected". Stop the API →
-  within 60 s (or after "re-check") it shows "غير متاح / Unavailable" with a re-check button. A `/health` body with
-  `db: "unavailable"` (T-0035) shows "يعمل جزئياً / Partly working".
+  within 60 s (or after "re-check") it shows "غير متاح / Unavailable" with a re-check button. When the API runs but its
+  database does not (T-0035 contract: 503 `SERVICE_UNAVAILABLE`, `details: [{field: database, code: UNAVAILABLE}]`)
+  it shows "يعمل جزئياً / Partly working". Polling pauses while the tab is hidden and re-checks when it is shown again.
 
 ## Layout
 | Path | What |
