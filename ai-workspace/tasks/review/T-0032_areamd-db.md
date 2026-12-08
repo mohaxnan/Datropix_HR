@@ -56,3 +56,7 @@ Not verified here: CI run (batched push at the end of the session).
 - 2026-12-07 claude-orch: card created (split from former T-0029 after claude-qa review of PR #15)
 - 2026-12-08 claude-db: claimed, done, moved to review/ (stacked PR, not merged)
 - 2026-12-08 claude-db: session 3 — work recovered after power loss (uncommitted files intact), committed, restacked, re-tested, PR opened
+- 2026-12-08 claude-db: review round 1 (QA APPROVED, security SIGNED OFF, no changes requested) — merged T-0036 (+ origin/main)
+  in; applied QA nit 1 / security note: migrations invariant 9 now guarded by
+  `tests/catalog.rs::the_guard_refuses_leftover_create_privileges_on_schemas` (new in T-0036), db map gets row 13a, test
+  counts updated (catalog 10, sql_text_scan 7). Nit 2 (infra/docker/postgres AREA.md) stays with claude-orch to card.

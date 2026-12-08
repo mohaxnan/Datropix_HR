@@ -23,6 +23,10 @@
   - 43 db tests (36 on real Postgres); `TENANT_TABLES` entries carry insert fixtures → write isolation automatic.
 - Fix round 1 DONE (S1/S4/S5/S6 + QA 1–6), card back in review. Deferred by orch: S2, S3, S7, S8 (→ T-0036). /health AC → T-0035.
 - 2026-12-08: repo moved — public home is now **mohaxnan/Datropix_HR**, my PR is **#1** (old #14 in the archive repo is history).
+- 2026-12-08 late: PR #16 (T-0036, 0007 hardening) QA APPROVED + security SIGNED OFF; PR #17 (T-0032 AREA.md, stacked on #16)
+  APPROVED + SIGNED OFF. Round 1 done: main merged (BOARD conflict), scanner F1/N2 (AssertSqlSafe token, leaks,
+  QueryBuilder, format_args!, clause fragments), catalog F2 (`schema_privilege_problems`). Still needed for merge: Owner
+  sign-off (PROTOCOL §7) on #16, green ci-gate; #17 retargets to main after #16 merges.
   Main (T-0030 CI Postgres + T-0037 split) merged into my branch (fb6bb62), 108 tests green locally, pushed, CI watched.
   T-0009 APPROVED (qa + security), card in done/ on the branch, waits for the Owner's merge go.
 - 2026-12-08 (session 2): **T-0036 in REVIEW** (branch `task/T-0036-db-hardening`, stacked on T-0009) and **T-0032 in
@@ -86,6 +90,9 @@
 - Before redoing a merge, check `git log`: an interrupted earlier session may already have committed it — verify, don't repeat.
 - Sandbox: `git diff A B` with refs is blocked (refs read as paths); `git show --stat HEAD` on the merge commit works.
 - Owner rule: push in ONE batch at the end of a card step (fix + evidence + notebook + daily report together).
+- Heuristic scanners: test the new rule against the REAL tree before trusting it — upper-case ` SET ` hit a guard message
+  ("must SET search_path"); dropped it from the clause list.
+- Docker Desktop may be stopped and this session cannot start it → DB tests then rely on CI `rust` job; say so in Evidence.
 - PG17 refuses `ALTER DATABASE … SET app.tenant_id` (placeholder GUC) for a non-superuser DB owner (42501); `search_path` is allowed.
 - `CREATE OR REPLACE FUNCTION` needs ownership AND CREATE on the schema, even for an existing function.
 - Moving ids to DB-generated breaks every runtime INSERT that names `id` with 42501 — a negative test can then pass for the

@@ -33,7 +33,7 @@ The interface other areas see: table/column names, the grants per role, and the 
 | 6 | Grants are explicit and least-privilege (column-level where a column must stay immutable); no grant on global tables to runtime roles | schema guard + `tests/catalog.rs::the_guard_sees_column_level_grants_on_global_tables_and_views` + `tests/isolation.rs::a_membership_cannot_be_re_pointed_to_another_user_or_tenant` |
 | 7 | Definer functions: owner app_definer, `SET search_path = pg_catalog, public, pg_temp`, schema-qualified names, EXECUTE only as documented | schema guard (function part) + `tests/auth_functions.rs`, `tests/jobs.rs` |
 | 8 | Migrations never set a database default for `app.*` / `search_path` | `tests/catalog.rs::the_guard_refuses_database_defaults_for_the_tenant_setting_and_search_path` |
-| 9 | Any temporary privilege a migration grants (e.g. CREATE on public to app_definer) is revoked in the same file | manual check (review) |
+| 9 | Any temporary privilege a migration grants (e.g. CREATE on public to app_definer) is revoked in the same file | `tests/catalog.rs::the_guard_refuses_leftover_create_privileges_on_schemas` (CREATE on any schema for app_user / app_worker / app_definer) + manual check (review) for other privilege kinds |
 | 10 | No personal data, no secrets in any migration | manual check (review) |
 
 ## 4. How to change X safely
