@@ -10,6 +10,7 @@ infra/
   modules/network/     VPC, public/private subnets, NAT, S3 endpoint, flow logs
   modules/platform/    one whole environment: KMS keys, RDS PostgreSQL, S3, ECR, ECS Fargate,
                        ALB + HTTPS, CloudFront web, Secrets Manager names, GitHub OIDC deploy role
+  monitoring/          alerts (CloudWatch → SNS → Owner e-mail), AWS Backup plan, restore drill  (T-0015)
   envs/staging/        STAGING — synthetic data only, AWS UAE (me-central-1) until KSA is live   (T-0014)
   deploy/              deploy.sh + the deploy workflow spec                                          (T-0014)
   scripts/             check-guardrails.sh (+ its tests), validate.sh
@@ -32,7 +33,7 @@ infra/
 ## Validate (offline)
 ```
 bash infra/scripts/validate.sh          # terraform fmt -check + init -backend=false + validate (Docker)
-bash infra/scripts/check-guardrails.sh  # G1–G7 + G10 guardrails (list at the top of the script)
+bash infra/scripts/check-guardrails.sh  # G1–G8 + G10 guardrails (list at the top of the script)
 bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seeded violation
 ```
 

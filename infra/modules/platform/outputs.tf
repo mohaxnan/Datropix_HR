@@ -43,6 +43,14 @@ output "files_bucket" {
   value = aws_s3_bucket.files.bucket
 }
 
+output "files_bucket_arn" {
+  value = aws_s3_bucket.files.arn
+}
+
+output "api_log_group_name" {
+  value = aws_cloudwatch_log_group.service["api"].name
+}
+
 output "web_bucket" {
   value = aws_s3_bucket.web.bucket
 }

@@ -3,5 +3,6 @@ aws_region     = "me-central-1" # move to KSA: put the KSA code here AND in ksa_
 aws_account_id = "000000000000" # the staging AWS account
 api_domain     = "api.staging.example.sa"
 web_domain     = "app.staging.example.sa"
+alert_emails   = ["owner@example.sa"] # real address only in your local staging.tfvars
 # route53_zone_id = "Z0000000000000000000"  # only if DNS is hosted in Route 53
 # ksa_region_codes = ["<KSA region code once AWS publishes it>"]

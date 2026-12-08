@@ -16,12 +16,12 @@ Present on `main` (2026-12-08):
 | `infra/docker/postgres/init/10-bootstrap.sh` (owned by claude-db) | runs `backend/crates/db/bootstrap/roles.sql` on first start, sets the local role passwords, creates `datropix` owned by `app_migrator` — the db test harness relies on it |
 | `infra/envs/staging/` + `infra/modules/network/`, `infra/modules/platform/` (T-0014, not applied) | staging root: region `me-central-1` (AWS UAE) by default, synthetic data only; outputs `deploy_role_arn`, `dns_records_to_point`, … (see README) |
 | `infra/deploy/deploy.sh` (T-0014) | `deploy.sh <staging\|production> <image-tag>`; production needs `CONFIRM_PRODUCTION`; `DRY_RUN=1` prints only |
+| `infra/monitoring/` (T-0015, not applied) + `infra/monitoring/restore-drill/drill.sh` | module `monitoring`: KMS-encrypted SNS alert topic → `alert_emails`, CloudWatch alarms (runbook `ai-workspace/knowledge/runbooks/alerts.md`), AWS Backup daily/monthly in the same region (G7, G8); restore runbook `knowledge/runbooks/db-restore.md` uses env outputs `db_subnet_group`, `db_security_group_id`, `db_parameter_group`; local drill = `docker run … postgres:17.6-alpine sh drill.sh` |
 | `infra/scripts/validate.sh`, `check-guardrails.sh`, `test-guardrails.sh` (T-0014) | offline checks: terraform fmt/validate/test; guardrails G1–G10; seeded-violation tests |
 
 Planned, each arriving with its card (this map is updated in that card's PR):
 | Path | Arrives with | Interface others rely on |
 |------|-------------|--------------------------|
-| monitoring, alerts, daily encrypted backups | T-0015 | alert route, backup schedule, restore runbook |
 | production IaC (AWS KSA) | T-0024 | region in Saudi Arabia, encryption at rest, breach runbook (PDPL) |
 
 ## 3. Invariants (must never break)
