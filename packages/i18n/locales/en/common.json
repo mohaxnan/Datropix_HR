@@ -19,7 +19,7 @@
     "label": "System connection:",
     "checking": "Checking…",
     "ok": "Connected",
-    "degraded": "Partly working",
+    "degraded": "Data temporarily unavailable",
     "down": "Unavailable",
     "recheck": "Check the connection again"
   },

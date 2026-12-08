@@ -51,7 +51,8 @@ export async function checkApiHealth(client: ApiClient, signal?: AbortSignal): P
 
 /**
  * Checks the API on mount, then every `intervalMs` while the tab is visible; a tab that
- * becomes visible again re-checks at once. `recheck()` runs a check now.
+ * becomes visible again re-checks at once. `recheck()` runs a check now (background checks keep the
+ * last state shown); `manualRecheck()` is for the user's button: it shows `checking` until the answer.
  */
 export function useApiHealth(client: ApiClient, intervalMs: number = API_HEALTH_INTERVAL_MS) {
   const [state, setState] = useState<ApiHealthState>('checking');
@@ -94,5 +95,10 @@ export function useApiHealth(client: ApiClient, intervalMs: number = API_HEALTH_
     };
   }, [recheck, intervalMs]);
 
-  return { state, recheck };
+  const manualRecheck = useCallback(() => {
+    setState('checking');
+    recheck();
+  }, [recheck]);
+
+  return { state, recheck, manualRecheck };
 }

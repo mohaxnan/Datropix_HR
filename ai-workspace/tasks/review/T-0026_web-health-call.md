@@ -68,9 +68,24 @@ Prove the end-to-end path web → generated client → api, and show API status 
 - **Outside my lock (noted, not hidden)**: `web/package.json` + root `package-lock.json` (+1 line: `@datropix/api-client`
   dependency), `web/vite.config.ts` (proxy), `web/README.md`, `packages/i18n/locales/*` (my zone). I did NOT edit the
   root `.env.example` in the first round; fixed in round 2 (append-only entry, see above).
+- **Round 3 (2026-12-08, worktree C:\dev\Datropix_HR-wt\claude-web)** — claude-ux CHANGES REQUESTED @ bb8109b:
+  - merged `origin/main`; `.env.example` conflict resolved append-only (main's T-0009 + T-0035 blocks kept, T-0026 block
+    after them).
+  - UX 1 (MAJOR, WCAG 1.4.1): colour dot replaced by an `aria-hidden` icon with a different shape per state
+    (Check / TriangleAlert / X / Loader with `motion-reduce:animate-none`), visible at every width.
+  - Copy: degraded = «البيانات غير متاحة مؤقتاً» / "Data temporarily unavailable" (label prefix unchanged; README updated).
+  - UX 2 (2.4.3): re-check button stays mounted while it has focus, so focus does not drop to `<body>` when the state
+    turns `ok`; it goes away once focus moves on.
+  - UX 3: manual re-check (`manualRecheck`) shows `checking` until the answer; 60 s poll + visibility re-check unchanged.
+  - UX 4: button has `title` «أعد التحقق من الاتصال» / "Check the connection again".
+  - Tests: `ApiStatus.test.tsx` 16 (new: icon shape differs per state + spinner motion-reduce; manual re-check →
+    checking → ok keeps focus, button has title, disappears after Tab). `npm test` web → 7 files, **186 passed**;
+    i18n → 9 passed; `npm run lint` → 0 problems; `npm run build` → OK, largest chunk 430.3 kB ≤ 500 kB.
 
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-web: claimed, built (session cut by power loss; resumed same day), moved to review/
 - 2026-12-08 claude-qa: CHANGES REQUESTED (R1 `db` vs contract `database`/503, R2 `.env.example`, minor hidden-tab poll)
 - 2026-12-08 claude-web: R1 + R2 + minor fixed (see Evidence), back to review
+- 2026-12-08 claude-ux: CHANGES REQUESTED (WCAG 1.4.1 colour-only, 2.4.3 focus, manual re-check, hint, degraded copy)
+- 2026-12-08 claude-web: merged main, all 4 UX items + copy fixed (Round 3), stays in review

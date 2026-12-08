@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { describe, expect, it, vi } from 'vitest';
@@ -85,10 +85,65 @@ describe('ApiStatus', () => {
     expect(respond).toHaveBeenCalledTimes(2);
   });
 
-  it('shows partly working when the API answers 503 database UNAVAILABLE', async () => {
+  it('shows data temporarily unavailable when the API answers 503 database UNAVAILABLE', async () => {
     const status = renderStatus(createStubApiClient(databaseDown));
     await waitFor(() => expect(status).toHaveAttribute('data-state', 'degraded'));
-    expect(status).toHaveTextContent('يعمل جزئياً');
+    expect(status).toHaveTextContent('البيانات غير متاحة مؤقتاً');
+  });
+
+  it('gives each state a different icon shape, not only a colour (WCAG 1.4.1)', async () => {
+    let release: (response: Response) => void = () => {};
+    const shapes = new Map<string, string>();
+    const record = (status: HTMLElement) => {
+      const svg = status.querySelector('svg');
+      expect(svg).toHaveAttribute('aria-hidden', 'true');
+      shapes.set(status.getAttribute('data-state') ?? '', svg?.innerHTML ?? '');
+    };
+
+    const pending = renderStatus(createStubApiClient(() => new Promise<Response>((resolve) => (release = resolve))));
+    record(pending);
+    expect(pending.querySelector('svg')?.getAttribute('class')).toMatch(/motion-reduce:animate-none/);
+    release(jsonResponse(200, { status: 'OK', version: '1' }));
+    await waitFor(() => expect(pending).toHaveAttribute('data-state', 'ok'));
+    record(pending);
+    cleanup();
+
+    for (const [respond, expected] of [
+      [databaseDown, 'degraded'],
+      [() => Promise.reject(new TypeError('Failed to fetch')), 'down'],
+    ] as const) {
+      const status = renderStatus(createStubApiClient(respond));
+      await waitFor(() => expect(status).toHaveAttribute('data-state', expected));
+      record(status);
+      cleanup();
+    }
+
+    expect([...shapes.keys()].sort()).toEqual(['checking', 'degraded', 'down', 'ok']);
+    expect(new Set(shapes.values()).size).toBe(4);
+  });
+
+  it('manual re-check shows checking, keeps focus on the button when the answer is ok, and has a visible hint', async () => {
+    let release: (response: Response) => void = () => {};
+    const respond = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementation(() => new Promise<Response>((resolve) => (release = resolve)));
+    const status = renderStatus(createStubApiClient(respond), 'en');
+    await waitFor(() => expect(status).toHaveAttribute('data-state', 'down'));
+
+    const button = screen.getByRole('button', { name: 'Check the connection again' });
+    expect(button).toHaveAttribute('title', 'Check the connection again');
+    const user = userEvent.setup();
+    await user.click(button);
+    expect(status).toHaveAttribute('data-state', 'checking');
+
+    release(jsonResponse(200, { status: 'OK', version: '1' }));
+    await waitFor(() => expect(status).toHaveAttribute('data-state', 'ok'));
+    expect(button).toBeInTheDocument();
+    expect(button).toHaveFocus();
+
+    await user.tab();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('pauses polling while the tab is hidden and re-checks when it is visible again', async () => {
