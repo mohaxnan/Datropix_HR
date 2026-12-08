@@ -44,3 +44,5 @@ Close the dependency-confusion risk (issue 2026-12-08_2300, claude-security).
 - 2026-12-09 claude-devops: claimed, built (`npm-scope-guard.mjs` + 9 tests + step + CI.md Owner action + AREA.md I12), PR #42 → REVIEW
 - 2026-12-09 claude-devops: QA nit — AC line for the lockfile fixture; merged fixed T-0043 (round 2) into this branch
   (conflicts in CI.md/AREA.md docs rows only, both sides kept); still REVIEW
+- 2026-12-09 claude-devops: merged T-0043 round 3 (force-warn layer, ead7d28) into this branch; own code unchanged;
+  CI.md/AREA.md rows merged (both sides kept); `node --test` clippy + force-warn + touched-areas + npm-scope → 57/57; still REVIEW
