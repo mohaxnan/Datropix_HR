@@ -38,11 +38,18 @@ Run the infra guardrails in CI on every PR touching infra/**.
   must become "job `iac`" once #40 merges — small claude-devops edit, needs an `infra/**` lock.
 
 ## Evidence
-- Green run on PR #40: https://github.com/mohaxnan/Datropix_HR/actions/runs/48135829400 — RESULT_40
+- Green run on PR #40: https://github.com/mohaxnan/Datropix_HR/actions/runs/48136505398 — `iac` PASS (57 s):
+  production validate + 10/10 tftests, staging validate + 3/3, modules/network + monitoring validated alone,
+  modules/platform via both env roots, guardrails 36/36; ci-gate PASS. (First run 48135829400 red on
+  modules/platform — the configuration_aliases case, fixed in 2a16c62.)
 - Red demo (draft PR #43, `demo/T-0042-red-seeded-region`, adds `variable "dr_region" { default = "me-central-1" }`
-  to `infra/envs/production/variables.tf`): https://github.com/mohaxnan/Datropix_HR/actions/runs/48135950145 — RESULT_43
+  to `infra/envs/production/variables.tf`): https://github.com/mohaxnan/Datropix_HR/actions/runs/48136503973 —
+  `iac` FAIL at "Guardrails G1–G10": `FAIL G7: production variables.tf mentions a non-KSA region`
+  (35 passed, 1 failed = "real infra passes"); ci-gate FAIL `iac FAIL (failure)`.
   PR #43 closed and branch deleted after the run.
-- NOT NEEDED path: PRs that do not touch infra/ (e.g. #42) show `iac NOT NEEDED (infra/ untouched)` in the ci-gate table.
+- NOT NEEDED path: every PR of this stack touches `ci.yml`, so `iac` runs on all of them by design. The skip path
+  (`iac NOT NEEDED (infra/ untouched)` in the ci-gate table) shows on the first PR after the merge that touches
+  neither infra/ nor ci.yml — reviewer: check it there (same jq pattern as the proven docs-only skip of T-0028).
 - Local: Terraform/Docker could not be run in this session (permission prompts, non-interactive) → CI is the proof.
 
 ## Log
