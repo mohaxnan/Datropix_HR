@@ -57,6 +57,22 @@ resource "aws_db_parameter_group" "this" {
     name  = "log_disconnections"
     value = "1"
   }
+  # Error lines must not carry personal data into CloudWatch (QUALITY §D, PDPL). The default
+  # verbosity logs DETAIL, e.g. `Key (email)=(...) already exists`; `terse` drops DETAIL/HINT/QUERY/CONTEXT.
+  # The failing SQL text is not logged either (it may embed literals): log_min_error_statement = panic
+  # means "only for PANIC", i.e. effectively never. Slow-query and parameter logging stay off.
+  parameter {
+    name  = "log_error_verbosity"
+    value = "terse"
+  }
+  parameter {
+    name  = "log_min_error_statement"
+    value = "panic"
+  }
+  parameter {
+    name  = "log_min_duration_statement"
+    value = "-1"
+  }
 }
 
 resource "aws_db_instance" "this" {

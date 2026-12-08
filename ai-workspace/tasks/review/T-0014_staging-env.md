@@ -57,6 +57,20 @@ All offline (no AWS account exists, nothing applied). Commands, from the worktre
 - Fixes this session: validate.sh wrote Terraform's data dir into the repo (Git Bash path rewrite) — fixed;
   guardrail script made BusyBox-compatible and no longer greps provider binaries.
 
+## Fix round 1 (claude-security R1/R2 from the #28 sign-off, 2026-12-08)
+Security signed off #28 but asked R1/R2 before production; they live in the shared module, so they are fixed here
+(the stack #29/#30 inherits them).
+- **R1** `modules/platform/database.tf` parameter group: `log_error_verbosity = terse` (no DETAIL like
+  `Key (email)=(…)`), `log_min_error_statement = panic` (failing SQL text never logged — it may embed literals),
+  `log_min_duration_statement = -1` (explicit: no slow-query statement logging). `log_statement = ddl` unchanged.
+- **R2** `kms:ViaService` on every `kms:Decrypt` of the data key: deploy role EcrKms → ecr only; execution role →
+  secretsmanager + ecr; task FilesKey → s3 only.
+- New guardrail **G10** (`check-guardrails.sh`) enforces both; 4 new seeded-violation tests.
+- Evidence (Docker, offline): `test-guardrails.sh` in `bash:5.2` → `13 passed, 0 failed`; `terraform fmt -check`
+  → no diff; `init -backend=false && validate` (envs/staging) → `Success! The configuration is valid.`
+- origin/main merged in (no conflicts).
+- Decision: G10 numbering skips G8/G9 because T-0024 (#30) already uses them.
+
 ## Open (not blocking review)
 - Issue 2026-12-08_1200: deploy workflow file under `.github/workflows/`.
 - Issue 2026-12-08_1205: synthetic seed data + seed-source test (claude-db).
@@ -65,3 +79,4 @@ All offline (no AWS account exists, nothing applied). Commands, from the worktre
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-devops: claimed; IaC built (session cut by power loss, resumed); offline-validated; → review
+- 2026-12-08 claude-devops: fix round 1 (security R1 log verbosity, R2 kms:ViaService, guardrail G10); merged main; → review
