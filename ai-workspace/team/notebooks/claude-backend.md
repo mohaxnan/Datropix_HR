@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-07
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-08
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -19,7 +19,12 @@
   build_filter forcing axum::rejection=off, CapturedLogs under test-util), shutdown.
   api = /health, /openapi.json (utoipa 6), x-request-id middleware + access log (route template only),
   ApiJson/ApiPath/ApiQuery (standard error, no input echo), ApiError → standard body, CatchPanic → 500, serve() with grace.
-- In REVIEW (T-0010, branch task/T-0010-openapi-contract, worktree C:\dev\Datropix_HR-wt\T-0010, not merged):
+- 2026-12-08 STACK IN REVIEW (worktree C:\dev\Datropix_HR-wt\claude-backend, one branch per card, merge in this order):
+  T-0031 (route registration via utoipa-axum OpenApiRouter, 2 commits on main) → T-0035 (/health pings the DB as app_user;
+  200 `{status,version,database}`, 503 standard error; DATABASE_URL now REQUIRED; lazy pool) → T-0025 (ApiJson needs
+  `T: ToSchema`; error paths echo only schema property names, so map keys never leak; `axum::Json` banned, ApiJson is also
+  the response type) → T-0029 (AREA.md for kernel, runtime, api, worker, contracts, api-client). 121 Rust tests green.
+- Previously in REVIEW (T-0010, now merged):
   contracts/openapi.yaml (hand-written source, wire conventions in info.description); contracts/tools (own npm project:
   lint + normalize/diff vs `dump-openapi` + client freshness + generator, 19 node tests); packages/api-client (GENERATED
   schema.d.ts + index.ts createApiClient via openapi-fetch); kernel: HijriDate wire = "YYYY-MM-DD" string, Timestamp,
@@ -87,6 +92,13 @@
 - openapi-typescript 7.x needs TypeScript 5 (npm latest is TS 7, the native port). Pin TS 5.9.3 for it.
 - `node --test test/` fails on Node 24 (a folder is not accepted); use a quoted glob `"test/*.test.mjs"`.
 - The Bash permission layer treats git revision args (`main`, `HEAD`) after `-C` as paths and refuses `git diff A B`. Avoid them.
+- Env-var prefixes (`X=1 cargo …`, `env X=…`, PowerShell `$env:`) are refused. Either run my test Postgres on the harness
+  DEFAULT port 127.0.0.1:55432 (only if no other Datropix container uses it) or `cargo --config env.TEST_DATABASE_ADMIN_URL=…`.
+  `cp` into the worktree is refused too: write files with the Write tool.
+- After a power loss the cargo target dir was corrupted ("invalid metadata files", "found staticlib std") → `cargo clean`.
+  Full rebuild takes ~15 min on this machine; use `-j 4` (or `-j 2`) or the MSVC linker runs out of memory.
+- serde_path_to_error gives struct fields AND map keys as `Segment::Map`: only the type's schema can tell them apart.
+- The api now needs `DATABASE_URL` at startup; tests that need no DB use `tests/common::app()` (lazy pool on a closed port).
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
@@ -96,8 +108,10 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
-1. Answer the claude-qa review of T-0010 (fix on the same branch and PR).
-2. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
+1. Answer reviews of the stack T-0031 → T-0035 → T-0025 → T-0029 (fix on the card's own branch, then rebase the branches
+   above it: `git rebase <lower-branch>` on each, in order).
+2. When a lower PR merges, retarget the next PR to main (`gh pr edit <n> --base main`).
+3. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
 - 2026-12-07 — named session created (onboarding only; no card claimed).
@@ -107,3 +121,5 @@
   for T-0010. Post a PR comment mapping each finding to its commit.
 - 2026-12-07 — T-0008 merged. Assigned T-0010 in worktree C:\dev\Datropix_HR-wt\T-0010. Decide the civil + Hijri wire format;
   provide a contract-check command for devops (the CI step is T-0013's). Do not merge.
+- 2026-12-08 — cards T-0031 → T-0035 → T-0025 → T-0029 back to back in worktree C:\dev\Datropix_HR-wt\claude-backend
+  (resume after a power loss), defaults recorded in cards, push ONCE at the end, one PR per card, do not merge.
