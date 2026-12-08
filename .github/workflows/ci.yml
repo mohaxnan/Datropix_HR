@@ -40,6 +40,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       heavy: ${{ steps.classify.outputs.heavy }}
+      infra: ${{ steps.classify.outputs.infra }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,26 +48,40 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Docs-only change? (decides whether rust / node / contract run)
+      - name: Docs-only change? (decides whether rust / node / contract run) · infra touched? (decides iac)
         id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "heavy=true" >> "$GITHUB_OUTPUT"
-            echo "### Change scope: $EVENT_NAME event, full pipeline (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
+            echo "infra=true" >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           git diff -z --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.z"
-          docs=0; other=0
+          docs=0; other=0; infra=0
           while IFS= read -r -d '' path; do
             case "$path" in
               *$'\n'*) other=$((other + 1)) ;;               # odd names never count as docs
               ai-workspace/*|*.md) docs=$((docs + 1)) ;;
               *) other=$((other + 1)) ;;
             esac
+            # iac (T-0042) runs when infra/ changes (any file, docs included: the guardrails read every file)
+            # or when this workflow changes (the job itself may have been edited).
+            case "$path" in
+              infra/*|.github/workflows/ci.yml) infra=$((infra + 1)) ;;
+            esac
           done < "$RUNNER_TEMP/changed.z"
-          echo "changed paths: docs=$docs other=$other"
+          echo "changed paths: docs=$docs other=$other infra=$infra"
+          if [ "$infra" -gt 0 ]; then
+            echo "infra=true" >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $infra path(s) under infra/ or ci.yml → iac runs" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "infra=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=iac NOT NEEDED::no path under infra/ (and not ci.yml) changed. ci-gate lists iac as NOT NEEDED (not as passed)."
+            echo "### Change scope: infra/ untouched → iac NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ "$other" -eq 0 ] && [ "$docs" -gt 0 ]; then
             echo "heavy=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=rust / node / contract NOT NEEDED::all $docs changed path(s) are under ai-workspace/ or *.md. ci-gate lists them as NOT NEEDED (not as passed)."
@@ -305,6 +320,80 @@ jobs:
           npm ci
           npm run contract:check
 
+  # IaC checks (T-0042, infra/AREA.md §5). Fully OFFLINE: no cloud credentials, no secrets.*, no state, no
+  # backend (init -backend=false); `terraform test` plans with the mock providers in envs/<env>/tests/.
+  # Same checks as infra/scripts/validate.sh + test-guardrails.sh (G1–G10, each proven by a seeded violation),
+  # but with a native Terraform binary instead of Docker. Runs only when infra/ or this file changed.
+  iac:
+    name: iac
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+      CHECKPOINT_DISABLE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No cloud credentials in this job
+        run: |
+          leaked=$(env | cut -d= -f1 | grep -E '^(AWS_|ARM_|GOOGLE_|TF_VAR_|TF_TOKEN_)' || true)
+          if [ -n "$leaked" ]; then echo "::error::the iac job must run without cloud credentials, found: $leaked"; exit 1; fi
+          echo "OK: no AWS_/ARM_/GOOGLE_/TF_VAR_/TF_TOKEN_ variable set"
+
+      # Same minor line as infra/scripts/validate.sh (hashicorp/terraform:1.13). Wrapper off: plain exit codes.
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.13.5
+          terraform_wrapper: false
+
+      - name: terraform fmt -check (all of infra/)
+        run: terraform -chdir=infra fmt -recursive -check -diff
+
+      - name: init (no backend) + validate + test, every env root and module
+        run: |
+          export TF_PLUGIN_CACHE_DIR="$RUNNER_TEMP/tf-plugin-cache"
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          # Every directory holding *.tf files is a root or a module: envs/*, modules/*, monitoring.
+          mapfile -t dirs < <(find infra -name '*.tf' -not -path '*/.terraform/*' -printf '%h\n' | sort -u)
+          [ "${#dirs[@]}" -gt 0 ] || { echo "::error::no Terraform directory found under infra/"; exit 1; }
+          {
+            echo "### iac: Terraform $(terraform version -json | jq -r .terraform_version)"
+            echo "| Directory | init | validate | test |"
+            echo "|-----------|------|----------|------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for dir in "${dirs[@]}"; do
+            echo "::group::$dir"
+            # Env roots commit their lock file: never let CI change it. Modules have none (the env root pins).
+            lock=(); lockmsg="no lock (module)"
+            if [ -f "$dir/.terraform.lock.hcl" ]; then lock=(-lockfile=readonly); lockmsg="lockfile=readonly"; fi
+            terraform -chdir="$dir" init -backend=false -no-color "${lock[@]}" >"$RUNNER_TEMP/init.log" 2>&1 \
+              || { cat "$RUNNER_TEMP/init.log"; echo "::error title=terraform init failed::$dir"; exit 1; }
+            terraform -chdir="$dir" validate -no-color \
+              || { echo "::error title=terraform validate failed::$dir"; exit 1; }
+            tested="no tests/ folder"
+            if [ -d "$dir/tests" ]; then
+              terraform -chdir="$dir" test -no-color \
+                || { echo "::error title=terraform test failed::$dir"; exit 1; }
+              tested="PASS"
+            fi
+            echo "::endgroup::"
+            echo "| \`$dir\` | ok ($lockmsg) | PASS | $tested |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Guardrails G1–G10 (real infra passes, every seeded violation fails)
+        run: |
+          set +e
+          bash infra/scripts/test-guardrails.sh | tee "$RUNNER_TEMP/guardrails.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "### Guardrails: $(tail -n1 "$RUNNER_TEMP/guardrails.log")" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
   # Public-repo guard (T-0037, ADR-0015): files that live ONLY in the private companion repo
   # (MOHAM-ALT/Datropix_HR-private) must never be tracked here. See ai-workspace/PRIVATE-REPO.md.
   # Patterns are extended regexes over `git ls-files` output. Do not weaken this list; remove the file instead.
@@ -428,7 +517,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, node, contract, private-paths, touched-areas]
+    needs: [changes, rust, node, contract, iac, private-paths, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -438,11 +527,14 @@ jobs:
         run: |
           verdicts=$(jq -r '
             (.changes.result == "success" and .changes.outputs.heavy == "false") as $docs_only
+            | (.changes.result == "success" and .changes.outputs.infra == "false") as $no_infra
             | to_entries[]
             | .key as $job | .value.result as $result
             | if $result == "success" then "\($job)\tPASS"
               elif $result == "skipped" and $docs_only and ($job | IN("rust", "node", "contract"))
                 then "\($job)\tNOT NEEDED (docs-only change: ai-workspace/ or *.md)"
+              elif $result == "skipped" and $no_infra and $job == "iac"
+                then "\($job)\tNOT NEEDED (infra/ untouched)"
               else "\($job)\tFAIL (\($result))"
               end' <<<"$RESULTS")
           {
@@ -457,5 +549,5 @@ jobs:
             exit 1
           fi
           if grep -q $'\tNOT NEEDED' <<<"$verdicts"; then
-            echo "::notice title=ci-gate passed WITHOUT build/test jobs::docs-only change; rust, node and contract were not needed and did not run."
+            echo "::notice title=ci-gate passed WITHOUT some jobs::the jobs marked NOT NEEDED above did not run (docs-only change and/or infra/ untouched)."
           fi
