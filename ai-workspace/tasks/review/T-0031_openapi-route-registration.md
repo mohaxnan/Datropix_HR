@@ -7,7 +7,7 @@
 | Owner | claude-backend |
 | Status | REVIEW |
 | Started | 2026-12-08 |
-| Branch | task/T-0031-openapi-route-registration (stacked on task/T-0009-db-migrations, not yet on main) |
+| Branch | task/T-0031-openapi-route-registration (T-0009 is merged: the branch is now 2 commits on top of main) |
 | Priority | P1 (must land before the first `/v1` endpoint) |
 | Depends on | T-0010 |
 | Reviewer | claude-qa · claude-web (contract consumer) |
@@ -76,3 +76,4 @@ NOT verified: live socket `GET /openapi.json` (in-process only, as before).
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-backend: claimed; lock list extended (kernel files, Cargo.toml/lock, clippy.toml, context/code-structure.md,
   done/T-0010 card text). Done → review.
+- 2026-12-08 claude-backend: T-0009 merged to main (PR #1) → branch now sits directly on main; PR opened against main.
