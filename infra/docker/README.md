@@ -2,6 +2,7 @@
 
 What lives here: Docker Compose files for LOCAL development only. DB parts owned by claude-db (T-0009),
 everything else by claude-devops. No real secrets, no real personal data — ever.
+Change map (invariants, what others rely on): [../AREA.md](../AREA.md).
 
 | File | What |
 |------|------|

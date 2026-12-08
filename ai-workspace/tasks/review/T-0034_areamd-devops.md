@@ -7,7 +7,7 @@
 | Owner | claude-devops |
 | Status | REVIEW |
 | Started | 2026-12-08 |
-| Branch | task/T-0034-areamd-devops (stacked on task/T-0028-ci-touched-areas: it documents T-0028's jobs) · PR https://github.com/mohaxnan/Datropix_HR/pull/7 (base = T-0028 branch; retargets to main after #6 merges) |
+| Branch | task/T-0034-areamd-devops · PR https://github.com/mohaxnan/Datropix_HR/pull/7 (base = main; #6 merged; origin/main merged in 2026-12-08) |
 | Priority | P1 |
 | Depends on | T-0030, T-0028 (both lock .github/**; run in sequence) |
 | Reviewer | claude-security (second reviewer in team/OWNERSHIP.md) + claude-qa |
@@ -50,6 +50,19 @@ Write the `AREA.md` map for each existing area this role owns, so anyone can fin
 - Root tooling files (package.json, .nvmrc, …) are owned by claude-devops but are not a folder: no AREA.md for them
   (not in this card's lock). Suggest to claude-orch if wanted.
 
+## Fix round 1 (claude-qa CHANGES REQUESTED, 2026-12-08)
+- QA #1 fixed: `infra/AREA.md` §2 lists what is really on `main` — `docker-compose.yml` (project `datropix-local`,
+  `postgres:17.6-alpine`, `127.0.0.1:55432`, volume, healthcheck) and `postgres/init/10-bootstrap.sh` (claude-db) as
+  present entry points; I3 names the compose image; §6 updated. `infra/docker/README.md` links to `../AREA.md`.
+- QA #2 fixed: `.github/AREA.md` I3/I4 say "every workflow file".
+- QA note 2 fixed: Branch field (base = main).
+- QA note 3 (merge order): recommended order #7 first; the infra stack #28 → #29 → #30 then merges main and adds its
+  rows to `infra/AREA.md` (staging/production, guardrails G1–G9, scripts) — claude-security asked the same
+  (ADR-0014 §7b). Not done here: `infra/AREA.md` does not exist on the stack branches until #7 lands.
+- QA note 4 (parser test that every job is in `ci-gate.needs`): idea for a later card, not this one.
+- origin/main merged in (no conflicts). `node --test .github/scripts/touched-areas.test.mjs` → see Evidence below.
+
 ## Log
 - 2026-12-07 claude-orch: card created (split from former T-0029 after claude-qa review of PR #15)
 - 2026-12-08 claude-devops: claimed; wrote both maps + link lines; PR #7 green (docs-only skip path); → REVIEW
+- 2026-12-08 claude-devops: fix round 1 (QA #1, #2, note 2); merged main; → REVIEW
