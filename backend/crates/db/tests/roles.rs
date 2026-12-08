@@ -1,0 +1,122 @@
+//! Role attributes and ownership (ADR-0002 A1.2, A1.6 b · CONSTRAINTS rule 6).
+#![allow(clippy::unwrap_used, clippy::expect_used)] // Test helpers: a failure is a test failure.
+
+use db::roles;
+use db::testing::TestDb;
+
+#[tokio::test]
+async fn no_app_role_is_privileged_and_only_the_migrator_and_definer_own_objects() {
+    let db = TestDb::create().await;
+    let admin = db.admin_pool().await;
+
+    let attributes: Vec<(String, bool, bool, bool, bool, bool, bool)> = sqlx::query_as(
+        "SELECT rolname::text, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication, rolcanlogin
+         FROM pg_roles WHERE rolname = ANY ($1) ORDER BY 1",
+    )
+    .bind([roles::MIGRATOR, roles::USER, roles::WORKER, roles::DEFINER])
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    assert_eq!(attributes.len(), 4, "all four roles exist");
+    for (role, superuser, bypass_rls, create_db, create_role, replication, can_login) in attributes
+    {
+        assert!(!superuser, "{role} is SUPERUSER");
+        assert!(!bypass_rls, "{role} has BYPASSRLS");
+        assert!(
+            !create_db && !create_role && !replication,
+            "{role} has extra attributes"
+        );
+        assert_eq!(can_login, role != roles::DEFINER, "{role}: LOGIN attribute");
+    }
+
+    // Runtime roles own nothing at all; app_definer owns no relation (only its functions).
+    for role in [roles::USER, roles::WORKER, roles::DEFINER] {
+        let owned_relations: Vec<String> =
+            sqlx::query_scalar("SELECT relname::text FROM pg_class WHERE relowner = $1::regrole")
+                .bind(role)
+                .fetch_all(&admin)
+                .await
+                .unwrap();
+        assert!(
+            owned_relations.is_empty(),
+            "{role} owns {owned_relations:?}"
+        );
+    }
+    for role in [roles::USER, roles::WORKER] {
+        let owned_functions: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM pg_proc WHERE proowner = $1::regrole")
+                .bind(role)
+                .fetch_one(&admin)
+                .await
+                .unwrap();
+        assert_eq!(owned_functions, 0, "{role} owns functions");
+    }
+
+    // Every relation in every user schema is owned by app_migrator.
+    let foreign_owned: Vec<String> = sqlx::query_scalar(
+        "SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+           AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp\\_%'
+           AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+           AND c.relowner <> 'app_migrator'::regrole",
+    )
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    assert!(
+        foreign_owned.is_empty(),
+        "not owned by app_migrator: {foreign_owned:?}"
+    );
+
+    // The runtime roles are not members of any other role (no inherited rights).
+    let memberships: Vec<String> = sqlx::query_scalar(
+        "SELECT member::regrole::text || ' in ' || roleid::regrole::text FROM pg_auth_members
+         WHERE member IN ('app_user'::regrole, 'app_worker'::regrole)",
+    )
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    assert!(
+        memberships.is_empty(),
+        "runtime role memberships: {memberships:?}"
+    );
+
+    admin.close().await;
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_runtime_roles_really_log_in_as_themselves_and_cannot_escalate() {
+    let db = TestDb::create().await;
+    for role in [roles::USER, roles::WORKER] {
+        let pool = db.raw_pool_as(role).await;
+        let (current, superuser): (String, String) =
+            sqlx::query_as("SELECT current_user::text, current_setting('is_superuser')")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(current, role);
+        assert_eq!(superuser, "off");
+
+        for forbidden in [
+            "SET ROLE app_migrator",
+            "SET ROLE app_definer",
+            "CREATE TABLE escape_hatch (id int)",
+            "ALTER TABLE demo_notes DISABLE ROW LEVEL SECURITY",
+            "ALTER TABLE demo_notes NO FORCE ROW LEVEL SECURITY",
+            "DROP POLICY tenant_isolation ON demo_notes",
+            "SELECT * FROM job_claims",
+            "SELECT * FROM sessions",
+            "SELECT migration_assign_definer('auth_find_user(text)', ARRAY['app_user'])",
+        ] {
+            let error = sqlx::query(forbidden).execute(&pool).await.unwrap_err();
+            let state = db::DbError::from(error).sqlstate().unwrap_or_default();
+            assert_eq!(
+                state, "42501",
+                "{role}: `{forbidden}` must be refused (got {state})"
+            );
+        }
+        pool.close().await;
+    }
+    db.drop_database().await;
+}

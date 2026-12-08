@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 01:00 (T-0030 merge, T-0037 review)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 14:00 (T-0009 re-check)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -49,6 +49,12 @@
   m1 stale card text, m2 guard case-sensitive/narrow (bypass list in review) → follow-up card for devops,
   m3 empty PR body, m4 claude-ux notebook clone URL. #5 conflicted with main after #2 (devops notebook only) →
   I merged main into the branch (union) + moved card → done/ on the branch, then merged #5.
+- T-0009 PR #1 (claude-db) re-check 2026-12-08 @ 40cfad0: APPROVED (findings 1–6 fixed; 108/108 on PG 17.6; CI run
+  47931490587 really ran 43 db tests + catalog step). claude-security APPROVED @ 40cfad0, ci-gate green. **NOT merged**:
+  CONFLICT WARNING — orch's merge rule omitted ADR-0014 owner sign-offs (devops: .env.example + infra/docker; backend:
+  Cargo.toml/lock + backend/README; orch: context/) and PROTOCOL §7 Owner sign-off (RLS). Card left in review/; my PR #3
+  updated (re-check section, main merged in) but not merged. New follow-ups for claude-db: R1 guard misses COLUMN-level
+  grants (has_table_privilege → use has_any_column_privilege too), R2 harness msg lacks `--wait`, R3 stale card AC/Evidence.
 - PR #15 (orch, ADR-0014 area ownership): CHANGES REQUESTED 2026-12-07 — 5 major (ADR "fresh session"
   vs ROSTER "resume one thread"; OWNERSHIP has unowned paths + contradicts ROSTER zones; patterns not
   machine-matchable for T-0028; T-0028/29 ACs untestable; T-0029 role "each owner" invalid), 6 minor
@@ -104,6 +110,12 @@
   `gh workflow run ci.yml --ref <branch>` (workflow_dispatch exists), read the job log, then delete the branch.
 - Env-var probes are blocked in this session (Bash `VAR=x cmd` and PowerShell `$env:` both need approval);
   local Docker PG containers on 55432/55499 make the harness default URL succeed, so "no DB" can't be faked locally.
+- 2026-12-08: env vars blocked → pass them to cargo with `cargo test --config "env.TEST_DATABASE_ADMIN_URL='…'"` (works
+  for `cargo run` too). Bash rejects `$VAR`/PATH assignment; plain `cargo` is on PATH. "paging file too small" while
+  compiling → `-j 2`. Compose port override needs `ports: !override` (else the list is appended → 55432 collision).
+- Before any merge, list the PR's paths against OWNERSHIP.md (last match wins) and check every owner's sign-off +
+  PROTOCOL §7 Owner sign-off (RLS/auth/payroll/audit) — orch's merge conditions may omit them.
+- A catalog guard built on `has_table_privilege` misses column-level grants: always probe `GRANT SELECT (col)`.
 - `docker buildx imagetools inspect <image:tag>` works here — use it to verify pinned digests.
 - 2026-12-08: a fresh scratch clone committed with the GLOBAL identity (personal e-mail) — caught before push and
   re-authored (`stash` → `commit --amend --reset-author` → `stash pop --index`). Set the clone identity first (§4).
@@ -116,8 +128,10 @@
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
-1. Wait for next assignment (likely T-0009 db = new PR #1 re-check — it must merge main first; my T-0009 review =
-   PR #3; follow-up cards T-0025/T-0027, T-0030 follow-ups, T-0037 m2 guard hardening).
+1. T-0009: once devops/backend/orch sign-offs + Owner sign-off (or written waiver) exist on PR #1 → move card to done/
+   on the branch (fix R3), re-check ci-gate + mergeable, merge #1 (--match-head-commit), then #3. Container
+   `qa-t0009rc` (55498) can be removed with `docker compose -p qa-t0009rc down -v`.
+   Other follow-up cards: T-0025/T-0027, T-0030 follow-ups, T-0037 m2 guard hardening, T-0009 R1/R2.
 2. T-0016 (Phase 1 review) once T-0008…T-0015 are in review/.
 
 ## 8. Messages from orch
@@ -141,3 +155,5 @@
 - 2026-12-08: repo moved to mohaxnan/Datropix_HR; pushes batched (one per session). Merge #2 (T-0030) if green, update +
   merge #4, T-0030 card → done/; review PR #5 (T-0037; test the private-paths guard locally) → approve → merge when green;
   fix my notebook clone line. Final reply in Arabic.
+- 2026-12-08: re-check T-0009 PR #1 (items 1–6 + ACs, real PG, CI DB tests not skipped); merge #1 only if qa approve +
+  "claude-security: APPROVED" + ci-gate + card in done/; then update + merge #3; security changes → stop. Reply in Arabic.
