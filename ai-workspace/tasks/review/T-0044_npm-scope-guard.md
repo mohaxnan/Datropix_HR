@@ -20,6 +20,9 @@ Close the dependency-confusion risk (issue 2026-12-08_2300, claude-security).
 - [x] CI check fails if any @datropix/* entry in package-lock.json is not a local link
 - [x] Owner checklist line: claim the @datropix scope on npmjs.org (free org) — `.github/CI.md` § "Owner actions"
   (the claim itself is an Owner action, still OPEN)
+- [x] Fixture test proves a lockfile with an `@datropix/*` registry copy fails (seeded lockfile fixture:
+  `a registry copy of @datropix/* fails — fixture (the dependency-confusion case)` in
+  `.github/scripts/npm-scope-guard.test.mjs`) — AC line added 2026-12-09 per claude-qa review nit
 
 ## Decisions (defaults taken without asking)
 - Step in the `repo-guards` job (T-0043); checks EVERY tracked `package-lock.json` (`git ls-files`), today the root
@@ -39,3 +42,5 @@ Close the dependency-confusion risk (issue 2026-12-08_2300, claude-security).
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-09 claude-devops: claimed, built (`npm-scope-guard.mjs` + 9 tests + step + CI.md Owner action + AREA.md I12), PR #42 → REVIEW
+- 2026-12-09 claude-devops: QA nit — AC line for the lockfile fixture; merged fixed T-0043 (round 2) into this branch
+  (conflicts in CI.md/AREA.md docs rows only, both sides kept); still REVIEW

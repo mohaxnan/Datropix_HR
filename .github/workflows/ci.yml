@@ -426,7 +426,8 @@ jobs:
       # T-0043: the route rule (T-0031) and the extractor rule (T-0025) are clippy disallowed_methods /
       # disallowed_types in backend/clippy.toml; an allow/expect switches them off. Only the files below may.
       # THE ALLOW-LIST LIVES HERE ON PURPOSE: a new line is a visible diff that needs claude-devops AND
-      # claude-security sign-off. Groups (clippy::all, clippy::style) and *.toml switch-offs are never allowed.
+      # claude-security sign-off. Groups (clippy::all, clippy::style, rustc `warnings`), macro-built lint
+      # attributes, #[path] and *.toml switch-offs (incl. repo-root .cargo/config) are never allowed.
       # Format: <glob> = <lint>[, <lint>] [max=<n>]   (see .github/scripts/clippy-allow-guard.mjs)
       - name: No new allow(clippy::disallowed_*) in backend/
         env:

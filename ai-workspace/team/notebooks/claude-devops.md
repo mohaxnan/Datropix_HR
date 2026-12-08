@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (infra fix round 2)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (T-0043 round 2)
 
 ## 0. Quick state (2026-12-08, newest — overrides older lines below)
 - Repo `mohaxnan/Datropix_HR` is **PUBLIC**; T-0030 + T-0037 are DONE and merged (main 86206f2). Branch protection
@@ -176,7 +176,17 @@
 - 2026-12-09 (Owner via orch): T-0042, T-0043, T-0044 back to back, stacked (.github/**), push once, no merge, do NOT
   edit BOARD.md (PROTOCOL §5, PR #36) — only my card files.
 
+- 2026-12-09 (Owner via orch): fix #41 per QA + security (missed switch-off forms, detail in private security report
+  2026-12-09 — never copy it here), AC line on T-0044 card, merge fixed #41 into #42, propose clippy.toml second
+  reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
+
 ## 9. Session log
+- 2026-12-09 (T-0043 round 2, worktree `claude-devops-t0042`) — clippy guard now lexes Rust (comments/strings blanked),
+  never-allows rustc `warnings`, `$`-built lint attrs + lint names outside attributes, `#[path]`, TOML lints in any
+  spelling, repo-root `.cargo/config`; 18/18 tests. T-0044: AC line for lockfile fixture; fixed T-0043 merged in
+  (docs-row conflicts only), 27/27 across both suites. T-0044 branch is checked out in worktree `claude-devops` →
+  worked detached and pushed by ref; that worktree's local branch is now BEHIND origin (pull before using it).
+  Lesson: `$(#[$meta])*` pass-through is a normal idiom (kernel ids.rs) — don't flag `#[$x]`, scan the caller's tokens.
 - 2026-12-09 (CI guards) — T-0042 PR #40 (job `iac`: offline fmt/validate/test every infra dir + guardrails, in
   ci-gate, NOT NEEDED when infra/ untouched; demo red PR #43), T-0043 PR #41 (job `repo-guards`: clippy
   disallowed_* switch-offs only on the ci.yml allow-list, 13 tests), T-0044 PR #42 (@datropix/* must be workspace

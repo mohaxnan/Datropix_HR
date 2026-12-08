@@ -33,7 +33,17 @@ A plain allow attribute must not silently switch off the route/extractor guards 
   `[lints.clippy]` = "allow" in any Cargo.toml, rustflags `-A clippy::…` / `--cap-lints` in any *.toml.
 - Not caught (out of scope, noted): emptying `backend/clippy.toml` itself, or editing the clippy command in ci.yml —
   both are diffs to files the owner + security already review.
-- Comments are not stripped: a `#[allow(clippy::disallowed_*)]` written inside a comment also fails (fail-safe).
+- ~~Comments are not stripped~~ → round 2: comments and string/char literal contents ARE blanked now (a small Rust
+  lexer: nested block comments, raw strings, lifetimes vs chars), needed so lint names in comments don't trip the
+  new "lint name outside an attribute" check; a fixture proves a string before a real attribute does not hide it.
+- Round 2 (PR #41 review by claude-qa + claude-security; detail in the private repo security report 2026-12-09):
+  never-allowed now also = rustc group `warnings` (attr, `lints.rust`, rustflags), lint attributes whose list
+  contains a macro metavariable `$…`, guarded lint names / `allow(warnings|clippy::all|style)` written outside an
+  attribute (macro call sites), `#[path = …]` in backend/; TOML `lints.clippy.*` in any spelling (header, dotted,
+  inline, nested inline, `.level`); repo-root `.cargo/config[.toml]` scanned. `$(#[$meta])*` pass-through stays legal
+  (used by kernel ids.rs); the caller's tokens are what gets scanned.
+- `backend/clippy.toml` itself stays unscanned by design (emptying it = config diff). Proposed in the PR body that
+  OWNERSHIP.md lists `backend/clippy.toml` with claude-security as second reviewer (orch's file, not edited here).
 
 ## Evidence
 - `node --test .github/scripts/clippy-allow-guard.test.mjs` → 13/13 pass locally (Node 24), incl.
@@ -41,7 +51,13 @@ A plain allow attribute must not silently switch off the route/extractor guards 
   `max=1: a second fallback allow in routes.rs fails`, `group switch-offs … fail even in a listed file`.
 - CI: PR #41 all checks PASS incl. `repo-guards` (13 tests + real backend scan) and ci-gate; same on PR #42
   (run of head b1e6d3b+).
+- Round 2 (2026-12-09): `node --test .github/scripts/clippy-allow-guard.test.mjs` → **18/18 pass** locally, new
+  seeded-violation tests: `rustc group \`warnings\` … fails, even in a listed file`, `lint attribute built from a macro
+  metavariable fails (definition and call site)`, `the usual $(#[$meta])* pass-through and comments/strings are not
+  switch-offs`, `TOML dotted keys and inline tables under [lints] / [workspace.lints] fail`, `repo-root
+  .cargo/config[.toml] is scanned; #[path] in backend/ fails`. Real backend (this branch) still passes. CI: see PR #41.
 
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-09 claude-devops: claimed, built (`clippy-allow-guard.mjs` + 13 tests + `repo-guards` job + CI.md/AREA.md I11), PR #41 → REVIEW
+- 2026-12-09 claude-devops: round 2 — closed the review's missed forms (see Decisions), 18 tests, back to REVIEW
