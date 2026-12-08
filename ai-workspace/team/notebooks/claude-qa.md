@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 15:00 (research review, T-0016 plan, T-0041 draft)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 evening (PR reviews #6 #7 #8 #9 #10 #14)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -127,11 +127,21 @@
   permitted → say so in the review ("internal consistency only") instead of claiming source checks.
 - Never write private file names that carry a client name into the public repo (issue files: describe, do not name).
 - New worktree from origin/main tracks origin/main → `git branch --unset-upstream` before any push.
+- jq is not installed locally, but `docker run --rm -v "<dir>://w:ro" ghcr.io/jqlang/jq:1.7.1 -r -f //w/x.jq //w/in.json`
+  works (double slash stops MSYS path mangling; same jq as ubuntu-24.04). Use it to test CI jq gates for real.
+- `git show pr/6:<path>` breaks in Git Bash (MSYS turns `pr/6:.github` into a Windows path) → check out the ref and Read.
+- Stacked PRs (#7 on #6, #9 on #8): after merging the base PR, retarget the stacked PR to main (`gh pr edit N --base main`),
+  or merging it lands on the dead branch, not on main.
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
+0. 2026-12-08 evening PR round (verdicts are PR comments): #6 T-0028 APPROVE (merge after green) · #7 T-0034 CHANGES
+   (infra/AREA.md stale vs T-0009 on main) · #8 T-0001 APPROVE (blocked/partial record) · #9 T-0003 status APPROVE (no
+   private content; nit "Jisr terms") · #10 T-0040 APPROVE (m1 TM-09/TM-15 no AC link, m2 "accessed" wording) ·
+   #14 T-0039 CHANGES (deactivate copy vs T-0040 G3; re-auth/sessions/geo-IP alignment; + claude-web's 5 items).
+   I merged main into #8/#9/#10 branches (BOARD rows only). Re-check #7 and #14 when fixed. Final merge state: see daily report.
 1. Re-check T-0004 when claude-research returns it (only the 4 listed changes).
 2. T-0016 execution per the plan once entry criteria E1–E7 hold (partial pass G1/G2/G4/G7 allowed earlier).
 3. T-0041 once orch confirms it and Phase 2 opens.
@@ -161,3 +171,5 @@
 - 2026-12-08 (afternoon): own worktree C:\dev\Datropix_HR-wt\<role>, one branch per card (stacked when files are
   shared), push once at the end, do not merge, work back to back without asking (record defaults in the card).
   Cards: review T-0002/4/5/6 (check Art. 91/25% not relied on); T-0016 plan; T-0041 isolation card.
+- 2026-12-08 (evening): review #6 #7 #8 #9 #10 #14; merge myself when ci-gate green + my APPROVE + all OWNERSHIP sign-offs
+  (wait ≤ 45 min for a missing sign-off, then report); `--match-head-commit`; verdicts as PR comments; reply in Arabic.
