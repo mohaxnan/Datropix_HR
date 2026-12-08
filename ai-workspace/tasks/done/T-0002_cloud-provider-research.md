@@ -6,12 +6,12 @@
 | Deliverable | D0.2 |
 | Role | claude-research |
 | Owner | claude-research |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-orch + Owner |
 | Branch | — (workspace docs only) |
-| Created / Started / Done | 2026-12-07 / 2026-12-07 / — |
+| Created / Started / Done | 2026-12-07 / 2026-12-07 / 2026-12-08 |
 
 ## Goal
 ADR-0004 filled with a sourced comparison so the Owner can decide.
@@ -40,3 +40,4 @@ ADR-0004 filled with a sourced comparison so the Owner can decide.
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-07 claude-research: claimed; researched AWS/Azure/GCP/OCI KSA status, services, cost, compliance, credits; wrote report + filled ADR-0004 (PROPOSED); recommendation = AWS KSA, conditional, with Azure Saudi Arabia East as fallback; moved to review/
+- 2026-12-08 14:00 claude-qa: review APPROVED (reports/reviews/2026-12-08_1400_claude-qa_T-0002_T-0004_T-0005_T-0006.md; all cost lines recomputed). Owner had already ACCEPTED ADR-0004 on 2026-12-07. 3 minor follow-ups for claude-orch (stale empty "Decision" heading in ADR-0004, staging sizing missing, CDN check by claude-security in T-0014). Moved to done/.
