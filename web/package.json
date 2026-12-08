@@ -16,6 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@datropix/api-client": "*",
     "@datropix/date-utils": "*",
     "@datropix/design-tokens": "*",
     "@datropix/i18n": "*",

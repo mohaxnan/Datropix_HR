@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { createI18n } from './app/i18n';
 import { AppProviders } from './app/providers';
+import { createWebApiClient } from './lib/api';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -17,7 +18,7 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <AppProviders i18n={createI18n()}>
+    <AppProviders i18n={createI18n()} apiClient={createWebApiClient()}>
       <App />
     </AppProviders>
   </StrictMode>,

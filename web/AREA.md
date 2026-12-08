@@ -1,0 +1,76 @@
+# AREA — `web/` (the browser app)
+
+Owner: **claude-web** · Second reviewer: **claude-ux** (ai-workspace/team/OWNERSHIP.md). Change map per ADR-0014 §2.
+Setup and commands: [README.md](README.md).
+
+## 1. Purpose
+The React + Vite + TypeScript app every user sees: Arabic RTL first, English LTR second. It only shows and collects
+data; every rule lives in the API. It reaches the API only through the generated client (`packages/api-client`).
+
+## 2. Entry points / public interface
+| Path | What it is | Who relies on it |
+|------|-----------|------------------|
+| `index.html` → `src/main.tsx` | boot: creates i18n + the API client, renders `<AppProviders><App/></AppProviders>` | the browser |
+| `src/app/providers.tsx` | `AppProviders({ i18n, apiClient })`: i18n, Radix direction, Motion (reduced motion), `AppErrorBoundary`, `ApiClientProvider` | every test that renders the app |
+| `src/app/App.tsx` | page routes (each page a `lazy()` chunk), `LoadingState` as the chunk fallback | — |
+| `src/app/i18n.ts` | `createI18n()`, `LOCALE_STORAGE_KEY` (`datropix.locale`), keeps `<html lang dir>` in step | tests, LanguageSwitcher |
+| `src/app/layout/` | AppShell, SideNav (inline-start), MobileNav drawer, NavLinks, TopBar (ApiStatus + LanguageSwitcher) | every page |
+| `src/components/ui/` | shadcn primitives adapted to tokens + logical CSS | all components |
+| `src/components/states/` | `LoadingState`, `EmptyState`, `ErrorState`, `DeniedState`, `StaleNotice`, `errorMessage` (T-0038) | every future screen |
+| `src/components/common/` | `LanguageSwitcher`, `ApiStatus` | TopBar |
+| `src/lib/api.tsx` | `createWebApiClient`, `ApiClientProvider`, `useApiClient()` — the ONLY way to call the API | every future screen |
+| `src/lib/apiHealth.ts` | `checkApiHealth`, `useApiHealth` (`/health`, T-0026) | ApiStatus |
+| `src/lib/date.ts` | `useDateFormatters()` over `@datropix/date-utils` + the user's display settings | any screen that shows a date |
+| `src/modules/<module>/` | one folder per product module (today: `home`) | — |
+| `lint-rules/` | ESLint plugin `datropix` (`logical-properties-only`, `no-hardcoded-design-values`) + Stylelint config | `npm run lint` |
+| `scripts/check-built-css.js`, `scripts/check-bundle-budget.js` | build guards (no physical CSS shipped; JS chunk ≤ 500 kB) | `npm run build` |
+| `vite.config.ts` | `@` alias, dev/preview proxy of `/health` + `/v1` to `WEB_API_PROXY_TARGET` | developers |
+
+## 3. Invariants (must never break)
+| # | Invariant | Guarded by |
+|---|-----------|-----------|
+| W1 | Logical CSS only (no `ml/pl/left/right/text-left/border-l…`, no `marginLeft` keys, `translate-x` only as an `rtl:`/`ltr:` pair) | `lint-rules/rules.test.js` → `ruleTester.run('logical-properties-only', …)`; `lint-rules/stylelint-config.test.js` → `catches %s`; build step `scripts/check-built-css.js` |
+| W2 | Tokens only: no color literals, no arbitrary values, no Tailwind default palette | `lint-rules/rules.test.js` → `ruleTester.run('no-hardcoded-design-values', …)`; `stylelint-config.test.js` |
+| W3 | Arabic is the default and RTL; direction always follows the language | `src/app/App.test.tsx` → `renders Arabic RTL by default (page chunk is lazy-loaded)`, `ignores an unsupported stored locale and falls back to Arabic`, `toggles to English LTR and persists the choice` |
+| W4 | Every user-visible string comes from `packages/i18n` in ar + en | `packages/i18n/test/i18n.test.ts` → `namespace "%s" has identical keys in ar and en`; hard-coded JSX text = **manual check** (review) |
+| W5 | API calls only through the generated client (`useApiClient()`), never a hand-written `fetch` | `src/components/common/ApiStatus.test.tsx` → `calls GET /health through the generated client`; `fetch(` in `src/` = **manual check** (review) |
+| W6 | Every screen has loading / empty / error / denied (+ stale) states, using `src/components/states/` | `src/components/states/states.test.tsx` (components); use on each screen = **manual check** (QUALITY.md §E) |
+| W7 | The server's English error `message` is never shown; every `ErrorCode` has ar + en text | `states.test.tsx` → `%s has a message in ar and en`, `falls back to the generic message for an unknown code, …` |
+| W8 | Accessibility: visible label inside the accessible name, focus ring ≥ 3:1, keyboard operable, drawer for small screens | `App.test.tsx` → `accessible name contains the visible label (WCAG 2.5.3): "اللغة: العربية"`, `keyboard: the highlighted item gets a ring, not only a faint tint; Escape closes`, `has a menu button for small screens / 200% zoom, wired with aria-expanded + aria-controls` |
+| W9 | No JS chunk > 500 kB | build step `scripts/check-bundle-budget.js` |
+| W10 | No personal data, no company-specific values, no secrets in code or fixtures (CONSTRAINTS rules 30–31) | **manual check** |
+| W11 | A crash shows a translated message, never a blank page | `src/app/AppErrorBoundary.test.tsx` → `shows an Arabic message instead of a blank page, and reloads on request` |
+
+## 4. How to change things safely
+- **Add a page:** folder in `src/modules/<module>/`, `lazy()` import in `App.tsx`, nav entry in `layout/NavLinks`,
+  strings in both locale files, all states from `src/components/states/`. Run test + lint + build (bundle budget).
+- **Call a new endpoint:** the contract changes first (claude-backend, `contracts/openapi.yaml`), regenerate
+  `packages/api-client`, then call it via `useApiClient()`; test with `createStubApiClient` (`src/test/apiStub.ts`) —
+  a real client with a stubbed network layer, never a mock of the client.
+- **Add a string:** add the same key to `packages/i18n/locales/ar/common.json` and `en/common.json` (the i18n test fails
+  if they differ); Arabic copy reviewed by claude-ux.
+- **Add a shadcn component:** copy from shadcn new-york, replace `pl/pr/left/right` with `ps/pe/start/end`, radius with
+  `rounded-input`/`rounded-card`, colors with semantic tokens; lint must pass with no disables.
+- **Add a lint rule or close a lint gap:** write the bad case as a fixture test first (`lint-rules/rules.test.js` or
+  `stylelint-config.test.js`), then the rule.
+- **Show a date:** `useDateFormatters()` only — never `toLocaleDateString` directly (calendar, digits and time zone
+  come from settings; see `packages/date-utils/AREA.md`).
+
+## 5. Guarding tests
+| Test file | Run |
+|-----------|-----|
+| `src/app/App.test.tsx` (shell, language, direction, nav, drawer, API status) | `npm test -w @datropix/web` |
+| `src/app/AppErrorBoundary.test.tsx` | same |
+| `src/components/states/states.test.tsx` | same |
+| `src/components/common/ApiStatus.test.tsx` | same |
+| `src/lib/date.test.tsx` | same |
+| `lint-rules/rules.test.js` (ESLint RuleTester), `lint-rules/stylelint-config.test.js` | same |
+| `scripts/check-built-css.js`, `scripts/check-bundle-budget.js` | `npm run build -w @datropix/web` |
+| ESLint + Stylelint over the app | `npm run lint -w @datropix/web` |
+
+## 6. Dependents
+- **Users** (every screen). **claude-ux** reviews copy, flows and accessibility.
+- **CI** runs lint, typecheck, test and build for every npm workspace, web included (.github/workflows/ci.yml, `node` job).
+- Depends on: `packages/i18n`, `packages/design-tokens` (generated `tokens.css`), `packages/date-utils`,
+  `packages/api-client` (generated from the contract — owned by claude-backend). A contract change can break the
+  typecheck here; that is intended.
