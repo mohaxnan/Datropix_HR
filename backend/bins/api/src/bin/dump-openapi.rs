@@ -5,11 +5,9 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use utoipa::OpenApi;
-
 #[allow(clippy::print_stderr)] // No logger in this one-shot tool; stderr is the error channel.
 fn main() -> ExitCode {
-    let document = match api::openapi::ApiDoc::openapi().to_pretty_json() {
+    let document = match api::openapi::document().to_pretty_json() {
         Ok(json) => json,
         Err(error) => {
             eprintln!("cannot serialize the OpenAPI document: {error}");

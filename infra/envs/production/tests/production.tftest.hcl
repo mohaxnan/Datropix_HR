@@ -1,0 +1,151 @@
+# Offline plan tests with MOCK AWS providers — no credentials, nothing created.
+#   terraform init -backend=false && terraform test
+# "xx-ksa-1" is a stand-in KSA code (the real one is set by the Owner).
+
+mock_provider "aws" {
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  mock_data "aws_availability_zones" {
+    defaults = { names = ["xx-ksa-1a", "xx-ksa-1b", "xx-ksa-1c"] }
+  }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "000000000000" }
+  }
+  mock_data "aws_partition" {
+    defaults = { partition = "aws" }
+  }
+}
+
+mock_provider "aws" {
+  alias = "us_east_1"
+}
+
+variables {
+  ksa_region_codes = ["xx-ksa-1"]
+  aws_region       = "xx-ksa-1"
+  aws_account_id   = "000000000000"
+  api_domain       = "api.example.sa"
+  web_domain       = "app.example.sa"
+  alert_emails     = ["owner@example.sa"]
+}
+
+run "plans_in_ksa_region" {
+  command = plan
+
+  assert {
+    condition     = aws_iam_role.break_glass.max_session_duration == 3600
+    error_message = "break-glass sessions must be at most 1 hour"
+  }
+  assert {
+    condition     = aws_cloudtrail.audit.is_multi_region_trail && aws_cloudtrail.audit.enable_log_file_validation
+    error_message = "audit trail must be multi-region with log file validation"
+  }
+  assert {
+    condition     = length(aws_cloudwatch_event_target.break_glass) == 4
+    error_message = "every break-glass / secret-read rule must alert the Owner"
+  }
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_event_rule.break_glass_used.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+      aws_cloudwatch_event_rule.break_glass_assumed.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+      aws_cloudwatch_event_rule.secret_read_by_human.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+      aws_cloudwatch_event_rule.secret_read_by_root_or_user.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+    ])
+    error_message = "break-glass rules must receive read-only management events (GetSecretValue)"
+  }
+  assert {
+    condition     = strcontains(aws_cloudwatch_event_rule.secret_read_by_root_or_user.event_pattern, "IAMUser") && strcontains(aws_cloudwatch_event_rule.secret_read_by_root_or_user.event_pattern, "Root")
+    error_message = "secret reads by root / IAM users must alert too"
+  }
+  # The break-glass container definition is only known after apply (module outputs inside it);
+  # its "no log driver / valueFrom only" rules are enforced offline by guardrail G9 instead.
+  assert {
+    condition     = aws_ecs_task_definition.break_glass_psql.family == "dxhr-production-break-glass-psql"
+    error_message = "the dedicated break-glass psql task definition must exist"
+  }
+  assert {
+    condition     = length([for s in aws_cloudtrail.audit.event_selector : s if length(s.data_resource) == 1]) == 1
+    error_message = "files bucket data events must be on by default"
+  }
+}
+
+run "files_data_events_can_be_turned_off" {
+  command = plan
+  variables {
+    files_bucket_data_events = false
+  }
+  assert {
+    condition     = length(aws_cloudtrail.audit.event_selector[0].data_resource) == 0
+    error_message = "data events must be off when files_bucket_data_events = false"
+  }
+}
+
+run "rejects_region_outside_ksa" {
+  command = plan
+  variables {
+    aws_region = "xx-other-1"
+  }
+  expect_failures = [var.aws_region]
+}
+
+# The operator list is not trusted: a non-KSA code fails even when it is listed as "KSA".
+run "rejects_uae_even_if_listed" {
+  command = plan
+  variables {
+    ksa_region_codes = ["me-central-1"]
+    aws_region       = "me-central-1"
+  }
+  expect_failures = [var.aws_region]
+}
+
+run "rejects_bahrain_even_if_listed" {
+  command = plan
+  variables {
+    ksa_region_codes = ["me-south-1"]
+    aws_region       = "me-south-1"
+  }
+  expect_failures = [var.aws_region]
+}
+
+run "rejects_eu_even_if_listed" {
+  command = plan
+  variables {
+    ksa_region_codes = ["eu-west-1"]
+    aws_region       = "eu-west-1"
+  }
+  expect_failures = [var.aws_region]
+}
+
+run "rejects_us_even_if_listed" {
+  command = plan
+  variables {
+    ksa_region_codes = ["us-east-1"]
+    aws_region       = "us-east-1"
+  }
+  expect_failures = [var.aws_region]
+}
+
+run "rejects_no_alert_recipient" {
+  command = plan
+  variables {
+    alert_emails = []
+  }
+  expect_failures = [var.alert_emails]
+}
+
+run "rejects_malformed_alert_recipient" {
+  command = plan
+  variables {
+    alert_emails = ["not-an-address"]
+  }
+  expect_failures = [var.alert_emails]
+}
+
+run "rejects_empty_ksa_list" {
+  command = plan
+  variables {
+    ksa_region_codes = []
+  }
+  expect_failures = [var.ksa_region_codes]
+}
