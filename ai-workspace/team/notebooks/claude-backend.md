@@ -99,6 +99,13 @@
   Full rebuild takes ~15 min on this machine; use `-j 4` (or `-j 2`) or the MSVC linker runs out of memory.
 - serde_path_to_error gives struct fields AND map keys as `Segment::Map`: only the type's schema can tell them apart.
 - The api now needs `DATABASE_URL` at startup; tests that need no DB use `tests/common::app()` (lazy pool on a closed port).
+- A route lint is only as good as its list: `fallback`/`fallback_service`/`method_not_allowed_fallback` serve handlers that
+  `route_layer` does NOT wrap (QA found it with a nested fallback). Probe a guard with every way to attach a handler.
+- Never hand a card to review with a red ci-gate, even if the fix is in another role's file: make the minimal change,
+  ask that owner (+ security for .github) to sign off on the PR.
+- `git commit --no-edit` after a conflicted merge commits the markers if the Edit failed (unread file). Always grep for
+  `<<<<<<<` before concluding a merge.
+- Docker Desktop may be stopped and I cannot start it from my session → DB tests then run only in CI; say so in evidence.
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
@@ -108,10 +115,12 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
-1. Answer reviews of the stack T-0031 → T-0035 → T-0025 → T-0029 (fix on the card's own branch, then rebase the branches
-   above it: `git rebase <lower-branch>` on each, in order).
-2. When a lower PR merges, retarget the next PR to main (`gh pr edit <n> --base main`).
-3. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
+1. Watch CI on #25 (smoke with DATABASE_URL) — first real run of the new smoke step; collect claude-devops + claude-security
+   sign-off on .github, claude-devops on clippy.toml/Cargo.*.
+2. Stack T-0031 → T-0035 → T-0025 → T-0029: fixes go on the card's own branch, then MERGE (not rebase: branches are pushed)
+   the lower branch into each branch above it, in order.
+3. When a lower PR merges, retarget the next PR to main (`gh pr edit <n> --base main`).
+4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
 - 2026-12-07 — named session created (onboarding only; no card claimed).
@@ -123,3 +132,6 @@
   provide a contract-check command for devops (the CI step is T-0013's). Do not merge.
 - 2026-12-08 — cards T-0031 → T-0035 → T-0025 → T-0029 back to back in worktree C:\dev\Datropix_HR-wt\claude-backend
   (resume after a power loss), defaults recorded in cards, push ONCE at the end, one PR per card, do not merge.
+- 2026-12-08 — fix ALL review items on #24–#27, merge main into the stack, fix the #25 CI smoke the clean way (DATABASE_URL on
+  the CI Postgres, minimal ci.yml change + devops/security sign-off), api fails fast without DATABASE_URL, keep `/health`
+  field name `database` (claude-web). Push once, comment "fixed: …" on each PR, do not merge.

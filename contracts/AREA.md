@@ -41,7 +41,7 @@ Tell claude-web on the PR (second reviewer).
 run `ci`. openapi-typescript 7.x needs TypeScript 5 (pinned 5.9.3).
 
 ## 5. Guarding tests
-`npm --prefix contracts/tools run ci` (21 node tests + check + typecheck); needs cargo (it runs `dump-openapi`) and the
+`npm --prefix contracts/tools run ci` (all node tests + check + typecheck); needs cargo (it runs `dump-openapi`) and the
 root `npm ci`. Runs in CI.
 
 ## 6. Dependents

@@ -26,7 +26,7 @@ error body. Business rules live in module crates, not here.
 ## 3. Invariants (what must never break)
 | # | Invariant | Guarded by |
 |---|-----------|------------|
-| 1 | Every served route is in `/openapi.json` (no undocumented route) | `tests/routes.rs::an_undocumented_route_fails_instead_of_being_served`, `…::every_documented_operation_is_served`, `…::head_is_covered_by_get`; clippy `disallowed-methods` (`Router::route` …) |
+| 1 | Every served route is in `/openapi.json` (no undocumented route) | `tests/routes.rs::an_undocumented_route_fails_instead_of_being_served`, `…::every_documented_operation_is_served`, `…::head_is_covered_by_get`; clippy `disallowed-methods`: `Router::route|route_service|nest_service`, the `OpenApiRouter` pass-throughs, and every `fallback`/`fallback_service`/`method_not_allowed_fallback` (a fallback is NOT wrapped by the runtime guard; the one commented `#[allow]` is `routes::finish` for the standard 404/405; negative run recorded in T-0031 review fixes) |
 | 2 | The served document equals the dumped one and the contract | `tests/routes.rs::served_document_equals_the_dumped_document`, `tests/http.rs::serves_the_generated_openapi_document`; `npm --prefix contracts/tools run check` |
 | 3 | Every error (404, 405, panic, extractor, handler) uses the one error format with request_id | `tests/http.rs::unknown_path_uses_the_standard_error_format`, `…::wrong_method_uses_the_standard_error_format`, `…::handler_panic_becomes_a_500_in_the_standard_format`, all of `tests/extract.rs` |
 | 4 | Rejections never echo the received value or a client-chosen key (map keys included) | `tests/extract.rs::wrong_json_type_names_the_field_not_the_value`, `…::unknown_client_key_is_never_echoed`, `…::bad_value_under_a_map_key_names_the_map_not_the_key`, `…::errors_inside_a_map_value_stop_at_the_map`, `…::bad_path_parameter_names_the_parameter_not_the_value`, `…::bad_query_value_is_rejected_without_echo`; `src/extract.rs::tests::safe_field_paths` |
@@ -34,7 +34,7 @@ error body. Business rules live in module crates, not here.
 | 6 | Logs carry the request_id and never personal data or rejected input (any level) | `tests/logging.rs::every_request_log_line_has_the_request_id_and_no_personal_data`, `tests/logging_trace.rs::rejected_input_never_reaches_logs_even_at_trace` |
 | 7 | Unsafe client request IDs are replaced | `tests/http.rs::echoes_a_safe_client_request_id_and_replaces_an_unsafe_one`, `…::generates_a_request_id_when_none_is_sent` |
 | 8 | `/health` = 200 only when the DB answers; 503 otherwise, without host/role/db name; app_user, no tenant | `tests/health.rs::health_is_200_when_the_database_answers`, `…::health_turns_503_when_the_database_goes_away`, `…::health_is_503_when_the_database_is_unreachable` |
-| 9 | Config errors / `Debug` never print the DB URL | `src/config.rs::tests::database_url_is_required_and_never_printed`, `…::default_and_custom_bind_addr` |
+| 9 | Config errors / `Debug` never print the DB URL; the api refuses to start (fast, before binding) without `DATABASE_URL` in every APP_ENV | `src/config.rs::tests::database_url_is_required_and_never_printed`, `…::default_and_custom_bind_addr`, `tests/startup_config.rs::missing_database_url_stops_the_api_before_it_listens`, `…::an_invalid_database_url_is_rejected_without_echoing_it`; CI smoke step (`database: OK` on the CI Postgres) |
 | 10 | Graceful shutdown, bounded by the grace period | `tests/shutdown.rs::serves_requests_then_stops_gracefully_on_signal`, `…::gives_up_after_the_grace_period_when_a_connection_stays_busy` |
 | 11 | No SQL and no business logic in handlers (they call module crates; tenant SQL only via `db::TenantTx`) | manual check at review (+ db crate `tests/sql_text_scan.rs`) |
 
@@ -52,7 +52,12 @@ query, headers or body; log the route template. Run `tests/logging*.rs` and `tes
 **Add a setting.** Add it to `ApiConfig::from_env` with a `ConfigError` that names the variable only; append to the root
 `.env.example`; unit test with a `HashMap` env.
 
-**Change `/health`.** Contract first (monitoring and web T-0026 read it); keep the 503 body free of connection details.
+**Change `/health`.** Contract first (monitoring and web T-0026 read it; the field name `database` is what the web reads);
+keep the 503 body free of connection details. `/health` turns 503 during a DB outage, so it is the **readiness** probe
+(take the instance out of the load balancer), never the **liveness** probe (a DB blip would restart every api instance:
+restart storm). Liveness = a TCP check on the port. Tell claude-devops (T-0014) when this changes.
+
+**Add a route fallback.** Don't. Fallbacks bypass the undocumented-route guard; clippy forbids them outside `routes::finish`.
 
 ## 5. Guarding tests
 `cargo test -p api` (`tests/health.rs` needs Postgres: local compose or `TEST_DATABASE_ADMIN_URL`) ·

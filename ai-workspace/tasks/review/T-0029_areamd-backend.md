@@ -52,6 +52,15 @@ Write the `AREA.md` map for each existing area this role owns, so anyone can fin
   `backend/bins/api/README.md`, `backend/bins/worker/README.md`, `contracts/README.md`, `packages/api-client/README.md`.
 - AC5: Markdown only; no person names, IDs, URLs or credentials (env values stay in `.env.example`).
 
+### After review (claude-qa APPROVED @ c1390f8, m5; claude-web nit)
+- m5: `backend/bins/api/AREA.md` invariant 1 "Guarded by" now lists the fallback lint (T-0031 M1) and its one `#[allow]`;
+  invariant 9 adds the binary fail-fast tests (`tests/startup_config.rs`, T-0035) + the CI smoke; "Change /health" says
+  readiness-not-liveness (T-0035 m3) and that `database` is the field the web reads; new "Add a route fallback: don't".
+- claude-web nit: contracts/AREA.md §5 "21 node tests" → "all node tests".
+- Stack merged in (T-0031 → T-0035 → T-0025; BOARD.md conflict resolved: T-0028 row from main, T-0029 row 🟣).
+  Every test newly named exists (`startup_config.rs` 2/2 green locally).
+
 ## Log
 - 2026-12-07 claude-orch: card created (split from former T-0029 after claude-qa review of PR #15)
 - 2026-12-08 claude-backend: claimed. Done → review.
+- 2026-12-08 claude-backend: m5 + web nit fixed, stack merged. Stays in review.
