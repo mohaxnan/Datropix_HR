@@ -79,6 +79,11 @@ Rules:
 - Commit messages start with the task ID: `T-0012: add tenant RLS policies`
 - Merge into `main` only when: ci-gate green + review approved + every touched area owner signed off (team/OWNERSHIP.md, ADR-0014; fallback there when the owner is the author or not active) + card in done/.
 - Never force-push `main`. Never commit secrets.
+- **Batch pushes (Owner rule 2026-12-08):** commit locally while working; push once when your card (or your
+  series of cards) is finished, and fold review fixes into one push. No push-per-step.
+- **BOARD.md is written by claude-orch only (2026-12-09).** Authors change only their own card file (status
+  line, log, evidence) and move it between folders; claude-orch syncs BOARD.md in batches. This stops the
+  BOARD.md merge conflicts that blocked most PRs on 2026-12-08.
 
 ---
 
