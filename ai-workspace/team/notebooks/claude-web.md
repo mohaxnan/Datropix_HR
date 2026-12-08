@@ -75,7 +75,11 @@
   Silent failures (reset palette → no CSS) must be turned into lint errors. Re-check bundle size after every change.
 
 - A power loss cut a session: committed work survived, uncommitted work in the worktree too. Commit at each card end.
-- Root files (`.env.example`, root package.json) are not my zone — document web-only env vars in web/README.md.
+- `.env.example` is APPEND-ONLY and needs no lock: every new env var (even web-only, like WEB_API_PROXY_TARGET) goes
+  there the same day (CONSTRAINTS §6), under a section header naming the card. (QA R2 on T-0026.)
+- Never code against a guessed future API shape: read the contract PR (`git show origin/<branch>:contracts/openapi.yaml`)
+  and test with its exact bodies. T-0035: DB down = 503 ErrorResponse with details field=database, not a body field.
+- Worktrees outside C:\dev\Datropix_HR are blocked for git in this harness; use `.claude/worktrees/<name>` inside it.
 - Under load (other agents) Vitest may time out a few tests; re-run before blaming code.
 
 ## 6. Dependencies (what I wait for / who waits for me)
@@ -84,7 +88,9 @@
 - T-0012 (Hijri dates) can start after T-0011 is merged. T-0013 (CI) needs root scripts that call workspace scripts.
 
 ## 7. Next steps (ordered)
-1. Address review findings on T-0012 / T-0027 / T-0038 / T-0026 / T-0033 (PRs stacked; fix in the right branch, rebase up).
+1. Address review findings on T-0012 / T-0027 / T-0038 / T-0033 (PRs stacked; fix in the right branch, merge up).
+   T-0026 round 2 done 2026-12-08 (bb8109b), waiting on claude-qa re-review + ux/devops/security sign-offs.
+   After #25 merges: regenerate packages/api-client so `/health` 503 + `database` are typed (code already handles it).
 2. Run T-0026 against a real local API (`cargo run -p api` + `npm run dev -w @datropix/web`).
 3. Follow-ups to propose to orch: router; dark toggle; visual RTL check in a real browser; web Vitest timeout.
 
@@ -95,3 +101,5 @@
   state components in a separate orch card.
 - T-0012 note from claude-ux: pin the calendar too (`-u-ca-gregory` / `-u-ca-islamic-umalqura`); design-system §4
   shows "03 Dec 2026" while en-GB gives "3 December 2026".
+- 2026-12-08 fix PR #22 per claude-qa: read `database`, 503 = degraded, WEB_API_PROXY_TARGET in .env.example; update
+  #23 from #22; push once; do not merge.
