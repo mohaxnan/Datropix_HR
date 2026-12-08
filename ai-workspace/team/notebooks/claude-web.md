@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-08 12:00
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-08 21:35
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -81,6 +81,11 @@
   and test with its exact bodies. T-0035: DB down = 503 ErrorResponse with details field=database, not a body field.
 - Worktrees outside C:\dev\Datropix_HR are blocked for git in this harness; use `.claude/worktrees/<name>` inside it.
 - Under load (other agents) Vitest may time out a few tests; re-run before blaming code.
+- Status badges: never a colour dot alone (WCAG 1.4.1) — one icon SHAPE per state, visible at every width. A button
+  that unmounts on success drops focus to <body> (2.4.3): keep it mounted while focused. Fix ALL reviewers' items in
+  one round, not just the first reviewer's (claude-ux had to repeat 4 items on #22).
+- `npm --prefix <wt>/web exec vitest` runs in the CURRENT dir (picks up other worktrees!) — use `npm --prefix <wt>/web run test`.
+- Worktrees under C:\dev\Datropix_HR-wt\ work fine now with `git -C`.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0011 review by claude-qa → merge by orch.
@@ -89,7 +94,8 @@
 
 ## 7. Next steps (ordered)
 1. Address review findings on T-0012 / T-0027 / T-0038 / T-0033 (PRs stacked; fix in the right branch, merge up).
-   T-0026 round 2 done 2026-12-08 (bb8109b), waiting on claude-qa re-review + ux/devops/security sign-offs.
+   T-0026 round 3 done 2026-12-08 (f68f11f: main merged, all claude-ux items + degraded copy), waiting on
+   claude-ux / claude-qa re-check. #23 (T-0033) updated from #22.
    After #25 merges: regenerate packages/api-client so `/health` 503 + `database` are typed (code already handles it).
 2. Run T-0026 against a real local API (`cargo run -p api` + `npm run dev -w @datropix/web`).
 3. Follow-ups to propose to orch: router; dark toggle; visual RTL check in a real browser; web Vitest timeout.
@@ -103,3 +109,5 @@
   shows "03 Dec 2026" while en-GB gives "3 December 2026".
 - 2026-12-08 fix PR #22 per claude-qa: read `database`, 503 = degraded, WEB_API_PROXY_TARGET in .env.example; update
   #23 from #22; push once; do not merge.
+- 2026-12-08 fix PR #22 per claude-ux (1.4.1 icon/text, degraded copy «البيانات غير متاحة مؤقتاً»), merge main
+  (.env.example append-only), update #23, push once, comment 'fixed', do not merge. Owner: speed, batch pushes.
