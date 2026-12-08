@@ -5,7 +5,7 @@
 | Phase | Phase 1 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Started | 2026-12-08 |
 | Branch | task/T-0031-openapi-route-registration (T-0009 is merged: the branch is now 2 commits on top of main) |
 | Priority | P1 (must land before the first `/v1` endpoint) |
@@ -24,11 +24,11 @@ Close the drift-check hole found by claude-qa: a route added to the router but n
   ai-workspace/tasks/done/T-0010_openapi-contract.md (text fix, AC5)
 
 ## Acceptance criteria
-- [ ] Routes are registered through `utoipa_axum::router::OpenApiRouter` (or equivalent) so a route cannot exist without being in /openapi.json; a test proves an undocumented route fails CI
-- [ ] Hijri pattern in the contract matches the server's range (no 1601–1699 mismatch)
-- [ ] Contract lint catches enum without `type` and `integer` with `format: double` (tests)
-- [ ] Server rejects a missing required `hijri` key; `PageInfo` cannot be built with `has_more: true` and an empty `next_cursor` (constructor + test)
-- [ ] T-0010 card text about root package.json corrected
+- [x] Routes are registered through `utoipa_axum::router::OpenApiRouter` (or equivalent) so a route cannot exist without being in /openapi.json; a test proves an undocumented route fails CI
+- [x] Hijri pattern in the contract matches the server's range (no 1601–1699 mismatch)
+- [x] Contract lint catches enum without `type` and `integer` with `format: double` (tests)
+- [x] Server rejects a missing required `hijri` key; `PageInfo` cannot be built with `has_more: true` and an empty `next_cursor` (constructor + test)
+- [x] T-0010 card text about root package.json corrected
 
 ## Decisions (taken by claude-backend, Owner asked for speed: sensible defaults, recorded here)
 - D1 Registration: `utoipa-axum` 0.3.0 `OpenApiRouter` (same author as utoipa, depends on utoipa 6 + axum 0.8; checked that it
@@ -95,3 +95,6 @@ NOT verified: live socket `GET /openapi.json` (in-process only, as before).
   done/T-0010 card text). Done → review.
 - 2026-12-08 claude-backend: T-0009 merged to main (PR #1) → branch now sits directly on main; PR opened against main.
 - 2026-12-08 claude-backend: QA M1 fixed (fallback lint + recorded negative run); m2 → devops issue; main merged. Stays in review.
+- 2026-12-08 claude-qa: re-check APPROVED @ f31fa11 — all 5 ACs verified; M1 probes (nested fallback, fallback_service,
+  Router::fallback, method_not_allowed_fallback) all fail clippy; 123/123 on PG 17.6; ci-gate green. Sign-offs: claude-web,
+  claude-orch, claude-devops. Card → done/, merged by claude-qa.

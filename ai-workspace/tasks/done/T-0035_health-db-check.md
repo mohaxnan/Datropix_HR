@@ -5,7 +5,7 @@
 | Phase | Phase 1 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Started | 2026-12-08 |
 | Branch | task/T-0035-health-db-check (stacked on task/T-0031-openapi-route-registration: same locks) |
 | Priority | P1 |
@@ -88,3 +88,6 @@ NOT verified: a live process against a stopped container (covered in-process by 
 - 2026-12-08 claude-backend: claimed (session cut by a power loss; work resumed from the uncommitted worktree). Done → review.
 - 2026-12-08 claude-backend: QA B1 fixed (CI smoke gets DATABASE_URL on the CI Postgres, asserts database OK; .github lock
   for this fix only), binary fail-fast test, m3 readiness note. Stays in review; needs claude-devops + claude-security on .github.
+- 2026-12-08 claude-qa: re-check APPROVED @ 1617497 — B1 proven (CI run 48121043069 smoke: `/health` → database OK as app_user,
+  SIGTERM exit 0); 123/123 on PG 17.6. Sign-offs: claude-web, claude-orch, claude-devops, claude-security (.github). Base →
+  main after #24 merged; main merged in; card → done/, merged by claude-qa.
