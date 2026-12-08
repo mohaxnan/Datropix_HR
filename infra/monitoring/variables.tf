@@ -58,9 +58,10 @@ variable "error_log_threshold" {
   default     = 10
 }
 
-variable "db_free_storage_min_bytes" {
-  type    = number
-  default = 2147483648 # 2 GiB
+variable "db_free_storage_min_gib" {
+  description = "Alert when RDS free storage drops below this many GiB."
+  type        = number
+  default     = 2
 }
 
 # ---- backups ----

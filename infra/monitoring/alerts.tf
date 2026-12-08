@@ -232,14 +232,14 @@ resource "aws_cloudwatch_metric_alarm" "db_cpu" {
 
 resource "aws_cloudwatch_metric_alarm" "db_storage" {
   alarm_name          = "${var.name}-db-storage"
-  alarm_description   = "RDS free storage below ${var.db_free_storage_min_bytes} bytes. Runbook: alerts.md#db"
+  alarm_description   = "RDS free storage below ${var.db_free_storage_min_gib} GiB. Runbook: alerts.md#db"
   namespace           = "AWS/RDS"
   metric_name         = "FreeStorageSpace"
   dimensions          = { DBInstanceIdentifier = var.db_instance_id }
   statistic           = "Minimum"
   period              = 300
   evaluation_periods  = 1
-  threshold           = var.db_free_storage_min_bytes
+  threshold           = var.db_free_storage_min_gib * 1024 * 1024 * 1024 # metric is in bytes
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "missing"
   alarm_actions       = local.alarm_actions
