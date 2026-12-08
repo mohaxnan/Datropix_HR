@@ -1,0 +1,6 @@
+# Seeded form 05: applies to the whole fixture workspace.
+[build]
+rustflags = [
+    "-A",
+    "clippy::disallowed_methods",
+]

@@ -142,7 +142,7 @@ test('Cargo.toml [lints.clippy] = "allow" and rustflags -A in .cargo/config.toml
   assert.equal(scanToml('[build]\nrustflags = ["-A", "clippy::disallowed_types"]\n').length, 1);
   assert.equal(scanToml('[build]\nrustflags = ["--cap-lints=allow"]\n').length, 1);
   const repo = fixture({ ...CLEAN, 'backend/.cargo/config.toml': '[build]\nrustflags = ["-Aclippy::disallowed_methods"]\n' });
-  assert.equal(run(repo).violations.length, 1);
+  assert.deepEqual(run(repo).violations.map((v) => v.lint), ['cargo-config', 'disallowed_methods']);
 });
 
 // --- Second-round forms (PR #41 review, claude-qa + claude-security). Seeded violations, one per form. ---
@@ -195,12 +195,85 @@ test('repo-root .cargo/config[.toml] is scanned; #[path] in backend/ fails', () 
   for (const name of ['config.toml', 'config']) {
     const repo = fixture({ ...CLEAN, [`.cargo/${name}`]: '[build]\nrustflags = ["-A", "clippy::disallowed_methods"]\n' });
     const r = run(repo);
-    assert.equal(r.violations.length, 1, name);
-    assert.equal(r.violations[0].file, `.cargo/${name}`);
+    assert.deepEqual(r.violations.map((v) => v.lint), ['cargo-config', 'disallowed_methods'], name);
+    for (const v of r.violations) assert.equal(v.file, `.cargo/${name}`);
   }
   const r = run(fixture({ ...CLEAN, 'backend/crates/kernel/src/lib.rs': '#[path = "../../x.rs"]\nmod x;\n' }));
   assert.equal(r.violations.length, 1);
   assert.equal(r.violations[0].lint, 'path-attr');
+});
+
+// --- Third round (PR #41 review @ 291e564). The semantic layer (clippy --force-warn) is the root fix and is
+// proven in the rust job by clippy-forcewarn-fixture.mjs; the text layer below is defence in depth and the only
+// layer for config files. Seeded fixture: .github/scripts/fixtures/clippy-forcewarn (forms f01..f10).
+
+const forceWarnFixture = join(here, 'fixtures', 'clippy-forcewarn');
+
+test('text layer also reports every seeded fixture crate f01..f10', () => {
+  const fixtureList = parseAllowList('.github/scripts/fixtures/clippy-forcewarn/allowed/src/lib.rs = disallowed_methods max=1');
+  const r = check({ root: forceWarnFixture, repo: repoRoot, allowList: fixtureList });
+  const prefix = '.github/scripts/fixtures/clippy-forcewarn/';
+  assert.deepEqual(r.allowed.map((a) => a.file), [`${prefix}allowed/src/lib.rs`]);
+  const crates = new Set(r.violations.map((v) => v.file.slice(prefix.length).split('/')[0]));
+  for (const c of ['f01', 'f02', 'f03', 'f04', 'f06', 'f07', 'f08', 'f09', 'f10']) assert.ok(crates.has(c), `${c} not reported`);
+  assert.ok(crates.has('.cargo'), 'f05 (.cargo/config.toml) not reported');
+});
+
+test('raw identifier lint path, include!, cfg_attr(path) and cfg(clippy) fail', () => {
+  assert.equal(scanRust('#[allow(clippy::r#disallowed_methods)]\nfn f() {}')[0].lint, 'disallowed_methods');
+  assert.equal(scanRust('include!("x.inc");')[0].lint, 'include-macro');
+  assert.equal(scanRust('std::include ! (concat!(env!("OUT_DIR"), "/g.rs"));')[0].lint, 'include-macro');
+  assert.deepEqual(scanRust('const S: &str = include_str!("a.sql");'), []);
+  assert.equal(scanRust('#[cfg_attr(all(), path = "../x.rs")]\nmod m;')[0].lint, 'path-attr');
+  assert.equal(scanRust('#[cfg_attr(test, cfg_attr(all(), path = "x.rs"))]\nmod m;')[0].lint, 'path-attr');
+  assert.deepEqual(scanRust('#[utoipa::path(get, path = "/health")]\nasync fn h() {}'), []);
+  assert.deepEqual(scanRust('#[cfg_attr(test, utoipa::path(get, path = "/x"))]\nasync fn h() {}'), []);
+  assert.equal(scanRust('#[cfg(not(clippy))]\nfn f() {}')[0].lint, 'cfg-clippy');
+  assert.equal(scanRust('fn f() { if cfg!(clippy) {} }')[0].lint, 'cfg-clippy');
+  assert.deepEqual(scanRust('#[cfg(test)]\n#[allow(clippy::unwrap_used)]\nfn f() {}'), []);
+});
+
+test('C string literals (c"..", cr#".."#) do not desync the lexer', () => {
+  const src = 'const A: &CStr = cr#"\\"#;\n#[allow(clippy::disallowed_methods)]\nfn f() {}\nconst B: &CStr = c"\\"";\n';
+  assert.deepEqual(scanRust(src), [{ line: 2, lint: 'disallowed_methods' }]);
+});
+
+test('TOML: escaped keys/values, multi-line arrays and multi-line / literal strings are decoded first', () => {
+  assert.equal(scanToml('[lints.clippy]\n"disallowed\\u005fmethods" = "allow"\n')[0].lint, 'disallowed_methods');
+  assert.equal(scanToml('[lints.clippy]\ndisallowed_methods = "\\u0061llow"\n')[0].lint, 'disallowed_methods');
+  assert.equal(scanToml("[lints.clippy]\ndisallowed_types = '''allow'''\n")[0].lint, 'disallowed_types');
+  assert.equal(scanToml('[lints.clippy]\ndisallowed_types = """allow"""\n')[0].lint, 'disallowed_types');
+  assert.deepEqual(scanToml('[build]\nrustflags = [\n  "-A",\n  "clippy::disallowed_methods",\n]\n'), [{ line: 2, lint: 'disallowed_methods' }]);
+  assert.equal(scanToml('[build]\nrustflags = """\n-A\nclippy::disallowed_types"""\n')[0].lint, 'disallowed_types');
+  assert.equal(scanToml("[build]\nrustflags = ['-A', 'clippy::r#disallowed_methods'] # x\n")[0].lint, 'disallowed_methods');
+  assert.deepEqual(scanToml('[package]\ndescription = """\nmentions -A and clippy but # not a flag\n"""\nname = "x"\n'), []);
+});
+
+test('TOML: CLIPPY_* / RUSTC_BOOTSTRAP / rustc wrappers / [env] / proc-macro fail', () => {
+  assert.equal(scanToml('[env]\nCLIPPY_CONF_DIR = "x"\n')[0].lint, 'tool-env');
+  assert.ok(scanToml('env.FOO = { value = "1", force = true }\n').some((h) => h.lint === 'tool-env'));
+  assert.equal(scanToml('[build]\nrustc-workspace-wrapper = "w.sh"\n')[0].lint, 'tool-env');
+  assert.equal(scanToml('[lib]\nproc-macro = true\n')[0].lint, 'proc-macro');
+  assert.deepEqual(scanToml('[lib]\nproc-macro = false\n[dependencies]\nenv_logger = "1"\n'), []);
+});
+
+test('only backend/clippy.toml may configure clippy; any .cargo/config in backend/ fails', () => {
+  for (const name of ['backend/crates/kernel/clippy.toml', 'backend/crates/kernel/.clippy.toml', 'backend/.clippy.toml']) {
+    const r = run(fixture({ ...CLEAN, [name]: 'disallowed-methods = []\n' }));
+    assert.equal(r.violations.length, 1, name);
+    assert.equal(r.violations[0].lint, 'clippy-config');
+  }
+  const r = run(fixture({ ...CLEAN, 'backend/crates/kernel/.cargo/config': '[build]\njobs = 2\n' }));
+  assert.deepEqual(r.violations.map((v) => v.lint), ['cargo-config']);
+  assert.deepEqual(run(fixture(CLEAN)).violations, [], 'backend/clippy.toml itself is fine');
+});
+
+test('allow-list accepts max= and sites= in any order, rejects other options', () => {
+  const [e] = parseAllowList('a/b.rs = disallowed_methods sites=2 max=1');
+  assert.equal(e.max, 1);
+  assert.equal(e.sites, 2);
+  assert.equal(parseAllowList('a/** = disallowed_types')[0].sites, Infinity);
+  assert.throws(() => parseAllowList('a/b.rs = disallowed_methods limit=2'));
 });
 
 test('target/ is not scanned', () => {
