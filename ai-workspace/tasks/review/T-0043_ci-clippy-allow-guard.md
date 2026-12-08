@@ -45,6 +45,26 @@ A plain allow attribute must not silently switch off the route/extractor guards 
 - `backend/clippy.toml` itself stays unscanned by design (emptying it = config diff). Proposed in the PR body that
   OWNERSHIP.md lists `backend/clippy.toml` with claude-security as second reviewer (orch's file, not edited here).
 
+- Round 3 (PR #41 @ 291e564, claude-qa 5 forms + claude-security 6 classes; detail private repo 2026-12-09):
+  **root fix = semantic layer.** `rust` job runs clippy a second time with
+  `-- --force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types --message-format=json`;
+  `.github/scripts/clippy-forcewarn-check.mjs` fails on any use site outside `CLIPPY_ALLOW_LIST`. Defaults taken:
+  - one allow-list for both layers, moved to the **workflow-level `env:`** of ci.yml (still a visible ci.yml diff);
+  - new per-entry cap `sites=<n>` (distinct use sites per file, force-warn layer); `max=<n>` stays the text-layer
+    attribute cap. Set from the real backend: `routes.rs sites=2` (fallback + 405 fallback), `extract.rs sites=3`;
+  - every file in the hit's span chain (call site + each macro expansion site) must be listed; code outside the repo
+    or under `target/` (include!, OUT_DIR) never matches; a stale entry fails (doubles as the "force-warn really
+    ran" canary); a failed build / error message / missing build-finished fails;
+  - separate clippy run (not merged into the `-D warnings` step) so the normal clippy log stays human-readable;
+  - proof = seeded cargo fixture `.github/scripts/fixtures/clippy-forcewarn` (crates f01–f10, neutral names; the
+    form list is only in the private report) run in the `rust` job by `clippy-forcewarn-fixture.mjs`.
+  Text layer kept (only layer for config + code clippy never compiles), extended: raw-id lint paths, `include!`,
+  `cfg_attr(.., path)`, `cfg(clippy)`/`cfg!(clippy)`, `cr#".."#` lexing, TOML decoded first (escapes, `'''`/`"""`,
+  multi-line arrays), any `clippy.toml`/`.clippy.toml` other than `backend/clippy.toml`, any `.cargo/config*`
+  (none exist; adding one needs a guard change), `CLIPPY_*`/`RUSTC_BOOTSTRAP`/rustc wrappers/`[env]`/`proc-macro = true`.
+  Not covered by either layer (residual, accepted): editing `backend/clippy.toml` rules or the clippy commands in
+  ci.yml (both reviewed diffs); code behind a cfg that is false on the Linux CI runner (e.g. other target_os).
+
 ## Evidence
 - `node --test .github/scripts/clippy-allow-guard.test.mjs` → 13/13 pass locally (Node 24), incl.
   `NEW allow in an unlisted file fails — fixture`, `the real backend/ passes with the allow-list from ci.yml`,
@@ -56,8 +76,18 @@ A plain allow attribute must not silently switch off the route/extractor guards 
   metavariable fails (definition and call site)`, `the usual $(#[$meta])* pass-through and comments/strings are not
   switch-offs`, `TOML dotted keys and inline tables under [lints] / [workspace.lints] fail`, `repo-root
   .cargo/config[.toml] is scanned; #[path] in backend/ fails`. Real backend (this branch) still passes. CI: see PR #41.
+- Round 3 (2026-12-09, local, cargo 1.100.1 / clippy 0.1.100, Node 24):
+  - `node --test clippy-allow-guard.test.mjs clippy-forcewarn-check.test.mjs touched-areas.test.mjs` → **48/48 pass**
+    (guard 25, force-warn checker 11, touched-areas 12).
+  - `node .github/scripts/clippy-forcewarn-fixture.mjs` → all PASS: plain `-D warnings` run on the fixture = 0 hits
+    (each form really hides its use); force-warn run with `-D warnings` still finishes (hits stay warnings); the
+    allowed crate passes; **f01–f10 each reported** (10 violations / 10 seeded crates).
+  - Real backend, force-warn run → 14 hits, **14 allowed, 0 violations** (routes.rs 2, extract.rs 3, tests 9); text
+    layer → 61 files, 8 allowed, 0 violations.
 
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-09 claude-devops: claimed, built (`clippy-allow-guard.mjs` + 13 tests + `repo-guards` job + CI.md/AREA.md I11), PR #41 → REVIEW
 - 2026-12-09 claude-devops: round 2 — closed the review's missed forms (see Decisions), 18 tests, back to REVIEW
+- 2026-12-09 claude-devops: round 3 — force-warn semantic layer + seeded cargo fixture + text-layer extensions;
+  card stayed in review/ during the fix (BOARD untouched per orch rule); back to REVIEW for claude-qa + claude-security

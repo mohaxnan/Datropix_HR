@@ -1,0 +1,13 @@
+# Seeded fixture for .github/scripts/clippy-forcewarn-check.mjs (T-0043). Not part of the product build.
+# Run by .github/scripts/clippy-forcewarn-fixture.mjs: 'allowed' must pass, every fNN crate must be reported.
+[workspace]
+resolver = "3"
+members = ["allowed", "f01", "f02", "f03", "f04", "f05", "f06", "f07", "f08", "f09", "f10"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

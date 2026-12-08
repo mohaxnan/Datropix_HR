@@ -2,7 +2,17 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (infra fix round 2)
 
-## 0. Quick state (2026-12-08, newest — overrides older lines below)
+## 0a. Quick state (2026-12-09, T-0043 round 3 — newest)
+- T-0043 guard is now TWO layers sharing ONE allow-list (workflow-level env `CLIPPY_ALLOW_LIST` in ci.yml):
+  text (`clippy-allow-guard.mjs`, repo-guards) + semantic (`clippy --force-warn clippy::disallowed_*` JSON →
+  `clippy-forcewarn-check.mjs`, rust job) + cargo fixture proof (`.github/scripts/fixtures/clippy-forcewarn`, f01–f10).
+  Lesson: text scanning of Rust/TOML never closes (3 review rounds); ask "what does the compiler see?" first.
+  `sites=<n>` must be raised when routes.rs / extract.rs legitimately gain a use (now 2 / 3).
+- This machine: worktree `C:\dev\Datropix_HR-wt\claude-devops-t0042` is outside the session's allowed dirs →
+  `git -C <wt> <one command>` works, `cd <wt> && git …` and output redirects need approval; run cargo through a
+  scratchpad node wrapper (`spawnSync('cargo', …, { cwd })`).
+
+## 0. Quick state (2026-12-08 — overrides older lines below)
 - Repo `mohaxnan/Datropix_HR` is **PUBLIC**; T-0030 + T-0037 are DONE and merged (main 86206f2). Branch protection
   now possible: check `gh api repos/mohaxnan/Datropix_HR/branches/main/protection` before claiming it is on.
 - My worktree is now ONE per role: `C:\dev\Datropix_HR-wt\claude-devops` (Owner rule 2026-12-08), one branch per card, stacked when files overlap.

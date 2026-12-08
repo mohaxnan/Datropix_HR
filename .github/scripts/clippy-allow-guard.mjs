@@ -13,8 +13,16 @@
 //   - attributes whose lint list comes from macro metavariables ($...), and guarded lint names / allow(...) lists
 //     written outside an attribute (handed to a macro that builds the attribute)
 //   - #[path = ...] (could pull in source from outside the scanned tree)
+//   - include!(), #[cfg_attr(.., path = ..)], cfg(clippy) / cfg!(clippy), raw identifiers (clippy::r#...)
+//   - config files: any clippy.toml / .clippy.toml other than <root>/clippy.toml, any .cargo/config[.toml],
+//     CLIPPY_* / RUSTC_BOOTSTRAP / rustc wrappers / [env] / proc-macro = true in a toml; TOML strings are decoded
+//     (escapes, multi-line, literal) and multi-line arrays joined before the scan
 // Comments and string literals are blanked before scanning (they cannot switch a lint off).
-// Groups, `warnings`, macro-built forms, #[path] and every *.toml switch-off are never allowed, whatever the list says.
+// Groups, `warnings`, macro-built forms, #[path], include!, cfg(clippy) and every *.toml switch-off are never
+// allowed, whatever the list says.
+// This is the TEXT layer. The root fix is the semantic layer (round 3): clippy --force-warn in the rust job,
+// checked by clippy-forcewarn-check.mjs against the same allow-list. The text layer stays because it is the only
+// one that sees config files (clippy.toml, .cargo/config*, --cap-lints) and code clippy never compiles (cfg(clippy)).
 //
 // The allow-list is NOT in this file: it lives in .github/workflows/ci.yml (env CLIPPY_ALLOW_LIST of the step
 // that runs this script), so a new entry is a visible diff to the workflow, which needs claude-devops +
@@ -43,8 +51,9 @@ export function parseAllowList(text) {
   for (const [i, raw] of (text ?? '').split(/\r?\n/).entries()) {
     const line = raw.trim();
     if (line === '' || line.startsWith('#')) continue;
-    const m = /^(\S+)\s*=\s*([a-z_,\s]+?)(?:\s+max=(\d+))?$/.exec(line);
+    const m = /^(\S+)\s*=\s*([a-z_,\s]+?)((?:\s+(?:max|sites)=\d+)*)$/.exec(line);
     if (!m) throw new Error(`allow-list line ${i + 1} is malformed: "${line}"`);
+    const caps = Object.fromEntries([...m[3].matchAll(/(max|sites)=(\d+)/g)].map((c) => [c[1], Number(c[2])]));
     const lints = m[2].split(',').map((s) => s.trim()).filter(Boolean);
     for (const lint of lints) {
       if (!GUARDED.includes(lint)) {
@@ -56,7 +65,8 @@ export function parseAllowList(text) {
       glob: m[1],
       re: globToRegExp(m[1]),
       lints,
-      max: m[3] === undefined ? Infinity : Number(m[3]),
+      max: caps.max ?? Infinity, // text guard: switch-off attributes per file
+      sites: caps.sites ?? Infinity, // force-warn layer: distinct use sites of the lint per file
     });
   }
   if (entries.length === 0) throw new Error('allow-list is empty (CLIPPY_ALLOW_LIST not set?)');
@@ -74,8 +84,14 @@ export const NEVER = {
   warnings: 'the rustc group `warnings` contains every warn-level clippy lint; never allowed',
   'macro-built': 'a lint attribute built from macro metavariables ($...) hides which lint it switches off; never allowed',
   'bare-lint-name': 'a guarded lint name or allow(...) outside an attribute (e.g. passed into a macro); never allowed',
-  'path-attr': '#[path] can pull source from outside the scanned tree; never allowed in backend/',
+  'path-attr': '#[path] (also inside cfg_attr) can pull source from outside the scanned tree; never allowed in backend/',
+  'include-macro': 'include!() pulls source the guard cannot see (other extensions, outside the tree, OUT_DIR); never allowed in backend/',
+  'cfg-clippy': 'cfg(clippy) / cfg!(clippy) hides code from clippy; never allowed',
   'cap-lints': '--cap-lints switches every lint off; never allowed',
+  'clippy-config': 'only backend/clippy.toml may configure clippy (a nearer clippy.toml / .clippy.toml replaces its rules); never allowed',
+  'cargo-config': 'a .cargo/config[.toml] can change rustflags, wrappers or env of the clippy run; not allowed without a guard change',
+  'tool-env': 'CLIPPY_* / RUSTC_BOOTSTRAP / rustc wrappers / [env] in a toml can redirect or reconfigure clippy; never allowed',
+  'proc-macro': 'a local proc-macro crate runs code at build time and can emit attributes from strings; not allowed without a guard change',
 };
 
 const GUARDED_NAME = /\b(disallowed_(?:methods|types|method|type))\b/g;
@@ -108,8 +124,9 @@ export function stripRust(text) {
       }
       blank(i, j);
       i = j;
-    } else if (/[rb]/.test(c) && !/[\w]/.test(text[i - 1] ?? ' ') && /^(?:br|r)#*"/.test(text.slice(i, i + 260))) {
-      const head = /^(?:br|r)(#*)"/.exec(text.slice(i, i + 260));
+    } else if (/[rbc]/.test(c) && !/[\w]/.test(text[i - 1] ?? ' ') && /^(?:br|cr|r)#*"/.test(text.slice(i, i + 260))) {
+      // raw strings r"..", r#".."#, byte raw br#".."#, C raw cr#".."# (no escapes inside: `\"` does not escape)
+      const head = /^(?:br|cr|r)(#*)"/.exec(text.slice(i, i + 260));
       const close = `"${head[1]}`;
       let j = text.indexOf(close, i + head[0].length);
       j = j === -1 ? text.length : j + close.length;
@@ -136,7 +153,8 @@ function switchedOff(attr) {
   // Only allow(...) / expect(...) switch a lint off (warn/deny/forbid keep it on; -D warnings makes warn fail).
   if (!/\b(?:allow|expect)\s*\(/.test(attr)) return [];
   const found = new Set();
-  for (const m of attr.matchAll(/clippy\s*::\s*([a-z_]+)/g)) {
+  // `r#name` is a raw identifier: rustc resolves clippy::r#disallowed_methods to the same lint.
+  for (const m of attr.matchAll(/clippy\s*::\s*(?:r#)?([A-Za-z_]+)/g)) {
     const name = ALIASES[m[1]] ?? m[1];
     if (GUARDED.includes(name) || GROUPS.includes(name)) found.add(name);
   }
@@ -145,6 +163,31 @@ function switchedOff(attr) {
   // A lint list built from macro metavariables: allow(clippy::$l), allow($($t)*), ...
   if (/\$/.test(attr)) found.add('macro-built');
   return [...found];
+}
+
+/** Splits `a, b(c, d), e` at top-level commas. */
+function topLevelArgs(s) {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of s) {
+    if ('([{'.includes(ch)) depth += 1;
+    else if (')]}'.includes(ch)) depth -= 1;
+    if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((a) => a.trim());
+}
+
+/**
+ * True for `path = ..` and for a `path = ..` among the attributes a (nested) cfg_attr expands to.
+ * `#[utoipa::path(get, path = "/x")]` is NOT a #[path] attribute (path= is an argument there).
+ */
+function hasPathAttr(body) {
+  if (/^path\s*=/.test(body)) return true;
+  const m = /^cfg_attr\s*\(([\s\S]*)\)\s*\]?\s*$/.exec(body.replace(/\]\s*$/, ''));
+  if (!m) return false;
+  return topLevelArgs(m[1]).slice(1).some((a) => hasPathAttr(a));
 }
 
 /** Finds every lint switch-off in one Rust source text. Returns [{ line, lint }]. */
@@ -173,12 +216,18 @@ export function scanRust(source) {
     const line = lineOf(text, m.index);
     // #[$a] / #[$($t)*]: the whole attribute comes from the macro caller. Passing through a captured `meta`
     // (the usual `$(#[$meta])*` doc/derive idiom) is fine; the caller's own tokens are scanned below.
-    if (/^path\s*=/.test(body)) hits.push({ line, lint: 'path-attr' });
+    if (hasPathAttr(body)) hits.push({ line, lint: 'path-attr' });
+    // cfg(clippy) / cfg_attr(not(clippy), ..): the bare cfg name `clippy` (not the clippy:: lint tool path)
+    if (/^(?:cfg|cfg_attr)\b/.test(body) && /(?<![:\w])clippy\b(?!\s*::)/.test(body)) hits.push({ line, lint: 'cfg-clippy' });
     for (const lint of switchedOff(attr)) hits.push({ line, lint });
   }
   // Outside attributes: lint names or allow(...)/expect(...) lists handed to a macro that builds the attribute.
   const outside = text.split('').map((ch, k) => (inAttr[k] && ch !== '\n' ? ' ' : ch)).join('');
   for (const g of outside.matchAll(GUARDED_NAME)) hits.push({ line: lineOf(text, g.index), lint: 'bare-lint-name' });
+  for (const g of outside.matchAll(/\binclude\s*!/g)) hits.push({ line: lineOf(text, g.index), lint: 'include-macro' });
+  for (const g of outside.matchAll(/\bcfg\s*!\s*\([^)]*?(?<![:\w])clippy\b(?!\s*::)/g)) {
+    hits.push({ line: lineOf(text, g.index), lint: 'cfg-clippy' });
+  }
   for (const a of outside.matchAll(/\b(?:allow|expect)\s*\(([^()]*)\)/g)) {
     if (/(?<![:\w])warnings\b|clippy\s*::\s*(?:all|style)\b/.test(a[1])) {
       hits.push({ line: lineOf(text, a.index), lint: 'bare-lint-name' });
@@ -233,36 +282,119 @@ function tomlSwitchOff(path, value) {
   return null;
 }
 
+/** Decodes TOML basic-string escapes (\" \\ \n \t \uXXXX \UXXXXXXXX, line-ending backslash). */
+function decodeBasic(s) {
+  return s
+    .replace(/\\[ \t]*\r?\n\s*/g, '')
+    .replace(/\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)/g, (_, e) => {
+      if (e[0] === 'u' || e[0] === 'U') return String.fromCodePoint(parseInt(e.slice(1), 16));
+      return { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', e: '\x1b' }[e] ?? e;
+    });
+}
+
+/**
+ * Turns TOML text into logical lines: comments dropped, every string (basic, literal, multi-line, escaped) decoded
+ * and re-emitted as a plain "value" (quotes/backslashes/newlines inside it become spaces), and arrays / inline
+ * tables that span lines joined into the line that opened them. Returns [{ line, text }] (line = 1-based start).
+ */
+export function normalizeToml(text) {
+  const out = [];
+  let cur = '';
+  let curLine = 1;
+  let line = 1;
+  let depth = 0;
+  let i = 0;
+  const emitString = (value) => {
+    cur += `"${value.replace(/["\\\r\n]/g, ' ')}"`;
+  };
+  while (i < text.length) {
+    const c = text[i];
+    const rest3 = text.slice(i, i + 3);
+    if (rest3 === '"""' || rest3 === "'''") {
+      let j = i + 3;
+      while (j < text.length) {
+        if (rest3 === '"""' && text[j] === '\\') { j += 2; continue; }
+        if (text.startsWith(rest3, j) && !text.startsWith(rest3[0], j + 3)) break;
+        j += 1;
+      }
+      // up to two quote chars may sit right before the closing delimiter: include them
+      let body = text.slice(i + 3, j);
+      body = body.replace(/^\r?\n/, '');
+      emitString(rest3 === '"""' ? decodeBasic(body) : body);
+      for (let k = i; k < j + 3 && k < text.length; k += 1) if (text[k] === '\n') line += 1;
+      i = j + 3;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"' && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      emitString(decodeBasic(text.slice(i + 1, j)));
+      i = j + 1;
+    } else if (c === "'") {
+      let j = text.indexOf("'", i + 1);
+      const nl = text.indexOf('\n', i + 1);
+      if (j === -1 || (nl !== -1 && nl < j)) j = nl === -1 ? text.length : nl;
+      emitString(text.slice(i + 1, j));
+      i = j + 1;
+    } else if (c === '#') {
+      while (i < text.length && text[i] !== '\n') i += 1;
+    } else if (c === '\n') {
+      line += 1;
+      i += 1;
+      if (depth > 0) { cur += ' '; continue; }
+      out.push({ line: curLine, text: cur });
+      cur = '';
+      curLine = line;
+    } else {
+      // brackets only count inside a value (after `=`); a table header [a.b] opens and closes on its line
+      if ('[{'.includes(c)) depth += 1;
+      else if (']}'.includes(c)) depth = Math.max(0, depth - 1);
+      if (c !== '\r') cur += c;
+      i += 1;
+    }
+  }
+  out.push({ line: curLine, text: cur });
+  return out;
+}
+
 /**
  * Finds lint switch-offs in a TOML file: any `lints.clippy.<lint> = "allow"` (table header, dotted key or inline
  * table, any nesting), `lints.rust.warnings = "allow"`, and -A/--allow/--cap-lints flags (rustflags).
+ * Strings are decoded and multi-line arrays joined first (normalizeToml), so escapes, '''…''' / """…""" strings
+ * and one-element-per-line arrays read the same as the plain form. Also flags CLIPPY_* / RUSTC_BOOTSTRAP,
+ * rustc wrappers and an [env] table (they can reconfigure or bypass the clippy run).
  */
 export function scanToml(text) {
   const hits = [];
   let table = [];
-  for (const [i, line] of text.split(/\r?\n/).entries()) {
-    const code = line.replace(/\s#.*$/, '');
+  for (const { line, text: code } of normalizeToml(text)) {
+    if (/CLIPPY_|RUSTC_BOOTSTRAP|rustc-(?:workspace-)?wrapper/.test(code)) hits.push({ line, lint: 'tool-env' });
+    if (/cap-lints/.test(code)) hits.push({ line, lint: 'cap-lints' });
     const header = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?/.exec(code);
     if (header) {
       table = splitKey(header[1]);
+      if (table[0] === 'env') hits.push({ line, lint: 'tool-env' });
       continue;
     }
     const kv = /^\s*([A-Za-z0-9_\-."' ]+?)\s*=\s*(.*)$/.exec(code);
     if (kv) {
       const key = [...table, ...splitKey(kv[1])];
+      if (key[0] === 'env') hits.push({ line, lint: 'tool-env' });
       const pairs = kv[2].trim().startsWith('{') ? flattenInline(kv[2], key, []) : [[key, kv[2].trim()]];
       for (const [path, value] of pairs) {
         const lint = tomlSwitchOff(path, value);
-        if (lint) hits.push({ line: i + 1, lint });
+        if (lint) hits.push({ line, lint });
+        if (/^proc[-_]macro$/.test(path[path.length - 1]) && value === 'true') hits.push({ line, lint: 'proc-macro' });
       }
     }
-    if (/--cap-lints/.test(line)) hits.push({ line: i + 1, lint: 'cap-lints' });
-    for (const f of line.matchAll(/(?:-A|--allow)[\s="',]*(?:clippy::([a-z_]+)|(warnings)\b)/g)) {
+    for (const f of code.matchAll(/(?:-A|--allow)[\s="',]*(?:clippy::(?:r#)?([a-z_]+)|(warnings)\b)/g)) {
       const name = f[2] ?? ALIASES[f[1]] ?? f[1];
-      if (GUARDED.includes(name) || GROUPS.includes(name) || name === 'warnings') hits.push({ line: i + 1, lint: name });
+      if (GUARDED.includes(name) || GROUPS.includes(name) || name === 'warnings') hits.push({ line, lint: name });
     }
   }
   return hits;
+}
+
+function isCargoConfig(path) {
+  return /(^|[\\/])\.cargo[\\/]config(\.toml)?$/.test(path);
 }
 
 function walk(dir, out) {
@@ -270,7 +402,7 @@ function walk(dir, out) {
     if (entry.name === 'target' || entry.name === '.git' || entry.name === 'node_modules') continue;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) walk(path, out);
-    else if (entry.isFile() && /\.(rs|toml)$/.test(entry.name)) out.push(path);
+    else if (entry.isFile() && (/\.(rs|toml)$/.test(entry.name) || isCargoConfig(path))) out.push(path);
   }
   return out;
 }
@@ -293,13 +425,20 @@ export function check({ root, repo, allowList }) {
   const allowed = [];
   const files = walk(root, []);
   for (const extra of rootCargoConfigs(repo)) if (!files.includes(extra)) files.push(extra);
+  // The one clippy config: <root>/clippy.toml (backend/clippy.toml). Its content = the rules (config review).
+  const rulesFile = relative(repo, join(root, 'clippy.toml')).split(sep).join('/');
   for (const path of files) {
     const file = relative(repo, path).split(sep).join('/');
     const text = readFileSync(path, 'utf8');
-    if (file.endsWith('.toml') || /(^|\/)\.cargo\/config$/.test(file)) {
-      if (/(^|\/)clippy\.toml$/.test(file)) continue; // the rules themselves; changes are reviewed as config
+    if (file.endsWith('.toml') || isCargoConfig(file)) {
+      if (file === rulesFile) continue;
+      if (/(^|\/)\.?clippy\.toml$/.test(file)) {
+        violations.push({ file, line: 1, lint: 'clippy-config', why: NEVER['clippy-config'] });
+        continue;
+      }
+      if (isCargoConfig(file)) violations.push({ file, line: 1, lint: 'cargo-config', why: NEVER['cargo-config'] });
       for (const h of scanToml(text)) {
-        violations.push({ ...h, file, why: 'switching the lint off in a .toml file is never allowed' });
+        violations.push({ ...h, file, why: NEVER[h.lint] ?? 'switching the lint off in a .toml file is never allowed' });
       }
       continue;
     }
