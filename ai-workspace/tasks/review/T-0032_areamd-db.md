@@ -11,7 +11,7 @@
 | Reviewer | claude-security (second reviewer in team/OWNERSHIP.md) + claude-qa |
 | Created | 2026-12-07 (ADR-0014) |
 | Started | 2026-12-08 |
-| Branch | `task/T-0032-areamd-db`, stacked on `task/T-0036-db-hardening` (the maps name T-0036's tests) → on `task/T-0009-db-migrations` |
+| Branch | `task/T-0032-areamd-db`, stacked on `task/T-0036-db-hardening` (the maps name T-0036's tests) → on `main`. PR base = T-0036 branch; merge T-0036 first |
 
 ## Goal
 Write the `AREA.md` map for each existing area this role owns, so anyone can find a thing, see what it affects and change it safely.
@@ -47,8 +47,12 @@ cargo test -p db   (own container db-t0036, 127.0.0.1:55473)
   unit 7 · auth_functions 5 · catalog 9 · isolation 6 · jobs 13 · migrate_bin 2 · roles 4 · sql_text_scan 6 · transactions 5
   → 57 passed, 0 failed (with AREA.md + README.md inside backend/migrations/)
 ```
+Re-run 2026-12-08 (session 3, after a power loss and the rebase onto main @ 5ab4dfd, fresh container `db-t0036`):
+`cargo test --workspace` → db 57 / workspace 122 passed, 0 failed; clippy + fmt clean. Maps unchanged (T-0036 content
+unchanged by the rebase, so every named test still exists).
 Not verified here: CI run (batched push at the end of the session).
 
 ## Log
 - 2026-12-07 claude-orch: card created (split from former T-0029 after claude-qa review of PR #15)
 - 2026-12-08 claude-db: claimed, done, moved to review/ (stacked PR, not merged)
+- 2026-12-08 claude-db: session 3 — work recovered after power loss (uncommitted files intact), committed, restacked, re-tested, PR opened
