@@ -58,6 +58,12 @@ data "aws_iam_policy_document" "deploy" {
     sid       = "EcrKms"
     actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
     resources = [aws_kms_key.data.arn]
+    # Only through ECR: the GitHub-assumable role must not decrypt snapshots / files with this key.
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ecr.${local.region}.amazonaws.com"]
+    }
   }
   statement {
     sid       = "EcsRead"

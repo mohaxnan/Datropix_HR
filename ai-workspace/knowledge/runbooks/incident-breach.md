@@ -34,6 +34,10 @@ A leaked connector session/key is a breach of that tenant's HR data (checklist �
    PRIVATE repo (`incidents/YYYY-MM-DD-<slug>.md`) — never in this public repo, never with personal data in chat.
 2. **Contain** (first hour), without destroying evidence:
    - Leaked key/secret → rotate it now (Secrets Manager new value + force new deployment); revoke sessions.
+   - Database credential (any DB URL, the RDS master secret, or a host that held one) → rotate the RDS master
+     secret (Secrets Manager "rotate now") **and** the three app DB URLs (`app/database-url`,
+     `app/worker-database-url`, `app/migrator-database-url`: new role passwords, new secret values), then force a new
+     deployment of api + worker. Same steps as the break-glass runbook's "afterwards" list.
    - Connector credential → disconnect the connector (deletes the stored session, CONSTRAINTS §5.18).
    - Compromised IAM principal → disable access keys / detach policies; do NOT delete the user yet.
    - Exposed bucket/endpoint → block public access / scale to 0.

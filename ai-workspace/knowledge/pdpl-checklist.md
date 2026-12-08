@@ -117,7 +117,7 @@ As processor we do not decide DSRs. We give the controller tools and forward any
 
 | Requirement | Source | Control | Phase |
 |-------------|--------|---------|-------|
-| Destroy without undue delay when the purpose ends. Data may be kept only in non-identifying form | L 18(1); L 11(4) | Retention policy per data category per tenant, with defaults from T-0006 (Labor Law retention periods, **UNVERIFIED, pending T-0006**) | 2, 4 |
+| Destroy without undue delay when the purpose ends. Data may be kept only in non-identifying form | L 18(1); L 11(4) | Retention policy per data category per tenant. **No statutory defaults yet**: T-0006 does not cover retention periods (out of its scope). The periods are an open expert question (**Q13**); until answered, each tenant sets its own period and the engine ships with no built-in default | 2, 4 |
 | Must keep where a law sets a period (destroy at the end of that period or when the purpose ends, whichever is longer) or where a court case needs it | L 18(2) | `legal_hold` with reason and expiry. EOS and payroll records follow the statutory period | 2 |
 | Destruction means unreadable, irretrievable, or impossible to link to a person | L 1(7) | Hard delete + key destruction. Anonymization option for analytics | 2 |
 | Anonymization must make re-identification impossible and be re-evaluated over time. Anonymized data is not personal data | IR 9 | Aggregates in reports and dashboards use k-thresholds (no group smaller than N) | 4, 7 |
@@ -136,13 +136,38 @@ L Art 1(11) defines sensitive data as: racial or ethnic origin; religious, intel
 | Work injury, occupational disease, disability flags, medical insurance class | Health data (insurance class alone: probably not, **UNVERIFIED**) | Same isolation | 4, 7 |
 | Criminal record / police clearance (شهادة خلو سوابق) | **Sensitive** ("security criminal convictions and offenses") | Do not store by default. If a tenant enables it: status-only field + explicit legal basis + DPIA | 4 |
 | Disciplinary records (الجزاءات) | Not in the L 1(11) list, so not sensitive by definition. High impact on rights though, so treat as restricted | Role-restricted, audited, retention-limited | 4 |
-| Religion | **Sensitive**. Some HR systems use it for Hajj leave eligibility | Do **not** store a religion field. Model Hajj leave eligibility as a per-request HR decision. **Q4** | 4 |
+| Religion | **Sensitive** (L 1(11)). Three statutory rules differ by religion: Hajj leave (Art. 114), Ramadan hours for Muslims only (Art. 98, T-0006 R-WH-02) and Iddah leave length (Art. 160, T-0006 R-OL-04) | Do **not** store a religion field. Apply the three rules without one (design below, §7.1). **Q4** | 4 |
 | Nationality | Not listed as sensitive. Could indirectly reveal ethnic origin. Needed for Nitaqat, GOSI and Muqeem | Store it (law and contract basis). Do not use it in analytics beyond legal needs | 4 |
 | National ID / iqama number | Personal data (L 1(4) names "personal identification number"), not sensitive | Encrypt at rest (field-level), mask in UI (last 4 digits), full value only for roles that file government returns | 2, 4 |
-| Fingerprint or face template from attendance devices | **Biometric = sensitive** | Prefer device-side matching. Store only the attendance events, never templates. If templates must be stored: explicit legal basis or explicit consent + DPIA | 4, 5 |
+| Fingerprint or face template from attendance devices | **Biometric = sensitive** | Prefer device-side matching. Store only the attendance events, never templates. If templates must be stored: explicit legal basis or explicit consent + DPIA. **Phase 3**: the biometric attendance connector imports attendance **events only** (employee reference, time, device, direction), never templates or images | 3, 4, 5 |
 | Bank IBAN, salary, loans/advances | Personal data. Salary advances are not "credit data" from a financing entity, **UNVERIFIED** | Field-level encryption, payroll role only | 4 |
 
 General controls for sensitive data: legitimate interest is never a basis (L 6(4)); explicit consent where consent is the basis (IR 11(2)(a)); a DPIA is always required (IR 25(1)(a)); fines for disclosing it with intent to harm (L 35: up to 2 years prison and/or SAR 3,000,000).
+
+### 7.1 Religion-dependent labor rules without a religion field (design proposal, non-legal)
+
+Goal: the time and leave engines apply Art. 98, Art. 114 and Art. 160 correctly, and the product never
+holds a field that says "this person is Muslim / not Muslim". Each rule gets the smallest input it needs,
+set by HR, recorded as an HR decision.
+
+| Rule | Input the engine uses (instead of religion) | Who sets it, default | Legal basis tag | Audit |
+|------|---------------------------------------------|----------------------|-----------------|-------|
+| **Ramadan hours** (Art. 98: max 6 h/day, 36 h/week, Muslims only; T-0006 R-WH-02, TC-OT-02) | Per-employee **schedule assignment** "Ramadan reduced hours applies: yes/no" (a work-schedule setting, like a shift pattern). The time module reads it only during the Ramadan date range | HR. **Default = yes** for every employee (safe side: an error gives an employee fewer required hours, never unpaid overtime). HR switches it off case by case | `law` (Art. 98) | Every change audited (who, when, before/after, reason) |
+| **Iddah leave** (Art. 160: 4 months 10 days vs 15 days; T-0006 R-OL-04) | Duration chosen by HR **per leave request** from the two statutory options (4 m 10 d or 15 d), plus the unpaid extension for pregnancy | HR, on the request. No default; the request cannot be approved without a choice | `law` (Art. 160) | The request record keeps the chosen option and approver |
+| **Hajj leave** (Art. 114, T-0006 R-OL-05) | Per-request HR decision (eligibility checked by HR; the engine checks only service ≥ 2 years and "not taken before in this service") | HR, on the request | `law` (Art. 114) | The request record |
+
+Controls that go with it:
+- Nobody may add a "religion" field, filter, report column or export that derives it. Reports must not group or
+  list employees by the Ramadan flag (it would turn the flag into a religion list).
+- The Ramadan flag and the Iddah option are visible only to the HR roles that manage schedules and leave, not
+  to line managers or analytics (same restriction as other sensitive fields, if Q4 says it is sensitive).
+- Not sent to any AI model or foreign sub-processor (§10.3 deny list).
+- The flag is an HR scheduling decision, not a declaration collected from the employee.
+
+Open point for the lawyer (**Q4**): is the Ramadan flag, or the chosen Iddah option, itself "data revealing
+religious belief" and so sensitive? If yes: restricted role + DPIA (already required for HR sensitive data),
+and the design above still holds. If no: it stays a normal schedule/leave setting. Either way no religion field.
+Owner of the model change: claude-orch (domain-model.md §9, issue `reports/issues/2026-12-08_1400_religion-vs-ramadan-iddah.md`).
 
 ## 8. Breach notification (تسريب البيانات)
 
@@ -181,7 +206,7 @@ General controls for sensitive data: legitimate interest is never a basis (L 6(4
 ### 10.2 Engineering consequences
 | Requirement | Control | Phase |
 |-------------|---------|-------|
-| Primary storage in KSA | All databases, object storage, backups and logs that hold personal data sit in a **KSA cloud region** from day one. Feeds T-0002 (cloud provider research). This meets the [DRAFT] localisation rule ahead of time | 1 |
+| Primary storage in KSA | All databases, object storage, backups and logs that hold **real** personal data sit in a **KSA cloud region** from day one. Feeds T-0002 (cloud provider research). This meets the [DRAFT] localisation rule ahead of time. **Accepted exception (ADR-0004, CONSTRAINTS §4):** STAGING may run in AWS UAE (me-central-1) until AWS KSA is live, with **synthetic data only** — no real personal data and no real connector secrets there. This is not a transfer because no personal data is involved | 1 |
 | Every non-KSA sub-processor (email, SMS, error tracking, analytics, LLM) is a transfer | Sub-processor register with: country, purpose (TR Art 2 category), safeguard (SCC module signed), risk-assessment link, data fields sent. No vendor goes live without these | 2 |
 | Minimum data abroad | Egress allow-list per vendor: a schema of fields allowed to leave. Errors and logs scrubbed of PII before they reach any foreign tool | 1, 2 |
 | Notices must say data goes abroad | Notice generator reads the register (§3) | 2 |
@@ -223,10 +248,10 @@ Reading (non-legal): sending employee data in a prompt to an LLM API hosted abro
 
 | Phase | PDPL deliverables |
 |-------|-------------------|
-| 1 Foundation | KSA region for all personal data and backups; encryption at rest and in transit; secret store; PII-free logging; breach runbook; backup expiry design; staff NDAs |
+| 1 Foundation | KSA region for all real personal data and backups (staging in AWS UAE allowed with synthetic data only, ADR-0004); encryption at rest and in transit; secret store; PII-free logging; breach runbook; backup expiry design; staff NDAs |
 | 2 Platform core | Data map + ROPA generator; legal-basis and purpose tags; consent ledger; notice generator (Arabic first); DSR console + SLA timers; retention engine + legal hold; disclosure log; audit log; sub-processor register + change notifications; DPA template; incident record schema; egress allow-list; AI deny list + pseudonymizer spec |
-| 3 Connectors | Minimal-field pulls; cache TTLs; connector session security (per-tenant keys, revoke, consent screen, action log); connector-compromise playbook; DPIA for linking data sets |
-| 4 Core HR | Sensitive-field design (health certificate, sick leave, no religion field, no criminal record by default); document-copy policy (Art 28); health-data role; offboarding destruction schedule; DPIA |
+| 3 Connectors | Minimal-field pulls; biometric attendance connector imports events only, never templates (§7); cache TTLs; connector session security (per-tenant keys, revoke, consent screen, action log); connector-compromise playbook; DPIA for linking data sets |
+| 4 Core HR | Sensitive-field design (health certificate, sick leave, no religion field — Ramadan schedule flag + per-request Iddah/Hajj choice per §7.1, no criminal record by default); document-copy policy (Art 28); health-data role; offboarding destruction schedule; DPIA |
 | 5 Mobile | Employee "My data" + withdraw-consent + DSR intake; feature notices for attendance and location; biometric policy |
 | 6 Cutover | Signed DPA with the pilot company; DPO named; pilot's registration status checked; DPIA signed by the controller; 30-day "data source" notice (IR 4(3)); legacy copy destruction plan; lawyer sign-off on §14 |
 | 7 Expansion | Multi-customer DPA + SCCs for every foreign sub-processor; transfer risk assessments; AI gateway (opt-in, pseudonymized, KSA-model preferred); NCA ECC/CCC readiness for government and CNI customers; anonymized benchmarks |
@@ -238,7 +263,7 @@ Reading (non-legal): sending employee data in a prompt to an LLM API hosted abro
 | Q1 | Must Datropix register in the National Register of Controllers as a controller (our own users), given that our "main activity" is processing personal data, although mostly as a processor? Does registration apply to processors at all? |
 | Q2 | Does an HR SaaS customer whose HR records include health data (sick leave, health certificates) have "core activities consisting of processing sensitive data" (IR 32(1)(c)), so that it must appoint a DPO? Should Datropix appoint one? |
 | Q3 | Is a municipal health certificate (status + expiry) health data under L Art 1(13), or only the medical results behind it? |
-| Q4 | Can an employer record religion for Hajj leave eligibility, and on which basis? Or must eligibility be decided case by case without storing religion? |
+| Q4 | Three Labor Law rules differ by religion: Ramadan hours (Art. 98, Muslims only), Iddah length (Art. 160) and Hajj leave (Art. 114). (a) Can an employer record religion for these, and on which basis? (b) If not, is our design in §7.1 acceptable: a per-employee "Ramadan reduced hours applies" schedule flag set by HR (default on) and a per-request HR choice for Iddah and Hajj? (c) Is that flag, or the chosen Iddah option, itself "data revealing religious belief" (L 1(11)) and so sensitive data needing a restricted role and DPIA? |
 | Q5 | Art 28 / IR 31 (copying official documents): which laws or authorities make copying iqama, passport and ID **required** for employers (e.g., MHRSD file, GOSI, Muqeem)? Can an HR system store scans by default? |
 | Q6 | Is the employment contract (L 6(2)) a sufficient basis for all core HR processing, including attendance biometrics, or is explicit consent needed for biometrics? |
 | Q7 | Do backups have to be purged per data subject on a destruction request, or is a documented backup expiry window acceptable ("in accordance with relevant regulatory requirements", IR 8(2)(c))? |
@@ -247,7 +272,7 @@ Reading (non-legal): sending employee data in a prompt to an LLM API hosted abro
 | Q10 | If the [DRAFT] IR Art 23 localisation is adopted, does transient processing abroad (an LLM call with no storage) breach "store within KSA"? |
 | Q11 | Saved third-party sessions: who is the controller of the session itself (tenant or individual HR user)? Is the consent screen enough? Does acting in a third-party system on the user's behalf create a disclosure that must appear in notices? (Linked to T-0003.) |
 | Q12 | Status of the Oct 2026 draft IR amendments: adopted? In force from which date (S5 says 60 days after Gazette publication)? |
-| Q13 | Labor-law and GOSI retention periods for payroll, attendance, contracts and disciplinary records (link with T-0006). |
+| Q13 | Labor-law and GOSI retention periods for payroll, attendance, contracts and disciplinary records. T-0006 does not cover retention, so §6 has **no statutory defaults** until this is answered. |
 | Q14 | Does NCNICC-1:2025 apply to Datropix now (fewer than 6 FTE) and to its customers, and what evidence will customers be entitled to ask us for? |
 
 ## 15. What I did NOT verify

@@ -12,6 +12,8 @@
 #      every CloudWatch log group has a KMS key
 #   G7 production: no cross-region backup copy and no region outside KSA by default
 #   G8 every AWS Backup vault and SNS topic is encrypted with a KMS key
+#   G10 no personal data from the DB into logs (log_error_verbosity terse, log_min_error_statement panic,
+#       no log_statement all/mod) and every kms:Decrypt on the data key has a kms:ViaService condition
 set -uo pipefail
 
 root="${1:-infra}"
@@ -105,6 +107,28 @@ for f in $(tf_files); do
     /resource "aws_sns_topic" /    { inb=1; want="kms_master_key_id"; has=0; depth=0 }
     inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m; if (index($0, want)) has=1;
           if (depth==0 && (n>0||m>0)) { if (!has) { print "FAIL G8: " file ": " want " missing (backup vault / alert topic must use KMS)"; bad=1 } inb=0 } }
+    END { exit bad }' "$f" || fail=1
+done
+
+# --- G10 --- no personal data from the database into logs; data key only via a named service
+for f in $(tf_files); do
+  if grep -q 'resource "aws_db_parameter_group"' "$f"; then
+    grep -Eq 'name[[:space:]]*=[[:space:]]*"log_error_verbosity"' "$f" \
+      && grep -A1 -E '"log_error_verbosity"' "$f" | grep -Eq 'value[[:space:]]*=[[:space:]]*"terse"' \
+      || bad G10 "$f: DB parameter group must set log_error_verbosity = terse (error DETAIL carries row values)"
+    grep -A1 -E '"log_min_error_statement"' "$f" | grep -Eq 'value[[:space:]]*=[[:space:]]*"panic"' \
+      || bad G10 "$f: DB parameter group must set log_min_error_statement = panic (failing SQL may embed values)"
+    grep -A1 -E '"log_statement"' "$f" | grep -Eq 'value[[:space:]]*=[[:space:]]*"(all|mod)"' \
+      && bad G10 "$f: log_statement all/mod would log statement values"
+  fi
+done
+# Every IAM statement granting kms:Decrypt on the data key carries a kms:ViaService condition.
+for f in $(tf_files); do
+  awk -v file="$f" '
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; dec=0; via=0; datak=0; start=NR } }
+    inst { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m;
+           if ($0 ~ /kms:Decrypt"/) dec=1; if ($0 ~ /aws_kms_key\.data\.arn/) datak=1; if ($0 ~ /kms:ViaService/) via=1;
+           if (depth<=0 && (n>0||m>0)) { if (dec && datak && !via) { print "FAIL G10: " file ":" start ": kms:Decrypt on the data key without kms:ViaService"; bad=1 } inst=0 } }
     END { exit bad }' "$f" || fail=1
 done
 

@@ -28,6 +28,18 @@ const bad = [
   ['background-position right', '.x { background-position: right 1rem; }', 'declaration-property-value-disallowed-list'],
   ['translateX (QA #4)', '.x { transform: translateX(4px); }', 'declaration-property-value-disallowed-list'],
   ['translate property literal', '.x { translate: 4px; }', 'declaration-property-value-allowed-list'],
+  // T-0027 (1): token variable mixed with a literal.
+  ['font token + literal fallback', '.x { font-family: var(--font-sans), Tahoma; }', 'declaration-property-value-allowed-list'],
+  ['radius token + literal', '.x { border-radius: var(--radius-card) 3px; }', 'declaration-property-value-allowed-list'],
+  ['translate token + literal', '.x { translate: var(--shift) 4px; }', 'declaration-property-value-allowed-list'],
+  // T-0027 (2): named color on an SVG property in CSS.
+  ['SVG fill named color', '.x { fill: red; }', 'color-named'],
+  ['SVG stroke named color', '.x { stroke: black; }', 'color-named'],
+  // T-0027 (3): physical gradient directions.
+  ['gradient to right', '.x { background-image: linear-gradient(to right, var(--a), var(--b)); }', 'declaration-property-value-disallowed-list'],
+  ['gradient to top left', '.x { background: linear-gradient(to top left, var(--a), var(--b)); }', 'declaration-property-value-disallowed-list'],
+  ['gradient at 90deg', '.x { background-image: linear-gradient(90deg, var(--a), var(--b)); }', 'declaration-property-value-disallowed-list'],
+  ['mask gradient to left', '.x { mask-image: linear-gradient(to left, var(--a), transparent); }', 'declaration-property-value-disallowed-list'],
 ];
 
 const good = [
@@ -38,6 +50,10 @@ const good = [
   '.x { border-start-start-radius: var(--radius-input); text-align: start; }',
   '.x { background-position: center top; transform: translateY(2px); }',
   '.x { border-color: transparent; color: currentColor; }',
+  '.x { fill: currentColor; stroke: var(--color-primary); }',
+  '.x { background-image: linear-gradient(to bottom, var(--a), var(--b)); }',
+  '.x { background-image: linear-gradient(180deg, var(--a), var(--b)); }',
+  '.x { translate: var(--shift); }',
 ];
 
 describe('stylelint config', () => {

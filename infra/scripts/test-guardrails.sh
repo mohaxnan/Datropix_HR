@@ -60,6 +60,18 @@ d=$(fresh); printf '\nresource "aws_backup_plan" "x" {\n  rule {\n    copy_actio
 mkdir -p "$d/envs/production"
 expect 1 "G7 cross-region copy in monitoring" "$d"; rm -rf "$d"
 
+d=$(fresh); sed -i 's/value = "terse"/value = "default"/' "$d/modules/platform/database.tf"
+expect 1 "G10 verbose DB error log" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/value = "panic"/value = "error"/' "$d/modules/platform/database.tf"
+expect 1 "G10 failing SQL logged" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/value = "ddl"/value = "all"/' "$d/modules/platform/database.tf"
+expect 1 "G10 log_statement all" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "leak" {\n  statement {\n    actions   = ["kms:Decrypt"]\n    resources = [aws_kms_key.data.arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G10 data key Decrypt without ViaService" "$d"; rm -rf "$d"
+
 if [ -d "$infra/envs/production" ]; then
   d=$(fresh); printf '\n# copy_action { destination_vault_arn = "x" }\n' >> "$d/envs/production/main.tf"
   expect 1 "G7 cross-region backup copy" "$d"; rm -rf "$d"

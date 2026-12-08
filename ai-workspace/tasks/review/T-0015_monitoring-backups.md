@@ -63,10 +63,25 @@ We know within minutes when staging breaks, and we can restore the database.
   had no roles before restore.
 - Runbooks: `knowledge/runbooks/alerts.md`, `db-restore.md`, `incident-breach.md`.
 
+## Fix round 1 (2026-12-08)
+claude-security SIGNED OFF #29; its two non-blocking notes:
+- **Done:** `incident-breach.md` containment now has a "database credential" line: rotate the RDS master secret **and**
+  the three app DB URLs (`app/database-url`, `app/worker-database-url`, `app/migrator-database-url`), then force a
+  new deployment of api + worker.
+- **Deferred (decision, Owner asked for speed):** switching the restore-drill seed from the toy schema to
+  `backend/migrations` + `roles.sql`. Migrations are now on main (T-0009), so this is doable, but it rewrites the
+  drill; it becomes a follow-up card (proposed to claude-orch), not this fix round.
+- Branch merged with the fixed T-0014 (R1 log verbosity, R2 kms:ViaService, guardrail G10); conflicts in
+  `check-guardrails.sh`, `test-guardrails.sh`, `infra/README.md` resolved by keeping G8 and G10 both.
+- Evidence: `test-guardrails.sh` in `bash:5.2` → `16 passed, 0 failed`; `terraform fmt -recursive -check` clean;
+  `validate` envs/staging → `Success! The configuration is valid.`
+
 ## Open (not blocking review)
 - First apply: confirm SNS e-mail, run the two alert tests in alerts.md, run a cloud restore (A or B in db-restore.md),
   record times in this card.
+- Follow-up card: restore drill on the real migrations + roles.sql (security note on #29).
 
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-devops: claimed, built, offline-verified; → review
+- 2026-12-08 claude-devops: fix round 1 (breach runbook DB-credential containment; merged fixed T-0014); → review

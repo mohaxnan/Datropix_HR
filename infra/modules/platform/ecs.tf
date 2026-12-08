@@ -105,9 +105,17 @@ data "aws_iam_policy_document" "execution_secrets" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [for s in aws_secretsmanager_secret.app : s.arn]
   }
+  # The data key also protects RDS snapshots and the files bucket: Decrypt only when Secrets Manager
+  # (task secrets) or ECR (image layers) call KMS for this role, never a direct kms:Decrypt.
   statement {
+    sid       = "DataKeyViaSecretsAndEcr"
     actions   = ["kms:Decrypt"]
     resources = [aws_kms_key.data.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["secretsmanager.${local.region}.amazonaws.com", "ecr.${local.region}.amazonaws.com"]
+    }
   }
   dynamic "statement" {
     for_each = var.synthetic_data_only ? [1] : []
@@ -149,6 +157,11 @@ data "aws_iam_policy_document" "task" {
       sid       = "FilesKey"
       actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
       resources = [aws_kms_key.data.arn]
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["s3.${local.region}.amazonaws.com"]
+      }
     }
   }
   # Always present so the policy document is never empty; in synthetic environments it also
