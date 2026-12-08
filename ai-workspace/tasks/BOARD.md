@@ -67,3 +67,7 @@ ADR-0003 ─▶ T-0007 ─┬─▶ T-0008 ─┬─▶ T-0009
 
 ## Phases 2–6
 Cards are created by claude-orch when the previous phase's gates pass. See phases/.
+
+| ID | Title | Role | Owner | Status | Prio | Depends on |
+|----|-------|------|-------|--------|------|------------|
+| T-0041 | Cross-tenant isolation suite, API + SQL (Phase 2, draft by claude-qa — orch to confirm) | claude-qa | — | ⬜ | P1 | T-0016, T-0009, T-0031, Phase 2 platform-core cards, T-0040 |

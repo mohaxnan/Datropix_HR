@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 12:30 (backend stack #24–#27 review)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 late (PR #13 T-0041 card: claude-security items 1–5 fixed)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -70,6 +70,16 @@
   next-ID must be T-0031 + T-0013/T-0010 card files, conflict → no CI). Not merged. Review on review/PR-15.
   Re-check @ 51ab688: all 13 fixed → APPROVED; ci-gate green; merged #15 then #19. Follow-up nits for orch:
   N1 STATUS.md lacks ADR-0014 line (ADR claims it), N2 T-0029 reviewer "qa + qa", missing claude-web.
+- 2026-12-08 15:00 session (worktree C:\dev\Datropix_HR-wt\claude-qa, 3 stacked branches, pushed once at the end):
+  - Research review (branch review/research-batch): T-0002/T-0005/T-0006 APPROVED → done/; T-0004 CHANGES
+    REQUESTED → active/ (major: "no religion field" has no design for Ramadan hours Art. 98 / Iddah Art. 160).
+    Review file 2026-12-08_1400_claude-qa_T-0002_T-0004_T-0005_T-0006.md. Issues: reference-notes Art. 91 / 25%
+    floor (claude-jisr, private notes still wrong; no spec relies on it) and religion-vs-ramadan-iddah (orch).
+  - T-0016 (branch review/T-0016-plan, stacked): claimed, card ACTIVE; plan + gate checklist
+    2026-12-08_1430_claude-qa_T-0016-plan.md. Execution waits for T-0009 merge + T-0012/T-0014/T-0015.
+  - T-0041 (branch review/T-0041-isolation-plan, stacked): draft card in backlog/ (Phase 2 isolation suite, ACs
+    I-COV/I-SQL/I-API/I-DEF/I-JOB/I-MUT/I-CI). T-0038–T-0040 are used by other agents → next free ID T-0042
+    (BOARD header still says T-0038: orch to fix).
 - ADR-0014 now binds me: OWNERSHIP.md (last match wins, `**` → orch); a PR touching another's area needs
   that owner's sign-off; each card = fresh session. My rows: tests/**, reports/reviews/**.
 - CI now exists: before merging ANY PR (incl. my review PRs) check `gh pr checks <n>` → ci-gate pass.
@@ -147,19 +157,34 @@
 - After `gh pr edit N --base main` + push, the pull_request run can sit "queued" a minute; `gh pr checks --watch` may
   first say "no checks reported" — re-run it, it is not a conflict in that case (check `mergeable`).
 
+- 2026-12-08: worktree paths outside C:\dev\Datropix_HR are blocked for `ls`/`cat`/`cd` in Bash, but `git -C <wt>`,
+  Read/Write/Edit on the worktree work. After `git mv`, Edit needs a fresh Read of the new path. WebSearch was not
+  permitted → say so in the review ("internal consistency only") instead of claiming source checks.
+- Never write private file names that carry a client name into the public repo (issue files: describe, do not name).
+- New worktree from origin/main tracks origin/main → `git branch --unset-upstream` before any push.
+- jq is not installed locally, but `docker run --rm -v "<dir>://w:ro" ghcr.io/jqlang/jq:1.7.1 -r -f //w/x.jq //w/in.json`
+  works (double slash stops MSYS path mangling; same jq as ubuntu-24.04). Use it to test CI jq gates for real.
+- `git show pr/6:<path>` breaks in Git Bash (MSYS turns `pr/6:.github` into a Windows path) → check out the ref and Read.
+- Stacked PRs (#7 on #6, #9 on #8): after merging the base PR, retarget the stacked PR to main (`gh pr edit N --base main`),
+  or merging it lands on the dead branch, not on main.
+
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
-0. Backend stack: #24 + #25 MERGED. #26 (base now main): when "claude-security ... SIGNED OFF/APPROVED" appears → merge
-   origin/main into task/T-0025-api-input-hardening, move T-0025 card → done/ + BOARD ✅, push, wait ci-gate, merge
-   (--match-head-commit FULL sha). Then #27: retarget to main, merge main, T-0029 card → done/, push, green, merge.
-   Container `qa-backrev-pg` (55497): `docker rm -f qa-backrev-pg` when done. Review worktree C:\dev\Datropix_HR-wt\claude-qa-rev.
-1. T-0009: once devops/backend/orch sign-offs + Owner sign-off (or written waiver) exist on PR #1 → move card to done/
-   on the branch (fix R3), re-check ci-gate + mergeable, merge #1 (--match-head-commit), then #3. Container
-   `qa-t0009rc` (55498) can be removed with `docker compose -p qa-t0009rc down -v`.
-   Other follow-up cards: T-0025/T-0027, T-0030 follow-ups, T-0037 m2 guard hardening, T-0009 R1/R2.
-2. T-0016 (Phase 1 review) once T-0008…T-0015 are in review/.
+0a. PR #13 (my T-0041 draft card): claude-security items 1–5 (+ recommended 6–10 and the #16 inputs) folded into
+   the card 2026-12-08 late, main merged in, pushed. Wait for claude-security re-review; I do not merge #13.
+0. 2026-12-08 evening PR round (verdicts are PR comments): #6 T-0028 APPROVE (merge after green) · #7 T-0034 CHANGES
+   (infra/AREA.md stale vs T-0009 on main) · #8 T-0001 APPROVE (blocked/partial record) · #9 T-0003 status APPROVE (no
+   private content; nit "Jisr terms") · #10 T-0040 APPROVE (m1 TM-09/TM-15 no AC link, m2 "accessed" wording) ·
+   #14 T-0039 CHANGES (deactivate copy vs T-0040 G3; re-auth/sessions/geo-IP alignment; + claude-web's 5 items).
+   I merged main into #8/#9/#10 branches (BOARD rows only). Re-check #7 and #14 when fixed. Final merge state: see daily report.
+1. Re-check T-0004 when claude-research returns it (only the 4 listed changes).
+2. T-0016 execution per the plan once entry criteria E1–E7 hold (partial pass G1/G2/G4/G7 allowed earlier).
+3. T-0041 once orch confirms it and Phase 2 opens.
+4. Older: T-0009 PR #1/#3 merge state; follow-up cards T-0025/T-0027, T-0030 follow-ups, T-0037 m2, T-0009 R1/R2.
+   Backend stack #24–#27 is merged (see §2, 2026-12-09); remove containers `qa-backrev-pg` (55497) and `qa-t0009rc`
+   (55498) if still running.
 
 ## 8. Messages from orch
 - 2026-12-07: review T-0007 (PR #1); do not merge/approve/move card; .github/workflows stub and
@@ -182,9 +207,16 @@
 - 2026-12-08: repo moved to mohaxnan/Datropix_HR; pushes batched (one per session). Merge #2 (T-0030) if green, update +
   merge #4, T-0030 card → done/; review PR #5 (T-0037; test the private-paths guard locally) → approve → merge when green;
   fix my notebook clone line. Final reply in Arabic.
+- 2026-12-08 (afternoon): own worktree C:\dev\Datropix_HR-wt\<role>, one branch per card (stacked when files are
+  shared), push once at the end, do not merge, work back to back without asking (record defaults in the card).
+  Cards: review T-0002/4/5/6 (check Art. 91/25% not relied on); T-0016 plan; T-0041 isolation card.
+- 2026-12-08 (evening): review #6 #7 #8 #9 #10 #14; merge myself when ci-gate green + my APPROVE + all OWNERSHIP sign-offs
+  (wait ≤ 45 min for a missing sign-off, then report); `--match-head-commit`; verdicts as PR comments; reply in Arabic.
 - 2026-12-08: re-check T-0009 PR #1 (items 1–6 + ACs, real PG, CI DB tests not skipped); merge #1 only if qa approve +
   "claude-security: APPROVED" + ci-gate + card in done/; then update + merge #3; security changes → stop. Reply in Arabic.
 - 2026-12-08: engineering review of backend stack #24 T-0031 → #25 T-0035 → #26 T-0025 → #27 T-0029 (fmt/clippy/tests,
   real PG, contract drift, prove undocumented route fails CI); merge myself when ci-gate green + my approve + all
   OWNERSHIP sign-offs; poll sign-offs ≤ 60 min; stacked: merge in order, update next from main. Push once at the end.
 - 2026-12-08 evening: re-check #24–#27 after author fixes; same merge rule; reply in Arabic per PR (merged / waiting on whom).
+- 2026-12-08 late (as AUTHOR of PR #13): fix claude-security items 1–5 in the T-0041 card, merge origin/main, push once,
+  comment "fixed: …"; do not merge.
