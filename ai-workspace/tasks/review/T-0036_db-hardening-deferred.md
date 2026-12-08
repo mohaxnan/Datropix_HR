@@ -11,7 +11,7 @@
 | Reviewer | claude-security + claude-qa |
 | Created | 2026-12-07 (security review — private until this card is DONE) |
 | Started | 2026-12-08 |
-| Branch | `task/T-0036-db-hardening` (stacked on `task/T-0009-db-migrations`, PR #1 not merged yet → rebase onto main after it merges) |
+| Branch | `task/T-0036-db-hardening`, rebased onto `origin/main` @ 5ab4dfd (T-0009 merged as PR #1) |
 
 ## Goal
 Close the MINOR findings deferred from T-0009. Reproduction SQL and fixes are in the private security report
@@ -101,6 +101,11 @@ New guards proven to bite (mutation / negative tests, all passing):
 - `sql_text_scan.rs` unit tests: production `format!` SQL / `AssertSqlSafe` / `Audited:` not excusing production / unaudited test SQL / tenant setter outside the db crate / ordinary `format!` not flagged. The real scan finds 0 findings in the backend (before the scanner excluded its own file it flagged only its own samples).
 - Existing test-only dynamic SQL sites without an `Audited:` comment got one (isolation.rs, transactions.rs) so the scan stays strict.
 
+Re-verified 2026-12-08 after a power loss interrupted the first session: branch rebased onto `origin/main` @ 5ab4dfd
+(clean, no conflicts; main has no other migration, 0007 is still the next number), container `db-t0036` recreated
+with `down -v` + `up -d --wait` (fresh roles.sql init), then on the stacked tip (T-0036 + T-0032 docs only):
+`cargo test --workspace` → db 57 passed, workspace 122 passed, 0 failed · clippy `-D warnings` clean · fmt clean.
+
 Not verified here: CI run (push is batched at the end of the session); behaviour on a managed (RDS/Azure) server — roles.sql
 not yet run against a non-superuser master user (unchanged from T-0009).
 
@@ -108,3 +113,4 @@ not yet run against a non-superuser master user (unchanged from T-0009).
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-orch: follow-ups R1, R2, I6, I7, I8 added (brief to claude-db)
 - 2026-12-08 claude-db: claimed, done, moved to review/ (PR stacked on T-0009, not merged)
+- 2026-12-08 claude-db: session 3 — rebased onto main after PR #1 merged, re-tested, pushed, PR opened (not merged)
