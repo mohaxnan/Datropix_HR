@@ -70,6 +70,22 @@ explicitly. `jobs_claim` returns a random `lease_token` per claim; `jobs_finish(
 accepts only that token (the worker id is a label). `run_at` must be finite; a past `run_at` is clamped
 to the enqueue wall-clock time (`clock_timestamp()`, not the transaction start).
 
+## Re-run roles.sql (deploy step for existing servers)
+`bootstrap/roles.sql` runs automatically only on a NEW server (local container init, every CI job). An existing
+server (a developer's old local volume, staging, production) keeps the role settings it had when roles.sql last ran.
+So **every deploy that includes a change to `bootstrap/roles.sql` re-runs it once, before `migrate`**, as the admin
+(local superuser / managed-DB master user). It is idempotent and never touches passwords. Pending for servers that
+existed before T-0036: the runtime timeouts and the closed `postgres` database.
+
+```sh
+psql "<admin URL, from the secret store>" -v ON_ERROR_STOP=1 -f backend/crates/db/bootstrap/roles.sql
+# check (expect app_user 15s/30s, app_worker 120s/60s):
+psql "<admin URL>" -tAc "SELECT rolname, rolconfig FROM pg_roles WHERE rolname IN ('app_user','app_worker') ORDER BY 1"
+```
+Local Docker: `docker compose -f infra/docker/docker-compose.yml exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /bootstrap/roles.sql`
+(or wipe with `down -v`). Staging/production: the one-off bootstrap task (issue `2026-12-09_0100`) runs it; the
+infra runbooks (claude-devops) link here.
+
 ## Run the tests
 ```sh
 docker compose -f infra/docker/docker-compose.yml up -d --wait   # once; Postgres 17 on 127.0.0.1:55432
