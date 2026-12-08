@@ -136,3 +136,13 @@
 - Lesson 2026-12-09: editing a GitHub comment does NOT remove the old text: the "edited" history is public to
   every reader. Only a repo admin can delete a revision (UI: edited ▾ → revision → Delete revision from history).
   The redaction is finished only after that.
+- 2026-12-09 orch (#41 round 2): #41 T-0043 CHANGES REQUESTED again @ 291e564 (comment 7528507946). The first 4 forms
+  are closed; 6 more categories found (lint-path spelling, macro-included unscanned source, indirect path attr, lexer
+  desync, per-crate clippy config, multi-line/escaped TOML). All were proved with a scratch workspace + clippy 0.1.100.
+  Detail is in the private report §"PR #41 re-check" (committed). Root fix proposed: clippy `--force-warn` on both
+  lints + JSON check against the allow-list (proved: it sees through every source-level suppression).
+  #42 still SIGNED OFF @ 016a938 (comment 7528509113). Its own code is unchanged, but merge it only after #41.
+- Lesson 2026-12-09: a text scanner of a compiled language is never closed-world (include!, build.rs, proc macros,
+  new literal prefixes). Ask for a compiler-side check (`--force-warn` + JSON) and keep text guards for config.
+- Sandbox 2026-12-09 pm: a node script in the scratchpad that imports the guard's `check()` ran fine.
+  Env-var prefixes and `cd <other repo> && git` are blocked; `git -C <private repo> add/commit` works.
