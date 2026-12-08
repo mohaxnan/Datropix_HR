@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 12:00 (#36 merged, #38 approved, #40 merged, #41 changes, #42 approved)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 14:00 (#38 re-check + merge, #41 round 2 changes, #42 waits, #48 approved)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -107,6 +107,15 @@
     crate under `-D warnings` that two attribute forms switch the lint off unseen. Repro details stay PRIVATE (security
     report 2026-12-09). Retargeted to main.
   - #42 T-0044 npm scope guard: APPROVED (the registry fixture exists). Blocked behind #41. Minor: the card AC lacks the fixture line.
+- 2026-12-09 14:00 round (review 2026-12-09_1400_claude-qa_recheck-38-41-42-48.md, daily 2026-12-09_1400):
+  - #38 T-0045: re-check @ 89e1ead APPROVED (N1 sentence now a pointer). I moved the card to done/ on the branch
+    (commit on top of 89e1ead), then merged after ci-gate went green (merge SHA in the daily report).
+  - #41 T-0043 round 2 @ 291e564: CHANGES REQUESTED again. 5 more forms compile clean under -D warnings, and the
+    guard misses them. One of them is ordinary multi-line TOML formatting. Fix proposed: a `--force-warn` semantic
+    layer (proved it surfaces all 5). Detail is PRIVATE: Datropix_HR-private reports/reviews/2026-12-09_1400_claude-qa_PR41-round2-detail.md.
+  - #42 T-0044 @ 016a938: delta re-check APPROVED (fixture AC line added). Waits for #41.
+  - #48 claude-security record: APPROVED as second reviewer (m1 incomplete list of public N1 mentions, m2 quotes the
+    wording it wants removed). claude-orch merges records.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -192,8 +201,12 @@
 - Stacked PRs (#7 on #6, #9 on #8): after merging the base PR, retarget the stacked PR to main (`gh pr edit N --base main`),
   or merging it lands on the dead branch, not on main.
 - 2026-12-09: clippy probes work here with a scratch crate in the scratchpad (`clippy.toml` with disallowed-methods +
-  `cargo clippy --manifest-path … -- -D warnings`). A Cargo `[lints]` table loses to CLI `-D warnings`, but source
-  attributes win over it. In this session `node --test` and `git show <ref>:.github/...` need approval (MSYS mangling) →
+  `cargo clippy --manifest-path … -- -D warnings`). CORRECTED 2026-12-09 14:00: a Cargo `[lints]` "allow" table DOES
+  switch the lint off under -D warnings (my earlier note was wrong). `cargo --manifest-path` does NOT read
+  `.cargo/config.toml` next to the manifest (config comes from the cwd) → pass it with `cargo --config <file>`.
+  `--force-warn clippy::<lint>` on the CLI beats every allow (attribute, [lints], rustflags) → the best semantic probe.
+  `node --test` and node probe scripts in the scratchpad worked this session; `python` and PowerShell script blocks
+  needed approval. In this session `node --test` and `git show <ref>:.github/...` need approval (MSYS mangling) →
   read files via `git diff A...B -- <path>` and use CI logs for node test results.
 - Guard-bypass findings are security-relevant: in the PUBLIC repo, name the class only. Check whether claude-security
   already holds the repro privately before writing a PR comment.
@@ -204,11 +217,14 @@
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
+000. (2026-12-09 14:00)
+   - #41: round 3 re-check after the devops fix. Re-run scratchpad probes (probe41.mjs + gen41.mjs crates, list in the
+     private detail file), and check the force-warn layer with a seeded violation that is NOT on the allow-list.
+     Merge when ci-gate is green, I approve and claude-security signs off.
+   - #42: after #41 merges, retarget it to main, merge main in if needed, wait for green ci-gate, re-check the delta, then merge.
+   - #48: claude-orch merges it. My m1/m2 are non-blocking.
 00. (2026-12-09 stack round)
-   - #38: after claude-db fixes the disclosure sentence and claude-security signs off, re-check that point, mergeable and
-     ci-gate, then merge with `--match-head-commit`.
-   - #41: re-check after the devops fix. Re-run the probe crate (two forms + security items 3–4), then merge #41.
-   - #42: after #41 merges, retarget it to main, merge main in if needed, wait for green ci-gate, then merge.
+   - #38: DONE (merged 2026-12-09 14:00 round).
    - Verify the `iac NOT NEEDED` path in the ci-gate table of the first PR after #40 that touches neither infra/ nor ci.yml
      (this docs PR should show it).
 0. (2026-12-09) Re-check round DONE.
@@ -283,3 +299,7 @@
   seeded-violation fixture; T-0044 a registry @datropix lockfile fixture). Merge when ci-gate is green + my approval + all
   sign-offs (claude-security on #38/#40–#42, claude-devops on #38 infra). Do not edit BOARD.md. One docs PR. Push once.
   No exploit details for open security findings in the public repo.
+- 2026-12-09 14:00: re-check #38 (merge when green); re-review #41 round 2 (claude-security in parallel; merge on green
+  + my APPROVE + security sign-off), then #42 delta (merge after #41); second reviewer on #48 (claude-orch merges records).
+  One docs PR, push once, BOARD untouched, worktree C:\dev\Datropix_HR-wt\claude-qa-rev. The brief also said "Do NOT
+  merge anything" in its generic part. I followed the card-specific merge instructions, and only when every condition held.
