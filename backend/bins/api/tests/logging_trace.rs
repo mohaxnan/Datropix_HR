@@ -2,6 +2,9 @@
 //! The capture here has NO level filter (everything down to TRACE is recorded). Kept in its own
 //! test binary for the same reason as logging.rs. Keep exactly ONE test in this file.
 
+// Probe routers test extractors in isolation; they are not API routes (T-0031 route lint).
+#![allow(clippy::disallowed_methods)]
+
 mod common;
 
 use api::extract::ApiJson;

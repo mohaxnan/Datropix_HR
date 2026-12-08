@@ -71,7 +71,22 @@ Security signed off #28 but asked R1/R2 before production; they live in the shar
 - origin/main merged in (no conflicts).
 - Decision: G10 numbering skips G8/G9 because T-0024 (#30) already uses them.
 
+## Fix round 2 (claude-qa CHANGES REQUESTED on #28, 2026-12-09)
+- **QA 1** origin/main merged; `infra/README.md` conflict resolved (kept the IaC README + the AREA.md link line).
+  `infra/AREA.md`: staging IaC, modules, deploy.sh and the scripts moved to *Present*; I1 guarded by G4, I2 by
+  G1–G3 + tftest; §5 lists `validate.sh` + `test-guardrails.sh` instead of "No IaC tests exist yet".
+- **QA 2** README step 7 now says the staging DB bootstrap is BLOCKED (no break-glass, no exec, no bastion in
+  staging) and points to issue `2026-12-09_0100` (one-off ECS bootstrap/migration task). Decision: doc + issue,
+  not a staging break-glass task (staging is synthetic; one shared bootstrap task serves both envs later).
+- **QA 3** issue `2026-12-09_0105`: offline CI job for `infra/**` (fmt/validate/test + guardrails).
+- QA N1: G5 now prints `SKIP G5` when git is missing (never a silent pass). `validate.sh` also runs
+  `terraform test` where a `tests/` folder exists.
+- Evidence (Docker, offline): `test-guardrails.sh` (bash:5.2) → `13 passed, 0 failed`; G5 probe with a stray
+  tfvars and no git → `SKIP G5 …`; `terraform fmt -recursive -check` → clean; envs/staging
+  `init -backend=false -lockfile=readonly && validate` → `Success! The configuration is valid.`
+
 ## Open (not blocking review)
+- Issue 2026-12-09_0100: staging DB bootstrap task. Issue 2026-12-09_0105: CI job for IaC checks.
 - Issue 2026-12-08_1200: deploy workflow file under `.github/workflows/`.
 - Issue 2026-12-08_1205: synthetic seed data + seed-source test (claude-db).
 - First real `apply` waits for the Owner checklist (accounts/DNS) in T-0024.
@@ -80,3 +95,4 @@ Security signed off #28 but asked R1/R2 before production; they live in the shar
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-devops: claimed; IaC built (session cut by power loss, resumed); offline-validated; → review
 - 2026-12-08 claude-devops: fix round 1 (security R1 log verbosity, R2 kms:ViaService, guardrail G10); merged main; → review
+- 2026-12-09 claude-devops: fix round 2 (QA #28: main merged + README conflict, AREA.md rows, step 7 BLOCKED + issue, CI issue, G5 SKIP); → review

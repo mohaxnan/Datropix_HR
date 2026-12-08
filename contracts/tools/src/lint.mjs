@@ -49,8 +49,11 @@ function lintPaths(document, problems) {
   }
 }
 
+const FLOAT_FORMATS = new Set(["float", "double", "decimal"]);
+const INTEGER_FORMATS = new Set(["int32", "int64"]);
+
 // Walks every schema-like node: no floats (money is integer halalas), snake_case property names,
-// UPPER_SNAKE string enums.
+// typed UPPER_SNAKE enums.
 function lintSchemasEverywhere(node, path, problems) {
   if (Array.isArray(node)) {
     node.forEach((item, index) => lintSchemasEverywhere(item, [...path, index], problems));
@@ -61,6 +64,15 @@ function lintSchemasEverywhere(node, path, problems) {
   const types = Array.isArray(node.type) ? node.type : [node.type];
   if (types.includes("number")) {
     problems.push(`${where}: type number is not allowed (money is Money = integer halalas; use integer)`);
+  }
+  if (typeof node.format === "string" && FLOAT_FORMATS.has(node.format)) {
+    problems.push(`${where}: format ${node.format} is not allowed (no floats on the wire; use integer + int64)`);
+  } else if (types.includes("integer") && node.format !== undefined && !INTEGER_FORMATS.has(node.format)) {
+    problems.push(`${where}: integer format must be int32 or int64, found ${node.format}`);
+  }
+  if (Array.isArray(node.enum) && node.type === undefined) {
+    // Without a type, generators guess and the UPPER_SNAKE check below would be skipped.
+    problems.push(`${where}.enum: an enum needs an explicit type`);
   }
   if (node.properties && typeof node.properties === "object") {
     for (const name of Object.keys(node.properties)) {

@@ -164,7 +164,19 @@ jobs:
           LOG_LEVEL: info
           API_BIND_ADDR: 127.0.0.1:18080
           SHUTDOWN_TIMEOUT_SECONDS: "5"
+          # The api refuses to start without DATABASE_URL (T-0035). It connects as app_user (RLS-bound runtime role,
+          # never the superuser) to a throwaway database on the CI Postgres service above.
+          DATABASE_URL: postgres://app_user:ci-throwaway-roles@localhost:5432/datropix_smoke
         run: |
+          # Roles exist once per server (crates/db/bootstrap/roles.sql, idempotent); app_user gets the CI-only role
+          # password (same as TEST_DATABASE_ROLE_PASSWORD); then an empty database for the probe (/health = SELECT 1).
+          psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -q -f crates/db/bootstrap/roles.sql
+          psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -q -v pw="$TEST_DATABASE_ROLE_PASSWORD" <<'SQL'
+          ALTER ROLE app_user PASSWORD :'pw';
+          DROP DATABASE IF EXISTS datropix_smoke WITH (FORCE);
+          CREATE DATABASE datropix_smoke;
+          SQL
+
           cargo build -p api --bin api --locked
           log="$RUNNER_TEMP/api-smoke.log"
           ./target/debug/api >"$log" 2>&1 &
@@ -182,7 +194,8 @@ jobs:
             echo "::error::/health did not answer within 10 s"; kill -KILL "$pid"; cat "$log"; exit 1
           fi
           echo "GET /health -> $body"
-          jq -e '.status == "OK"' <<<"$body" >/dev/null
+          jq -e '.status == "OK" and .database == "OK"' <<<"$body" >/dev/null \
+            || { echo "::error::/health is not OK with the database up: $body"; kill -KILL "$pid"; cat "$log"; exit 1; }
 
           kill -TERM "$pid"
           ( sleep 15; kill -KILL "$pid" 2>/dev/null ) &

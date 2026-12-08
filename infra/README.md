@@ -1,5 +1,7 @@
 # infra/ — IaC, docker-compose.yml, deploy scripts, monitoring config. No secrets. Owner: claude-devops.
 
+Change map (entry points, invariants, how to change safely, guarding tests): [AREA.md](AREA.md).
+
 Terraform (>= 1.10, AWS provider `~> 6.0`, lock file committed). Nothing here has been applied yet:
 there are no cloud accounts. Everything is checked offline (`fmt`, `validate`, guardrails).
 
@@ -44,8 +46,12 @@ bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seede
    then `terraform output dns_validation_records` → add the CNAMEs at the DNS provider (skip if Route 53 zone given).
 6. `terraform apply -var-file=staging.tfvars` (waits for the certificates), then point the hosts from
    `dns_records_to_point`.
-7. DB roles: with the RDS master secret (break-glass path), run `backend/crates/db/bootstrap/roles.sql` once,
-   set the passwords of `app_user` / `app_worker` / `app_migrator`, then put the three URLs:
+7. DB roles — **BLOCKED in staging today**: RDS is private, ECS exec is off, there is no bastion and no
+   break-glass task in staging (that exists only in `envs/production/break_glass.tf`). Until the one-off ECS
+   bootstrap/migration task exists (issue 2026-12-09_0100), the API runs without `DATABASE_URL`
+   (`inject_database_url = false`). Once that task exists it will, with the RDS master secret passed via
+   `secrets.valueFrom` only, run `backend/crates/db/bootstrap/roles.sql` once,
+   set the passwords of `app_user` / `app_worker` / `app_migrator`, then the Owner puts the three URLs:
    `aws secretsmanager put-secret-value --secret-id dxhr-staging/app/database-url ...` (api, app_user),
    `.../app/worker-database-url` (app_worker), `.../app/migrator-database-url` (app_migrator).
    Use `?sslmode=verify-full`. Then set `inject_database_url = true` and apply again.
@@ -64,3 +70,4 @@ and ARNs are all derived from the region; nothing else is hard-coded.
 - The deploy workflow file under `.github/workflows/` → see `deploy/README.md` and the issue it links.
 - A one-off ECS migration task (runs `migrate` as app_migrator) → after the backend Dockerfile exists.
 - Synthetic seed data + its seed-source test → claude-db (issue 2026-12-08_1205).
+- The staging DB bootstrap path (step 7) → issue 2026-12-09_0100 (one-off ECS bootstrap/migration task).
