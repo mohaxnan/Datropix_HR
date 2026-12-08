@@ -9,14 +9,15 @@ Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every pu
 
 | Job | What it proves | Fails when |
 |-----|----------------|-----------|
-| `changes` | Decides if `rust` / `node` / `contract` are needed: on a pull request whose every changed path is under `ai-workspace/` or ends in `.md`, they are not (T-0028, cost hygiene) | a git error (then the heavy jobs do not run and `ci-gate` fails) |
+| `changes` | Decides if `rust` / `node` / `contract` are needed: on a pull request whose every changed path is under `ai-workspace/` or ends in `.md`, they are not (T-0028, cost hygiene). Also decides if `iac` is needed: only when a path under `infra/` or `ci.yml` itself changed (T-0042) | a git error (then the heavy jobs do not run and `ci-gate` fails) |
+| `iac` | Offline IaC checks (T-0042), no cloud credentials and no `secrets.*`: no `AWS_*`/`TF_VAR_*`… variable set; Terraform 1.13.5 `fmt -recursive -check`; for **every** directory with `*.tf` under `infra/` (env roots, `modules/*`, `monitoring`): `init -backend=false` (`-lockfile=readonly` where a lock file is committed), `validate`, and `terraform test` (mock providers) where `tests/` exists — a module with `configuration_aliases` (`modules/platform`) cannot be validated alone and is covered through the env roots that use it (the job fails if none does); then `infra/scripts/test-guardrails.sh` (G1–G10: real infra passes, every seeded violation fails) | any format diff, init/validate/test failure, a lock file that would change, a guardrail violation (e.g. a non-KSA region in production), or a guardrail test that no longer catches its seeded violation |
 | `rust` | PostgreSQL service is up and is the pinned version; toolchain pinned by `rust-toolchain.toml`; `cargo fmt --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings`; `cargo test --workspace` (db tests on the real Postgres service); RLS catalog test; smoke test (the api starts with `DATABASE_URL` = `app_user` on a throwaway `datropix_smoke` database on the Postgres service; roles from `crates/db/bootstrap/roles.sql`) | the Postgres service is not 17.6 or not reachable as superuser, any format diff, any clippy warning, any failing test (a db test with no reachable Postgres FAILS, it never skips), or the api binary does not answer `GET /health` with `status: OK` and `database: OK` and does not exit 0 after SIGTERM with the "shutdown signal received (sigterm)" and "api stopped" log lines |
 | `node` | `npm ci` (exact lockfile), then `lint`, `typecheck`, `test`, `build` in every npm workspace that defines the script | lockfile out of date, or any lint/typecheck/test/build failure |
 | `contract` | `npm run contract:check` (OpenAPI contract vs the server's served document) | the contract and the server disagree |
 | `private-paths` | No file from the private companion repo (ai-workspace/PRIVATE-REPO.md, ADR-0015) is in the public tree | a known private path (or `ai-workspace/conversations/**`, `ai-workspace/knowledge/jisr/**`, any `*.docx`) is tracked |
 | `touched-areas` | Parser tests pass; every changed path maps to an owner + second reviewer in `ai-workspace/team/OWNERSHIP.md` (last matching row wins). Report in the job summary (T-0028, ADR-0014) | a parser test fails, the OWNERSHIP table is malformed, or a changed path matches no row |
 | `touched-areas-comment` | Posts the report as one PR comment and edits the same comment on every push (not in `ci-gate`, see below) | the GitHub API call fails |
-| `ci-gate` | Every job above ended with `success`, except `rust` / `node` / `contract` may be skipped when `changes` succeeded and said "not needed" | any job failed or was cancelled, or was skipped for any other reason |
+| `ci-gate` | Every job above ended with `success`, except `rust` / `node` / `contract` may be skipped when `changes` succeeded and said "not needed", and `iac` may be skipped when `changes` succeeded and said `infra/` is untouched (shown as `NOT NEEDED (infra/ untouched)`, never `PASS`) | any job failed or was cancelled, or was skipped for any other reason |
 
 `ci-gate` is the **one** status check to mark as required. A new job added later only needs to be listed in
 its `needs:`; the branch protection setting does not change.
@@ -33,6 +34,9 @@ All third-party actions are pinned to a full commit SHA (tag in a comment). Bump
   "ci-gate passed WITHOUT build/test jobs". A skip for any other reason fails the gate. Pushes to `main` and manual
   runs always run everything. Safe because no build input is a `.md` file (no `include_str!` / `readme =` of a
   markdown file) — if that ever changes, narrow the `case` pattern in the `changes` job in the same PR.
+- **`iac` runs only when `infra/` (any file) or `ci.yml` changed** on a pull request; pushes to `main` and manual
+  runs always run it. No plugin cache between runs (decided T-0042: one AWS provider download per run, shared by
+  every directory through `TF_PLUGIN_CACHE_DIR`; adding `actions/cache` would be one more third-party pin for ~10 s).
 - `private-paths` and `touched-areas` always run (they are cheap and guard the public repo and ownership).
 
 ## Security notes
