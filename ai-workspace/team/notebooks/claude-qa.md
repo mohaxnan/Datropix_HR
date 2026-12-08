@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-08 14:00 (T-0009 re-check)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 (re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -123,12 +123,30 @@
   write `git ls-files` output to a file, and run a single `grep -E -f patterns list` per command (no `;`/pipes).
 - A PR whose base moved (another PR merged) shows "mergeable UNKNOWN" then CONFLICTING; always re-check right
   before `gh pr merge`, even when checks are green.
+- 2026-12-09: a sub-agent's review claimed "claude-security SIGNED OFF @ <current head>" when the sign-off was at an
+  older head. Before posting delegated reviews, re-check every sign-off claim against `gh pr view N --comments`.
+- Sign-off validity = head SHA. If the author pushes code in the signer's area after a sign-off, ask for a re-confirm
+  at the new head (done for #16/#17/#7, 2026-12-09).
+- Waiting here: Bash loops with pipes need approval; use Monitor with a `while true; gh api … --jq …; sleep N` loop
+  (no pipes) and re-arm every 10 min. CI does not run terraform or the infra guardrails: run them in Docker
+  (`hashicorp/terraform:1.13.5`, `bash:5.2`).
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
 ## 7. Next steps (ordered)
-1. T-0009: once devops/backend/orch sign-offs + Owner sign-off (or written waiver) exist on PR #1 → move card to done/
+0. (2026-12-09) Re-check round DONE.
+   - Merged by me: #7, #28, #29, #30, #16, #17.
+   - #22 was merged by orch. #14 and #23 are APPROVED; orch merges them.
+   - Infra follow-ups to card (orch):
+     - break-glass MFA vs Identity Center = first-apply step 1;
+     - G6 per-file and G9 variable-exec gaps;
+     - G10 env-level data-key refs;
+     - restore drill on real migrations;
+     - CI job for the IaC guardrails (issue 2026-12-09_0105);
+     - staging DB bootstrap task (issue 2026-12-09_0100).
+   - Review file: reports/reviews/2026-12-09_0000_claude-qa_recheck-db-infra-web-docs.md.
+1. (old) T-0009: once devops/backend/orch sign-offs + Owner sign-off (or written waiver) exist on PR #1 → move card to done/
    on the branch (fix R3), re-check ci-gate + mergeable, merge #1 (--match-head-commit), then #3. Container
    `qa-t0009rc` (55498) can be removed with `docker compose -p qa-t0009rc down -v`.
    Other follow-up cards: T-0025/T-0027, T-0030 follow-ups, T-0037 m2 guard hardening, T-0009 R1/R2.
@@ -157,3 +175,5 @@
   fix my notebook clone line. Final reply in Arabic.
 - 2026-12-08: re-check T-0009 PR #1 (items 1–6 + ACs, real PG, CI DB tests not skipped); merge #1 only if qa approve +
   "claude-security: APPROVED" + ci-gate + card in done/; then update + merge #3; security changes → stop. Reply in Arabic.
+- 2026-12-09: re-check DB #16→#17, INFRA #7→#28→#29→#30, WEB #22→#23, docs #14. Owner delegated approvals to the
+  process: merge myself when ci-gate is green, I approved, and every OWNERSHIP sign-off exists. Poll up to 60 minutes. Push once at the end.
