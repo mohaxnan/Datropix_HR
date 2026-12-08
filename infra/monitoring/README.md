@@ -6,13 +6,12 @@ CloudWatch alarms, SNS (KMS-encrypted) → e-mail, EventBridge, RDS event subscr
 - `alerts.tf` — what pages the Owner (list at the top of the file). Runbook: `ai-workspace/knowledge/runbooks/alerts.md`.
 - `backup.tf` — daily (+ monthly) AWS Backup plan into a KMS-encrypted vault, same region, automatic expiry.
   Runbook: `ai-workspace/knowledge/runbooks/db-restore.md`.
-- `restore-drill/` — offline drill: backup → restore into a fresh server → compare fingerprints + RLS check.
+- `restore-drill/` — offline drill on the REAL schema (T-0048): `roles.sql` + every migration + synthetic seed →
+  backup → restore into a fresh server → compare fingerprints + roles / RLS / isolation checks.
 
 ```
-docker run --rm --name dxhr-devops-restore-drill --user postgres \
-  -v "<repo>/infra/monitoring/restore-drill:/drill:ro" \
-  postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94 sh /drill/drill.sh
+sh infra/monitoring/restore-drill/run.sh     # from the repo root; Linux/macOS sh or Git Bash; Docker only
 ```
-(Git Bash: write the mount as `//c/...:/drill:ro` and the script path as `//drill/drill.sh`.)
+Details and negative controls: `ai-workspace/knowledge/runbooks/db-restore.md` §C.
 
 Alert e-mail addresses are personal data: only in the operator's `*.tfvars` (gitignored), never in git.

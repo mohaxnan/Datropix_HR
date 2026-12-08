@@ -40,6 +40,9 @@ The interface other areas see: table/column names, the grants per role, and the 
 **Add a table / column / grant.** Create the next file `NNNN_<what>.sql` (next number, no gaps). For a tenant table follow
 the checklist in `backend/crates/db/README.md` (copy 0006 + id/grant rules of 0007) and add its `TENANT_TABLES` fixture.
 Run `cargo test -p db` locally on your own Postgres; the catalog guard tells you what is missing.
+Then run the restore drill `sh infra/monitoring/restore-drill/run.sh` (T-0048): it applies every migration and fails
+if a new tenant table has no synthetic seed rows (add them in `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`,
+claude-devops path) or a new global table with a `tenant_id` column lacks the `Global (ADR-0002 A1.1)` table comment.
 
 **Change an existing table.** New migration with `ALTER TABLE …`. Changing grants: `REVOKE` the old table-level privilege
 first, then `GRANT` column-level; check `tests/isolation.rs` still sees the positive control succeed.
@@ -48,7 +51,8 @@ first, then `GRANT` column-level; check `tests/isolation.rs` still sees the posi
 documented in SYSTEM_FUNCTIONS.md); new signature → new function + `migration_assign_definer` + doc row + tests.
 
 **Remove the demo table.** Allowed once real Phase 2 tables exist: a new migration `DROP TABLE demo_notes`, remove its
-`TENANT_TABLES` entry, and point the README checklist at a real table instead.
+`TENANT_TABLES` entry, and point the README checklist at a real table instead. The restore drill's cross-tenant INSERT
+check and its seed also use `demo_notes`: move them to a real tenant table in the same PR.
 
 ## 5. Guarding tests
 All in `backend/crates/db` (`cargo test -p db`, Postgres 17 + `TEST_DATABASE_ADMIN_URL`): `tests/catalog.rs`,
