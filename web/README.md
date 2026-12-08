@@ -24,7 +24,8 @@ Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
   `127.0.0.1:8080`); 2) `npm run dev -w @datropix/web`; 3) the top bar shows "متصل / Connected". Stop the API →
   within 60 s (or after "re-check") it shows "غير متاح / Unavailable" with a re-check button. When the API runs but its
   database does not (T-0035 contract: 503 `SERVICE_UNAVAILABLE`, `details: [{field: database, code: UNAVAILABLE}]`)
-  it shows "يعمل جزئياً / Partly working". Polling pauses while the tab is hidden and re-checks when it is shown again.
+  it shows "البيانات غير متاحة مؤقتاً / Data temporarily unavailable". Each state also has its own icon shape
+  (check / triangle / X / spinner), so colour is never the only signal (WCAG 1.4.1). Polling pauses while the tab is hidden and re-checks when it is shown again.
 
 ## Layout
 | Path | What |

@@ -26,7 +26,7 @@ pub use error::{AppError, ErrorCode, FieldError};
 pub use ids::{TenantId, UserId};
 pub use instant::Timestamp;
 pub use money::Money;
-pub use pagination::{PageInfo, PageRequest};
+pub use pagination::{InvalidCursor, PageInfo, PageRequest};
 pub use pii::Pii;
 
 /// Re-exports used by kernel macros (`typed_id!`) so calling crates need no extra dependencies.

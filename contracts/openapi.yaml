@@ -30,7 +30,8 @@ info:
     contract start, iqama expiry, leave day), `YYYY-MM-DD`, e.g. `2027-03-01`.
 
     **Hijri dates** (`HijriDate`): an Umm al-Qura date exactly as written on a source document,
-    the same `YYYY-MM-DD` string shape with ASCII digits, e.g. `1448-09-23`. It is never a
+    the same `YYYY-MM-DD` string shape with ASCII digits, e.g. `1448-09-23`, years 1300–1600,
+    month 01–12, day 01–30 (the pattern and the server accept exactly the same values). It is never a
     computed conversion. It has no `format: date`, because that format means Gregorian.
 
     **Dates taken from documents** (`RecordedDate`): always the Gregorian `CivilDate` (used for
@@ -63,14 +64,24 @@ paths:
     get:
       tags: [ops]
       operationId: getHealth
-      summary: Liveness probe.
+      summary: Health probe, including the database.
+      description: |
+        200 when the server runs AND the database answers a trivial query within 2 seconds.
+        503 SERVICE_UNAVAILABLE (standard error body, `details` = [{field: database, code: UNAVAILABLE}])
+        when the database does not answer. Reads no tenant data and needs no authentication.
       responses:
         "200":
-          description: The service is running.
+          description: The service and its database are up.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: The database is unavailable (details name the failed check).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         default:
           description: Any error, in the standard error format.
           content:
@@ -100,13 +111,16 @@ components:
     # --- operational -------------------------------------------------------------------------
     HealthResponse:
       type: object
-      required: [status, version]
+      required: [status, version, database]
       properties:
         status:
           $ref: "#/components/schemas/HealthStatus"
         version:
           type: string
           description: Server build version.
+        database:
+          $ref: "#/components/schemas/HealthStatus"
+          description: The database answered the health query (an unavailable database is a 503, not a value here).
     HealthStatus:
       type: string
       enum: [OK]
@@ -183,7 +197,7 @@ components:
       examples: ["2027-03-01"]
     HijriDate:
       type: string
-      pattern: "^1[3-6][0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|30)$"
+      pattern: "^(1[3-5][0-9]{2}|1600)-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|30)$"
       description: Umm al-Qura Hijri date exactly as written on the source document, YYYY-MM-DD.
       examples: ["1448-09-23"]
     CalendarSource:

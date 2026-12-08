@@ -1,0 +1,33 @@
+[package]
+name = "db"
+description = "Layer 0 infra: Postgres pool, tenant-scoped transactions (ADR-0002), embedded migrations, test DB harness."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Enables `db::testing` (throwaway database per test against a local/CI Postgres).
+test-util = []
+
+[[bin]]
+name = "migrate"
+path = "src/bin/migrate.rs"
+
+[dependencies]
+kernel = { workspace = true }
+runtime = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+db = { workspace = true, features = ["test-util"] }
+chrono = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
