@@ -27,6 +27,13 @@ ruleTester.run('logical-properties-only', logicalPropertiesOnly, {
     '<div className="ltr:translate-x-2 rtl:-translate-x-2" />',
     '<div className="translate-x-2 rtl:-translate-x-2" />',
     '<div className="translate-y-2 -translate-y-1" />',
+    // T-0027: vertical gradients are direction-neutral; horizontal ones need both directions stated.
+    '<div className="bg-linear-to-b from-primary to-card" />',
+    '<div className="bg-linear-180 bg-linear-0 bg-linear-to-t" />',
+    '<div className="ltr:bg-linear-to-r rtl:bg-linear-to-l from-primary" />',
+    '<div className="bg-linear-45 rtl:-bg-linear-45" />',
+    'const g = "linear-gradient(to bottom, var(--a), var(--b))";',
+    'const g = "linear-gradient(180deg, var(--a), var(--b))";',
   ],
   invalid: [
     { code: '<div className="ml-2" />', errors: [{ messageId: 'utility' }] },
@@ -46,6 +53,22 @@ ruleTester.run('logical-properties-only', logicalPropertiesOnly, {
     { code: '<div className="hover:-translate-x-1/2" />', errors: [{ messageId: 'translate' }] },
     { code: 'const t = "translateX(4px)";', errors: [{ messageId: 'translateFunction' }] },
     { code: 'const t = `translate(${x}px, 0)`;', errors: [{ messageId: 'translateFunction' }] },
+    // T-0027 (4): one-sided rtl:/ltr: translation states only one direction.
+    { code: '<div className="rtl:-translate-x-2" />', errors: [{ messageId: 'translate' }] },
+    { code: '<div className="ltr:translate-x-2" />', errors: [{ messageId: 'translate' }] },
+    {
+      code: '<div className="ltr:translate-x-2 hover:ltr:translate-x-4" />',
+      errors: [{ messageId: 'translate' }, { messageId: 'translate' }],
+    },
+    // T-0027 (3): physical gradient directions.
+    { code: '<div className="bg-linear-to-r from-primary" />', errors: [{ messageId: 'gradient' }] },
+    { code: '<div className="bg-gradient-to-l" />', errors: [{ messageId: 'gradient' }] },
+    { code: '<div className="md:bg-linear-to-tr" />', errors: [{ messageId: 'gradient' }] },
+    { code: '<div className="bg-linear-45" />', errors: [{ messageId: 'gradient' }] },
+    { code: '<div className="rtl:bg-linear-to-l" />', errors: [{ messageId: 'gradient' }] },
+    { code: 'const g = "linear-gradient(to right, var(--a), var(--b))";', errors: [{ messageId: 'gradientFunction' }] },
+    { code: 'const g = "linear-gradient(to top left, var(--a), var(--b))";', errors: [{ messageId: 'gradientFunction' }] },
+    { code: 'const g = `linear-gradient(90deg, ${a}, ${b})`;', errors: [{ messageId: 'gradientFunction' }] },
   ],
 });
 
@@ -60,6 +83,10 @@ ruleTester.run('no-hardcoded-design-values', noHardcodedDesignValues, {
     // Inline style: only token variables, or custom properties consumed by a utility.
     '<div style={{ color: "var(--primary)" }} />',
     '<div style={{ "--progress": `${percent}%` }} className="w-(--progress)" />',
+    // T-0027: SVG colors that carry no literal color.
+    '<svg fill="none" stroke="currentColor"><path fill="currentColor" /></svg>',
+    '<svg><path fill="url(#fade)" /><stop stopColor="var(--primary)" /></svg>',
+    '<path fill={color} stroke={props.stroke} />',
   ],
   invalid: [
     { code: '<div className="bg-[#0F5E66]" />', errors: [{ messageId: 'color' }, { messageId: 'arbitrary' }] },
@@ -90,5 +117,18 @@ ruleTester.run('no-hardcoded-design-values', noHardcodedDesignValues, {
     { code: '<p className="text-red-500" />', errors: [{ messageId: 'palette' }] },
     { code: '<div className="hover:bg-slate-100/50" />', errors: [{ messageId: 'palette' }] },
     { code: '<div className="border-s-blue-600 text-white" />', errors: [{ messageId: 'palette' }, { messageId: 'palette' }] },
+    // T-0027 (1): a token variable mixed with a literal is still a literal.
+    { code: '<div style={{ fontFamily: "var(--font-sans), Tahoma" }} />', errors: [{ messageId: 'inlineStyleValue' }] },
+    { code: '<div style={{ borderRadius: "var(--radius-card) 3px" }} />', errors: [{ messageId: 'inlineStyleValue' }] },
+    { code: '<div style={{ color: `var(--primary)` }} />', errors: [{ messageId: 'inlineStyleValue' }] },
+    // T-0027 (2): named or literal colors in SVG attributes.
+    { code: '<path fill="red" />', errors: [{ messageId: 'svgColor' }] },
+    { code: '<circle stroke="black" />', errors: [{ messageId: 'svgColor' }] },
+    { code: '<stop stopColor="white" />', errors: [{ messageId: 'svgColor' }] },
+    { code: '<stop stop-color="teal" />', errors: [{ messageId: 'svgColor' }] },
+    { code: '<path fill={"blue"} />', errors: [{ messageId: 'svgColor' }] },
+    { code: '<svg color="rebeccapurple" />', errors: [{ messageId: 'svgColor' }] },
+    { code: '<path fill="#000" />', errors: [{ messageId: 'svgColor' }, { messageId: 'color' }] },
+    { code: '<path fill="url(#fade) #abc" />', errors: [{ messageId: 'svgColor' }, { messageId: 'color' }] },
   ],
 });

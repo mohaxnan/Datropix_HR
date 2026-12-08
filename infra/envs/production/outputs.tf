@@ -51,6 +51,19 @@ output "break_glass_role_arn" {
   value = aws_iam_role.break_glass.arn
 }
 
+output "break_glass_task_family" {
+  description = "Task definition for the break-glass psql session (README, break-glass step 3)."
+  value       = aws_ecs_task_definition.break_glass_psql.family
+}
+
+output "private_subnet_ids" {
+  value = module.platform.private_subnet_ids
+}
+
+output "tasks_security_group_id" {
+  value = module.platform.tasks_security_group_id
+}
+
 output "audit_bucket" {
   value = aws_s3_bucket.audit.bucket
 }

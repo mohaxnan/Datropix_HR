@@ -70,9 +70,46 @@ All offline; nothing applied.
 - `bash -n verify-region.sh` → syntax ok (real run after apply).
 - Fix: G7 matched its own comment in monitoring/backup.tf — comments are now ignored; the G7 test uses a real block.
 
+## Fix round 1 (claude-security CHANGES REQUESTED on #30, 2026-12-08)
+Required:
+1. **EventBridge read events:** all break-glass / secret-read rules have `state = ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS`;
+   README has a required first-apply alert test (assume → run task → exec → confirm the e-mails).
+2. **Root / IAM user secret reads:** new rule `secret_read_by_root_or_user` (`userIdentity.type = Root|IAMUser`,
+   `GetSecretValue`), 4th alert target.
+3. **Break-glass path works without leaking:** dedicated task definition `dxhr-production-break-glass-psql`
+   (`break_glass.tf`): master user/password via `secrets.valueFrom` (never overrides), own execution role (secret read +
+   `kms:Decrypt` ViaService secretsmanager) and task role (ssmmessages only), **no `logConfiguration`**, `PSQL_HISTORY=/dev/null`,
+   non-root, read-only rootfs, drop ALL caps, `sleep 3600`. The human role lost `GetSecretValue` and `kms:Decrypt`; it may
+   only `RunTask` that family on this cluster, `ExecuteCommand` on container `psql`, and `PassRole` only the two
+   break-glass roles. Interactive channel (decision): ECS exec enabled **per task at RunTask** (services keep
+   `enable_execute_command = false`, so no G9 exception is needed in TF); cluster exec session logging = `NONE` (module)
+   so query output never reaches CloudWatch/S3 — CloudTrail still records who ran ExecuteCommand. Runbook rule in
+   README: no secrets in overrides/commands, no row data copied anywhere.
+4. **R1** `log_error_verbosity = terse` (+ `log_min_error_statement = panic`, `log_min_duration_statement = -1`) —
+   in the module (T-0014 fix round), inherited here; guardrail G10.
+Should-fix (done too):
+- **R2** `kms:ViaService` on deploy/execution/task data-key statements (T-0014 fix round, G10).
+- Audit bucket policy + audit KMS key: `aws:SourceArn` = our trail ARN.
+- CloudTrail S3 data events on the files bucket: `files_bucket_data_events` (default **true**; decision: cost is small at
+  pilot volume and it is the PDPL access trail; Owner may turn it off). Object keys must stay free of personal data.
+New guardrails (G9): break-glass task without log driver, password only via valueFrom, human role without secret read,
+exec logging NONE — each with a seeded-violation test.
+
+Evidence (Docker, offline, nothing applied):
+- `test-guardrails.sh` in `bash:5.2` → `guardrail tests: 25 passed, 0 failed`.
+- `terraform fmt -recursive -check` clean; `validate` envs/production + envs/staging → `Success! The configuration is valid.`
+- `terraform test` (envs/production, mock providers) → `4 passed, 0 failed` (new asserts: 4 alert targets, rule state,
+  Root/IAMUser pattern, break-glass task family, data events on by default / off when the variable is false).
+- Branch merged with the fixed T-0015 (→ T-0014 → main); conflict in `check-guardrails.sh` header resolved (G8–G10 kept).
+
+Follow-ups (not blocking): `PGSSLMODE=require` now; `verify-full` needs the RDS CA bundle in a psql image we build;
+pin `break_glass_psql_image` by digest at first apply.
+
 ## Open (after the Owner checklist)
 - First apply + steps 5–9 of `infra/envs/production/README.md`; paste `verify-region.sh` output and restore times here.
+- First-apply break-glass alert test (README).
 
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-devops: claimed; IaC + runbooks written, offline-validated; → review
+- 2026-12-08 claude-devops: fix round 1 (security 1–4 + all should-fix); merged fixed T-0015; → review

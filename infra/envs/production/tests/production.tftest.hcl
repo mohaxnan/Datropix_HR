@@ -42,8 +42,42 @@ run "plans_in_ksa_region" {
     error_message = "audit trail must be multi-region with log file validation"
   }
   assert {
-    condition     = length(aws_cloudwatch_event_target.break_glass) == 3
+    condition     = length(aws_cloudwatch_event_target.break_glass) == 4
     error_message = "every break-glass / secret-read rule must alert the Owner"
+  }
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_event_rule.break_glass_used.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+      aws_cloudwatch_event_rule.break_glass_assumed.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+      aws_cloudwatch_event_rule.secret_read_by_human.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+      aws_cloudwatch_event_rule.secret_read_by_root_or_user.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+    ])
+    error_message = "break-glass rules must receive read-only management events (GetSecretValue)"
+  }
+  assert {
+    condition     = strcontains(aws_cloudwatch_event_rule.secret_read_by_root_or_user.event_pattern, "IAMUser") && strcontains(aws_cloudwatch_event_rule.secret_read_by_root_or_user.event_pattern, "Root")
+    error_message = "secret reads by root / IAM users must alert too"
+  }
+  # The break-glass container definition is only known after apply (module outputs inside it);
+  # its "no log driver / valueFrom only" rules are enforced offline by guardrail G9 instead.
+  assert {
+    condition     = aws_ecs_task_definition.break_glass_psql.family == "dxhr-production-break-glass-psql"
+    error_message = "the dedicated break-glass psql task definition must exist"
+  }
+  assert {
+    condition     = length([for s in aws_cloudtrail.audit.event_selector : s if length(s.data_resource) == 1]) == 1
+    error_message = "files bucket data events must be on by default"
+  }
+}
+
+run "files_data_events_can_be_turned_off" {
+  command = plan
+  variables {
+    files_bucket_data_events = false
+  }
+  assert {
+    condition     = length(aws_cloudtrail.audit.event_selector[0].data_resource) == 0
+    error_message = "data events must be off when files_bucket_data_events = false"
   }
 }
 

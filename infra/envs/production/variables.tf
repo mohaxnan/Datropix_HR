@@ -76,6 +76,18 @@ variable "break_glass_principal_arns" {
   default     = []
 }
 
+variable "break_glass_psql_image" {
+  description = "Client image for the break-glass psql task. Major version = the DB major. Pin by digest (@sha256:...) at first apply."
+  type        = string
+  default     = "public.ecr.aws/docker/library/postgres:17.6-alpine"
+}
+
+variable "files_bucket_data_events" {
+  description = "CloudTrail S3 data events on the files bucket: who read/wrote which tenant document (PDPL access trail). Small cost at pilot volume; Owner may turn off."
+  type        = bool
+  default     = true
+}
+
 variable "audit_log_retention_days" {
   description = "Days CloudTrail log files are kept in the audit bucket."
   type        = number

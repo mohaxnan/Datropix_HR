@@ -33,7 +33,7 @@ infra/
 ## Validate (offline)
 ```
 bash infra/scripts/validate.sh          # terraform fmt -check + init -backend=false + validate (Docker)
-bash infra/scripts/check-guardrails.sh  # G1–G8 guardrails
+bash infra/scripts/check-guardrails.sh  # G1–G10 guardrails (list at the top of the script)
 bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seeded violation
 ```
 

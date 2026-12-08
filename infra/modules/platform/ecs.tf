@@ -62,6 +62,15 @@ resource "aws_ecs_cluster" "this" {
     name  = "containerInsights"
     value = "enabled" # RunningTaskCount metrics → "API stopped" alarm (T-0015)
   }
+  # ECS exec is off for every service. The only task that may ever be started with exec is the production
+  # break-glass psql task (envs/production/break_glass.tf). Its session output (query results = personal
+  # data) must never be copied to CloudWatch/S3: session logging NONE. CloudTrail still records WHO ran
+  # ExecuteCommand and when.
+  configuration {
+    execute_command_configuration {
+      logging = "NONE"
+    }
+  }
 }
 
 resource "aws_ecs_cluster_capacity_providers" "this" {
@@ -105,9 +114,17 @@ data "aws_iam_policy_document" "execution_secrets" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [for s in aws_secretsmanager_secret.app : s.arn]
   }
+  # The data key also protects RDS snapshots and the files bucket: Decrypt only when Secrets Manager
+  # (task secrets) or ECR (image layers) call KMS for this role, never a direct kms:Decrypt.
   statement {
+    sid       = "DataKeyViaSecretsAndEcr"
     actions   = ["kms:Decrypt"]
     resources = [aws_kms_key.data.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["secretsmanager.${local.region}.amazonaws.com", "ecr.${local.region}.amazonaws.com"]
+    }
   }
   dynamic "statement" {
     for_each = var.synthetic_data_only ? [1] : []
@@ -149,6 +166,11 @@ data "aws_iam_policy_document" "task" {
       sid       = "FilesKey"
       actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
       resources = [aws_kms_key.data.arn]
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["s3.${local.region}.amazonaws.com"]
+      }
     }
   }
   # Always present so the policy document is never empty; in synthetic environments it also

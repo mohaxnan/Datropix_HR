@@ -27,6 +27,11 @@ output "db_master_secret_arn" {
   value       = aws_db_instance.this.master_user_secret[0].secret_arn
 }
 
+output "db_address" {
+  description = "RDS host name (private). Used by the break-glass psql task definition."
+  value       = aws_db_instance.this.address
+}
+
 output "db_subnet_group" {
   value = aws_db_subnet_group.this.name
 }

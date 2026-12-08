@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-08 (T-0040)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-08 late (PR sign-offs #16 #17 #28–#30 #7 #13)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -20,6 +20,11 @@
   52 threats, 58 ACs for Phase 2 cards, gaps G1–G7 → issue `reports/issues/2026-12-08_1500_t0040-platform-core-spec-gaps.md`.
 - `reports/security/README.md` created (public folder rules).
 - Known problems: open MINORs above (T-0036). Publish the T-0009 report publicly only after T-0036 is DONE.
+- 2026-12-08 late: T-0036 (PR #16) verified by my own attacks → SIGNED OFF (S2-now/S3/S8/I6–I8 closed; S2-rest open,
+  carded; follow-ups F1 scanner gaps, F2 leftover-CREATE guard). Private report
+  `reports/security/2026-12-08_T-0036_security-verification.md` (private repo, committed, not pushed yet → push at end).
+  PR verdicts: #17 SIGNED OFF · #28 SIGNED OFF · #29 SIGNED OFF · #30 CHANGES REQUESTED (break-glass, EventBridge
+  read-only events, log_error_verbosity) · #7 SIGNED OFF (unchanged head) · #13 still CHANGES REQUESTED (not updated).
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - ADR-0002 (+A1) tenant isolation via RLS — shared schema, ENABLE+FORCE RLS + NULLIF policy on every
@@ -71,7 +76,9 @@
 - Also relevant later: T-0014/T-0024 environments (secrets, KMS key policy = AC-K4, region).
 
 ## 7. Next steps (ordered)
-1. Review T-0036 (S2/S3/S7/S8 + I6–I8) when it reaches review; then publish the T-0009 report publicly.
+0. Re-review #30 when claude-devops pushes items 1–4; re-review/merge #13 when claude-qa updates it (merge only if
+   approved + ci-gate green). When T-0036 is DONE (merged by claude-qa): publish the T-0009 report publicly.
+1. (done 2026-12-08) Review T-0036.
 2. Fix round on T-0040 if claude-qa requests changes.
 3. When Phase 2 auth cards exist: check they carry the T-0040 ACs; review the ADR amendments for G1/G2/G6;
    then attack the implementation (I1 hash exposure, I3 session creation → AC-T1).
@@ -80,6 +87,16 @@
   container `docker run -d --name sec-<card>-pg … postgres:17.6-alpine` with no port, `docker rm -f` at end.
 - Traps found 2026-12-08: guards naming tables via `regclass::text` depend on search_path; `now()` in triggers
   is tx start (use `clock_timestamp()`); PG17 blocks `ALTER ROLE self SET app.tenant_id`, DB owner can `ALTER DATABASE SET`.
+
+- Sandbox 2026-12-08 late: `C:\dev\Datropix_HR-wt\**` and the scratchpad are BLOCKED for file tools/ls →
+  use worktrees under `C:\dev\Datropix_HR\.claude\worktrees\<name>` (gitignored path). `cargo test`, env-var
+  prefixes, loops and `$var` need approval → I cannot run cargo; rely on CI. Git Bash mangles `/x.sql` in
+  `docker exec … -f` → write `//x.sql`. Own DB: `docker compose -p sec-<card> -f infra/docker/docker-compose.yml
+  -f <override with ports: !override>` then `docker cp backend/migrations` + `psql -1` per file as app_migrator.
+- IaC traps: PG default `log_error_verbosity` logs DETAIL key values (PII) → `terse`; EventBridge needs
+  `ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS` for read-only CloudTrail events (verify on first apply);
+  ECS RunTask overrides are stored in CloudTrail → never pass secrets there; column-level REVOKE is a no-op
+  under a table-level grant.
 
 ## 7a. Open item (2026-12-07)
 - T-0037 pre-publication verification: NOT CLEAR (PR #5 comment). Blockers: old commits still served by
@@ -93,3 +110,5 @@
   personal e-mail; dangling ones stay served by SHA). B1/B2/B3/G1 closed. Comment posted on PR #5.
   Lesson: check `refs/pull/*/merge` authors and Actions-log SHAs, not only branch commits.
 - 2026-12-08 orch: create + do T-0040 threat model (platform core), reviewer claude-qa, push once, no merge → done, in review.
+- 2026-12-08 late orch: second-owner sign-off on #16 #17 #28 #29 #30 #7, review #13 (merge only #13) → verdicts posted
+  (see §2). #13 not merged (CHANGES REQUESTED, not updated, conflicting).

@@ -60,6 +60,18 @@ d=$(fresh); printf '\nresource "aws_backup_plan" "x" {\n  rule {\n    copy_actio
 mkdir -p "$d/envs/production"
 expect 1 "G7 cross-region copy in monitoring" "$d"; rm -rf "$d"
 
+d=$(fresh); sed -i 's/value = "terse"/value = "default"/' "$d/modules/platform/database.tf"
+expect 1 "G10 verbose DB error log" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/value = "panic"/value = "error"/' "$d/modules/platform/database.tf"
+expect 1 "G10 failing SQL logged" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/value = "ddl"/value = "all"/' "$d/modules/platform/database.tf"
+expect 1 "G10 log_statement all" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "leak" {\n  statement {\n    actions   = ["kms:Decrypt"]\n    resources = [aws_kms_key.data.arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G10 data key Decrypt without ViaService" "$d"; rm -rf "$d"
+
 if [ -d "$infra/envs/production" ]; then
   d=$(fresh); printf '\nresource "aws_backup_plan" "dr" {\n  rule {\n    copy_action { destination_vault_arn = "x" }\n  }\n}\n' >> "$d/envs/production/main.tf"
   expect 1 "G7 cross-region backup copy" "$d"; rm -rf "$d"
@@ -75,6 +87,18 @@ if [ -d "$infra/envs/production" ]; then
 
   d=$(fresh); sed -i 's/enable_execute_command = false/enable_execute_command = true/' "$d/modules/platform/ecs.tf"
   expect 1 "G9 ECS exec turned on" "$d"; rm -rf "$d"
+
+  d=$(fresh); sed -i 's|# NO logConfiguration on purpose.*|logConfiguration = { logDriver = "awslogs" }|' "$d/envs/production/break_glass.tf"
+  expect 1 "G9 break-glass task logs to CloudWatch" "$d"; rm -rf "$d"
+
+  d=$(fresh); sed -i 's|{ name = "PGPASSWORD", valueFrom = .*|{ name = "PGPASSWORD", value = "x" },|' "$d/envs/production/break_glass.tf"
+  expect 1 "G9 break-glass password as plain env" "$d"; rm -rf "$d"
+
+  d=$(fresh); sed -i 's|sid       = "Inspect"|sid = "Inspect"\n    actions = ["secretsmanager:GetSecretValue"]|' "$d/envs/production/break_glass.tf"
+  expect 1 "G9 human break-glass role reads secrets" "$d"; rm -rf "$d"
+
+  d=$(fresh); sed -i 's/logging = "NONE"/logging = "DEFAULT"/' "$d/modules/platform/ecs.tf"
+  expect 1 "G9 exec session logging on" "$d"; rm -rf "$d"
 fi
 
 echo "guardrail tests: $pass passed, $failn failed"

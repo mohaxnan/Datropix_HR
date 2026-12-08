@@ -38,6 +38,11 @@ data "aws_iam_policy_document" "audit_key" {
       variable = "kms:EncryptionContext:aws:cloudtrail:arn"
       values   = ["arn:aws:cloudtrail:*:${var.aws_account_id}:trail/*"]
     }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceArn"
+      values   = [local.audit_trail_arn]
+    }
   }
 }
 
@@ -94,7 +99,13 @@ resource "aws_s3_bucket_lifecycle_configuration" "audit" {
   }
 }
 
+locals {
+  # Built by hand (not aws_cloudtrail.audit.arn): the trail depends on this bucket policy.
+  audit_trail_arn = "arn:aws:cloudtrail:${var.aws_region}:${var.aws_account_id}:trail/${local.name}-audit"
+}
+
 data "aws_iam_policy_document" "audit_bucket" {
+  # aws:SourceArn = our trail only (confused-deputy protection: no other account's trail can write here).
   statement {
     sid       = "CloudTrailAclCheck"
     actions   = ["s3:GetBucketAcl"]
@@ -102,6 +113,11 @@ data "aws_iam_policy_document" "audit_bucket" {
     principals {
       type        = "Service"
       identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceArn"
+      values   = [local.audit_trail_arn]
     }
   }
   statement {
@@ -111,6 +127,11 @@ data "aws_iam_policy_document" "audit_bucket" {
     principals {
       type        = "Service"
       identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceArn"
+      values   = [local.audit_trail_arn]
     }
   }
   statement {
@@ -143,5 +164,20 @@ resource "aws_cloudtrail" "audit" {
   is_multi_region_trail         = true
   include_global_service_events = true
   enable_log_file_validation    = true
-  depends_on                    = [aws_s3_bucket_policy.audit]
+
+  # Management events (all) + optional S3 data events on the files bucket: who read/wrote which tenant
+  # document (PDPL access trail). Object keys must never contain personal data (they are tenant/uuid paths).
+  event_selector {
+    read_write_type           = "All"
+    include_management_events = true
+    dynamic "data_resource" {
+      for_each = var.files_bucket_data_events ? [1] : []
+      content {
+        type   = "AWS::S3::Object"
+        values = ["${module.platform.files_bucket_arn}/"]
+      }
+    }
+  }
+
+  depends_on = [aws_s3_bucket_policy.audit]
 }
