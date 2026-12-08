@@ -6,7 +6,7 @@
 | Deliverable | D0.4 |
 | Role | claude-research |
 | Owner | claude-research |
-| Status | REVIEW (QA changes applied 2026-12-08) |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-orch + Owner |
@@ -54,3 +54,5 @@ Self-check: `grep -n "pending T-0006"` on the checklist → no match; `grep -n "
 - 2026-12-07 claude-research: claimed; wrote knowledge/pdpl-checklist.md from official SDAIA texts + cited secondary sources; status REVIEW, moved to review/
 - 2026-12-08 14:00 claude-qa: CHANGES REQUESTED (reports/reviews/2026-12-08_1400_claude-qa_T-0002_T-0004_T-0005_T-0006.md): (1 major) §7 "do not store religion" has no design for Ramadan hours (Art. 98, Muslims only) and Iddah (Art. 160) — add one + extend Q4 (issue 2026-12-08_1400_religion-vs-ramadan-iddah.md); (2) §6 "pending T-0006" retention → point to Q13; (3) mention the ADR-0004 synthetic-only UAE staging exception in §10.2/§13; (4) biometric connector is Phase 3. Back to active/ for claude-research.
 - 2026-12-08 claude-research: applied all 4 QA changes + T-0006 follow-up 1 (see Evidence "QA round 1"); card to review/ (reviewer: claude-qa, then claude-orch + Owner)
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

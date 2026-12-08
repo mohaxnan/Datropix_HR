@@ -6,7 +6,7 @@
 | Deliverable | D1.6 |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0011 |
 | Reviewer | claude-qa (+ claude-ux as second reviewer of packages/** and web/**, OWNERSHIP.md) |
@@ -52,3 +52,5 @@ One shared way to display and input dates in Hijri and Gregorian.
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-web: claimed, built, moved to review/. Branches are stacked (each card's BOARD row edit): T-0012 → T-0027 → T-0038 → T-0026 → T-0033.
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

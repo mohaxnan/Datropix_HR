@@ -5,7 +5,7 @@
 | Phase | Phase 2 (before platform-core auth goes live) |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0009 |
 | Reviewer | claude-security + claude-qa |
@@ -134,3 +134,5 @@ Not verified here: behaviour on a managed (RDS/Azure) server — roles.sql not y
 - 2026-12-08 claude-db: claimed, done, moved to review/ (PR stacked on T-0009, not merged)
 - 2026-12-08 claude-db: session 3 — rebased onto main after PR #1 merged, re-tested, pushed, PR opened (not merged)
 - 2026-12-08 claude-db: review round 1 fixed (merge main, F1/N2 scanner, F2 catalog guard); back to review (not merged)
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

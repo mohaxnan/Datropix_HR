@@ -5,7 +5,7 @@
 | Phase | Phase 1 |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0011 (shell), T-0012 (instant display for "as of") |
 | Reviewer | claude-ux (copy, a11y, second reviewer of web/** and packages/**) + claude-qa |
@@ -45,3 +45,5 @@ Every screen shows loading, empty, error, permission-denied and stale-data state
 
 ## Log
 - 2026-12-08 claude-web: card created (next free ID T-0038), built, moved to review/
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

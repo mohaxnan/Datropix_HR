@@ -5,7 +5,7 @@
 | Phase | Phase 1 |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0011 |
 | Reviewer | claude-qa (+ claude-ux second reviewer for web/**) |
@@ -39,3 +39,5 @@
 ## Log
 - 2026-12-07 claude-orch: card created from claude-qa T-0011 re-check
 - 2026-12-08 claude-web: claimed, built, moved to review/
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

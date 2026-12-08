@@ -5,7 +5,7 @@
 | Phase | Phase 1→3 (must be DONE before Phase 3 starts) |
 | Role | claude-devops |
 | Owner | claude-devops (infra session) |
-| Status | REVIEW (IaC + runbooks, offline-validated, NOT applied — no cloud credentials) |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0014, T-0015 (both in review — this branch is stacked on them), AWS KSA live (ADR-0004), else the Azure KSA fallback |
 | Reviewer | claude-qa + Owner (+ claude-security: break-glass, audit) |
@@ -144,3 +144,6 @@ pin `break_glass_psql_image` by digest at first apply.
 - 2026-12-08 claude-devops: claimed; IaC + runbooks written, offline-validated; → review
 - 2026-12-08 claude-devops: fix round 1 (security 1–4 + all should-fix); merged fixed T-0015; → review
 - 2026-12-09 claude-devops: fix round 2 (QA #30: hard non-KSA deny-list + tftests, G7 cross-region paths, alert_emails required, restore outputs, G4 patterns); → review
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)
+- 2026-12-09 claude-orch: IaC merged, not applied; first apply + post-apply ACs moved to T-0046 (Phase 3 gate)
