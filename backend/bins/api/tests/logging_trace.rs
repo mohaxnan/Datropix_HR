@@ -3,7 +3,8 @@
 //! test binary for the same reason as logging.rs. Keep exactly ONE test in this file.
 
 // Probe routers test extractors in isolation; they are not API routes (T-0031 route lint).
-#![allow(clippy::disallowed_methods)]
+// The `raw` probe uses axum::Json ON PURPOSE (T-0025 lint) to prove its logging is compiled out.
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 mod common;
 
@@ -16,7 +17,7 @@ use common::{capture_logs, send};
 
 const FAKE_ID: &str = "1000000001";
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 #[allow(dead_code)]
 struct Payload {
     n: u64,
