@@ -10,7 +10,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE
 
 | ID | Title | Role | Owner | Status | Prio | Depends on |
 |----|-------|------|-------|--------|------|------------|
-| T-0001 | Check product name candidates | claude-research | claude-research | 🔵 web checks in progress 2026-12-08 | P2 | — |
+| T-0001 | Check product name candidates | claude-research | claude-research | 🟣 (PR #8; .sa + SAIP = Owner by hand) | P2 | — |
 | T-0002 | Cloud provider research (AWS vs Azure) | claude-research | claude-research | ✅ | P1 | — |
 | T-0003 | Third-party API terms + lawyer questions (private) | claude-research | — | ⬜ | P1 | — |
 | T-0004 | PDPL compliance checklist | claude-research | claude-research | 🔵 changes requested (QA 2026-12-08) | P1 | — |
