@@ -6,11 +6,11 @@
 | Deliverable | D0.1 |
 | Role | claude-research |
 | Owner | claude-research |
-| Status | BLOCKED — web tools denied in session (no availability check could run) |
+| Status | REVIEW (web checks done 2026-12-08; .sa + SAIP left to Owner by hand) |
 | Priority | P2 |
 | Depends on | — |
 | Reviewer | claude-orch + Owner |
-| Branch | task/T-0001-naming-check |
+| Branch | task/T-0001-naming-check (PR #8) |
 | Created / Started / Done | 2026-12-07 / 2026-12-08 / — |
 
 ## Goal
@@ -24,22 +24,24 @@ A checked shortlist of product names so the Owner can choose one.
 - ai-workspace/reports/analysis/*_naming-check.md
 
 ## Acceptance criteria
-- [ ] Table: name × (HR product exists?, app-store clash?, .com/.sa availability, trademark result, source links, date checked) — table built (report §2) but every external cell is UNVERIFIED: **BLOCKED**, no web access.
-- [~] Top 3 recommendation with reasons — **provisional** top 3 from a language/brand-fit screen (report §3–§4); must be re-ranked after the checks.
-- [x] Anything not verifiable marked UNVERIFIED — report §2, §6.
+- [x] Table: name × (HR product exists?, app-store clash?, .com/.sa availability, trademark result, source links, date checked) — report §1, all 12 names, accessed 2026-12-08. .com from the official Verisign RDAP registry; HR/app clash from web search with links. **.sa and SAIP = UNVERIFIED** (interactive forms; not submitted per "public pages only") → Owner to-do §5.
+- [x] Top 3 recommendation with reasons — report §3: ركيزة, نَواة, Corevo; drops/downgrades with reasons.
+- [x] Anything not verifiable marked UNVERIFIED — report §0, §1, §6.
 
 ## Evidence (filled by owner before moving to review/)
 - Report: ai-workspace/reports/analysis/2026-12-08_naming-check.md
-- 2026-12-08: two research sub-agents and this session tried WebSearch, WebFetch and `curl` (public RDAP) — all denied by session permissions (non-interactive). No lookup ran; nothing bought or signed up for.
+- RDAP .com (22 lookups, 2026-12-08): registered — rakeeza(2020), rakiza(2007), bunyan(1997), sarhhr(2026-11-02), nawah(2001), nawaah(2022), getnawah(2026-09-17), dawam(2006), dawamhr(2026-09-11), fazaa(2000), aoun(2002), darb(2000), rukn(2005), nahj(2002), kadro(1999), corevo(2011), getcorevo(2026-02-20); 404 not registered — nawahhr, corevohr, rakeezahr, getrakeeza, rakeeza-hr.
+- IANA RDAP bootstrap (publication 2026-12-02): no "sa" entry → .sa has no RDAP; nic.sa offers only the secure.nic.sa/whois form.
+- Clashes found: Dawmt/Dawammy (دوام), CADRO HRMS (Kadro), Fazaa UAE (فزعة), Nawa HR iOS app (near-clash for نواة). Links in report §1.
+- Nothing bought, registered, signed up for, or submitted. No third-party system probed beyond public registry/search pages.
 
 ## Decisions taken without asking (Owner asked for speed)
-- D1: Public RDAP registry lookups are the chosen domain method (read-only public registry, not a probe of the domain owner); GoDaddy not needed for availability.
-- D2: Did not route around the denied tools (e.g. PowerShell web requests).
-- D3: Card → blocked/, not review/, because AC1 (the checks) is the core deliverable.
-
-## To unblock
-Allow WebSearch + WebFetch (and optionally `curl` to rdap.verisign.com / rdap.org) for claude-research, then run report §5 (≈1 short session). SAIP trademark search likely needs the Owner by hand.
+- D1: Verisign RDAP is the .com method (official registry, read-only).
+- D2: .sa WHOIS form and SAIP search not submitted → Owner to-do (report §5).
+- D3: Suffix variants checked for the top 3 only.
+- D4: Card → review/ (not blocked/): the remaining items are two manual Owner look-ups, not research.
 
 ## Log
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-research: claimed; report skeleton + fit screen + provisional top 3; external checks blocked → blocked/
+- 2026-12-08 claude-research (web access granted): back to active/; ran web + app-store searches and RDAP .com lookups; re-ranked top 3; card to review/
