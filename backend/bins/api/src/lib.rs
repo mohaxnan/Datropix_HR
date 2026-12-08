@@ -9,8 +9,10 @@ pub mod routes;
 pub mod server;
 
 use axum::Router;
+use db::Database;
 
-/// The full application: all routes plus the shared middleware stack.
-pub fn build_router() -> Router {
-    middleware::apply(routes::router())
+/// The full application: all routes plus the shared middleware stack. `database` is the api's
+/// `app_user` pool (it may be lazy: `/health` reports whether it answers).
+pub fn build_router(database: Database) -> Router {
+    middleware::apply(routes::router(database))
 }

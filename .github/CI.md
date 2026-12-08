@@ -1,5 +1,7 @@
 # CI — the merge gate for `main` (T-0013)
 
+Change map for this folder (entry points, invariants, how to change safely, guarding tests): [AREA.md](AREA.md).
+
 Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every push to `main`, and by hand
 (`workflow_dispatch`). Runner: `ubuntu-24.04` (so the SIGTERM shutdown path really runs).
 
@@ -8,7 +10,7 @@ Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every pu
 | Job | What it proves | Fails when |
 |-----|----------------|-----------|
 | `changes` | Decides if `rust` / `node` / `contract` are needed: on a pull request whose every changed path is under `ai-workspace/` or ends in `.md`, they are not (T-0028, cost hygiene) | a git error (then the heavy jobs do not run and `ci-gate` fails) |
-| `rust` | PostgreSQL service is up and is the pinned version; toolchain pinned by `rust-toolchain.toml`; `cargo fmt --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings`; `cargo test --workspace` (db tests on the real Postgres service); RLS catalog test; smoke test | the Postgres service is not 17.6 or not reachable as superuser, any format diff, any clippy warning, any failing test (a db test with no reachable Postgres FAILS, it never skips), or the api binary does not answer `GET /health` with `status: OK` and does not exit 0 after SIGTERM with the "shutdown signal received (sigterm)" and "api stopped" log lines |
+| `rust` | PostgreSQL service is up and is the pinned version; toolchain pinned by `rust-toolchain.toml`; `cargo fmt --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings`; `cargo test --workspace` (db tests on the real Postgres service); RLS catalog test; smoke test (the api starts with `DATABASE_URL` = `app_user` on a throwaway `datropix_smoke` database on the Postgres service; roles from `crates/db/bootstrap/roles.sql`) | the Postgres service is not 17.6 or not reachable as superuser, any format diff, any clippy warning, any failing test (a db test with no reachable Postgres FAILS, it never skips), or the api binary does not answer `GET /health` with `status: OK` and `database: OK` and does not exit 0 after SIGTERM with the "shutdown signal received (sigterm)" and "api stopped" log lines |
 | `node` | `npm ci` (exact lockfile), then `lint`, `typecheck`, `test`, `build` in every npm workspace that defines the script | lockfile out of date, or any lint/typecheck/test/build failure |
 | `contract` | `npm run contract:check` (OpenAPI contract vs the server's served document) | the contract and the server disagree |
 | `private-paths` | No file from the private companion repo (ai-workspace/PRIVATE-REPO.md, ADR-0015) is in the public tree | a known private path (or `ai-workspace/conversations/**`, `ai-workspace/knowledge/jisr/**`, any `*.docx`) is tracked |
