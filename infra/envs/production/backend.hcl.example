@@ -1,0 +1,7 @@
+# Copy to backend.hcl (gitignored) — then: terraform init -backend-config=backend.hcl
+# State bucket: created once by hand in the PRODUCTION account, in the KSA region (versioning, SSE-KMS, no public access).
+bucket       = "dxhr-production-tfstate-000000000000"
+key          = "production/terraform.tfstate"
+region       = "<the KSA region code>"
+encrypt      = true
+use_lockfile = true

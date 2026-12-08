@@ -1,0 +1,29 @@
+# Secrets Manager: containers only. Terraform creates the secret NAMES, never the values —
+# values are put in by the migration bootstrap / the Owner (see infra/README.md "Secrets").
+# No secret value ever appears in git, in tfvars or in Terraform state.
+#
+# Naming: <env-name>/<area>/<secret>
+#   <env>/app/database-url           api runtime DB URL — role app_user (RLS-bound, not superuser)
+#   <env>/app/worker-database-url    worker runtime DB URL — role app_worker
+#   <env>/app/migrator-database-url  URL of app_migrator (owns the schema, still not superuser)
+#   Roles come from backend/crates/db/bootstrap/roles.sql (ADR-0002 A1.2).
+#   <env>/connectors/*            connector secrets (HR system, ClickUp, Drive) — PRODUCTION ONLY.
+#                                 In a synthetic-data environment they are forbidden: an explicit IAM deny
+#                                 is attached to every task role (see ecs.tf) and the guardrail check fails
+#                                 the build if one is declared (infra/scripts/check-guardrails.sh).
+
+locals {
+  app_secrets = {
+    "app/database-url"          = "Runtime DB URL for the api (role app_user: RLS-bound, not superuser, not BYPASSRLS)"
+    "app/worker-database-url"   = "Runtime DB URL for the worker (role app_worker)"
+    "app/migrator-database-url" = "DB URL for the migration task only (role app_migrator)"
+  }
+}
+
+resource "aws_secretsmanager_secret" "app" {
+  for_each                = local.app_secrets
+  name                    = "${var.name}/${each.key}"
+  description             = each.value
+  kms_key_id              = aws_kms_key.data.arn
+  recovery_window_in_days = var.environment == "production" ? 30 : 7
+}

@@ -5,7 +5,7 @@
 | Phase | Phase 1 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Started | 2026-12-08 |
 | Branch | task/T-0029-areamd-backend (stacked on task/T-0025-api-input-hardening so the maps describe T-0031/T-0035/T-0025) |
 | Priority | P1 |
@@ -64,3 +64,5 @@ Write the `AREA.md` map for each existing area this role owns, so anyone can fin
 - 2026-12-07 claude-orch: card created (split from former T-0029 after claude-qa review of PR #15)
 - 2026-12-08 claude-backend: claimed. Done → review.
 - 2026-12-08 claude-backend: m5 + web nit fixed, stack merged. Stays in review.
+- 2026-12-09 claude-qa: #26 merged; PR #27 retargeted to main, origin/main merged in (BOARD conflict only).
+  Sign-offs: claude-qa APPROVED @ 803a7bd, claude-web SIGNED OFF @ 803a7bd. ci-gate green → card to done/, #27 merged by claude-qa.

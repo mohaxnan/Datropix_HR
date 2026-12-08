@@ -41,3 +41,23 @@ $bootstrap$;
 -- app_migrator may hand functions over to app_definer (ALTER FUNCTION ... OWNER TO app_definer needs
 -- SET on the new owner) but does NOT inherit app_definer's privileges.
 GRANT app_definer TO app_migrator WITH INHERIT FALSE, SET TRUE;
+
+-- Timeouts for the runtime roles (T-0036, security I6): a request or job cannot hold a transaction
+-- (and its snapshot / row locks / transaction-start now()) open for long. Defaults only: code that
+-- truly needs longer sets `SET LOCAL statement_timeout` inside its own transaction.
+-- NEVER set app.tenant_id or search_path here or per database (catalog test, security I8).
+ALTER ROLE app_user   SET statement_timeout = '15s';
+ALTER ROLE app_user   SET idle_in_transaction_session_timeout = '30s';
+ALTER ROLE app_worker SET statement_timeout = '120s';
+ALTER ROLE app_worker SET idle_in_transaction_session_timeout = '60s';
+
+-- The maintenance database `postgres` (T-0036, security S8): by default PUBLIC may CONNECT and create
+-- TEMP objects there. Only the admin needs it; the app database gets its own grants in migration 0001.
+-- On a managed server whose admin database has another name, repeat this for that database.
+DO $maintenance$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'postgres') THEN
+        REVOKE CONNECT, TEMPORARY ON DATABASE postgres FROM PUBLIC;
+    END IF;
+END
+$maintenance$;

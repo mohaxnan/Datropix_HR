@@ -14,9 +14,11 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy)]
 pub struct TenantTable {
     pub name: &'static str,
-    /// One valid INSERT of a new row. Binds: `$1` new id, `$2` tenant id, `$3` a user id,
-    /// `$4` a membership id of that tenant. tests/isolation.rs runs it with tenant B's ids from
-    /// inside tenant A (must fail), and runs cross-tenant UPDATE/DELETE/move on every table.
+    /// One valid INSERT of a new row, as a runtime role writes it: WITHOUT `id` (the database
+    /// generates ids, security S3). Binds: `$1` tenant id, `$2` a user id, `$3` a membership id of
+    /// that tenant. tests/isolation.rs runs it with tenant B's ids from inside tenant A (must fail),
+    /// with A's tenant + membership and a user not yet in A (must succeed: the positive control),
+    /// and runs cross-tenant UPDATE/DELETE/move on every table.
     pub insert: &'static str,
 }
 
@@ -27,19 +29,19 @@ pub struct TenantTable {
 pub const TENANT_TABLES: [TenantTable; 4] = [
     TenantTable {
         name: "demo_notes",
-        insert: "INSERT INTO demo_notes (id, tenant_id, author_membership_id, body) VALUES ($1, $2, $4, 'x')",
+        insert: "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $3, 'x')",
     },
     TenantTable {
         name: "jobs",
-        insert: "INSERT INTO jobs (id, tenant_id, kind) VALUES ($1, $2, 'demo.echo')",
+        insert: "INSERT INTO jobs (tenant_id, kind) VALUES ($1, 'demo.echo')",
     },
     TenantTable {
         name: "membership_roles",
-        insert: "INSERT INTO membership_roles (id, tenant_id, membership_id, role_code) VALUES ($1, $2, $4, 'hr.viewer')",
+        insert: "INSERT INTO membership_roles (tenant_id, membership_id, role_code) VALUES ($1, $3, 'hr.viewer')",
     },
     TenantTable {
         name: "user_memberships",
-        insert: "INSERT INTO user_memberships (id, tenant_id, user_id) VALUES ($1, $2, $3)",
+        insert: "INSERT INTO user_memberships (tenant_id, user_id) VALUES ($1, $2)",
     },
 ];
 

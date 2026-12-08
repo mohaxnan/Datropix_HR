@@ -15,7 +15,7 @@ const RLS_VIOLATION: &str = "42501";
 const FK_VIOLATION: &str = "23503";
 
 async fn count_rows(conn: &mut PgConnection, table: &str) -> (i64, i64) {
-    // Table names come from the constant list above, never from input.
+    // Audited: table names come from the constant TENANT_TABLES list, never from input.
     let sql = format!(
         "SELECT count(*), count(*) FILTER (WHERE tenant_id IS DISTINCT FROM NULLIF(current_setting('app.tenant_id', true), '')::uuid) FROM {table}"
     );
@@ -60,10 +60,11 @@ async fn each_tenant_reads_only_its_own_rows_in_every_tenant_table() {
 }
 
 /// Runs `sql` inside a savepoint and returns its outcome; the transaction stays usable.
+/// Binds: `$1` tenant id, `$2` user id, `$3` membership id (see `TenantTable::insert`).
 async fn attempt(
     tx: &mut PgConnection,
     sql: String,
-    binds: (Uuid, Uuid, Uuid, Uuid),
+    binds: (Uuid, Uuid, Uuid),
 ) -> Result<u64, String> {
     sqlx::query("SAVEPOINT attempt")
         .execute(&mut *tx)
@@ -74,7 +75,6 @@ async fn attempt(
         .bind(binds.0)
         .bind(binds.1)
         .bind(binds.2)
-        .bind(binds.3)
         .execute(&mut *tx)
         .await;
     sqlx::query("ROLLBACK TO SAVEPOINT attempt")
@@ -98,9 +98,18 @@ async fn has_privilege(tx: &mut PgConnection, check: &str, table: &str) -> bool 
 /// keeps equal to the real set of tenant tables, so every new tenant table is covered automatically.
 async fn assert_cannot_write_into_another_tenant(role_db: &Database, a: &Tenant, b: &Tenant) {
     let mut tx = role_db.begin_tenant(&a.context()).await.unwrap();
-    let binds = (Uuid::now_v7(), b.id, b.user_id, b.membership_id);
+    let binds = (b.id, b.user_id, b.membership_id);
     for table in TENANT_TABLES {
         let name = table.name;
+        // Positive control: the same INSERT for A's own tenant works (so the refusal below is RLS,
+        // not a missing privilege). B's user is not a member of A yet.
+        let own = attempt(
+            &mut tx,
+            table.insert.to_owned(),
+            (a.id, b.user_id, a.membership_id),
+        )
+        .await;
+        assert_eq!(own, Ok(1), "{name}: insert for the own tenant must work");
         let insert = attempt(&mut tx, table.insert.to_owned(), binds).await;
         assert_eq!(
             insert,
@@ -115,9 +124,10 @@ async fn assert_cannot_write_into_another_tenant(role_db: &Database, a: &Tenant,
             name,
         )
         .await;
+        // Audited: `name` comes from the constant TENANT_TABLES list (here and below).
         let update = attempt(
             &mut tx,
-            format!("UPDATE {name} SET tenant_id = tenant_id WHERE tenant_id = $2"),
+            format!("UPDATE {name} SET tenant_id = tenant_id WHERE tenant_id = $1"),
             binds,
         )
         .await;
@@ -127,9 +137,10 @@ async fn assert_cannot_write_into_another_tenant(role_db: &Database, a: &Tenant,
             name,
         )
         .await;
+        // Audited: constant table name.
         let delete = attempt(
             &mut tx,
-            format!("DELETE FROM {name} WHERE tenant_id = $2"),
+            format!("DELETE FROM {name} WHERE tenant_id = $1"),
             binds,
         )
         .await;
@@ -146,7 +157,8 @@ async fn assert_cannot_write_into_another_tenant(role_db: &Database, a: &Tenant,
         }
 
         // Moving an own row to tenant B fails WITH CHECK (or for lack of the privilege).
-        let moving = attempt(&mut tx, format!("UPDATE {name} SET tenant_id = $2"), binds).await;
+        // Audited: constant table name.
+        let moving = attempt(&mut tx, format!("UPDATE {name} SET tenant_id = $1"), binds).await;
         assert_eq!(
             moving,
             Err(RLS_VIOLATION.to_owned()),
@@ -207,6 +219,7 @@ async fn without_tenant_context_the_db_layer_refuses_and_sql_sees_zero_rows() {
         let pool = db.raw_pool_as(role).await;
         let mut conn = pool.acquire().await.unwrap();
         for table in TENANT_TABLES.map(|t| t.name) {
+            // Audited: constant table name.
             let sql = format!("SELECT count(*) FROM {table}");
             let missing: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
                 .fetch_one(&mut *conn)
@@ -223,6 +236,7 @@ async fn without_tenant_context_the_db_layer_refuses_and_sql_sees_zero_rows() {
             .await
             .unwrap();
         for table in TENANT_TABLES.map(|t| t.name) {
+            // Audited: constant table name.
             let sql = format!("SELECT count(*) FROM {table}");
             let empty: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
                 .fetch_one(&mut *tx)
@@ -234,13 +248,14 @@ async fn without_tenant_context_the_db_layer_refuses_and_sql_sees_zero_rows() {
             );
         }
         // Writing without a tenant fails closed too.
-        let error = sqlx::query("INSERT INTO demo_notes (id, tenant_id, author_membership_id, body) VALUES ($1, $2, $3, 'x')")
-            .bind(Uuid::now_v7())
-            .bind(a.id)
-            .bind(a.membership_id)
-            .execute(&mut *tx)
-            .await
-            .unwrap_err();
+        let error = sqlx::query(
+            "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $2, 'x')",
+        )
+        .bind(a.id)
+        .bind(a.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
         assert_eq!(sqlstate(error), RLS_VIOLATION);
         tx.rollback().await.unwrap();
         drop(conn);
@@ -250,6 +265,7 @@ async fn without_tenant_context_the_db_layer_refuses_and_sql_sees_zero_rows() {
     // 3. A SystemTx (no tenant) sees zero tenant rows as well.
     let mut tx = db.app_user().begin_without_tenant().await.unwrap();
     for table in TENANT_TABLES.map(|t| t.name) {
+        // Audited: constant table name.
         let sql = format!("SELECT count(*) FROM {table}");
         let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .fetch_one(&mut *tx)
@@ -272,11 +288,11 @@ async fn composite_foreign_keys_reject_cross_tenant_references() {
     let cases: [(&str, &str); 2] = [
         (
             "demo_notes.author_membership_id",
-            "INSERT INTO demo_notes (id, tenant_id, author_membership_id, body) VALUES ($1, $2, $3, 'x')",
+            "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $2, 'x')",
         ),
         (
             "membership_roles.membership_id",
-            "INSERT INTO membership_roles (id, tenant_id, membership_id, role_code) VALUES ($1, $2, $3, 'hr.viewer')",
+            "INSERT INTO membership_roles (tenant_id, membership_id, role_code) VALUES ($1, $2, 'hr.viewer')",
         ),
     ];
     for (reference, sql) in cases {
@@ -285,7 +301,6 @@ async fn composite_foreign_keys_reject_cross_tenant_references() {
             .await
             .unwrap();
         let error = sqlx::query(sql)
-            .bind(Uuid::now_v7())
             .bind(a.id)
             .bind(b.membership_id)
             .execute(&mut *tx)
@@ -316,13 +331,147 @@ async fn composite_foreign_keys_reject_cross_tenant_references() {
 
     // The same-tenant reference is accepted.
     let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
-    sqlx::query("INSERT INTO demo_notes (id, tenant_id, author_membership_id, body) VALUES ($1, $2, $3, 'ok')")
-        .bind(Uuid::now_v7())
-        .bind(a.id)
-        .bind(a.membership_id)
-        .execute(&mut *tx)
+    sqlx::query(
+        "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $2, 'ok')",
+    )
+    .bind(a.id)
+    .bind(a.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    db.drop_database().await;
+}
+
+/// Superuser read of the id of tenant `tenant`'s first row in `table` (bypasses RLS: test oracle).
+async fn some_id(db: &TestDb, table: &str, tenant: Uuid) -> Uuid {
+    let admin = db.admin_pool().await;
+    // Audited: `table` comes from the constant TENANT_TABLES list.
+    let sql = format!("SELECT id FROM {table} WHERE tenant_id = $1 LIMIT 1");
+    let id = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(tenant)
+        .fetch_one(&admin)
         .await
         .unwrap();
-    tx.commit().await.unwrap();
+    admin.close().await;
+    id
+}
+
+/// Security S3: `id` is unique across ALL tenants. If a runtime role could write `id`, inserting
+/// (or updating to) another tenant's id would answer "duplicate key" (23505) and so reveal that the
+/// id exists. The database generates ids instead: writing `id` is refused the same way (42501)
+/// whether or not the id exists anywhere, and the generated id comes back via RETURNING.
+#[tokio::test]
+async fn a_tenant_cannot_probe_other_tenants_ids_through_key_conflicts() {
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let b = seed_tenant(&db, "b").await;
+
+    for role_db in [db.app_user(), db.app_worker()] {
+        let mut tx = role_db.begin_tenant(&a.context()).await.unwrap();
+        for table in TENANT_TABLES {
+            let name = table.name;
+            let foreign_id = some_id(&db, name, b.id).await;
+            let own_id = some_id(&db, name, a.id).await;
+            for (label, probe) in [("B's id", foreign_id), ("an unused id", Uuid::now_v7())] {
+                // Audited: constant table name; values are bound.
+                let update = format!("UPDATE {name} SET id = $2 WHERE id = $3 AND $1 IS NOT NULL");
+                let outcome = attempt(&mut tx, update, (a.id, probe, own_id)).await;
+                assert_eq!(
+                    outcome,
+                    Err(RLS_VIOLATION.to_owned()),
+                    "{name}: changing an id to {label} must be refused like any other id"
+                );
+            }
+            let writable: bool = sqlx::query_scalar(
+                "SELECT has_column_privilege(current_user, $1::regclass, 'id', 'INSERT')
+                        OR has_column_privilege(current_user, $1::regclass, 'id', 'UPDATE')",
+            )
+            .bind(name)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            assert!(!writable, "{name}: the runtime role may write column id");
+        }
+
+        // Concretely on demo_notes: B's id and an unused id get the SAME answer.
+        let foreign_note = some_id(&db, "demo_notes", b.id).await;
+        let insert_with_id = "INSERT INTO demo_notes (id, tenant_id, author_membership_id, body) \
+                              VALUES ($2, $1, $3, 'probe')";
+        let outcomes = [
+            attempt(
+                &mut tx,
+                insert_with_id.to_owned(),
+                (a.id, foreign_note, a.membership_id),
+            )
+            .await,
+            attempt(
+                &mut tx,
+                insert_with_id.to_owned(),
+                (a.id, Uuid::now_v7(), a.membership_id),
+            )
+            .await,
+        ];
+        assert_eq!(
+            outcomes,
+            [Err(RLS_VIOLATION.to_owned()), Err(RLS_VIOLATION.to_owned())]
+        );
+
+        // Without an id the insert works and the database hands out a fresh one.
+        let generated: Uuid = sqlx::query_scalar(
+            "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $2, 'ok') RETURNING id",
+        )
+        .bind(a.id)
+        .bind(a.membership_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_ne!(generated, foreign_note);
+        tx.rollback().await.unwrap();
+    }
+    db.drop_database().await;
+}
+
+/// Security S2 (now): a runtime role cannot re-point a membership to another user or tenant;
+/// app_user may only change its status, app_worker may not update memberships at all.
+#[tokio::test]
+async fn a_membership_cannot_be_re_pointed_to_another_user_or_tenant() {
+    let db = TestDb::create().await;
+    let a = seed_tenant(&db, "a").await;
+    let b = seed_tenant(&db, "b").await;
+
+    let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    let binds = (a.id, b.user_id, a.membership_id);
+    for statement in [
+        "UPDATE user_memberships SET user_id = $2 WHERE id = $3",
+        "UPDATE user_memberships SET tenant_id = $1 WHERE id = $3",
+        "UPDATE membership_roles SET membership_id = $3 WHERE tenant_id = $1",
+        "UPDATE membership_roles SET role_code = 'hr.owner' WHERE tenant_id = $1",
+    ] {
+        let outcome = attempt(&mut tx, statement.to_owned(), binds).await;
+        assert_eq!(outcome, Err(RLS_VIOLATION.to_owned()), "`{statement}`");
+    }
+    let status = attempt(
+        &mut tx,
+        "UPDATE user_memberships SET status = 'suspended' WHERE id = $3 AND $1 IS NOT NULL AND $2 IS NOT NULL".to_owned(),
+        binds,
+    )
+    .await;
+    assert_eq!(status, Ok(1), "app_user may still suspend a membership");
+    tx.rollback().await.unwrap();
+
+    let mut tx = db.app_worker().begin_tenant(&a.context()).await.unwrap();
+    let status = attempt(
+        &mut tx,
+        "UPDATE user_memberships SET status = 'suspended' WHERE id = $3 AND $1 IS NOT NULL AND $2 IS NOT NULL".to_owned(),
+        binds,
+    )
+    .await;
+    assert_eq!(
+        status,
+        Err(RLS_VIOLATION.to_owned()),
+        "app_worker: no UPDATE"
+    );
+    tx.rollback().await.unwrap();
     db.drop_database().await;
 }

@@ -120,3 +120,76 @@ async fn the_runtime_roles_really_log_in_as_themselves_and_cannot_escalate() {
     }
     db.drop_database().await;
 }
+
+/// Security S8: the runtime roles may CONNECT to the app database only, and create TEMP objects
+/// nowhere (temp objects are a search_path / catalog-trick surface). bootstrap/roles.sql closes the
+/// maintenance database; migration 0001 sets the app database's grants.
+#[tokio::test]
+async fn the_runtime_roles_reach_only_the_app_database_and_never_create_temp_objects() {
+    let db = TestDb::create().await;
+    let admin = db.admin_pool().await;
+    let maintenance = db.maintenance_database();
+    for role in [roles::USER, roles::WORKER] {
+        let rights: (bool, bool, bool, bool, bool) = sqlx::query_as(
+            "SELECT has_database_privilege($1, current_database(), 'CONNECT'),
+                    has_database_privilege($1, current_database(), 'TEMPORARY'),
+                    has_database_privilege($1, current_database(), 'CREATE'),
+                    has_database_privilege($1, $2, 'CONNECT'),
+                    has_database_privilege($1, $2, 'TEMPORARY')",
+        )
+        .bind(role)
+        .bind(&maintenance)
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+        assert_eq!(
+            rights,
+            (true, false, false, false, false),
+            "{role}: (app CONNECT, app TEMP, app CREATE, {maintenance} CONNECT, {maintenance} TEMP)"
+        );
+
+        // The real login is refused on the maintenance database …
+        let error = db.connect_as(role, &maintenance).await.unwrap_err();
+        let state = db::DbError::from(error).sqlstate().unwrap_or_default();
+        assert_eq!(
+            state, "42501",
+            "{role}: login to {maintenance} must be refused"
+        );
+
+        // … and on the app database a TEMP table is refused.
+        let pool = db.raw_pool_as(role).await;
+        let error = sqlx::query("CREATE TEMP TABLE scratch (x int)")
+            .execute(&pool)
+            .await
+            .unwrap_err();
+        let state = db::DbError::from(error).sqlstate().unwrap_or_default();
+        assert_eq!(state, "42501", "{role}: CREATE TEMP TABLE must be refused");
+        pool.close().await;
+    }
+    admin.close().await;
+    db.drop_database().await;
+}
+
+/// Security I6: a request or job cannot hold a statement or an idle transaction open for long
+/// (bootstrap/roles.sql role defaults; a real login reads them back).
+#[tokio::test]
+async fn the_runtime_roles_log_in_with_statement_and_idle_transaction_timeouts() {
+    let db = TestDb::create().await;
+    for (role, statement, idle) in [(roles::USER, "15s", "30s"), (roles::WORKER, "2min", "1min")] {
+        let pool = db.raw_pool_as(role).await;
+        let settings: (String, String) = sqlx::query_as(
+            "SELECT current_setting('statement_timeout'),
+                    current_setting('idle_in_transaction_session_timeout')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            settings,
+            (statement.to_owned(), idle.to_owned()),
+            "{role}: (statement_timeout, idle_in_transaction_session_timeout)"
+        );
+        pool.close().await;
+    }
+    db.drop_database().await;
+}

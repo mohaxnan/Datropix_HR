@@ -1,5 +1,7 @@
 # CI — the merge gate for `main` (T-0013)
 
+Change map for this folder (entry points, invariants, how to change safely, guarding tests): [AREA.md](AREA.md).
+
 Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every push to `main`, and by hand
 (`workflow_dispatch`). Runner: `ubuntu-24.04` (so the SIGTERM shutdown path really runs).
 

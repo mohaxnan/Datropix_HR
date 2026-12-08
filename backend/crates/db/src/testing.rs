@@ -144,10 +144,49 @@ impl TestDb {
         pool_as(&self.admin, &self.name, role, &self.role_password, raw(1)).await
     }
 
+    /// One login as `role` to ANY database of the test server (e.g. to prove it is refused).
+    pub async fn connect_as(
+        &self,
+        role: &str,
+        database: &str,
+    ) -> Result<PgConnection, sqlx::Error> {
+        let options = self
+            .admin
+            .clone()
+            .database(database)
+            .username(role)
+            .password(&self.role_password);
+        PgConnection::connect_with(&options).await
+    }
+
+    /// The database the admin URL points at (the server's maintenance database, `postgres`).
+    pub fn maintenance_database(&self) -> String {
+        self.admin.get_database().unwrap_or("postgres").to_owned()
+    }
+
     /// A superuser pool on this database, for catalog inspection only.
     pub async fn admin_pool(&self) -> PgPool {
         PgPoolOptions::new()
             .max_connections(1)
+            .connect_with(self.admin.clone().database(&self.name))
+            .await
+            .expect("admin connection to test database")
+    }
+
+    /// Like [`TestDb::admin_pool`], but every connection runs with `search_path` = `search_path`,
+    /// to prove that catalog checks do not depend on the inspecting session's search_path.
+    pub async fn admin_pool_with_search_path(&self, search_path: &'static str) -> PgPool {
+        PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(move |conn, _meta| {
+                Box::pin(async move {
+                    sqlx::query("SELECT set_config('search_path', $1, false)")
+                        .bind(search_path)
+                        .execute(conn)
+                        .await
+                        .map(|_| ())
+                })
+            })
             .connect_with(self.admin.clone().database(&self.name))
             .await
             .expect("admin connection to test database")
@@ -187,7 +226,7 @@ fn admin_options() -> PgConnectOptions {
 async fn admin_connection(admin: &PgConnectOptions) -> PgConnection {
     PgConnection::connect_with(admin).await.expect(
         "cannot reach the test Postgres. Start it: \
-         docker compose -f infra/docker/docker-compose.yml up -d \
+         docker compose -f infra/docker/docker-compose.yml up -d --wait \
          (or set TEST_DATABASE_ADMIN_URL)",
     )
 }
