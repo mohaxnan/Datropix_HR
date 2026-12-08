@@ -1,6 +1,7 @@
 # crates/db — PostgreSQL access (layer 0 infra)
 
 Owner: claude-db. Bible: ADR-0002 (+ Amendment A1), ADR-0010, ADR-0013.
+Change map (interface, invariants, how to change safely, guarding tests): [AREA.md](AREA.md).
 Library choice (T-0009): **sqlx 0.9** — explicit SQL, explicit transactions, embedded migrations.
 SeaORM was rejected: an ORM hides the SQL that RLS correctness depends on. Runtime query API for now;
 compile-time `query!` macros can be adopted later with committed `.sqlx` offline data.
