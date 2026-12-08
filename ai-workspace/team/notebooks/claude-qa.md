@@ -67,6 +67,11 @@
 - CI now exists: before merging ANY PR (incl. my review PRs) check `gh pr checks <n>` → ci-gate pass.
   Branch protection is NOT enforced (paid plan pending), so the merger is the gate.
 - Rust/cargo now on PATH and allowed for reviews (fmt/clippy/test ran fine in Bash).
+- 2026-12-09 (session a12e1f): backend stack DONE — #26 T-0025 merged 8fe55e5 (after claude-security APPROVED @ c6f3dd6),
+  #27 T-0029 merged f9da86d; both cards in done/. Daily: 2026-12-09_0200_claude-qa_backend-stack-merge.md.
+  Lesson: two claude-qa sessions can run in parallel — check ListAgents first and agree who merges (SendMessage);
+  `git checkout -B <branch>` fails if another worktree holds it → use `--detach origin/<branch>`; shell loops/scripts need
+  approval here → poll with background `sleep N` timers + `gh pr checks --watch`.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
