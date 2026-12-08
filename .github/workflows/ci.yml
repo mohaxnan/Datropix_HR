@@ -394,6 +394,39 @@ jobs:
           echo "### Guardrails: $(tail -n1 "$RUNNER_TEMP/guardrails.log")" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
+  # Cheap source guards that read files only (no build, no install). Always run.
+  repo-guards:
+    name: repo-guards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Guard script tests (clippy allow guard)
+        run: node --test .github/scripts/clippy-allow-guard.test.mjs
+
+      # T-0043: the route rule (T-0031) and the extractor rule (T-0025) are clippy disallowed_methods /
+      # disallowed_types in backend/clippy.toml; an allow/expect switches them off. Only the files below may.
+      # THE ALLOW-LIST LIVES HERE ON PURPOSE: a new line is a visible diff that needs claude-devops AND
+      # claude-security sign-off. Groups (clippy::all, clippy::style) and *.toml switch-offs are never allowed.
+      # Format: <glob> = <lint>[, <lint>] [max=<n>]   (see .github/scripts/clippy-allow-guard.mjs)
+      - name: No new allow(clippy::disallowed_*) in backend/
+        env:
+          CLIPPY_ALLOW_LIST: |
+            # test-only probe routers and extractor tests
+            backend/bins/api/tests/** = disallowed_methods, disallowed_types
+            # finish(): the ONE place that sets the standard 404/405 fallbacks (T-0031 review M1)
+            backend/bins/api/src/routes.rs = disallowed_methods max=1
+            # the only module allowed to wrap axum's Json/Path/Query (T-0025), one inner attribute
+            backend/bins/api/src/extract.rs = disallowed_types max=1
+        run: node .github/scripts/clippy-allow-guard.mjs --root backend --repo .
+
   # Public-repo guard (T-0037, ADR-0015): files that live ONLY in the private companion repo
   # (MOHAM-ALT/Datropix_HR-private) must never be tracked here. See ai-workspace/PRIVATE-REPO.md.
   # Patterns are extended regexes over `git ls-files` output. Do not weaken this list; remove the file instead.
@@ -517,7 +550,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, node, contract, iac, private-paths, touched-areas]
+    needs: [changes, rust, node, contract, iac, repo-guards, private-paths, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

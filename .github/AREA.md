@@ -10,9 +10,10 @@ Runs the checks that decide whether a pull request may merge into `main`, and re
 ## 2. Entry points / public interface
 | File | What it is | Who relies on its names |
 |------|-----------|-------------------------|
-| `workflows/ci.yml` | The only workflow. Triggers: `pull_request`, `push` to `main`, `workflow_dispatch`. Jobs: `changes`, `rust`, `node`, `contract`, `iac`, `private-paths`, `touched-areas`, `touched-areas-comment`, `ci-gate` | Branch protection requires the check named **`ci-gate`** |
+| `workflows/ci.yml` | The only workflow. Triggers: `pull_request`, `push` to `main`, `workflow_dispatch`. Jobs: `changes`, `rust`, `node`, `contract`, `iac`, `repo-guards`, `private-paths`, `touched-areas`, `touched-areas-comment`, `ci-gate` | Branch protection requires the check named **`ci-gate`** |
 | `scripts/touched-areas.mjs` | OWNERSHIP.md parser + report (CLI `--ownership --paths --out`) | `touched-areas` job |
 | `scripts/touched-areas.test.mjs`, `scripts/fixtures/` | Parser tests and the no-fallback fixture | `touched-areas` job |
+| `scripts/clippy-allow-guard.mjs` (+ `.test.mjs`) | Finds clippy `disallowed_*` switch-offs in `backend/`; allow-list comes from env `CLIPPY_ALLOW_LIST` set in ci.yml (T-0043) | `repo-guards` job |
 | `CI.md` | Job table, hook conventions, cost and security notes, branch protection steps | every card that adds a CI hook |
 
 Hooks other areas plug into (names are a contract — CI.md "Steps that are not active yet"):
@@ -32,6 +33,7 @@ scripts `lint` / `typecheck` / `test` / `build` · `ai-workspace/team/OWNERSHIP.
 | I7 | Every changed path has an owner in OWNERSHIP.md; a broken table fails, never an empty report | job `touched-areas` + tests `CLI fails (exit 1) when a changed path has no owner — fixture`, `malformed tables fail loudly` |
 | I8 | The CI Postgres service is the same version as local dev (`17.6`) | `rust` step "PostgreSQL service is up, reachable and the pinned version" (CI side) · compose side = **manual check** |
 | I9 | Docs-only skip only for paths under `ai-workspace/` or ending in `.md`, only on `pull_request`; no build input is a `.md` file | `changes` job `case` pattern · "no build input is markdown" = **manual check** (`git grep -nE 'include_str!\|include_bytes!\|readme *=' backend web packages contracts`) |
+| I11 | clippy `disallowed_methods` / `disallowed_types` (route rule T-0031, extractor rule T-0025) are switched off only in files on `CLIPPY_ALLOW_LIST` in ci.yml; a new entry needs claude-devops **and** claude-security sign-off; groups and `*.toml` switch-offs never | `repo-guards` step "No new allow(clippy::disallowed_*) in backend/" + test `NEW allow in an unlisted file fails — fixture` and 12 others |
 | I10 | The `iac` job is offline (no cloud credentials, no `secrets.*`, `init -backend=false`, committed lock files read-only) and covers every directory with `*.tf` under `infra/`; it is skipped only on a PR that touches neither `infra/` nor `ci.yml` | `iac` steps "No cloud credentials in this job" + "init (no backend) + validate + test, every env root and module" (directory list found with `find`, not hard-coded) · trigger = `changes` job `case` |
 
 ## 4. How to change things safely
@@ -53,6 +55,7 @@ scripts `lint` / `typecheck` / `test` / `build` · `ai-workspace/team/OWNERSHIP.
 |------|-------|-----|
 | 12 parser tests: `parses every row with owner and second reviewer ("—" means none)`, `exact file pattern matches only that path`, `** glob matches any depth, * stays inside one segment`, `last matching row wins (specific row after general row overrides it)`, `a path that matches no row is reported as unowned`, `regex metacharacters in patterns are literal`, `report groups paths by owner, sorted, de-duplicated, with the marker first`, `untrusted path text cannot break out of its code span or the table`, `malformed tables fail loudly`, `the real OWNERSHIP.md parses and its first row is the ** fallback`, `CLI fails (exit 1) when a changed path has no owner — fixture`, `CLI succeeds (exit 0) on the real OWNERSHIP.md, including an empty change list` | `.github/scripts/touched-areas.test.mjs` | `node --test .github/scripts/touched-areas.test.mjs` (also the `touched-areas` job, "Parser tests") |
 | IaC checks + guardrails G1–G10 (each seeded violation must fail) | job `iac` (Terraform fmt/validate/test, then `infra/scripts/test-guardrails.sh`) | every CI run that touches `infra/` or `ci.yml`, every push to `main` |
+| 13 clippy-guard tests (real backend passes with the ci.yml list; new allow in unlisted file fails; multi-line / expect / cfg_attr / old names caught; groups fail; per-file lint + max; Cargo.toml / rustflags; target/ ignored; broken list fails) | `.github/scripts/clippy-allow-guard.test.mjs` | `node --test .github/scripts/clippy-allow-guard.test.mjs` (also `repo-guards`) |
 | Public-tree guard | job `private-paths`, step "No private file is tracked in the public tree" | every CI run |
 | Gate logic | job `ci-gate`, step "Every job succeeded or was explicitly not needed" | every CI run (proof: a code PR shows all PASS; a docs-only PR shows NOT NEEDED) |
 | Workflow syntax | GitHub parses `ci.yml` on push; a syntax error shows as a failed run with no jobs | every push |
