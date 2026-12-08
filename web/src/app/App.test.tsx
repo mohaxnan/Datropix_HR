@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { healthyApiClient } from '@/test/apiStub';
 import { App } from './App';
 import { LOCALE_STORAGE_KEY, createI18n } from './i18n';
 import { AppProviders } from './providers';
@@ -11,7 +12,7 @@ function renderApp() {
   const i18n = createI18n();
   const user = userEvent.setup();
   render(
-    <AppProviders i18n={i18n}>
+    <AppProviders i18n={i18n} apiClient={healthyApiClient()}>
       <App />
     </AppProviders>,
   );
@@ -66,6 +67,12 @@ describe('App shell — Arabic first', () => {
     await switchLanguage(user, 'English', 'العربية');
     expect(document.documentElement).toHaveAttribute('dir', 'rtl');
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('أهلاً وسهلاً');
+  });
+
+  it('shows the API connection status in the top bar (T-0026)', async () => {
+    renderApp();
+    const status = await screen.findByText('متصل');
+    expect(status.closest('[role="status"]')).toHaveTextContent('حالة الاتصال بالنظام: متصل');
   });
 
   it('ignores an unsupported stored locale and falls back to Arabic', () => {
