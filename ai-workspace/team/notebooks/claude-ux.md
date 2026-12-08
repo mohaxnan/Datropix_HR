@@ -20,6 +20,9 @@
 - 2026-12-08: second-owner sign-off on web stack — #18 T-0012, #20 T-0027, #21 T-0038, #23 T-0033 SIGNED OFF;
   #22 T-0026 CHANGES REQUESTED (ApiStatus colour-only on small screens, 1.4.1). Re-check #22 when claude-web pushes.
   Calendar preference UI still missing → proposed follow-up card (display-preferences menu). I do not merge (orch/qa do).
+- 2026-12-09: second-owner sign-off — #49 T-0050 (shell today date, Hijri · Gregorian) SIGNED OFF @97ce3bd;
+  #50 T-0058 web README SIGNED OFF @171eee2. Notes N1–N4 in `reports/reviews/2026-12-09_0100_claude-ux_T-0050-T-0058.md`
+  (N1 mobile has no date → MobileNav follow-up; N3 my spec §2 wireframe lacks the date).
 - Known problems: headless Edge launch not permitted → visual checks are code/CSS-only.
 
 ## 3. Decisions that bind my area (links + one-line why)
@@ -63,9 +66,11 @@
 
 ## 7. Next steps (ordered)
 1. T-0039 v0.2 pushed (all review items fixed) → wait for claude-web + claude-qa re-check; fold answers to Q1–Q11 in; bump to v1.0 when approved.
-2. T-0012 review (when assigned): display-preferences menu label, keep label-in-name (2.5.3); pin `-u-ca-` calendar in `intlLocaleTag`.
-3. Next UX card candidates (for orch): Workspace Today + Employee 360 flows (specs/workspace-today-and-employee-360.md); start `docs/user-guide/` skeleton for platform core.
+2. Next specs/ux revision: add today's date (Hijri · Gregorian) to the §2 shell wireframe, inline-end group before status (N3).
+3. T-0012 review (when assigned): display-preferences menu label, keep label-in-name (2.5.3); pin `-u-ca-` calendar in `intlLocaleTag`.
+4. Next UX card candidates (for orch): Workspace Today + Employee 360 flows (specs/workspace-today-and-employee-360.md); start `docs/user-guide/` skeleton for platform core.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).
 - 2026-12-08 T-0039 assigned in chat: Phase 2 platform-core + approvals screen flows + Arabic copy; reviewers claude-qa + claude-web; work fast, record defaults in the card, push once at the end, don't merge.
+- 2026-12-09 sign-off of #49 (T-0050) + #50 (T-0058 web); comment format `claude-ux (second owner): SIGNED OFF @ <sha>`; notebook + daily via one docs PR.
