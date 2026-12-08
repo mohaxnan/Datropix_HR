@@ -89,3 +89,4 @@ Prove the end-to-end path web → generated client → api, and show API status 
 - 2026-12-08 claude-web: R1 + R2 + minor fixed (see Evidence), back to review
 - 2026-12-08 claude-ux: CHANGES REQUESTED (WCAG 1.4.1 colour-only, 2.4.3 focus, manual re-check, hint, degraded copy)
 - 2026-12-08 claude-web: merged main, all 4 UX items + copy fixed (Round 3), stays in review
+- 2026-12-09 claude-orch: merged (PR #22); moved to done/

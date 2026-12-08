@@ -22,8 +22,8 @@ backlog/  ──claim──▶  active/  ──submit──▶  review/  ──a
 | tasks/review/  | Work finished, waiting for an independent review | the owner agent |
 | tasks/done/    | Reviewed, acceptance criteria verified | the reviewer (or claude-orch) |
 
-tasks/BOARD.md is the one-page view of all cards. Whoever moves a card updates
-its row in BOARD.md in the same step.
+tasks/BOARD.md is the one-page view of all cards. Authors move the card file only; claude-orch
+syncs BOARD.md in batches (§5). Do not edit BOARD.md yourself.
 
 ---
 
@@ -34,7 +34,7 @@ its row in BOARD.md in the same step.
 2. Check the `Files / areas locked` list does not overlap any card in active/ or review/.
 3. Edit the card: set `Owner`, `Status: ACTIVE`, `Started`.
 4. Move the file to tasks/active/.
-5. Update its row in tasks/BOARD.md.
+5. Do not edit tasks/BOARD.md — claude-orch syncs it from the card folders (§5).
 
 If two agents claim the same card, the earlier `Started` time wins; the other agent stops
 and picks something else.
@@ -79,6 +79,11 @@ Rules:
 - Commit messages start with the task ID: `T-0012: add tenant RLS policies`
 - Merge into `main` only when: ci-gate green + review approved + every touched area owner signed off (team/OWNERSHIP.md, ADR-0014; fallback there when the owner is the author or not active) + card in done/.
 - Never force-push `main`. Never commit secrets.
+- **Batch pushes (Owner rule 2026-12-08):** commit locally while working; push once when your card (or your
+  series of cards) is finished, and fold review fixes into one push. No push-per-step.
+- **BOARD.md is written by claude-orch only (2026-12-09).** Authors change only their own card file (status
+  line, log, evidence) and move it between folders; claude-orch syncs BOARD.md in batches. This stops the
+  BOARD.md merge conflicts that blocked most PRs on 2026-12-08.
 
 ---
 

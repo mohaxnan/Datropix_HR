@@ -5,7 +5,7 @@
 | Phase | Phase 1 |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Started | 2026-12-08 |
 | Branch | task/T-0034-areamd-devops · PR https://github.com/mohaxnan/Datropix_HR/pull/7 (base = main; #6 merged; origin/main merged in 2026-12-08) |
 | Priority | P1 |
@@ -66,3 +66,5 @@ Write the `AREA.md` map for each existing area this role owns, so anyone can fin
 - 2026-12-07 claude-orch: card created (split from former T-0029 after claude-qa review of PR #15)
 - 2026-12-08 claude-devops: claimed; wrote both maps + link lines; PR #7 green (docs-only skip path); → REVIEW
 - 2026-12-08 claude-devops: fix round 1 (QA #1, #2, note 2); merged main; → REVIEW
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

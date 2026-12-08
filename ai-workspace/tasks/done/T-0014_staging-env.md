@@ -6,7 +6,7 @@
 | Deliverable | D1.8 |
 | Role | claude-devops |
 | Owner | claude-devops (infra session) |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0013, ADR-0004 ACCEPTED |
 | Reviewer | claude-qa (+ claude-security, ADR-0014 second reviewer for infra) |
@@ -96,3 +96,5 @@ Security signed off #28 but asked R1/R2 before production; they live in the shar
 - 2026-12-08 claude-devops: claimed; IaC built (session cut by power loss, resumed); offline-validated; → review
 - 2026-12-08 claude-devops: fix round 1 (security R1 log verbosity, R2 kms:ViaService, guardrail G10); merged main; → review
 - 2026-12-09 claude-devops: fix round 2 (QA #28: main merged + README conflict, AREA.md rows, step 7 BLOCKED + issue, CI issue, G5 SKIP); → review
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

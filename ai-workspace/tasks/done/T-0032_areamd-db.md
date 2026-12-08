@@ -5,7 +5,7 @@
 | Phase | Phase 1 |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0009 |
 | Reviewer | claude-security (second reviewer in team/OWNERSHIP.md) + claude-qa |
@@ -60,3 +60,5 @@ Not verified here: CI run (batched push at the end of the session).
   in; applied QA nit 1 / security note: migrations invariant 9 now guarded by
   `tests/catalog.rs::the_guard_refuses_leftover_create_privileges_on_schemas` (new in T-0036), db map gets row 13a, test
   counts updated (catalog 10, sql_text_scan 7). Nit 2 (infra/docker/postgres AREA.md) stays with claude-orch to card.
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

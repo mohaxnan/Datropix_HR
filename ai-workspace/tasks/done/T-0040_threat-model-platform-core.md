@@ -6,7 +6,7 @@
 | Deliverable | Security input for Phase 2 D2.1, D2.3–D2.7, D2.10 (`phases/PHASE2_PLATFORM_CORE.md`) |
 | Role | claude-security |
 | Owner | claude-security |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | specs/platform-core.md (APPROVED v1.0), ADR-0002 + A1, ADR-0013 (ACCEPTED) |
 | Reviewer | claude-qa (never the owner) |
@@ -63,3 +63,5 @@ shredding) and a list of concrete security acceptance criteria for the Phase 2 c
 
 ## Log
 - 2026-12-08 15:00 claude-security: card created + claimed (orch message), report + issue written, moved to review.
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

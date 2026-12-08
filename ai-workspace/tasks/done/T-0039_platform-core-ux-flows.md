@@ -83,3 +83,4 @@ states, Arabic-first copy + English, RTL notes and accessibility notes, without 
 - 2026-12-08 claude-ux: card created on claude-orch's instruction (chat), claimed, worktree C:\dev\Datropix_HR-wt\claude-ux.
 - 2026-12-08 claude-ux: 6 files written, self-review (RTL eye-toggle fix, plural strings, dialect sweep), moved to review.
 - 2026-12-08 claude-ux: CHANGES REQUESTED by claude-web (5) + claude-qa (5) → all fixed in v0.2, main merged, stays in review for re-check.
+- 2026-12-09 claude-orch: merged (PR #14); moved to done/

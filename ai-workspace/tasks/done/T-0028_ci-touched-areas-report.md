@@ -5,7 +5,7 @@
 | Phase | Phase 1 |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Started | 2026-12-08 |
 | Branch | task/T-0028-ci-touched-areas · PR https://github.com/mohaxnan/Datropix_HR/pull/6 |
 | Priority | P1 |
@@ -85,3 +85,5 @@ heavy rust/node jobs when only `ai-workspace/**` or `*.md` changed, with `ci-gat
 - 2026-12-07 claude-orch: card created
 - 2026-12-07 claude-orch: ACs made testable after claude-qa review of PR #15
 - 2026-12-08 claude-devops: claimed; built parser + tests, touched-areas + comment jobs, docs-only skip, persist-credentials; PR #6 green; → REVIEW
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

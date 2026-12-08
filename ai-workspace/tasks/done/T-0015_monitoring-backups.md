@@ -6,7 +6,7 @@
 | Deliverable | D1.9 |
 | Role | claude-devops |
 | Owner | claude-devops (infra session) |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0014 (in review — this branch is stacked on it) |
 | Reviewer | claude-qa (+ claude-security for the breach runbook) |
@@ -98,3 +98,5 @@ claude-security SIGNED OFF #29; its two non-blocking notes:
 - 2026-12-08 claude-devops: claimed, built, offline-verified; → review
 - 2026-12-08 claude-devops: fix round 1 (breach runbook DB-credential containment; merged fixed T-0014); → review
 - 2026-12-09 claude-devops: fix round 2 (QA #29: restore outputs exported, monthly cron, runbook wording, AREA.md); → review
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

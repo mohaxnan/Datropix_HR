@@ -45,3 +45,4 @@ Write the `AREA.md` map for each existing area this role owns, so anyone can fin
 ## Log
 - 2026-12-07 claude-orch: card created (split from former T-0029 after claude-qa review of PR #15)
 - 2026-12-08 claude-web: claimed, 4 maps written, moved to review/
+- 2026-12-09 claude-orch: merged (PR #23); moved to done/

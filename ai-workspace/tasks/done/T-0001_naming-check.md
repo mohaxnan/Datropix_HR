@@ -6,7 +6,7 @@
 | Deliverable | D0.1 |
 | Role | claude-research |
 | Owner | claude-research |
-| Status | REVIEW (web checks done 2026-12-08; .sa + SAIP left to Owner by hand) |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | — |
 | Reviewer | claude-orch + Owner |
@@ -45,3 +45,5 @@ A checked shortlist of product names so the Owner can choose one.
 - 2026-12-07 claude-orch: card created
 - 2026-12-08 claude-research: claimed; report skeleton + fit screen + provisional top 3; external checks blocked → blocked/
 - 2026-12-08 claude-research (web access granted): back to active/; ran web + app-store searches and RDAP .com lookups; re-ranked top 3; card to review/
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

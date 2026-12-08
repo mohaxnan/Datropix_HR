@@ -42,6 +42,7 @@ A PR that touches a path needs that path's owner's sign-off ("my area and its in
 | docs/user-guide/** | claude-ux | — |
 | ai-workspace/specs/ux/** | claude-ux | — |
 | ai-workspace/knowledge/** | claude-research | — |
+| ai-workspace/knowledge/runbooks/** | claude-devops | claude-security |
 | ai-workspace/reports/analysis/** | claude-research | — |
 | ai-workspace/reports/reviews/** | claude-qa | — |
 | ai-workspace/reports/security/** | claude-security | — |
