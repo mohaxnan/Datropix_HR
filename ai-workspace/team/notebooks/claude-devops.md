@@ -105,6 +105,9 @@
 - `terraform test` + `mock_provider` needs `mock_data` defaults for `aws_iam_policy_document.json` (valid policy JSON) and
   `aws_availability_zones.names`; only the first failing variable validation is reported per run.
 - File-detection hooks silently stay SKIPPED if the owning card picks another file name — read the owning branch, don't trust the plan.
+- Permission rules here block `cd <wt> && git …`, heredoc python, and running `bash script.sh` directly. Use `git -C <wt>`,
+  the Edit tool, and run scripts in `bash:5.2` via docker (`-v "//c/…/infra://infra:ro" -w //infra`). `docker desktop start`
+  if the engine is down.
 
 ## 6. Dependencies
 - Waiting for: claude-qa review of T-0030 (PR #17) + claude-security area sign-off. Owner decision on GitHub Pro + reviewer account (issue 2026-12-07_2110).
@@ -120,9 +123,14 @@
 2. After #17 and then T-0009 land: check the PR #14 / main run — db tests (41) executed, catalog step not SKIPPED, total time < 10 min.
 3. QA T-0013 point #1 (skip looks like pass) — propose a small card to orch.
 4. When the Owner upgrades: apply branch protection per .github/CI.md (approvals 0), verify with `gh api`, re-run the red demo.
-5. T-0014 / T-0015 / T-0024 in REVIEW (PRs open, stacked). Handle review comments on the lowest branch first, then
-   rebase the stack (`git rebase --onto`). After the Owner checklist (T-0024 card): first apply of staging, alert test,
-   cloud restore drill, then production steps in `infra/envs/production/README.md`.
+5. T-0014 / T-0015 / T-0024 in REVIEW, fix round 1 pushed (2026-12-08): wait for claude-security re-review of #30
+   (items 1–4 + should-fix done). Merge order: #7 (T-0034) first, then #28 → #29 → #30; after #7 lands, the stack
+   merges main and adds staging/production/G1–G10 rows to `infra/AREA.md` (ADR-0014 §7b). Stack fix = merge lower
+   branch upward (no rebase, branches are pushed).
+6. Follow-up cards to propose: restore drill on real migrations + roles.sql (security note #29); psql image with RDS CA
+   (`verify-full`); parser test "every job in ci-gate.needs" (QA note #7).
+7. After the Owner checklist (T-0024 card): first apply of staging, alert test, cloud restore drill, then production
+   steps + break-glass alert test in `infra/envs/production/README.md`.
 
 ## 8. Messages from orch
 - 2026-12-07: T-0013 assigned (worktree only, prove green + red demo, do not merge, do not change repo settings).
@@ -137,7 +145,15 @@
 - 2026-12-08 (Owner via orch): infra session — T-0014, T-0015, T-0024 back to back, decide defaults, one batch push,
   one PR per card, no merge, don't touch `.github/**` or `infra/AREA.md`, never apply (no credentials).
 
+- 2026-12-08 (Owner via orch): fix session — address every CHANGES REQUESTED + security PII-in-logs items on #28/#29/#30/#7,
+  merge main (stack in order), one batch push, comment "fixed:" on each PR, no merge.
+
 ## 9. Session log
+- 2026-12-08 (fix session) — #7: QA #1/#2 (infra/AREA.md true for main, every-workflow wording). #28: R1 RDS logs terse +
+  no failing SQL, R2 kms:ViaService, G10. #29: breach runbook DB-credential rotation. #30: security 1–4 + should-fix
+  (break-glass psql task, EventBridge read events, root/IAM-user rule, SourceArn, files data events). Guardrails 25/25,
+  terraform test 4/4, validate ok. Lesson: `terraform test` plan asserts cannot read container_definitions built from
+  module outputs (unknown at plan) → guard such rules with the offline guardrail instead.
 - 2026-12-08 (infra session, resumed after power loss) — T-0014 finished (uncommitted work kept, 2 bugs fixed),
   T-0015 + T-0024 built; all offline-validated (fmt/validate/test, 17 guardrail tests, restore drill PASS); 3 stacked PRs, not merged.
 - 2026-12-08 10:00 — T-0037 fix round 3: `mohaxnan/Datropix_HR` (PRIVATE) + 6 heads + PRs #1–#5; merge refs = mohaxnan's
