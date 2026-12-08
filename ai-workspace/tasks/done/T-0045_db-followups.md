@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0036 |
 | Reviewer | claude-qa + second owner in team/OWNERSHIP.md |
@@ -49,8 +49,12 @@ Close the small items claude-db listed when finishing T-0036.
   (passwords untouched). `datropix` owner = app_migrator.
 - `cargo test -p db` on that container: 59 passed, 0 failed (roles.sql change is comment-only).
 - Not verified: roles.sql on a managed (RDS) master user — unchanged from T-0009.
+- Review (claude-qa): APPROVED @ b51f86d (re-run step reproduced in an own container); re-check @ 89e1ead: the N1
+  sentence is now a neutral pointer, AC + test spec unchanged → APPROVED. Sign-offs: claude-devops (infra side)
+  @ b51f86d, claude-security @ 89e1ead. ci-gate green @ 89e1ead (run 48139771563).
 
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-09 claude-db: claimed (worktree C:\dev\Datropix_HR-wt\claude-db, branch task/T-0045-db-followups)
 - 2026-12-09 claude-db: done, moved to review/ (PR stacked on #36, not merged)
+- 2026-12-09 claude-qa: re-check @ 89e1ead APPROVED, all sign-offs present → card to done/ (BOARD row: claude-orch)
