@@ -15,6 +15,14 @@
     "ar": "العربية",
     "en": "English"
   },
+  "apiStatus": {
+    "label": "System connection:",
+    "checking": "Checking…",
+    "ok": "Connected",
+    "degraded": "Data temporarily unavailable",
+    "down": "Unavailable",
+    "recheck": "Check the connection again"
+  },
   "home": {
     "title": "Welcome",
     "subtitle": "Your daily work will appear here soon."
