@@ -30,6 +30,18 @@ output "dns_records_to_point" {
   value = module.platform.dns_records_to_point
 }
 
+output "alerts_topic_arn" {
+  value = module.monitoring.alerts_topic_arn
+}
+
+output "backup_vault_name" {
+  value = module.monitoring.backup_vault_name
+}
+
+output "db_instance_id" {
+  value = module.platform.db_instance_id
+}
+
 output "app_secret_arns" {
   value = module.platform.app_secret_arns
 }

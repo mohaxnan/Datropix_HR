@@ -11,6 +11,7 @@
 #   G6 encryption at rest: RDS storage_encrypted, every S3 bucket has an SSE config,
 #      every CloudWatch log group has a KMS key
 #   G7 production: no cross-region backup copy and no region outside KSA by default
+#   G8 every AWS Backup vault and SNS topic is encrypted with a KMS key
 set -uo pipefail
 
 root="${1:-infra}"
@@ -96,6 +97,16 @@ $hits"
   grep -qE '"(me-central-1|me-south-1|(us|eu|ap|ca|sa|af|il|mx)-[a-z]+-[0-9])"' "$production/variables.tf" 2>/dev/null \
     && bad G7 "production variables.tf mentions a non-KSA region"
 fi
+
+# --- G8 --- backups + alerts encrypted with KMS (T-0015)
+for f in $(tf_files); do
+  awk -v file="$f" '
+    /resource "aws_backup_vault" / { inb=1; want="kms_key_arn"; has=0; depth=0 }
+    /resource "aws_sns_topic" /    { inb=1; want="kms_master_key_id"; has=0; depth=0 }
+    inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m; if (index($0, want)) has=1;
+          if (depth==0 && (n>0||m>0)) { if (!has) { print "FAIL G8: " file ": " want " missing (backup vault / alert topic must use KMS)"; bad=1 } inb=0 } }
+    END { exit bad }' "$f" || fail=1
+done
 
 if [ "$fail" -eq 0 ]; then say "guardrails: all checks passed ($root)"; fi
 exit "$fail"

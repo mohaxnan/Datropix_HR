@@ -50,6 +50,16 @@ expect 1 "G6 log group without KMS" "$d"; rm -rf "$d"
 d=$(fresh); printf '\nresource "aws_s3_bucket" "naked" {\n  bucket = "x"\n}\n' >> "$d/modules/platform/storage.tf"
 expect 1 "G6 bucket without SSE" "$d"; rm -rf "$d"
 
+d=$(fresh); sed -i '/kms_key_arn = var.kms_data_key_arn/d' "$d/monitoring/backup.tf"
+expect 1 "G8 backup vault without KMS" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_sns_topic" "plain" {\n  name = "x"\n}\n' >> "$d/monitoring/alerts.tf"
+expect 1 "G8 SNS topic without KMS" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_backup_plan" "x" {\n  rule {\n    copy_action { destination_vault_arn = "x" }\n  }\n}\n' >> "$d/monitoring/backup.tf"
+mkdir -p "$d/envs/production"
+expect 1 "G7 cross-region copy in monitoring" "$d"; rm -rf "$d"
+
 if [ -d "$infra/envs/production" ]; then
   d=$(fresh); printf '\n# copy_action { destination_vault_arn = "x" }\n' >> "$d/envs/production/main.tf"
   expect 1 "G7 cross-region backup copy" "$d"; rm -rf "$d"

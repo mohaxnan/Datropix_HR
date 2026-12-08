@@ -104,3 +104,23 @@ module "platform" {
     }
   }
 }
+
+# Alerts to the Owner + daily encrypted backups (T-0015). Staging keeps 14 daily points, no monthly ones.
+module "monitoring" {
+  source = "../../monitoring"
+
+  name                        = "dxhr-staging"
+  alert_emails                = var.alert_emails
+  ecs_cluster_name            = module.platform.ecs_cluster_name
+  watched_services            = ["api", "worker"]
+  alb_arn_suffix              = module.platform.alb_arn_suffix
+  api_target_group_arn_suffix = module.platform.api_target_group_arn_suffix
+  api_log_group_name          = module.platform.api_log_group_name
+  db_instance_id              = module.platform.db_instance_id
+  db_instance_arn             = module.platform.db_instance_arn
+  kms_data_key_arn            = module.platform.kms_data_key_arn
+
+  backup_daily_retention_days   = 14
+  backup_monthly_retention_days = 0
+  backup_vault_lock             = false
+}

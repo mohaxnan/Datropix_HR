@@ -48,6 +48,12 @@ variable "db_multi_az" {
   default     = false
 }
 
+variable "alert_emails" {
+  description = "Who receives alerts (the Owner). Only in staging.tfvars (gitignored) — never in git."
+  type        = list(string)
+  default     = []
+}
+
 variable "inject_database_url" {
   type    = bool
   default = false
