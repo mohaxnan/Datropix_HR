@@ -30,10 +30,8 @@ the current claim (worker id is only a label) — see `backend/crates/db/SYSTEM_
 No such card exists yet (S2-rest was deferred to it in T-0036). Please put this AC into it verbatim when you create it:
 
 > - [ ] Runtime roles can no longer INSERT into `user_memberships` / `membership_roles` directly; a membership is
->   created only through an audited definer path (invite accept / platform admin). This closes S2-rest AND the
->   **global user-id existence oracle** of the FK `user_memberships.user_id → users(id)` (claude-security N1, PR #16):
->   today an `app_user` INSERT with an unknown user id fails 23503 but with another tenant's user id succeeds (and
->   makes that user a member). Test: as `app_user`, an INSERT into `user_memberships` fails 42501 for any user id;
+>   created only through an audited definer path (invite accept / platform admin). This closes S2-rest and open finding N1
+>   (claude-security, PR #16; detail in the private repo security report of T-0036). Test: as `app_user`, an INSERT into `user_memberships` fails 42501 for any user id;
 >   the definer path refuses a user id it was not given by an invite, with the same error for "unknown" and "exists".
 >   Catalog guard: no INSERT grant on the two membership tables for runtime roles.
 
