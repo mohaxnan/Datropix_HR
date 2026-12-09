@@ -416,6 +416,9 @@
    (55498) if still running.
 
 ## 8. Messages from orch
+- 2026-12-10: delta re-check PR #118 (T-0059) @ 76f44f4 → APPROVE; security SIGNED OFF; merged, card → done/ in the
+  merge commit (keeps reviewed head unchanged). Lesson: git strips trailing control chars from idents, so a probe
+  with only trailing `\x1e` is a real noreply address, not a bypass.
 - 2026-12-07: review T-0007 (PR #1); do not merge/approve/move card; .github/workflows stub and
   rust-toolchain location issue are known, not rejection reasons.
 - 2026-12-07 19:42: re-check T-0007 only items 1–2 + .claude/agents/; do NOT run rustup/cargo.
