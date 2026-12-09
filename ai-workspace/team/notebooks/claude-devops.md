@@ -2,7 +2,16 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (infra fix round 2)
 
-## 0b. Quick state (2026-12-09 23:30, T-0043 round 4 — newest)
+## 0c. Quick state (2026-12-09 late, T-0043 round 5 — newest)
+- The Dockerfile ↔ ci.yml pin now compares the FULL `cargo build` command (`--config` included) and
+  `.github/scripts/dockerfile-build-pin.mjs` refuses any Dockerfile it cannot compare (CARGO_*/RUSTFLAGS/RUSTC*/
+  RUSTUP_* anywhere, ≠1 cargo, +toolchain, commands before cargo, cargo config, SHELL/ONBUILD/heredoc).
+  Neutral fixture `fixtures/dockerfile-pin/neutral.Dockerfile`. Changing the Dockerfile build → change ci.yml too.
+- Lesson: a "pin" test that normalizes its input away (dropping `--config`) is a bypass; compare every token and
+  fail closed on whatever the parser does not understand.
+- Open (not mine to start): N4-1 git+file sources → supply-chain card (cargo-deny `[sources]`).
+
+## 0b. Quick state (2026-12-09 23:30, T-0043 round 4)
 - force-warn step = `cargo metadata` + TWO clippy passes: dev (`--workspace --all-targets --all-features`) and
   production (`--release` + backend/Dockerfile's exact `-p/--bin` selection; a test pins the two together). Checker
   takes `--json` per pass (union) + required `--metadata` (every local path crate must be a workspace member).
@@ -197,6 +206,9 @@
 - 2026-12-09 23:30 — T-0043 round 4 (security R3-1 release-only code, R3-2 non-member path crate): production
   `--release` pass + metadata check + fixture f11/f12/p01/p02; main merged into #41; #42 updated (merge). 55/55 tests,
   fixture all PASS, real backend 0 violations. Pushed once; comment on #41. Not merged.
+- 2026-12-09 late — T-0043 round 5 (security R4-1 / qa M1: pin dropped --config, ignored ENV): full-command pin +
+  fail-closed Dockerfile parser + neutral fixture; 49/49 (70/70 on #42 stack); all 7 reviewer probes now red.
+  #42 updated (merge). Pushed once; comment on #41. Not merged.
 - 2026-12-09 11:00 — #38 (T-0045) infra paths SIGNED OFF @ b51f86d; issue 2026-12-09_1000 (roles.sql re-run in infra
   runbooks/bootstrap task) accepted → needs a card. #40: infra/AREA.md "IaC not in CI" line → job `iac`. #41/#42 need restack.
 - 2026-12-09 (infra fix round 2) — #28: main merged (README conflict), AREA.md rows (staging/deploy/scripts present;
