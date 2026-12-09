@@ -65,7 +65,58 @@ describe('TodayDate (shell)', () => {
   it('is hidden on narrow screens only (visible from sm up)', () => {
     vi.setSystemTime(new Date('2025-03-01T09:00:00Z'));
     renderTodayDate();
-    expect(dateElement().className).toContain('hidden');
+    expect(dateElement().className).toMatch(/(^|\s)hidden(\s|$)/);
     expect(dateElement().className).toContain('sm:block');
+  });
+});
+
+describe('TodayDate in the mobile menu (T-0060)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function renderBoth() {
+    const i18n = createI18n();
+    render(
+      <I18nextProvider i18n={i18n}>
+        <TodayDate />
+        <TodayDate placement="menu" />
+      </I18nextProvider>,
+    );
+    return { i18n, menu: screen.getByTestId('today-date-menu'), topbar: screen.getByTestId('today-date') };
+  }
+
+  it('shows the same date, label and screen-reader text as the top bar (Arabic)', () => {
+    vi.setSystemTime(new Date('2025-03-01T09:00:00Z'));
+    const { menu, topbar } = renderBoth();
+    expect(menu.querySelector('time')).toHaveAttribute('dateTime', '2025-03-01');
+    expect(menu.querySelector('time')).toHaveTextContent('1 رمضان 1446 · 01 مارس 2025');
+    expect(menu.querySelector('.sr-only')).toHaveTextContent('تاريخ اليوم:');
+    expect(menu).toHaveTextContent(topbar.textContent ?? '');
+    expect(menu.innerHTML).toBe(topbar.innerHTML);
+  });
+
+  it('follows the language switch like the top bar (English)', async () => {
+    vi.setSystemTime(new Date('2025-03-01T09:00:00Z'));
+    const { i18n, menu, topbar } = renderBoth();
+    await act(async () => {
+      await i18n.changeLanguage('en');
+    });
+    expect(menu.querySelector('time')).toHaveTextContent('1 Ramadan 1446 · 01 Mar 2025');
+    expect(menu).toHaveTextContent("Today's date:");
+    expect(menu.innerHTML).toBe(topbar.innerHTML);
+  });
+
+  it('is visible below sm only, so exactly one date shows at any width', () => {
+    vi.setSystemTime(new Date('2025-03-01T09:00:00Z'));
+    const { menu } = renderBoth();
+    expect(menu.className).toContain('sm:hidden');
+    expect(menu.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    // Logical CSS only: the separator and padding work in both directions.
+    expect(menu.className).toMatch(/\bpx-4\b/);
+    expect(menu.className).not.toMatch(/\b(pl|pr|ml|mr)-/);
   });
 });
