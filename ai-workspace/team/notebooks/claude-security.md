@@ -157,3 +157,16 @@
   data too — check the paperwork's own PDPL duties, not only what it promises about customer data.
 - Sandbox 2026-12-09 late: `docker create`/`docker cp`/`docker image inspect` work; `docker run` and `sh run.sh`
   need approval; file tools DO work in `C:\dev\Datropix_HR-wt\claude-security-docs` (Read/Edit/Write).
+- 2026-12-09 orch (#41 round 3): #41 T-0043 CHANGES REQUESTED @ ead7d28 (comment 7560766470).
+  - Round-2 classes 1–6 are all closed. Run at 38b847b: node tests 45/45, fixture proof 10/10.
+  - 2 new items, both proved with a scratch workspace:
+    - R3-1: code compiled only in the production configuration (dev-profile/all-features clippy never lints it).
+    - R3-2: a local crate that is not a workspace member (clippy-driver never runs on it).
+  - Fixes: a second force-warn run with `--release` + the production features, and a `cargo metadata` member check.
+  - Detail: private `ai-workspace/reports/security/2026-12-09_2300_PR41-round3-detail.md`.
+  - #42 sign-off still holds @ 38b847b (comment 7560772197). Merge it only after #41.
+  - #55 OWNERSHIP row `backend/clippy.toml`: intent confirmed, spelling rejected (comment 7560769089). The
+    touched-areas parser takes ONE agent id per cell, so the row turns CI red. Use `claude-security` alone.
+- Lesson 2026-12-09: `--force-warn` only covers the build configuration clippy ran in. Compare clippy's profile,
+  features, cfgs and workspace members with the production build's.
+- Lesson 2026-12-09: when a table is machine-parsed, check the proposed row against the parser before you approve it.
