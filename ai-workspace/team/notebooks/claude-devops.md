@@ -1,6 +1,14 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0062 + T-0067 round 2)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0062 round 3)
+
+## 0k. Quick state (2026-12-11, #114 round 3 — newest)
+- security R1 (headers canon() cannot parse) + R2 (*.tf.json / override / .tofu never read), QA N7 = R1.
+  New gate **G0** (fail closed, runs first): any keyword-led header line not canonical ASCII after canon →
+  FAIL (LC_ALL=C); any of those file forms under infra/ → FAIL. 7 seeded + 1 neutral; 4 `terraform validate`
+  proofs on `terraform_data` inside test-guardrails.sh (run only where terraform exists = CI iac).
+- #114 head merged into #115 (clean). Rule: anything the text rules cannot parse must FAIL, never pass through.
+- Still no local script execution → CI iac is the evidence.
 
 ## 0j. Quick state (2026-12-10 night, #114/#115 round 2 — newest)
 - claude-security CHANGES REQUESTED on both (B1 brackets in strings, B2 identifier labels, B3 merged key-policy
