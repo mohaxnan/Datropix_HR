@@ -1,0 +1,66 @@
+# syntax=docker/dockerfile:1
+#
+# Container images for the two backend processes (T-0052). One file, two final targets:
+#
+#   docker build -f backend/Dockerfile --target api    -t datropix-api:local    backend
+#   docker build -f backend/Dockerfile --target worker -t datropix-worker:local backend
+#
+# Build context = backend/ (see backend/.dockerignore). Both targets share one builder stage, so
+# building the second image reuses the compiled workspace.
+#
+# Rules this file keeps (backend/DOCKER.md explains each):
+# - Base images pinned by digest. Builder = the exact toolchain of rust-toolchain.toml (1.100.1).
+#   Bump = new tag AND new digest in the same commit (resolve with `docker buildx imagetools inspect`).
+# - No secrets in any layer: no ARG/ENV carries a credential; config arrives at `docker run` time.
+# - Runtime = distroless (glibc + libgcc, no shell, no package manager), user 65532 (nonroot).
+# - `--locked`: the image builds exactly Cargo.lock.
+
+# ---------------------------------------------------------------------------------------------
+# Builder: compiles api + worker in release mode.
+# ---------------------------------------------------------------------------------------------
+FROM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS builder
+
+WORKDIR /build
+
+# The whole workspace is needed: the db crate embeds ../../migrations at compile time.
+COPY Cargo.toml Cargo.lock clippy.toml ./
+COPY crates ./crates
+COPY bins ./bins
+COPY migrations ./migrations
+
+# Cache mounts keep the registry and target dir between builds on the same machine; they are
+# never part of an image layer. Binaries are copied OUT of the cached target dir.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/build/target,sharing=locked \
+    cargo build --release --locked -p api --bin api -p worker --bin worker \
+        --config profile.release.strip=true \
+    && mkdir -p /out \
+    && cp target/release/api target/release/worker /out/
+
+# ---------------------------------------------------------------------------------------------
+# Runtime base shared by both targets.
+# ---------------------------------------------------------------------------------------------
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea AS runtime-base
+
+# Non-root numerically, so a platform `runAsNonRoot` check can verify it without /etc/passwd.
+USER 65532:65532
+# No APP_ENV/LOG_LEVEL baked in: the deploy sets them (code defaults: local / info). An image must
+# not claim an environment it does not know.
+
+# ---------------------------------------------------------------------------------------------
+# api: HTTP server. DATABASE_URL (role app_user) is REQUIRED at run time; the api exits otherwise.
+# Inside a container it must listen on all interfaces; the host decides what is published.
+# ---------------------------------------------------------------------------------------------
+FROM runtime-base AS api
+COPY --from=builder --chown=0:0 --chmod=0555 /out/api /usr/local/bin/api
+ENV API_BIND_ADDR=0.0.0.0:8080
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/api"]
+
+# ---------------------------------------------------------------------------------------------
+# worker: background job runner (skeleton: starts, logs, stops on SIGTERM). No port.
+# ---------------------------------------------------------------------------------------------
+FROM runtime-base AS worker
+COPY --from=builder --chown=0:0 --chmod=0555 /out/worker /usr/local/bin/worker
+ENTRYPOINT ["/usr/local/bin/worker"]

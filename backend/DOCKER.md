@@ -1,0 +1,56 @@
+# backend container images (T-0052)
+
+`backend/Dockerfile` builds the two backend processes as separate images from one builder stage.
+No CI needed: everything below runs on a developer machine with Docker (BuildKit is the default builder).
+Synthetic data only; no secret is ever passed at build time.
+
+| Target | Binary | Port | Needs at run time |
+|--------|--------|------|-------------------|
+| `api` | `/usr/local/bin/api` | 8080 (`API_BIND_ADDR=0.0.0.0:8080` set in the image) | `DATABASE_URL` (role `app_user`) — exits without it |
+| `worker` | `/usr/local/bin/worker` | none | nothing yet (skeleton) |
+
+Migrations are NOT run by these images: they stay a separate, explicit step (`cargo run -p db --bin migrate`
+as `app_migrator`). A migrate image is a follow-up for the deploy-staging card if the deploy needs one.
+
+## Design rules
+- **Pinned bases, by digest.** Builder `rust:1.100.1-slim-trixie@sha256:…` (= `rust-toolchain.toml`);
+  runtime `gcr.io/distroless/cc-debian13:nonroot@sha256:…` (glibc + libgcc + CA certs; no shell, no package
+  manager). Both are Debian 13, so the glibc the binary links against is the one it runs with.
+  Bump: change tag AND digest in the same commit; resolve the digest with
+  `docker buildx imagetools inspect <image>:<tag>`; rebuild and re-run the check below.
+- **Non-root.** `USER 65532:65532` (numeric, so `runAsNonRoot` checks work). Binaries are owned by root and
+  mode 0555: the process cannot rewrite them.
+- **No secrets in layers.** No `ARG`/`ENV` carries a credential; `APP_ENV`, `LOG_LEVEL`, `DATABASE_URL` are set
+  by whoever runs the container. `.dockerignore` is an allow-list (manifests, `crates/`, `bins/`, `migrations/`)
+  and also drops `target/` and `.env*`.
+- **Small runtime.** Only the stripped binary on distroless; the toolchain and sources stay in the builder.
+- **Reproducible input.** `cargo build --locked` builds exactly `Cargo.lock`. Cargo registry and target dir are
+  BuildKit cache mounts (fast rebuilds, never part of an image).
+- **Signals.** The binary is PID 1 and handles SIGTERM itself (graceful shutdown, `SHUTDOWN_TIMEOUT_SECONDS`),
+  so `docker stop` / an orchestrator stop is clean.
+- **Health.** No `HEALTHCHECK` (distroless has no shell or curl). The platform probes `GET /health`
+  (200 = API + database OK, 503 = database unavailable).
+
+## Local build check (run from the repo root)
+```sh
+docker build -f backend/Dockerfile --target api    -t datropix-api:local    backend
+docker build -f backend/Dockerfile --target worker -t datropix-worker:local backend
+
+# 1. non-root user, entrypoint
+docker image inspect datropix-api:local --format '{{.Config.User}} {{.Config.Entrypoint}}'   # 65532:65532 [/usr/local/bin/api]
+# 2. size
+docker image ls datropix-api:local --format '{{.Size}}'
+# 3. no secret / credential-looking value in the image config or layer history
+docker image inspect datropix-api:local --format '{{json .Config.Env}}'
+docker history --no-trunc datropix-api:local | grep -iE 'password|secret|token|postgres://' || echo "clean"
+# 4. fail-fast without DATABASE_URL (exit code 1, message names the variable, no value printed)
+docker run --rm datropix-api:local
+# 5. runs against the local compose database (Docker Desktop: host.docker.internal reaches the host)
+docker run --rm -p 127.0.0.1:18080:8080 \
+  -e DATABASE_URL=postgres://app_user:local-dev-password@host.docker.internal:55432/datropix \
+  datropix-api:local                      # then: http://127.0.0.1:18080/health → 200, "database":"OK"
+# 6. worker starts and stops cleanly on SIGTERM
+docker run -d --name datropix-worker-check datropix-worker:local && docker stop datropix-worker-check \
+  && docker logs datropix-worker-check && docker rm datropix-worker-check
+```
+Measured results of this check are in the T-0052 card (Evidence).

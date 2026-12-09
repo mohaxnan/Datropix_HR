@@ -85,6 +85,7 @@ cargo run -p api                                                 # http://127.0.
 Web app (second terminal, repo root): `npm ci` once, then `npm run dev -w @datropix/web` (it forwards `/health`
 and `/v1` to the API; see [`web/README.md`](web/README.md)). Stop: Ctrl+C, then
 `docker compose -f infra/docker/docker-compose.yml down` (`-v` also wipes the database).
+Container images of the API and worker: [`backend/DOCKER.md`](backend/DOCKER.md).
 
 ## Environment variables — append-only rule
 
