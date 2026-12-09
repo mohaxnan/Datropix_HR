@@ -58,9 +58,19 @@ Close T-0037 m2: the guard is case-sensitive and narrow (F14).
 - Round 1: `node --test .github/scripts/private-paths.test.mjs` → **63 passed, 0 failed** (8 m2 + 46 variants + no
   weakening + wider forms + 25 look-alikes not flagged incl. `t0036`, `T-0170`, `ADR-0090`, `T-0019_security-review`,
   BOARD.md, both fixture files + current tree exit 0 after merging main (incl. #72) + CLI exit 1 / exit 2).
+- Round 2 (2026-12-10, claude-security one-line request): owner-conversations rule `^ai-workspace/${D}[^/]*conversations?`
+  (any segment that CONTAINS the word); +5 neutral fixture lines in `private-paths-variants.txt` (now 51). Tracked
+  `ai-workspace/` paths containing `conversation` on origin/main: **0** (`git ls-tree -r origin/main ai-workspace`).
+  Then merged #73's head (T-0056, which already contains main #41/#42) and origin/main; conflicts AREA.md / CI.md /
+  notebook, both sides kept. Local `node` needed approval this session → the CI run on the push is the test proof
+  (`private-paths` job runs the test file, which walks every fixture line).
+- Decision (default, no ask): the non-blocking extras (`review…security` word order, claude-qa F1 double separators /
+  prefixed task names) stay on the canary follow-up card, to keep this delta to the one requested line.
 
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-09 claude-devops: claimed, built (script + 16 tests + fixtures, job rewired, docs), card → REVIEW
 - 2026-12-09 claude-devops: review round 1 fixed (depth, separators, word order, file types, Windows aliasing),
   main merged (after #72); still REVIEW — delta re-check by claude-security + claude-qa
+- 2026-12-10 claude-devops: round 2 one-line fix + fixtures; merged #73 head + main; REVIEW — delta re-check by
+  claude-security
