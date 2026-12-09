@@ -1,6 +1,19 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0053 rework)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0069)
+
+## 0h. Quick state (2026-12-10 09:00, T-0069 — newest)
+- Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0069`, branch `devops/t0069-migrations-before-roll` (off main
+  7164ec2), PR open, card REVIEW. Migration guard: `migrations-hash.sh` → image label
+  `org.datropix.migrations.sha256` (build-images.sh) → deploy.sh step 1b (after the push, before StartExecution)
+  compares it with the label of the image of the SM's pinned revision. Deploy role +DescribeStateMachine (one SM),
+  +GetDownloadUrlForLayer (own repos). test-deploy 38.
+- Every live deploy stops until a `migrate` image is built by build-images.sh (T-0052 contract), which is intended.
+  Waiting on: security ruling + claude-db ordering answers.
+- Lesson: in this session, `docker run … bash:5.2` / terraform / shellcheck / actionlint containers WORK against the
+  worktree (mount `C:/dev/...://x:ro`). Put the mutation scripts in the scratchpad and mount them `://s:ro`.
+- Lesson: a fail-closed gate must leave the operator a way forward. Stopping BEFORE the push would have left nothing
+  in ECR for the Terraform PR to pin, so the push (immutable, runs nothing) now comes first.
 
 ## 0h. Quick state (2026-12-10 20:00, T-0061 CI restore drill — newest)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0061`, branch `ci/t0061-restore-drill` stacked on #52
@@ -295,6 +308,12 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 (T-0069 fix round 1) — security G11-A: deploy-role `states:` action allow-list in G11 + 3 seeded
+  cases; main merged (AREA.md/notebook conflicts, both kept) so ci-gate runs; `-maxdepth 1` left out (keeps the
+  security re-check delta-only). Local bash runs needed approval → CI `iac` job is the proof. One push, not merged.
+  Lesson: a conflicting PR gets no `pull_request` CI — merge main before asking for re-review.
+- 2026-12-10 09:00 (T-0069) — option 3 hash guard + option 1 remedy; 38/38 deploy tests, 6/6 mutants red, guardrails
+  78/78, tftest 9/9 + 12/12; one push, PR open, not merged, nothing applied.
 - 2026-12-10 20:00 (T-0061) — CI job `restore-drill` (run.sh + 2 seeded tampers, image parity, docs-only skip,
   in ci-gate); stacked on #52 + main merged; local PASS ≈ 15 s; one push, PR to #52's branch; comment on #52 with
   the green run. Not merged.

@@ -23,8 +23,9 @@
 # Who may start it (PR #60 review B1): NOBODY runs this task directly. The only principal with ecs:RunTask on
 # it is the Step Functions role below, and only on the EXACT task-definition revision Terraform registered
 # (ARN with revision, not "<family>:*"). The state machine passes no overrides and reads nothing from its
-# execution input. The GitHub deploy role may only states:StartExecution / DescribeExecution on that one
-# state machine (deploy_role.tf): it has no ecs:RunTask and no PassRole on the bootstrap execution role, so
+# execution input. The GitHub deploy role may only states:StartExecution / DescribeExecution, and read the
+# definition (DescribeStateMachine, T-0069 migration guard), on that one state machine (deploy_role.tf): it
+# has no ecs:RunTask and no PassRole on the bootstrap execution role, so
 # it can neither register a revision that uses that role nor run anything else with the master secret.
 # A new image or command reaches the task only through a reviewed Terraform apply. Guardrail G11 checks it.
 # The task has NO task role: the container gets no AWS credentials at all.

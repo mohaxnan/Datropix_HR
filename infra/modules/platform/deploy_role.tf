@@ -54,6 +54,14 @@ data "aws_iam_policy_document" "deploy" {
     ]
     resources = [for r in aws_ecr_repository.this : r.arn]
   }
+  # T-0069: pull (read) the pinned bootstrap image from this environment's own repositories to read its
+  # migration-set label. Pulling grants nothing to run: the deploy role still has no RunTask and no PassRole
+  # on the bootstrap execution role.
+  statement {
+    sid       = "EcrPullOwnRepos"
+    actions   = ["ecr:GetDownloadUrlForLayer"]
+    resources = [for r in aws_ecr_repository.this : r.arn]
+  }
   statement {
     sid       = "EcrKms"
     actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
@@ -95,6 +103,17 @@ data "aws_iam_policy_document" "deploy" {
     content {
       sid       = "StartBootstrapStateMachineOnly"
       actions   = ["states:StartExecution"]
+      resources = [aws_sfn_state_machine.bootstrap_migrate[0].arn]
+    }
+  }
+  # T-0069 migration guard (infra/deploy/deploy.sh step 0): READ the state machine definition to find the pinned
+  # task-definition revision, so the deploy can compare the pinned image's migration set with the release's and
+  # stop on a difference. Read-only: it cannot change the definition, the revision or the image (B1 kept).
+  dynamic "statement" {
+    for_each = local.bootstrap_enabled ? [1] : []
+    content {
+      sid       = "ReadBootstrapStateMachineDefinition"
+      actions   = ["states:DescribeStateMachine"]
       resources = [aws_sfn_state_machine.bootstrap_migrate[0].arn]
     }
   }
