@@ -242,7 +242,7 @@ resource "aws_ecs_task_definition" "this" {
     image                  = "${aws_ecr_repository.this[each.key].repository_url}:${var.image_tag}"
     essential              = true
     readonlyRootFilesystem = true
-    user                   = "10001"
+    user                   = "65532:65532" # = USER of backend/Dockerfile (distroless nonroot); guardrail G12
     linuxParameters        = { capabilities = { drop = ["ALL"] }, initProcessEnabled = true }
     portMappings           = each.value.port > 0 ? [{ containerPort = each.value.port, protocol = "tcp" }] : []
     environment = concat(

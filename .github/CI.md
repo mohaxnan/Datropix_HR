@@ -9,8 +9,8 @@ Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every pu
 
 | Job | What it proves | Fails when |
 |-----|----------------|-----------|
-| `changes` | Decides if `rust` / `node` / `contract` are needed: on a pull request whose every changed path is under `ai-workspace/` or ends in `.md`, they are not (T-0028, cost hygiene). Also decides if `iac` is needed: only when a path under `infra/` or `ci.yml` itself changed (T-0042), and if `e2e` is needed (T-0051, rule below) | a git error (then the heavy jobs do not run and `ci-gate` fails) |
-| `iac` | Offline IaC checks (T-0042), no cloud credentials and no `secrets.*`: no `AWS_*`/`TF_VAR_*`… variable set; Terraform 1.13.5 `fmt -recursive -check`; for **every** directory with `*.tf` under `infra/` (env roots, `modules/*`, `monitoring`): `init -backend=false` (`-lockfile=readonly` where a lock file is committed), `validate`, and `terraform test` (mock providers) where `tests/` exists — a module with `configuration_aliases` (`modules/platform`) cannot be validated alone and is covered through the env roots that use it (the job fails if none does); then `infra/scripts/test-guardrails.sh` (G1–G10: real infra passes, every seeded violation fails) | any format diff, init/validate/test failure, a lock file that would change, a guardrail violation (e.g. a non-KSA region in production), or a guardrail test that no longer catches its seeded violation |
+| `changes` | Decides if `rust` / `node` / `contract` are needed: on a pull request whose every changed path is under `ai-workspace/` or ends in `.md`, they are not (T-0028, cost hygiene). Also decides if `iac` is needed: only when a path under `infra/`, `ci.yml` itself, `deploy-staging.yml` or `backend/Dockerfile` changed (T-0042, T-0053), and if `e2e` is needed (T-0051, rule below) | a git error (then the heavy jobs do not run and `ci-gate` fails) |
+| `iac` | Offline IaC checks (T-0042), no cloud credentials and no `secrets.*`: no `AWS_*`/`TF_VAR_*`… variable set; Terraform 1.13.5 `fmt -recursive -check`; for **every** directory with `*.tf` under `infra/` (env roots, `modules/*`, `monitoring`): `init -backend=false` (`-lockfile=readonly` where a lock file is committed), `validate`, and `terraform test` (mock providers) where `tests/` exists — a module with `configuration_aliases` (`modules/platform`) cannot be validated alone and is covered through the env roots that use it (the job fails if none does); then `infra/scripts/test-guardrails.sh` (G1–G12: real infra passes, every seeded violation fails), then `infra/deploy/test-deploy.sh` (deploy script against stub aws/docker/curl, T-0053) | any format diff, init/validate/test failure, a lock file that would change, a guardrail violation (e.g. a non-KSA region in production), a guardrail test that no longer catches its seeded violation, or a failing deploy script test |
 | `rust` | PostgreSQL service is up and is the pinned version; toolchain pinned by `rust-toolchain.toml`; `cargo fmt --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings`; T-0043 semantic layer: clippy with `--force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types` (`--message-format=json`) in **two passes** — dev (`--workspace --all-targets --all-features`) and production (`--release` + the full `cargo build` command of `backend/Dockerfile` token for token, `--config` included, round 4/5; round 6: `backend/Dockerfile` must equal its canonical copy — see `repo-guards`) — plus `cargo metadata`, checked by `.github/scripts/clippy-forcewarn-check.mjs` against `CLIPPY_ALLOW_LIST` (every use site in the union of both passes, whatever hides it; `sites=<n>` caps per file; stale entries fail; every local path crate must be a workspace member), then the seeded-fixture proof `clippy-forcewarn-fixture.mjs` (`.github/scripts/fixtures/clippy-forcewarn` + `clippy-forcewarn-outside`: plain run clean, the two passes report every seeded crate f01–f12 — f11/f12 only via the production pass —, the metadata check reports every seeded non-member path crate p01/p02, the allowed use passes); `cargo test --workspace` (db tests on the real Postgres service); RLS catalog test; smoke test (the api starts with `DATABASE_URL` = `app_user` on a throwaway `datropix_smoke` database on the Postgres service; roles from `crates/db/bootstrap/roles.sql`) | the Postgres service is not 17.6 or not reachable as superuser, any format diff, any clippy warning, a force-warn hit outside the allow-list in either pass (or above `sites=`, or a stale entry), a local path crate that is not a workspace member, the fixture proof no longer catching a seeded form, any failing test (a db test with no reachable Postgres FAILS, it never skips), or the api binary does not answer `GET /health` with `status: OK` and `database: OK` and does not exit 0 after SIGTERM with the "shutdown signal received (sigterm)" and "api stopped" log lines |
 | `node` | `npm ci` (exact lockfile), then `lint`, `typecheck`, `test`, `build` in every npm workspace that defines the script | lockfile out of date, or any lint/typecheck/test/build failure |
 | `e2e` | Browser E2E (T-0051, gate G4): `npm ci` (root) + `npm --prefix tests/e2e ci`, chromium cached by the suite's lockfile (Playwright version), then `playwright test --project=chromium` (the suite starts the web dev server itself; retries 0). HTML report + `test-results/` uploaded as artifact `e2e-report` (7 days) | a lockfile out of date, chromium install failure, or any failing spec |
@@ -26,6 +26,37 @@ Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every pu
 its `needs:`; the branch protection setting does not change.
 
 All third-party actions are pinned to a full commit SHA (tag in a comment). Bump them on purpose in their own commit.
+
+## deploy-staging (T-0053)
+
+Workflow `.github/workflows/deploy-staging.yml`, separate from the merge gate (not in `ci-gate`).
+
+| Trigger | Mode |
+|---------|------|
+| CI finished **successfully** for a **push to `main`** (`workflow_run`, branch `main`, event `push`) | **live** if repository variable `STAGING_DEPLOY_ENABLED` = `true`, else dry run with a notice |
+| `pull_request` touching `backend/Dockerfile`, `backend/.dockerignore`, `infra/deploy/**` or the workflow | dry run |
+| `workflow_dispatch` | dry run by default; `dry_run: false` = live, from `main` only, still needs `STAGING_DEPLOY_ENABLED` |
+
+- `plan` decides the mode and the commit (the CI run's `head_sha`, 40 hex; the run must come from this repository).
+  Live additionally needs: the SHA is still the head of `main` (else skipped — no out-of-order rollback) and the
+  GitHub environment `staging` allows deployments from branch `main` ONLY (read via the API; missing/unreadable rule
+  = error, fail closed). That branch rule is an **Owner setting** and must be set before `STAGING_DEPLOY_ENABLED=true`.
+- `build` (**no id-token**, no environment): deploy + build + load script tests, images (`build-images.sh`:
+  linux/amd64, USER 65532:65532, `--build-arg APP_VERSION=<sha>` compiled into the api, no credential-like variable
+  in the image), `npm ci` + web build. Saves both as a 1-day artifact; the image ids go out as a job output.
+- `dry-run` (no AWS, no id-token): loads the artifact, checks the image ids (`load-images.sh`) and prints the deploy
+  plan (`DRY_RUN=1`, placeholder targets).
+- `deploy` (environment `staging`, `id-token: write`, runs **no npm and no build**): checks the variables are set and
+  the region is `me-central-1`, loads the artifact and checks the image ids against the build job output, gets 1 h
+  OIDC credentials (`aws-actions/configure-aws-credentials` v6.3.2, account id masked) and runs
+  `infra/deploy/deploy.sh staging <sha>`: push → bootstrap state machine (no input) must be `SUCCEEDED` → new
+  task-definition revisions (image + informational `APP_VERSION` env) → services stable →
+  `GET <STAGING_API_URL>/health` must answer `version` = `<sha>` (compiled in) → web.
+- Never cancelled half-way (one `deploy-staging` concurrency group); PR dry runs cancel their older run; manual dry
+  runs have their own group so they never replace a queued live deploy.
+- Known gap before enabling: new-release migrations do not run (pinned bootstrap image) — card T-0053 § Blockers.
+- No `secrets.*`: only `vars.*`. Production is not in this workflow.
+- Cost: a dry run builds both images from scratch (no layer cache, ~10 min). Follow-up if it hurts: BuildKit `gha` cache.
 
 ## Cost hygiene (T-0028)
 

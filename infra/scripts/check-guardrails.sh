@@ -26,6 +26,8 @@
 #       task-definition revision, no Overrides, no input paths); the deploy role has no ecs:RunTask, no PassRole
 #       on the bootstrap execution role, and states:* only on that state machine; no RunTask grant on any
 #       family wildcard; no RunTask --overrides in infra docs/scripts
+#   G12 app containers (api/worker task definitions in ecs.tf, bootstrap task) run as user "65532:65532" = the
+#       USER of backend/Dockerfile; the deploy builds linux/amd64 images and checks the same user (T-0053)
 set -uo pipefail
 
 root="${1:-infra}"
@@ -320,6 +322,25 @@ hits=$(find "$root" -type f \( -name '*.sh' -o -name '*.md' -o -name '*.yml' \) 
          -exec grep -nHE 'run-task.*--overrides|--overrides.*run-task|RunTask.*overrides' {} + 2>/dev/null || true)
 [ -z "$hits" ] || bad G11 "ecs run-task with --overrides (secrets would land in CloudTrail):
 $hits"
+
+# --- G12 --- one container user for every app image (T-0053): the task definitions must say what the image says.
+want_user='"65532:65532"'
+grep -q 'FROM .* AS runtime-base' "$root/../backend/Dockerfile" 2>/dev/null \
+  && ! grep -Eq '^USER 65532:65532$' "$root/../backend/Dockerfile" \
+  && bad G12 "backend/Dockerfile USER is not 65532:65532 (task definitions and the deploy checks assume it)"
+for f in "$root/modules/platform/ecs.tf" "$root/modules/platform/bootstrap.tf"; do
+  [ -f "$f" ] || continue
+  hits=$(grep -nE '^[^#]*[[:space:]]user[[:space:]]*=' "$f" | grep -vF "= $want_user" || true)
+  [ -z "$hits" ] || bad G12 "container user must be $want_user (image USER) in $f:
+$hits"
+  grep -Eq "^[^#]*[[:space:]]user[[:space:]]*=[[:space:]]*$want_user" "$f" \
+    || bad G12 "$f: container definition without user = $want_user"
+done
+# The deploy builds for the task definitions' architecture.
+if [ -f "$root/deploy/build-images.sh" ]; then
+  grep -q -- '--platform linux/amd64' "$root/deploy/build-images.sh" \
+    || bad G12 "deploy/build-images.sh must build --platform linux/amd64 (task definitions run X86_64)"
+fi
 
 if [ "$fail" -eq 0 ]; then say "guardrails: all checks passed ($root)"; fi
 exit "$fail"
