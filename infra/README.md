@@ -50,7 +50,9 @@ bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seede
    then `terraform output dns_validation_records` → add the CNAMEs at the DNS provider (skip if Route 53 zone given).
 6. `terraform apply -var-file=staging.tfvars` (waits for the certificates), then point the hosts from
    `dns_records_to_point`.
-7. DB roles + migrations — run the one-off task **`bootstrap-migrate`** once (`modules/platform/bootstrap.tf`, T-0049).
+7. DB roles + migrations — the task **`bootstrap-migrate`** (`modules/platform/bootstrap.tf`, T-0049), started ONLY
+   through its Terraform state machine. Rule: **a new bootstrap image = a new Terraform apply** (Owner); a deploy
+   only starts the state machine, which always runs the revision Terraform pinned.
    - Step 6 already wrote, write-only (never in plan/state/git), the passwords secret `<name>/db/role-passwords`
      and the three URL secrets `<name>/app/{database-url,worker-database-url,migrator-database-url}`
      (`?sslmode=verify-full`). Nobody types or sees a password.
@@ -66,12 +68,17 @@ bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seede
      RDS logs DDL), then `migrate` as `app_migrator`. Its log group `/<name>/bootstrap-migrate` shows step names
      and the exit status only. Production alerts: a normal deploy is silent (the bootstrap execution role is
      excluded from `secret-read-by-human`); the task started by anyone but the state machine, or a new
-     bootstrap revision / changed state machine, mails the Owner (the latter also on the apply that bumps the image).
+     bootstrap revision / changed state machine, mails the Owner. That last alert ALSO fires on every apply that
+     bumps `bootstrap_migrate_image`: this is accepted on purpose (T-0067) — the bootstrap path holds the RDS master
+     secret, so the Owner sees every change of what runs with it; an alert that does not match an apply the Owner
+     ran is an incident (`ai-workspace/knowledge/runbooks/incident-breach.md`).
    - Then set `inject_database_url = true` and apply again (api/worker get `DATABASE_URL`).
-   - Every later deploy: run the same task (new image) BEFORE rolling api/worker. It re-runs `roles.sql` every time
-     (idempotent), so role changes reach existing servers without a manual step (issue 2026-12-09_1000; see
-     `backend/crates/db/README.md` "Re-run roles.sql"). Password rotation: bump
-     `db_role_password_version`, apply, run the task, then roll the api/worker services.
+   - Every later deploy: the deploy workflow starts the same state machine BEFORE rolling api/worker (same pinned
+     image; the deploy cannot change it). It re-runs `roles.sql` every time (idempotent), so role changes reach
+     existing servers without a manual step (issue 2026-12-09_1000; see `backend/crates/db/README.md`
+     "Re-run roles.sql"). A release with new migrations or role changes needs a new bootstrap image FIRST:
+     bump `bootstrap_migrate_image`, apply (Owner), then deploy. Password rotation: bump
+     `db_role_password_version`, apply, start the state machine, then roll the api/worker services.
    - Bump `db_role_password_version` too (then run the task and roll) after an RDS replacement (new address: the
      write-only URL secrets keep the old host until the next version) and after an apply that failed half-way
      (passwords secret and URL secrets may differ; the bump rewrites all four from one set of values).

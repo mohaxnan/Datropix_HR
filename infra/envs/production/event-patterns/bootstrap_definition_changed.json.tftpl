@@ -1,0 +1,11 @@
+{
+  "source": ["aws.ecs", "aws.states"],
+  "detail-type": ["AWS API Call via CloudTrail"],
+  "detail": {
+    "$or": [
+      { "eventName": ["RegisterTaskDefinition"], "requestParameters": { "family": ["${bootstrap_family}"] } },
+      { "eventName": ["RegisterTaskDefinition"], "requestParameters": { "executionRoleArn": [{ "wildcard": "*:role/${bootstrap_exec_role}" }] } },
+      { "eventName": ["UpdateStateMachine", "DeleteStateMachine"], "requestParameters": { "stateMachineArn": [{ "wildcard": "*:stateMachine:${bootstrap_family}" }] } }
+    ]
+  }
+}

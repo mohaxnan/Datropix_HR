@@ -27,8 +27,9 @@
 #       entryPoint set, no PG*/SSL/log-level env; it runs ONLY through its Terraform state machine (pinned
 #       task-definition revision, no Overrides, no input paths); the deploy role has no ecs:RunTask, no PassRole
 #       on the bootstrap execution role, and states: grants only on that state machine with actions allow-listed
-#       to StartExecution / DescribeExecution / DescribeStateMachine (no wildcard); no RunTask grant on any
-#       family wildcard; no RunTask --overrides in infra docs/scripts
+#       to StartExecution / DescribeExecution / DescribeStateMachine (no wildcard; T-0067: also case-insensitive,
+#       service wildcards such as st*:*, not_actions, non-literal lists; StartExecution only on the state machine
+#       ARN); no RunTask grant on any family wildcard; no RunTask --overrides in infra docs/scripts
 #   G12 app containers (api/worker task definitions in ecs.tf, bootstrap task) run as user "65532:65532" = the
 #       USER of backend/Dockerfile; the deploy builds linux/amd64 images and checks the same user (T-0053)
 #   G13 the migrator DB URL (app/migrator-database-url, role app_migrator) is reachable ONLY by the bootstrap task:
@@ -460,6 +461,43 @@ for f in $(tf_files); do
              inst=0 } }
     END { exit bad }' "$f" || fail=1
 done
+# T-0067: the deploy role's Step Functions actions are an allow-list: states:StartExecution (only on
+# aws_sfn_state_machine.bootstrap_migrate[0].arn), DescribeExecution, DescribeStateMachine (same list as the
+# PR #107 G11-A check above; this one also reads case-insensitively and catches service wildcards). Any other action
+# (UpdateStateMachine would let it change what runs with the master secret), any wildcard that reaches the states
+# service ("*", "states:*", "states:Start*", "st*:*" …, case-insensitive), not_actions or a non-literal action
+# list fails. Read on the comment-free text.
+if [ -f "$root/modules/platform/deploy_role.tf" ]; then
+  hcl_strip "$root/modules/platform/deploy_role.tf" | awk -v file="$root/modules/platform/deploy_role.tf" '
+    function strs(s, arr,   k) { k=0; while (match(s, /"[^"]*"/)) { arr[++k]=substr(s,RSTART+1,RLENGTH-2); s=substr(s,RSTART+RLENGTH) } return k }
+    function addact(s,   rest, a, k, i) {
+      rest=s; gsub(/"[^"]*"/, "", rest); sub(/^[[:space:]]*[a-z_]+[[:space:]]*=/, "", rest); gsub(/[][,[:space:]]/, "", rest)
+      if (rest != "") nonlit=1
+      k=strs(s, a); for (i=1; i<=k; i++) acts[++na]=tolower(a[i]) }
+    function glob(p) { gsub(/[*]/, ".*", p); gsub(/[?]/, ".", p); return "^" p "$" }
+    function finish(   i, x, svc, act, okres) {
+      okres = (res ~ /^[[:space:]]*resources[[:space:]]*=[[:space:]]*[[]aws_sfn_state_machine[.]bootstrap_migrate[[]0[]][.]arn[]][[:space:]]*$/)
+      if (notact) { print "FAIL G11: " file ":" start ": deploy role must not use not_actions (it would include states:*)"; bad=1 }
+      if (nonlit) { print "FAIL G11: " file ":" start ": deploy role actions must be a literal list (states:* allow-list)"; bad=1 }
+      for (i=1; i<=na; i++) { x=acts[i]
+        if (x !~ /^[a-z0-9*?-]+:[a-z0-9*?-]+$/) { if (x ~ /^[*?]+$/) { print "FAIL G11: " file ":" start ": deploy role action \"" x "\" includes every states action"; bad=1 } else { print "FAIL G11: " file ":" start ": deploy role action \"" x "\" is not service:action"; bad=1 } continue }
+        svc=x; sub(/:.*/, "", svc); act=x; sub(/^[^:]*:/, "", act)
+        if ("states" !~ glob(svc)) continue
+        if (act == "startexecution") { if (!okres) { print "FAIL G11: " file ":" start ": states:StartExecution only on aws_sfn_state_machine.bootstrap_migrate[0].arn"; bad=1 } }
+        else if (act != "describeexecution" && act != "describestatemachine") { print "FAIL G11: " file ":" start ": deploy role may only states:StartExecution / DescribeExecution / DescribeStateMachine (not \"" x "\")"; bad=1 } } }
+    /(^|[^A-Za-z_])statement[[:space:]]*[{]/ || /content[[:space:]]*[{]/ {
+      if (!inst) { inst=1; depth=0; na=0; nonlit=0; notact=0; res=""; mode=""; start=NR; split("", acts) } }
+    inst {
+      line=$0; n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m
+      if (mode == "act") { addact(line); bal+=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (bal<=0) mode="" }
+      else if (mode == "res") { res=res " " line; bal+=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (bal<=0) mode="" }
+      else if (line ~ /^[[:space:]]*(not_)?actions[[:space:]]*=/) {
+        if (line ~ /not_actions/) notact=1; addact(line); bal=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (bal>0) mode="act" }
+      else if (line ~ /^[[:space:]]*(not_)?resources[[:space:]]*=/) {
+        res=line; bal=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (bal>0) mode="res" }
+      if (depth<=0 && (n>0||m>0)) { finish(); inst=0 } }
+    END { exit bad }' || fail=1
+fi
 # Our runbooks/scripts never pass RunTask overrides (they would put values into CloudTrail for 400 days).
 hits=$(find "$root" -type f \( -name '*.sh' -o -name '*.md' -o -name '*.yml' \) -not -path '*/.terraform/*' \
          -not -name 'check-guardrails.sh' -not -name 'test-guardrails.sh' \

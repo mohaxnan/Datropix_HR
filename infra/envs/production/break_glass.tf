@@ -213,33 +213,17 @@ resource "aws_ecs_task_definition" "break_glass_psql" {
 # read-only management events (GetSecretValue, Describe*, ...) and these rules would stay silent.
 # First-apply check (README): assume break-glass, start the task, confirm the e-mails arrive.
 resource "aws_cloudwatch_event_rule" "break_glass_used" {
-  name        = "${local.name}-break-glass-used"
-  state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description = "Any API call made with the break-glass role, or anyone reading a secret outside the app"
-  event_pattern = jsonencode({
-    "detail-type" = ["AWS API Call via CloudTrail"]
-    detail = {
-      userIdentity = {
-        sessionContext = {
-          sessionIssuer = { userName = [aws_iam_role.break_glass.name] }
-        }
-      }
-    }
-  })
+  name          = "${local.name}-break-glass-used"
+  state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
+  description   = "Any API call made with the break-glass role, or anyone reading a secret outside the app"
+  event_pattern = templatefile("${path.module}/event-patterns/break_glass_used.json.tftpl", local.event_pattern_vars)
 }
 
 resource "aws_cloudwatch_event_rule" "break_glass_assumed" {
-  name        = "${local.name}-break-glass-assumed"
-  state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description = "The break-glass role was assumed (regional STS endpoint)"
-  event_pattern = jsonencode({
-    source        = ["aws.sts"]
-    "detail-type" = ["AWS API Call via CloudTrail"]
-    detail = {
-      eventName         = ["AssumeRole"]
-      requestParameters = { roleArn = [aws_iam_role.break_glass.arn] }
-    }
-  })
+  name          = "${local.name}-break-glass-assumed"
+  state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
+  description   = "The break-glass role was assumed (regional STS endpoint)"
+  event_pattern = templatefile("${path.module}/event-patterns/break_glass_assumed.json.tftpl", local.event_pattern_vars)
 }
 
 # Any human (not a per-service ECS execution role, T-0063, nor the bootstrap execution role) reading an app or
@@ -251,64 +235,44 @@ locals {
   bootstrap_exec_role = "${local.name}-bootstrap-exec"
   bootstrap_sfn_role  = "${local.name}-bootstrap-sfn"
   bootstrap_family    = "${local.name}-bootstrap-migrate"
+
+  # T-0067: every alert pattern is a JSON template in event-patterns/, rendered here with these values and
+  # matched offline against sample CloudTrail events by infra/scripts/test-event-patterns.sh (CI job iac).
+  event_pattern_vars = {
+    break_glass_role_name        = aws_iam_role.break_glass.name
+    break_glass_role_arn         = aws_iam_role.break_glass.arn
+    expected_secret_readers_json = jsonencode(concat(values(module.platform.ecs_execution_role_names), [local.bootstrap_exec_role]))
+    bootstrap_family             = local.bootstrap_family
+    bootstrap_sfn_role           = local.bootstrap_sfn_role
+    bootstrap_exec_role          = local.bootstrap_exec_role
+    migrator_url_secret_name     = module.platform.migrator_url_secret_name
+  }
 }
 
 resource "aws_cloudwatch_event_rule" "secret_read_by_human" {
-  name        = "${local.name}-secret-read-by-human"
-  state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description = "GetSecretValue by an assumed role other than the ECS / bootstrap execution roles (incl. the break-glass task start)"
-  event_pattern = jsonencode({
-    source        = ["aws.secretsmanager"]
-    "detail-type" = ["AWS API Call via CloudTrail"]
-    detail = {
-      eventName = ["GetSecretValue"]
-      userIdentity = {
-        sessionContext = {
-          sessionIssuer = { userName = [{ "anything-but" = concat(values(module.platform.ecs_execution_role_names), [local.bootstrap_exec_role]) }] }
-        }
-      }
-    }
-  })
+  name          = "${local.name}-secret-read-by-human"
+  state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
+  description   = "GetSecretValue by an assumed role other than the ECS / bootstrap execution roles (incl. the break-glass task start)"
+  event_pattern = templatefile("${path.module}/event-patterns/secret_read_by_human.json.tftpl", local.event_pattern_vars)
 }
 
 # The bootstrap task (master secret) started by anyone but its state machine: RunTask/StartTask of the
 # bootstrap family by any other role, the root user or an IAM user. Silent on a normal deploy.
 resource "aws_cloudwatch_event_rule" "bootstrap_run_outside_state_machine" {
-  name        = "${local.name}-bootstrap-run-outside-state-machine"
-  state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description = "bootstrap-migrate (RDS master secret) started by someone other than its Step Functions role"
-  event_pattern = jsonencode({
-    source        = ["aws.ecs"]
-    "detail-type" = ["AWS API Call via CloudTrail"]
-    detail = {
-      eventName         = ["RunTask", "StartTask"]
-      requestParameters = { taskDefinition = [{ wildcard = "*${local.bootstrap_family}*" }] }
-      "$or" = [
-        { userIdentity = { sessionContext = { sessionIssuer = { userName = [{ "anything-but" = local.bootstrap_sfn_role }] } } } },
-        { userIdentity = { type = ["Root", "IAMUser"] } },
-      ]
-    }
-  })
+  name          = "${local.name}-bootstrap-run-outside-state-machine"
+  state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
+  description   = "bootstrap-migrate (RDS master secret) started by someone other than its Step Functions role"
+  event_pattern = templatefile("${path.module}/event-patterns/bootstrap_run_outside_state_machine.json.tftpl", local.event_pattern_vars)
 }
 
 # What the bootstrap task or its state machine runs changed outside the deploy: a new revision of the
 # family (incl. one that passes the bootstrap execution role), or the state machine edited/deleted.
 # Fires on a Terraform apply that bumps the bootstrap image too: expected then, a reviewed change.
 resource "aws_cloudwatch_event_rule" "bootstrap_definition_changed" {
-  name        = "${local.name}-bootstrap-definition-changed"
-  state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description = "New bootstrap-migrate task revision or a changed bootstrap state machine (expected only on a Terraform apply)"
-  event_pattern = jsonencode({
-    source        = ["aws.ecs", "aws.states"]
-    "detail-type" = ["AWS API Call via CloudTrail"]
-    detail = {
-      "$or" = [
-        { eventName = ["RegisterTaskDefinition"], requestParameters = { family = [local.bootstrap_family] } },
-        { eventName = ["RegisterTaskDefinition"], requestParameters = { executionRoleArn = [{ wildcard = "*:role/${local.bootstrap_exec_role}" }] } },
-        { eventName = ["UpdateStateMachine", "DeleteStateMachine"], requestParameters = { stateMachineArn = [{ wildcard = "*:stateMachine:${local.bootstrap_family}" }] } },
-      ]
-    }
-  })
+  name          = "${local.name}-bootstrap-definition-changed"
+  state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
+  description   = "New bootstrap-migrate task revision or a changed bootstrap state machine (expected only on a Terraform apply)"
+  event_pattern = templatefile("${path.module}/event-patterns/bootstrap_definition_changed.json.tftpl", local.event_pattern_vars)
 }
 
 # T-0063: the migrator URL (role app_migrator = owner of every table, can switch RLS off) may be read ONLY by the
@@ -316,37 +280,19 @@ resource "aws_cloudwatch_event_rule" "bootstrap_definition_changed" {
 # it), a human role, root or an IAM user — mails the Owner. Silent on a normal deploy. Matches the secret by name
 # (CloudTrail requestParameters.secretId holds the ARN or the name the caller used).
 resource "aws_cloudwatch_event_rule" "migrator_url_read" {
-  name        = "${local.name}-migrator-url-read"
-  state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description = "GetSecretValue of the app_migrator URL by anyone except the bootstrap execution role"
-  event_pattern = jsonencode({
-    source        = ["aws.secretsmanager"]
-    "detail-type" = ["AWS API Call via CloudTrail"]
-    detail = {
-      eventName         = ["GetSecretValue"]
-      requestParameters = { secretId = [{ wildcard = "*${module.platform.migrator_url_secret_name}*" }] }
-      "$or" = [
-        { userIdentity = { sessionContext = { sessionIssuer = { userName = [{ "anything-but" = local.bootstrap_exec_role }] } } } },
-        { userIdentity = { type = ["Root", "IAMUser"] } },
-      ]
-    }
-  })
+  name          = "${local.name}-migrator-url-read"
+  state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
+  description   = "GetSecretValue of the app_migrator URL by anyone except the bootstrap execution role"
+  event_pattern = templatefile("${path.module}/event-patterns/migrator_url_read.json.tftpl", local.event_pattern_vars)
 }
 
 # "anything-but" above never matches events WITHOUT a session issuer (root, IAM users with long-lived keys),
 # so those get their own rule.
 resource "aws_cloudwatch_event_rule" "secret_read_by_root_or_user" {
-  name        = "${local.name}-secret-read-by-root-or-user"
-  state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description = "GetSecretValue by the root user or an IAM user (should never happen)"
-  event_pattern = jsonencode({
-    source        = ["aws.secretsmanager"]
-    "detail-type" = ["AWS API Call via CloudTrail"]
-    detail = {
-      eventName    = ["GetSecretValue"]
-      userIdentity = { type = ["Root", "IAMUser"] }
-    }
-  })
+  name          = "${local.name}-secret-read-by-root-or-user"
+  state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
+  description   = "GetSecretValue by the root user or an IAM user (should never happen)"
+  event_pattern = templatefile("${path.module}/event-patterns/secret_read_by_root_or_user.json.tftpl", local.event_pattern_vars)
 }
 
 resource "aws_cloudwatch_event_target" "break_glass" {
