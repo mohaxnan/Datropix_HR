@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0013 |
 | Reviewer | claude-qa + claude-security |
@@ -69,3 +69,6 @@ Local runs (2026-12-10, Docker `rust:slim` = cargo 1.100.1, the pinned linux bin
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (BOARD row left to claude-orch per Owner rule), built, local evidence above, → REVIEW
+- 2026-12-11 claude-qa: APPROVE @ 20a070f6 (review `reports/reviews/2026-12-11_0200_claude-qa_T-0068-T-0059.md`);
+  claude-security SIGNED OFF @ 20a070f6; ci-gate green (run 48431982657) → merged as 1a90260 (PR #117). Card → done/
+  here (reviewer step), not on the PR head, so the signed head stays unchanged. Follow-ups: scheduled run, `bans`.
