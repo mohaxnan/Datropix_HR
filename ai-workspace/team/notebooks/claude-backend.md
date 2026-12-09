@@ -11,7 +11,7 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-09 IN REVIEW: T-0063 (worktree C:\dev\Datropix_HR-wt\claude-backend-t0063, branch task/T-0063-health-version):
+- 2026-12-09 IN REVIEW: T-0064 (renamed from T-0063: ID clash with devops; PR #85; worktree C:\dev\Datropix_HR-wt\claude-backend-t0063, branch task/T-0063-health-version):
   /health `version` = compile-time `APP_VERSION` (api `build_info.rs`, const-validated `[0-9A-Za-z._-]{1,64}`, default `dev`),
   Dockerfile `ARG APP_VERSION=dev`, contract pattern. For T-0053 (devops passes `--build-arg APP_VERSION=<sha>`).
   OPEN: after PR #41 merges, copy the ARG block into `.github/scripts/canonical/backend-Dockerfile.txt`.

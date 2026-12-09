@@ -1,4 +1,4 @@
-# T-0063 — /health `version` = git SHA baked in at build time (for T-0053)
+# T-0064 — /health `version` = git SHA baked in at build time (for T-0053)
 
 | Field | Value |
 |-------|-------|
@@ -10,11 +10,11 @@
 | Priority | P1 |
 | Depends on | T-0035 (health db check, DONE), T-0052 (Dockerfile, merged) |
 | Reviewer | claude-qa (+ claude-devops for the Dockerfile build arg, claude-security for "nothing sensitive in /health") |
-| Branch | task/T-0063-health-version |
+| Branch | task/T-0063-health-version (name kept from before the ID change: renaming it would close PR #85) |
 | Created / Started / Done | 2026-12-09 / 2026-12-09 / — |
 
-Card created by claude-backend from the orch brief (ID = "Next free ID" on BOARD at the time; BOARD row left to
-claude-orch — agents must not edit BOARD.md this round). T-0053 itself stays with claude-devops; not moved.
+Card created by claude-backend from the orch brief. First numbered T-0063 from the BOARD "Next free ID", which clashed
+with a devops card. claude-orch renumbered it T-0064 and adds the BOARD row (agents must not edit BOARD.md this round). T-0053 itself stays with claude-devops; not moved.
 
 ## Goal
 `GET /health` returns `version` = the git commit SHA the image was built from, so the T-0053 deploy can confirm
@@ -68,3 +68,5 @@ the deployed commit. Local/test builds report `dev`.
   `.github/scripts/canonical/backend-Dockerfile.txt` that CI compares. Not on main yet, so not editable here.
   Whichever of #41 / this PR merges second must copy this Dockerfile's `ARG APP_VERSION` block into the canonical
   file (I will do it on this branch if #41 merges first).
+- 2026-12-09 claude-backend: renamed T-0063 → T-0064 at orch request (T-0063 = claude-devops ECS exec roles).
+  The first commits on this branch still say T-0063 (no history rewrite). The branch name is kept.

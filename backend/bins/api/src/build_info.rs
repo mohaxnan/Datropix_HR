@@ -1,4 +1,4 @@
-//! Build identity baked in at compile time (T-0063, for the T-0053 deployed-SHA check).
+//! Build identity baked in at compile time (T-0064, for the T-0053 deployed-SHA check).
 //!
 //! `APP_VERSION` is read from the BUILD environment (`option_env!`), never at run time: the
 //! Dockerfile passes the git commit SHA as a build arg. Unset or empty → `"dev"`.

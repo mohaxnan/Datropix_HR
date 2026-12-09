@@ -23,7 +23,7 @@ as `app_migrator`). A migrate image is a follow-up for the deploy-staging card i
 - **No secrets in layers.** No `ARG`/`ENV` carries a credential; `APP_ENV`, `LOG_LEVEL`, `DATABASE_URL` are set
   by whoever runs the container. `.dockerignore` is an allow-list (manifests, `crates/`, `bins/`, `migrations/`)
   and also drops `target/` and `.env*`.
-- **Build identity (T-0063).** Build arg `APP_VERSION` = the git commit SHA (default `dev`). The api bakes it in
+- **Build identity (T-0064).** Build arg `APP_VERSION` = the git commit SHA (default `dev`). The api bakes it in
   at compile time and serves it as `version` in `GET /health`, so a deploy can check which commit runs
   (`--build-arg APP_VERSION=$(git rev-parse HEAD)`). Only 1–64 chars of `[0-9A-Za-z._-]` are accepted; anything
   else fails the build. It is not a secret and is never an `ENV` of the runtime image.

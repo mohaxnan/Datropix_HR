@@ -28,7 +28,7 @@ COPY crates ./crates
 COPY bins ./bins
 COPY migrations ./migrations
 
-# Build identity (T-0063): the git commit SHA, served by GET /health as `version` and logged at
+# Build identity (T-0064): the git commit SHA, served by GET /health as `version` and logged at
 # start-up. The deploy passes `--build-arg APP_VERSION=<sha>`; unset/empty → "dev". A public
 # value, not a secret. Anything but 1-64 chars of [0-9A-Za-z._-] fails the build (api
 # build_info.rs). An ARG is visible to RUN as an env var (read by option_env!) and never reaches
