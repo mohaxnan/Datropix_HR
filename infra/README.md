@@ -14,7 +14,7 @@ infra/
   envs/staging/        STAGING — synthetic data only, AWS UAE (me-central-1) until KSA is live   (T-0014)
   envs/production/     PRODUCTION — AWS KSA only, real data from Phase 3, never applied yet; audit trail,
                        break-glass, manual approved deploys, verify-region.sh                         (T-0024)
-  deploy/              deploy.sh + the deploy workflow spec                                          (T-0014)
+  deploy/              build-images.sh, deploy.sh (+ test-deploy.sh) for deploy-staging.yml (T-0014, T-0053)
   scripts/             check-guardrails.sh (+ its tests), validate.sh
                        (no local bash rights? run them in the `bash:5.2` image — see T-0014 card Evidence)
   docker/              local Postgres compose (T-0009, claude-db)
@@ -36,7 +36,8 @@ infra/
 ## Validate (offline)
 ```
 bash infra/scripts/validate.sh          # terraform fmt -check + init -backend=false + validate (Docker)
-bash infra/scripts/check-guardrails.sh  # G1–G11 guardrails (list at the top of the script)
+bash infra/deploy/test-deploy.sh        # deploy.sh against stub aws/docker/curl (needs jq)
+bash infra/scripts/check-guardrails.sh  # G1–G12 guardrails (list at the top of the script)
 bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seeded violation
 ```
 
@@ -75,7 +76,9 @@ bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seede
      write-only URL secrets keep the old host until the next version) and after an apply that failed half-way
      (passwords secret and URL secrets may differ; the bump rewrites all four from one set of values).
 8. GitHub → Settings → Environments → `staging`: variable `AWS_DEPLOY_ROLE_ARN` = output `deploy_role_arn`
-   (+ `AWS_REGION`, `ECR_REGISTRY`, `WEB_BUCKET`, `CF_DISTRIBUTION_ID`). Variables, not secrets.
+   (+ `AWS_REGION`, `ECR_REGISTRY`, `WEB_BUCKET`, `CF_DISTRIBUTION_ID`, `BOOTSTRAP_STATE_MACHINE_ARN`,
+   `STAGING_API_URL` — table in `deploy/README.md`). Variables, not secrets. Then repository variable
+   `STAGING_DEPLOY_ENABLED=true`: from now on every merge to `main` deploys staging (`.github/workflows/deploy-staging.yml`).
 
 ## Move staging to KSA (one parameter)
 When AWS publishes the Saudi region with RDS PostgreSQL Multi-AZ, S3, KMS, Fargate, Secrets Manager and
@@ -85,8 +88,8 @@ there (synthetic data — nothing to migrate; take a fresh state key in `backend
 and ARNs are all derived from the region; nothing else is hard-coded.
 
 ## What is NOT here yet (and who owns it)
-- Dockerfiles for api / worker / browser-runner → backend / connectors areas.
-- The deploy workflow file under `.github/workflows/` → see `deploy/README.md` and the issue it links.
+- Dockerfile for browser-runner → connectors area (api / worker: `backend/Dockerfile`, T-0052).
+- The production deploy workflow (staging: `.github/workflows/deploy-staging.yml`, T-0053).
 - The `bootstrap-migrate` image + entry point `/usr/local/bin/bootstrap-migrate`, user 65532 (contract: issue
   2026-12-09_0300) → claude-backend, T-0052/T-0053.
 - Synthetic seed data + its seed-source test → claude-db (issue 2026-12-08_1205).

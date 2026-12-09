@@ -68,9 +68,10 @@ jobs:
               *) other=$((other + 1)) ;;
             esac
             # iac (T-0042) runs when infra/ changes (any file, docs included: the guardrails read every file)
-            # or when this workflow changes (the job itself may have been edited).
+            # or when this workflow changes (the job itself may have been edited), or the deploy workflow /
+            # Dockerfile it drives (T-0053: iac also runs the deploy script tests and G12 reads backend/Dockerfile).
             case "$path" in
-              infra/*|.github/workflows/ci.yml) infra=$((infra + 1)) ;;
+              infra/*|.github/workflows/ci.yml|.github/workflows/deploy-staging.yml|backend/Dockerfile) infra=$((infra + 1)) ;;
             esac
           done < "$RUNNER_TEMP/changed.z"
           echo "changed paths: docs=$docs other=$other infra=$infra"
@@ -397,13 +398,24 @@ jobs:
             echo "| \`$dir\` | ok ($lockmsg) | PASS | $tested |" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      - name: Guardrails G1–G11 (real infra passes, every seeded violation fails)
+      - name: Guardrails G1–G12 (real infra passes, every seeded violation fails)
         run: |
           set +e
           bash infra/scripts/test-guardrails.sh | tee "$RUNNER_TEMP/guardrails.log"
           code=${PIPESTATUS[0]}
           set -e
           echo "### Guardrails: $(tail -n1 "$RUNNER_TEMP/guardrails.log")" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      # T-0053: infra/deploy/deploy.sh against stub aws/docker/curl (no AWS account): bootstrap before any
+      # roll, failed migration = no roll, /health version check, user 65532, DRY_RUN calls nothing.
+      - name: Deploy script tests (stub AWS, offline)
+        run: |
+          set +e
+          bash infra/deploy/test-deploy.sh | tee "$RUNNER_TEMP/deploy-tests.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "### Deploy script: $(tail -n1 "$RUNNER_TEMP/deploy-tests.log")" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
   # Public-repo guard (T-0037, ADR-0015): files that live ONLY in the private companion repo

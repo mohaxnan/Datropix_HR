@@ -1,0 +1,194 @@
+# Deploy staging on every merge to main (T-0053). Design: .github/CI.md § deploy-staging, infra/deploy/README.md.
+#
+# Trigger: the CI workflow finished SUCCESSFULLY for a push to main → build the api/worker images of exactly
+# that commit (linux/amd64, user 65532), push them to ECR, run DB bootstrap + migrations through the Terraform
+# state machine (T-0049), roll the ECS services, and check that GET /health answers version = the commit SHA.
+#
+# Two modes, same scripts:
+#   live    — only when the repository variable STAGING_DEPLOY_ENABLED is 'true' (set by the Owner after the
+#             first staging apply, T-0054). Job `deploy`, GitHub environment `staging`, AWS via OIDC.
+#   dry-run — everything else: pull requests that touch the deploy path, manual runs (default), and merges to
+#             main while staging does not exist yet. Builds + checks the images and prints the deploy plan.
+#             No AWS account, no credentials, no id-token.
+#
+# Public-repo rules (CI.md): no secrets.* anywhere — only vars.* (role ARN, region, registry, bucket, ids, URL,
+# none of them secret). The AWS role trusts ONLY repo:mohaxnan/Datropix_HR:environment:staging, so neither a
+# pull request nor a fork can assume it. Production is never touched here (separate, Owner-approved workflow).
+name: deploy-staging
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    paths:
+      - backend/Dockerfile
+      - backend/.dockerignore
+      - infra/deploy/**
+      - .github/workflows/deploy-staging.yml
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (build + check images, print the plan, no AWS). Live needs STAGING_DEPLOY_ENABLED=true."
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One staging deploy at a time, never cancelled half-way (a cancelled roll leaves services mid-update).
+# Pull-request dry runs are per PR and cancel their older run.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('deploy-staging-pr-{0}', github.event.pull_request.number) || 'deploy-staging' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: plan
+    # A workflow_run event fires for every CI run on main; deploy only green CI of a PUSH (= a merge).
+    if: >-
+      github.event_name != 'workflow_run'
+      || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      mode: ${{ steps.decide.outputs.mode }}
+      sha: ${{ steps.decide.outputs.sha }}
+    steps:
+      - name: Decide mode and commit
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.sha }}
+          DRY_INPUT: ${{ inputs.dry_run }}
+          ENABLED: ${{ vars.STAGING_DEPLOY_ENABLED }}
+        run: |
+          case "$EVENT" in
+            workflow_run)
+              [ "$RUN_BRANCH" = "main" ] || { echo "::error::workflow_run for branch $RUN_BRANCH"; exit 1; }
+              sha="$RUN_SHA"; want=live ;;
+            workflow_dispatch)
+              sha="$SHA"; want=dry-run
+              if [ "$DRY_INPUT" = "false" ]; then
+                [ "$REF" = "refs/heads/main" ] || { echo "::error::a live deploy runs from main only (got $REF)"; exit 1; }
+                want=live
+              fi ;;
+            *) sha="$SHA"; want=dry-run ;;
+          esac
+          grep -Eq '^[0-9a-f]{40}$' <<<"$sha" || { echo "::error::not a commit SHA: $sha"; exit 1; }
+          mode=dry-run
+          if [ "$want" = live ]; then
+            if [ "$ENABLED" = "true" ]; then mode=live
+            else echo "::notice title=staging deploy is DRY-RUN::repository variable STAGING_DEPLOY_ENABLED is not 'true' (staging not applied yet, T-0054). Nothing was deployed."; fi
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "### deploy-staging: $mode for \`$sha\` ($EVENT)" >> "$GITHUB_STEP_SUMMARY"
+
+  # Dry run: no AWS, no id-token, no environment. Proves the images build and pass the checks and prints
+  # what a live deploy would call.
+  dry-run:
+    name: dry-run
+    needs: plan
+    if: needs.plan.outputs.mode == 'dry-run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - name: Deploy script tests (stub AWS)
+        run: bash infra/deploy/test-deploy.sh
+
+      - name: Build api + worker images (linux/amd64, user 65532) and check them
+        run: bash infra/deploy/build-images.sh "${{ needs.plan.outputs.sha }}"
+
+      - name: Deploy plan (DRY_RUN=1, placeholder targets)
+        env:
+          DRY_RUN: "1"
+          AWS_REGION: me-central-1
+          ECR_REGISTRY: 000000000000.dkr.ecr.me-central-1.amazonaws.com
+          WEB_BUCKET: dry-run-bucket
+          CF_DISTRIBUTION_ID: DRYRUN
+          BOOTSTRAP_STATE_MACHINE_ARN: arn:aws:states:me-central-1:000000000000:stateMachine:dxhr-staging-bootstrap-migrate
+          API_BASE_URL: https://api.staging.invalid
+        run: |
+          bash infra/deploy/deploy.sh staging "${{ needs.plan.outputs.sha }}" | tee "$RUNNER_TEMP/plan.txt"
+          { echo '### Deploy plan (dry run, nothing deployed)'; echo '```'; cat "$RUNNER_TEMP/plan.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  # Live: only after green CI on a main push (or a manual live run from main) AND STAGING_DEPLOY_ENABLED=true.
+  deploy:
+    name: deploy
+    needs: plan
+    if: needs.plan.outputs.mode == 'live'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_API_URL }}
+    permissions:
+      contents: read
+      id-token: write # OIDC → the staging deploy role; no stored AWS key exists anywhere
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - name: Required repository/environment variables are set
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          REGION: ${{ vars.AWS_REGION }}
+          REGISTRY: ${{ vars.ECR_REGISTRY }}
+          BUCKET: ${{ vars.WEB_BUCKET }}
+          CF: ${{ vars.CF_DISTRIBUTION_ID }}
+          SM: ${{ vars.BOOTSTRAP_STATE_MACHINE_ARN }}
+          API: ${{ vars.STAGING_API_URL }}
+        run: |
+          missing=""
+          for v in ROLE REGION REGISTRY BUCKET CF SM API; do [ -n "${!v}" ] || missing="$missing $v"; done
+          [ -z "$missing" ] || { echo "::error::staging environment variables missing:$missing (see infra/deploy/README.md)"; exit 1; }
+          [ "$REGION" = "me-central-1" ] || { echo "::error::staging region must be me-central-1 (ADR-0004), got $REGION"; exit 1; }
+
+      - name: Build api + worker images (linux/amd64, user 65532) and check them
+        run: bash infra/deploy/build-images.sh "${{ needs.plan.outputs.sha }}"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Build the web bundle
+        run: |
+          npm ci
+          npm run build -w @datropix/web
+
+      - name: AWS credentials (OIDC, 1 h, account id masked)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: deploy-staging-${{ github.run_id }}
+          role-duration-seconds: 3600
+          mask-aws-account-id: true
+
+      - name: Push, bootstrap + migrate, roll, check /health version, upload web
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
+          WEB_BUCKET: ${{ vars.WEB_BUCKET }}
+          CF_DISTRIBUTION_ID: ${{ vars.CF_DISTRIBUTION_ID }}
+          BOOTSTRAP_STATE_MACHINE_ARN: ${{ vars.BOOTSTRAP_STATE_MACHINE_ARN }}
+          API_BASE_URL: ${{ vars.STAGING_API_URL }}
+          WEB_DIST: web/dist
+        run: bash infra/deploy/deploy.sh staging "${{ needs.plan.outputs.sha }}"

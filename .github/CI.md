@@ -9,8 +9,8 @@ Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every pu
 
 | Job | What it proves | Fails when |
 |-----|----------------|-----------|
-| `changes` | Decides if `rust` / `node` / `contract` are needed: on a pull request whose every changed path is under `ai-workspace/` or ends in `.md`, they are not (T-0028, cost hygiene). Also decides if `iac` is needed: only when a path under `infra/` or `ci.yml` itself changed (T-0042) | a git error (then the heavy jobs do not run and `ci-gate` fails) |
-| `iac` | Offline IaC checks (T-0042), no cloud credentials and no `secrets.*`: no `AWS_*`/`TF_VAR_*`… variable set; Terraform 1.13.5 `fmt -recursive -check`; for **every** directory with `*.tf` under `infra/` (env roots, `modules/*`, `monitoring`): `init -backend=false` (`-lockfile=readonly` where a lock file is committed), `validate`, and `terraform test` (mock providers) where `tests/` exists — a module with `configuration_aliases` (`modules/platform`) cannot be validated alone and is covered through the env roots that use it (the job fails if none does); then `infra/scripts/test-guardrails.sh` (G1–G10: real infra passes, every seeded violation fails) | any format diff, init/validate/test failure, a lock file that would change, a guardrail violation (e.g. a non-KSA region in production), or a guardrail test that no longer catches its seeded violation |
+| `changes` | Decides if `rust` / `node` / `contract` are needed: on a pull request whose every changed path is under `ai-workspace/` or ends in `.md`, they are not (T-0028, cost hygiene). Also decides if `iac` is needed: only when a path under `infra/`, `ci.yml` itself, `deploy-staging.yml` or `backend/Dockerfile` changed (T-0042, T-0053) | a git error (then the heavy jobs do not run and `ci-gate` fails) |
+| `iac` | Offline IaC checks (T-0042), no cloud credentials and no `secrets.*`: no `AWS_*`/`TF_VAR_*`… variable set; Terraform 1.13.5 `fmt -recursive -check`; for **every** directory with `*.tf` under `infra/` (env roots, `modules/*`, `monitoring`): `init -backend=false` (`-lockfile=readonly` where a lock file is committed), `validate`, and `terraform test` (mock providers) where `tests/` exists — a module with `configuration_aliases` (`modules/platform`) cannot be validated alone and is covered through the env roots that use it (the job fails if none does); then `infra/scripts/test-guardrails.sh` (G1–G12: real infra passes, every seeded violation fails), then `infra/deploy/test-deploy.sh` (deploy script against stub aws/docker/curl, T-0053). Also triggered by `deploy-staging.yml` and `backend/Dockerfile` | any format diff, init/validate/test failure, a lock file that would change, a guardrail violation (e.g. a non-KSA region in production), a guardrail test that no longer catches its seeded violation, or a failing deploy script test |
 | `rust` | PostgreSQL service is up and is the pinned version; toolchain pinned by `rust-toolchain.toml`; `cargo fmt --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings`; `cargo test --workspace` (db tests on the real Postgres service); RLS catalog test; smoke test (the api starts with `DATABASE_URL` = `app_user` on a throwaway `datropix_smoke` database on the Postgres service; roles from `crates/db/bootstrap/roles.sql`) | the Postgres service is not 17.6 or not reachable as superuser, any format diff, any clippy warning, any failing test (a db test with no reachable Postgres FAILS, it never skips), or the api binary does not answer `GET /health` with `status: OK` and `database: OK` and does not exit 0 after SIGTERM with the "shutdown signal received (sigterm)" and "api stopped" log lines |
 | `node` | `npm ci` (exact lockfile), then `lint`, `typecheck`, `test`, `build` in every npm workspace that defines the script | lockfile out of date, or any lint/typecheck/test/build failure |
 | `contract` | `npm run contract:check` (OpenAPI contract vs the server's served document) | the contract and the server disagree |
@@ -23,6 +23,28 @@ Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every pu
 its `needs:`; the branch protection setting does not change.
 
 All third-party actions are pinned to a full commit SHA (tag in a comment). Bump them on purpose in their own commit.
+
+## deploy-staging (T-0053)
+
+Workflow `.github/workflows/deploy-staging.yml`, separate from the merge gate (not in `ci-gate`).
+
+| Trigger | Mode |
+|---------|------|
+| CI finished **successfully** for a **push to `main`** (`workflow_run`, branch `main`, event `push`) | **live** if repository variable `STAGING_DEPLOY_ENABLED` = `true`, else dry run with a notice |
+| `pull_request` touching `backend/Dockerfile`, `backend/.dockerignore`, `infra/deploy/**` or the workflow | dry run |
+| `workflow_dispatch` | dry run by default; `dry_run: false` = live, from `main` only, still needs `STAGING_DEPLOY_ENABLED` |
+
+- `plan` decides the mode and the commit (the CI run's `head_sha`, 40 hex). `dry-run` runs the deploy script tests,
+  builds and checks the images (`infra/deploy/build-images.sh`: linux/amd64, USER 65532:65532, no credential-like
+  variable in the image) and prints the deploy plan (`DRY_RUN=1`, placeholder targets) — no AWS, no id-token.
+- `deploy` (environment `staging`, `id-token: write`): checks the variables are set and the region is
+  `me-central-1`, builds + checks the images, builds the web bundle, gets 1 h OIDC credentials
+  (`aws-actions/configure-aws-credentials` v6.3.2, account id masked) and runs `infra/deploy/deploy.sh staging <sha>`:
+  push → bootstrap state machine (no input) must be `SUCCEEDED` → new task-definition revisions (image +
+  `APP_VERSION=<sha>`) → services stable → `GET <STAGING_API_URL>/health` must answer `version` = `<sha>` → web.
+- Never cancelled half-way (one `deploy-staging` concurrency group); PR dry runs cancel their older run.
+- No `secrets.*`: only `vars.*`. Production is not in this workflow.
+- Cost: a dry run builds both images from scratch (no layer cache, ~10 min). Follow-up if it hurts: BuildKit `gha` cache.
 
 ## Cost hygiene (T-0028)
 

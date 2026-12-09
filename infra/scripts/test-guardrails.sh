@@ -139,6 +139,21 @@ expect 1 "G11 bootstrap task sets a libpq TLS variable" "$d"; rm -rf "$d"
 d=$(fresh); sed -i 's|{ name = "APP_ENV", value = var.environment },|{ name = "APP_ENV", value = var.environment },\n      { name = "RUST_LOG", value = "sqlx=trace" },|' "$d/modules/platform/bootstrap.tf"
 expect 1 "G11 bootstrap task sets its log level" "$d"; rm -rf "$d"
 
+# T-0053 G12: one container user (image USER 65532) + amd64 builds.
+d=$(fresh); sed -i 's|    user                   = "65532:65532" # = USER of backend/Dockerfile (distroless nonroot); guardrail G12|    user                   = "10001"|' "$d/modules/platform/ecs.tf"
+expect 1 "G12 api/worker task user differs from the image user" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i '/    user                   = "65532:65532" # = USER of backend\/Dockerfile (distroless nonroot)$/d' "$d/modules/platform/bootstrap.tf"
+expect 1 "G12 bootstrap task without a user (would run as the image default)" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|--platform linux/amd64|--platform linux/arm64|' "$d/deploy/build-images.sh"
+expect 1 "G12 images built for another architecture" "$d"; rm -rf "$d"
+
+# infra/ next to a backend/ whose Dockerfile runs as root (the check reads <infra>/../backend/Dockerfile).
+d=$(mktemp -d); mv "$(fresh)" "$d/infra"; mkdir -p "$d/backend"
+printf 'FROM x AS runtime-base\nUSER 0:0\n' > "$d/backend/Dockerfile"
+expect 1 "G12 Dockerfile USER is not 65532" "$d/infra"; rm -rf "$d"
+
 d=$(fresh); printf '\naws ecs run-task --cluster c --task-definition dxhr-staging-bootstrap-migrate --overrides file://o.json\n' >> "$d/deploy/README.md"
 expect 1 "G11 run-task with overrides in a runbook" "$d"; rm -rf "$d"
 
