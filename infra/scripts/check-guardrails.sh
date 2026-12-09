@@ -3,6 +3,8 @@
 # found, listing every hit. Usage: infra/scripts/check-guardrails.sh [infra-dir]   (default: infra)
 #
 # What it enforces (CONSTRAINTS §4/§6, ADR-0004, PDPL Phase 1):
+#   G0 fail closed on Terraform text the rules cannot read: no *.tf.json / override.tf / *_override.tf /
+#      *.tofu(.json) file under infra/, and every block header is canonical ASCII after canon() (T-0062 round 3)
 #   G1 staging is declared synthetic-only and its region is UAE (me-central-1) or a listed KSA code
 #   G2 no connector secret (HR system / ClickUp / Drive) is declared or referenced in staging
 #   G3 staging seed data may only come from a path containing "synthetic"
@@ -122,6 +124,29 @@ hcl_strip_raw() {
       print out
     }' "$1"
 }
+
+# --- G0 --- fail closed on Terraform text the rules below cannot read (T-0062 round 3, review R1/R2)
+# (a) Every configuration file Terraform loads must be a plain *.tf file the rules read. JSON syntax
+#     (*.tf.json), override files (override.tf, *_override.tf, also as .tf.json — Terraform MERGES them into
+#     blocks of other files, and several rules read one file by path) and OpenTofu forms (*.tofu, *.tofu.json)
+#     are not allowed anywhere under infra/.
+hits=$(find "$root" -not -path '*/.terraform/*' \( -name '*.tf.json' -o -name 'override.tf' -o -name '*_override.tf' \
+         -o -name '*.tofu' -o -name '*.tofu.json' \) -print 2>/dev/null || true)
+[ -z "$hits" ] || bad G0 "Terraform file form the guardrails do not read (JSON syntax / override / OpenTofu) — use plain *.tf:
+$hits"
+# (b) After canonicalisation every block header is ASCII `keyword "label" ["label"] {` (dynamic: any indent).
+#     A header canon() could not parse (escape in a quoted label, non-ASCII identifier, …) is valid Terraform
+#     but no rule would see the block, so it fails. LC_ALL=C: a letter class must never match a non-ASCII byte.
+#     A line starts a header when a block keyword is followed by a quote or by whitespace and anything but "="
+#     (an attribute such as `variable = "kms:ViaService"`) — over-inclusive on purpose.
+for f in $(tf_files); do
+  hits=$(hcl_strip "$f" | LC_ALL=C awk -v file="$f" '
+    /^[ \t]*(resource|data|module|variable|output|provider|dynamic)("|[ \t]+[^ \t=])/ &&
+    !/^(resource|data|module|variable|output|provider) "[A-Za-z0-9_-]+"( "[A-Za-z0-9_-]+")? [{]/ &&
+    !/^[ \t]*dynamic "[A-Za-z0-9_-]+" [{]/ { print file ":" NR ": " $0 }')
+  [ -z "$hits" ] || bad G0 "block header in a form the guardrails cannot parse (use \"plain_ascii\" labels, no escapes):
+$hits"
+done
 
 staging="$root/envs/staging"
 production="$root/envs/production"

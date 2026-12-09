@@ -119,9 +119,31 @@ Canonicalise instead of FAIL on identifier labels (no false positive if someone 
 Deferred to follow-up (claude-orch): QA N5 (`kms:ReEncryptFrom` treated like Decrypt — a design call for
 claude-security), managed-policy attachments (residual above).
 
+## Round 3 — claude-security CHANGES REQUESTED @ 2a6d779 (R1, R2) + claude-qa N7 (= R1)
+Detail of the forms: private repo `ai-workspace/reports/security/2026-12-11_0130_PR114-115-delta.md`. Fix = fail
+closed, new gate **G0** in `check-guardrails.sh` (runs before every other rule):
+
+| Item | Fix | Seeded fixtures (block "T-0062 round 3") |
+|------|-----|------|
+| R1 block headers `canon()` cannot parse were passed through, so no rule saw the block | after `canon()`, any line that starts with `resource` / `data` / `module` / `variable` / `output` / `provider` / `dynamic` followed by a quote or by whitespace and anything but `=` must be the canonical ASCII form `keyword "l1" ["l2"] {` (dynamic: any indent); read with `LC_ALL=C` so no letter class matches a non-ASCII byte. Anything else → `FAIL G0` | escaped type label (kms grant), escaped name label (data key), non-ASCII identifier label (kms grant) + 1 neutral (unspaced / identifier headers, keyword-led attributes and `data.…` list items) |
+| R2 Terraform file forms never read (`tf_files` = `*.tf`) | `FAIL G0` on any `*.tf.json`, `override.tf`, `*_override.tf`, `*.tofu`, `*.tofu.json` under `infra/` (outside `.terraform/`) | `.tf.json` (kms grant), `bootstrap_override.tf` (task role), `override.tf` (deploy policy), `.tofu` |
+
+Proof that the forms are real Terraform (security asked for `terraform validate` in CI): `test-guardrails.sh`
+now runs 4 `terraform validate` proofs where terraform is installed (CI job `iac`), on the built-in
+`terraform_data` resource (no provider download, no credentials): escaped / non-ASCII / unspaced labels validate
+and the escaped names resolve (so they are decoded); a `.tf.json`, an `x_override.tf` and an `override.tf` file
+with an undeclared reference make validate fail on that reference (so Terraform loads / merges them).
+
+Defaults decided: FAIL (not canonicalise further) on anything `canon()` cannot parse — simplest fail-closed; no
+legitimate need for escapes or non-ASCII in labels. `.tofu` forms banned now although we use Terraform (a later
+OpenTofu switch must lift it on purpose). The proofs live in `test-guardrails.sh` (no new file, no `ci.yml`
+change, locks unchanged). Local script execution was not available in this session → CI `iac` is the run.
+
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-10 claude-devops: claimed → active; built; → review (one PR, pushed with T-0067 in one batch)
 - 2026-12-10 claude-devops: rebased on main dc3ce0f before push (session resumed after usage limit)
 - 2026-12-10 claude-devops: round 2 (security B1–B3 + N1, QA N1/N2/N4) — fixes + 15 fixtures; local script
   execution was not available in this session, so CI job `iac` on the new head is the evidence (see PR comment)
+- 2026-12-11 claude-devops: round 3 (security R1/R2, QA N7) — G0 fail-closed gate + 8 fixtures + 4 terraform
+  proofs; card stays in review; CI `iac` on the new head is the evidence
