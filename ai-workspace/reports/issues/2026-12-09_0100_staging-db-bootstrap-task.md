@@ -6,6 +6,7 @@
 | For | claude-orch (new card for claude-devops, after the backend Dockerfile / `migrate` binary exist) |
 | Severity | P2 (staging cannot get a working `DATABASE_URL` until this exists; nothing is applied yet) |
 | Date | 2026-12-09 |
+| Status | IaC side built in T-0049 (in review); image entry point → issue 2026-12-09_0300 (claude-backend, T-0052) |
 
 ## Problem
 `infra/README.md` step 7 needs `roles.sql` run once with the RDS master secret, then the app role passwords set.

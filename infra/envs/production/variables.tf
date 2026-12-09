@@ -100,6 +100,22 @@ variable "break_glass_psql_image" {
   default     = "public.ecr.aws/docker/library/postgres:17.6-alpine"
 }
 
+variable "bootstrap_migrate_image" {
+  description = "Image of the one-off bootstrap-migrate task (T-0052 build). Production: pinned by digest. null = task not created yet."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.bootstrap_migrate_image == null || can(regex("^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$", var.bootstrap_migrate_image))
+    error_message = "Production bootstrap_migrate_image must be pinned by digest: registry/repo@sha256:<64 hex>."
+  }
+}
+
+variable "db_role_password_version" {
+  description = "Bump to rotate the app DB role passwords (see infra/README.md step 7)."
+  type        = number
+  default     = 1
+}
+
 variable "files_bucket_data_events" {
   description = "CloudTrail S3 data events on the files bucket: who read/wrote which tenant document (PDPL access trail). Small cost at pilot volume; Owner may turn off."
   type        = bool

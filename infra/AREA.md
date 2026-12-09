@@ -18,10 +18,11 @@ Present on `main` (2026-12-08):
 | `infra/deploy/deploy.sh` (T-0014) | `deploy.sh <staging\|production> <image-tag>`; production needs `CONFIRM_PRODUCTION`; `DRY_RUN=1` prints only |
 | `infra/monitoring/` (T-0015, not applied) + `infra/monitoring/restore-drill/drill.sh` | module `monitoring`: KMS-encrypted SNS alert topic → `alert_emails`, CloudWatch alarms (runbook `ai-workspace/knowledge/runbooks/alerts.md`), AWS Backup daily/monthly in the same region (G7, G8); restore runbook `knowledge/runbooks/db-restore.md` uses env outputs `db_subnet_group`, `db_security_group_id`, `db_parameter_group`; local drill = `docker run … postgres:17.6-alpine sh drill.sh` |
 | `infra/envs/production/` (T-0024, not applied) — [envs/production/README.md](envs/production/README.md) | production root: Saudi region only (`aws_region` ∈ `ksa_region_codes` AND not on the committed non-KSA deny-list), Multi-AZ, deletion protection, vault lock, CloudTrail audit (`audit.tf`), break-glass psql task + alerts (`break_glass.tf`), ≥ 1 `alert_emails`; `verify-region.sh <ksa-code>` lists every tagged resource per region |
-| `infra/scripts/validate.sh`, `check-guardrails.sh`, `test-guardrails.sh` (T-0014) | offline checks: terraform fmt/validate/test; guardrails G1–G10; seeded-violation tests |
+| `infra/modules/platform/bootstrap.tf` (T-0049, not applied) | one-off ECS task `<name>-bootstrap-migrate` (roles.sql → role passwords → `migrate`); created when `bootstrap_migrate_image` is set; run ONLY by its Terraform state machine `<name>-bootstrap-migrate` (pinned revision, no overrides; the deploy role may only StartExecution it — README step 7, G11); entryPoint fixed, no PG*/SSL/log-level env; secrets `<name>/db/role-passwords` + the three `app/*-database-url` values written write-only; container contract for the T-0052 image in card T-0049 |
+| `infra/scripts/validate.sh`, `check-guardrails.sh`, `test-guardrails.sh` (T-0014) | offline checks: terraform fmt/validate/test; guardrails G1–G11; seeded-violation tests |
 
-Nothing planned beyond the present list; the next infra pieces come as issues (2026-12-08_1200 deploy workflow,
-2026-12-09_0100 DB bootstrap task); the CI job for these checks (issue 2026-12-09_0105) is job `iac` (T-0042).
+Nothing planned beyond the present list; the next infra piece comes as an issue (2026-12-08_1200 deploy workflow);
+the CI job for these checks (issue 2026-12-09_0105) is job `iac` (T-0042).
 
 ## 3. Invariants (must never break)
 | # | Invariant | Guarded by |
@@ -50,7 +51,7 @@ Nothing planned beyond the present list; the next infra pieces come as issues (2
 | `touched-areas` job + `the real OWNERSHIP.md parses and its first row is the ** fallback` | `.github/scripts/touched-areas.test.mjs` | `node --test .github/scripts/touched-areas.test.mjs` |
 | `rust` job step "PostgreSQL service is up, reachable and the pinned version" | `.github/workflows/ci.yml` | every CI run that needs `rust` |
 | `terraform fmt -check`, `init -backend=false`, `validate`, `terraform test` (mock providers) per env root | `infra/scripts/validate.sh` + CI job `iac` | `bash infra/scripts/validate.sh` (Docker, offline) · CI: every run where `infra/` or `ci.yml` changed |
-| guardrails G1–G10 + one seeded violation per check | `infra/scripts/check-guardrails.sh`, `infra/scripts/test-guardrails.sh` | `bash infra/scripts/test-guardrails.sh` (or the `bash:5.2` image) · CI: job `iac`, same trigger |
+| guardrails G1–G11 + seeded violations (a seeded `G<n>` test passes only if `FAIL G<n>:` is printed) | `infra/scripts/check-guardrails.sh`, `infra/scripts/test-guardrails.sh` | `bash infra/scripts/test-guardrails.sh` (or the `bash:5.2` image) · CI: job `iac`, same trigger |
 These IaC checks run in CI (T-0042): job `iac` in `.github/workflows/ci.yml`, fully offline (no cloud credentials,
 `init -backend=false`, mock providers), required by `ci-gate`; when nothing under `infra/` (or `ci.yml`) changed,
 `ci-gate` lists `iac` as NOT NEEDED, not as passed.
