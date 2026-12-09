@@ -1,8 +1,17 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0062 + T-0067)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0062 + T-0067 round 2)
 
-## 0i. Quick state (2026-12-10 late, T-0062 + T-0067 — newest)
+## 0j. Quick state (2026-12-10 night, #114/#115 round 2 — newest)
+- claude-security CHANGES REQUESTED on both (B1 brackets in strings, B2 identifier labels, B3 merged key-policy
+  docs; #115 = B1 in the new G11 rule). Fixed in `hcl_strip` (mask string brackets with `~`, canonical block
+  headers) + transitive dk_docs + non-null log-group key (var must be `nullable = false`, no default).
+  QA N1/N2/N4 fixed too. EVERY block-counting rule (G6/G7/G8/G10/G11/G13) now reads `hcl_strip` output.
+- Rule for new guard code: never count brackets on the raw file; pipe `hcl_strip "$f" | awk …`.
+- Still no local script execution in this session (bash/awk need approval) → CI `iac` on the new heads is the
+  evidence. Follow-ups for orch: issue `2026-12-10_2350_claude-devops_T-0062-T-0067-followups.md`.
+
+## 0i. Quick state (2026-12-10 late, T-0062 + T-0067)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-infra`: `task/T-0062-iac-guard-hardening` (on main dc3ce0f) →
   `task/T-0067-bootstrap-path-followups` (stacked). Both REVIEW, PRs open, not merged; merge T-0062 first.
 - T-0067: production EventBridge patterns are now `infra/envs/production/event-patterns/*.json.tftpl`

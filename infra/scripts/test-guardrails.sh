@@ -329,6 +329,11 @@ expect 1 "G11 deploy role not_actions" "$d"; rm -rf "$d"
 d=$(fresh); sed -i "s|$dr_watch|      actions   = [\"states:DescribeExecution\", \"states:DescribeStateMachine\"]|" "$d/modules/platform/deploy_role.tf"
 expect 0 "G11 neutral: literal states:Describe* actions are allowed" "$d"; rm -rf "$d"
 
+# claude-security #115 (B1 in the T-0067 rule): a bracket in a string value before the actions line, in the
+# dynamic "statement" / content {} form. Upper-case STATES: so only the T-0067 rule (case-insensitive) can see it.
+d=$(fresh); sed -i "s|      sid       = \"WatchBootstrapExecution\"|      sid       = \"WatchBootstrapExecution\"\n      condition {\n        test     = \"StringEquals\"\n        variable = \"aws:PrincipalTag/team\"\n        values   = [\"}\"]\n      }|; s|$dr_watch|      actions   = [\"states:DescribeExecution\", \"STATES:UpdateStateMachine\"]|" "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role write action after a bracket in a condition value (T-0067 rule, content form)" "$d"; rm -rf "$d"
+
 # Review S2: image contract pinned in the task definition.
 d=$(fresh); sed -i '/entryPoint             = \[var.bootstrap_migrate_entrypoint\]/d' "$d/modules/platform/bootstrap.tf"
 expect 1 "G11 bootstrap task without entryPoint" "$d"; rm -rf "$d"

@@ -70,8 +70,18 @@ Keep the T-0049 bootstrap path safe as the IaC grows.
 - Existing G9/G11/G13 checks on `break_glass.tf` look at resource names / targets only → unaffected by the template move.
 - Nothing applied to AWS; no live third-party system.
 
+## Round 2 — claude-security CHANGES REQUESTED @ 86e2092 (G11 B1)
+- Fixed by the T-0062 round-2 `hcl_strip` (brackets in string text no longer count; this rule already read the
+  stripped stream). Merged the new #114 head into this branch (stack kept).
+- Seeded fixture in the `dynamic "statement"` / `content {}` form (WatchBootstrapExecution: a condition value with
+  a bracket before the actions line, plus an upper-case `STATES:` write action, so only this rule can catch it).
+- Deferred to follow-up (claude-orch): security non-blocking note (every policy / managed-policy attachment of
+  `aws_iam_role.deploy` must live in deploy_role.tf; no `*_policy_attachment` / `managed_policy_arns` for it) and
+  claude-qa N6 (event-pattern test placeholders pinned by tftest asserts).
+
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed → active; built (session hit usage limit before commit)
 - 2026-12-10 claude-devops: resumed; rebased on main dc3ce0f (stacked on T-0062), merged with PR #107's G11-A
   allow-list (same 3 names), card → review; pushed with T-0062 in one batch
+- 2026-12-10 claude-devops: round 2 — merged #114 round 2, G11 content-form bracket fixture; CI `iac` = evidence
