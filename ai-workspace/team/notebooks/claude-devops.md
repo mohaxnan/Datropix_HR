@@ -1,6 +1,23 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (#41/#42 main merge)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (#73/#74 merge round)
+
+## 0f. Quick state (2026-12-10, #73/#74 after #41/#42 merged — newest)
+- #73 (T-0056) merged main (#41/#42): `ci-gate.needs` = changes, rust, node, e2e, contract, iac, repo-guards,
+  private-paths, secret-scan, touched-areas. Merge-only delta.
+- #74 (T-0057) security round 2: owner-conversations rule now matches ANY segment containing the word
+  (`${D}[^/]*conversations?`), 5 neutral fixture lines (51 variants). Then merged #73's head + main, so #74 is a
+  superset of #73: merge #73 first, then #74 is trivial.
+- Open follow-ups (canary card, not started): `review…security` word order; double separators / prefixed task names
+  (claude-qa F1). Detail in the private repo only.
+
+## 0b''. Quick state (2026-12-09 late, CI hardening)
+- T-0051 (#72) MERGED. T-0056 (#73) and T-0057 (#74) REVIEW, main merged into both (after #72), not merged.
+  #73 and #74 both touch ci.yml/CI.md/AREA.md → whichever merges second merges main again (`ci-gate.needs`: keep
+  e2e + secret-scan; AREA rows).
+- private-paths rules are now any-depth / any-separator + a `jisr` catch-all under ai-workspace with an EXACT allow-list
+  (`JISR_PUBLIC` in the script): a new public ai-workspace file naming that system needs an allow-list line + claude-security.
+- Side worktree `C:\dev\Datropix_HR-wt\claude-devops-t0051` (now on T-0056) — remove when #73 merges.
 
 ## 0e. Quick state (2026-12-10, #41 main-merge after round 6 approval — newest)
 - #41 merged main (e2e job #72 + iac rows): conflicts AREA.md / ci.yml / this notebook, resolved by keeping both
@@ -241,6 +258,29 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 (#73/#74 merge round) — #73: main merged (#41/#42), AREA.md + ci.yml conflicts, both sides kept.
+  #74: owner-conversations rule widened per claude-security round 2 (+5 neutral fixtures), then #73's head merged
+  (AREA.md / CI.md / notebook conflicts, both sides kept) and main. One push per PR; delta comments. Not merged.
+  Lesson: this session could not run `node`/`python` without approval → CI is the test proof; Edit tool for conflicts.
+- 2026-12-09 (merge round #72/#73/#74) — #72: main merged (AREA.md row conflict), orch merged it. #73: main merged
+  (needs = …e2e…secret-scan…), allow-list = exact `FAKE-secrets.txt`, .gitignore key patterns bracket-case-insensitive,
+  full-history gitleaks over `--remotes=origin` = 166 commits, only the 2 FAKE fixture hits. #74: security CHANGES
+  REQUESTED fixed — rules any depth (`(?:[^/]*/)*`), separators `[-_. ]?` + zero padding, both word orders, jisr
+  catch-all with exact allow-list, trailing space/dot segments, PDF/mail/Office-macro/zst/lz4/cab/Z; fixture
+  `private-paths-variants.txt` (46, path-only, `#` comments); 63/63 tests. Pushed once per PR at the end.
+  Lessons: gitleaks full-history: `docker run --rm -v "//c/dev/Datropix_HR://c/dev/Datropix_HR:ro" -w //c/dev/Datropix_HR
+  zricethezav/gitleaks:v8.30.1 git -v --redact --log-opts=--remotes=origin .` (MSYS_NO_PATHCONV prefix needs approval).
+  Main uses merge commits → stacking a sibling PR on another PR's tip avoids a second conflict round.
+- 2026-12-09 (CI hardening) — T-0051 job `e2e` (Playwright chromium, actions/cache on ~/.cache/ms-playwright keyed by
+  version + e2e lockfile, artifact `e2e-report`, `changes.outputs.e2e`; red demo = throwaway stacked PR), T-0056
+  `.gitignore` keys/certs/tfvars + job `secret-scan` (gitleaks 8.30.1 tarball sha256-pinned, self-test on a FAKE JWT +
+  generic key: 2/2 without allow-list and 2/2 when copied elsewhere; tree + PR commits HEAD^1..HEAD^2), T-0057
+  private-paths rules → `.github/scripts/private-paths.mjs` (case-insensitive, 16 tests, 8 m2 fixtures, + archives +
+  non-ASCII ai-workspace paths; residual gaps in the private repo). All three off origin/main (Owner rule) → they
+  conflict on ci.yml/CI.md/AREA.md. Not merged.
+  Lessons: `docker run --rm -v "//c/…://repo:ro" -w //repo zricethezav/gitleaks:v8.30.1 dir …` works here for local
+  scans; `node --test <abs path>` works in the worktree; `cd && git`, `ls`, pipes to head and `;` chains need approval
+  → one plain command per call.
 - 2026-12-10 — #41 (approved round 6) merged main (e2e #72 + iac rows), conflicts resolved keeping both sides;
   #42 merged the new #41 head. One push each; merge-only delta comments on #41/#42. Not merged.
 - 2026-12-09 23:30 — T-0043 round 4 (security R3-1 release-only code, R3-2 non-member path crate): production
