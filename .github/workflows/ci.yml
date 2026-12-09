@@ -408,7 +408,9 @@ jobs:
 
   # Public-repo guard (T-0037, ADR-0015): files that live ONLY in the private companion repo
   # (MOHAM-ALT/Datropix_HR-private) must never be tracked here. See ai-workspace/PRIVATE-REPO.md.
-  # Patterns are extended regexes over `git ls-files` output. Do not weaken this list; remove the file instead.
+  # Rules: .github/scripts/private-paths.mjs — CASE-INSENSITIVE regexes over `git ls-files -z` (T-0057, closes
+  # claude-qa's T-0037 m2). Do not weaken the list; remove the file instead. Tests (every m2 bypass candidate is
+  # a fixture, plus "no hit on the current tree"): .github/scripts/private-paths.test.mjs.
   # The T-0009 security report may be published only after T-0036 is DONE and claude-security agrees.
   private-paths:
     name: private-paths
@@ -419,33 +421,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Guard tests (bypass fixtures caught, look-alikes not)
+        run: node --test .github/scripts/private-paths.test.mjs
+
       - name: No private file is tracked in the public tree
-        run: |
-          patterns=(
-            '^ai-workspace/conversations/'
-            '^ai-workspace/knowledge/jisr/'
-            '\.docx$'
-            '^ai-workspace/decisions/ADR-0006_'
-            '^ai-workspace/decisions/ADR-0009_'
-            '^ai-workspace/decisions/ADR-0012_'
-            '^ai-workspace/specs/connector-jisr\.md$'
-            '^ai-workspace/tasks/[a-z]+/T-0003_'
-            '^ai-workspace/tasks/[a-z]+/T-0017_'
-            '^ai-workspace/tasks/[a-z]+/T-0023_'
-            '^ai-workspace/team/notebooks/claude-jisr\.md$'
-            '^ai-workspace/reports/analysis/[0-9-]+_jisr-map-summary'
-            '^ai-workspace/reports/analysis/[0-9-]+_blueprint-summary-ar\.md$'
-            '^ai-workspace/reports/reviews/[0-9-]+_blueprint-(review|recheck)\.md$'
-            '^ai-workspace/reports/security/2026-12-07_T-0009_security-review\.md$'
-          )
-          regex=$(IFS='|'; echo "${patterns[*]}")
-          hits=$(git ls-files | grep -E "$regex" || true)
-          if [ -n "$hits" ]; then
-            echo "::error title=Private file in public repo::these paths belong in Datropix_HR-private (ai-workspace/PRIVATE-REPO.md):"
-            echo "$hits"
-            exit 1
-          fi
-          echo "OK: no private path tracked ($(git ls-files | wc -l) files checked)"
+        run: git ls-files -z | node .github/scripts/private-paths.mjs
 
   # Touched areas → owners (T-0028, ADR-0014). Parser: .github/scripts/touched-areas.mjs (tests next to it).
   # Fails when a changed path matches no row of ai-workspace/team/OWNERSHIP.md. Read-only: it runs code from

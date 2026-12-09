@@ -13,6 +13,7 @@ Runs the checks that decide whether a pull request may merge into `main`, and re
 | `workflows/ci.yml` | The only workflow. Triggers: `pull_request`, `push` to `main`, `workflow_dispatch`. Jobs: `changes`, `rust`, `node`, `contract`, `iac`, `private-paths`, `touched-areas`, `touched-areas-comment`, `ci-gate` | Branch protection requires the check named **`ci-gate`** |
 | `scripts/touched-areas.mjs` | OWNERSHIP.md parser + report (CLI `--ownership --paths --out`) | `touched-areas` job |
 | `scripts/touched-areas.test.mjs`, `scripts/fixtures/` | Parser tests and the no-fallback fixture | `touched-areas` job |
+| `scripts/private-paths.mjs`, `scripts/private-paths.test.mjs`, `scripts/fixtures/private-paths-bypass.txt` | Public-tree guard rules (case-insensitive) + tests + the 8 bypass path fixtures | `private-paths` job |
 | `CI.md` | Job table, hook conventions, cost and security notes, branch protection steps | every card that adds a CI hook |
 
 Hooks other areas plug into (names are a contract — CI.md "Steps that are not active yet"):
@@ -28,7 +29,7 @@ scripts `lint` / `typecheck` / `test` / `build` · `ai-workspace/team/OWNERSHIP.
 | I3 | Public-repo safety, in **every** workflow file under `.github/workflows/`: only `pull_request` (never `pull_request_target`), GitHub-hosted runners only, no `secrets.*` | **manual check** (`git grep -nE 'pull_request_target\|self-hosted\|secrets\.' .github/workflows/` must print nothing) |
 | I4 | Least privilege, in **every** workflow file: default `contents: read`; the only write permission is `pull-requests: write` on `touched-areas-comment`, which checks out nothing and runs no PR code; every checkout has `persist-credentials: false` | **manual check** (claude-security reviews every permission change) |
 | I5 | Every third-party action is pinned to a full commit SHA (tag in a comment) | **manual check** |
-| I6 | No file from the private companion repo is tracked in this public repo | job `private-paths` |
+| I6 | No file from the private companion repo is tracked in this public repo, in any letter case | job `private-paths` + 16 tests in `scripts/private-paths.test.mjs` (8 T-0037 m2 bypass fixtures, no weakening vs the old list, look-alikes not flagged, current tree clean) |
 | I7 | Every changed path has an owner in OWNERSHIP.md; a broken table fails, never an empty report | job `touched-areas` + tests `CLI fails (exit 1) when a changed path has no owner — fixture`, `malformed tables fail loudly` |
 | I8 | The CI Postgres service is the same version as local dev (`17.6`) | `rust` step "PostgreSQL service is up, reachable and the pinned version" (CI side) · compose side = **manual check** |
 | I9 | Docs-only skip only for paths under `ai-workspace/` or ending in `.md`, only on `pull_request`; no build input is a `.md` file | `changes` job `case` pattern · "no build input is markdown" = **manual check** (`git grep -nE 'include_str!\|include_bytes!\|readme *=' backend web packages contracts`) |
@@ -53,7 +54,7 @@ scripts `lint` / `typecheck` / `test` / `build` · `ai-workspace/team/OWNERSHIP.
 |------|-------|-----|
 | 12 parser tests: `parses every row with owner and second reviewer ("—" means none)`, `exact file pattern matches only that path`, `** glob matches any depth, * stays inside one segment`, `last matching row wins (specific row after general row overrides it)`, `a path that matches no row is reported as unowned`, `regex metacharacters in patterns are literal`, `report groups paths by owner, sorted, de-duplicated, with the marker first`, `untrusted path text cannot break out of its code span or the table`, `malformed tables fail loudly`, `the real OWNERSHIP.md parses and its first row is the ** fallback`, `CLI fails (exit 1) when a changed path has no owner — fixture`, `CLI succeeds (exit 0) on the real OWNERSHIP.md, including an empty change list` | `.github/scripts/touched-areas.test.mjs` | `node --test .github/scripts/touched-areas.test.mjs` (also the `touched-areas` job, "Parser tests") |
 | IaC checks + guardrails G1–G10 (each seeded violation must fail) | job `iac` (Terraform fmt/validate/test, then `infra/scripts/test-guardrails.sh`) | every CI run that touches `infra/` or `ci.yml`, every push to `main` |
-| Public-tree guard | job `private-paths`, step "No private file is tracked in the public tree" | every CI run |
+| Public-tree guard | job `private-paths`: "Guard tests" (`node --test .github/scripts/private-paths.test.mjs`) then "No private file is tracked in the public tree" | every CI run; locally `node --test .github/scripts/private-paths.test.mjs` |
 | Gate logic | job `ci-gate`, step "Every job succeeded or was explicitly not needed" | every CI run (proof: a code PR shows all PASS; a docs-only PR shows NOT NEEDED) |
 | Workflow syntax | GitHub parses `ci.yml` on push; a syntax error shows as a failed run with no jobs | every push |
 
