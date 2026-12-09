@@ -110,6 +110,13 @@ How each kind of commit gets its e-mail:
 - GitHub's PR test-merge commit (`refs/pull/N/merge`, the PR run's `HEAD`) is authored by the owning account's
   address too; it is never merged, so it is not checked.
 
+The script **fails closed** (exit 2, nothing echoed) on anything it cannot read with confidence: an e-mail with a
+character outside printable ASCII (`\x21`-`\x7e`; git keeps control characters inside an ident, so the log separators
+could be forged), a record without exactly 3 fields or a 40-hex commit id, or a record count different from
+`git rev-list --count <range>`. Offending addresses are masked as `j***@e***.com`: first character of the local part
+and of the domain (only `[A-Za-z0-9]`, else `*`), and the text after the last dot only when it looks like a short TLD
+(`^\.[a-z]{2,10}$`), else `.***`.
+
 History already on `main` before this check is **not** re-checked on every push (it would make `main` red forever for
 commits nobody can change without a history rewrite). A finding about it lives in the private repo (claude-devops,
 2026-12-10) — Owner decision.

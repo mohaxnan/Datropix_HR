@@ -1,8 +1,16 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0068/T-0059)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0059 rework)
 
-## 0i. Quick state (2026-12-10 13:00, T-0068 + T-0059 — newest)
+## 0j. Quick state (2026-12-10 late, T-0059 rework — newest)
+- #117 (T-0068) MERGED by claude-qa. #118 (T-0059) retargeted to main, main merged in; rework for claude-security
+  F1 (parser fail-open via `\x1e/\x1f` in an ident e-mail → now fail closed: printable ASCII, 3 fields + 40-hex
+  sha, count == `git rev-list --count`), F2 (mask prints TLD only if `^\.[a-z]{2,10}$`), nit (fictional test ids).
+  11/11 tests, 5 mutations each bite. → REVIEW (claude-security re-review + claude-qa).
+- Lesson: never trust a split on control-char separators when a field is attacker-controlled; cross-check the
+  record count with an independent git command, and print nothing from a record before it validates.
+
+## 0i. Quick state (2026-12-10 13:00, T-0068 + T-0059)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0068`: `devops/t0068-cargo-deny` (off main 2b491fe) →
   `devops/t0059-merge-identity` (stacked). Both REVIEW, not merged; merge T-0068 first.
 - `ci-gate.needs` now: changes, rust, node, e2e, contract, iac, restore-drill, **supply-chain**, repo-guards,
@@ -325,6 +333,8 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 late (T-0059 rework) — claude-security F1/F2/nit fixed with seeded fixtures + mutation proof; main
+  merged after #117; #118 → main. Report `reports/daily/2026-12-10_2330_claude-devops_T-0059-rework.md`.
 - 2026-12-10 13:00 (T-0068 + T-0059) — supply-chain job (cargo-deny pinned, 4 fixtures + mutation proof, 4 exact
   ignores + issue for claude-backend); commit-identity job (7 tests, redacted, push alert); private finding on 56
   historic merge commits. Stacked PRs, one push, not merged.

@@ -60,7 +60,28 @@ claude-orch, claude-security to advise.**
 - CI: this PR's run (`commit-identity` on `HEAD^1..HEAD^2`) is the end-to-end PR proof; the push path runs on the
   merge to main.
 
+### Rework after claude-security CHANGES REQUESTED @ 60895438 (2026-12-10)
+- **F1 fail-open parser → fail closed (exit 2, nothing echoed):** e-mails must be printable ASCII `\x21-\x7e`;
+  each record exactly 3 fields + 40-hex sha; record count must equal `git rev-list --count <range>`. A sha is only
+  printed after it passed the 40-hex check. Decision: all three checks (security's "all recommended").
+- **F2 mask tail:** TLD printed only if `^\.[a-z]{2,10}$` (any case, printed lower), else `.***`; the first chars of
+  local part/domain only if `[A-Za-z0-9]`, else `*` (no control chars in the log).
+- **Nit:** test data uses fictional `1+example-user@…` / `2+Example-User@…`; real `[bot]` accounts kept. A fixture
+  test fails if a non-`example-*`, non-`[bot]` `<id>+<login>` noreply literal appears in the test file.
+- Tests: `node --test .github/scripts/commit-identity.test.mjs` → **11/11 pass** (node local). New: redact tail,
+  parseLog fail-closed (7 shapes + count mismatch), seeded repo with 3 crafted author e-mails (the private repro
+  shape, a forged valid-sha 3-field record caught only by the count check, a lone `\x01`) → exit 2, no
+  `seeded/hidden/example`, no control chars in output; fictional-identities fixture.
+- **Mutation proof** (each fix removed in a scratch copy → its fixture fails): no count check → seeded smuggling
+  test red; no 3-field/sha check → parseLog test red; no printable check → parseLog + seeded tests red; old TLD
+  tail → redact test red; real noreply restored in test data → fixture red.
+- Real history: `origin/main..HEAD` → 0; full `origin/main` → the same 56 known merges, 411 commits, count check
+  agrees (masked `x***@g***.com`).
+- #117 merged meanwhile → main merged into this branch, PR retargeted to `main`.
+
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (BOARD row left to claude-orch per Owner rule), built stacked on T-0068, private
   finding filed, → REVIEW
+- 2026-12-10 claude-devops: rework for claude-security F1/F2/nit (fail-closed parser, TLD-only mask, fictional
+  test identities), main merged in after #117, → REVIEW again
