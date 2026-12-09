@@ -52,7 +52,8 @@ Every merge to main builds the images and deploys staging, so G3 can pass (F6b).
   10001, bootstrap without user, arm64 build, Dockerfile USER 0:0).
 - actionlint 1.7.7 on `.github/workflows/*.yml`: clean. shellcheck (warning level) on `infra/deploy/*.sh`: clean.
 - Image checks against the T-0052 images: `linux amd64 user=65532:65532`, no credential-like env.
-- Terraform fmt/validate/test (hashicorp/terraform:1.13.5, offline): see Log.
+- Terraform 1.13.5 (offline, mock providers): `fmt -recursive -check` clean; staging validate + test **9/9**;
+  production validate + test **12/12**.
 - CI on the PR: `iac` + `deploy-staging / dry-run` (real image build) — see PR.
 
 ## Follow-ups (not this card)
