@@ -2,7 +2,16 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (T-0043 round 2)
 
-## 0c. Quick state (2026-12-09 late, T-0043 round 5 — newest)
+## 0d. Quick state (2026-12-10, T-0043 round 6 — newest)
+- Dockerfile pin is now an ALLOW-LIST: `backend/Dockerfile` must equal `.github/scripts/canonical/backend-Dockerfile.txt`
+  (only comments / blank lines / trailing spaces may differ). Any Dockerfile change → regenerate with
+  `node .github/scripts/dockerfile-build-pin.mjs --print backend/Dockerfile > .github/scripts/canonical/backend-Dockerfile.txt`
+  in the same PR (and ci.yml production clippy pass if the cargo build line changed). Step in `repo-guards`.
+- Lesson: when reviewers find bypasses twice in a deny-list, switch to an exact allow-list; normalise ONLY what the
+  consumer (Docker) ignores, never fold whitespace or tokens — folding creates collisions.
+- #42 merged onto round 6; AREA.md glued-rows nit fixed. Probe table: private repo 949901f.
+
+## 0c. Quick state (2026-12-09 late, T-0043 round 5)
 - The Dockerfile ↔ ci.yml pin now compares the FULL `cargo build` command (`--config` included) and
   `.github/scripts/dockerfile-build-pin.mjs` refuses any Dockerfile it cannot compare (CARGO_*/RUSTFLAGS/RUSTC*/
   RUSTUP_* anywhere, ≠1 cargo, +toolchain, commands before cargo, cargo config, SHELL/ONBUILD/heredoc).
