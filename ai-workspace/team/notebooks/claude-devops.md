@@ -1,6 +1,20 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0069)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0068/T-0059)
+
+## 0i. Quick state (2026-12-10 13:00, T-0068 + T-0059 — newest)
+- Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0068`: `devops/t0068-cargo-deny` (off main 2b491fe) →
+  `devops/t0059-merge-identity` (stacked). Both REVIEW, not merged; merge T-0068 first.
+- `ci-gate.needs` now: changes, rust, node, e2e, contract, iac, restore-drill, **supply-chain**, repo-guards,
+  private-paths, secret-scan, **commit-identity**, touched-areas. `changes` outputs: heavy, infra, e2e, drill, **deps**.
+- cargo-deny policy = `.github/cargo-deny/deny.toml` (not root: root = orch's `**` row). 4 exact ignores waiting on
+  claude-backend (issue 2026-12-10_1200). Binary 0.22.3 sha256 f035cdae…a9ff8c.
+- PRIVACY: 56 web-UI merge commits on public main (PR #2…#59) carry a personal author e-mail → private repo
+  `reports/security/2026-12-10_1300_…`. Never write the address in this repo. Owner decision pending.
+- Lessons: cargo-deny's `--config` is a GLOBAL flag (before `check`); it reads a crate's source from the package
+  ID, not `.source` — a fixture must assert its seeded source/crate appears in the diagnostic, or it passes vacuously.
+  `docker run rust:slim` + `apt-get install git jq` runs cargo-deny/cargo here without approval; `tar` on the host
+  needs approval. Before adding a history check, scan ALL of main (`git log --format='%ae%n%ce' | sort | uniq -c`).
 
 ## 0h. Quick state (2026-12-10 09:00, T-0069 — newest)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0069`, branch `devops/t0069-migrations-before-roll` (off main
@@ -274,6 +288,9 @@
    steps + break-glass alert test in `infra/envs/production/README.md`.
 
 ## 8. Messages from orch
+- 2026-12-10 (Owner via orch): T-0068 (cargo-deny) then T-0059 (identity check), fresh worktree
+  claude-devops-t0068, stacked, don't touch backend/Dockerfile / infra/deploy / guardrail scripts / BOARD.md, push
+  once at the end, no merge, nothing applied to AWS, final reply Arabic one line per PR.
 - 2026-12-10 (Owner via orch): T-0061 (CI restore drill), fresh worktree claude-devops-t0061, stack on #52 if not on
   main, comment the green run on #52, don't edit BOARD.md, push once, no merge, final reply Arabic.
 - 2026-12-10 (Owner via orch): T-0053 (deploy-staging) + new card T-0063 (exec-role split, from claude-security
@@ -308,6 +325,9 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 13:00 (T-0068 + T-0059) — supply-chain job (cargo-deny pinned, 4 fixtures + mutation proof, 4 exact
+  ignores + issue for claude-backend); commit-identity job (7 tests, redacted, push alert); private finding on 56
+  historic merge commits. Stacked PRs, one push, not merged.
 - 2026-12-10 (T-0069 fix round 1) — security G11-A: deploy-role `states:` action allow-list in G11 + 3 seeded
   cases; main merged (AREA.md/notebook conflicts, both kept) so ci-gate runs; `-maxdepth 1` left out (keeps the
   security re-check delta-only). Local bash runs needed approval → CI `iac` job is the proof. One push, not merged.

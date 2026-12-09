@@ -846,6 +846,61 @@ jobs:
           gitleaks git . --log-opts="HEAD^1..HEAD^2" --config .gitleaks.toml --no-banner --redact -v
           echo "### secret-scan: tree + $n PR commit(s) clean" >> "$GITHUB_STEP_SUMMARY"
 
+  # Commit identity (T-0059, from the T-0016 review): every author and committer e-mail must be a GitHub noreply
+  # address (committer `noreply@github.com` = GitHub web-flow is also allowed), so no personal address enters the
+  # public history. Script + tests (a seeded non-noreply commit must go red): .github/scripts/commit-identity{,.test}.mjs.
+  #   pull_request: the PR's own commits HEAD^1..HEAD^2 (blocks the merge via ci-gate). GitHub's test merge commit
+  #                 (HEAD) is not checked: it is not the commit that lands.
+  #   push to main: the pushed commits before..after — this is where web-UI merge commits are seen (they are
+  #                 created at merge time, the PR check never sees them). It cannot block, it ALERTS: main goes red
+  #                 and GitHub notifies the pusher. History before the push is not re-checked (see CI.md).
+  #   workflow_dispatch: the checked-out commit only.
+  # Offending addresses are printed redacted (public logs).
+  commit-identity:
+    name: commit-identity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: the PR's commits (HEAD^2 side) and a push's `before` commit must be present.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Guard tests (look-alikes rejected; seeded non-noreply author / committer goes red, redacted)
+        run: node --test .github/scripts/commit-identity.test.mjs
+
+      - name: Commit e-mails are GitHub noreply addresses
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          case "$EVENT_NAME" in
+            pull_request)
+              range="HEAD^1..HEAD^2"; extra=() ;;
+            push)
+              if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && [[ ! "$BEFORE" =~ ^0+$ ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+                range="${BEFORE}..${AFTER}"; extra=(--allow-empty)
+              else
+                echo "::warning title=commit-identity::push base '${BEFORE:-none}' is unknown (new branch or force push): checking only the pushed head commit"
+                range="${AFTER}^!"; extra=()
+              fi ;;
+            *)
+              range="${AFTER}^!"; extra=() ;;
+          esac
+          echo "event=$EVENT_NAME range=$range"
+          set +e
+          node .github/scripts/commit-identity.mjs --repo . --range "$range" "${extra[@]}" | tee "$RUNNER_TEMP/identity.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "### commit-identity ($EVENT_NAME): $(tail -n1 "$RUNNER_TEMP/identity.log")" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
   # Touched areas → owners (T-0028, ADR-0014). Parser: .github/scripts/touched-areas.mjs (tests next to it).
   # Fails when a changed path matches no row of ai-workspace/team/OWNERSHIP.md. Read-only: it runs code from
   # the PR, so it gets no write token; the comment is posted by the separate job below.
@@ -928,7 +983,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, node, e2e, contract, iac, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, touched-areas]
+    needs: [changes, rust, node, e2e, contract, iac, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
