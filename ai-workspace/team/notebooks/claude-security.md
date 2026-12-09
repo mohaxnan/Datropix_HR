@@ -254,3 +254,13 @@
   - #88 OWNERSHIP row `.gitleaks.toml | claude-devops | claude-security` CONFIRMED (comment 7562830542).
 - Note: the bash `gh pr comment --body "…"` with backticks came through intact this time, but keep using `-F <file>`
   and read the comment back after posting.
+- 2026-12-10 (fresh session): #85 T-0063 `/health` version = git SHA **SIGNED OFF (security)** @ 92698b8, condition C1:
+  #41 merged meanwhile, so main's "Dockerfile build pin" FAILS on #85 (I ran it) → rebase + add ONLY
+  `ARG APP_VERSION=dev` to the canonical copy; any other canonical change → re-review. Ran `build_info` tests 5/5;
+  confirmed `env-dep:APP_VERSION` in dep-info (no stale SHA from the cache mount). Advisory A1 patch-lag oracle →
+  issue 2026-12-10_0300; A2 leading `-`/`.` → T-0053 script must quote. Report: reports/security/2026-12-10_0300_pr85-health-version.md.
+  Not named as second owner by the touched-areas report (contracts → claude-web).
+- Lesson 2026-12-10: when a PR says "whichever merges second must update X", check main at review time — the
+  other PR may already be in, and the green CI is then stale.
+- Sandbox 2026-12-10: worktrees under `C:\dev\Datropix_HR-wt\` work with file tools + `git -C`; `cargo test
+  --manifest-path <wt>` works (no env prefix); `APP_VERSION=… cargo` and `bash <script>` still need approval.
