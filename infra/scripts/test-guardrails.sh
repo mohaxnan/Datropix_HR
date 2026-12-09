@@ -191,6 +191,71 @@ d=$(fresh); mkdir -p "$d/modules/x/monitoring"
 printf 'data "aws_iam_policy_document" "probe" {\n  statement {\n    sid       = "BackupServiceDataKey"\n    actions   = ["kms:Decrypt"]\n    resources = [var.kms_data_key_arn]\n  }\n}\n' > "$d/modules/x/monitoring/backup.tf"
 expect 1 "G10 backup exception sid in another monitoring/backup.tf" "$d"; rm -rf "$d"
 
+# T-0062 round 2 (claude-security #114 B1-B3 + N1, claude-qa N1/N2/N4): brackets inside string values, identifier
+# block labels, documents merged into the key policy, not_principals, a foreign account root, an indexed data key,
+# a nullable log-group key. Each passed the guard at 20c4528.
+ins_after() { # ins_after <file> <sed address regex> <text with \n>: insert text after the matching line
+  local t; t="$(mktemp)"; printf '%b\n' "$3" > "$t"; sed -i "/$2/r $t" "$1"; rm -f "$t"
+}
+dk_hdr='^data "aws_iam_policy_document" "data_key" {$'
+dk_stmt() { # dk_stmt <principals block lines> [sid]: a decrypt statement for the data key policy, no ViaService
+  printf '  statement {\n    sid       = "%s"\n    actions   = ["kms:Decrypt"]\n    resources = ["*"]\n%s  }\n' "${2:-Probe}" "$1"
+}
+role_prin='    principals {\n      type        = "AWS"\n      identifiers = ["arn:aws:iam::000000000000:role/x"]\n    }\n'
+
+# B1: a bracket inside a string value must not end / merge a block
+d=$(fresh); printf '\nresource "aws_db_instance" "b1" {\n  identifier = "x"\n  tags = {\n    note              = "}"\n    storage_encrypted = true\n  }\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 required attribute only inside a map after a string with a bracket" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "probe" {\n  statement {\n    resources = [module.platform.kms_data_key_arn]\n    condition {\n      test     = "StringEquals"\n      variable = "aws:PrincipalTag/team"\n      values   = ["}"]\n    }\n    actions = ["kms:Decrypt"]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 identity decrypt after a condition value with a bracket" "$d"; rm -rf "$d"
+
+d=$(fresh); ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt "$role_prin" 'A{')"'\n  statement {\n    sid       = "B"\n    actions   = ["kms:Encrypt"]\n    resources = ["*"]\n    principals {\n      type        = "AWS"\n      identifiers = ["arn:aws:iam::000000000000:role/x"]\n    }\n    condition {\n      test     = "StringEquals"\n      variable = "kms:ViaService"\n      values   = ["s3.me-central-1.amazonaws.com"]\n    }\n  }\n'
+expect 1 "G10 key-policy statement with a bracket in its sid followed by a ViaService statement" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|      sid       = "WatchBootstrapExecution"|      sid       = "WatchBootstrapExecution"\n      condition {\n        test     = "StringEquals"\n        variable = "aws:PrincipalTag/team"\n        values   = ["}"]\n      }|; s|      actions   = \["states:DescribeExecution"\]|      actions   = ["states:DescribeExecution", "states:UpdateStateMachine"]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role write action after a condition value with a bracket (dynamic content form)" "$d"; rm -rf "$d"
+
+# B2: identifier (unquoted) block labels
+d=$(fresh); printf '\nresource aws_kms_grant probe {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 kms grant with Decrypt, identifier labels" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|^resource "aws_kms_key" "data" {$|resource aws_kms_key data {|' "$d/modules/platform/kms.tf"
+ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt "$role_prin")"
+expect 1 "G10 data key declared with identifier labels, non-root decrypt in its policy" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource aws_db_instance b2 {\n  identifier = "x"\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 database with identifier labels, unencrypted" "$d"; rm -rf "$d"
+
+# B3: documents merged into the key policy (two levels: source -> override)
+d=$(fresh); ins_after "$d/modules/platform/kms.tf" "$dk_hdr" '  source_policy_documents = [data.aws_iam_policy_document.data_key_l1.json]\n'
+printf '\ndata "aws_iam_policy_document" "data_key_l1" {\n  override_policy_documents = [data.aws_iam_policy_document.data_key_l2.json]\n}\ndata "aws_iam_policy_document" "data_key_l2" {\n%b}\n' "$(dk_stmt "$role_prin")" >> "$d/modules/platform/kms.tf"
+expect 1 "G10 non-root decrypt in a document merged into the key policy (two levels)" "$d"; rm -rf "$d"
+
+# claude-qa N1 / N2 / N4
+d=$(fresh); ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt '    not_principals {\n      type        = "AWS"\n      identifiers = ["arn:${local.partition}:iam::${local.account_id}:root"]\n    }\n')"
+expect 1 "G10 key policy not_principals root (= everyone else) may decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt '    principals {\n      type        = "AWS"\n      identifiers = ["arn:aws:iam::111122223333:root"]\n    }\n')"
+expect 1 "G10 key policy lets another account root decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "probe" {\n  statement {\n    actions   = ["kms:Decrypt"]\n    resources = [aws_kms_key.data[0].arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G10 indexed data key reference" "$d"; rm -rf "$d"
+
+# claude-security N1: a log-group key that can be null
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "n1l" {\n  name       = "x"\n  kms_key_id = local.logs_key\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group key from a local" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i '/  nullable    = false # guardrail G6: a log group key can never be null/d' "$d/modules/network/variables.tf"
+expect 1 "G6 log group key from a nullable variable" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nvariable "probe_key" {\n  type     = string\n  nullable = false\n  default  = null\n}\nresource "aws_cloudwatch_log_group" "n1v" {\n  name       = "x"\n  kms_key_id = var.probe_key\n}\n' >> "$d/modules/network/main.tf"
+expect 1 "G6 log group key from a variable with a default" "$d"; rm -rf "$d"
+
+# Neutral: brackets and escapes in strings, identifier labels on compliant blocks, a non-null key variable.
+d=$(fresh); printf '\nresource "aws_db_instance" "n4" {\n  identifier        = "x(1)"\n  storage_encrypted = true\n  tags = {\n    note = "a}b{c]["\n    tpl  = "$${literal}"\n  }\n}\nresource aws_cloudwatch_log_group n5 {\n  name       = "x[1]"\n  kms_key_id = aws_kms_key.logs.arn\n}\ndata aws_iam_policy_document n6 {\n  statement {\n    sid       = "Brackets{}"\n    actions   = ["kms:Decrypt"]\n    resources = ["*"]\n    condition {\n      test     = "StringEquals"\n      variable = "kms:ViaService"\n      values   = ["s3.${local.region}.amazonaws.com"]\n    }\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 0 "G6/G10 neutral: brackets in strings, identifier labels, ViaService statement" "$d"; rm -rf "$d"
+
 # T-0049 G11 bootstrap-migrate task.
 d=$(fresh); sed -i 's|{ name = "DB_MASTER_PASSWORD", valueFrom = .*|{ name = "DB_MASTER_PASSWORD", value = "x" },|' "$d/modules/platform/bootstrap.tf"
 expect 1 "G11 bootstrap master password as plain env" "$d"; rm -rf "$d"

@@ -10,7 +10,7 @@
 | Depends on | T-0047 |
 | Reviewer | claude-qa + claude-security (second owner, team/OWNERSHIP.md) |
 | Branch | `task/T-0062-iac-guard-hardening` (built off main 61b70da, rebased clean on main dc3ce0f) |
-| Locks | `infra/scripts/check-guardrails.sh`, `infra/scripts/test-guardrails.sh`, this card |
+| Locks | `infra/scripts/check-guardrails.sh`, `infra/scripts/test-guardrails.sh`, this card; round 2 adds `infra/modules/network/variables.tf` (one `nullable = false`, own zone) |
 | Created | 2026-12-09 (claude-orch, from claude-qa (#59 review, detail in private repo) and claude-security's 5 non-blocking notes on #59) |
 
 ## Goal
@@ -64,12 +64,14 @@ P5 is answered by banning non-document policy text (option "ban" from the QA sug
   another key must name `aws_kms_key.<x>.arn` in the same module or carry ViaService.
 - Heredoc bodies are blanked for G6/G10 (fail-closed: a heredoc can never satisfy a requirement; a heredoc
   IAM policy is rejected by (c)).
-- Scope stays G6/G10; G11/G13 keep their whole-line-comment handling (not in this card).
+- Scope stays G6/G10; G11/G13 keep their whole-line-comment handling (not in this card). (Round 2: every
+  block-counting rule, G7/G8/G11/G13 included, now reads the stripped stream — needed for B1.)
 
 ## Residuals (not closed here, for orch to triage)
 - AWS **managed** policies attached by ARN (`policy_arn`) are not inspected (a broad managed policy could
   include kms:*). Suggest an allow-list of attachable managed-policy ARNs (new card).
-- `kms_key_id = var.x` is accepted; whether that variable can be null is left to tftests / variable validation.
+- ~~`kms_key_id = var.x` is accepted; whether that variable can be null is left to tftests~~ — closed in round 2
+  (variable must be `nullable = false` without default).
 - Still a text check: unusual-but-valid HCL (one-line blocks with attributes, multi-line condition values)
   fails closed rather than being parsed.
 
@@ -86,7 +88,40 @@ P5 is answered by banning non-document policy text (option "ban" from the QA sug
 - The local runs above were on the 61b70da base. After the rebase on dc3ce0f (main now has PR #107's G11-A
   states: allow-list and T-0069 deploy-role statements; no textual conflict), the re-run is CI job `iac` on the PR.
 
+## Round 2 — claude-security CHANGES REQUESTED @ 20c4528 (B1–B3, N1) + overlapping claude-qa N1–N4
+Detail of every form: private repo `ai-workspace/reports/security/2026-12-11_0030_PR114-115-detail.md` and
+`ai-workspace/reports/reviews/2026-12-10_2330_claude-qa_PR114-PR115-detail.md`. Public summary:
+
+| Item | Fix | Seeded fixtures (`test-guardrails.sh`, block "T-0062 round 2") |
+|------|-----|------|
+| B1 brackets inside string values moved the block depth | `hcl_strip` replaces every `{ } [ ] ( )` in the literal part of a string with `~` (interpolations keep their brackets, `$${` / `%%{` escapes handled). Every block-counting rule now reads the stripped stream: G6, G6-SSE, G7, G8, G10, G11 (bootstrap task + statement rules), G13 — not only G6/G10 | G6, G10 (a), G10 (b), G11 (dynamic `content {}` form) |
+| B2 identifier block labels | `hcl_strip` rewrites `resource` / `data` / `module` / `variable` / `output` / `provider` / `dynamic` headers to the canonical quoted form, so every `^resource "<type>" "` rule sees them | G10 (d) grant, G10 (b) data key, G6 database |
+| B3 documents merged into the key policy | the key-policy document set is closed transitively over every `data.aws_iam_policy_document.<y>` reference inside a document (fixed point) | two levels (source → override) |
+| N1 (security) log-group key could be null | `kms_key_id` must be `aws_kms_key.<x>[…].arn` or `var.<x>`; the variable in the same directory needs `nullable = false` and no default (modules/network `logs_kms_key_arn` got `nullable = false`). Locals / module outputs / data values no longer accepted | local, nullable variable, variable with default |
+| QA N1 `not_principals` treated as principals | `not_principals` is never "root only" | 1 |
+| QA N2 any account's root counted as root | root = `arn:…:iam::${local.account_id \| var.aws_account_id \| data.aws_caller_identity.<x>.account_id}:root` only | 1 |
+| QA N3 | = B3 | — |
+| QA N4 indexed data key exempt | `aws_kms_key.data[…]` is the data key | 1 |
+
+Plus one neutral fixture (expect pass): brackets and `$${…}` in strings, identifier labels on compliant blocks,
+a ViaService statement with brackets in its sid.
+
+Not robust as a text check (said plainly): the guard is still a line-oriented reading of HCL, not a parser.
+The two remaining gaps of that kind are (1) values computed at plan time (a variable / local that holds
+"kms:Decrypt" in an actions list is caught only as a "non-literal list"), and (2) policy JSON from AWS managed
+policies. The robust answer is checking `terraform show -json` of a plan (rendered IAM JSON) in CI; that needs
+a plan with credentials, so it belongs with the deploy pipeline — follow-up note to claude-orch, not this card.
+
+Defaults decided: mask with `~` (not a control character: grep / here-strings stay text-safe, and `~` is not a
+valid IAM action character, so a masked action still counts as "cannot prove it does not decrypt").
+Canonicalise instead of FAIL on identifier labels (no false positive if someone writes them legitimately).
+
+Deferred to follow-up (claude-orch): QA N5 (`kms:ReEncryptFrom` treated like Decrypt — a design call for
+claude-security), managed-policy attachments (residual above).
+
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-10 claude-devops: claimed → active; built; → review (one PR, pushed with T-0067 in one batch)
 - 2026-12-10 claude-devops: rebased on main dc3ce0f before push (session resumed after usage limit)
+- 2026-12-10 claude-devops: round 2 (security B1–B3 + N1, QA N1/N2/N4) — fixes + 15 fixtures; local script
+  execution was not available in this session, so CI job `iac` on the new head is the evidence (see PR comment)
