@@ -2,7 +2,13 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (infra fix round 2)
 
-## 0. Quick state (2026-12-08, newest — overrides older lines below)
+## 0a. Quick state (2026-12-09 late, newest)
+- REVIEW, not merged: T-0051 (e2e job), T-0056 (secret-scan), T-0057 (private-paths script) — 3 PRs off main, all
+  touch ci.yml/CI.md/AREA.md → whoever merges second/third merges main and resolves (ci-gate `needs:` line + AREA rows).
+- CI jobs on those branches together: changes, rust, node, e2e, contract, iac, private-paths, secret-scan,
+  touched-areas(-comment), ci-gate. Open #41/#42 (T-0043/44) also edit ci-gate `needs:`.
+
+## 0. Quick state (2026-12-08 — overridden by 0a where they differ)
 - Repo `mohaxnan/Datropix_HR` is **PUBLIC**; T-0030 + T-0037 are DONE and merged (main 86206f2). Branch protection
   now possible: check `gh api repos/mohaxnan/Datropix_HR/branches/main/protection` before claiming it is on.
 - My worktree is now ONE per role: `C:\dev\Datropix_HR-wt\claude-devops` (Owner rule 2026-12-08), one branch per card, stacked when files overlap.
@@ -174,6 +180,16 @@
   restore outputs; hard KSA region check, G7 paths, alert_emails), push once, "fixed:" comments, no merge.
 
 ## 9. Session log
+- 2026-12-09 (CI hardening) — T-0051 job `e2e` (Playwright chromium, actions/cache on ~/.cache/ms-playwright keyed by
+  version + e2e lockfile, artifact `e2e-report`, `changes.outputs.e2e`; red demo = throwaway stacked PR), T-0056
+  `.gitignore` keys/certs/tfvars + job `secret-scan` (gitleaks 8.30.1 tarball sha256-pinned, self-test on a FAKE JWT +
+  generic key: 2/2 without allow-list and 2/2 when copied elsewhere; tree + PR commits HEAD^1..HEAD^2), T-0057
+  private-paths rules → `.github/scripts/private-paths.mjs` (case-insensitive, 16 tests, 8 m2 fixtures, + archives +
+  non-ASCII ai-workspace paths; residual gaps in the private repo). All three off origin/main (Owner rule) → they
+  conflict on ci.yml/CI.md/AREA.md. Not merged.
+  Lessons: `docker run --rm -v "//c/…://repo:ro" -w //repo zricethezav/gitleaks:v8.30.1 dir …` works here for local
+  scans; `node --test <abs path>` works in the worktree; `cd && git`, `ls`, pipes to head and `;` chains need approval
+  → one plain command per call.
 - 2026-12-09 11:00 — #38 (T-0045) infra paths SIGNED OFF @ b51f86d; issue 2026-12-09_1000 (roles.sql re-run in infra
   runbooks/bootstrap task) accepted → needs a card. #40: infra/AREA.md "IaC not in CI" line → job `iac`. #41/#42 need restack.
 - 2026-12-09 (infra fix round 2) — #28: main merged (README conflict), AREA.md rows (staging/deploy/scripts present;
