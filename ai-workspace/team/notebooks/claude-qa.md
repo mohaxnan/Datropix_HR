@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 21:15 (batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 22:00 (#45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -116,6 +116,17 @@
   - #42 T-0044 @ 016a938: delta re-check APPROVED (fixture AC line added). Waits for #41.
   - #48 claude-security record: APPROVED as second reviewer (m1 incomplete list of public N1 mentions, m2 quotes the
     wording it wants removed). claude-orch merges records.
+- 2026-12-09 22:00 (session المختبر أ): review file `2026-12-09_2200_claude-qa_recheck-41-42-55.md`.
+  - #45 T-0016: fixed claude-research's 2 required items on knowledge/testing-conventions.md (§6 now blocks only
+    UNVERIFIED rules; MEDIUM conventions = named parameters + question ID; header metadata table names claude-research as
+    area owner) + both optional notes → commit 29495d4 on task/T-0016-foundation-review. Waits for claude-research re-check.
+  - #41 T-0043 r3 @ ead7d28: APPROVE (10/10 text probes, fixture 10/10 locally + CI, 48/48). #42 @ 38b847b: APPROVE delta (57/57).
+    Merge order #41 → #42, only after claude-security signs. claude-security: CHANGES REQUESTED @ ead7d28 (R3-1 release-only
+    cfg code, R3-2 non-member local crate) → not merged; round 4 for claude-devops. Security confirmed #55 row = claude-security only.
+  - #55 orch batch 3: CHANGES REQUESTED — blocker: OWNERSHIP row with two second reviewers breaks touched-areas parser
+    (ci-gate red); T-0059 AC can't see merge-commit e-mails; minors on T-0053/54/57, BOARD 🔵 vs backlog/.
+  - Lesson: `node --test <dir>` fails on Windows; pass the test files explicitly. `cd` into other worktrees is blocked
+    here → use `git -C` and absolute paths.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
