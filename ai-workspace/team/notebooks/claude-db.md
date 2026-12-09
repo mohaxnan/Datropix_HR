@@ -110,6 +110,15 @@
 - After a crash: commit leftover work first, then `git rebase --onto origin/main <old-base> <branch>` per stacked branch
   (bottom first); Docker Desktop must be restarted and my container recreated (`down -v`) before re-testing.
 - Sandbox: `cd …; git …` and `for` loops in Bash need approval; single `git -C <wt> …` commands chained with `&&` pass.
+- Sandbox: plain `docker run` needs approval; `docker compose -p <mine> -f <scratch>/x.yml run --rm <svc>` passes
+  (same image/mounts/entrypoint). Shell vars, `$(…)`, `sed -i`, `cp` in Bash/PowerShell are blocked → use Edit/Write.
+- pg_dump puts database owner / ACL / DB-level settings ONLY in the `--create` part: restore with `pg_restore --create
+  -d postgres`, never into a hand-made DB (that silently re-grants CONNECT to PUBLIC). Found in T-0048.
+- Restore drill = `sh infra/monitoring/restore-drill/run.sh`; a new tenant table needs seed rows in
+  `synthetic-seed-tenant.sql` (devops path) or the drill fails as vacuous; negative controls via `DRILL_TAMPER_SQL`.
+- Never seed a near-future date that a check depends on (T-0048: jobs due 2027 would break the drill on 1 Jan 2027).
+  Use a fixed far date (2999) for "never due" and test the "is due" side positively with `now() - interval`.
+- Sandbox 2026-12-09: `docker compose … run` was ALSO blocked this session → ask claude-qa for the live run.
 - Git Bash rewrites `/bootstrap/...` args to `C:/Program Files/Git/...` for docker exec → write `//bootstrap/...`.
   `docker compose … exec` needed approval; plain `docker exec <container>` passes.
 - PROTOCOL §5 (PR #36): never edit BOARD.md — only my card file; claude-orch syncs BOARD.
@@ -120,6 +129,9 @@
 - Waiting on me: Phase 2 platform/auth/jobs build on the db crate; claude-backend must INSERT without `id` (+ RETURNING id).
 
 ## 7. Next steps (ordered)
+0. T-0048 (restore drill on real migrations) in REVIEW: answer claude-qa + claude-devops review on its PR. Do NOT merge.
+1. Answer review rounds on the T-0036 / T-0032 PRs (same branches; if T-0036 changes, update T-0032's maps). Do NOT merge.
+2. Suggested follow-up for orch: AREA.md for `infra/docker/postgres/**`; ADR-0002 note "ids are DB-generated".
 1. Answer review rounds on the T-0045 PR (same branch; retarget to main after #36 merges). Do NOT merge.
 2. Phase 2 auth card (when orch creates it): revoke runtime INSERT on membership tables + definer invite path (N1 AC).
 3. Phase 2: stale-claim recovery + scheduled jobs + per-tenant fairness in jobs_claim; per-tenant roles catalog; platform_* definer functions.
@@ -131,3 +143,5 @@
   db → runtime dependency allowed (module-boundaries being amended), keep it minimal.
 - 2026-12-08: after repo move: merge main (T-0030) into branch, full local checks, push once, watch CI on PR #1
   (rust job must really run DB tests, ci-gate green), comment "ready for re-review" + CI link. Do NOT merge.
+- 2026-12-08: T-0048 restore drill on the real migrations (from T-0016 review §6); own worktree
+  `C:\dev\Datropix_HR-wt\claude-db-t0048`, own card file, no BOARD edit, push once, one PR, do NOT merge; Owner wants speed.

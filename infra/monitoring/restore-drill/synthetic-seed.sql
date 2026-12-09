@@ -1,36 +1,54 @@
--- SYNTHETIC data for the restore drill. Generated values only (no export, no real person).
--- Mirrors the shape that matters for a restore: roles, RLS with FORCE, policies, sequences, FKs.
+-- SYNTHETIC data for the restore drill (T-0048). Generated values only: no export, no real person,
+-- e-mails on the reserved `.test` domain, password hashes are placeholders, not real hashes.
+--
+-- Runs on the REAL schema (backend/migrations, applied by drill.sh) and writes through the REAL roles,
+-- so the seed itself exercises the grants, RLS WITH CHECK and the jobs_enqueue_claim trigger:
+--   app_migrator  global tables (tenants, users, sessions): owner, global tables have no RLS
+--   app_user      every tenant-owned table, one transaction per tenant with set_config(..., true)
+-- psql meta-commands (\connect) switch the login role; drill.sh runs this with ON_ERROR_STOP.
+--
+-- Deterministic ids so the drill can name them:
+--   tenant n  = 00000000-0000-4000-a000-00000000000n   (n = 1..3; tenant 3 is suspended)
+--   user   g  = 00000000-0000-4000-b000-<g, 12 digits> (g = 1..60)
+-- Membership rule: user g belongs to tenant ((g-1) % 3) + 1; every 5th user also to tenant (g % 3) + 1.
 
-CREATE ROLE app_user LOGIN NOSUPERUSER NOBYPASSRLS;
+\connect datropix app_migrator
 
-CREATE TABLE tenants (
-    id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name text NOT NULL
-);
+INSERT INTO tenants (id, name_ar, name_en, status, created_at)
+SELECT ('00000000-0000-4000-a000-' || lpad(n::text, 12, '0'))::uuid,
+       'شركة تجريبية ' || n,
+       'Synthetic Co ' || n,
+       CASE WHEN n = 3 THEN 'suspended' ELSE 'active' END,
+       timestamptz '2026-01-01 00:00:00+00' + n * interval '1 day'
+FROM generate_series(1, 3) AS n;
 
-CREATE TABLE employees (
-    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    tenant_id   bigint NOT NULL REFERENCES tenants (id),
-    full_name   text   NOT NULL,
-    salary_hal  bigint NOT NULL,           -- money in integer halalas
-    hired_on    date   NOT NULL,
-    created_at  timestamptz NOT NULL DEFAULT now()
-);
+INSERT INTO users (id, email, password_hash, mfa_enabled, status, created_at)
+SELECT ('00000000-0000-4000-b000-' || lpad(g::text, 12, '0'))::uuid,
+       'user-' || lpad(g::text, 3, '0') || '@example.test',
+       'synthetic-placeholder-hash-' || g,
+       g % 4 = 0,
+       CASE WHEN g % 17 = 0 THEN 'disabled' ELSE 'active' END,
+       timestamptz '2026-01-02 00:00:00+00' + g * interval '1 hour'
+FROM generate_series(1, 60) AS g;
 
-ALTER TABLE employees ENABLE ROW LEVEL SECURITY;
-ALTER TABLE employees FORCE ROW LEVEL SECURITY;
-CREATE POLICY tenant_isolation ON employees
-    USING (tenant_id = current_setting('app.tenant_id', true)::bigint)
-    WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::bigint);
-GRANT SELECT, INSERT, UPDATE, DELETE ON employees TO app_user;
-GRANT SELECT ON tenants TO app_user;
+-- Tenant-owned rows: as app_user, one transaction per tenant (the per-request pattern of ADR-0002).
+\connect datropix app_user
+\set n 1
+\ir synthetic-seed-tenant.sql
+\set n 2
+\ir synthetic-seed-tenant.sql
+\set n 3
+\ir synthetic-seed-tenant.sql
 
-INSERT INTO tenants (name) SELECT 'Synthetic Co ' || g FROM generate_series(1, 3) AS g;
+-- Sessions (global) for the first 20 users, bound to their primary tenant's membership.
+\connect datropix app_migrator
 
-INSERT INTO employees (tenant_id, full_name, salary_hal, hired_on, created_at)
-SELECT (g % 3) + 1,
-       'Employee ' || lpad(g::text, 5, '0'),
-       400000 + (g * 137) % 2500000,
-       date '2015-01-01' + (g % 3650),
-       timestamptz '2026-01-01 00:00:00+00' + g * interval '1 minute'
-FROM generate_series(1, 5000) AS g;
+INSERT INTO sessions (id, token_hash, user_id, tenant_id, created_at, expires_at, revoked_at)
+SELECT ('00000000-0000-4000-c000-' || lpad(g::text, 12, '0'))::uuid,
+       sha256(convert_to('synthetic-session-token-' || g, 'UTF8')),
+       ('00000000-0000-4000-b000-' || lpad(g::text, 12, '0'))::uuid,
+       ('00000000-0000-4000-a000-' || lpad((((g - 1) % 3) + 1)::text, 12, '0'))::uuid,
+       timestamptz '2026-06-01 00:00:00+00' + g * interval '1 minute',
+       timestamptz '2099-01-01 00:00:00+00',
+       CASE WHEN g % 7 = 0 THEN timestamptz '2026-06-02 00:00:00+00' END
+FROM generate_series(1, 20) AS g;
