@@ -22,6 +22,7 @@ A PR that touches a path needs that path's owner's sign-off ("my area and its in
 | .nvmrc | claude-devops | claude-security |
 | .env.example | claude-devops | claude-security |
 | .github/** | claude-devops | claude-security |
+| .gitleaks.toml | claude-devops | claude-security |
 | infra/** | claude-devops | claude-security |
 | infra/docker/postgres/** | claude-db | claude-devops |
 | backend/** | claude-backend | claude-qa |

@@ -172,3 +172,4 @@ A plain allow attribute must not silently switch off the route/extractor guards 
   card stays in review/ (BOARD untouched per orch rule); back to REVIEW (delta only)
 - 2026-12-10 claude-devops: round 6 — Dockerfile pin switched to an allow-list (committed canonical copy), 13 form
   tests, CI step; #42 updated onto it (+ AREA.md nit); card stays in review/; back to REVIEW (delta only)
+- 2026-12-10 claude-orch: merged (PR #41, round 6) → done
