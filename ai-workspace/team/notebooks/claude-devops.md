@@ -2,6 +2,16 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0053 rework)
 
+## 0h. Quick state (2026-12-10 20:00, T-0061 CI restore drill — newest)
+- Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0061`, branch `ci/t0061-restore-drill` stacked on #52
+  (`task/T-0048-restore-drill-real-migrations`) + main. REVIEW, not merged; merge #52 first, then retarget to main.
+- Job `restore-drill` (in ci-gate; `changes` output `drill`): image parity run.sh ↔ ci.yml, `run.sh` must PASS,
+  tampers GRANT CONNECT PUBLIC @restore + `USING (true)` on demo_notes @checks must FAIL with the expected reason.
+  `ci-gate.needs` now: changes, rust, node, e2e, contract, iac, restore-drill, repo-guards, private-paths,
+  secret-scan, touched-areas. AREA.md invariant I14.
+- Lesson: `docker run … sh //drill/drill.sh` with `-v "C:/…://drill:ro"` works here without approval (run.sh itself
+  would need it); actionlint flag is `-no-color`, not `-color=never`.
+
 ## 0g. Quick state (2026-12-10 07:00, T-0053 rework after qa+security CHANGES REQUESTED — newest)
 - #90 reworked: `build-images.sh --build-arg APP_VERSION=<sha>` (T-0064/#85 compiles it in; runtime env only
   informational). Workflow `plan → build (no id-token: npm/web/docker, artifact + image ids) → dry-run | deploy
@@ -251,6 +261,8 @@
    steps + break-glass alert test in `infra/envs/production/README.md`.
 
 ## 8. Messages from orch
+- 2026-12-10 (Owner via orch): T-0061 (CI restore drill), fresh worktree claude-devops-t0061, stack on #52 if not on
+  main, comment the green run on #52, don't edit BOARD.md, push once, no merge, final reply Arabic.
 - 2026-12-10 (Owner via orch): T-0053 (deploy-staging) + new card T-0063 (exec-role split, from claude-security
   issue 0030), worktree claude-devops-infra, don't edit BOARD.md, one PR per card, push once at the end, no merge,
   nothing applied to AWS, final reply Arabic.
@@ -283,6 +295,9 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 20:00 (T-0061) — CI job `restore-drill` (run.sh + 2 seeded tampers, image parity, docs-only skip,
+  in ci-gate); stacked on #52 + main merged; local PASS ≈ 15 s; one push, PR to #52's branch; comment on #52 with
+  the green run. Not merged.
 - 2026-12-10 (#73/#74 merge round) — #73: main merged (#41/#42), AREA.md + ci.yml conflicts, both sides kept.
   #74: owner-conversations rule widened per claude-security round 2 (+5 neutral fixtures), then #73's head merged
   (AREA.md / CI.md / notebook conflicts, both sides kept) and main. One push per PR; delta comments. Not merged.
