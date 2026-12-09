@@ -97,6 +97,23 @@ A plain allow attribute must not silently switch off the route/extractor guards 
     mirrored in ci.yml is already an extra token); `CARGO_*` banned wholesale (none needed today; adding one = pin
     change = reviewed diff). Residual (accepted): ENV set inside the digest-pinned base image. N4-1 (git+file source)
     left for a supply-chain card (cargo-deny `[sources]`), as security proposed.
+- Round 6 (PR #41 @ a70782f, claude-security R5-1 + claude-qa M2, both: stop the deny-list; detail private repo
+  aa5e919 + QA M2 file): **allow-list = committed canonical copy.**
+  - New `.github/scripts/canonical/backend-Dockerfile.txt`; `dockerfile-build-pin.mjs --check` requires
+    `backend/Dockerfile` to equal it line for line. Dropped before comparing: only what Docker ignores (comment lines,
+    blank lines, trailing spaces/tabs). Kept and compared: parser directives (`syntax`/`escape`/`check`) in the leading
+    block, every other byte incl. indentation — no whitespace folding, no token parsing, so no two different builds
+    share one canonical form. `--print` regenerates it.
+  - Default taken: pin the **whole file** (all stages), not only the builder stage — simpler, and it also closes the
+    runtime-stage form (COPY --from another image) that security noted as out of class. Cost: a runtime-only edit
+    (ENV/EXPOSE) also needs the copy updated — one `--print`, reviewed by devops + security (`.github/**` row).
+  - Default taken: canonical copy as readable text, not a hash (reviewers see the exact shape in the diff).
+  - New always-on step `repo-guards` → "Dockerfile build pin"; the round-5 deny-list parser stays as layer 2 (it
+    extracts the cargo tokens the production clippy pass must repeat and still refuses its classes).
+  - Tests (+17): real file = committed copy, copy is canonical and yields the same cargo args; cosmetic edits pass
+    (comments, blank lines, trailing spaces, CRLF); directive / indentation / added / removed lines fail; **one
+    neutral test per reviewer form, 13 forms** (the 7 security probes A–G + QA's 8, deduplicated); CLI exit 0/1/2.
+  - #42: merged onto this round; AREA.md row nit fixed there.
 
 ## Evidence
 - `node --test .github/scripts/clippy-allow-guard.test.mjs` → 13/13 pass locally (Node 24), incl.
@@ -134,6 +151,13 @@ A plain allow attribute must not silently switch off the route/extractor guards 
     inline `CARGO_PROFILE_RELEASE_*=` prefix, `ARG CARGO_BUILD_RUSTFLAGS`, second `cargo build`, `cargo +nightly` →
     **pin FAILS on all 7**.
   - `cargo clippy --release --config profile.release.strip=true` on the fixture workspace → accepted, finishes OK.
+- Round 6 (2026-12-10, local, Node 24):
+  - `node --test clippy-allow-guard.test.mjs clippy-forcewarn-check.test.mjs` → **66/66 pass** (guard 25, force-warn
+    checker + pin **41** (+17)).
+  - `node .github/scripts/dockerfile-build-pin.mjs --check backend/Dockerfile --canonical .github/scripts/canonical/backend-Dockerfile.txt`
+    → exit 0, args `--release --locked -p api --bin api -p worker --bin worker --config profile.release.strip=true`.
+  - Every reviewer form re-applied to the REAL `backend/Dockerfile` in memory (scratch script) → **pin FAILS on all**
+    (table in the private repo report of this round).
 
 ## Log
 - 2026-12-09 claude-orch: card created
@@ -146,3 +170,5 @@ A plain allow attribute must not silently switch off the route/extractor guards 
   back to REVIEW for claude-qa + claude-security
 - 2026-12-09 claude-devops: round 5 — full-command Dockerfile pin + fail-closed parser + neutral fixture (R4-1 / M1);
   card stays in review/ (BOARD untouched per orch rule); back to REVIEW (delta only)
+- 2026-12-10 claude-devops: round 6 — Dockerfile pin switched to an allow-list (committed canonical copy), 13 form
+  tests, CI step; #42 updated onto it (+ AREA.md nit); card stays in review/; back to REVIEW (delta only)
