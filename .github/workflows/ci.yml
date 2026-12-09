@@ -184,6 +184,9 @@ jobs:
       #   dev pass:        --all-targets --all-features (tests, every feature)
       #   production pass: the exact `cargo build` selection of backend/Dockerfile (--release, its packages/bins,
       #                    its features), so cfg(not(debug_assertions)) / default-feature-only code is linted too.
+      # Round 5: the production pass repeats the Dockerfile command token for token (--config included); the pin test
+      #   (dockerfile-build-pin.mjs) refuses any Dockerfile form it cannot compare (CARGO_*/RUSTFLAGS ENV/ARG/prefix,
+      #   a second cargo, cargo +toolchain, cargo config files, SHELL/heredoc).
       # cargo metadata: every local (path) crate must be a workspace member, or clippy never lints it.
       - name: Clippy force-warn — disallowed_* used only in allow-listed files
         working-directory: backend
@@ -194,7 +197,7 @@ jobs:
           cargo metadata --format-version 1 --locked > "$meta"
           cargo clippy --workspace --all-targets --all-features --locked --message-format=json \
             -- --force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types > "$dev"
-          cargo clippy --release --locked -p api --bin api -p worker --bin worker --message-format=json \
+          cargo clippy --release --locked -p api --bin api -p worker --bin worker --config profile.release.strip=true --message-format=json \
             -- --force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types > "$prod"
           node ../.github/scripts/clippy-forcewarn-check.mjs --json "$dev" --json "$prod" --metadata "$meta" \
             --workspace . --repo ..

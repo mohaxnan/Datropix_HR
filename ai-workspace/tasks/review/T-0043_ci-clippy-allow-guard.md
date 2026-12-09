@@ -83,6 +83,20 @@ A plain allow attribute must not silently switch off the route/extractor guards 
     them) reached through a fixture product crate `top` (production pass = `--release -p top`, mirroring CI), and
     seeded path crates **p01** (`fixtures/clippy-forcewarn-outside/`) and **p02** (in-tree); the runner asserts clippy
     never sees p01/p02 and the metadata check reports each. Neutral names; forms described only in the private repo.
+- Round 5 (PR #41 @ dd7fffe, claude-security R4-1 + claude-qa M1; detail private repo 2026-12-09): the Dockerfile pin
+  dropped `--config` and ignored ENV/ARG. Fix = both reviewer options combined:
+  - ci.yml production pass now repeats the Dockerfile command **token for token**, `--config profile.release.strip=true`
+    included (strip does not change what compiles); the test no longer strips anything, any extra/changed token = red.
+  - New `.github/scripts/dockerfile-build-pin.mjs` (fail-closed parser): refuses `CARGO_*` / `RUSTFLAGS` /
+    `RUSTDOCFLAGS` / `RUSTC*` / `RUSTUP_*` anywhere (ENV, ARG, inline prefix), any command before `cargo` in its RUN,
+    ≠ 1 `cargo` word in the file (second build, `sh -c "cargo …"`), `cargo +toolchain` / any subcommand but `build`,
+    a `.cargo/` path or `config.toml`, `SHELL` / `ONBUILD`, heredocs, shell syntax inside the build args, no `--release`.
+  - Neutral fixture `.github/scripts/fixtures/dockerfile-pin/neutral.Dockerfile` (accepted shape, incl. a comment
+    inside the RUN continuation); each refused form is one edit of it, one test per class (6 new tests).
+  - Defaults taken: fail-closed list instead of an allow-list of `--config` keys (any `--config` other than the one
+    mirrored in ci.yml is already an extra token); `CARGO_*` banned wholesale (none needed today; adding one = pin
+    change = reviewed diff). Residual (accepted): ENV set inside the digest-pinned base image. N4-1 (git+file source)
+    left for a supply-chain card (cargo-deny `[sources]`), as security proposed.
 
 ## Evidence
 - `node --test .github/scripts/clippy-allow-guard.test.mjs` → 13/13 pass locally (Node 24), incl.
@@ -112,6 +126,14 @@ A plain allow attribute must not silently switch off the route/extractor guards 
     never linted by clippy and **both reported by the metadata check** (2 reports, members not reported).
   - Real backend, the exact CI commands (metadata + dev pass + production `--release` pass) → checker: 2 passes,
     14 hits, **14 allowed, 0 violations, 0 local packages outside the workspace**, exit 0.
+- Round 5 (2026-12-09, local, cargo 1.100.1, Node 24):
+  - `node --test clippy-allow-guard.test.mjs clippy-forcewarn-check.test.mjs` → **49/49 pass** (guard 25, force-warn
+    checker **24** (+6 pin tests)).
+  - Reviewer probes re-applied in memory to the real `backend/Dockerfile` (scratch script, no file edit): baseline →
+    pin passes; QA M1 probe (`--config build.rustflags=…`), ENV RUSTFLAGS, `--config profile.release.panic=…`,
+    inline `CARGO_PROFILE_RELEASE_*=` prefix, `ARG CARGO_BUILD_RUSTFLAGS`, second `cargo build`, `cargo +nightly` →
+    **pin FAILS on all 7**.
+  - `cargo clippy --release --config profile.release.strip=true` on the fixture workspace → accepted, finishes OK.
 
 ## Log
 - 2026-12-09 claude-orch: card created
@@ -122,3 +144,5 @@ A plain allow attribute must not silently switch off the route/extractor guards 
 - 2026-12-09 claude-devops: round 4 — production `--release` force-warn pass (Dockerfile selection) + cargo metadata
   non-member check + fixture f11/f12/p01/p02; main merged in; card stays in review/ (BOARD untouched per orch rule);
   back to REVIEW for claude-qa + claude-security
+- 2026-12-09 claude-devops: round 5 — full-command Dockerfile pin + fail-closed parser + neutral fixture (R4-1 / M1);
+  card stays in review/ (BOARD untouched per orch rule); back to REVIEW (delta only)
