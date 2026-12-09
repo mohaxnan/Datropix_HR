@@ -123,6 +123,10 @@
   `docker compose … exec` needed approval; plain `docker exec <container>` passes.
 - PROTOCOL §5 (PR #36): never edit BOARD.md — only my card file; claude-orch syncs BOARD.
 - Infra runbooks (`infra/**`, `knowledge/runbooks/**`) are claude-devops'; DB operator steps go in `backend/crates/db/README.md`.
+- sqlx 0.9.1 facts (checked in source): migrations dir is read NON-recursively; checksum = sha384 of the file bytes
+  (no `sqlx.toml` → no ignored chars); `ignore_missing=false` → a DB with a version the binary lacks fails `VersionMissing`.
+- Release policy (T-0069 sign-off, `backend/migrations/README.md`): forward only, expand/contract (N-1 code runs on
+  schema N), never delete/edit a merged migration even in a revert; app rollback = roll forward.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - Wait for: claude-security + claude-qa review of T-0036 and T-0032 PRs (RLS/grants → Owner sign-off per PROTOCOL §7).
@@ -134,6 +138,8 @@
 2. Suggested follow-up for orch: AREA.md for `infra/docker/postgres/**`; ADR-0002 note "ids are DB-generated".
 1. Answer review rounds on the T-0045 PR (same branch; retarget to main after #36 merges). Do NOT merge.
 2. Phase 2 auth card (when orch creates it): revoke runtime INSERT on membership tables + definer invite path (N1 AC).
+2b. Follow-up idea (before production): per-version migrations label (version + sqlx checksum list) so an app-only
+   rollback can be checked as "release set is a prefix of the applied set" (T-0069 sign-off).
 3. Phase 2: stale-claim recovery + scheduled jobs + per-tenant fairness in jobs_claim; per-tenant roles catalog; platform_* definer functions.
 
 ## 8. Messages from orch
@@ -145,3 +151,5 @@
   (rust job must really run DB tests, ci-gate green), comment "ready for re-review" + CI link. Do NOT merge.
 - 2026-12-08: T-0048 restore drill on the real migrations (from T-0016 review §6); own worktree
   `C:\dev\Datropix_HR-wt\claude-db-t0048`, own card file, no BOARD edit, push once, one PR, do NOT merge; Owner wants speed.
+- 2026-12-10: area-owner sign-off on PR #107 (T-0069 migration-set hash guard) → SIGNED OFF with non-blocking notes;
+  policy recorded in docs PR (branch `db/t0069-signoff`, worktree `C:\dev\Datropix_HR-wt\claude-db-t0069`).
