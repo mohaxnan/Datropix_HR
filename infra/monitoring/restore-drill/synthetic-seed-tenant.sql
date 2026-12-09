@@ -29,11 +29,16 @@ FROM user_memberships AS m
 CROSS JOIN generate_series(1, 40) AS i;
 
 -- Jobs: the AFTER INSERT trigger (definer) writes one job_claims row per job.
+-- run_at is FIXED and far in the future (year 2999): the seed stays deterministic (same
+-- fingerprint every run) and no seeded job ever becomes due, so drill.sh can expect
+-- jobs_claim = 0 on the seed whatever the calendar date is. A date-relative value (now() + x)
+-- would also work but makes the job rows differ per run; a near date (e.g. 2027) silently
+-- breaks the drill once the date passes (claude-qa finding on PR #52).
 INSERT INTO jobs (tenant_id, kind, payload, run_at, max_attempts)
 SELECT :'tenant'::uuid,
        CASE WHEN i % 2 = 0 THEN 'sync.pull' ELSE 'report.build' END,
        jsonb_build_object('synthetic', true, 'seq', i),
-       timestamptz '2027-01-01 00:00:00+00' + i * interval '1 minute',
+       timestamptz '2999-01-01 00:00:00+00' + i * interval '1 minute',
        CASE WHEN i % 2 = 0 THEN 1 ELSE 3 END
 FROM generate_series(1, 25 * :n) AS i;
 COMMIT;

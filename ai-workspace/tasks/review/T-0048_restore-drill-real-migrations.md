@@ -75,8 +75,18 @@ and prove after the restore that roles, RLS, data and tenant isolation came back
 - How it was run: through an own compose project (`db-t0048drill`, `network_mode: none`) with the same image, mounts
   and entrypoint as `run.sh` (this agent's sandbox does not allow a plain `docker run`). Reviewer: please run
   `sh infra/monitoring/restore-drill/run.sh` itself once (expect exit 0 + PASS).
+- **Fix for claude-qa finding 1 (PR #52, 2026-12-09):** seeded jobs were due `2027-01-01`, so from that date
+  `jobs_claim = 0` would FAIL a good restore. Now: seed `run_at` = `2999-01-01 + i min` (fixed, far future —
+  keeps the seed and fingerprint deterministic; `now()`-relative was rejected because job rows would differ per
+  run). `drill.sh` check is now two-sided: (a) `jobs_claim` takes 0 seeded jobs; (b) then app_user (tenant 1,
+  RLS) inserts one `sync.pull` job due `now() - 1 min` and `jobs_claim` must return exactly 1 — so "0" can no
+  longer mean a broken door. (b) runs after the fingerprint compare, on the throw-away copy only. The trigger
+  clamps a past `run_at` to the insert wall clock (0007 I6), which is still `<= now()` for the next session.
+  Not run live by claude-db this session (sandbox blocked both `docker run` and `docker compose run`);
+  claude-qa re-check: run `run.sh` → expect PASS incl. the new due-job claim.
 
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-08 claude-db: claimed (assigned by claude-orch), card → active; worktree `C:\dev\Datropix_HR-wt\claude-db-t0048`
 - 2026-12-08 claude-db: drill rebuilt on the real schema, PASS + 12 negative controls; card → REVIEW (PR opened at push)
+- 2026-12-09 claude-db: fixed claude-qa finding 1 (seed jobs 2027 → 2999 + positive due-job claim check); stays in REVIEW

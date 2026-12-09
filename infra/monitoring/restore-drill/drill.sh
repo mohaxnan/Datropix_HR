@@ -234,8 +234,15 @@ log "check: SECURITY DEFINER doors still work after restore (owner + EXECUTE cam
   || fail "auth_list_memberships (user 5: active tenant 2, suspended tenant 3 hidden)"
 [ "$(as_user -c "SELECT count(*) FROM auth_resolve_session(sha256(convert_to('synthetic-session-token-1', 'UTF8')))")" = 1 ] \
   || fail "auth_resolve_session"
-[ "$(pq 5434 app_worker -d "$db" -At -c "SELECT count(*) FROM jobs_claim('restore-drill', ARRAY['sync.pull'], 5)")" = 0 ] \
-  || fail "jobs_claim (all seeded jobs are due in 2027)"
+claim() { pq 5434 app_worker -d "$db" -At -c "SELECT count(*) FROM jobs_claim('restore-drill', ARRAY['sync.pull'], 5)"; }
+[ "$(claim)" = 0 ] || fail "jobs_claim took a seeded job (all seeded jobs are due in year 2999)"
+# Positive half: a job that IS due must be claimed (else "0" above could mean a broken door).
+# Runs after the fingerprint compare, on the throw-away restored copy only.
+as_user -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$t1', true)" \
+  -c "INSERT INTO jobs (tenant_id, kind, payload, run_at, max_attempts)
+      VALUES ('$t1', 'sync.pull', '{\"synthetic\": true, \"due\": true}', now() - interval '1 minute', 1)" \
+  -c "COMMIT" > /dev/null || fail "could not insert the due test job"
+[ "$(claim)" = 1 ] || fail "jobs_claim did not claim exactly the one due job"
 
 log "  backup+restore wall time: $((end - start)) s"
 pg_ctl -D "$src" -m fast -w stop >/dev/null

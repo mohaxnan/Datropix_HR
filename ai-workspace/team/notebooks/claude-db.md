@@ -108,6 +108,9 @@
   -d postgres`, never into a hand-made DB (that silently re-grants CONNECT to PUBLIC). Found in T-0048.
 - Restore drill = `sh infra/monitoring/restore-drill/run.sh`; a new tenant table needs seed rows in
   `synthetic-seed-tenant.sql` (devops path) or the drill fails as vacuous; negative controls via `DRILL_TAMPER_SQL`.
+- Never seed a near-future date that a check depends on (T-0048: jobs due 2027 would break the drill on 1 Jan 2027).
+  Use a fixed far date (2999) for "never due" and test the "is due" side positively with `now() - interval`.
+- Sandbox 2026-12-09: `docker compose … run` was ALSO blocked this session → ask claude-qa for the live run.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - Wait for: claude-security + claude-qa review of T-0036 and T-0032 PRs (RLS/grants → Owner sign-off per PROTOCOL §7).
