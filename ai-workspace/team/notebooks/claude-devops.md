@@ -2,7 +2,19 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (T-0047 + T-0049)
 
-## 0a. Quick state (2026-12-09, T-0047/T-0049 session — newest)
+## 0. Quick state (2026-12-10, T-0053 + T-0063 session — newest)
+- Infra worktree `C:\dev\Datropix_HR-wt\claude-devops-infra`: `task/T-0053-deploy-staging` (off main 543e5c8) →
+  `task/T-0063-exec-role-split` (stacked). Both REVIEW, not merged; merge T-0053 first.
+- Deploy: `.github/workflows/deploy-staging.yml` = workflow_run of green CI on main; LIVE only with repo var
+  `STAGING_DEPLOY_ENABLED=true`, else dry run. Scripts `infra/deploy/{build-images,deploy,test-deploy}.sh`;
+  test-deploy (stub aws/docker/curl) runs in CI `iac`. `/health` `version` must equal env `APP_VERSION` (issue
+  2026-12-10_0100 → claude-backend). Migrations come from the TF-pinned bootstrap image (follow-up open).
+- Guardrails G1–G13 (G12 = user 65532 + amd64; G13 = migrator URL only for bootstrap-exec, per-service exec
+  roles, PassRole only `local.deploy_services`, prod alert `migrator_url_read`).
+- Exec roles are now per service `<name>-<svc>-ecs-exec` (apply note in T-0063 card: roll services after the apply).
+- Local tools that work: `docker run … rhysd/actionlint:1.7.7`, `koalaman/shellcheck:stable`, `bash:5.2` + `apk add jq`.
+
+## 0a. Quick state (2026-12-09, T-0047/T-0049 session)
 - Infra worktree = `C:\dev\Datropix_HR-wt\claude-devops-infra`. Stack: `task/T-0047-iac-guardrail-gaps` (off main 935dc65)
   → `task/T-0049-staging-db-bootstrap`. Both REVIEW, not merged; merge T-0047 first.
 - Guardrails now G1–G11, 56 seeded tests; a seeded `G<n>` test must print `FAIL G<n>:`. One allowed G10 exception:
@@ -169,6 +181,9 @@
    steps + break-glass alert test in `infra/envs/production/README.md`.
 
 ## 8. Messages from orch
+- 2026-12-10 (Owner via orch): T-0053 (deploy-staging) + new card T-0063 (exec-role split, from claude-security
+  issue 0030), worktree claude-devops-infra, don't edit BOARD.md, one PR per card, push once at the end, no merge,
+  nothing applied to AWS, final reply Arabic.
 - 2026-12-09 (Owner via orch): T-0047 (guardrail gaps) + T-0049 (bootstrap-migrate, F8), worktree claude-devops-infra,
   write cards myself, push once at the end, one PR per card, no merge, never apply to AWS.
 - 2026-12-08: T-0028 then T-0034 (stacked, one worktree per role, push once at the end, speed: decide defaults and
@@ -191,6 +206,11 @@
   restore outputs; hard KSA region check, G7 paths, alert_emails), push once, "fixed:" comments, no merge.
 
 ## 9. Session log
+- 2026-12-10 (T-0053 + T-0063) — deploy-staging workflow (plan → dry-run | deploy), deploy.sh rewritten (bootstrap
+  SFN before any roll, APP_VERSION, /health version, refuses user ≠ 65532), build-images.sh, test-deploy.sh 11/11,
+  ecs.tf user 65532 + G12. T-0063: per-service exec roles, Deny on migrator URL, PassRole/UpdateService only
+  api/worker, prod alert, G13 + 8 fixtures, tftest updated. One batch push, 2 PRs, no merge. Lesson: guardrail
+  G11 greps `RunTask.*overrides` in infra *.sh/*.md — even a comment saying "never RunTask overrides" trips it.
 - 2026-12-09 (T-0049 rework, PR #60) — retargeted to main (#59 merged), main merged clean. B1: bootstrap runs only via
   Terraform state machine (pinned task-def ARN with revision, no overrides/input paths); deploy role = StartExecution +
   DescribeExecution only (no RunTask, no bootstrap PassRole). S1: bootstrap exec role excluded from secret-read alert,

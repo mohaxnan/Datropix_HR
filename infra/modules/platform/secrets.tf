@@ -5,7 +5,9 @@
 # Naming: <env-name>/<area>/<secret>
 #   <env>/app/database-url           api runtime DB URL — role app_user (RLS-bound, not superuser)
 #   <env>/app/worker-database-url    worker runtime DB URL — role app_worker
-#   <env>/app/migrator-database-url  URL of app_migrator (owns the schema, still not superuser)
+#   <env>/app/migrator-database-url  URL of app_migrator (owns the schema, still not superuser). Readable ONLY by
+#                                    <env>-bootstrap-exec (T-0063, guardrail G13; production alert migrator_url_read)
+#   Each service has its own execution role that reads only its own URL (ecs.tf).
 #   Roles come from backend/crates/db/bootstrap/roles.sql (ADR-0002 A1.2).
 #   <env>/connectors/*            connector secrets (HR system, ClickUp, Drive) — PRODUCTION ONLY.
 #                                 In a synthetic-data environment they are forbidden: an explicit IAM deny
