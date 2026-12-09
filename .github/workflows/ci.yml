@@ -588,7 +588,9 @@ jobs:
         id: image
         run: |
           drill_image=$(sed -n 's/^image=\(postgres:[^[:space:]]*\)$/\1/p' infra/monitoring/restore-drill/run.sh)
-          mapfile -t ci_images < <(grep -oE 'image: postgres:[^[:space:]]+' .github/workflows/ci.yml | sed 's/^image: //' | sort -u)
+          # Only real YAML keys (line = indentation + "image:"), so this script's own text never counts.
+          mapfile -t ci_images < <(grep -E '^[[:space:]]+image:[[:space:]]+postgres:' .github/workflows/ci.yml \
+            | sed -E 's/^[[:space:]]+image:[[:space:]]+//; s/[[:space:]].*$//' | sort -u)
           echo "run.sh: ${drill_image:-<none>}"; echo "ci.yml: ${ci_images[*]:-<none>}"
           [ -n "$drill_image" ] || { echo "::error::no 'image=postgres:…' line in infra/monitoring/restore-drill/run.sh"; exit 1; }
           [ "${#ci_images[@]}" -eq 1 ] || { echo "::error::expected exactly one Postgres service image in ci.yml, found ${#ci_images[@]}"; exit 1; }

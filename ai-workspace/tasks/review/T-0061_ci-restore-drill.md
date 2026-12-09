@@ -52,6 +52,8 @@ this card, my notebook, my daily report.
   `RESTORE DRILL: PASS`, 7 migrations, 191 fingerprint lines, ≈ 15 s wall clock (init 9 s, backup+restore 1 s).
 - Local tamper @checks `ALTER POLICY tenant_isolation ON demo_notes USING (true)` → exit 1,
   `RESTORE DRILL: FAIL (demo_notes: 2880 rows visible with no tenant set)` = the string the job expects.
+- First CI run (48392392042) RED in "Drill image = the CI Postgres image": the grep matched its own pattern text in
+  ci.yml (2 "images"). Fixed: only real YAML `image:` keys (line starts with indentation + `image:`). Second push.
 - CI run on the PR: see the PR (job `restore-drill` summary table = clean + 2 tampers with seconds). That green run
   is posted on #52 as its live-run evidence.
 
