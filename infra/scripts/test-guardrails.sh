@@ -8,10 +8,14 @@ check="$here/check-guardrails.sh"
 infra="$(cd "$here/.." && pwd)"
 pass=0; failn=0
 
-expect() { # expect <0|1> <name> <dir>
-  local want="$1" name="$2" dir="$3" got
+expect() { # expect <0|1> <name> <dir>; a seeded test named "G<n> ..." must fail with "FAIL G<n>:" in the output
+  local want="$1" name="$2" dir="$3" got gate
   out=$(bash "$check" "$dir" 2>&1); got=$?
   [ "$got" -ne 0 ] && got=1
+  gate="${name%% *}"
+  if [ "$want" = 1 ] && [ "$got" = 1 ] && [[ "$gate" =~ ^G[0-9]+$ ]] && ! grep -q "FAIL $gate:" <<<"$out"; then
+    got="1 (but not from $gate)"
+  fi
   if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "ok   $name";
   else failn=$((failn+1)); echo "FAIL $name (want exit $want, got $got)"; echo "$out" | sed 's/^/     /'; fi
 }
@@ -49,6 +53,97 @@ expect 1 "G6 log group without KMS" "$d"; rm -rf "$d"
 
 d=$(fresh); printf '\nresource "aws_s3_bucket" "naked" {\n  bucket = "x"\n}\n' >> "$d/modules/platform/storage.tf"
 expect 1 "G6 bucket without SSE" "$d"; rm -rf "$d"
+
+# T-0047 G6 per block / per directory: each of these passed the old per-file / tree-wide check.
+d=$(fresh); printf '\nresource "aws_db_instance" "second" {\n  identifier = "x"\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 second DB instance unencrypted in an encrypted file" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_rds_cluster" "x" {\n  cluster_identifier = "x"\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G6 Aurora cluster unencrypted" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/storage_encrypted     = true/storage_encrypted     = var.db_encrypted/' "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted from a variable" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_s3_bucket" "files" {\n  bucket = "x"\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G6 bucket whose SSE config lives in another module" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_s3_bucket" "logs" {\n  bucket = "x"\n}\nresource "aws_s3_bucket_server_side_encryption_configuration" "logs" {\n  bucket = aws_s3_bucket.files.id\n}\n' >> "$d/modules/platform/storage.tf"
+expect 1 "G6 SSE config named like the bucket but pointing elsewhere" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "y" {\n  name = "y"\n  # kms_key_id = aws_kms_key.logs.arn\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group whose kms_key_id is only a comment" "$d"; rm -rf "$d"
+
+# T-0047 G9 exec through a variable / expression, in any directory (not only modules + production).
+d=$(fresh); sed -i 's/enable_execute_command = false/enable_execute_command = var.allow_exec/' "$d/modules/platform/ecs.tf"
+expect 1 "G9 ECS exec from a variable" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/enable_execute_command = false/enable_execute_command = local.debug ? true : false/' "$d/modules/platform/ecs.tf"
+expect 1 "G9 ECS exec from a conditional" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_ecs_service" "dbg" {\n  name                   = "dbg"\n  enable_execute_command = true\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G9 ECS exec on in staging" "$d"; rm -rf "$d"
+
+# T-0047 G10 data-key references outside modules/platform.
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "leak" {\n  statement {\n    actions   = ["kms:Decrypt"]\n    resources = [module.platform.kms_data_key_arn]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 env-level data key Decrypt without ViaService" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "leak" {\n  statement {\n    actions   = ["kms:*"]\n    resources = [var.kms_data_key_arn]\n  }\n}\n' >> "$d/monitoring/alerts.tf"
+expect 1 "G10 kms:* on the data key variable in monitoring" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "leak" {\n  statement {\n    sid       = "BackupServiceDataKey"\n    actions   = ["kms:Decrypt*"]\n    resources = [module.platform.kms_data_key_arn]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 backup exception sid reused outside monitoring/backup.tf" "$d"; rm -rf "$d"
+
+# T-0049 G11 bootstrap-migrate task.
+d=$(fresh); sed -i 's|{ name = "DB_MASTER_PASSWORD", valueFrom = .*|{ name = "DB_MASTER_PASSWORD", value = "x" },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap master password as plain env" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "APP_USER_PASSWORD", valueFrom = .*|{ name = "APP_USER_PASSWORD", value = var.app_user_password },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap role password from a variable" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "DATABASE_MIGRATOR_URL", valueFrom = .*||' "$d/modules/platform/bootstrap.tf"
+sed -i 's|{ name = "APP_ENV", value = var.environment },|{ name = "APP_ENV", value = var.environment },\n      { name = "DATABASE_MIGRATOR_URL", value = local.url },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap migrator URL moved to environment" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|  # no task_role_arn on purpose.*|  task_role_arn = aws_iam_role.execution.arn|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap task gets a task role" "$d"; rm -rf "$d"
+
+# PR #60 review B1: the deploy role must not run the task itself, only start the pinned state machine.
+d=$(fresh); sed -i 's|      actions   = \["states:StartExecution"\]|      actions   = ["states:StartExecution", "ecs:RunTask"]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role regains ecs:RunTask" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|      resources = \[aws_sfn_state_machine.bootstrap_migrate\[0\].arn\]|      resources = [aws_sfn_state_machine.bootstrap_migrate[0].arn, aws_iam_role.bootstrap_execution[0].arn]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role references the bootstrap execution role" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|      resources = \[aws_sfn_state_machine.bootstrap_migrate\[0\].arn\]|      resources = ["*"]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role may start any state machine" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|    resources = \[aws_ecs_task_definition.bootstrap_migrate\[0\].arn\]|    resources = ["arn:${local.partition}:ecs:${local.region}:${local.account_id}:task-definition/${local.bootstrap_family}:*"]|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 state machine role may RunTask any revision of the family" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|          TaskDefinition = aws_ecs_task_definition.bootstrap_migrate\[0\].arn|          TaskDefinition = aws_ecs_task_definition.bootstrap_migrate[0].family|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 state machine runs the family, not the pinned revision" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|          LaunchType     = "FARGATE"|          LaunchType     = "FARGATE"\n          Overrides      = { ContainerOverrides = [] }|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 state machine passes Overrides" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|          LaunchType     = "FARGATE"|          "Overrides.$"  = "$.overrides"|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 state machine reads overrides from the execution input" "$d"; rm -rf "$d"
+
+# Review S2: image contract pinned in the task definition.
+d=$(fresh); sed -i '/entryPoint             = \[var.bootstrap_migrate_entrypoint\]/d' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap task without entryPoint" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "APP_ENV", value = var.environment },|{ name = "APP_ENV", value = var.environment },\n      { name = "PGSSLMODE", value = "prefer" },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap task sets a libpq TLS variable" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "APP_ENV", value = var.environment },|{ name = "APP_ENV", value = var.environment },\n      { name = "RUST_LOG", value = "sqlx=trace" },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap task sets its log level" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\naws ecs run-task --cluster c --task-definition dxhr-staging-bootstrap-migrate --overrides file://o.json\n' >> "$d/deploy/README.md"
+expect 1 "G11 run-task with overrides in a runbook" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_secretsmanager_secret_version" "x" {\n  secret_id        = "x"\n  secret_string_wo = "hunter2hunter2"\n}\n' >> "$d/modules/platform/secrets.tf"
+expect 1 "G4 literal write-only secret value" "$d"; rm -rf "$d"
 
 d=$(fresh); sed -i '/kms_key_arn = var.kms_data_key_arn/d' "$d/monitoring/backup.tf"
 expect 1 "G8 backup vault without KMS" "$d"; rm -rf "$d"
@@ -104,7 +199,7 @@ if [ -d "$infra/envs/production" ]; then
   expect 1 "G7 read replica in modules/platform" "$d"; rm -rf "$d"
 
   # AWS provider v6 resource-level region override
-  d=$(fresh); printf '\nresource "aws_s3_bucket" "elsewhere" {\n  region = "eu-west-1"\n  bucket = "x"\n}\nresource "aws_s3_bucket_server_side_encryption_configuration" "elsewhere" {\n  bucket = "x"\n}\n' >> "$d/modules/platform/storage.tf"
+  d=$(fresh); printf '\nresource "aws_s3_bucket" "elsewhere" {\n  region = "eu-west-1"\n  bucket = "x"\n}\nresource "aws_s3_bucket_server_side_encryption_configuration" "elsewhere" {\n  bucket = aws_s3_bucket.elsewhere.id\n}\n' >> "$d/modules/platform/storage.tf"
   expect 1 "G7 resource-level region override" "$d"; rm -rf "$d"
 
   # Hard deny-list removed from the region validation
@@ -142,6 +237,13 @@ if [ -d "$infra/envs/production" ]; then
 
   d=$(fresh); sed -i 's/logging = "NONE"/logging = "DEFAULT"/' "$d/modules/platform/ecs.tf"
   expect 1 "G9 exec session logging on" "$d"; rm -rf "$d"
+
+  # Review S1: bootstrap exec role excluded from the secret-read alert, but its replacement alert dropped.
+  d=$(fresh); sed -i '/    bs_run      = aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.name/d' "$d/envs/production/break_glass.tf"
+  expect 1 "G11 bootstrap run-outside-state-machine alert has no target" "$d"; rm -rf "$d"
+
+  d=$(fresh); sed -i 's/"bootstrap_definition_changed"/"bootstrap_changed_renamed"/' "$d/envs/production/break_glass.tf"
+  expect 1 "G11 bootstrap definition-changed alert missing" "$d"; rm -rf "$d"
 fi
 
 echo "guardrail tests: $pass passed, $failn failed"

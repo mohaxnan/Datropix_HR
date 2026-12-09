@@ -242,11 +242,20 @@ resource "aws_cloudwatch_event_rule" "break_glass_assumed" {
   })
 }
 
-# Any human (not the ECS execution role) reading an app or master DB secret.
+# Any human (not one of the two ECS execution roles) reading an app or master DB secret.
+# The bootstrap execution role reads the master secret on EVERY deploy (bootstrap-migrate runs before each
+# service roll), so it is excluded here (review S1) and watched by the two bootstrap rules below instead:
+# that role can only be used by the Terraform-pinned task, and only the state machine may run it.
+locals {
+  bootstrap_exec_role = "${local.name}-bootstrap-exec"
+  bootstrap_sfn_role  = "${local.name}-bootstrap-sfn"
+  bootstrap_family    = "${local.name}-bootstrap-migrate"
+}
+
 resource "aws_cloudwatch_event_rule" "secret_read_by_human" {
   name        = "${local.name}-secret-read-by-human"
   state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description = "GetSecretValue by an assumed role other than the ECS execution role (incl. the break-glass task start)"
+  description = "GetSecretValue by an assumed role other than the ECS / bootstrap execution roles (incl. the break-glass task start)"
   event_pattern = jsonencode({
     source        = ["aws.secretsmanager"]
     "detail-type" = ["AWS API Call via CloudTrail"]
@@ -254,9 +263,49 @@ resource "aws_cloudwatch_event_rule" "secret_read_by_human" {
       eventName = ["GetSecretValue"]
       userIdentity = {
         sessionContext = {
-          sessionIssuer = { userName = [{ "anything-but" = "${local.name}-ecs-execution" }] }
+          sessionIssuer = { userName = [{ "anything-but" = ["${local.name}-ecs-execution", local.bootstrap_exec_role] }] }
         }
       }
+    }
+  })
+}
+
+# The bootstrap task (master secret) started by anyone but its state machine: RunTask/StartTask of the
+# bootstrap family by any other role, the root user or an IAM user. Silent on a normal deploy.
+resource "aws_cloudwatch_event_rule" "bootstrap_run_outside_state_machine" {
+  name        = "${local.name}-bootstrap-run-outside-state-machine"
+  state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
+  description = "bootstrap-migrate (RDS master secret) started by someone other than its Step Functions role"
+  event_pattern = jsonencode({
+    source        = ["aws.ecs"]
+    "detail-type" = ["AWS API Call via CloudTrail"]
+    detail = {
+      eventName         = ["RunTask", "StartTask"]
+      requestParameters = { taskDefinition = [{ wildcard = "*${local.bootstrap_family}*" }] }
+      "$or" = [
+        { userIdentity = { sessionContext = { sessionIssuer = { userName = [{ "anything-but" = local.bootstrap_sfn_role }] } } } },
+        { userIdentity = { type = ["Root", "IAMUser"] } },
+      ]
+    }
+  })
+}
+
+# What the bootstrap task or its state machine runs changed outside the deploy: a new revision of the
+# family (incl. one that passes the bootstrap execution role), or the state machine edited/deleted.
+# Fires on a Terraform apply that bumps the bootstrap image too: expected then, a reviewed change.
+resource "aws_cloudwatch_event_rule" "bootstrap_definition_changed" {
+  name        = "${local.name}-bootstrap-definition-changed"
+  state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
+  description = "New bootstrap-migrate task revision or a changed bootstrap state machine (expected only on a Terraform apply)"
+  event_pattern = jsonencode({
+    source        = ["aws.ecs", "aws.states"]
+    "detail-type" = ["AWS API Call via CloudTrail"]
+    detail = {
+      "$or" = [
+        { eventName = ["RegisterTaskDefinition"], requestParameters = { family = [local.bootstrap_family] } },
+        { eventName = ["RegisterTaskDefinition"], requestParameters = { executionRoleArn = [{ wildcard = "*:role/${local.bootstrap_exec_role}" }] } },
+        { eventName = ["UpdateStateMachine", "DeleteStateMachine"], requestParameters = { stateMachineArn = [{ wildcard = "*:stateMachine:${local.bootstrap_family}" }] } },
+      ]
     }
   })
 }
@@ -283,6 +332,8 @@ resource "aws_cloudwatch_event_target" "break_glass" {
     assumed     = aws_cloudwatch_event_rule.break_glass_assumed.name
     secret      = aws_cloudwatch_event_rule.secret_read_by_human.name
     secret_root = aws_cloudwatch_event_rule.secret_read_by_root_or_user.name
+    bs_run      = aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.name
+    bs_changed  = aws_cloudwatch_event_rule.bootstrap_definition_changed.name
   }
   rule      = each.value
   target_id = "alerts"

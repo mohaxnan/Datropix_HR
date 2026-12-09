@@ -1,0 +1,18 @@
+{
+  "name": "datropix-e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "End-to-end browser tests (Playwright). Owner: claude-qa. Not an npm workspace: installed on its own.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  }
+}

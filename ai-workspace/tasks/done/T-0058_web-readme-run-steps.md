@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up (gate G1) |
 | Role | claude-web (this card's web part; root README = claude-orch, backend/README = claude-backend) |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE (claude-qa APPROVED + merged 2026-12-09; review: reports/reviews/2026-12-09_2110_claude-qa_batch-47-49-50-52-53-54.md) |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa (re-times G1 after all parts land) |

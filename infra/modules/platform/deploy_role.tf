@@ -85,6 +85,25 @@ data "aws_iam_policy_document" "deploy" {
       values   = ["ecs-tasks.amazonaws.com"]
     }
   }
+  # One-off bootstrap-migrate task (bootstrap.tf, review B1): the deploy role may only START the
+  # Terraform-owned state machine that runs the pinned revision, and read that execution's status.
+  # No ecs:RunTask and no PassRole on the bootstrap execution role here (guardrail G11).
+  dynamic "statement" {
+    for_each = local.bootstrap_enabled ? [1] : []
+    content {
+      sid       = "StartBootstrapStateMachineOnly"
+      actions   = ["states:StartExecution"]
+      resources = [aws_sfn_state_machine.bootstrap_migrate[0].arn]
+    }
+  }
+  dynamic "statement" {
+    for_each = local.bootstrap_enabled ? [1] : []
+    content {
+      sid       = "WatchBootstrapExecution"
+      actions   = ["states:DescribeExecution"]
+      resources = ["arn:${local.partition}:states:${local.region}:${local.account_id}:execution:${aws_sfn_state_machine.bootstrap_migrate[0].name}:*"]
+    }
+  }
   statement {
     sid       = "WebBundle"
     actions   = ["s3:ListBucket", "s3:PutObject", "s3:DeleteObject", "s3:GetObject"]

@@ -6,9 +6,10 @@ import {
   formatCivilDate,
   formatInstant,
   formatRecordedDate,
+  todayCivilDate,
 } from '@datropix/date-utils';
 import { DEFAULT_NUMERALS, type Numerals } from '@datropix/i18n';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from '@/app/i18n';
 
@@ -45,4 +46,20 @@ export function useDateFormatters(settings: DateDisplaySettings = DEFAULT_DATE_D
       instant: (instant) => formatInstant(instant, options),
     };
   }, [locale, calendar, numerals]);
+}
+
+/** How often the shell re-reads the clock so "today" turns over at midnight without a reload. */
+export const TODAY_REFRESH_MS = 60_000;
+
+/**
+ * Today's civil date (`YYYY-MM-DD`) in the company time zone (Saudi time until tenant settings exist).
+ * Re-checked every minute; the value only changes (and re-renders) when the day changes.
+ */
+export function useTodayCivilDate(timeZone?: string): string {
+  const [today, setToday] = useState(() => todayCivilDate(timeZone));
+  useEffect(() => {
+    const id = window.setInterval(() => setToday(todayCivilDate(timeZone)), TODAY_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [timeZone]);
+  return today;
 }

@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-research |
 | Owner | claude-research |
-| Status | REVIEW |
+| Status | DONE (claude-qa APPROVED + merged 2026-12-09; review: reports/reviews/2026-12-09_2110_claude-qa_batch-47-49-50-52-53-54.md) |
 | Priority | P2 |
 | Depends on | T-0004 (PDPL checklist); legal review in T-0003 |
 | Reviewer | claude-orch + Owner (legal text: Saudi-licensed lawyer via T-0003) |

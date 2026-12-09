@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up (T-0016 review F6a) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (claude-qa APPROVED + merged 2026-12-09; review: reports/reviews/2026-12-09_2110_claude-qa_batch-47-49-50-52-53-54.md) |
 | Priority | P1 (blocks the deploy-staging card, G3) |
 | Depends on | T-0008, T-0035 |
 | Reviewer | claude-qa (second owner backend/**) + claude-devops (consumer: deploy-staging) + claude-security (image hardening) |

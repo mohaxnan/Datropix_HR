@@ -57,6 +57,7 @@ jobs:
     outputs:
       heavy: ${{ steps.classify.outputs.heavy }}
       infra: ${{ steps.classify.outputs.infra }}
+      e2e: ${{ steps.classify.outputs.e2e }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,11 +73,12 @@ jobs:
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "heavy=true" >> "$GITHUB_OUTPUT"
             echo "infra=true" >> "$GITHUB_OUTPUT"
-            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac + e2e (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           git diff -z --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.z"
-          docs=0; other=0; infra=0
+          docs=0; other=0; infra=0; e2e=0
           while IFS= read -r -d '' path; do
             case "$path" in
               *$'\n'*) other=$((other + 1)) ;;               # odd names never count as docs
@@ -87,6 +89,11 @@ jobs:
             # or when this workflow changes (the job itself may have been edited).
             case "$path" in
               infra/*|.github/workflows/ci.yml) infra=$((infra + 1)) ;;
+            esac
+            # e2e (T-0051) runs when the web app, a shared package, the suite itself, the root npm manifest /
+            # lockfile / Node version, or this workflow changes — and the PR is not docs-only (rule below).
+            case "$path" in
+              web/*|packages/*|tests/e2e/*|package.json|package-lock.json|.nvmrc|.github/workflows/ci.yml) e2e=$((e2e + 1)) ;;
             esac
           done < "$RUNNER_TEMP/changed.z"
           echo "changed paths: docs=$docs other=$other infra=$infra"
@@ -102,9 +109,18 @@ jobs:
             echo "heavy=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=rust / node / contract NOT NEEDED::all $docs changed path(s) are under ai-workspace/ or *.md. ci-gate lists them as NOT NEEDED (not as passed)."
             echo "### Change scope: docs-only ($docs path(s) under ai-workspace/ or *.md) → rust, node, contract NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
+            e2e=0   # docs-only PRs skip e2e like the other heavy jobs
           else
             echo "heavy=true" >> "$GITHUB_OUTPUT"
             echo "### Change scope: $other non-docs path(s), $docs docs path(s) → full pipeline" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$e2e" -gt 0 ]; then
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $e2e path(s) under web/, packages/, tests/e2e/, root npm files or ci.yml → e2e runs" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "e2e=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=e2e NOT NEEDED::no path under web/, packages/, tests/e2e/ (nor root package*.json, .nvmrc, ci.yml) changed, or docs-only. ci-gate lists e2e as NOT NEEDED (not as passed)."
+            echo "### Change scope: web/, packages/, tests/e2e/ untouched (or docs-only) → e2e NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   rust:
@@ -326,6 +342,70 @@ jobs:
         if: steps.ws.outputs.count != '0'
         run: npm run build --workspaces --if-present
 
+  # Browser E2E (T-0051, Phase 1 gate G4): the Playwright suite in tests/e2e (owner claude-qa) on chromium.
+  # The suite starts the web dev server itself (playwright.config.ts, 127.0.0.1:5199); the API is not needed.
+  # Browsers are cached by the suite's lockfile hash (= the pinned Playwright version). Retries stay 0 (config).
+  # Reports go up as artifacts: the HTML report + traces/screenshots of the web app with synthetic UI only,
+  # no env values, no tokens (this job has no secrets.* and a read-only token that is never persisted).
+  e2e:
+    name: e2e
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tests/e2e/package-lock.json
+
+      - name: Install root workspaces + the e2e package (exactly the lockfiles)
+        run: |
+          npm ci
+          npm --prefix tests/e2e ci
+          echo "PLAYWRIGHT_VERSION=$(npm --prefix tests/e2e exec -- playwright --version | awk '{print $2}')" >> "$GITHUB_ENV"
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright   # Playwright's default browser folder on Linux
+          key: playwright-${{ runner.os }}-chromium-${{ env.PLAYWRIGHT_VERSION }}-${{ hashFiles('tests/e2e/package-lock.json') }}
+
+      - name: Install chromium (download on cache miss) + its OS libraries
+        env:
+          CACHE_HIT: ${{ steps.pw-cache.outputs.cache-hit }}
+        run: |
+          if [ "$CACHE_HIT" = "true" ]; then
+            echo "chromium $PLAYWRIGHT_VERSION from cache; OS libraries only"
+            npm --prefix tests/e2e exec -- playwright install-deps chromium
+          else
+            npm --prefix tests/e2e exec -- playwright install --with-deps chromium
+          fi
+
+      - name: Run tests/e2e (chromium)
+        run: npm --prefix tests/e2e test -- --project=chromium
+
+      - name: Upload the Playwright report + test results
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report
+          path: |
+            tests/e2e/playwright-report/
+            tests/e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   contract:
     name: contract
     needs: changes
@@ -371,7 +451,7 @@ jobs:
 
   # IaC checks (T-0042, infra/AREA.md §5). Fully OFFLINE: no cloud credentials, no secrets.*, no state, no
   # backend (init -backend=false); `terraform test` plans with the mock providers in envs/<env>/tests/.
-  # Same checks as infra/scripts/validate.sh + test-guardrails.sh (G1–G10, each proven by a seeded violation),
+  # Same checks as infra/scripts/validate.sh + test-guardrails.sh (G1–G11, each proven by a seeded violation),
   # but with a native Terraform binary instead of Docker. Runs only when infra/ or this file changed.
   iac:
     name: iac
@@ -446,7 +526,7 @@ jobs:
             echo "| \`$dir\` | ok ($lockmsg) | PASS | $tested |" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      - name: Guardrails G1–G10 (real infra passes, every seeded violation fails)
+      - name: Guardrails G1–G11 (real infra passes, every seeded violation fails)
         run: |
           set +e
           bash infra/scripts/test-guardrails.sh | tee "$RUNNER_TEMP/guardrails.log"
@@ -615,7 +695,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, node, contract, iac, repo-guards, private-paths, touched-areas]
+    needs: [changes, rust, node, e2e, contract, iac, repo-guards, private-paths, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -626,6 +706,7 @@ jobs:
           verdicts=$(jq -r '
             (.changes.result == "success" and .changes.outputs.heavy == "false") as $docs_only
             | (.changes.result == "success" and .changes.outputs.infra == "false") as $no_infra
+            | (.changes.result == "success" and .changes.outputs.e2e == "false") as $no_e2e
             | to_entries[]
             | .key as $job | .value.result as $result
             | if $result == "success" then "\($job)\tPASS"
@@ -633,6 +714,8 @@ jobs:
                 then "\($job)\tNOT NEEDED (docs-only change: ai-workspace/ or *.md)"
               elif $result == "skipped" and $no_infra and $job == "iac"
                 then "\($job)\tNOT NEEDED (infra/ untouched)"
+              elif $result == "skipped" and $no_e2e and $job == "e2e"
+                then "\($job)\tNOT NEEDED (web/, packages/, tests/e2e/ untouched or docs-only)"
               else "\($job)\tFAIL (\($result))"
               end' <<<"$RESULTS")
           {
@@ -647,5 +730,5 @@ jobs:
             exit 1
           fi
           if grep -q $'\tNOT NEEDED' <<<"$verdicts"; then
-            echo "::notice title=ci-gate passed WITHOUT some jobs::the jobs marked NOT NEEDED above did not run (docs-only change and/or infra/ untouched)."
+            echo "::notice title=ci-gate passed WITHOUT some jobs::the jobs marked NOT NEEDED above did not run (docs-only change, infra/ untouched and/or web/packages/tests-e2e untouched)."
           fi
