@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (T-0047 + T-0049)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (#41/#42 main merge)
 
 ## 0e. Quick state (2026-12-10, #41 main-merge after round 6 approval — newest)
 - #41 merged main (e2e job #72 + iac rows): conflicts AREA.md / ci.yml / this notebook, resolved by keeping both
@@ -233,6 +233,13 @@
 - 2026-12-09 (Owner via orch): fix round 2 on #28/#29/#30 per claude-qa (main merge + AREA.md, step 7, CI issue;
   restore outputs; hard KSA region check, G7 paths, alert_emails), push once, "fixed:" comments, no merge.
 
+- 2026-12-09 (Owner via orch): T-0042, T-0043, T-0044 back to back, stacked (.github/**), push once, no merge, do NOT
+  edit BOARD.md (PROTOCOL §5, PR #36) — only my card files.
+
+- 2026-12-09 (Owner via orch): fix #41 per QA + security (missed switch-off forms, detail in private security report
+  2026-12-09 — never copy it here), AC line on T-0044 card, merge fixed #41 into #42, propose clippy.toml second
+  reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
+
 ## 9. Session log
 - 2026-12-10 — #41 (approved round 6) merged main (e2e #72 + iac rows), conflicts resolved keeping both sides;
   #42 merged the new #41 head. One push each; merge-only delta comments on #41/#42. Not merged.
@@ -242,6 +249,21 @@
 - 2026-12-09 late — T-0043 round 5 (security R4-1 / qa M1: pin dropped --config, ignored ENV): full-command pin +
   fail-closed Dockerfile parser + neutral fixture; 49/49 (70/70 on #42 stack); all 7 reviewer probes now red.
   #42 updated (merge). Pushed once; comment on #41. Not merged.
+- 2026-12-09 (T-0043 round 2, worktree `claude-devops-t0042`) — clippy guard now lexes Rust (comments/strings blanked),
+  never-allows rustc `warnings`, `$`-built lint attrs + lint names outside attributes, `#[path]`, TOML lints in any
+  spelling, repo-root `.cargo/config`; 18/18 tests. T-0044: AC line for lockfile fixture; fixed T-0043 merged in
+  (docs-row conflicts only), 27/27 across both suites. T-0044 branch is checked out in worktree `claude-devops` →
+  worked detached and pushed by ref; that worktree's local branch is now BEHIND origin (pull before using it).
+  Lesson: `$(#[$meta])*` pass-through is a normal idiom (kernel ids.rs) — don't flag `#[$x]`, scan the caller's tokens.
+- 2026-12-09 (CI guards) — T-0042 PR #40 (job `iac`: offline fmt/validate/test every infra dir + guardrails, in
+  ci-gate, NOT NEEDED when infra/ untouched; demo red PR #43), T-0043 PR #41 (job `repo-guards`: clippy
+  disallowed_* switch-offs only on the ci.yml allow-list, 13 tests), T-0044 PR #42 (@datropix/* must be workspace
+  links in every lockfile, 9 tests; Owner: claim npm scope). Cards were not on main (PR #36 open) → added in review/
+  on my branches; orch removes the backlog/ copies when syncing. Follow-up: infra/AREA.md line "IaC checks do NOT
+  run in CI yet" → job `iac` (needs infra/** lock).
+  Lesson: `terraform validate` on a module with `configuration_aliases` fails standalone ("Provider configuration
+  not present") → validate it through the env roots. Lesson: this session could not run docker/terraform or bash
+  scripts in the worktree (approval needed) → `node --test` with absolute paths works; CI is the Terraform proof.
 - 2026-12-09 (T-0049 rework, PR #60) — retargeted to main (#59 merged), main merged clean. B1: bootstrap runs only via
   Terraform state machine (pinned task-def ARN with revision, no overrides/input paths); deploy role = StartExecution +
   DescribeExecution only (no RunTask, no bootstrap PassRole). S1: bootstrap exec role excluded from secret-read alert,
