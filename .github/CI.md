@@ -37,15 +37,24 @@ Workflow `.github/workflows/deploy-staging.yml`, separate from the merge gate (n
 | `pull_request` touching `backend/Dockerfile`, `backend/.dockerignore`, `infra/deploy/**` or the workflow | dry run |
 | `workflow_dispatch` | dry run by default; `dry_run: false` = live, from `main` only, still needs `STAGING_DEPLOY_ENABLED` |
 
-- `plan` decides the mode and the commit (the CI run's `head_sha`, 40 hex). `dry-run` runs the deploy script tests,
-  builds and checks the images (`infra/deploy/build-images.sh`: linux/amd64, USER 65532:65532, no credential-like
-  variable in the image) and prints the deploy plan (`DRY_RUN=1`, placeholder targets) — no AWS, no id-token.
-- `deploy` (environment `staging`, `id-token: write`): checks the variables are set and the region is
-  `me-central-1`, builds + checks the images, builds the web bundle, gets 1 h OIDC credentials
-  (`aws-actions/configure-aws-credentials` v6.3.2, account id masked) and runs `infra/deploy/deploy.sh staging <sha>`:
-  push → bootstrap state machine (no input) must be `SUCCEEDED` → new task-definition revisions (image +
-  `APP_VERSION=<sha>`) → services stable → `GET <STAGING_API_URL>/health` must answer `version` = `<sha>` → web.
-- Never cancelled half-way (one `deploy-staging` concurrency group); PR dry runs cancel their older run.
+- `plan` decides the mode and the commit (the CI run's `head_sha`, 40 hex; the run must come from this repository).
+  Live additionally needs: the SHA is still the head of `main` (else skipped — no out-of-order rollback) and the
+  GitHub environment `staging` allows deployments from branch `main` ONLY (read via the API; missing/unreadable rule
+  = error, fail closed). That branch rule is an **Owner setting** and must be set before `STAGING_DEPLOY_ENABLED=true`.
+- `build` (**no id-token**, no environment): deploy + build + load script tests, images (`build-images.sh`:
+  linux/amd64, USER 65532:65532, `--build-arg APP_VERSION=<sha>` compiled into the api, no credential-like variable
+  in the image), `npm ci` + web build. Saves both as a 1-day artifact; the image ids go out as a job output.
+- `dry-run` (no AWS, no id-token): loads the artifact, checks the image ids (`load-images.sh`) and prints the deploy
+  plan (`DRY_RUN=1`, placeholder targets).
+- `deploy` (environment `staging`, `id-token: write`, runs **no npm and no build**): checks the variables are set and
+  the region is `me-central-1`, loads the artifact and checks the image ids against the build job output, gets 1 h
+  OIDC credentials (`aws-actions/configure-aws-credentials` v6.3.2, account id masked) and runs
+  `infra/deploy/deploy.sh staging <sha>`: push → bootstrap state machine (no input) must be `SUCCEEDED` → new
+  task-definition revisions (image + informational `APP_VERSION` env) → services stable →
+  `GET <STAGING_API_URL>/health` must answer `version` = `<sha>` (compiled in) → web.
+- Never cancelled half-way (one `deploy-staging` concurrency group); PR dry runs cancel their older run; manual dry
+  runs have their own group so they never replace a queued live deploy.
+- Known gap before enabling: new-release migrations do not run (pinned bootstrap image) — card T-0053 § Blockers.
 - No `secrets.*`: only `vars.*`. Production is not in this workflow.
 - Cost: a dry run builds both images from scratch (no layer cache, ~10 min). Follow-up if it hurts: BuildKit `gha` cache.
 

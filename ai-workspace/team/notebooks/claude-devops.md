@@ -1,6 +1,16 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (#41/#42 main merge)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0053 rework)
+
+## 0g. Quick state (2026-12-10 07:00, T-0053 rework after qa+security CHANGES REQUESTED — newest)
+- #90 reworked: `build-images.sh --build-arg APP_VERSION=<sha>` (T-0064/#85 compiles it in; runtime env only
+  informational). Workflow `plan → build (no id-token: npm/web/docker, artifact + image ids) → dry-run | deploy
+  (OIDC only, load-images.sh checks ids)`. `plan` live gate: env `staging` locked to branch `main` (API, fail closed;
+  OWNER sets the rule), SHA = head of main, run from this repo. test-deploy.sh 19 cases.
+- BLOCKERS before STAGING_DEPLOY_ENABLED: Owner env branch rule; new-release migrations (issue
+  2026-12-10_0700 → orch card); #85 merged; T-0054 apply.
+- #91 = #90 head merged in (AREA.md conflict resolved). Lesson: in this session bash script execution in the worktree
+  needs interactive approval → CI is the test evidence; say so in the card.
 
 ## 0f. Quick state (2026-12-10, T-0053 + T-0063 session — newest)
 - Infra worktree `C:\dev\Datropix_HR-wt\claude-devops-infra`: `task/T-0053-deploy-staging` (off main 543e5c8) →

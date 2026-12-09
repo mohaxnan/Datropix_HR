@@ -5,9 +5,15 @@
 #   1. push the api/worker images (built for linux/amd64, user 65532 — infra/deploy/build-images.sh)
 #   2. run DB bootstrap + migrations: start the Terraform-owned state machine (T-0049) with NO input and
 #      wait for it; a failed migration stops the release before any service changes
+#      NOTE: the state machine runs the Terraform-pinned bootstrap image (T-0049), NOT the image of <tag>.
+#      Migrations added in this release therefore do not run here yet — a blocker for STAGING_DEPLOY_ENABLED
+#      (card T-0053 § Blockers for enabling, follow-up card requested from claude-orch).
 #   3. register a new task-definition revision per service (latest revision, only the image and the
-#      APP_VERSION variable change; the container user must be 65532:65532) and roll the service
+#      APP_VERSION variable change; the container user must be 65532:65532) and roll the service.
+#      The APP_VERSION env var is INFORMATIONAL only (ECS console / logs): /health reports the version
+#      compiled into the binary (build-images.sh --build-arg APP_VERSION, T-0064), which the env cannot change.
 #   4. wait until the services are stable, then check GET <API_BASE_URL>/health answers version = <tag>
+#      (the compare stays fully quoted: [ "$seen" = "$tag" ])
 #   5. upload the web bundle and invalidate index.html
 #
 # Usage: infra/deploy/deploy.sh <staging|production> <image-tag>
@@ -39,7 +45,8 @@ case "$env_name" in
   *) echo "unknown environment: $env_name" >&2; exit 2 ;;
 esac
 
-if ! grep -Eq '^[A-Za-z0-9._-]{1,128}$' <<<"$tag"; then
+# Whole-string match (grep would pass an embedded newline line by line). 1–64 = the api's APP_VERSION rule.
+if ! [[ $tag =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
   echo "invalid image tag: $tag" >&2; exit 2
 fi
 
@@ -121,7 +128,8 @@ for svc in $services; do
     echo "DRY_RUN: register $family with image $repo:$tag (APP_VERSION=$tag, user $want_user) and update service $svc"
     continue
   fi
-  # Take the latest revision (it carries Terraform's current settings) and swap only the image + APP_VERSION.
+  # Take the latest revision (it carries Terraform's current settings) and swap only the image + APP_VERSION
+  # (informational env; the served version is compiled in).
   aws ecs describe-task-definition --task-definition "$family" --query taskDefinition --output json > "$work/$family.current.json"
   if ! jq -e --arg svc "$svc" --arg user "$want_user" \
       '[.containerDefinitions[] | select(.name == $svc)] | length == 1 and .[0].user == $user' \

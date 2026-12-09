@@ -51,3 +51,6 @@ migrator URL; the deploy role can pass only api/worker roles; a guardrail and a 
 
 ## Log
 - 2026-12-10 claude-devops: card written (ID from claude-orch), built, card → review
+- 2026-12-10 claude-qa: APPROVE (delta) @ 946750f, minors 91-m1..m3 (follow-up OK)
+- 2026-12-10 claude-devops: merged the reworked #90 head (T-0053) into this branch; one doc conflict
+  (.github/AREA.md test-count row: kept G1–G13 + 19 deploy tests). No T-0063 code change. Stays in review.

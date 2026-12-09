@@ -139,5 +139,80 @@ check "state machine that is not *-bootstrap-migrate → exit 2" '[ "$code" -eq 
 run_deploy "$stubs/deny" staging "$SHA" DRY_RUN=1 API_BASE_URL=http://api.example.test
 check "plain-http API_BASE_URL → exit 2" '[ "$code" -eq 2 ]'
 
+run_deploy "$stubs/deny" staging "$SHA"$'\n'"evil" DRY_RUN=1
+check "tag with an embedded newline → exit 2 (whole-string match)" '[ "$code" -eq 2 ]'
+
+run_deploy "$stubs/deny" staging "$(printf 'a%.0s' {1..65})" DRY_RUN=1
+check "tag longer than 64 (api APP_VERSION limit) → exit 2" '[ "$code" -eq 2 ]'
+
+# ---------- build-images.sh (stub docker: records each build argv element on its own line) ----------
+build="$here/build-images.sh"
+bstubs="$(mktemp -d)"
+cat > "$bstubs/docker" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = "buildx" ]; then echo "BUILD" >> "$STUB_LOG"; for a in "$@"; do printf 'arg:%s\n' "$a" >> "$STUB_LOG"; done; exit 0; fi
+if [ "$1 $2" = "image inspect" ]; then
+  case "$*" in
+    *Architecture*) echo amd64 ;; *Os*) echo linux ;; *Config.User*) echo "${STUB_IMG_USER:-65532:65532}" ;;
+    *Config.Env*) echo "PATH=/usr/bin" ;;
+  esac; exit 0
+fi
+exit 0
+STUB
+chmod +x "$bstubs/docker"
+# run_build <tag> [VAR=value ...] → sets $out, $code, $log, $sdir
+run_build() {
+  local tg="$1"; shift
+  sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"
+  out=$(env PATH="$bstubs:$PATH" STUB_LOG="$log" "$@" bash "$build" "$tg" 2>&1)
+  code=$?
+}
+
+run_build "$SHA"
+check "build passes --build-arg APP_VERSION=<tag> to every service build (api /health version, T-0064)" '
+  [ "$code" -eq 0 ] && [ "$(grep -c "^BUILD$" "$log")" -eq 2 ] &&
+  [ "$(grep -cx "arg:APP_VERSION=$SHA" "$log")" -eq 2 ] &&
+  [ "$(grep -cx "arg:--build-arg" "$log")" -eq 2 ] &&
+  [ "$(grep -cx "arg:--platform" "$log")" -eq 2 ] && grep -qx "arg:linux/amd64" "$log"'
+
+run_build "$SHA" STUB_IMG_USER=root
+check "build: image USER root → exit 1" '[ "$code" -ne 0 ] && grep -q "USER is" <<<"$out"'
+
+run_build "$SHA"$'\n'"evil"
+check "build: tag with an embedded newline → exit 2, nothing built" '[ "$code" -eq 2 ] && ! grep -q BUILD "$log"'
+
+# ---------- load-images.sh (deploy job side: artifact must be exactly what the build job built) ----------
+loader="$here/load-images.sh"
+cat > "$bstubs/docker" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = "load" ]; then cat >/dev/null; echo "LOAD" >> "$STUB_LOG"; exit 0; fi
+if [ "$1 $2" = "image inspect" ]; then
+  case "$*" in
+    *.Id*) echo "${STUB_IMG_ID}" ;; *Architecture*) echo amd64 ;; *Config.User*) echo 65532:65532 ;;
+  esac; exit 0
+fi
+exit 0
+STUB
+chmod +x "$bstubs/docker"
+ID_A="sha256:$(printf 'a%.0s' {1..64})"; ID_B="sha256:$(printf 'b%.0s' {1..64})"
+# run_load <ids> [VAR=value ...] → sets $out, $code, $log, $sdir
+run_load() {
+  local idl="$1"; shift
+  sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"; mkdir -p "$sdir/rel/images"
+  for s in api worker; do echo x | gzip > "$sdir/rel/images/$s.tar.gz"; done
+  out=$(env PATH="$bstubs:$PATH" STUB_LOG="$log" STUB_IMG_ID="$ID_A" "$@" bash "$loader" "$sdir/rel" "$SHA" "$idl" 2>&1)
+  code=$?
+}
+
+run_load "api=$ID_A worker=$ID_A"
+check "load: recorded ids match → exit 0, both loaded" '[ "$code" -eq 0 ] && [ "$(grep -c LOAD "$log")" -eq 2 ]'
+
+run_load "api=$ID_B worker=$ID_A"
+check "load: artifact image id differs from the build job id → exit 1" '[ "$code" -ne 0 ] && grep -q "differs" <<<"$out"'
+
+run_load "api=not-an-id"
+check "load: malformed id entry → exit 2" '[ "$code" -eq 2 ]'
+rm -rf "$bstubs"
+
 echo "deploy tests: $pass passed, $failn failed"
 [ "$failn" -eq 0 ]

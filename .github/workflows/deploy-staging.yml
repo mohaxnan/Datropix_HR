@@ -1,8 +1,13 @@
 # Deploy staging on every merge to main (T-0053). Design: .github/CI.md § deploy-staging, infra/deploy/README.md.
 #
 # Trigger: the CI workflow finished SUCCESSFULLY for a push to main → build the api/worker images of exactly
-# that commit (linux/amd64, user 65532), push them to ECR, run DB bootstrap + migrations through the Terraform
-# state machine (T-0049), roll the ECS services, and check that GET /health answers version = the commit SHA.
+# that commit (linux/amd64, user 65532, APP_VERSION=<sha> compiled in), push them to ECR, run DB bootstrap +
+# migrations through the Terraform state machine (T-0049), roll the ECS services, and check that GET /health
+# answers version = the commit SHA.
+#
+# Jobs: plan → build (NO id-token: all third-party build code — npm install scripts, Vite plugins, Docker
+# builds — runs here) → dry-run | deploy. Only `deploy` holds `id-token: write`; it runs no package manager and
+# no build, it only loads the build job's artifacts, checks their image ids and calls infra/deploy/deploy.sh.
 #
 # Two modes, same scripts:
 #   live    — only when the repository variable STAGING_DEPLOY_ENABLED is 'true' (set by the Owner after the
@@ -10,6 +15,15 @@
 #   dry-run — everything else: pull requests that touch the deploy path, manual runs (default), and merges to
 #             main while staging does not exist yet. Builds + checks the images and prints the deploy plan.
 #             No AWS account, no credentials, no id-token.
+#
+# OWNER CHECKLIST before setting STAGING_DEPLOY_ENABLED=true (Owner settings — no agent changes them):
+#   1. GitHub environment `staging` → Deployment branches and tags = "Selected branches and tags" with ONLY the
+#      branch rule `main`. The AWS role trusts the environment NAME (sub = …:environment:staging); this branch
+#      rule is what ties that name to main. The `plan` job checks it through the API and refuses live mode while
+#      the rule is missing (fail closed).
+#   2. New-release migrations: the bootstrap state machine runs the Terraform-pinned bootstrap image, not the
+#      image being deployed — see card T-0053 § Blockers for enabling. Do not enable until that card is done.
+#   3. The variables in infra/deploy/README.md § Variables are set on the `staging` environment.
 #
 # Public-repo rules (CI.md): no secrets.* anywhere — only vars.* (role ARN, region, registry, bucket, ids, URL,
 # none of them secret). The AWS role trusts ONLY repo:mohaxnan/Datropix_HR:environment:staging, so neither a
@@ -38,9 +52,13 @@ permissions:
   contents: read
 
 # One staging deploy at a time, never cancelled half-way (a cancelled roll leaves services mid-update).
-# Pull-request dry runs are per PR and cancel their older run.
+# Pull-request dry runs are per PR and cancel their older run. Manual dry runs get their own group, so they can
+# never replace a queued live deploy (GitHub keeps one pending run per group).
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('deploy-staging-pr-{0}', github.event.pull_request.number) || 'deploy-staging' }}
+  group: >-
+    ${{ github.event_name == 'pull_request' && format('deploy-staging-pr-{0}', github.event.pull_request.number)
+    || (github.event_name == 'workflow_dispatch' && inputs.dry_run != false) && 'deploy-staging-manual-dry-run'
+    || 'deploy-staging' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -50,12 +68,14 @@ defaults:
 jobs:
   plan:
     name: plan
-    # A workflow_run event fires for every CI run on main; deploy only green CI of a PUSH (= a merge).
+    # A workflow_run event fires for every CI run on main; deploy only green CI of a PUSH (= a merge) made in
+    # this repository (defence in depth: a fork's run never has head_branch main of this repo + event push).
     if: >-
       github.event_name != 'workflow_run'
-      || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+          && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 3
     outputs:
       mode: ${{ steps.decide.outputs.mode }}
       sha: ${{ steps.decide.outputs.sha }}
@@ -63,6 +83,8 @@ jobs:
       - name: Decide mode and commit
         id: decide
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -83,35 +105,117 @@ jobs:
               fi ;;
             *) sha="$SHA"; want=dry-run ;;
           esac
-          grep -Eq '^[0-9a-f]{40}$' <<<"$sha" || { echo "::error::not a commit SHA: $sha"; exit 1; }
+          [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a commit SHA: $sha"; exit 1; }
           mode=dry-run
           if [ "$want" = live ]; then
-            if [ "$ENABLED" = "true" ]; then mode=live
-            else echo "::notice title=staging deploy is DRY-RUN::repository variable STAGING_DEPLOY_ENABLED is not 'true' (staging not applied yet, T-0054). Nothing was deployed."; fi
+            if [ "$ENABLED" != "true" ]; then
+              echo "::notice title=staging deploy is DRY-RUN::repository variable STAGING_DEPLOY_ENABLED is not 'true' (staging not applied yet, T-0054). Nothing was deployed."
+            else
+              # Out-of-order guard: CI runs can finish in any order; never roll an older commit over a newer one.
+              head=$(gh api "repos/$REPO/commits/main" --jq .sha) || { echo "::error::cannot read the head of main"; exit 1; }
+              if [ "$head" != "$sha" ]; then
+                echo "::notice title=staging deploy skipped::$sha is no longer the head of main ($head); its own run deploys it."
+              else
+                # Fail closed: the environment must allow deployments from main ONLY (Owner checklist item 1).
+                pol=$(gh api "repos/$REPO/environments/staging" --jq '.deployment_branch_policy // empty | tojson' 2>/dev/null || true)
+                rules=""
+                if [ "$(jq -r '.custom_branch_policies // false' <<<"${pol:-null}")" = "true" ]; then
+                  rules=$(gh api "repos/$REPO/environments/staging/deployment-branch-policies" \
+                    --jq '[.branch_policies[] | "\(.type // "branch"):\(.name)"] | sort | join(",")' 2>/dev/null || true)
+                fi
+                if [ "$rules" != "branch:main" ]; then
+                  echo "::error title=staging environment not locked to main::GitHub environment 'staging' must allow deployments from the branch 'main' ONLY (Settings → Environments → staging → Deployment branches and tags). Found: '${rules:-no rule / not readable}'. Nothing was deployed."
+                  exit 1
+                fi
+                mode=live
+              fi
+            fi
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "### deploy-staging: $mode for \`$sha\` ($EVENT)" >> "$GITHUB_STEP_SUMMARY"
 
-  # Dry run: no AWS, no id-token, no environment. Proves the images build and pass the checks and prints
-  # what a live deploy would call.
-  dry-run:
-    name: dry-run
+  # Build: all third-party build code runs HERE — no id-token, no environment, no AWS. Same build for dry-run and
+  # live; the deploy job only receives the artifacts.
+  build:
+    name: build
     needs: plan
-    if: needs.plan.outputs.mode == 'dry-run'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
+    outputs:
+      image_ids: ${{ steps.save.outputs.image_ids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
 
-      - name: Deploy script tests (stub AWS)
+      - name: Deploy + build script tests (stub AWS / docker)
         run: bash infra/deploy/test-deploy.sh
 
-      - name: Build api + worker images (linux/amd64, user 65532) and check them
+      - name: Build api + worker images (linux/amd64, user 65532, APP_VERSION=<sha>) and check them
         run: bash infra/deploy/build-images.sh "${{ needs.plan.outputs.sha }}"
+
+      - name: Save the images (image ids recorded for the deploy job)
+        id: save
+        env:
+          TAG: ${{ needs.plan.outputs.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release/images"
+          ids=""
+          for svc in api worker; do
+            ids="$ids$svc=$(docker image inspect "dxhr/$svc:$TAG" --format '{{.Id}}') "
+            docker save "dxhr/$svc:$TAG" | gzip -1 > "$RUNNER_TEMP/release/images/$svc.tar.gz"
+          done
+          echo "image_ids=${ids% }" >> "$GITHUB_OUTPUT"
+          echo "images: ${ids% }"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Build the web bundle
+        run: |
+          npm ci
+          npm run build -w @datropix/web
+          mkdir -p "$RUNNER_TEMP/release/web"
+          cp -R web/dist "$RUNNER_TEMP/release/web/dist"
+
+      # One root: the artifact unpacks as images/*.tar.gz + web/dist/** in the consuming job.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ needs.plan.outputs.sha }}
+          path: ${{ runner.temp }}/release/
+          retention-days: 1
+          overwrite: true # a re-run of this job replaces its own artifact
+          if-no-files-found: error
+
+  # Dry run: no AWS, no id-token, no environment. Loads the same artifacts the live job would and prints what a
+  # live deploy would call.
+  dry-run:
+    name: dry-run
+    needs: [plan, build]
+    if: needs.plan.outputs.mode == 'dry-run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ needs.plan.outputs.sha }}
+          path: ${{ runner.temp }}/release
+
+      - name: Load the images and check their ids
+        env:
+          TAG: ${{ needs.plan.outputs.sha }}
+          IDS: ${{ needs.build.outputs.image_ids }}
+          REL: ${{ runner.temp }}/release
+        run: bash infra/deploy/load-images.sh "$REL" "$TAG" "$IDS"
 
       - name: Deploy plan (DRY_RUN=1, placeholder targets)
         env:
@@ -122,14 +226,16 @@ jobs:
           CF_DISTRIBUTION_ID: DRYRUN
           BOOTSTRAP_STATE_MACHINE_ARN: arn:aws:states:me-central-1:000000000000:stateMachine:dxhr-staging-bootstrap-migrate
           API_BASE_URL: https://api.staging.invalid
+          WEB_DIST: ${{ runner.temp }}/release/web/dist
         run: |
           bash infra/deploy/deploy.sh staging "${{ needs.plan.outputs.sha }}" | tee "$RUNNER_TEMP/plan.txt"
           { echo '### Deploy plan (dry run, nothing deployed)'; echo '```'; cat "$RUNNER_TEMP/plan.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-  # Live: only after green CI on a main push (or a manual live run from main) AND STAGING_DEPLOY_ENABLED=true.
+  # Live: only after green CI on a main push (or a manual live run from main) AND STAGING_DEPLOY_ENABLED=true
+  # AND the staging environment locked to main. The only job with id-token; it runs no npm / docker build.
   deploy:
     name: deploy
-    needs: plan
+    needs: [plan, build]
     if: needs.plan.outputs.mode == 'live'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -160,18 +266,17 @@ jobs:
           [ -z "$missing" ] || { echo "::error::staging environment variables missing:$missing (see infra/deploy/README.md)"; exit 1; }
           [ "$REGION" = "me-central-1" ] || { echo "::error::staging region must be me-central-1 (ADR-0004), got $REGION"; exit 1; }
 
-      - name: Build api + worker images (linux/amd64, user 65532) and check them
-        run: bash infra/deploy/build-images.sh "${{ needs.plan.outputs.sha }}"
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version-file: .nvmrc
-          cache: npm
+          name: release-${{ needs.plan.outputs.sha }}
+          path: ${{ runner.temp }}/release
 
-      - name: Build the web bundle
-        run: |
-          npm ci
-          npm run build -w @datropix/web
+      - name: Load the images and check their ids
+        env:
+          TAG: ${{ needs.plan.outputs.sha }}
+          IDS: ${{ needs.build.outputs.image_ids }}
+          REL: ${{ runner.temp }}/release
+        run: bash infra/deploy/load-images.sh "$REL" "$TAG" "$IDS"
 
       - name: AWS credentials (OIDC, 1 h, account id masked)
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -190,5 +295,5 @@ jobs:
           CF_DISTRIBUTION_ID: ${{ vars.CF_DISTRIBUTION_ID }}
           BOOTSTRAP_STATE_MACHINE_ARN: ${{ vars.BOOTSTRAP_STATE_MACHINE_ARN }}
           API_BASE_URL: ${{ vars.STAGING_API_URL }}
-          WEB_DIST: web/dist
+          WEB_DIST: ${{ runner.temp }}/release/web/dist
         run: bash infra/deploy/deploy.sh staging "${{ needs.plan.outputs.sha }}"
