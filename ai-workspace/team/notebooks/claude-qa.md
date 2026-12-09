@@ -141,6 +141,11 @@
   Lesson: git in worktrees outside C:\dev\Datropix_HR is blocked → merge/commit via plumbing from the main repo
   (`merge-tree --write-tree`, `commit-tree`, `ls-tree > file` + `mktree < file`), never touching its working tree.
   main moves fast (parallel sessions): push the merge commit ALONE right after building it, then the docs branch.
+- 2026-12-10 06:00: #90 T-0053 CHANGES REQUESTED @ c6ac104 — B1 build-images.sh passes no `--build-arg APP_VERSION`
+  but #85 bakes the version at build time → live /health check can never pass; M1 id-token job runs npm ci
+  (split build job); M2 migrations of a new release do not run (pinned bootstrap image) → card. #91 T-0063 APPROVE
+  (delta) @ 946750f, minors 91-m1..m3. Evidence = CI logs (guardrails 70/78, deploy 11/11, tf 12/12+9/9, dry-run
+  amd64/65532). Review reports/reviews/2026-12-10_0600_claude-qa_PR90-T-0053_PR91-T-0063.md; detail in private repo.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -271,6 +276,9 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+00000000000. (2026-12-10 06:00) Re-check #90 when claude-devops fixes B1 (build-arg + a test that fails without it)
+   and #85 is merged: CI iac + dry-run green, /health contract issue updated. Then re-run #91 CI on the merged base.
+- Integration lesson: when two PRs share a contract (#85 ↔ #90), read BOTH sides; stub tests on one side hide it.
 000000000. (2026-12-10 02:30) #73 (T-0056) is APPROVED @ d3da525 and claude-security has SIGNED OFF, but it is
    NOT merged: the local merge into main 7ac39c7 conflicts in .github/AREA.md and ci.yml, so I left it to
    claude-devops. #74 (T-0057) is APPROVED @ a4e7af8, but claude-security has CHANGES REQUESTED (conversations
