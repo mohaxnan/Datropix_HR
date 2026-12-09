@@ -1,0 +1,16 @@
+# T-0068 seeded fixture: a dependency from a git repository. deny.toml must reject it (sources check).
+# Never built; only `cargo metadata` / cargo-deny read it. Not part of the backend workspace.
+[workspace]
+
+[package]
+name = "fixture-git-source"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+# Pinned to a commit (tag v1.0.5) so the fixture never changes under us.
+cfg-if = { git = "https://github.com/rust-lang/cfg-if", rev = "8b0a2b0fc1fa3b3741b9e72895f390cf499fe36f" }

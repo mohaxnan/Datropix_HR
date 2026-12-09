@@ -1,0 +1,9 @@
+# T-0068 seeded fixture: publishable (no `publish = false`), so [licenses.private] ignore does not hide it.
+[package]
+name = "fixture-gpl-dep"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[lib]
+path = "lib.rs"
