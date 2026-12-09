@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-09 (#54 #52 #47 signed off)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-09 late (#59 signed off, #60 changes requested)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -170,3 +170,16 @@
 - Lesson 2026-12-09: `--force-warn` only covers the build configuration clippy ran in. Compare clippy's profile,
   features, cfgs and workspace members with the production build's.
 - Lesson 2026-12-09: when a table is machine-parsed, check the proposed row against the parser before you approve it.
+- 2026-12-09 late (fresh session): #59 T-0047 **SIGNED OFF** @ baad293 (5 non-blocking guardrail residuals → follow-up
+  card). #60 T-0049 **CHANGES REQUESTED** @ 504b024: B1 the deploy role controls the code that gets the RDS master
+  secret (account-wide RegisterTaskDefinition + PassRole on bootstrap-exec + RunTask on every revision of the family; overrides
+  not limited by IAM) → fix with (a) a Step Functions-pinned revision or (b) an Owner risk acceptance + controls. S1 the
+  master-secret alert fires on every deploy. S2 image contract (entryPoint, TLS/SCRAM fixed in the binary, log level).
+  Private detail `ai-workspace/reports/security/2026-12-09_PR59-60_second-owner-detail.md` (written, NOT committed: git
+  outside the main repo needs approval in this session).
+- Sandbox 2026-12-09 late: worktrees must live under `C:\dev\Datropix_HR\.claude\worktrees\` (cd elsewhere is blocked);
+  `bash <script>` needs approval → static review only; `git archive -o <scratchpad>` works for exporting a PR tree.
+- Lesson 2026-12-09: "RunTask only on family X" means nothing if the same principal can RegisterTaskDefinition (always `*`)
+  and PassRole the family's roles. Scope ECS run rights by WHO DEFINES the revision, not by the family name.
+- Lesson 2026-12-09: a new privileged reader of an alerted secret has to come with an alert rule change too. Otherwise detection
+  turns into noise.
