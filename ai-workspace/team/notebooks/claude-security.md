@@ -183,3 +183,11 @@
   and PassRole the family's roles. Scope ECS run rights by WHO DEFINES the revision, not by the family name.
 - Lesson 2026-12-09: a new privileged reader of an alerted secret has to come with an alert rule change too. Otherwise detection
   turns into noise.
+- 2026-12-09 night (#41 round 4): #41 T-0043 **CHANGES REQUESTED** @ dd7fffe. R3-1 and R3-2 are closed. Run by me: 55/55
+  tests, fixture 12 seeded + 2 path forms. New R4-1: the Dockerfile↔CI pin test does not cover build-config overrides
+  in the Dockerfile (proved with a scratch crate; forms only in the private detail). Private detail
+  `ai-workspace/reports/security/2026-12-09_2345_PR41-round4-detail.md`. #42 still holds @ bc6345c.
+- Lesson 2026-12-09: when a test pins "A must equal B", read what the test strips or ignores before it compares.
+  Every stripped token and unread input is a channel that can drift.
+- Sandbox 2026-12-09 night: `node --test <abs path>/*.test.mjs` and `node <abs>/fixture.mjs` work from any cwd.
+  `cargo clippy --manifest-path <scratchpad crate>` works. Use the Edit tool for scratch edits (heredoc/python need approval).
