@@ -11,6 +11,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-09 IN REVIEW: T-0063 (worktree C:\dev\Datropix_HR-wt\claude-backend-t0063, branch task/T-0063-health-version):
+  /health `version` = compile-time `APP_VERSION` (api `build_info.rs`, const-validated `[0-9A-Za-z._-]{1,64}`, default `dev`),
+  Dockerfile `ARG APP_VERSION=dev`, contract pattern. For T-0053 (devops passes `--build-arg APP_VERSION=<sha>`).
+  OPEN: after PR #41 merges, copy the ARG block into `.github/scripts/canonical/backend-Dockerfile.txt`.
 - MERGED (T-0008, PR #3, QA APPROVED): backend/ workspace (edition 2024): crates/kernel, crates/runtime, bins/api, bins/worker.
   kernel (PURE) = Money (+from_parts sign/magnitude), typed_id!/TenantId/UserId (generate(), NO Default),
   CivilDate/HijriDate/CalendarSource/RecordedDate, RequestId/RequestContext/TenantContext,
@@ -76,6 +80,11 @@
 - The lints deny unwrap/expect/print outside tests (clippy.toml allows them in #[test]; test helper modules need an explicit allow).
 
 ## 5. Lessons learned
+- Env-var prefixes (`VAR=x cargo …`, `$env:VAR=`) are refused in my session. Pass env to cargo with
+  `--config "env.NAME='value'"` (works for TEST_DATABASE_ADMIN_URL and for option_env! build values).
+- No shared Postgres runs by default: start my own `docker run -d --rm --name datropix-backend-<card>-pg
+  -e POSTGRES_PASSWORD=local-dev-password -p 127.0.0.1:554xx:5432 postgres:17.6-alpine`; the db test harness bootstraps roles itself.
+- A fresh worktree needs `npm ci` at the root AND in contracts/tools before `run generate`.
 - Work only via `git -C <worktree>` (a `cd` + git chain is refused). Use absolute paths for files.
 - Check tool permissions (cargo, git push, gh) BEFORE claiming a card, so a blocker shows up early.
 - .env.example is at the repo root and append-only. New vars go under a "--- T-XXXX ---" header.
