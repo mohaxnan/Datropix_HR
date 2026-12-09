@@ -5,6 +5,7 @@ COPY Cargo.toml Cargo.lock clippy.toml ./
 COPY crates ./crates
 COPY bins ./bins
 COPY migrations ./migrations
+ARG APP_VERSION=dev
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/build/target,sharing=locked \

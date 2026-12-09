@@ -73,12 +73,14 @@ data "aws_iam_policy_document" "deploy" {
   statement {
     sid       = "EcsRoll"
     actions   = ["ecs:UpdateService"]
-    resources = [for s in aws_ecs_service.this : s.id]
+    resources = [for k, s in aws_ecs_service.this : s.id if contains(local.deploy_services, k)]
   }
+  # T-0063: only the api / worker execution + task roles (local.deploy_services). Never the bootstrap execution
+  # role (G11), never another service's roles, never a wildcard (G13).
   statement {
-    sid       = "PassTaskRoles"
+    sid       = "PassApiWorkerRolesOnly"
     actions   = ["iam:PassRole"]
-    resources = concat([aws_iam_role.execution.arn], [for r in aws_iam_role.task : r.arn])
+    resources = concat([for s in local.deploy_services : aws_iam_role.execution[s].arn], [for s in local.deploy_services : aws_iam_role.task[s].arn])
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"

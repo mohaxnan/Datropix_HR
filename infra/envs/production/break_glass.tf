@@ -242,7 +242,8 @@ resource "aws_cloudwatch_event_rule" "break_glass_assumed" {
   })
 }
 
-# Any human (not one of the two ECS execution roles) reading an app or master DB secret.
+# Any human (not a per-service ECS execution role, T-0063, nor the bootstrap execution role) reading an app or
+# master DB secret.
 # The bootstrap execution role reads the master secret on EVERY deploy (bootstrap-migrate runs before each
 # service roll), so it is excluded here (review S1) and watched by the two bootstrap rules below instead:
 # that role can only be used by the Terraform-pinned task, and only the state machine may run it.
@@ -263,7 +264,7 @@ resource "aws_cloudwatch_event_rule" "secret_read_by_human" {
       eventName = ["GetSecretValue"]
       userIdentity = {
         sessionContext = {
-          sessionIssuer = { userName = [{ "anything-but" = ["${local.name}-ecs-execution", local.bootstrap_exec_role] }] }
+          sessionIssuer = { userName = [{ "anything-but" = concat(values(module.platform.ecs_execution_role_names), [local.bootstrap_exec_role]) }] }
         }
       }
     }
@@ -310,6 +311,28 @@ resource "aws_cloudwatch_event_rule" "bootstrap_definition_changed" {
   })
 }
 
+# T-0063: the migrator URL (role app_migrator = owner of every table, can switch RLS off) may be read ONLY by the
+# bootstrap execution role. Any other reader — a service execution role (a deploy-registered revision that maps
+# it), a human role, root or an IAM user — mails the Owner. Silent on a normal deploy. Matches the secret by name
+# (CloudTrail requestParameters.secretId holds the ARN or the name the caller used).
+resource "aws_cloudwatch_event_rule" "migrator_url_read" {
+  name        = "${local.name}-migrator-url-read"
+  state       = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
+  description = "GetSecretValue of the app_migrator URL by anyone except the bootstrap execution role"
+  event_pattern = jsonencode({
+    source        = ["aws.secretsmanager"]
+    "detail-type" = ["AWS API Call via CloudTrail"]
+    detail = {
+      eventName         = ["GetSecretValue"]
+      requestParameters = { secretId = [{ wildcard = "*${module.platform.migrator_url_secret_name}*" }] }
+      "$or" = [
+        { userIdentity = { sessionContext = { sessionIssuer = { userName = [{ "anything-but" = local.bootstrap_exec_role }] } } } },
+        { userIdentity = { type = ["Root", "IAMUser"] } },
+      ]
+    }
+  })
+}
+
 # "anything-but" above never matches events WITHOUT a session issuer (root, IAM users with long-lived keys),
 # so those get their own rule.
 resource "aws_cloudwatch_event_rule" "secret_read_by_root_or_user" {
@@ -334,6 +357,7 @@ resource "aws_cloudwatch_event_target" "break_glass" {
     secret_root = aws_cloudwatch_event_rule.secret_read_by_root_or_user.name
     bs_run      = aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.name
     bs_changed  = aws_cloudwatch_event_rule.bootstrap_definition_changed.name
+    migrator    = aws_cloudwatch_event_rule.migrator_url_read.name
   }
   rule      = each.value
   target_id = "alerts"

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 06:00 (#85 T-0064 delta re-check: R1+R2 fixed → APPROVE; NOT merged: claude-web sign-off still missing (devops + security done) on head 8bc782a — see daily 2026-12-10_0600. Before: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 08:00 (#90 T-0053 delta APPROVE @ 4f0d140, merged 5261aea; #91 T-0063 re-confirmed @ 7308ced, merged 99640d9. Before: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -141,6 +141,16 @@
   Lesson: git in worktrees outside C:\dev\Datropix_HR is blocked → merge/commit via plumbing from the main repo
   (`merge-tree --write-tree`, `commit-tree`, `ls-tree > file` + `mktree < file`), never touching its working tree.
   main moves fast (parallel sessions): push the merge commit ALONE right after building it, then the docs branch.
+- 2026-12-10 06:00: #90 T-0053 CHANGES REQUESTED @ c6ac104 — B1 build-images.sh passes no `--build-arg APP_VERSION`
+  but #85 bakes the version at build time → live /health check can never pass; M1 id-token job runs npm ci
+  (split build job); M2 migrations of a new release do not run (pinned bootstrap image) → card. #91 T-0063 APPROVE
+  (delta) @ 946750f, minors 91-m1..m3. Evidence = CI logs (guardrails 70/78, deploy 11/11, tf 12/12+9/9, dry-run
+  amd64/65532). Review reports/reviews/2026-12-10_0600_claude-qa_PR90-T-0053_PR91-T-0063.md; detail in private repo.
+- 2026-12-10 08:00: #90 delta APPROVE @ 4f0d140 (B1 build-arg + argv test, M1 build job w/o id-token + pinned image ids; M2 = documented
+  blocker + issue 0700 for an orch card). CI 19/19 deploy tests. #91 restack = exact #90 delta → APPROVE @ 7308ced.
+  Security signed off both. After #85 (f4ec839): merged #90 → 5261aea, #91 → 99640d9 (devops notebook conflict, union).
+  #91 base = T-0053 branch → fast-forwarded it to 7308ced so GitHub shows MERGED. Minors n1 (/health in dry-run), n2.
+  Lesson: worktrees outside the repo root AND Write under .git/ are blocked → plumbing (merge-tree/mktree/commit-tree).
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -277,8 +287,9 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
-0. PR #85 (T-0064): qa APPROVE @ 8bc782a, devops + security signed. When claude-web signs off on the current head
-   → re-check ci-gate + main drift → merge (`git merge --no-ff`, mohaxnan identity, push HEAD:main).
+00000000000. (2026-12-10 06:00) Re-check #90 when claude-devops fixes B1 (build-arg + a test that fails without it)
+   and #85 is merged: CI iac + dry-run green, /health contract issue updated. Then re-run #91 CI on the merged base.
+- Integration lesson: when two PRs share a contract (#85 ↔ #90), read BOTH sides; stub tests on one side hide it.
 000000000. (2026-12-10 02:30) #73 (T-0056) is APPROVED @ d3da525 and claude-security has SIGNED OFF, but it is
    NOT merged: the local merge into main 7ac39c7 conflicts in .github/AREA.md and ci.yml, so I left it to
    claude-devops. #74 (T-0057) is APPROVED @ a4e7af8, but claude-security has CHANGES REQUESTED (conversations

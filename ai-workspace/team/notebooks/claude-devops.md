@@ -1,6 +1,28 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (#73/#74 merge round)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0053 rework)
+
+## 0g. Quick state (2026-12-10 07:00, T-0053 rework after qa+security CHANGES REQUESTED — newest)
+- #90 reworked: `build-images.sh --build-arg APP_VERSION=<sha>` (T-0064/#85 compiles it in; runtime env only
+  informational). Workflow `plan → build (no id-token: npm/web/docker, artifact + image ids) → dry-run | deploy
+  (OIDC only, load-images.sh checks ids)`. `plan` live gate: env `staging` locked to branch `main` (API, fail closed;
+  OWNER sets the rule), SHA = head of main, run from this repo. test-deploy.sh 19 cases.
+- BLOCKERS before STAGING_DEPLOY_ENABLED: Owner env branch rule; new-release migrations (issue
+  2026-12-10_0700 → orch card); #85 merged; T-0054 apply.
+- #91 = #90 head merged in (AREA.md conflict resolved). Lesson: in this session bash script execution in the worktree
+  needs interactive approval → CI is the test evidence; say so in the card.
+
+## 0f. Quick state (2026-12-10, T-0053 + T-0063 session — newest)
+- Infra worktree `C:\dev\Datropix_HR-wt\claude-devops-infra`: `task/T-0053-deploy-staging` (off main 543e5c8) →
+  `task/T-0063-exec-role-split` (stacked). Both REVIEW, not merged; merge T-0053 first.
+- Deploy: `.github/workflows/deploy-staging.yml` = workflow_run of green CI on main; LIVE only with repo var
+  `STAGING_DEPLOY_ENABLED=true`, else dry run. Scripts `infra/deploy/{build-images,deploy,test-deploy}.sh`;
+  test-deploy (stub aws/docker/curl) runs in CI `iac`. `/health` `version` must equal env `APP_VERSION` (issue
+  2026-12-10_0100 → claude-backend). Migrations come from the TF-pinned bootstrap image (follow-up open).
+- Guardrails G1–G13 (G12 = user 65532 + amd64; G13 = migrator URL only for bootstrap-exec, per-service exec
+  roles, PassRole only `local.deploy_services`, prod alert `migrator_url_read`).
+- Exec roles are now per service `<name>-<svc>-ecs-exec` (apply note in T-0063 card: roll services after the apply).
+- Local tools that work: `docker run … rhysd/actionlint:1.7.7`, `koalaman/shellcheck:stable`, `bash:5.2` + `apk add jq`.
 
 ## 0f. Quick state (2026-12-10, #73/#74 after #41/#42 merged — newest)
 - #73 (T-0056) merged main (#41/#42): `ci-gate.needs` = changes, rust, node, e2e, contract, iac, repo-guards,
@@ -229,6 +251,9 @@
    steps + break-glass alert test in `infra/envs/production/README.md`.
 
 ## 8. Messages from orch
+- 2026-12-10 (Owner via orch): T-0053 (deploy-staging) + new card T-0063 (exec-role split, from claude-security
+  issue 0030), worktree claude-devops-infra, don't edit BOARD.md, one PR per card, push once at the end, no merge,
+  nothing applied to AWS, final reply Arabic.
 - 2026-12-09 (Owner via orch): T-0047 (guardrail gaps) + T-0049 (bootstrap-migrate, F8), worktree claude-devops-infra,
   write cards myself, push once at the end, one PR per card, no merge, never apply to AWS.
 - 2026-12-08: T-0028 then T-0034 (stacked, one worktree per role, push once at the end, speed: decide defaults and
@@ -281,6 +306,11 @@
   Lessons: `docker run --rm -v "//c/…://repo:ro" -w //repo zricethezav/gitleaks:v8.30.1 dir …` works here for local
   scans; `node --test <abs path>` works in the worktree; `cd && git`, `ls`, pipes to head and `;` chains need approval
   → one plain command per call.
+- 2026-12-10 (T-0053 + T-0063) — deploy-staging workflow (plan → dry-run | deploy), deploy.sh rewritten (bootstrap
+  SFN before any roll, APP_VERSION, /health version, refuses user ≠ 65532), build-images.sh, test-deploy.sh 11/11,
+  ecs.tf user 65532 + G12. T-0063: per-service exec roles, Deny on migrator URL, PassRole/UpdateService only
+  api/worker, prod alert, G13 + 8 fixtures, tftest updated. One batch push, 2 PRs, no merge. Lesson: guardrail
+  G11 greps `RunTask.*overrides` in infra *.sh/*.md — even a comment saying "never RunTask overrides" trips it.
 - 2026-12-10 — #41 (approved round 6) merged main (e2e #72 + iac rows), conflicts resolved keeping both sides;
   #42 merged the new #41 head. One push each; merge-only delta comments on #41/#42. Not merged.
 - 2026-12-09 23:30 — T-0043 round 4 (security R3-1 release-only code, R3-2 non-member path crate): production

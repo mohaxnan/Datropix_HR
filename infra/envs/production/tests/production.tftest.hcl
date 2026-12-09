@@ -42,7 +42,7 @@ run "plans_in_ksa_region" {
     error_message = "audit trail must be multi-region with log file validation"
   }
   assert {
-    condition     = length(aws_cloudwatch_event_target.break_glass) == 6
+    condition     = length(aws_cloudwatch_event_target.break_glass) == 7
     error_message = "every break-glass / secret-read rule must alert the Owner"
   }
   assert {
@@ -62,10 +62,23 @@ run "plans_in_ksa_region" {
   # read still alerts, and the bootstrap task started outside its state machine or redefined alerts.
   assert {
     condition = alltrue([
-      strcontains(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern, "dxhr-production-ecs-execution"),
+      strcontains(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern, "dxhr-production-api-ecs-exec"),
+      strcontains(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern, "dxhr-production-worker-ecs-exec"),
       strcontains(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern, "dxhr-production-bootstrap-exec"),
+      !strcontains(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern, "dxhr-production-ecs-execution"),
     ])
-    error_message = "secret_read_by_human must exclude exactly the two ECS execution roles"
+    error_message = "secret_read_by_human must exclude exactly the per-service ECS execution roles and the bootstrap execution role"
+  }
+  # T-0063: any read of the migrator URL by a role other than the bootstrap execution role alerts.
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_event_rule.migrator_url_read.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+      strcontains(aws_cloudwatch_event_rule.migrator_url_read.event_pattern, "dxhr-production/app/migrator-database-url"),
+      strcontains(aws_cloudwatch_event_rule.migrator_url_read.event_pattern, "dxhr-production-bootstrap-exec"),
+      !strcontains(aws_cloudwatch_event_rule.migrator_url_read.event_pattern, "api-ecs-exec"),
+      strcontains(aws_cloudwatch_event_rule.migrator_url_read.event_pattern, "IAMUser"),
+    ])
+    error_message = "a migrator URL read by anyone but the bootstrap execution role must alert"
   }
   assert {
     condition = alltrue([

@@ -22,7 +22,9 @@ pub enum HealthStatus {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct HealthResponse {
     pub status: HealthStatus,
-    /// Server build version.
+    /// The build this server runs: the git commit SHA baked in at image build time (`APP_VERSION`),
+    /// or `dev` for a local build. An identifier only, never free text.
+    #[schema(pattern = r"^[0-9A-Za-z._-]{1,64}$")]
     pub version: String,
     /// The database answered the health query (an unavailable database is a 503, not a value here).
     pub database: HealthStatus,
@@ -47,7 +49,7 @@ pub async fn health(State(state): State<AppState>) -> Result<ApiJson<HealthRespo
     }
     Ok(ApiJson(HealthResponse {
         status: HealthStatus::Ok,
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        version: crate::build_info::APP_VERSION.to_owned(),
         database: HealthStatus::Ok,
     }))
 }

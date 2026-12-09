@@ -128,6 +128,35 @@
   refusal is fine. Heredoc bodies are the classic trap for "drop # lines".
 - Note: worktrees outside C:\dev\Datropix_HR are blocked for git in this session. Use `.claude/worktrees/` instead.
 
+## 7h. 2026-12-10 — PR #90 T-0053 deploy-staging + PR #91 T-0063 exec-role split
+- #90 @ c6ac104: CHANGES REQUESTED (comment 7563063609). The OIDC trust, the workflow_run gating, the bootstrap SFN, the logs and A2 are OK. Required, and pre-approved if the change is only this:
+  - B1: the `staging` GitHub environment must be restricted to branch main.
+  - B2: `--build-arg APP_VERSION`. #85 reads it at build time, so the runtime env is ignored.
+  - B3: no npm build in the id-token job.
+  - N1: the newline-in-tag grep. N2: a head_repository check.
+- A1 decision: staging may serve the full SHA on public /health. Production must NOT. The production deploy verifies through ECS (rolloutState + image digest) and is gated on the production deploy workflow card.
+- #91 @ 946750f: SIGNED OFF (comment 7563064571). It closes HIGH issue 0030. Merge only after #90.
+  - N1: add `db/role-passwords` (holds the migrator password) to the Deny and the alert.
+  - N2: G13 is lexical. A rendered-policy tftest would make it hold.
+- Private detail: `reports/security/2026-12-10_0400_PR90-91-detail.md`.
+- Lessons:
+  - OIDC `sub=environment:X` is only as strong as environment X's deployment-branch rule.
+  - `id-token: write` exposes the token request env to EVERY step in that job, including npm.
+  - Read stacked PRs together with their sibling PRs (#85 build-time vs #90 runtime).
+- Note: docker run and jq need approval in this session, so I used CI logs as test evidence (run 48384308423: guardrails 78/78, deploy tests 11/11).
+
+## 7i. 2026-12-10 — #90 delta re-check + #91 after restack
+- #90 @ 4f0d140: SIGNED OFF (comment 7563455504). B1–B3 and N1/N2 are closed.
+  - The build job runs without id-token. The deploy job only loads the images and checks their ids against the build output.
+  - Live mode fails closed unless the environment's policy is exactly `branch:main`.
+  - CI run 48387092196: 19/19.
+- Residual R1–R3 (see report `reports/security/2026-12-10_0800_pr90-delta-recheck.md`):
+  - R1: the env-API read relies on the repo being public.
+  - R2: the build-arg is a no-op until #85 lands. Suggested a version smoke test for T-0062.
+  - R3: the image-id check proves the artifact was not changed, not build provenance.
+- #91 @ 7308ced: SIGN-OFF HOLDS (comment 7563456334). Its own files are untouched by the merge. Its CI was cancelled, so it needs a re-run, then merge after #90.
+- Lesson: to re-check a restacked PR, `git diff <old-signed-head> <new-head> --stat` must show only the parent's delta, and `git diff <parent-head> <new-head> -- <parent paths>` must be empty.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.

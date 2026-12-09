@@ -14,6 +14,7 @@ export interface paths {
          * @description 200 when the server runs AND the database answers a trivial query within 2 seconds.
          *     503 SERVICE_UNAVAILABLE (standard error body, `details` = [{field: database, code: UNAVAILABLE}])
          *     when the database does not answer. Reads no tenant data and needs no authentication.
+         *     `version` is the deployed build's git commit SHA (a deploy compares it with the SHA it shipped).
          */
         get: operations["getHealth"];
         put?: never;
@@ -86,7 +87,10 @@ export interface components {
             /** @description The database answered the health query (an unavailable database is a 503, not a value here). */
             database: components["schemas"]["HealthStatus"];
             status: components["schemas"]["HealthStatus"];
-            /** @description Server build version. */
+            /**
+             * @description The build this server runs: the git commit SHA baked in at image build time (`APP_VERSION`),
+             *     or `dev` for a local build. An identifier only, never free text.
+             */
             version: string;
         };
         /** @enum {string} */

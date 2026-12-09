@@ -97,6 +97,16 @@ output "deploy_role_arn" {
   value       = aws_iam_role.deploy.arn
 }
 
+output "ecs_execution_role_names" {
+  description = "Per-service ECS execution role names (T-0063). Each reads only its own DB URL secret."
+  value       = { for k, r in aws_iam_role.execution : k => r.name }
+}
+
+output "migrator_url_secret_name" {
+  description = "Secret name of the app_migrator URL. Only <name>-bootstrap-exec may read it (production alert on any other read)."
+  value       = aws_secretsmanager_secret.app["app/migrator-database-url"].name
+}
+
 output "app_secret_arns" {
   value = { for k, s in aws_secretsmanager_secret.app : k => s.arn }
 }

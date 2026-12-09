@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# Offline tests for infra/deploy/deploy.sh (T-0053): the real code path runs against stub `aws`, `docker`
+# and `curl` commands put first on PATH — no AWS account, no network, no credentials. Needs bash + jq.
+# Usage: infra/deploy/test-deploy.sh      (run from anywhere; CI job `iac` runs it)
+# shellcheck disable=SC2034 # code / start_line / first_roll are read inside the eval'd check expressions
+set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+deploy="$here/deploy.sh"
+pass=0; failn=0
+SM_ARN="arn:aws:states:me-central-1:000000000000:stateMachine:dxhr-staging-bootstrap-migrate"
+
+# ---------- stubs ----------
+stubs="$(mktemp -d)"
+trap 'rm -rf "$stubs"' EXIT
+
+cat > "$stubs/aws" <<'STUB'
+#!/usr/bin/env bash
+# Records every call in $STUB_LOG and answers like the AWS CLI would with the given --query.
+printf 'aws %s\n' "$*" >> "$STUB_LOG"
+case "$1 $2" in
+  "ecr get-login-password") echo "stub-token" ;;
+  "stepfunctions start-execution") echo "arn:aws:states:me-central-1:000000000000:execution:dxhr-staging-bootstrap-migrate:x" ;;
+  "stepfunctions describe-execution")
+    n=$(cat "$STUB_DIR/sfn_polls" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/sfn_polls"
+    if [ "$n" -lt 2 ]; then echo RUNNING; else echo "${STUB_SFN_FINAL:-SUCCEEDED}"; fi ;;
+  "ecs describe-task-definition")
+    fam=""; while [ $# -gt 0 ]; do [ "$1" = "--task-definition" ] && fam="$2"; shift; done
+    svc="${fam##*-}"
+    jq -n --arg fam "$fam" --arg svc "$svc" --arg user "${STUB_TD_USER:-65532:65532}" '{
+      taskDefinitionArn: "arn:aws:ecs:me-central-1:000000000000:task-definition/\($fam):7", revision: 7,
+      status: "ACTIVE", family: $fam, registeredAt: "x", registeredBy: "x", compatibilities: ["FARGATE"],
+      requiresAttributes: [], executionRoleArn: "arn:aws:iam::000000000000:role/\($fam)-exec",
+      containerDefinitions: [{ name: $svc, image: "old:bootstrap", user: $user,
+        environment: [{name: "APP_ENV", value: "staging"}, {name: "APP_VERSION", value: "old"}],
+        secrets: [{name: "DATABASE_URL", valueFrom: "arn:aws:secretsmanager:me-central-1:000000000000:secret:dxhr-staging/app/database-url"}] }]
+    }' ;;
+  "ecs register-task-definition")
+    f=""; while [ $# -gt 0 ]; do [ "$1" = "--cli-input-json" ] && f="${2#file://}"; shift; done
+    fam=$(jq -r .family "$f"); cp "$f" "$STUB_DIR/registered-$fam.json"
+    echo "arn:aws:ecs:me-central-1:000000000000:task-definition/$fam:8" ;;
+  *) : ;;
+esac
+STUB
+
+cat > "$stubs/docker" <<'STUB'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$STUB_LOG"
+[ "$1" = "login" ] && cat >/dev/null
+exit 0
+STUB
+
+cat > "$stubs/curl" <<'STUB'
+#!/usr/bin/env bash
+printf 'curl %s\n' "$*" >> "$STUB_LOG"
+printf '{"status":"OK","database":"OK","version":"%s"}\n' "${STUB_HEALTH_VERSION:-}"
+STUB
+
+# DRY_RUN must not call any of these: they fail loudly.
+mkdir -p "$stubs/deny"
+for c in aws docker curl; do printf '#!/bin/sh\necho "DRY_RUN called %s" >&2\nexit 99\n' "$c" > "$stubs/deny/$c"; done
+chmod +x "$stubs"/aws "$stubs"/docker "$stubs"/curl "$stubs"/deny/*
+
+# ---------- runner ----------
+# run_deploy <path-prefix> <env> <tag> [VAR=value ...] → sets $out, $code, $log, $sdir
+run_deploy() {
+  local pathpre="$1" envn="$2" tg="$3"; shift 3
+  sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"
+  out=$(env PATH="$pathpre:$PATH" STUB_LOG="$log" STUB_DIR="$sdir" POLL_SECONDS=0 \
+        AWS_REGION=me-central-1 ECR_REGISTRY=000000000000.dkr.ecr.me-central-1.amazonaws.com \
+        WEB_BUCKET=b CF_DISTRIBUTION_ID=E123 BOOTSTRAP_STATE_MACHINE_ARN="$SM_ARN" \
+        API_BASE_URL=https://api.staging.example.test WEB_DIST="$sdir/no-web" \
+        HEALTH_TIMEOUT_SECONDS=2 STUB_HEALTH_VERSION="$tg" "$@" \
+        bash "$deploy" "$envn" "$tg" 2>&1)
+  code=$?
+}
+ok()  { pass=$((pass + 1)); echo "ok   $1"; }
+bad() { failn=$((failn + 1)); echo "FAIL $1"; echo "$out" | sed 's/^/     /'; echo "     --- calls:"; sed 's/^/     /' "$log"; }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; rm -rf "$sdir"; }
+
+SHA=0123456789abcdef0123456789abcdef01234567
+
+# 1. happy path: order, no input/overrides, image + APP_VERSION swapped, user kept, version checked
+run_deploy "$stubs" staging "$SHA"
+start_line=$(grep -n 'stepfunctions start-execution' "$log" | head -1 | cut -d: -f1)
+first_roll=$(grep -n 'ecs update-service' "$log" | head -1 | cut -d: -f1)
+check "happy path deploys and verifies /health version" '
+  [ "$code" -eq 0 ] &&
+  [ -n "$start_line" ] && [ -n "$first_roll" ] && [ "$start_line" -lt "$first_roll" ] &&
+  [ "$(grep -c "ecs update-service" "$log")" -eq 2 ] &&
+  ! grep -q -- "--input" "$log" && ! grep -qi "overrides" "$log" && ! grep -q "run-task" "$log" &&
+  jq -e --arg img "000000000000.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/api:$SHA" --arg v "$SHA" "
+    .containerDefinitions[0].image == \$img and .containerDefinitions[0].user == \"65532:65532\"
+    and ([.containerDefinitions[0].environment[] | select(.name == \"APP_VERSION\")] == [{name: \"APP_VERSION\", value: \$v}])
+    and (.containerDefinitions[0].environment | any(.name == \"APP_ENV\"))
+    and (has(\"revision\") | not) and (has(\"taskDefinitionArn\") | not)" "$sdir/registered-dxhr-staging-api.json" >/dev/null &&
+  [ -f "$sdir/registered-dxhr-staging-worker.json" ] &&
+  grep -q "/health reports version $SHA" <<<"$out"'
+
+# 2. logs never show the task definition (secret ARNs) or the ECR login token
+run_deploy "$stubs" staging "$SHA"
+check "output holds no task-definition JSON and no login token" '
+  [ "$code" -eq 0 ] && ! grep -q "valueFrom" <<<"$out" && ! grep -q "stub-token" <<<"$out"'
+
+# 3. a failed migration stops the release before any service changes
+run_deploy "$stubs" staging "$SHA" STUB_SFN_FINAL=FAILED
+check "bootstrap FAILED → exit 1, no task definition registered, no service rolled" '
+  [ "$code" -ne 0 ] && ! grep -q "register-task-definition" "$log" && ! grep -q "update-service" "$log" &&
+  grep -q "bootstrap-migrate ended FAILED" <<<"$out"'
+
+run_deploy "$stubs" staging "$SHA" STUB_SFN_FINAL=TIMED_OUT
+check "bootstrap TIMED_OUT → exit 1, no service rolled" '[ "$code" -ne 0 ] && ! grep -q "update-service" "$log"'
+
+# 4. /health answers another version (old task still serving / wrong image)
+run_deploy "$stubs" staging "$SHA" STUB_HEALTH_VERSION=0.1.0
+check "/health version mismatch → exit 1" '[ "$code" -ne 0 ] && grep -q "expected .$SHA." <<<"$out"'
+
+# 5. task definition user differs from the image user → refuse before registering
+run_deploy "$stubs" staging "$SHA" STUB_TD_USER=10001
+check "task-definition user 10001 → exit 1 before register" '
+  [ "$code" -ne 0 ] && ! grep -q "register-task-definition" "$log" && grep -q "65532:65532" <<<"$out"'
+
+# 6. dry run: no aws / docker / curl call at all, plan printed
+run_deploy "$stubs/deny" staging "$SHA" DRY_RUN=1
+check "DRY_RUN=1 runs without AWS and prints the plan" '
+  [ "$code" -eq 0 ] && ! grep -q "DRY_RUN called" <<<"$out" &&
+  grep -q "DRY_RUN: aws stepfunctions start-execution" <<<"$out" && grep -q "until .version == $SHA" <<<"$out"'
+
+# 7. input validation
+run_deploy "$stubs/deny" production "$SHA" DRY_RUN=1
+check "production without CONFIRM_PRODUCTION → exit 2" '[ "$code" -eq 2 ]'
+
+run_deploy "$stubs/deny" staging 'bad tag;rm' DRY_RUN=1
+check "invalid tag → exit 2" '[ "$code" -eq 2 ]'
+
+run_deploy "$stubs/deny" staging "$SHA" DRY_RUN=1 BOOTSTRAP_STATE_MACHINE_ARN=arn:aws:states:me-central-1:0:stateMachine:other
+check "state machine that is not *-bootstrap-migrate → exit 2" '[ "$code" -eq 2 ]'
+
+run_deploy "$stubs/deny" staging "$SHA" DRY_RUN=1 API_BASE_URL=http://api.example.test
+check "plain-http API_BASE_URL → exit 2" '[ "$code" -eq 2 ]'
+
+run_deploy "$stubs/deny" staging "$SHA"$'\n'"evil" DRY_RUN=1
+check "tag with an embedded newline → exit 2 (whole-string match)" '[ "$code" -eq 2 ]'
+
+run_deploy "$stubs/deny" staging "$(printf 'a%.0s' {1..65})" DRY_RUN=1
+check "tag longer than 64 (api APP_VERSION limit) → exit 2" '[ "$code" -eq 2 ]'
+
+# ---------- build-images.sh (stub docker: records each build argv element on its own line) ----------
+build="$here/build-images.sh"
+bstubs="$(mktemp -d)"
+cat > "$bstubs/docker" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = "buildx" ]; then echo "BUILD" >> "$STUB_LOG"; for a in "$@"; do printf 'arg:%s\n' "$a" >> "$STUB_LOG"; done; exit 0; fi
+if [ "$1 $2" = "image inspect" ]; then
+  case "$*" in
+    *Architecture*) echo amd64 ;; *Os*) echo linux ;; *Config.User*) echo "${STUB_IMG_USER:-65532:65532}" ;;
+    *Config.Env*) echo "PATH=/usr/bin" ;;
+  esac; exit 0
+fi
+exit 0
+STUB
+chmod +x "$bstubs/docker"
+# run_build <tag> [VAR=value ...] → sets $out, $code, $log, $sdir
+run_build() {
+  local tg="$1"; shift
+  sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"
+  out=$(env PATH="$bstubs:$PATH" STUB_LOG="$log" "$@" bash "$build" "$tg" 2>&1)
+  code=$?
+}
+
+run_build "$SHA"
+check "build passes --build-arg APP_VERSION=<tag> to every service build (api /health version, T-0064)" '
+  [ "$code" -eq 0 ] && [ "$(grep -c "^BUILD$" "$log")" -eq 2 ] &&
+  [ "$(grep -cx "arg:APP_VERSION=$SHA" "$log")" -eq 2 ] &&
+  [ "$(grep -cx "arg:--build-arg" "$log")" -eq 2 ] &&
+  [ "$(grep -cx "arg:--platform" "$log")" -eq 2 ] && grep -qx "arg:linux/amd64" "$log"'
+
+run_build "$SHA" STUB_IMG_USER=root
+check "build: image USER root → exit 1" '[ "$code" -ne 0 ] && grep -q "USER is" <<<"$out"'
+
+run_build "$SHA"$'\n'"evil"
+check "build: tag with an embedded newline → exit 2, nothing built" '[ "$code" -eq 2 ] && ! grep -q BUILD "$log"'
+
+# ---------- load-images.sh (deploy job side: artifact must be exactly what the build job built) ----------
+loader="$here/load-images.sh"
+cat > "$bstubs/docker" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = "load" ]; then cat >/dev/null; echo "LOAD" >> "$STUB_LOG"; exit 0; fi
+if [ "$1 $2" = "image inspect" ]; then
+  case "$*" in
+    *.Id*) echo "${STUB_IMG_ID}" ;; *Architecture*) echo amd64 ;; *Config.User*) echo 65532:65532 ;;
+  esac; exit 0
+fi
+exit 0
+STUB
+chmod +x "$bstubs/docker"
+ID_A="sha256:$(printf 'a%.0s' {1..64})"; ID_B="sha256:$(printf 'b%.0s' {1..64})"
+# run_load <ids> [VAR=value ...] → sets $out, $code, $log, $sdir
+run_load() {
+  local idl="$1"; shift
+  sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"; mkdir -p "$sdir/rel/images"
+  for s in api worker; do echo x | gzip > "$sdir/rel/images/$s.tar.gz"; done
+  out=$(env PATH="$bstubs:$PATH" STUB_LOG="$log" STUB_IMG_ID="$ID_A" "$@" bash "$loader" "$sdir/rel" "$SHA" "$idl" 2>&1)
+  code=$?
+}
+
+run_load "api=$ID_A worker=$ID_A"
+check "load: recorded ids match → exit 0, both loaded" '[ "$code" -eq 0 ] && [ "$(grep -c LOAD "$log")" -eq 2 ]'
+
+run_load "api=$ID_B worker=$ID_A"
+check "load: artifact image id differs from the build job id → exit 1" '[ "$code" -ne 0 ] && grep -q "differs" <<<"$out"'
+
+run_load "api=not-an-id"
+check "load: malformed id entry → exit 2" '[ "$code" -eq 2 ]'
+rm -rf "$bstubs"
+
+echo "deploy tests: $pass passed, $failn failed"
+[ "$failn" -eq 0 ]
