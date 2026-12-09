@@ -63,14 +63,20 @@ test.describe('language and direction', () => {
 });
 
 test.describe('Hijri and Gregorian date on screen', () => {
-  // G4 needs a date shown in BOTH calendars in the running app. At 3df029c no screen renders a date:
-  // the utilities exist (packages/date-utils, web/src/lib/date.ts) and are unit-tested, but nothing uses
-  // them on a visible page. Gap recorded as finding F3 in
-  // ai-workspace/reports/reviews/2026-12-08_2200_claude-qa_T-0016.md; enable this test with that follow-up card.
-  test.fixme('the shell shows today in Hijri (Umm al-Qura) and Gregorian', async ({ page }) => {
+  // G4 needs a date shown in BOTH calendars in the running app. The shell top bar shows today's date since
+  // T-0050 (finding F3 in ai-workspace/reports/reviews/2026-12-08_2200_claude-qa_T-0016.md).
+  test('the shell shows today in Hijri (Umm al-Qura) and Gregorian', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2025-03-01T09:00:00Z')); // 1 Ramadan 1446 AH (Umm al-Qura)
     await page.goto('/');
     await expect(page.getByText(/1446/)).toBeVisible();
     await expect(page.getByText(/2025/)).toBeVisible();
+    await expect(page.locator('time[datetime="2025-03-01"]')).toHaveText('1 رمضان 1446 · 01 مارس 2025');
+  });
+
+  test('the date follows the English interface', async ({ page }) => {
+    await page.addInitScript((key) => window.localStorage.setItem(key, 'en'), LOCALE_STORAGE_KEY);
+    await page.clock.setFixedTime(new Date('2025-03-01T09:00:00Z'));
+    await page.goto('/');
+    await expect(page.locator('time[datetime="2025-03-01"]')).toHaveText('1 Ramadan 1446 · 01 Mar 2025');
   });
 });
