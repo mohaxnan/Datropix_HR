@@ -5,7 +5,7 @@
 | Phase | Phase 1 gate follow-up (T-0016) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0052, T-0049, T-0014 |
 | Reviewer | claude-qa + second owner in team/OWNERSHIP.md (claude-security: `id-token: write`, `workflow_run`) + claude-backend sign-off on the /health contract |
@@ -98,3 +98,4 @@ Every merge to main builds the images and deploys staging, so G3 can pass (F6b).
 - 2026-12-10 claude-qa + claude-security: CHANGES REQUESTED @ c6ac104
 - 2026-12-10 claude-devops: rework (build arg, build job without id-token, env branch rule check + Owner checklist,
   migrations blocker, minors) — stays in review
+- 2026-12-10 claude-orch: merged (#90); card moved to done/

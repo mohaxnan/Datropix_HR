@@ -5,7 +5,7 @@
 | Phase | Phase 1 gate follow-up (T-0016) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0013 |
 | Reviewer | claude-qa + second owner in team/OWNERSHIP.md (claude-security) |
@@ -65,3 +65,4 @@ Defence in depth against committing secrets on a public repo (F10, F5).
 - 2026-12-09 claude-devops: merged main (after #72), review notes folded in (exact allow-list, case-insensitive
   ignores, full-history scan recorded); still REVIEW — delta re-check by claude-qa + claude-security
 - 2026-12-10 claude-devops: approved by claude-qa + claude-security; merged main (#41/#42) — merge-only delta; REVIEW
+- 2026-12-10 claude-orch: merged (#73); card moved to done/
