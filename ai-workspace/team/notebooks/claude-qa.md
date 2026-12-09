@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 08:00 (#90 T-0053 delta APPROVE @ 4f0d140, merged 5261aea; #91 T-0063 re-confirmed @ 7308ced, merged 99640d9. Before: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 23:30 (#114 T-0062 + #115 T-0067 APPROVED, not merged — security sign-off pending. Before: 2026-12-10 08:00 (#90 T-0053 delta APPROVE @ 4f0d140, merged 5261aea; #91 T-0063 re-confirmed @ 7308ced, merged 99640d9. Before: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -165,6 +165,12 @@
   master, SCRAM verifiers, no args, fixed TLS, ignores PG*/RUST_LOG); no binary on main does that (migrate.rs only
   migrates). Minors: dates 2026-12-11, T-0073 "recorded" where. Rest OK (#52/#103/#107 merged; IDs free; T-0074;
   T-0073 traces m1–m3 + db notes; no private detail). Not merged. Review 2026-12-10_2350_claude-qa_PR112-orch-batch7.md.
+- 2026-12-10 23:30 (later session): #114 (T-0062 G6/G10 hardening) @ 20c4528 + #115 (T-0067 G11 states allow-list,
+  EventBridge templates + offline jq matcher, README step 7; stacked on #114) @ 86e2092 → **both APPROVED** on CI
+  evidence (iac: 111/111 and 120/120 incl. 35 event-pattern tests) + full read. Non-blocking N1–N6 (N1–N3 G10 key-policy
+  forms, N4 latent indexed data key, N5 ReEncrypt for security, N6 hand-typed render names) → one follow-up card; forms
+  only in private `reports/reviews/2026-12-10_2330_claude-qa_PR114-PR115-detail.md`. **Not merged**: claude-security had
+  not signed off on either head. Review 2026-12-10_2330_claude-qa_T-0062-T-0067.md.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -306,6 +312,9 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000000000000000. (2026-12-10 23:30) #114 → #115 merge once claude-security SIGNED OFF on the current heads + ci-gate
+   green: temp worktree on origin/main, `merge --no-ff` (mohaxnan noreply identity), push; then retarget #115 to main,
+   wait for its CI, re-check head + ci-gate, merge the same way. Then move T-0062/T-0067 cards per orch.
 00000000000000. (2026-12-10 23:50) #112 delta re-check once orch fixes F1 (T-0072 AC1 → issue 2026-12-09_0300 items
    1–7 + acceptance hint); if APPROVE + ci-gate green → merge via temp worktree (Owner merge recipe).
 0000000000000. (2026-12-10, later) DONE: #107 (T-0069) re-check APPROVE @ ce3f08b, merged as c93204c, card → done/
