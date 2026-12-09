@@ -173,6 +173,9 @@
   pushed with a small PR that I never merge. NEVER write uncommitted files into C:\dev\Datropix_HR (orch rule).
 
 ## 5. Lessons learned
+- 2026-12-10: a PR's green checks can predate a guard that merged since (e.g. #41's Dockerfile build pin). Always
+  merge the PR into a throwaway worktree at current origin/main and run the new guards locally before verdict.
+  HTTP to localhost (curl / Invoke-RestMethod) needs approval here: use the container start-up log + integration tests.
 - Do NOT run `rustup show` while a rustup-init/winget install is still running (check
   `Get-Process rustup*,winget` first) — it collides (os error 145) and may disturb the install.
 - `channel = "stable"` is not a pin.
@@ -407,3 +410,7 @@
 - 2026-12-09 21:30: review #72 (T-0051) + update tests/e2e/README (own PR or on #72), #73 (T-0056), #74 (T-0057, my 8 m2
   candidates). APPROVED / CHANGES REQUESTED on each; NO merge (#41/#42 first, then claude-devops rebases). One docs PR,
   push once, BOARD untouched, exploit detail only in the private repo, reply in Arabic.
+- 2026-12-10 03:00: review-only #85 (T-0064 /health version, card file still says T-0063); no merge (waits for #41 + the
+  canonical Dockerfile). Result: CHANGES REQUESTED — R1 #41 is already merged, so #85 fails the Dockerfile build pin
+  (one canonical line `ARG APP_VERSION=dev` fixes it, proved locally); R2 card ID T-0063 → T-0064. Code itself OK.
+  Review file reports/reviews/2026-12-10_0300_claude-qa_PR85.md. Next: re-check the delta only.
