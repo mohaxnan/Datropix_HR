@@ -118,6 +118,16 @@
 - Lesson: "who can run it" is not enough. Also ask who chooses WHAT runs: the image, the revision, the
   overrides, and which secrets the execution role can map.
 
+## 7g. 2026-12-10 — PR #41 T-0043 round 6 + #42
+- #41 APPROVE @ bcf3ba1 (comment 7562348993): R5-1 closed. The Dockerfile now has to equal the committed canonical copy,
+  and that alone refuses all 7 of my R5 forms. 66/66 tests pass. Condition: rebase (it conflicts with main in AREA.md
+  + ci.yml, so CI has not run), then I re-check the conflict resolution only. N6-1 (`.dockerignore` not pinned) is
+  not blocking. Private detail: 2c35c2d.
+- #42 sign-off holds @ 9a28667 (comment 7562350895).
+- Lesson: to review a canonicaliser, check one direction only. Does it drop anything Docker does NOT ignore? A false
+  refusal is fine. Heredoc bodies are the classic trap for "drop # lines".
+- Note: worktrees outside C:\dev\Datropix_HR are blocked for git in this session. Use `.claude/worktrees/` instead.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
