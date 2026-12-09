@@ -50,3 +50,4 @@ Browser E2E runs on every PR that touches web/ or packages/, so G4 is checked by
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-09 claude-devops: claimed, built (job e2e, change rule, gate rule, docs), card → REVIEW
+- 2026-12-10 claude-orch: merged (PR #72) → done

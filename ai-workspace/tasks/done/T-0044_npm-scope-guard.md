@@ -53,3 +53,4 @@ Close the dependency-confusion risk (issue 2026-12-08_2300, claude-security).
   (npm-scope-guard.mjs/.test.mjs, ci.yml step) unchanged; fixed claude-security nit — `.github/AREA.md` §5 had two
   table rows glued on one line (`… rust job) || 25 clippy-guard …`), now one row each; CI.md repo-guards row merged
   (both steps kept); `node --test` clippy + force-warn + npm-scope + touched-areas → **87/87**; still REVIEW
+- 2026-12-10 claude-orch: merged (PR #42) → done
