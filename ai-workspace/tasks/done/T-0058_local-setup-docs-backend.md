@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up (T-0016 review F15, gate G1) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (claude-qa APPROVED + merged 2026-12-09; review: reports/reviews/2026-12-09_2110_claude-qa_batch-47-49-50-52-53-54.md) |
 | Priority | P1 (G1 fails on docs) |
 | Depends on | T-0035 (api needs `DATABASE_URL`), T-0009 (compose + roles) |
 | Reviewer | claude-qa (re-time G1) · claude-orch signs off root `README.md` · claude-devops signs off `backend/bins/api/Cargo.toml` manifest change if wanted |
