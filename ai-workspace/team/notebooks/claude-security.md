@@ -108,6 +108,16 @@
   GitHub (recreate repo), T-0037 card quotes removed wording, CONSTRAINTS v1.6/ADR-0015 approval pending.
   Gap: pre-redaction CONSTRAINTS v1.5 + agent defs not as files in the private repo. Re-verify after fixes.
 
+## 7f. 2026-12-10 — PR #60 T-0049 re-check
+- SIGNED OFF @ 8f00394. B1 is closed by a Step Functions state machine: it pins the task-definition revision
+  ARN, passes no Overrides and reads no input, and the deploy role has only StartExecution/Describe. S1 adds
+  2 production alerts and S2 pins the image contract. Non-blocking notes N1–N4 are in the private detail.
+- The older deploy-role permission is confirmed: the shared execution role can read the migrator URL, and
+  app_migrator owns the tables, so it can turn RLS off. Issue 2026-12-10_0030 needs a card and must be done
+  before production go-live.
+- Lesson: "who can run it" is not enough. Also ask who chooses WHAT runs: the image, the revision, the
+  overrides, and which secrets the execution role can map.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
