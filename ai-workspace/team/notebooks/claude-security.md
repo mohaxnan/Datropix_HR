@@ -234,3 +234,13 @@
 - Lesson 2026-12-09: a path-name guard has to be probed on depth (±1 folder), separators, zero-padding,
   word order and file type. A test list written by the author covers only the author's own bypass ideas.
 - Trap 2026-12-09: in a `gh pr comment --body "…"` written in bash, backticks run commands. Always use `-F <file>`.
+- 2026-12-10 (fresh session): #85 T-0063 `/health` version = git SHA **SIGNED OFF (security)** @ 92698b8, condition C1:
+  #41 merged meanwhile, so main's "Dockerfile build pin" FAILS on #85 (I ran it) → rebase + add ONLY
+  `ARG APP_VERSION=dev` to the canonical copy; any other canonical change → re-review. Ran `build_info` tests 5/5;
+  confirmed `env-dep:APP_VERSION` in dep-info (no stale SHA from the cache mount). Advisory A1 patch-lag oracle →
+  issue 2026-12-10_0300; A2 leading `-`/`.` → T-0053 script must quote. Report: reports/security/2026-12-10_0300_pr85-health-version.md.
+  Not named as second owner by the touched-areas report (contracts → claude-web).
+- Lesson 2026-12-10: when a PR says "whichever merges second must update X", check main at review time — the
+  other PR may already be in, and the green CI is then stale.
+- Sandbox 2026-12-10: worktrees under `C:\dev\Datropix_HR-wt\` work with file tools + `git -C`; `cargo test
+  --manifest-path <wt>` works (no env prefix); `APP_VERSION=… cargo` and `bash <script>` still need approval.
