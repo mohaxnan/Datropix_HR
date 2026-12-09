@@ -50,7 +50,9 @@ CI blocks merge on any failure. Coverage is not a target; meaningful cases are.
 - Accessibility basics: keyboard, contrast, labels.
 
 ## F. Documentation
-- Every folder has a README (what lives here, what must not).
+- Every folder has a README (what lives here, what must not). A parent README may cover its sub-folders
+  (list them in it), unless the sub-folder has its own AREA.md — then it needs its own README (decision
+  2026-12-09, T-0016 F12).
 - Every decision that a future agent could question → an ADR.
 - Specs updated when behavior changes — the spec and the code never disagree.
 

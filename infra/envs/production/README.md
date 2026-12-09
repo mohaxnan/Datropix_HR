@@ -22,8 +22,12 @@ one valid address (tftest `rejects_no_alert_recipient`).
    Identity Center admin role ARN into `break_glass_principal_arns`.
 4. `terraform init -backend-config=backend.hcl` → certificates first (same as staging README step 5) → `terraform apply -var-file=production.tfvars`.
 5. Confirm the SNS e-mail subscription. Run the alert test (`knowledge/runbooks/alerts.md`, plumbing test only — never stop production on purpose).
-6. DB roles + secrets: break-glass path below, run `backend/crates/db/bootstrap/roles.sql`, set passwords, put the three
-   `app/*` URLs, `inject_database_url = true`, apply.
+6. DB roles + migrations: the apply above already wrote the role passwords and the three `app/*` URLs (write-only,
+   never in state). Set `bootstrap_migrate_image` (digest-pinned) → apply → start the state machine
+   `bootstrap_state_machine_arn` from the deploy role exactly as in `infra/README.md` step 7 (the deploy role
+   cannot run the task itself; status must be SUCCEEDED) → `inject_database_url = true`, apply. No human runs roles.sql or types a password; break-glass is NOT the bootstrap path any more.
+   Every later deploy runs the same task before rolling the services: it re-runs `roles.sql` (idempotent) and then
+   `migrate`, so role changes (e.g. T-0036 timeouts) reach the existing server automatically (issue 2026-12-09_1000).
 7. **Region proof**: `infra/envs/production/verify-region.sh <ksa-code>` → paste the output into the T-0024 card.
    (The script refuses — exit 2 — any code on the same non-KSA deny-list; guardrail G7 keeps the two lists equal.)
 8. **Restore proof**: run restore A (point-in-time) into a new instance per `knowledge/runbooks/db-restore.md`

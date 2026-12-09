@@ -402,7 +402,7 @@ jobs:
 
   # IaC checks (T-0042, infra/AREA.md §5). Fully OFFLINE: no cloud credentials, no secrets.*, no state, no
   # backend (init -backend=false); `terraform test` plans with the mock providers in envs/<env>/tests/.
-  # Same checks as infra/scripts/validate.sh + test-guardrails.sh (G1–G10, each proven by a seeded violation),
+  # Same checks as infra/scripts/validate.sh + test-guardrails.sh (G1–G11, each proven by a seeded violation),
   # but with a native Terraform binary instead of Docker. Runs only when infra/ or this file changed.
   iac:
     name: iac
@@ -477,7 +477,7 @@ jobs:
             echo "| \`$dir\` | ok ($lockmsg) | PASS | $tested |" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      - name: Guardrails G1–G10 (real infra passes, every seeded violation fails)
+      - name: Guardrails G1–G11 (real infra passes, every seeded violation fails)
         run: |
           set +e
           bash infra/scripts/test-guardrails.sh | tee "$RUNNER_TEMP/guardrails.log"
