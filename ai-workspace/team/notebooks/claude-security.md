@@ -191,3 +191,13 @@
   Every stripped token and unread input is a channel that can drift.
 - Sandbox 2026-12-09 night: `node --test <abs path>/*.test.mjs` and `node <abs>/fixture.mjs` work from any cwd.
   `cargo clippy --manifest-path <scratchpad crate>` works. Use the Edit tool for scratch edits (heredoc/python need approval).
+- 2026-12-10 (#41 round 5): #41 T-0043 **CHANGES REQUESTED** @ 499a620 (comment 7561863133). Every R4-1 form is
+  closed and the guard tests pass 49/49 (run by me). New R5-1: `dockerfile-build-pin.mjs` is a deny-list. 6 forms of the same
+  class pass the parser on the real Dockerfile. Asked for an allow-list or snapshot of the whole Dockerfile shape.
+  Private detail: `ai-workspace/reports/security/2026-12-10_0030_PR41-round5-detail.md`. #42 still holds @ 061a3d2
+  (comment 7561864315). Docs nit: the AREA.md merge glued two table rows together. Merge #42 only after #41.
+- Lesson 2026-12-10: "fail-closed" built from regex deny-lists over free text (paths, shell) is not fail-closed.
+  Ask for an allow-list of the accepted shape, then probe paths without a trailing `/`, absolute or quoted
+  binaries, legacy file names (`$CARGO_HOME/config`) and mount targets.
+- Sandbox 2026-12-10: scratch probes go in a detached worktree under `.claude/worktrees/` (writing to the scratchpad via
+  redirect needs approval). `gh -R <repo>` and `git -C <path>` avoid the cd+git prompt.
