@@ -4,15 +4,21 @@
 # Usage: infra/deploy/build-images.sh <image-tag>        (run from the repo root)
 #   Builds backend/Dockerfile targets `api` and `worker` (T-0052) for linux/amd64 (the task definitions
 #   say X86_64) and tags them dxhr/<svc>:<image-tag> — the names infra/deploy/deploy.sh pushes.
+#   The tag is also passed as --build-arg APP_VERSION=<image-tag>: the api bakes it in at COMPILE time
+#   (T-0064, `option_env!`, builder-stage ARG only) and serves it on GET /health, which deploy.sh compares
+#   with the tag after the roll. Without it the binary says "dev" and every live deploy fails its check.
 #   Optional env: SERVICES (default "api worker").
 #
 # Checks (fail = exit 1): architecture amd64, OS linux, USER 65532:65532 (= the task-definition user in
 # infra/modules/platform/ecs.tf), no secret-looking build arg / env in the image config.
-# No credential is used or needed: this runs the same in a dry run and in a real deploy.
+# No credential is used or needed: this runs the same in a dry run and in a real deploy — and in CI it runs
+# in a job WITHOUT id-token permission (deploy-staging.yml `build`).
 set -euo pipefail
 
 tag="${1:?usage: build-images.sh <image-tag>}"
-grep -Eq '^[A-Za-z0-9._-]{1,128}$' <<<"$tag" || { echo "invalid image tag: $tag" >&2; exit 2; }
+# Same rule as the api's APP_VERSION const check (T-0064): 1–64 of [0-9A-Za-z._-]. [[ =~ ]] tests the whole
+# string (grep would pass a value with an embedded newline line by line).
+[[ $tag =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "invalid image tag: $tag" >&2; exit 2; }
 services="${SERVICES:-api worker}"
 want_user="65532:65532"
 revision="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
@@ -21,6 +27,7 @@ for svc in $services; do
   echo "::group::build dxhr/$svc:$tag"
   docker buildx build --platform linux/amd64 --load \
     -f backend/Dockerfile --target "$svc" \
+    --build-arg "APP_VERSION=$tag" \
     --label "org.opencontainers.image.revision=$revision" \
     --label "org.opencontainers.image.source=https://github.com/mohaxnan/Datropix_HR" \
     -t "dxhr/$svc:$tag" backend
