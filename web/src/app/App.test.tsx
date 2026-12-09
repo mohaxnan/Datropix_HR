@@ -169,6 +169,17 @@ describe('Mobile navigation drawer (UX review finding 1)', () => {
     expect(within(drawer).getByRole('navigation', { name: 'القائمة الرئيسية' })).toBeInTheDocument();
   });
 
+  it("shows today's date (Hijri · Gregorian) at the top of the drawer, before the links (T-0060)", async () => {
+    const { user } = renderApp();
+    await user.click(menuButton('القائمة'));
+    const drawer = await screen.findByRole('dialog', { name: 'Datropix HR' });
+    const date = within(drawer).getByTestId('today-date-menu');
+    expect(date).toHaveTextContent(/^تاريخ اليوم: /);
+    expect(date.querySelector('time')?.getAttribute('dateTime')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const nav = within(drawer).getByRole('navigation', { name: 'القائمة الرئيسية' });
+    expect(date.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('closes on Escape and returns focus to the menu button', async () => {
     const { user } = renderApp();
     await user.click(menuButton('القائمة'));
