@@ -1,0 +1,52 @@
+# Path names only (no content). Every line must be flagged by private-paths.mjs. T-0057 review round.
+# folder depth: one level deeper / one level higher
+ai-workspace/decisions/sub/ADR-0006_x.md
+ai-workspace/tasks/backlog/sub/T-0003_x.md
+ai-workspace/tasks/T-0003_x.md
+ai-workspace/tasks/T-0017.md
+ai-workspace/team/notebooks/sub/claude-jisr.md
+ai-workspace/reports/reviews/sub/blueprint-review.md
+ai-workspace/reports/blueprint-recheck.md
+# separators and zero padding
+ai-workspace/decisions/ADR_0006.md
+ai-workspace/decisions/ADR-006_x.md
+ai-workspace/decisions/ADR0009.md
+ai-workspace/decisions/adr 12 x.md
+ai-workspace/tasks/review/T0023_x.md
+ai-workspace/tasks/done/t_17.md
+ai-workspace/specs/connector_jisr.md
+ai-workspace/reports/reviews/blueprint_review.md
+ai-workspace/reports/analysis/x_blueprint.summary.md
+ai-workspace/reports/security/x_T0009_security-review.md
+ai-workspace/reports/security/T-0009 security review.md
+ai-workspace/reports/security/x_T-0009-security_review.md
+# word order and sibling folders
+ai-workspace/specs/jisr-connector.md
+ai-workspace/specs/connectors/jisr.md
+ai-workspace/knowledge/x/jisr.md
+ai-workspace/reports/analysis/x_map-jisr.md
+ai-workspace/conversation/x.md
+ai-workspace/notes/conversations/x.md
+ai-workspace/reports/reviews/x_review-blueprint.md
+ai-workspace/reports/security/x_security-review-T-0009.md
+# file types
+x/a.pdf
+x/a.eml
+x/a.msg
+x/a.docm
+x/a.dotx
+x/a.xlsm
+x/a.xlsb
+x/a.pptm
+x/a.ods
+x/a.odp
+x/a.zst
+x/a.tar.zst
+x/a.lz4
+x/a.lzma
+x/a.cab
+x/a.Z
+# Windows strips a trailing space or dot from a folder name
+ai-workspace/conversations /x.md
+ai-workspace/Conversations./x.md
+ai-workspace/x./y.md

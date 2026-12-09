@@ -12,7 +12,9 @@ import { findPrivate, RULES } from './private-paths.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..');
 const script = join(here, 'private-paths.mjs');
-const lines = (file) => readFileSync(join(here, 'fixtures', file), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
+// One path per line; `#` lines are comments. Only line ends are trimmed: a trailing space inside a folder name is data.
+const lines = (file) => readFileSync(join(here, 'fixtures', file), 'utf8').split('\n')
+  .map((l) => l.replace(/\r$/, '')).filter((l) => l.length > 0 && !l.startsWith('#'));
 const flagged = (path) => findPrivate([path]).length === 1;
 
 // The guard of main before T-0057 (case-sensitive grep -E), kept here to prove each fixture was a real bypass.
@@ -33,6 +35,16 @@ test('fixture holds exactly the 8 bypass candidates of the T-0037 review (m2)', 
 for (const path of lines('private-paths-bypass.txt')) {
   test(`bypass candidate is now caught: ${path}`, () => {
     assert.equal(OLD.test(path), false, 'the old guard already caught it, so it is not a bypass fixture');
+    assert.ok(flagged(path), `${path} is not flagged`);
+  });
+}
+
+test('variants fixture is non-trivial (T-0057 review round)', () => {
+  assert.ok(lines('private-paths-variants.txt').length >= 40);
+});
+
+for (const path of lines('private-paths-variants.txt')) {
+  test(`variant is caught: ${JSON.stringify(path)}`, () => {
     assert.ok(flagged(path), `${path} is not flagged`);
   });
 }
@@ -60,7 +72,8 @@ test('wider forms are caught: case, separators, suffixes, other Office formats',
     'ai-workspace/reports/analysis/2026-12-08_1200_jisr-map-summary-v2.md',
     'ai-workspace/reports/reviews/2026-12-08_1200_Blueprint-Recheck-final.md',
     'ai-workspace/reports/security/2026-12-09_0900_t-0009-security-review.md',
-    'backup/notes.zip', 'x.tar.gz', 'ai-workspace/knowledge/jіsr/x.md', 'ai-workspace/conver​sations/x.md',
+    'backup/notes.zip', 'x.tar.gz', 'ai-workspace/decisions/ADR-0008_jisr-connector-product-v2.md',
+    'ai-workspace/decisions/sub/ADR-0008_jisr-connector-product.md', 'ai-workspace/specs/connector-jisrx.md', 'ai-workspace/knowledge/jіsr/x.md', 'ai-workspace/conver​sations/x.md',
   ]) {
     assert.ok(flagged(path), `${path} is not flagged`);
   }
@@ -72,8 +85,14 @@ test('public look-alikes are NOT flagged', () => {
     'ai-workspace/reports/daily/2026-12-07_1800_claude-orch_blueprint-drafts.md',
     'ai-workspace/reports/reviews/2026-12-07_T-0009_review.md', 'ai-workspace/tasks/done/T-0009_database-migrations.md',
     'ai-workspace/tasks/done/T-0030_x.md', 'ai-workspace/tasks/backlog/T-00031_x.md', 'ai-workspace/tasks/done/T-0018_architecture-blueprint.md',
-    'ai-workspace/specs/connector-jisrx.md', 'backend/crates/connectors/jisr/src/lib.rs', 'docs/conversations.md',
+    'backend/crates/connectors/jisr/src/lib.rs', 'docs/conversations.md',
     'web/src/documents.ts', '.github/scripts/fixtures/private-paths-bypass.txt',
+    '.github/scripts/fixtures/private-paths-variants.txt', 'ai-workspace/tasks/BOARD.md',
+    'ai-workspace/decisions/ADR-0016_x.md', 'ai-workspace/decisions/ADR-0090_x.md', 'ai-workspace/tasks/done/T-0036_x.md',
+    'ai-workspace/tasks/done/T-0170_x.md', 'ai-workspace/tasks/done/T-0230_x.md', 'ai-workspace/reports/analysis/.gitkeep',
+    'ai-workspace/reports/daily/2026-12-08_2300_claude-db_t0036-t0032.md',
+    'ai-workspace/reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md',
+    'ai-workspace/reports/reviews/2026-12-09_T-0019_security-review.md', 'web/src/report.json', 'x/a.zip.md',
   ]) {
     assert.equal(flagged(path), false, `${path} is a false positive`);
   }
