@@ -9,6 +9,10 @@ here="$(cd "$(dirname "$0")" && pwd)"
 deploy="$here/deploy.sh"
 pass=0; failn=0
 SM_ARN="arn:aws:states:me-central-1:000000000000:stateMachine:dxhr-staging-bootstrap-migrate"
+REG=000000000000.dkr.ecr.me-central-1.amazonaws.com
+PIN_TD="arn:aws:ecs:me-central-1:000000000000:task-definition/dxhr-staging-bootstrap-migrate:3"
+PIN_IMAGE="$REG/dxhr-staging/api@sha256:$(printf 'c%.0s' {1..64})"
+MIG_A="$(printf 'a%.0s' {1..64})"; MIG_B="$(printf 'b%.0s' {1..64})"
 
 # ---------- stubs ----------
 stubs="$(mktemp -d)"
@@ -24,8 +28,17 @@ case "$1 $2" in
   "stepfunctions describe-execution")
     n=$(cat "$STUB_DIR/sfn_polls" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/sfn_polls"
     if [ "$n" -lt 2 ]; then echo RUNNING; else echo "${STUB_SFN_FINAL:-SUCCEEDED}"; fi ;;
+  "stepfunctions describe-state-machine")
+    jq -cn --arg td "$STUB_PIN_TD" '{StartAt: "RunBootstrapMigrate", States: {RunBootstrapMigrate: {Type: "Task",
+      Resource: "arn:aws:states:::ecs:runTask.sync", Parameters: {TaskDefinition: $td}}}}' ;;
   "ecs describe-task-definition")
     fam=""; while [ $# -gt 0 ]; do [ "$1" = "--task-definition" ] && fam="$2"; shift; done
+    if [[ $fam == *bootstrap-migrate* ]]; then # the pinned bootstrap revision (T-0069 migration guard)
+      jq -n --arg arn "$fam" --arg img "$STUB_PIN_IMAGE" '{taskDefinitionArn: $arn,
+        family: "dxhr-staging-bootstrap-migrate", revision: 3,
+        containerDefinitions: [{name: "bootstrap-migrate", image: $img, user: "65532:65532"}]}'
+      exit 0
+    fi
     svc="${fam##*-}"
     jq -n --arg fam "$fam" --arg svc "$svc" --arg user "${STUB_TD_USER:-65532:65532}" '{
       taskDefinitionArn: "arn:aws:ecs:me-central-1:000000000000:task-definition/\($fam):7", revision: 7,
@@ -47,6 +60,14 @@ cat > "$stubs/docker" <<'STUB'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 [ "$1" = "login" ] && cat >/dev/null
+[ "$1" = "pull" ] && exit "${STUB_PULL_EXIT:-0}"
+if [ "$1 $2" = "image inspect" ]; then # only the migrations label is asked for in deploy.sh
+  case "$3" in
+    dxhr/worker:*) echo "${STUB_WORKER_MIG-$STUB_REL_MIG}" ;;
+    dxhr/*) echo "$STUB_REL_MIG" ;;
+    *) echo "$STUB_PIN_MIG" ;;
+  esac
+fi
 exit 0
 STUB
 
@@ -67,10 +88,11 @@ run_deploy() {
   local pathpre="$1" envn="$2" tg="$3"; shift 3
   sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"
   out=$(env PATH="$pathpre:$PATH" STUB_LOG="$log" STUB_DIR="$sdir" POLL_SECONDS=0 \
-        AWS_REGION=me-central-1 ECR_REGISTRY=000000000000.dkr.ecr.me-central-1.amazonaws.com \
+        AWS_REGION=me-central-1 ECR_REGISTRY="$REG" \
         WEB_BUCKET=b CF_DISTRIBUTION_ID=E123 BOOTSTRAP_STATE_MACHINE_ARN="$SM_ARN" \
         API_BASE_URL=https://api.staging.example.test WEB_DIST="$sdir/no-web" \
-        HEALTH_TIMEOUT_SECONDS=2 STUB_HEALTH_VERSION="$tg" "$@" \
+        HEALTH_TIMEOUT_SECONDS=2 STUB_HEALTH_VERSION="$tg" \
+        STUB_PIN_TD="$PIN_TD" STUB_PIN_IMAGE="$PIN_IMAGE" STUB_REL_MIG="$MIG_A" STUB_PIN_MIG="$MIG_A" "$@" \
         bash "$deploy" "$envn" "$tg" 2>&1)
   code=$?
 }
@@ -111,6 +133,57 @@ check "bootstrap FAILED → exit 1, no task definition registered, no service ro
 run_deploy "$stubs" staging "$SHA" STUB_SFN_FINAL=TIMED_OUT
 check "bootstrap TIMED_OUT → exit 1, no service rolled" '[ "$code" -ne 0 ] && ! grep -q "update-service" "$log"'
 
+# 3b. migration guard (T-0069): the pinned bootstrap image must carry the release's migration set.
+# nothing_changed: no state machine started, no task definition registered, no service rolled. (The image push
+# before the guard is allowed: immutable tags, nothing runs them; the Terraform PR needs them in ECR.)
+nothing_changed='! grep -q "start-execution" "$log" &&
+  ! grep -q "register-task-definition" "$log" && ! grep -q "update-service" "$log"'
+
+run_deploy "$stubs" staging "$SHA"
+sm_line=$(grep -n 'stepfunctions describe-state-machine' "$log" | head -1 | cut -d: -f1)
+pull_line=$(grep -n "docker pull --quiet --platform linux/amd64 $PIN_IMAGE" "$log" | head -1 | cut -d: -f1)
+push_line=$(grep -n 'docker push' "$log" | tail -1 | cut -d: -f1)
+start_line=$(grep -n 'stepfunctions start-execution' "$log" | head -1 | cut -d: -f1)
+check "guard match → pushes, then reads the pinned revision + image BEFORE the state machine starts, then migrates and rolls" '
+  [ "$code" -eq 0 ] && [ -n "$sm_line" ] && [ -n "$pull_line" ] && [ -n "$push_line" ] && [ -n "$start_line" ] &&
+  [ "$push_line" -lt "$sm_line" ] && [ "$sm_line" -lt "$pull_line" ] && [ "$pull_line" -lt "$start_line" ] &&
+  grep -q "describe-task-definition --task-definition $PIN_TD " "$log" &&
+  [ "$(grep -c "ecs update-service" "$log")" -eq 2 ] &&
+  grep -q "same migration set" <<<"$out"'
+
+run_deploy "$stubs" staging "$SHA" STUB_PIN_MIG="$MIG_B"
+check "guard mismatch (release adds a migration) → exit 1, images pushed but nothing started/registered/rolled" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && [ "$(grep -c "docker push" "$log")" -eq 2 ] &&
+  grep -q "migration guard: release migration set aaaaaaaaaaaa differs" <<<"$out"'
+
+run_deploy "$stubs" staging "$SHA" STUB_REL_MIG="<no value>"
+check "guard: release image without migrations label → exit 1, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && grep -q "has no valid org.datropix.migrations.sha256 label" <<<"$out"'
+
+run_deploy "$stubs" staging "$SHA" STUB_WORKER_MIG="$MIG_B"
+check "guard: api and worker images disagree on their migration set → exit 1, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && grep -q "disagree" <<<"$out"'
+
+run_deploy "$stubs" staging "$SHA" STUB_PIN_MIG="<no value>"
+check "guard: pinned bootstrap image without label → exit 1, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && grep -q "pinned bootstrap image .* has no valid" <<<"$out"'
+
+run_deploy "$stubs" staging "$SHA" STUB_PIN_TD="arn:aws:ecs:me-central-1:000000000000:task-definition/dxhr-staging-bootstrap-migrate"
+check "guard: state machine names a family without revision → exit 1, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && grep -q "pinned dxhr-staging-bootstrap-migrate revision" <<<"$out"'
+
+run_deploy "$stubs" staging "$SHA" STUB_PIN_TD="arn:aws:ecs:me-central-1:000000000000:task-definition/dxhr-staging-api:7"
+check "guard: state machine runs another family → exit 1, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"
+
+run_deploy "$stubs" staging "$SHA" STUB_PIN_IMAGE="public.ecr.aws/x/migrate:1"
+check "guard: pinned image outside ECR_REGISTRY → exit 1, never pulled, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && ! grep -q "docker pull" "$log" && grep -q "not in $REG" <<<"$out"'
+
+run_deploy "$stubs" staging "$SHA" STUB_PULL_EXIT=1
+check "guard: pinned image cannot be pulled → exit 1, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && grep -q "cannot pull" <<<"$out"'
+
 # 4. /health answers another version (old task still serving / wrong image)
 run_deploy "$stubs" staging "$SHA" STUB_HEALTH_VERSION=0.1.0
 check "/health version mismatch → exit 1" '[ "$code" -ne 0 ] && grep -q "expected .$SHA." <<<"$out"'
@@ -124,7 +197,8 @@ check "task-definition user 10001 → exit 1 before register" '
 run_deploy "$stubs/deny" staging "$SHA" DRY_RUN=1
 check "DRY_RUN=1 runs without AWS and prints the plan" '
   [ "$code" -eq 0 ] && ! grep -q "DRY_RUN called" <<<"$out" &&
-  grep -q "DRY_RUN: aws stepfunctions start-execution" <<<"$out" && grep -q "until .version == $SHA" <<<"$out"'
+  grep -q "DRY_RUN: aws stepfunctions start-execution" <<<"$out" && grep -q "until .version == $SHA" <<<"$out" &&
+  grep -q "DRY_RUN: migration guard" <<<"$out"'
 
 # 7. input validation
 run_deploy "$stubs/deny" production "$SHA" DRY_RUN=1
@@ -154,17 +228,53 @@ if [ "$1" = "buildx" ]; then echo "BUILD" >> "$STUB_LOG"; for a in "$@"; do prin
 if [ "$1 $2" = "image inspect" ]; then
   case "$*" in
     *Architecture*) echo amd64 ;; *Os*) echo linux ;; *Config.User*) echo "${STUB_IMG_USER:-65532:65532}" ;;
-    *Config.Env*) echo "PATH=/usr/bin" ;;
+    *Config.Env*) echo "PATH=/usr/bin" ;; *Config.Labels*) echo "${STUB_IMG_MIG-}" ;;
   esac; exit 0
 fi
 exit 0
 STUB
 chmod +x "$bstubs/docker"
+
+# ---------- migrations-hash.sh (T-0069) ----------
+hasher="$here/migrations-hash.sh"
+mfix="$(mktemp -d)"
+mkdir -p "$mfix/m"; printf 'create table a();\n' > "$mfix/m/0001_a.sql"; printf 'create table b();\n' > "$mfix/m/0002_b.sql"
+printf '# notes\n' > "$mfix/m/README.md"
+MIG_FIX=$(bash "$hasher" "$mfix/m")
+# hash_of <dir> → sets $out, $code (no log/sdir: reuse check with a dummy sdir)
+hash_of() { sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"; out=$(bash "$hasher" "$1" 2>&1); code=$?; }
+
+hash_of "$mfix/m"
+check "hash: 64 hex, same files → same hash (deterministic)" '[ "$code" -eq 0 ] && [[ $out =~ ^[0-9a-f]{64}$ ]] && [ "$out" = "$MIG_FIX" ]'
+
+cp -R "$mfix/m" "$mfix/doc"; printf '# changed\n' >> "$mfix/doc/README.md"; printf 'x\n' > "$mfix/doc/AREA.md"
+hash_of "$mfix/doc"
+check "hash: non-.sql files (README/AREA) do not count" '[ "$code" -eq 0 ] && [ "$out" = "$MIG_FIX" ]'
+
+cp -R "$mfix/m" "$mfix/add"; printf 'create table c();\n' > "$mfix/add/0003_c.sql"
+hash_of "$mfix/add"
+check "hash: a new migration file → another hash" '[ "$code" -eq 0 ] && [ "$out" != "$MIG_FIX" ]'
+
+cp -R "$mfix/m" "$mfix/edit"; printf 'create table b(x int);\n' > "$mfix/edit/0002_b.sql"
+hash_of "$mfix/edit"
+check "hash: an edited migration → another hash" '[ "$code" -eq 0 ] && [ "$out" != "$MIG_FIX" ]'
+
+cp -R "$mfix/m" "$mfix/ren"; mv "$mfix/ren/0002_b.sql" "$mfix/ren/0003_b.sql"
+hash_of "$mfix/ren"
+check "hash: a renamed migration (same bytes) → another hash" '[ "$code" -eq 0 ] && [ "$out" != "$MIG_FIX" ]'
+
+mkdir -p "$mfix/empty"; printf 'x\n' > "$mfix/empty/README.md"
+hash_of "$mfix/empty"
+check "hash: no .sql file → exit 2 (an empty set never matches)" '[ "$code" -eq 2 ]'
+
+hash_of "$mfix/missing"
+check "hash: missing directory → exit 2" '[ "$code" -eq 2 ]'
+
 # run_build <tag> [VAR=value ...] → sets $out, $code, $log, $sdir
 run_build() {
   local tg="$1"; shift
   sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"
-  out=$(env PATH="$bstubs:$PATH" STUB_LOG="$log" "$@" bash "$build" "$tg" 2>&1)
+  out=$(env PATH="$bstubs:$PATH" STUB_LOG="$log" MIGRATIONS_DIR="$mfix/m" STUB_IMG_MIG="$MIG_FIX" "$@" bash "$build" "$tg" 2>&1)
   code=$?
 }
 
@@ -174,6 +284,16 @@ check "build passes --build-arg APP_VERSION=<tag> to every service build (api /h
   [ "$(grep -cx "arg:APP_VERSION=$SHA" "$log")" -eq 2 ] &&
   [ "$(grep -cx "arg:--build-arg" "$log")" -eq 2 ] &&
   [ "$(grep -cx "arg:--platform" "$log")" -eq 2 ] && grep -qx "arg:linux/amd64" "$log"'
+
+run_build "$SHA"
+check "build labels every image org.datropix.migrations.sha256=<migrations-hash> (T-0069)" '
+  [ "$code" -eq 0 ] && [ "$(grep -cx "arg:org.datropix.migrations.sha256=$MIG_FIX" "$log")" -eq 2 ]'
+
+run_build "$SHA" STUB_IMG_MIG="<no value>"
+check "build: image without the migrations label → exit 1" '[ "$code" -ne 0 ] && grep -q "org.datropix.migrations.sha256" <<<"$out"'
+
+run_build "$SHA" MIGRATIONS_DIR="$mfix/empty"
+check "build: no migration set → exit 1, nothing built" '[ "$code" -ne 0 ] && ! grep -q BUILD "$log"'
 
 run_build "$SHA" STUB_IMG_USER=root
 check "build: image USER root → exit 1" '[ "$code" -ne 0 ] && grep -q "USER is" <<<"$out"'
@@ -212,7 +332,7 @@ check "load: artifact image id differs from the build job id → exit 1" '[ "$co
 
 run_load "api=not-an-id"
 check "load: malformed id entry → exit 2" '[ "$code" -eq 2 ]'
-rm -rf "$bstubs"
+rm -rf "$bstubs" "$mfix"
 
 echo "deploy tests: $pass passed, $failn failed"
 [ "$failn" -eq 0 ]

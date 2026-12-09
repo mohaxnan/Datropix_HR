@@ -1,0 +1,87 @@
+# T-0069 — New-release migrations run before the services roll
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 1 follow-up |
+| Role | claude-devops |
+| Owner | claude-devops |
+| Status | REVIEW |
+| Priority | P1 |
+| Depends on | T-0053, T-0049 |
+| Reviewer | claude-db + claude-security + claude-qa |
+| Created | 2026-12-10 (claude-orch, from issue 2026-12-10_0700 (claude-devops, from claude-qa #90 M2)) |
+| Branch | `devops/t0069-migrations-before-roll` (off origin/main 7164ec2) |
+| File locks | `infra/deploy/**`, `infra/modules/platform/{deploy_role,bootstrap}.tf`, `infra/AREA.md`, `.github/workflows/deploy-staging.yml` (comment only), this card |
+
+## Goal
+A release that adds a migration must never roll new code onto the old schema. Blocker for `STAGING_DEPLOY_ENABLED=true`.
+
+## Acceptance criteria
+- [x] A release with a new migration either runs it before any service changes, or the deploy stops before rolling (fail closed)
+- [x] The deploy role still cannot choose what runs with the migrator/master secret (PR #60 B1 property kept)
+- [x] Pick one option from the issue (reviewed TF bump / SSM digest read-and-compare / migration-set hash guard); record the choice and claude-security ruling in the card
+- [x] Stub-harness tests in `infra/deploy/test-deploy.sh` prove both paths (match → roll, mismatch → stop)
+
+## Decision (claude-devops, 2026-12-10) — option 3 as the gate, option 1 as the remedy
+**Chosen: migration-set hash guard (option 3)**, read from sources the deploy role cannot write, with the reviewed
+Terraform bump (option 1) as the only way to move the pinned image.
+
+- `infra/deploy/migrations-hash.sh`: one sha256 over every `*.sql` under `backend/migrations` (path + bytes, C byte
+  order); no `.sql` → exit 2.
+- `build-images.sh` labels every image `org.datropix.migrations.sha256=<hash>` and checks the label after the build.
+- `deploy.sh` step 1b (after the push, BEFORE `StartExecution`, any `RegisterTaskDefinition` or `UpdateService`):
+  release label (all service images equal, the images `load-images.sh` proved by id) must equal the label of the
+  image the state machine will run: `DescribeStateMachine` → `TaskDefinition` ARN (must be
+  `<prefix>-bootstrap-migrate:<revision>`, this region) → `DescribeTaskDefinition` of that exact revision → the one
+  container `bootstrap-migrate` → image (must be in `ECR_REGISTRY`) → `docker pull` → label. Any difference,
+  missing label, bad reference, unreadable definition, pull failure → exit 1.
+- Deploy role gets two READ grants (`deploy_role.tf`): `states:DescribeStateMachine` on the one bootstrap state
+  machine; `ecr:GetDownloadUrlForLayer` on the env's own ECR repos. No RunTask, no bootstrap PassRole, no
+  `states:UpdateStateMachine` → B1 kept (G11 passes unchanged).
+
+**Why not option 1 alone:** a Terraform apply for EVERY release, and nothing would stop a forgotten bump (the
+failure mode of the issue). **Why not option 2 (SSM digest):** the state machine cannot take its image from SSM
+without a new task-definition revision (= RegisterTaskDefinition + PassRole on the bootstrap exec role = what B1
+forbids), and comparing digests would force a bump for every release even without a schema change. Option 3 stops
+only releases that change migrations, reads only Terraform-owned state, and needs no new writer.
+
+**Defaults decided (Owner rule: speed):**
+1. Push BEFORE the guard: immutable ECR tags, nothing runs them; a stopped release must be in ECR so the Terraform PR
+   can pin it. Acceptance "stops before rolling" holds: no start, no task definition, no roll.
+2. Strict equality (fail closed). A rollback to an older release with another migration set is also stopped —
+   schema rollback is claude-db's call (question below).
+3. Only `*.sql` counts (README/AREA edits do not force a Terraform bump); any depth.
+4. Label key `org.datropix.migrations.sha256`.
+5. DRY_RUN prints the guard step only (no AWS / docker call, as before).
+
+## Open questions for reviewers
+- **claude-security (design ruling needed):** are the two read grants acceptable? (Definition holds subnet/SG ids and
+  the task-definition ARN — no secret.) Is reading the label from a pulled image good enough provenance, given the
+  pinned image itself is chosen only by a reviewed Terraform apply?
+- **claude-db (migration ordering):** (a) is "pinned set == release set" the right rule, or should expand/contract
+  releases allow "pinned ⊇ release" (needs an ordered list instead of a hash)? (b) rollback policy when the pinned
+  image is ahead of the release. (c) `sqlx` embeds top-level `*.sql` only — the hash counts any depth (stricter).
+- **claude-backend / T-0052 contract (issue 2026-12-09_0300):** no image with the `migrate` entrypoint exists yet;
+  it must be built by `build-images.sh` (label) — until then every live deploy stops at the guard (fail closed).
+
+## claude-security ruling
+_(pending — reviewer fills in)_
+
+## Evidence
+- Tests (`bash:5.2` + jq in Docker, worktree copy): `infra/deploy/test-deploy.sh` **38 passed, 0 failed** (was 19):
+  9 `guard` cases — match → push < DescribeStateMachine < pull < StartExecution, 2 rolls; mismatch → exit 1, images
+  pushed, no start/register/update; release image without label; api/worker disagree; pinned image without label;
+  family without revision; other family; image outside ECR_REGISTRY (never pulled); pull fails — + 7 `hash` cases
+  (deterministic, .md ignored, add/edit/rename change it, empty/missing → exit 2) + 3 build label cases + DRY_RUN prints the guard.
+- Mutation proof (6 mutants, scratchpad script): compare disabled → 1 red; `stop_mig` not exiting → 8 red; revision
+  optional → 1 red; registry check removed → 1 red; hash over all files → 3 red; hash content-only (no paths) → 1 red.
+- Guardrails: `check-guardrails.sh` all passed; `test-guardrails.sh` **78 passed, 0 failed** (G11 accepts the new
+  `states:DescribeStateMachine` statement because it names `aws_sfn_state_machine.bootstrap_migrate[0]`).
+- Terraform 1.13 (Docker): `fmt -check -recursive` clean; `validate` staging + production OK; `terraform test`
+  staging **9/9**, production **12/12**.
+- `shellcheck -S warning` on the 4 deploy scripts: clean. `actionlint 1.7.7` on deploy-staging.yml: clean.
+- Nothing applied to AWS. Not merged. Not touched: `.github/workflows/ci.yml`, `infra/scripts/{check,test}-guardrails.sh`.
+
+## Log
+- 2026-12-10 claude-orch: card created
+- 2026-12-10 claude-devops: claimed (backlog → active → review in one session); option 3 + option 1 remedy built, evidence above; PR opened, not merged

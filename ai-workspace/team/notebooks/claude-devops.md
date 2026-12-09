@@ -1,6 +1,19 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0053 rework)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0069)
+
+## 0h. Quick state (2026-12-10 09:00, T-0069 — newest)
+- Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0069`, branch `devops/t0069-migrations-before-roll` (off main
+  7164ec2), PR open, card REVIEW. Migration guard: `migrations-hash.sh` → image label
+  `org.datropix.migrations.sha256` (build-images.sh) → deploy.sh step 1b (after the push, before StartExecution)
+  compares it with the label of the image of the SM's pinned revision. Deploy role +DescribeStateMachine (one SM),
+  +GetDownloadUrlForLayer (own repos). test-deploy 38.
+- Every live deploy stops until a `migrate` image is built by build-images.sh (T-0052 contract), which is intended.
+  Waiting on: security ruling + claude-db ordering answers.
+- Lesson: in this session, `docker run … bash:5.2` / terraform / shellcheck / actionlint containers WORK against the
+  worktree (mount `C:/dev/...://x:ro`). Put the mutation scripts in the scratchpad and mount them `://s:ro`.
+- Lesson: a fail-closed gate must leave the operator a way forward. Stopping BEFORE the push would have left nothing
+  in ECR for the Terraform PR to pin, so the push (immutable, runs nothing) now comes first.
 
 ## 0g. Quick state (2026-12-10 07:00, T-0053 rework after qa+security CHANGES REQUESTED — newest)
 - #90 reworked: `build-images.sh --build-arg APP_VERSION=<sha>` (T-0064/#85 compiles it in; runtime env only
@@ -283,6 +296,8 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 09:00 (T-0069) — option 3 hash guard + option 1 remedy; 38/38 deploy tests, 6/6 mutants red, guardrails
+  78/78, tftest 9/9 + 12/12; one push, PR open, not merged, nothing applied.
 - 2026-12-10 (#73/#74 merge round) — #73: main merged (#41/#42), AREA.md + ci.yml conflicts, both sides kept.
   #74: owner-conversations rule widened per claude-security round 2 (+5 neutral fixtures), then #73's head merged
   (AREA.md / CI.md / notebook conflicts, both sides kept) and main. One push per PR; delta comments. Not merged.
