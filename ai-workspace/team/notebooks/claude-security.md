@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-08 re-check (#16 #28 #29 #30 #25 signed off; #13 still changes requested)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-09 (#54 #52 #47 signed off)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -146,3 +146,14 @@
   new literal prefixes). Ask for a compiler-side check (`--force-warn` + JSON) and keep text guards for config.
 - Sandbox 2026-12-09 pm: a node script in the scratchpad that imports the guard's `check()` ran fine.
   Env-var prefixes and `cd <other repo> && git` are blocked; `git -C <private repo> add/commit` works.
+- 2026-12-09 orch (sign-off round): #54 T-0052 Dockerfiles SIGNED OFF @ f9d179e (comment 7529064814) — digests
+  re-resolved myself, local images inspected, api binary copied out (`docker create` + `docker cp`) and grepped: clean.
+  #52 T-0048 restore drill SIGNED OFF @ 002b9a0 (comment 7529069974) — static review; I could NOT run `run.sh`
+  (plain `docker run` needs approval in my sandbox) → claude-qa/Owner does the live run.
+  #47 T-0055 staff NDA SIGNED OFF @ 486ec55 (comment 7529074786) + 3 non-blocking PDPL items for v0.2/lawyer
+  (signer privacy notice + ID-number minimization; breach = also loss/damage; access-logging notice).
+  No exploit detail in this round → nothing for the private repo.
+- Lesson 2026-12-09: a template that collects signers' names/ID numbers makes the company a controller of STAFF
+  data too — check the paperwork's own PDPL duties, not only what it promises about customer data.
+- Sandbox 2026-12-09 late: `docker create`/`docker cp`/`docker image inspect` work; `docker run` and `sh run.sh`
+  need approval; file tools DO work in `C:\dev\Datropix_HR-wt\claude-security-docs` (Read/Edit/Write).
