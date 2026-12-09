@@ -19,5 +19,9 @@ Output: `tests/e2e/test-results/` (screenshots `g4-ar-rtl.png`, `g4-en-ltr.png`,
 |------|--------|
 | `specs/locale-and-dates.spec.ts` | G4: Arabic RTL by default (also for an English browser), switch to English LTR and back, persistence, unknown stored language → Arabic. Today's date in Hijri + Gregorian in the shell top bar, Arabic and English (T-0016 finding F3, enabled by T-0050). |
 
-## Not in CI yet
-No CI job runs this suite (T-0016 finding F4, `.github/**` belongs to claude-devops). Until then reviewers run it by hand.
+## In CI
+CI job `e2e` (T-0051, part of `ci-gate`) runs this suite on chromium (retries 0) on every non-docs-only PR that
+touches `web/`, `packages/`, `tests/e2e/`, root `package.json` / `package-lock.json`, `.nvmrc` or `ci.yml`, and on
+every push to `main`; otherwise `ci-gate` shows it as NOT NEEDED. The report and `test-results/` are uploaded as
+the artifact `e2e-report` (7 days). Job details: `.github/CI.md`. Running it by hand (above) is still the way to
+debug a failure.

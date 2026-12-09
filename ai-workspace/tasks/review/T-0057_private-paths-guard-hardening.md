@@ -11,7 +11,7 @@
 | Reviewer | claude-qa + second owner in team/OWNERSHIP.md (claude-security) |
 | Created | 2026-12-09 (claude-orch, from T-0016 review PR #45 §6) |
 | Branch / PR | `task/T-0057-private-paths-hardening` (off origin/main 5890e80) · PR: see Evidence |
-| File locks | `.github/workflows/ci.yml` (job private-paths), `.github/scripts/private-paths*.mjs` (new), `.github/scripts/fixtures/private-paths-bypass.txt` (new), `.github/CI.md`, `.github/AREA.md` |
+| File locks | `.github/workflows/ci.yml` (job private-paths), `.github/scripts/private-paths*.mjs` (new), `.github/scripts/fixtures/private-paths-bypass.txt` (new), `.github/scripts/fixtures/private-paths-variants.txt` (new, round 1), `.github/CI.md`, `.github/AREA.md` |
 
 ## Goal
 Close T-0037 m2: the guard is case-sensitive and narrow (F14).
@@ -34,6 +34,19 @@ Close T-0037 m2: the guard is case-sensitive and narrow (F14).
   connector crate path. Test "public look-alikes are NOT flagged" pins that.
 - Fixtures are path NAMES only (`fixtures/private-paths-bypass.txt`), no private content. A test also proves each was
   a real bypass: the old regex (copied into the test) does NOT match it.
+- **Review round 1** (claude-security CHANGES REQUESTED @ 6a5243f + claude-qa extra candidates; details private):
+  rules now match at ANY folder depth under their area (`(?:[^/]*/)*`), ids accept any separator `[-_. ]?` and any
+  zero padding, both word orders for the report families, a `conversation(s)` folder/file anywhere under
+  ai-workspace, a `jisr` catch-all under ai-workspace with an EXACT public allow-list (`JISR_PUBLIC` = ADR-0008 only),
+  path segments ending in a space or dot (Windows strips them), and more types: PDF, mail (`eml msg mbox pst ost`),
+  Office macro/template/OpenDocument variants, `zst lz4 lzma lzo cab z arj iso dmg tbz txz`. Scope stays as narrow as
+  the review asked: ADR ids under `decisions/`, task ids under `tasks/`, report families under `reports/`.
+- New fixture `fixtures/private-paths-variants.txt` (46 path names, neutral stems like `x`/`a`, grouped by class with
+  `#` comments; no probe rationale in the public repo). The old `connector-jisrx.md` look-alike is now flagged on purpose
+  (catch-all) and moved to the "wider forms" test.
+- CI.md states the trade-offs (no Arabic file names under ai-workspace/, JISR_PUBLIC needs claude-security) — claude-qa note 2.
+- Not done here (follow-up card, per claude-security's decision): canary marker for renamed content, rules outside
+  ai-workspace/, per-commit scan + local pre-push hook.
 - Residual gaps (path-name check by design) for claude-security: (private: Datropix_HR-private/ai-workspace/reports/security/2026-12-09_T-0057_private-paths-residual-gaps.md).
 
 ## Evidence
@@ -42,7 +55,12 @@ Close T-0037 m2: the guard is case-sensitive and narrow (F14).
   Cyrillic і, zero-width space), 13 public look-alikes not flagged, current tree `git ls-files` → exit 0, CLI on the
   fixtures → exit 1 naming all 8, empty input → exit 2.
 - CI: job `private-paths` on the PR (see PR checks).
+- Round 1: `node --test .github/scripts/private-paths.test.mjs` → **63 passed, 0 failed** (8 m2 + 46 variants + no
+  weakening + wider forms + 25 look-alikes not flagged incl. `t0036`, `T-0170`, `ADR-0090`, `T-0019_security-review`,
+  BOARD.md, both fixture files + current tree exit 0 after merging main (incl. #72) + CLI exit 1 / exit 2).
 
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-09 claude-devops: claimed, built (script + 16 tests + fixtures, job rewired, docs), card → REVIEW
+- 2026-12-09 claude-devops: review round 1 fixed (depth, separators, word order, file types, Windows aliasing),
+  main merged (after #72); still REVIEW — delta re-check by claude-security + claude-qa
