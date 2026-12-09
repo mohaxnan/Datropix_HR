@@ -229,7 +229,7 @@ jobs:
           cargo metadata --format-version 1 --locked > "$meta"
           cargo clippy --workspace --all-targets --all-features --locked --message-format=json \
             -- --force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types > "$dev"
-          cargo clippy --release --locked -p api --bin api -p worker --bin worker --config profile.release.strip=true --message-format=json \
+          cargo clippy --release --locked -p api --bin api -p worker --bin worker -p bootstrap-migrate --bin bootstrap-migrate --config profile.release.strip=true --message-format=json \
             -- --force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types > "$prod"
           node ../.github/scripts/clippy-forcewarn-check.mjs --json "$dev" --json "$prod" --metadata "$meta" \
             --workspace . --repo ..

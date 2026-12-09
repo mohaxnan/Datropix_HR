@@ -2,7 +2,7 @@
 # Offline tests for infra/deploy/deploy.sh (T-0053): the real code path runs against stub `aws`, `docker`
 # and `curl` commands put first on PATH — no AWS account, no network, no credentials. Needs bash + jq.
 # Usage: infra/deploy/test-deploy.sh      (run from anywhere; CI job `iac` runs it)
-# shellcheck disable=SC2034 # code / start_line / first_roll are read inside the eval'd check expressions
+# shellcheck disable=SC2034 # code / start_line / first_roll / all are read inside the eval'd check expressions
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -228,7 +228,9 @@ if [ "$1" = "buildx" ]; then echo "BUILD" >> "$STUB_LOG"; for a in "$@"; do prin
 if [ "$1 $2" = "image inspect" ]; then
   case "$*" in
     *Architecture*) echo amd64 ;; *Os*) echo linux ;; *Config.User*) echo "${STUB_IMG_USER:-65532:65532}" ;;
-    *Config.Env*) echo "PATH=/usr/bin" ;; *Config.Labels*) echo "${STUB_IMG_MIG-}" ;;
+    *Config.Env*) echo "PATH=/usr/bin" ;;
+    *dxhr/bootstrap-migrate:*Config.Labels*) echo "${STUB_BOOT_MIG-${STUB_IMG_MIG-}}" ;; # T-0072 seeded mismatch
+    *Config.Labels*) echo "${STUB_IMG_MIG-}" ;;
   esac; exit 0
 fi
 exit 0
@@ -280,14 +282,25 @@ run_build() {
 
 run_build "$SHA"
 check "build passes --build-arg APP_VERSION=<tag> to every service build (api /health version, T-0064)" '
-  [ "$code" -eq 0 ] && [ "$(grep -c "^BUILD$" "$log")" -eq 2 ] &&
-  [ "$(grep -cx "arg:APP_VERSION=$SHA" "$log")" -eq 2 ] &&
-  [ "$(grep -cx "arg:--build-arg" "$log")" -eq 2 ] &&
-  [ "$(grep -cx "arg:--platform" "$log")" -eq 2 ] && grep -qx "arg:linux/amd64" "$log"'
+  [ "$code" -eq 0 ] && [ "$(grep -c "^BUILD$" "$log")" -eq 3 ] &&
+  [ "$(grep -cx "arg:APP_VERSION=$SHA" "$log")" -eq 3 ] &&
+  [ "$(grep -cx "arg:--build-arg" "$log")" -eq 3 ] &&
+  [ "$(grep -cx "arg:--platform" "$log")" -eq 3 ] && [ "$(grep -cx "arg:linux/amd64" "$log")" -eq 3 ]'
 
 run_build "$SHA"
 check "build labels every image org.datropix.migrations.sha256=<migrations-hash> (T-0069)" '
-  [ "$code" -eq 0 ] && [ "$(grep -cx "arg:org.datropix.migrations.sha256=$MIG_FIX" "$log")" -eq 2 ]'
+  [ "$code" -eq 0 ] && [ "$(grep -cx "arg:org.datropix.migrations.sha256=$MIG_FIX" "$log")" -eq 3 ]'
+
+run_build "$SHA"
+check "build: default = api, worker AND bootstrap-migrate targets; all three carry the same label (T-0072)" '
+  [ "$code" -eq 0 ] && all=1 && for t in api worker bootstrap-migrate; do grep -qx "arg:dxhr/$t:$SHA" "$log" &&
+  grep -A1 -x "arg:--target" "$log" | grep -qx "arg:$t" || all=0; done && [ "$all" -eq 1 ] &&
+  grep -q "all images (api worker bootstrap-migrate) carry org.datropix.migrations.sha256=$MIG_FIX" <<<"$out"'
+
+run_build "$SHA" STUB_BOOT_MIG="$MIG_B"
+check "build: seeded label mismatch on the bootstrap-migrate image only → exit 1 (T-0072)" '
+  [ "$code" -ne 0 ] && grep -q "dxhr/bootstrap-migrate:$SHA label org.datropix.migrations.sha256" <<<"$out" &&
+  grep -q "2 different org.datropix.migrations.sha256 values" <<<"$out"'
 
 run_build "$SHA" STUB_IMG_MIG="<no value>"
 check "build: image without the migrations label → exit 1" '[ "$code" -ne 0 ] && grep -q "org.datropix.migrations.sha256" <<<"$out"'

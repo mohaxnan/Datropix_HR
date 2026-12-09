@@ -6,6 +6,7 @@ members = [
     "crates/db",
     "bins/api",
     "bins/worker",
+    "bins/bootstrap-migrate",
 ]
 
 [workspace.package]
