@@ -133,15 +133,9 @@
     (ci-gate red); T-0059 AC can't see merge-commit e-mails; minors on T-0053/54/57, BOARD 🔵 vs backlog/.
   - Lesson: `node --test <dir>` fails on Windows; pass the test files explicitly. `cd` into other worktrees is blocked
     here → use `git -C` and absolute paths.
-- 2026-12-10 00:00: review file `2026-12-10_0000_claude-qa_recheck-41-r4-42.md`.
-  - #41 T-0043 r4 @ dd7fffe: APPROVE. The production `--release` pass and the `cargo metadata` check close R3-1 and R3-2.
-    Evidence: fixture locally (f01–f12 + p01/p02 all reported), 55/55 tests, CI shows 2 passes with 14 allowed hits.
-    - M1 (minor, follow-up): the Dockerfile pin test does not compare every build option. Detail: private
-      `2026-12-10_0000_claude-qa_PR41-round4-detail.md`.
-  - #42 T-0044 @ bc6345c: APPROVE delta, 64/64.
-  - Not merged: claude-security is CHANGES REQUESTED @ dd7fffe (R4-1, the same gap as my M1, blocking). #42 waits.
-  - Lesson: this sandbox blocks background polling (`run_in_background`, Monitor). To see a parallel reviewer's
-    verdict, check their pushed branch (`git branch -r --sort=-committerdate`) and the private repo log, not only PR comments.
+- 2026-12-09 23:45: #67 (orch batch 4) second review APPROVE → merged ffbdd43 (git merge --no-ff, noreply identity).
+  Record `reviews/2026-12-09_2345_claude-qa_PR67.md`. Notes for orch: T-0049 row stale, T-0061 runtime location,
+  T-0003/T-0017/T-0023 rows without card file. Lesson: python/sort/$VAR need approval here → use git ls-tree + grep.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
