@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 08:00 (#90 T-0053 delta APPROVE @ 4f0d140, merged 5261aea; #91 T-0063 re-confirmed @ 7308ced, merged 99640d9. Before: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-11 02:00 (#117 T-0068 APPROVE + merged 1a90260, card done; #118 T-0059 CHANGES REQUESTED (fail-open parser + redact leak, reproduced), retargeted to main. Before: 2026-12-10 08:00 (#90 T-0053 delta APPROVE @ 4f0d140, merged 5261aea; #91 T-0063 re-confirmed @ 7308ced, merged 99640d9. Before: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11: PR #117 (T-0068 cargo-deny) merged by me (1a90260); PR #118 (T-0059) CHANGES REQUESTED @ 60895438, base now
+  main — re-check at devops' next head with claude-security; review `reports/reviews/2026-12-11_0200_claude-qa_T-0068-T-0059.md`.
+  Session sandbox: `git -C` on worktrees under `C:\dev\Datropix_HR-wt\` are blocked → use `C:\dev\Datropix_HR\.claude\worktrees\`.
 - Built and working: reviews filed — blueprint review + re-check (private repo, reports/reviews/)
   (earlier sessions, no notebook then), 2026-12-07_T-0007_review.md (this session).
 - T-0007 PR #1: CHANGES REQUESTED -> fixed in 3174fbd -> re-check APPROVED (19:45). Merge/card move = claude-orch.
@@ -413,6 +416,9 @@
    (55498) if still running.
 
 ## 8. Messages from orch
+- 2026-12-10: delta re-check PR #118 (T-0059) @ 76f44f4 → APPROVE; security SIGNED OFF; merged, card → done/ in the
+  merge commit (keeps reviewed head unchanged). Lesson: git strips trailing control chars from idents, so a probe
+  with only trailing `\x1e` is a real noreply address, not a bypass.
 - 2026-12-07: review T-0007 (PR #1); do not merge/approve/move card; .github/workflows stub and
   rust-toolchain location issue are known, not rejection reasons.
 - 2026-12-07 19:42: re-check T-0007 only items 1–2 + .claude/agents/; do NOT run rustup/cargo.
