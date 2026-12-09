@@ -9,15 +9,23 @@
 #   G4 no secret material in infra files (AWS keys, private keys, literal passwords incl. *PASSWORD
 #      container env values and credentials inside URLs)
 #   G5 no state, tfvars or backend.hcl files inside infra/ (they stay on the operator machine)
-#   G6 encryption at rest: RDS storage_encrypted, every S3 bucket has an SSE config,
-#      every CloudWatch log group has a KMS key
+#   G6 encryption at rest, per resource block: every RDS instance/cluster has a literal storage_encrypted = true,
+#      every S3 bucket has an SSE config in the same directory that references it, every CloudWatch log group
+#      has a KMS key
 #   G7 production (+ the modules it consumes): no cross-region backup copy / S3 or RDS replication, no
 #      non-KSA region literal in its variables, no second provider region (only the us_east_1 certificate
 #      alias), no resource-level region override
 #   G8 every AWS Backup vault and SNS topic is encrypted with a KMS key
-#   G9 production: Multi-AZ DB, deletion protection, not synthetic, vault lock; ECS exec never on
+#   G9 ECS exec is a literal false everywhere; production: Multi-AZ DB, deletion protection, not synthetic,
+#      vault lock, break-glass task rules
 #   G10 no personal data from the DB into logs (log_error_verbosity terse, log_min_error_statement panic,
-#       no log_statement all/mod) and every kms:Decrypt on the data key has a kms:ViaService condition
+#       no log_statement all/mod) and every kms:Decrypt on the data key (module, module output or variable
+#       reference) has a kms:ViaService condition
+#   G11 bootstrap-migrate task: every credential via secrets.valueFrom (never a plain env value), no task role,
+#       entryPoint set, no PG*/SSL/log-level env; it runs ONLY through its Terraform state machine (pinned
+#       task-definition revision, no Overrides, no input paths); the deploy role has no ecs:RunTask, no PassRole
+#       on the bootstrap execution role, and states:* only on that state machine; no RunTask grant on any
+#       family wildcard; no RunTask --overrides in infra docs/scripts
 set -uo pipefail
 
 root="${1:-infra}"
@@ -60,7 +68,7 @@ fi
 # --- G4 ---
 hits=$(find "$root" -type f -not -path '*/.terraform/*' -not -name '.terraform.lock.hcl' \
          -not -name 'check-guardrails.sh' -not -name 'test-guardrails.sh' \
-         -exec grep -nHE '(AKIA|ASIA)[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(password|secret_string|secret_key)[[:space:]]*=[[:space:]]*"[^"$]+"|"[A-Z_]*PASSWORD"[[:space:]]*,[[:space:]]*value[[:space:]]*=[[:space:]]*"[^"$]+"|://[^:/"$<[:space:]]+:[^@"$<[:space:]]+@' {} + 2>/dev/null || true)
+         -exec grep -nHE '(AKIA|ASIA)[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(password|secret_string|secret_string_wo|secret_key)[[:space:]]*=[[:space:]]*"[^"$]+"|"[A-Z_]*PASSWORD"[[:space:]]*,[[:space:]]*value[[:space:]]*=[[:space:]]*"[^"$]+"|://[^:/"$<[:space:]]+:[^@"$<[:space:]]+@' {} + 2>/dev/null || true)
 [ -z "$hits" ] || bad G4 "possible secret material:
 $hits"
 
@@ -78,22 +86,37 @@ elif [ -n "$hits" ]; then
   say "SKIP G5: git not available here — operator-only files exist on disk, their git status was not checked"
 fi
 
-# --- G6 ---
+# --- G6 --- checked per resource BLOCK (not "somewhere in the file") and per Terraform directory (T-0047)
+# block_require <file> <gate> <resource-type ERE> <required ERE> <message>: every block of that resource type
+# must contain a non-comment line matching <required ERE>.
+block_require() {
+  awk -v file="$1" -v gate="$2" -v rt="$3" -v want="$4" -v msg="$5" '
+    /^[[:space:]]*#/ { next }
+    !inb && $0 ~ ("^[[:space:]]*resource[[:space:]]+\"(" rt ")\"[[:space:]]+\"") { inb=1; depth=0; has=0; start=NR }
+    inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m; if ($0 ~ want) has=1;
+          if (depth<=0 && (n>0||m>0)) { if (!has) { print "FAIL " gate ": " file ":" start ": " msg; bad=1 } inb=0 } }
+    END { exit bad }' "$1"
+}
 for f in $(tf_files); do
-  if grep -q 'resource "aws_db_instance"' "$f" && ! grep -Eq 'storage_encrypted[[:space:]]*=[[:space:]]*true' "$f"; then
-    bad G6 "$f: aws_db_instance without storage_encrypted = true"
-  fi
-  # every log group block must contain kms_key_id
-  awk -v file="$f" '
-    /resource "aws_cloudwatch_log_group"/ { inlg=1; haskms=0; depth=0 }
-    inlg { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m; if ($0 ~ /kms_key_id/) haskms=1;
-           if (depth==0 && (n>0||m>0)) { if (!haskms) { print "FAIL G6: " file ": log group without kms_key_id"; bad=1 } inlg=0 } }
-    END { exit bad }' "$f" || fail=1
+  # literal true only: a variable could be false in one environment
+  block_require "$f" G6 'aws_db_instance|aws_rds_cluster' 'storage_encrypted[[:space:]]*=[[:space:]]*true([[:space:]]|#|$)' \
+    "database without storage_encrypted = true (literal)" || fail=1
+  block_require "$f" G6 'aws_cloudwatch_log_group' 'kms_key_id[[:space:]]*=' "log group without kms_key_id" || fail=1
 done
-buckets=$(tf_files -exec grep -ho 'resource "aws_s3_bucket" "[a-z_0-9]*"' {} + | sed -E 's/.*"([a-z_0-9]+)"$/\1/' | sort -u)
-for b in $buckets; do
-  tf_files -exec grep -l "resource \"aws_s3_bucket_server_side_encryption_configuration\" \"$b\"" {} + >/dev/null 2>&1 \
-    || bad G6 "S3 bucket '$b' has no server-side encryption configuration"
+# Every aws_s3_bucket needs an SSE configuration IN THE SAME DIRECTORY that references it
+# (bucket = aws_s3_bucket.<name>.id|bucket); a same-named SSE config in another module does not count.
+for dir in $(tf_files -exec dirname {} \; | sort -u); do
+  buckets=$(cat "$dir"/*.tf | grep -v '^[[:space:]]*#' | grep -o 'resource "aws_s3_bucket" "[a-zA-Z_0-9-]*"' \
+              | sed -E 's/.*"([a-zA-Z_0-9-]+)"$/\1/' | sort -u)
+  [ -n "$buckets" ] || continue
+  sse=$(awk '/^[[:space:]]*#/ { next }
+             /resource "aws_s3_bucket_server_side_encryption_configuration"/ { ins=1; d=0 }
+             ins { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); d+=n-m; print; if (d<=0 && (n>0||m>0)) ins=0 }' "$dir"/*.tf)
+  for b in $buckets; do
+    # here-string, not a pipe: with pipefail, `printf | grep -q` can report SIGPIPE as a failure
+    grep -Eq "bucket[[:space:]]*=[[:space:]]*aws_s3_bucket\\.$b\\.(id|bucket)([^a-zA-Z_0-9-]|\$)" <<<"$sse" \
+      || bad G6 "$dir: S3 bucket '$b' has no server-side encryption configuration referencing aws_s3_bucket.$b in the same directory"
+  done
 done
 
 # --- G7 ---
@@ -147,6 +170,15 @@ $hits"
   done
 fi
 
+# --- G9 --- ECS exec (shell into containers) off everywhere. Only a LITERAL false is accepted: `= true`,
+# `= var.x`, `= local.x` or a conditional could switch it on in one environment (T-0047). The break-glass
+# task gets exec per RunTask call, not through this attribute.
+hits=$(tf_files -exec grep -nHE 'enable_execute_command[[:space:]]*=' {} + 2>/dev/null \
+         | grep -vE ':[0-9]+:[[:space:]]*#' \
+         | grep -vE 'enable_execute_command[[:space:]]*=[[:space:]]*false[[:space:]]*(#.*)?$' || true)
+[ -z "$hits" ] || bad G9 "ECS exec must be a literal false (not true, a variable or an expression):
+$hits"
+
 # --- G9 --- production safety flags (T-0024)
 if [ -d "$production" ]; then
   for want in 'db_multi_az[[:space:]]*=[[:space:]]*true' 'db_deletion_protection[[:space:]]*=[[:space:]]*true' \
@@ -154,10 +186,6 @@ if [ -d "$production" ]; then
               'environment[[:space:]]*=[[:space:]]*"production"'; do
     grep -Eq "$want" "$production/main.tf" || bad G9 "production/main.tf must set: $want"
   done
-  hits=$(find "$root/modules" "$production" -type f -name '*.tf' -not -path '*/.terraform/*' \
-           -exec grep -nHE 'enable_execute_command[[:space:]]*=[[:space:]]*true' {} + 2>/dev/null || true)
-  [ -z "$hits" ] || bad G9 "ECS exec (shell into containers) must stay off:
-$hits"
   # Break-glass psql task: credentials only via secrets.valueFrom, and no log driver (query output = personal data).
   bg="$production/break_glass.tf"
   if [ -f "$bg" ]; then
@@ -196,15 +224,102 @@ for f in $(tf_files); do
       && bad G10 "$f: log_statement all/mod would log statement values"
   fi
 done
-# Every IAM statement granting kms:Decrypt on the data key carries a kms:ViaService condition.
+# Every IAM statement granting kms:Decrypt (or kms:Decrypt* / kms:*) on the data key carries a kms:ViaService
+# condition. The data key is referenced as aws_kms_key.data.arn inside modules/platform, and as
+# module.<x>.kms_data_key_arn / var.kms_data_key_arn in environment roots and other modules (T-0047).
+# Known exception (reviewed, own follow-up): the AWS Backup service role statement "BackupServiceDataKey"
+# in monitoring/backup.tf — AWS Backup calls KMS through several services; a wrong ViaService list would
+# silently break backups. It is the ONLY allowed exception and is printed on every run.
 for f in $(tf_files); do
   awk -v file="$f" '
-    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; dec=0; via=0; datak=0; start=NR } }
+    /^[[:space:]]*#/ { next }
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; dec=0; via=0; datak=0; sid=""; start=NR } }
     inst { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m;
-           if ($0 ~ /kms:Decrypt"/) dec=1; if ($0 ~ /aws_kms_key\.data\.arn/) datak=1; if ($0 ~ /kms:ViaService/) via=1;
-           if (depth<=0 && (n>0||m>0)) { if (dec && datak && !via) { print "FAIL G10: " file ":" start ": kms:Decrypt on the data key without kms:ViaService"; bad=1 } inst=0 } }
+           if ($0 ~ /"kms:(Decrypt\*?|\*)"/) dec=1;
+           if ($0 ~ /aws_kms_key\.data\.arn|kms_data_key_arn/) datak=1;
+           if ($0 ~ /kms:ViaService/) via=1;
+           if (match($0, /sid[[:space:]]*=[[:space:]]*"[^"]*"/)) { s=substr($0,RSTART,RLENGTH); sub(/^[^"]*"/,"",s); sub(/"$/,"",s); sid=s }
+           if (depth<=0 && (n>0||m>0)) {
+             if (dec && datak && !via) {
+               if (sid == "BackupServiceDataKey" && file ~ /(^|\/)monitoring\/backup\.tf$/)
+                 print "NOTE G10: " file ":" start ": exception BackupServiceDataKey (AWS Backup role, follow-up open)"
+               else { print "FAIL G10: " file ":" start ": kms:Decrypt on the data key without kms:ViaService"; bad=1 }
+             }
+             inst=0 } }
     END { exit bad }' "$f" || fail=1
 done
+
+# --- G11 --- one-off bootstrap-migrate task (T-0049): credentials only via secrets.valueFrom, no AWS
+# credentials in the container, RunTask only on that family, never RunTask overrides in our docs/scripts.
+bs="$root/modules/platform/bootstrap.tf"
+if [ -f "$bs" ]; then
+  for n in DB_MASTER_USER DB_MASTER_PASSWORD APP_USER_PASSWORD APP_WORKER_PASSWORD APP_MIGRATOR_PASSWORD DATABASE_MIGRATOR_URL; do
+    grep -Eq "\\{[[:space:]]*name[[:space:]]*=[[:space:]]*\"$n\",[[:space:]]*valueFrom[[:space:]]*=" "$bs" \
+      || bad G11 "bootstrap task must get $n from secrets valueFrom"
+  done
+  hits=$(grep -nE 'name[[:space:]]*=[[:space:]]*"[A-Z_]*(PASSWORD|SECRET|TOKEN|URL|USER)[A-Z_]*",[[:space:]]*value[[:space:]]*=' "$bs" || true)
+  [ -z "$hits" ] || bad G11 "bootstrap task sets a credential as a plain environment value:
+$hits"
+  # Image contract (review S2): libpq/TLS/log-level knobs are never set by the task; the binary is the entryPoint.
+  hits=$(grep -nE 'name[[:space:]]*=[[:space:]]*"(PG[A-Z_]*|[A-Z_]*SSL[A-Z_]*|LOG_LEVEL|RUST_LOG)"' "$bs" || true)
+  [ -z "$hits" ] || bad G11 "bootstrap task sets a PG*/SSL/log-level variable (host, TLS and log level are fixed in the binary):
+$hits"
+  grep -Eq 'entryPoint[[:space:]]*=[[:space:]]*\[var\.bootstrap_migrate_entrypoint\]' "$bs" \
+    || bad G11 "bootstrap task must set entryPoint = [var.bootstrap_migrate_entrypoint] (overrides cannot change it)"
+  awk '/^[[:space:]]*#/ { next }
+       /resource "aws_ecs_task_definition" "bootstrap_migrate"/ { inb=1; d=0 }
+       inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); d+=n-m; if ($0 ~ /task_role_arn[[:space:]]*=/) found=1; if (d<=0 && (n>0||m>0)) inb=0 }
+       END { exit found ? 1 : 0 }' "$bs" \
+    || bad G11 "bootstrap task must have no task_role_arn (the container gets no AWS credentials)"
+  # Review B1: the state machine runs the exact Terraform revision, with constant parameters only.
+  grep -Eq 'TaskDefinition[[:space:]]*=[[:space:]]*aws_ecs_task_definition\.bootstrap_migrate\[0\]\.arn' "$bs" \
+    || bad G11 "bootstrap state machine must run TaskDefinition = aws_ecs_task_definition.bootstrap_migrate[0].arn (pinned revision)"
+  # Any ".$" key (a value taken from the execution input/context) except the exit-code ResultSelector.
+  hits=$(grep -nE '^[^#]*(Overrides|"[A-Za-z]+\.\$")' "$bs" | grep -vE '"ExitCode\.\$"[[:space:]]*=[[:space:]]*"\$\.Containers\[0\]\.ExitCode"' || true)
+  [ -z "$hits" ] || bad G11 "bootstrap state machine takes Overrides or reads its execution input:
+$hits"
+fi
+# Review S1: production may exclude the bootstrap execution role from the secret-read alert ONLY while the two
+# bootstrap rules (run outside the state machine / definition changed) exist and mail the alerts topic.
+bg="$production/break_glass.tf"
+if [ -f "$bg" ] && grep -q 'bootstrap_exec_role' "$bg"; then
+  for r in bootstrap_run_outside_state_machine bootstrap_definition_changed; do
+    grep -Eq "resource \"aws_cloudwatch_event_rule\" \"$r\"" "$bg" \
+      || bad G11 "production excludes the bootstrap execution role from secret alerts but rule $r is missing"
+    grep -Eq "=[[:space:]]*aws_cloudwatch_event_rule\\.$r\\.name" "$bg" \
+      || bad G11 "production rule $r has no alert target"
+  done
+fi
+# Every ecs:RunTask grant names one task definition (never task-definition/* or "*"). The deploy role has NO
+# ecs:RunTask and no PassRole on the bootstrap execution role; its only bootstrap grant is states:* on the
+# bootstrap state machine. In bootstrap.tf, RunTask is the pinned revision (…bootstrap_migrate[0].arn) only.
+for f in $(tf_files); do
+  awk -v file="$f" -v deploy="$([ "${f##*/}" = deploy_role.tf ] && echo 1 || echo 0)" \
+      -v boot="$([ "${f##*/}" = bootstrap.tf ] && echo 1 || echo 0)" '
+    /^[[:space:]]*#/ { next }
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; run=0; wide=0; pin=0; sfn=0; sm=0; pass=0; start=NR } }
+    inst { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m;
+           if ($0 ~ /"ecs:RunTask"|"ecs:StartTask"|"ecs:\*"/ || $0 ~ /actions[[:space:]]*=[[:space:]]*\["\*"\]/) run=1;
+           if ($0 ~ /task-definition\/\*|resources[[:space:]]*=[[:space:]]*\["\*"\]/) wide=1;
+           if ($0 ~ /resources[[:space:]]*=[[:space:]]*\[aws_ecs_task_definition\.bootstrap_migrate\[0\]\.arn\]/) pin=1;
+           if ($0 ~ /"states:/) sfn=1;
+           if ($0 ~ /aws_sfn_state_machine\.bootstrap_migrate\[0\]/) sm=1;
+           if ($0 ~ /bootstrap_execution|bootstrap-exec/) pass=1;
+           if (depth<=0 && (n>0||m>0)) {
+             if (run && wide) { print "FAIL G11: " file ":" start ": ecs:RunTask on any task definition"; bad=1 }
+             else if (run && deploy==1) { print "FAIL G11: " file ":" start ": deploy role must not ecs:RunTask (use the bootstrap state machine)"; bad=1 }
+             else if (run && boot==1 && !pin) { print "FAIL G11: " file ":" start ": bootstrap RunTask must be the pinned revision aws_ecs_task_definition.bootstrap_migrate[0].arn"; bad=1 }
+             if (deploy==1 && pass) { print "FAIL G11: " file ":" start ": deploy role must not reference the bootstrap execution role"; bad=1 }
+             if (deploy==1 && sfn && (wide || !sm)) { print "FAIL G11: " file ":" start ": deploy role states:* only on the bootstrap state machine"; bad=1 }
+             inst=0 } }
+    END { exit bad }' "$f" || fail=1
+done
+# Our runbooks/scripts never pass RunTask overrides (they would put values into CloudTrail for 400 days).
+hits=$(find "$root" -type f \( -name '*.sh' -o -name '*.md' -o -name '*.yml' \) -not -path '*/.terraform/*' \
+         -not -name 'check-guardrails.sh' -not -name 'test-guardrails.sh' \
+         -exec grep -nHE 'run-task.*--overrides|--overrides.*run-task|RunTask.*overrides' {} + 2>/dev/null || true)
+[ -z "$hits" ] || bad G11 "ecs run-task with --overrides (secrets would land in CloudTrail):
+$hits"
 
 if [ "$fail" -eq 0 ]; then say "guardrails: all checks passed ($root)"; fi
 exit "$fail"

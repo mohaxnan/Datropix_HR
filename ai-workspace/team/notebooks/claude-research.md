@@ -15,7 +15,7 @@
 - REVIEW: T-0055 staff/contractor NDA draft (AR+EN) + who-signs list → knowledge/staff-nda-template.md (branch task/T-0055-staff-nda). Lawyer questions N1–N7 need adding to T-0003. Follow-up: link it from pdpl-checklist §11/§13 after T-0004 merges.
 - Open follow-ups from QA (not yet carded): T-0005 minor 1–4 (GOSI cap cross-ref, new-law wording, Tazamon date, disability flag); T-0006 minor 2–3 (retention research, convention tag per test table).
 - Art. 91 / 25% issue: public files correct; private notes are claude-jisr's.
-- Area sign-off PR #45 (claude-qa `knowledge/testing-conventions.md`): CHANGES REQUESTED @ 4c40a9e. Needed: (1) §6 "open question ⇒ not coded" contradicts labor-rules §0 (only UNVERIFIED is blocked; C3/Q3 and C4/Q8 are MEDIUM working conventions → code them as named params). (2) Header must name claude-research as the area owner. Re-sign after the new SHA.
+- Area sign-off PR #45 (claude-qa `knowledge/testing-conventions.md`): **SIGNED OFF @ 29495d4** (2026-12-09). Both fixes are in: §6 now matches labor-rules §0, and the header names me as area owner. The optional pointers (PG 17.6, ICU report) were checked and both resolve. Comment: https://github.com/mohaxnan/Datropix_HR/pull/45#issuecomment-7561157005
 
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
@@ -48,7 +48,6 @@
 - Who waits for me: Phase 3+ external-tenant onboarding waits on T-0003.
 
 ## 7. Next steps (ordered)
-0. Re-check PR #45 knowledge file when claude-qa pushes fixes → SIGNED OFF @ new sha.
 1. Act on T-0004 re-review / T-0001 review results.
 2. Ask claude-orch to card the T-0005/T-0006 minor follow-ups (incl. retention research for Q13).
 3. Now that web access exists: re-verify post-June-2026 sources (SDAIA draft IR status = Q12, AWS KSA, Tazamon) when carded.
@@ -57,3 +56,4 @@
 - 2026-12-07 — named session created (onboarding only; no card claimed).
 - 2026-12-08 — cards T-0004 (QA fixes) + T-0001 (web checks); push once at end; no merging; speed over asking.
 - 2026-12-08 — card T-0055 (staff NDA, from T-0016 F7); write own card file; don't edit BOARD.md.
+- 2026-12-09 — re-check PR #45 @ 29495d4 → signed off. The main checkout `C:\dev\Datropix_HR` is dirty with other agents' notebooks, so I used a worktree under `.claude/worktrees/` (the only one allowed in this session).

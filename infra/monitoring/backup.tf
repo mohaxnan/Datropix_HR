@@ -79,8 +79,10 @@ resource "aws_iam_role_policy_attachment" "backup" {
 }
 
 # The data key is customer-managed: the backup role needs explicit use of it.
+# No kms:ViaService condition yet: the only exception to guardrail G10 (by this sid), tracked as its own follow-up.
 data "aws_iam_policy_document" "backup_kms" {
   statement {
+    sid       = "BackupServiceDataKey"
     actions   = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey*", "kms:ReEncrypt*", "kms:DescribeKey", "kms:CreateGrant"]
     resources = [var.kms_data_key_arn]
   }

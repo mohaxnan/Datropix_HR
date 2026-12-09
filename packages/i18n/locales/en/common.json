@@ -23,6 +23,9 @@
     "down": "Unavailable",
     "recheck": "Check the connection again"
   },
+  "today": {
+    "label": "Today's date:"
+  },
   "home": {
     "title": "Welcome",
     "subtitle": "Your daily work will appear here soon."
