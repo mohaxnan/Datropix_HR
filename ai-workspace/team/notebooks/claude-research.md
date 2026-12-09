@@ -12,6 +12,7 @@
 - DONE (claude-qa approved 2026-12-08): T-0002 cloud, T-0005 gov integrations, T-0006 labor rules.
 - REVIEW: T-0004 PDPL checklist — QA round-1 changes applied 2026-12-08 (branch task/T-0004-pdpl-qa-fixes): new §7.1 religion-free design (Ramadan schedule flag default on, Iddah/Hajj per-request HR choice), Q4 rewritten, Q13 retention, UAE synthetic staging, biometric Phase 3.
 - REVIEW: T-0001 naming check — real web checks 2026-12-08 (PR #8). Top 3: ركيزة, نَواة, Corevo. .sa + SAIP left to Owner by hand.
+- REVIEW: T-0055 staff/contractor NDA draft (AR+EN) + who-signs list → knowledge/staff-nda-template.md (branch task/T-0055-staff-nda). Lawyer questions N1–N7 need adding to T-0003. Follow-up: link it from pdpl-checklist §11/§13 after T-0004 merges.
 - Open follow-ups from QA (not yet carded): T-0005 minor 1–4 (GOSI cap cross-ref, new-law wording, Tazamon date, disability flag); T-0006 minor 2–3 (retention research, convention tag per test table).
 - Art. 91 / 25% issue: public files correct; private notes are claude-jisr's.
 - Area sign-off PR #45 (claude-qa `knowledge/testing-conventions.md`): CHANGES REQUESTED @ 4c40a9e. Needed: (1) §6 "open question ⇒ not coded" contradicts labor-rules §0 (only UNVERIFIED is blocked; C3/Q3 and C4/Q8 are MEDIUM working conventions → code them as named params). (2) Header must name claude-research as the area owner. Re-sign after the new SHA.
@@ -37,6 +38,8 @@
 - .com availability: Verisign RDAP `https://rdap.verisign.com/com/v1/domain/<x>.com` (404 = free). .sa has no RDAP (IANA bootstrap) → secure.nic.sa/whois form = Owner by hand.
 - Edit/Write need a fresh Read after `git mv` (new path).
 - Other agents can write files into knowledge/ (for example testing-conventions.md). On every sign-off, check the file against saudi-labor-rules §0 confidence tags and check that its header names me as the area owner.
+- `cd <wt> && git …` is blocked (hooks warning) → always `git -C <wt> …`. `git show … > file` redirects need approval → use the worktree + Read/Grep instead.
+- Legal templates: generic text is fine in public; signed copies/registers hold names → HR file, never any repo.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.
@@ -53,3 +56,4 @@
 ## 8. Messages from orch
 - 2026-12-07 — named session created (onboarding only; no card claimed).
 - 2026-12-08 — cards T-0004 (QA fixes) + T-0001 (web checks); push once at end; no merging; speed over asking.
+- 2026-12-08 — card T-0055 (staff NDA, from T-0016 F7); write own card file; don't edit BOARD.md.
