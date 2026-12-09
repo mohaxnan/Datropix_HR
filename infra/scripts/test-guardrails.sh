@@ -93,6 +93,104 @@ expect 1 "G10 kms:* on the data key variable in monitoring" "$d"; rm -rf "$d"
 d=$(fresh); printf '\ndata "aws_iam_policy_document" "leak" {\n  statement {\n    sid       = "BackupServiceDataKey"\n    actions   = ["kms:Decrypt*"]\n    resources = [module.platform.kms_data_key_arn]\n  }\n}\n' >> "$d/envs/staging/main.tf"
 expect 1 "G10 backup exception sid reused outside monitoring/backup.tf" "$d"; rm -rf "$d"
 
+# T-0062 G6: comments in every HCL form, expressions after `true`, null keys (claude-qa P6, claude-security R1-R3).
+d=$(fresh); printf '\nresource "aws_db_instance" "c1" {\n  identifier = "x" # storage_encrypted = true\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted only in a trailing # comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_db_instance" "c2" {\n  identifier = "x"\n  // storage_encrypted = true\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted only in a // comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_rds_cluster" "c3" {\n  cluster_identifier = "x"\n  /*\n  storage_encrypted = true\n  */\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted only inside a /* */ comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_db_instance" "c4" {\n  identifier        = "x"\n  storage_encrypted = true ? false : false\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted = true followed by a conditional" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_db_instance" "c5" {\n  identifier        = "x"\n  storage_encrypted = true && var.x\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted = true && expression" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "c6" {\n  name       = "x"\n  kms_key_id = null\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group kms_key_id = null" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "c7" {\n  name       = "x"\n  kms_key_id = var.encrypt ? aws_kms_key.logs.arn : null\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group kms_key_id conditional with null" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "c8" {\n  name = "x" # kms_key_id = aws_kms_key.logs.arn\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group kms_key_id only in a trailing comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "c9" {\n  name = "x"\n  /* kms_key_id = aws_kms_key.logs.arn */\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group kms_key_id only in a /* */ comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_s3_bucket" "c10" {\n  bucket = "x"\n}\nresource "aws_s3_bucket_server_side_encryption_configuration" "c10" {\n  // bucket = aws_s3_bucket.c10.id\n  bucket = aws_s3_bucket.files.id\n}\n' >> "$d/modules/platform/storage.tf"
+expect 1 "G6 SSE config references the bucket only in a // comment" "$d"; rm -rf "$d"
+
+# Neutral: comments next to real values, strings that look like comments, and a ViaService-scoped "*" are fine.
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "n1" {\n  name       = "a#b//c" # a comment\n  kms_key_id = aws_kms_key.logs.arn // why\n}\nresource "aws_db_instance" "n2" {\n  identifier        = "x" /* note */\n  storage_encrypted = true # literal\n  kms_key_id        = aws_kms_key.data.arn\n}\ndata "aws_iam_policy_document" "n3" {\n  statement {\n    actions   = ["kms:Decrypt"]\n    resources = ["*"]\n    condition {\n      test     = "StringEquals"\n      variable = "kms:ViaService"\n      values   = ["s3.${local.region}.amazonaws.com"]\n    }\n  }\n  statement {\n    actions   = ["kms:Decrypt"]\n    resources = [aws_kms_key.logs.arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 0 "G6/G10 neutral comments, strings, ViaService on * and a non-data key" "$d"; rm -rf "$d"
+
+# T-0062 G10: every decrypt-capable action spelling (claude-qa P1/P2), "*" resource (P3, R4), data key via a
+# local (P4, R4), jsonencode/heredoc policies (P5, R4), kms grants (R4), exception path (R5), key policy, condition.
+g10_stmt() { # g10_stmt <actions> <resources> [extra lines] -> a policy document appended to envs/staging/main.tf
+  printf '\ndata "aws_iam_policy_document" "probe" {\n  statement {\n    actions   = %b\n    resources = %b\n%b  }\n}\n' "$1" "$2" "${3:-}" >> "$d/envs/staging/main.tf"
+}
+d=$(fresh); g10_stmt '["kms:decrypt"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 lower-case kms:decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["KMS:Decrypt"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 upper-case KMS:Decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:De*"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 wildcard kms:De*" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:*crypt"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 wildcard kms:*crypt" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["*"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 bare * action" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '[\n      "s3:GetObject",\n      "kms:Decrypt",\n    ]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 kms:Decrypt on a later line of a multi-line actions list" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Decrypt"]' '["*"]'
+expect 1 "G10 kms:Decrypt on resource * (data key policy delegates to IAM)" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Decrypt"]' '["arn:aws:kms:me-central-1:000000000000:key/*"]'
+expect 1 "G10 kms:Decrypt on a key/* ARN" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nlocals { dk = module.platform.kms_data_key_arn }\n' >> "$d/envs/staging/main.tf"; g10_stmt '["kms:Decrypt"]' '[local.dk]'
+expect 1 "G10 data key through a local alias" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Decrypt"]' '[module.platform.kms_data_key_arn]' '    condition {\n      test     = "StringNotEquals"\n      variable = "kms:ViaService"\n      values   = ["s3.me-central-1.amazonaws.com"]\n    }\n'
+expect 1 "G10 kms:ViaService under a negated test" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Decrypt"]' '[module.platform.kms_data_key_arn]' '    condition {\n      test     = "StringLike"\n      variable = "kms:ViaService"\n      values   = ["*"]\n    }\n'
+expect 1 "G10 kms:ViaService = *" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Decrypt"]' '[module.platform.kms_data_key_arn]' '    # condition { variable = "kms:ViaService" }\n'
+expect 1 "G10 kms:ViaService only in a comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "probe" {\n  statement {\n    not_actions = ["s3:*"]\n    resources   = [module.platform.kms_data_key_arn]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 not_actions (covers kms:Decrypt)" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_role_policy" "probe" {\n  role = "x"\n  policy = jsonencode({\n    Version   = "2012-10-17"\n    Statement = [{ Effect = "Allow", Action = "kms:Decrypt", Resource = module.platform.kms_data_key_arn }]\n  })\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 jsonencode inline role policy" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_policy" "probe" {\n  name   = "x"\n  policy = <<EOF\n{"Statement":[{"Effect":"Allow","Action":"kms:Decrypt","Resource":"*"}]}\nEOF\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 heredoc IAM policy" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "probe" {\n  source_policy_documents = [jsonencode({ Statement = [] })]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 jsonencode merged into a policy document" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_kms_grant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 kms grant with Decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|      identifiers = \["arn:${local.partition}:iam::${local.account_id}:root"\]|      identifiers = ["arn:${local.partition}:iam::${local.account_id}:root", "arn:${local.partition}:iam::${local.account_id}:role/x"]|' "$d/modules/platform/kms.tf"
+expect 1 "G10 data-key policy lets a non-root principal decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); mkdir -p "$d/modules/x/monitoring"
+printf 'data "aws_iam_policy_document" "probe" {\n  statement {\n    sid       = "BackupServiceDataKey"\n    actions   = ["kms:Decrypt"]\n    resources = [var.kms_data_key_arn]\n  }\n}\n' > "$d/modules/x/monitoring/backup.tf"
+expect 1 "G10 backup exception sid in another monitoring/backup.tf" "$d"; rm -rf "$d"
+
 # T-0049 G11 bootstrap-migrate task.
 d=$(fresh); sed -i 's|{ name = "DB_MASTER_PASSWORD", valueFrom = .*|{ name = "DB_MASTER_PASSWORD", value = "x" },|' "$d/modules/platform/bootstrap.tf"
 expect 1 "G11 bootstrap master password as plain env" "$d"; rm -rf "$d"
