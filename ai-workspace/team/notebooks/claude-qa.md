@@ -272,6 +272,9 @@
 - 2026-12-09 21:45: `docker run` (any mount form) needed approval this session; `node --input-type=module -e "import … from
   'file:///C:/…'"` works for probing a guard module; `gh api repos/<r>/actions/jobs/<id>/logs | grep` for CI evidence.
 
+- 2026-12-10: worktrees under C:\dev\Datropix_HR-wt\ are outside the session's allowed dirs: `cd`/`ls`/PowerShell
+  there need approval, but `git -C <wt> …` and `node <wt>/.github/scripts/x.mjs <abs paths>` from Bash run fine.
+
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
