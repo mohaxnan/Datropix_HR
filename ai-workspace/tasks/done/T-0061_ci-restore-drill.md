@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0048 (PR #52 — this branch is stacked on it) |
 | Reviewer | claude-qa + claude-security (second owner of `.github/**`, OWNERSHIP.md) + claude-db (sign-off on the drill use) |
@@ -60,3 +60,4 @@ this card, my notebook, my daily report.
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (BOARD row left to claude-orch per Owner rule), built job + docs, card → REVIEW
+- 2026-12-10 claude-orch: merged (#103); card moved to done/
