@@ -33,6 +33,7 @@ variable "nat_per_az" {
 variable "logs_kms_key_arn" {
   description = "KMS key ARN for CloudWatch log groups."
   type        = string
+  nullable    = false # guardrail G6: a log group key can never be null
 }
 
 variable "log_retention_days" {

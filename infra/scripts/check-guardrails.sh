@@ -11,7 +11,9 @@
 #   G5 no state, tfvars or backend.hcl files inside infra/ (they stay on the operator machine)
 #   G6 encryption at rest, per resource block: every RDS instance/cluster has a literal storage_encrypted = true,
 #      every S3 bucket has an SSE config in the same directory that references it, every CloudWatch log group
-#      has a KMS key reference (never null); read with every HCL comment form removed (T-0062)
+#      has a KMS key reference (aws_kms_key.<x>.arn, or var.<x> declared nullable = false without default, so
+#      never null); read with every HCL comment form removed, brackets in strings ignored and block headers
+#      canonicalised (T-0062)
 #   G7 production (+ the modules it consumes): no cross-region backup copy / S3 or RDS replication, no
 #      non-KSA region literal in its variables, no second provider region (only the us_east_1 certificate
 #      alias), no resource-level region override
@@ -20,8 +22,9 @@
 #      vault lock, break-glass task rules
 #   G10 no personal data from the DB into logs (log_error_verbosity terse, log_min_error_statement panic,
 #       no log_statement all/mod); every identity statement that can kms:Decrypt (any spelling / wildcard) on
-#       anything but a named non-data key, and every non-root decrypt in the data key's policy, has a positive
-#       kms:ViaService condition; IAM policy text only from aws_iam_policy_document; no kms grant with Decrypt
+#       anything but a named non-data key, and every non-root decrypt in the data key's policy (incl. every
+#       document merged into it, and not_principals), has a positive kms:ViaService condition ("root" = this
+#       account only); IAM policy text only from aws_iam_policy_document; no kms grant with Decrypt
 #       (T-0047, T-0062)
 #   G11 bootstrap-migrate task: every credential via secrets.valueFrom (never a plain env value), no task role,
 #       entryPoint set, no PG*/SSL/log-level env; it runs ONLY through its Terraform state machine (pinned
@@ -48,9 +51,15 @@ tf_files() { find "$root" -name '*.tf' -not -path '*/.terraform/*' "$@"; }
 
 # hcl_strip <file>: print the file with every HCL comment removed (`#` and `//` to end of line, `/* … */`
 # across lines) and every heredoc body blanked (the opening line keeps "<<ID" so rules can see a heredoc).
-# Text inside "strings" (incl. ${…} / %{…} with nested strings) is kept. One output line per input line, so
-# line numbers stay true. G6 and G10 read this instead of the raw file (T-0062: trailing comments and
-# `//` / `/* */` comments used to satisfy a requirement).
+# Text inside "strings" (incl. ${…} / %{…} with nested strings) is kept, EXCEPT that every bracket character
+# { } [ ] ( ) in the literal part of a string becomes "~": the rules count brackets to find block / list ends,
+# and a bracket inside a string value must not move them (T-0062 review B1). Interpolations keep their
+# brackets (they are code and balanced); the `$${` / `%%{` escapes are literal text. Block headers of
+# resource / data / module / variable / output / provider / dynamic are rewritten to the canonical quoted
+# form (`resource aws_kms_key data {` -> `resource "aws_kms_key" "data" {`, top-level ones without indent),
+# because Terraform accepts identifier labels and `terraform fmt` does not quote them (review B2).
+# One output line per input line, so line numbers stay true. Every block-counting rule reads this instead of
+# the raw file (T-0062: trailing comments and `//` / `/* */` comments used to satisfy a requirement).
 strip_cache="$(mktemp -d)"; trap 'rm -rf "$strip_cache"' EXIT
 hcl_strip() { # each file is stripped once per run (cached), the rules read it many times
   local c
@@ -60,20 +69,40 @@ hcl_strip() { # each file is stripped once per run (cached), the rules read it m
 }
 hcl_strip_raw() {
   awk '
-    BEGIN { blk = 0; hd = "" }
+    # canon: a block header with quoted or identifier labels -> keyword "l1" "l2" {   (review B2)
+    function canon(s,   ind, kw, rest, labs, l, nl) {
+      match(s, /^[ \t]*/); ind = substr(s, 1, RLENGTH); rest = substr(s, RLENGTH + 1)
+      match(rest, /^[a-z]+/); kw = substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 1)
+      labs = ""; nl = 0
+      while (1) {
+        sub(/^[ \t]+/, "", rest)
+        if (match(rest, /^"[^"\\]*"/)) l = substr(rest, 2, RLENGTH - 2)
+        else if (match(rest, /^[A-Za-z_][A-Za-z0-9_-]*/)) l = substr(rest, 1, RLENGTH)
+        else break
+        rest = substr(rest, RLENGTH + 1); labs = labs " \"" l "\""; nl++
+      }
+      if (nl == 0 || substr(rest, 1, 1) != "{") return s
+      if (kw != "dynamic") ind = ""
+      return ind kw labs " " rest
+    }
+    BEGIN { blk = 0; hd = ""; sp = 0 }
     {
       line = $0
       if (hd != "") { t = line; gsub(/^[ \t]+|[ \t\r]+$/, "", t); if (t == hd) hd = ""; print ""; next }
-      if (!blk && line !~ /[#\/<]/) { print line; next }   # fast path: nothing that can start a comment / heredoc
-      out = ""; n = length(line); i = 1; sp = 0
+      if (!blk && sp == 0 && line !~ /[#\/<"]/) out = line   # fast path: no comment, heredoc or string
+      else {
+      out = ""; n = length(line); i = 1
       while (i <= n) {
         c = substr(line, i, 1); c2 = substr(line, i, 2)
         if (blk) { if (c2 == "*/") { blk = 0; i += 2 } else i++; continue }
         top = (sp > 0) ? st[sp] : "C"
         if (top == "S") {
           if (c == "\\") { out = out c2; i += 2; continue }
+          c3 = substr(line, i, 3)
+          if (c3 == "$${" || c3 == "%%{") { out = out substr(c3, 1, 2) "~"; i += 3; continue }   # escaped, literal
           if (c2 == "${" || c2 == "%{") { st[++sp] = "I"; bd[sp] = 0; out = out c2; i += 2; continue }
           if (c == "\"") sp--
+          else if (index("{}[]()", c)) c = "~"   # review B1: a bracket in string text is not structure
           out = out c; i++; continue
         }
         if (c == "\"") { st[++sp] = "S"; out = out c; i++; continue }
@@ -89,6 +118,8 @@ hcl_strip_raw() {
         }
         out = out c; i++
       }
+      }
+      if (sp == 0 && out ~ /^[ \t]*(resource|data|module|variable|output|provider|dynamic)([ \t]|")/) out = canon(out)
       print out
     }' "$1"
 }
@@ -160,9 +191,28 @@ for f in $(tf_files); do
   # literal true only, nothing after it: a variable or an expression could be false in one environment
   block_require "$f" G6 'aws_db_instance|aws_rds_cluster' '^[[:space:]]*storage_encrypted[[:space:]]*=[[:space:]]*true[[:space:]]*$' \
     "database without storage_encrypted = true (literal, nothing else on the line)" || fail=1
-  # a plain reference (aws_kms_key.x.arn, var.x, module.x.y …): no null, no "", no conditional or function
-  block_require "$f" G6 'aws_cloudwatch_log_group' '^[[:space:]]*kms_key_id[[:space:]]*=[[:space:]]*(aws_kms_key|var|local|module|data)[.][A-Za-z0-9_.-]*([[][A-Za-z0-9_."-]*[]])?([.][A-Za-z0-9_]+)*[[:space:]]*$' \
-    "log group without kms_key_id = <key reference> (null, \"\", conditionals and comments do not count)" || fail=1
+  # a key ARN reference aws_kms_key.<x>[…].arn, or var.<x> whose declaration cannot be null (checked below);
+  # no null, no "", no conditional / function, no local / module / data value (any of them can be null —
+  # review N1, T-0062 round 2)
+  block_require "$f" G6 'aws_cloudwatch_log_group' '^[[:space:]]*kms_key_id[[:space:]]*=[[:space:]]*(aws_kms_key[.][A-Za-z0-9_-]+([[][A-Za-z0-9_."-]*[]])?[.]arn|var[.][A-Za-z0-9_]+)[[:space:]]*$' \
+    "log group without kms_key_id = aws_kms_key.<x>.arn or var.<x> (null, \"\", conditionals, locals, module outputs and comments do not count)" || fail=1
+done
+# A log-group key from var.<x>: the variable in the same directory has `nullable = false` and no default, so
+# the caller must pass a non-null value (Terraform rejects null for such a variable).
+for dir in $(tf_files -exec dirname {} \; | sort -u); do
+  for f in "$dir"/*.tf; do hcl_strip "$f"; done | awk -v dir="$dir" '
+    /^resource "aws_cloudwatch_log_group" "/ { inb=1; d=0 }
+    inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); d+=n-m
+          if (d==1 && n==0 && m==0 && match($0, /^[[:space:]]*kms_key_id[[:space:]]*=[[:space:]]*var[.][A-Za-z0-9_]+/)) {
+            v=substr($0, RSTART, RLENGTH); sub(/.*var[.]/, "", v); used[v]=1 }
+          if (d<=0 && (n>0||m>0)) inb=0 }
+    /^variable "/ { vn=$0; sub(/^variable "/, "", vn); sub(/".*/, "", vn); inv=1; vd=0 }
+    inv { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); vd+=n-m
+          if (vd==1 && n==0 && m==0 && $0 ~ /^[[:space:]]*nullable[[:space:]]*=[[:space:]]*false[[:space:]]*$/) nn[vn]=1
+          if (vd==1 && $0 ~ /^[[:space:]]*default[[:space:]]*=/) df[vn]=1
+          if (vd<=0 && (n>0||m>0)) inv=0 }
+    END { for (v in used) if (!(v in nn) || (v in df)) { print "FAIL G6: " dir ": log group kms_key_id = var." v " can be null (declare it with nullable = false and no default)"; bad=1 }
+          exit bad }' || fail=1
 done
 # Every aws_s3_bucket needs an SSE configuration IN THE SAME DIRECTORY whose direct attribute
 # `bucket = aws_s3_bucket.<name>.id|bucket` references it; a same-named SSE config in another module, or a
@@ -207,7 +257,7 @@ $hits"
   #     certificate) pinned to us-east-1; no resource-level `region =` override (AWS provider v6) other than the
   #     environment's own region.
   for f in $(find $g7_dirs -type f -name '*.tf' -not -path '*/.terraform/*'); do
-    awk -v file="$f" '
+    hcl_strip "$f" | awk -v file="$f" '
       /^[[:space:]]*#/ { next }
       /^[[:space:]]*provider[[:space:]]+"aws"/ { inp=1; depth=0; alias=""; reg=""; regvar=""; start=NR }
       {
@@ -228,7 +278,7 @@ $hits"
           print "FAIL G7: " file ":" NR ": region override outside the environment region:" $0; bad=1
         }
       }
-      END { exit bad }' "$f" || fail=1
+      END { exit bad }' || fail=1
   done
 fi
 
@@ -266,12 +316,12 @@ fi
 
 # --- G8 --- backups + alerts encrypted with KMS (T-0015)
 for f in $(tf_files); do
-  awk -v file="$f" '
+  hcl_strip "$f" | awk -v file="$f" '
     /resource "aws_backup_vault" / { inb=1; want="kms_key_arn"; has=0; depth=0 }
     /resource "aws_sns_topic" /    { inb=1; want="kms_master_key_id"; has=0; depth=0 }
     inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m; if (index($0, want)) has=1;
           if (depth==0 && (n>0||m>0)) { if (!has) { print "FAIL G8: " file ": " want " missing (backup vault / alert topic must use KMS)"; bad=1 } inb=0 } }
-    END { exit bad }' "$f" || fail=1
+    END { exit bad }' || fail=1
 done
 
 # --- G10 --- no personal data from the database into logs; data key only via a named service
@@ -295,8 +345,10 @@ done
 #      exempt are named non-data keys (every resource is aws_kms_key.<x>.arn with x != data). So "*",
 #      kms:*:key/* ARNs, not_resources, locals / variables / module outputs (aliases of the data key) all
 #      need the condition: the data key's policy delegates to IAM (root kms:*), so "*" reaches it.
-#  (b) KEY POLICY of the data key (the policy document of aws_kms_key.data / of every aws_kms_key_policy): a
-#      decrypt-capable statement whose principals are not only account root needs the condition too.
+#  (b) KEY POLICY of the data key (the policy document of aws_kms_key.data / of every aws_kms_key_policy, and
+#      every document those pull in, transitively): a decrypt-capable statement whose principals are not only
+#      THIS account's root (arn:…:iam::${local.account_id | var.aws_account_id | data.aws_caller_identity.<x>
+#      .account_id}:root) needs the condition too; not_principals never counts as root.
 #  (c) IAM policy text only from aws_iam_policy_document: every policy / assume_role_policy / inline_policy /
 #      policy_document / access_policies / source_policy_documents / override_policy_documents / source_json /
 #      override_json value is only
@@ -313,6 +365,20 @@ dk_docs=$(for f in $(tf_files); do hcl_strip "$f"; done | awk '
           # every aws_kms_key_policy counts (its key_id could be an alias of the data key)
           while (match(txt, /data[.]aws_iam_policy_document[.][A-Za-z0-9_-]+/)) {
             print substr(txt, RSTART+29, RLENGTH-29); txt=substr(txt, RSTART+RLENGTH) } } }' | sort -u | tr '\n' ' ')
+# Review B3: a key-policy document can pull in other documents (source_policy_documents /
+# override_policy_documents / any other data.aws_iam_policy_document.<y> reference inside it). Their statements
+# are key-policy statements too: close dk_docs over every such reference (edge "<doc> <referenced doc>").
+dk_edges=$(for f in $(tf_files); do hcl_strip "$f"; done | awk '
+  /^data "aws_iam_policy_document" "/ { doc=$0; sub(/^data "aws_iam_policy_document" "/, "", doc); sub(/".*/, "", doc); ind=1; d=0 }
+  ind { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); d+=n-m; s=$0
+        while (match(s, /data[.]aws_iam_policy_document[.][A-Za-z0-9_-]+/)) {
+          print doc, substr(s, RSTART+29, RLENGTH-29); s=substr(s, RSTART+RLENGTH) }
+        if (d<=0 && (n>0||m>0)) ind=0 }')
+while :; do
+  dk_add=$(awk -v s=" $dk_docs " 'index(s, " " $1 " ") && !index(s, " " $2 " ") { print $2 }' <<<"$dk_edges" | sort -u | tr '\n' ' ')
+  [ -n "${dk_add// /}" ] || break
+  dk_docs="$dk_docs $dk_add"
+done
 for f in $(tf_files); do
   hcl_strip "$f" | awk -v file="$f" -v exc="$root/monitoring/backup.tf" -v dkdocs=" $dk_docs " '
     function strs(s, arr,   k) { k=0; while (match(s, /"[^"]*"/)) { arr[++k]=substr(s,RSTART+1,RLENGTH-2); s=substr(s,RSTART+RLENGTH) } return k }
@@ -333,7 +399,7 @@ for f in $(tf_files); do
           print "FAIL G10: " file ":" start ": data-key policy lets a non-root principal decrypt without kms:ViaService"; bad=1 }
         return }
       r=res
-      if (r !~ /aws_kms_key[.]data[.]/ && r ~ /^[[:space:]]*resources[[:space:]]*=/) {
+      if (r !~ /aws_kms_key[.]data([.]|[[])/ && r ~ /^[[:space:]]*resources[[:space:]]*=/) {   # incl. data[0] (QA N4)
         sub(/^[[:space:]]*resources[[:space:]]*=/, "", r)
         gsub(/aws_kms_key[.][A-Za-z0-9_-]+([[][^]]*[]])?[.]arn/, "", r); gsub(/[][,[:space:]]/, "", r)
         if (r == "") return }
@@ -354,7 +420,7 @@ for f in $(tf_files); do
         res=line; bal=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (bal>0) mode="res"
       } else if (line ~ /^[[:space:]]*effect[[:space:]]*=[[:space:]]*"Deny"/) deny=1
       else if (match(line, /^[[:space:]]*sid[[:space:]]*=[[:space:]]*"[^"]*"/)) { s=substr(line,RSTART,RLENGTH); sub(/^[^"]*"/,"",s); sub(/"$/,"",s); sid=s }
-      else if (line ~ /^[[:space:]]*(not_)?principals[[:space:]]*[{]/) { prin=1; inp=1; pd=depth; ids="" }
+      else if (line ~ /^[[:space:]]*(not_)?principals[[:space:]]*[{]/) { prin=1; inp=1; pd=depth; ids=""; notp=(line ~ /not_principals/) }
       else if (line ~ /^[[:space:]]*condition[[:space:]]*[{]/) { inc=1; cd=depth; ctest=""; cvar=""; cval="" }
       else if (inp && line ~ /^[[:space:]]*identifiers[[:space:]]*=/) { ids=line; bal=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (bal>0) mode="ids" }
       else if (inc && line ~ /^[[:space:]]*test[[:space:]]*=/) ctest=line
@@ -362,8 +428,9 @@ for f in $(tf_files); do
       else if (inc && line ~ /^[[:space:]]*values[[:space:]]*=/) cval=line
       if (inp && mode=="" && depth<pd) { inp=0
         r=ids; sub(/^[[:space:]]*identifiers[[:space:]]*=/, "", r); k=strs(r, a); rest=r; gsub(/"[^"]*"/, "", rest); gsub(/[][,[:space:]]/, "", rest)
-        if (rest != "" || k == 0) pother=1
-        for (i=1; i<=k; i++) { if (a[i] ~ /:root$/) proot=1; else pother=1 } }
+        if (rest != "" || k == 0 || notp) pother=1   # not_principals = everyone else: never exempt (QA N1)
+        # only THIS account root counts as root: the account id from caller identity / the env variable (QA N2)
+        for (i=1; i<=k; i++) { if (a[i] ~ /^arn:(aws|[$][{]local[.]partition[}]|[$][{]data[.]aws_partition[.][A-Za-z0-9_]+[.]partition[}]):iam::[$][{](local[.]account_id|var[.]aws_account_id|data[.]aws_caller_identity[.][A-Za-z0-9_]+[.]account_id)[}]:root$/) proot=1; else pother=1 } }
       if (inc && depth<cd) { inc=0
         if (tolower(cvar) ~ /"kms:viaservice"/ && ctest ~ /=[[:space:]]*"String(Equals|Like)"[[:space:]]*$/ && cval ~ /"/ && cval !~ /[*]/) via=1 }
       if (depth<=0 && (n>0||m>0)) { finish(); inst=0 } }
@@ -406,10 +473,10 @@ $hits"
 $hits"
   grep -Eq 'entryPoint[[:space:]]*=[[:space:]]*\[var\.bootstrap_migrate_entrypoint\]' "$bs" \
     || bad G11 "bootstrap task must set entryPoint = [var.bootstrap_migrate_entrypoint] (overrides cannot change it)"
-  awk '/^[[:space:]]*#/ { next }
+  hcl_strip "$bs" | awk '
        /resource "aws_ecs_task_definition" "bootstrap_migrate"/ { inb=1; d=0 }
        inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); d+=n-m; if ($0 ~ /task_role_arn[[:space:]]*=/) found=1; if (d<=0 && (n>0||m>0)) inb=0 }
-       END { exit found ? 1 : 0 }' "$bs" \
+       END { exit found ? 1 : 0 }' \
     || bad G11 "bootstrap task must have no task_role_arn (the container gets no AWS credentials)"
   # Review B1: the state machine runs the exact Terraform revision, with constant parameters only.
   grep -Eq 'TaskDefinition[[:space:]]*=[[:space:]]*aws_ecs_task_definition\.bootstrap_migrate\[0\]\.arn' "$bs" \
@@ -435,9 +502,8 @@ fi
 # machine, and its states: actions are allow-listed to StartExecution, DescribeExecution and DescribeStateMachine
 # (PR #107 G11-A: no write action, no wildcard). In bootstrap.tf, RunTask is the pinned revision only.
 for f in $(tf_files); do
-  awk -v file="$f" -v deploy="$([ "${f##*/}" = deploy_role.tf ] && echo 1 || echo 0)" \
+  hcl_strip "$f" | awk -v file="$f" -v deploy="$([ "${f##*/}" = deploy_role.tf ] && echo 1 || echo 0)" \
       -v boot="$([ "${f##*/}" = bootstrap.tf ] && echo 1 || echo 0)" '
-    /^[[:space:]]*#/ { next }
     /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; run=0; wide=0; pin=0; sfn=0; sm=0; pass=0; sfnbad=""; start=NR } }
     inst { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m;
            # PR #107 G11-A: the deploy role only starts and READS the state machine. Allow-list its states: actions
@@ -459,7 +525,7 @@ for f in $(tf_files); do
              if (deploy==1 && sfn && (wide || !sm)) { print "FAIL G11: " file ":" start ": deploy role states:* only on the bootstrap state machine"; bad=1 }
              if (sfnbad != "") { print "FAIL G11: " file ":" start ": deploy role states: actions must be StartExecution, DescribeExecution or DescribeStateMachine (got" sfnbad ")"; bad=1 }
              inst=0 } }
-    END { exit bad }' "$f" || fail=1
+    END { exit bad }' || fail=1
 done
 # T-0067: the deploy role's Step Functions actions are an allow-list: states:StartExecution (only on
 # aws_sfn_state_machine.bootstrap_migrate[0].arn), DescribeExecution, DescribeStateMachine (same list as the
@@ -527,8 +593,7 @@ fi
 # --- G13 --- migrator URL only for the bootstrap task (T-0063, issue 2026-12-10_0030)
 mig='app/migrator-database-url|migrator[-_]database[-_]url|migrator_url'
 for f in $(tf_files); do
-  awk -v file="$f" -v mig="$mig" -v boot="$([ "${f##*/}" = bootstrap.tf ] && echo 1 || echo 0)" '
-    /^[[:space:]]*#/ { next }
+  hcl_strip "$f" | awk -v file="$f" -v mig="$mig" -v boot="$([ "${f##*/}" = bootstrap.tf ] && echo 1 || echo 0)" '
     /^data "aws_iam_policy_document" "/ { doc=$0 }
     /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; deny=0; m=0; all=0; gsv=0; start=NR } }
     inst { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); depth+=n-c;
@@ -540,7 +605,7 @@ for f in $(tf_files); do
              if (m && !deny && !(boot==1 && doc ~ /"bootstrap_execution"/)) { print "FAIL G13: " file ":" start ": Allow statement names the migrator URL outside the bootstrap execution policy"; bad=1 }
              if (all && gsv && !deny) { print "FAIL G13: " file ":" start ": secret read on every app/* secret at once (would include the migrator URL)"; bad=1 }
              inst=0 } }
-    END { exit bad }' "$f" || fail=1
+    END { exit bad }' || fail=1
   # Container definitions: only bootstrap.tf may map the migrator URL into a container.
   if [ "${f##*/}" != bootstrap.tf ]; then
     hits=$(grep -nE '^[^#]*valueFrom[^#]*('"$mig"')' "$f" || true)
@@ -550,9 +615,9 @@ $f: $hits"
 done
 ecs="$root/modules/platform/ecs.tf"
 if [ -f "$ecs" ]; then
-  awk '/^[[:space:]]*#/ { next } /resource "aws_iam_role" "execution"/ { inb=1; d=0 }
+  hcl_strip "$ecs" | awk '/resource "aws_iam_role" "execution"/ { inb=1; d=0 }
        inb { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); d+=n-c; if ($0 ~ /for_each[[:space:]]*=/) fe=1; if (d<=0 && (n>0||c>0)) inb=0 }
-       END { exit fe ? 0 : 1 }' "$ecs" \
+       END { exit fe ? 0 : 1 }' \
     || bad G13 "ecs.tf: aws_iam_role.execution must be one role per service (for_each), not one shared role"
   grep -Eq 'execution_role_arn[[:space:]]*=[[:space:]]*aws_iam_role\.execution\[each\.key\]\.arn' "$ecs" \
     || bad G13 "ecs.tf: each service task definition must use its own execution role (aws_iam_role.execution[each.key])"
@@ -561,7 +626,7 @@ if [ -f "$ecs" ]; then
 fi
 dr="$root/modules/platform/deploy_role.tf"
 if [ -f "$dr" ]; then
-  awk '/^[[:space:]]*#/ { next }
+  hcl_strip "$dr" | awk '
        /statement[[:space:]]*\{/ { if (!inst) { inst=1; d=0; pass=0; ok=0; loose=0; start=NR } }
        inst { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); d+=n-c;
               if ($0 ~ /"iam:PassRole"|"iam:\*"/) pass=1;
@@ -570,7 +635,7 @@ if [ -f "$dr" ]; then
               if (d<=0 && (n>0||c>0)) {
                 if (pass && (!ok || loose)) { print "FAIL G13: deploy_role.tf:" start ": iam:PassRole must list only local.deploy_services roles (no loop over every role, no wildcard)"; bad=1 }
                 inst=0 } }
-       END { exit bad }' "$dr" || fail=1
+       END { exit bad }' || fail=1
 fi
 bg="$production/break_glass.tf"
 if [ -d "$production" ]; then
