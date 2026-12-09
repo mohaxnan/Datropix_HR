@@ -1,0 +1,6 @@
+# Seeded fixture for clippy-forcewarn-fixture.mjs (T-0043 round 4); lives outside the fixture workspace on purpose.
+[package]
+name = "p01"
+version = "0.0.0"
+edition = "2024"
+publish = false
