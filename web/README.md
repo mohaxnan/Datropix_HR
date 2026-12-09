@@ -12,7 +12,7 @@ Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
 | `npm run build -w @datropix/web` | tokens → `tsc` typecheck → `vite build` → `check-built-css` (no physical properties shipped) → `check-bundle-budget` (every JS chunk ≤ 500 kB) |
 | `npm test -w @datropix/web` | Vitest (app + ESLint RuleTester + Stylelint fixture tests) |
 | `npm run lint -w @datropix/web` | ESLint (incl. design-system rules) + Stylelint |
-| `npm test --workspaces` | all workspace tests (web, design-tokens, i18n) |
+| `npm test --workspaces --if-present` | all workspace tests (web, design-tokens, i18n, date-utils); `--if-present` skips `packages/api-client`, which has no test script |
 
 ## Talking to the API (T-0026)
 - Screens reach the API only through the generated client (`packages/api-client`) via `useApiClient()`
@@ -20,8 +20,17 @@ Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
   address in the bundle).
 - `vite dev` / `vite preview` forward `/health` and `/v1` to `WEB_API_PROXY_TARGET` (shell env, read only by
   `vite.config.ts`, never sent to the browser; default `http://127.0.0.1:8080` = the API's default bind address).
-- Manual check against a local API: 1) start the API (`cargo run -p api`, listens on `API_BIND_ADDR`, default
-  `127.0.0.1:8080`); 2) `npm run dev -w @datropix/web`; 3) the top bar shows "متصل / Connected". Stop the API →
+- Manual check against a local API (database, migrate and API steps are owned by `backend/README.md` and
+  `infra/docker/README.md` — if they differ, those files win):
+  1. Postgres + migrations, inside `backend/`: `docker compose -f ../infra/docker/docker-compose.yml up -d`, then
+     `cargo run -p db --bin migrate` with `DATABASE_MIGRATOR_URL` set (value in the root `.env.example`).
+  2. API, inside `backend/`: `cargo run -p api --bin api` — the `api` package has two binaries (`api`,
+     `dump-openapi`), so `--bin api` is required. It needs `DATABASE_URL` (app_user, see `.env.example`); cargo does
+     not read `.env`, so export it first (bash `export DATABASE_URL=…`, PowerShell `$env:DATABASE_URL = '…'`).
+     It listens on `API_BIND_ADDR` (default `127.0.0.1:8080`).
+  3. Web, from the repo root: `npm run dev -w @datropix/web` (if the API is not on the default address, set
+     `WEB_API_PROXY_TARGET` first), then open the printed URL.
+  4. The top bar shows "متصل / Connected". Stop the API →
   within 60 s (or after "re-check") it shows "غير متاح / Unavailable" with a re-check button. When the API runs but its
   database does not (T-0035 contract: 503 `SERVICE_UNAVAILABLE`, `details: [{field: database, code: UNAVAILABLE}]`)
   it shows "البيانات غير متاحة مؤقتاً / Data temporarily unavailable". Each state also has its own icon shape

@@ -1,7 +1,9 @@
 -- Cluster-level role bootstrap (ADR-0002 Amendment A1.2).
 --
--- Run ONCE per PostgreSQL server, BEFORE the first migration, by a privileged admin:
+-- Run once per PostgreSQL server, BEFORE the first migration, by a privileged admin:
 -- the superuser of the local Docker / CI container, or the master user of the managed database.
+-- Run it AGAIN on every existing server after any change to this file (deploy step, see
+-- backend/crates/db/README.md "Re-run roles.sql"); e.g. the T-0036 timeouts reach old servers only that way.
 -- Idempotent: safe to run again; it re-asserts the role attributes every time.
 --
 -- It sets NO passwords. The operator sets them from the secret store:
