@@ -561,9 +561,22 @@ jobs:
       - name: No new allow(clippy::disallowed_*) in backend/ (text layer)
         run: node .github/scripts/clippy-allow-guard.mjs --root backend --repo .
 
+      - name: Guard script tests (npm scope guard)
+        run: node --test .github/scripts/npm-scope-guard.test.mjs
+
+      # T-0044 (dependency confusion, claude-security issue 2026-12-08_2300): every @datropix/* entry in every
+      # tracked package-lock.json must be a workspace link to a folder of this repo, never a registry tarball.
+      - name: Every @datropix/* package is a local workspace link
+        run: |
+          mapfile -t locks < <(git ls-files '*package-lock.json')
+          [ "${#locks[@]}" -gt 0 ] || { echo "::error::no package-lock.json tracked"; exit 1; }
+          node .github/scripts/npm-scope-guard.mjs --repo . "${locks[@]}"
+
   # Public-repo guard (T-0037, ADR-0015): files that live ONLY in the private companion repo
   # (MOHAM-ALT/Datropix_HR-private) must never be tracked here. See ai-workspace/PRIVATE-REPO.md.
-  # Patterns are extended regexes over `git ls-files` output. Do not weaken this list; remove the file instead.
+  # Rules: .github/scripts/private-paths.mjs — CASE-INSENSITIVE regexes over `git ls-files -z` (T-0057, closes
+  # claude-qa's T-0037 m2). Do not weaken the list; remove the file instead. Tests (every m2 bypass candidate is
+  # a fixture, plus "no hit on the current tree"): .github/scripts/private-paths.test.mjs.
   # The T-0009 security report may be published only after T-0036 is DONE and claude-security agrees.
   private-paths:
     name: private-paths
@@ -574,33 +587,76 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Guard tests (bypass fixtures caught, look-alikes not)
+        run: node --test .github/scripts/private-paths.test.mjs
+
       - name: No private file is tracked in the public tree
+        run: git ls-files -z | node .github/scripts/private-paths.mjs
+
+  # Secret scan (T-0056): gitleaks, the official release binary pinned by version AND sha256 (no third-party action).
+  # 1) self-test: the seeded FAKE fixture must be found by the default rules, and found again when copied outside
+  #    its allow-listed path → proves the scanner works and the allow-list is path-exact; 2) the checked-out tree;
+  # 3) on a pull request, every commit of the PR (a secret added then deleted in a later commit is still caught).
+  # Config: .gitleaks.toml (default rules + only the fixture path). Findings are printed REDACTED.
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history so HEAD^1..HEAD^2 (= every commit of the PR) is available.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks (pinned version + sha256)
         run: |
-          patterns=(
-            '^ai-workspace/conversations/'
-            '^ai-workspace/knowledge/jisr/'
-            '\.docx$'
-            '^ai-workspace/decisions/ADR-0006_'
-            '^ai-workspace/decisions/ADR-0009_'
-            '^ai-workspace/decisions/ADR-0012_'
-            '^ai-workspace/specs/connector-jisr\.md$'
-            '^ai-workspace/tasks/[a-z]+/T-0003_'
-            '^ai-workspace/tasks/[a-z]+/T-0017_'
-            '^ai-workspace/tasks/[a-z]+/T-0023_'
-            '^ai-workspace/team/notebooks/claude-jisr\.md$'
-            '^ai-workspace/reports/analysis/[0-9-]+_jisr-map-summary'
-            '^ai-workspace/reports/analysis/[0-9-]+_blueprint-summary-ar\.md$'
-            '^ai-workspace/reports/reviews/[0-9-]+_blueprint-(review|recheck)\.md$'
-            '^ai-workspace/reports/security/2026-12-07_T-0009_security-review\.md$'
-          )
-          regex=$(IFS='|'; echo "${patterns[*]}")
-          hits=$(git ls-files | grep -E "$regex" || true)
-          if [ -n "$hits" ]; then
-            echo "::error title=Private file in public repo::these paths belong in Datropix_HR-private (ai-workspace/PRIVATE-REPO.md):"
-            echo "$hits"
-            exit 1
-          fi
-          echo "OK: no private path tracked ($(git ls-files | wc -l) files checked)"
+          tgz="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL -o "$tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$tgz" -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/gitleaks" version
+
+      - name: Self-test — the seeded FAKE secrets are detected (and only their exact path is allow-listed)
+        run: |
+          fixtures=.github/secret-scan/fixtures
+          expected=$(grep -cE '^(fixture_token|fake_fixture_api_key) ?=' "$fixtures"/FAKE-*.txt | awk -F: '{s+=$NF} END {print s}')
+          [ "$expected" -ge 1 ] || { echo "::error::no seeded fake secret found in $fixtures"; exit 1; }
+          count() { jq 'length' "$1"; }
+          # a) default rules, no allow-list: every seeded line must be found
+          gitleaks dir "$fixtures" --config .github/secret-scan/selftest.toml --no-banner --redact \
+            --exit-code 0 --report-format json --report-path "$RUNNER_TEMP/selftest-a.json"
+          a=$(count "$RUNNER_TEMP/selftest-a.json")
+          # b) the repo config on a copy OUTSIDE the allow-listed path: must be found again
+          mkdir -p "$RUNNER_TEMP/leak/src"
+          cp "$fixtures"/FAKE-*.txt "$RUNNER_TEMP/leak/src/"
+          gitleaks dir "$RUNNER_TEMP/leak" --config .gitleaks.toml --no-banner --redact \
+            --exit-code 0 --report-format json --report-path "$RUNNER_TEMP/selftest-b.json"
+          b=$(count "$RUNNER_TEMP/selftest-b.json")
+          echo "seeded=$expected found_without_allowlist=$a found_outside_allowlisted_path=$b"
+          [ "$a" -eq "$expected" ] || { echo "::error title=secret-scan self-test::scanner found $a of $expected seeded fake secrets"; exit 1; }
+          [ "$b" -eq "$expected" ] || { echo "::error title=secret-scan self-test::the allow-list hides a fixture copied elsewhere ($b of $expected found)"; exit 1; }
+          echo "### secret-scan self-test: $a/$expected seeded fakes detected; allow-list is path-exact" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Scan the checked-out tree
+        run: gitleaks dir . --config .gitleaks.toml --no-banner --redact -v
+
+      - name: Scan every commit of the pull request
+        if: github.event_name == 'pull_request'
+        run: |
+          n=$(git rev-list --count HEAD^1..HEAD^2)
+          echo "scanning $n commit(s) of the PR (HEAD^1..HEAD^2)"
+          gitleaks git . --log-opts="HEAD^1..HEAD^2" --config .gitleaks.toml --no-banner --redact -v
+          echo "### secret-scan: tree + $n PR commit(s) clean" >> "$GITHUB_STEP_SUMMARY"
 
   # Touched areas → owners (T-0028, ADR-0014). Parser: .github/scripts/touched-areas.mjs (tests next to it).
   # Fails when a changed path matches no row of ai-workspace/team/OWNERSHIP.md. Read-only: it runs code from
@@ -684,7 +740,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, node, e2e, contract, iac, repo-guards, private-paths, touched-areas]
+    needs: [changes, rust, node, e2e, contract, iac, repo-guards, private-paths, secret-scan, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

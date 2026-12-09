@@ -1,0 +1,8 @@
+A.DOCX
+ai-workspace/Conversations/x.md
+ai-workspace/knowledge/Jisr/x.md
+ai-workspace/knowledge/jisr.md
+ai-workspace/tasks/backlog/T-0003-x.md
+ai-workspace/specs/connector-jisr.MD
+ai-workspace/reports/reviews/2026-12-08_1200_blueprint-review.md
+ai-workspace/reports/security/2026-12-07_T-0009_security-review-v2.md

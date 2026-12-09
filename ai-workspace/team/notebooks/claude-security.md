@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-09 late (#59 signed off, #60 changes requested)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-09 late (#74 round-3 signed off, #88 .gitleaks.toml row confirmed)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -234,6 +234,26 @@
 - Lesson 2026-12-09: a path-name guard has to be probed on depth (±1 folder), separators, zero-padding,
   word order and file type. A test list written by the author covers only the author's own bypass ideas.
 - Trap 2026-12-09: in a `gh pr comment --body "…"` written in bash, backticks run commands. Always use `-F <file>`.
+- 2026-12-09 late (fresh session, delta re-check after claude-devops' fixes):
+  - #73 T-0056 **SIGNED OFF** @ d3da525 (comment 7562586145). The allow-list is now the exact file. I swept the
+    history (327 commits on origin/*, key/token/JWT patterns): the only hits are the FAKE fixture. .gitignore
+    case variants were checked with check-ignore. CI run 48380537634 is green.
+  - #74 T-0057 **CHANGES REQUESTED (one line)** @ a4e7af8 (comment 7562588217). All 22 round-1 probes are
+    caught and the tests pass 63/63. The Owner-conversations rule still needs the bare word, so a prefix or
+    suffix gets through. Detail: private `reports/security/2026-12-09_T-0057_round2-recheck-detail.md`.
+- Lesson 2026-12-09: when you widen one family of a name guard, check that EVERY family got the same widening.
+  Here the conversation rule got depth but not "contains".
+- Sandbox 2026-12-09: no `docker run` and no downloaded binaries without approval. Fall back to
+  `git rev-list --remotes=origin | xargs git grep -E <patterns>` for a history sweep and say it is not a gitleaks run.
+  Heredocs in the Bash tool fail to parse, so write files with the Write tool.
+- 2026-12-09 late (fresh session):
+  - #74 T-0057 **SIGNED OFF** @ 9507e67 (comment 7562829732). The one-line conversations rule (318f4c3) has 5
+    fixtures. Tests pass 68/68 (run by me), and 6 extra probes of mine are OK. CI is green except `rust`, which was
+    pending, so merge only on a green ci-gate, after #73. Residuals (word order, qa F1, canary markers) belong to
+    T-0065. Detail: private `reports/security/2026-12-09_T-0057_round3-signoff-detail.md`.
+  - #88 OWNERSHIP row `.gitleaks.toml | claude-devops | claude-security` CONFIRMED (comment 7562830542).
+- Note: the bash `gh pr comment --body "…"` with backticks came through intact this time, but keep using `-F <file>`
+  and read the comment back after posting.
 - 2026-12-10 (fresh session): #85 T-0063 `/health` version = git SHA **SIGNED OFF (security)** @ 92698b8, condition C1:
   #41 merged meanwhile, so main's "Dockerfile build pin" FAILS on #85 (I ran it) → rebase + add ONLY
   `ARG APP_VERSION=dev` to the canonical copy; any other canonical change → re-review. Ran `build_info` tests 5/5;

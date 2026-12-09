@@ -10,6 +10,21 @@ dist/
 .env
 .env.*
 !.env.example
+# Keys, certificates and keystores (T-0056). A public cert that must be committed needs `git add -f` + review.
+# Bracketed letters = case-insensitive, so X.PEM / ID_RSA are ignored on a case-sensitive checkout too.
+*.[pP][eE][mM]
+*.[kK][eE][yY]
+*.[pP]12
+*.[pP][fF][xX]
+*.[jJ][kK][sS]
+*.[kK][eE][yY][sS][tT][oO][rR][eE]
+*.[pP][pP][kK]
+[iI][dD]_[rR][sS][aA]*
+[iI][dD]_[dD][sS][aA]*
+[iI][dD]_[eE][cC][dD][sS][aA]*
+[iI][dD]_[eE][dD]25519*
+*.[tT][fF][vV][aA][rR][sS]
+!*.[tT][fF][vV][aA][rR][sS].[eE][xX][aA][mM][pP][lL][eE]
 
 # Logs
 *.log

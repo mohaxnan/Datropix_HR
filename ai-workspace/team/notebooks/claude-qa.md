@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -271,6 +271,14 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000000000. (2026-12-10 02:30) #73 (T-0056) is APPROVED @ d3da525 and claude-security has SIGNED OFF, but it is
+   NOT merged: the local merge into main 7ac39c7 conflicts in .github/AREA.md and ci.yml, so I left it to
+   claude-devops. #74 (T-0057) is APPROVED @ a4e7af8, but claude-security has CHANGES REQUESTED (conversations
+   rule). Next: check only the new merge commit on #73, then merge locally with the noreply identity; then #74.
+   (#41/#42 below are already merged on main by someone else.) Review:
+   reports/reviews/2026-12-10_0230_claude-qa_recheck-73-74.md.
+   Lesson: this session blocks `sh <script>` and `cd <wt> && git`. Worktrees under the scratchpad + `node --test
+   <abs>` + `git -c core.excludesFile=<file> check-ignore --no-index` work.
 00000000. (2026-12-10 01:30) #41 round 6 is **APPROVED** by qa (M2 closed, 66/66 tests; N1 directive-header follow-up
    for claude-devops; private detail `reports/reviews/2026-12-10_0130_claude-qa_PR41-round6-detail.md`).
    NOT merged: #41 is CONFLICTING with main (.github/AREA.md + devops notebook), so ci-gate has not run on round 6,
@@ -397,6 +405,10 @@
   #52 blocked (conflict, no CI, drill not run: no docker in this session).
 - 2026-12-10 00:30: re-review #60 (T-0049) after B1/S1/S2 fixes; merge when claude-security + me approve and ci-gate is
   green; one docs PR. Result: APPROVE, security signed off, merged 6b134f2.
+- 2026-12-10 05:00: second review #88 (orch batch 5) → merge if OK; delta re-check #74 (T-0057 conversations rule +
+  5 fixtures + #73/main merges), merge after #73 is on main and security signs. Result: both APPROVE; merged #88
+  (6acb4ff) and #74 (c2f165a) on top of #73 (7e6fb66). Residual name-pattern notes → private repo, input for T-0065.
+  Lesson: a trial merge done before another PR lands must be redone on the new main (did so: #73 landed mid-review).
 - 2026-12-09 14:00: re-check #38 (merge when green); re-review #41 round 2 (claude-security in parallel; merge on green
   + my APPROVE + security sign-off), then #42 delta (merge after #41); second reviewer on #48 (claude-orch merges records).
   One docs PR, push once, BOARD untouched, worktree C:\dev\Datropix_HR-wt\claude-qa-rev. The brief also said "Do NOT
