@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAllowList } from './clippy-allow-guard.mjs';
 import { FORCE_WARN_FLAGS, checkHits, checkMetadata, mergeRuns, parseClippyJson } from './clippy-forcewarn-check.mjs';
+import { dockerBuildPin } from './dockerfile-build-pin.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..');
@@ -63,19 +64,70 @@ test('ci.yml runs clippy with exactly the force-warn flags of every guarded lint
   assert.match(ciYml, /node \.github\/scripts\/clippy-forcewarn-fixture\.mjs/);
 });
 
-test('ci.yml: production force-warn pass = the exact cargo build selection of backend/Dockerfile; metadata check wired', () => {
-  const dockerfile = readFileSync(join(repoRoot, 'backend', 'Dockerfile'), 'utf8');
-  // the whole command across `\` continuations up to `&&`; --config overrides (strip) do not change what compiles
-  const m = /cargo build ([\s\S]*?)&&/.exec(dockerfile);
-  assert.ok(m, 'backend/Dockerfile has a cargo build command');
-  const selection = m[1].replace(/\\\r?\n/g, ' ').replace(/--config\s+\S+/g, '').replace(/\s+/g, ' ').trim();
-  assert.doesNotMatch(selection, /--config/);
-  assert.match(selection, /--release/, 'the production build is --release');
-  const want = `cargo clippy ${selection} --message-format=json \\\n            -- ${FORCE_WARN_FLAGS.join(' ')}`;
+test('ci.yml: production force-warn pass = the FULL cargo build command of backend/Dockerfile; metadata check wired', () => {
+  // Round 5 (R4-1 / M1): every token is compared, --config included; the Dockerfile parser is fail-closed.
+  const { args, errors } = dockerBuildPin(readFileSync(join(repoRoot, 'backend', 'Dockerfile'), 'utf8'));
+  assert.deepEqual(errors, [], 'backend/Dockerfile must have the one build shape the pin understands');
+  const want = `cargo clippy ${args.join(' ')} --message-format=json \\\n            -- ${FORCE_WARN_FLAGS.join(' ')}`;
   assert.ok(ciYml.includes(want), `ci.yml must run the production pass:\n${want}`);
   assert.ok(ciYml.includes('cargo clippy --workspace --all-targets --all-features --locked --message-format=json'), 'dev pass');
   assert.match(ciYml, /cargo metadata --format-version 1 --locked > "\$meta"/);
   assert.match(ciYml, /clippy-forcewarn-check\.mjs --json "\$dev" --json "\$prod" --metadata "\$meta"/);
+});
+
+// --- Round 5: Dockerfile pin parser (dockerfile-build-pin.mjs) on the neutral fixture and one edit per form.
+const NEUTRAL = readFileSync(join(here, 'fixtures', 'dockerfile-pin', 'neutral.Dockerfile'), 'utf8');
+const BUILD_LINE = '    cargo build --release --locked -p app --bin app \\';
+const edit = (from, to) => {
+  assert.ok(NEUTRAL.includes(from), `fixture edit anchor: ${from}`);
+  return NEUTRAL.replace(from, to);
+};
+const refused = (text, re) => {
+  const r = dockerBuildPin(text);
+  assert.equal(r.args, null, 'the pin must refuse this Dockerfile');
+  assert.ok(r.errors.some((e) => re.test(e)), `expected an error matching ${re}, got:\n${r.errors.join('\n')}`);
+};
+
+test('pin: the neutral fixture is accepted and gives every build token, --config included', () => {
+  const r = dockerBuildPin(NEUTRAL);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.args, ['--release', '--locked', '-p', 'app', '--bin', 'app', '--config', 'profile.release.strip=true']);
+});
+
+test('pin: an extra --config is an extra token, so it no longer equals the CI pass', () => {
+  const r = dockerBuildPin(edit('--config profile.release.strip=true', '--config profile.release.strip=true --config profile.release.opt-level=2'));
+  assert.deepEqual(r.errors, []);
+  assert.notDeepEqual(r.args, dockerBuildPin(NEUTRAL).args);
+  assert.ok(r.args.includes('profile.release.opt-level=2'));
+});
+
+test('pin: ENV / ARG with a build-affecting variable is refused', () => {
+  refused(edit('WORKDIR /build', 'WORKDIR /build\nENV RUSTFLAGS="--cfg extra"'), /RUSTFLAGS/);
+  refused(edit('WORKDIR /build', 'WORKDIR /build\nARG CARGO_ENCODED_RUSTFLAGS'), /CARGO_\*/);
+  refused(edit('WORKDIR /build', 'WORKDIR /build\nENV CARGO_BUILD_TARGET_DIR=/t'), /CARGO_\*/);
+  refused(edit('WORKDIR /build', 'WORKDIR /build\nENV RUSTC_WRAPPER=/usr/bin/w'), /RUSTC\*/);
+  refused(edit('WORKDIR /build', 'WORKDIR /build\nENV RUSTUP_TOOLCHAIN=nightly'), /RUSTUP_\*/);
+});
+
+test('pin: an inline variable prefix (or any command before cargo in its RUN) is refused', () => {
+  refused(edit(BUILD_LINE, '    CARGO_PROFILE_RELEASE_OPT_LEVEL=2 cargo build --release --locked -p app --bin app \\'), /CARGO_\*/);
+  refused(edit(BUILD_LINE, '    EXTRA=1 cargo build --release --locked -p app --bin app \\'), /first command of its RUN/);
+  refused(edit(BUILD_LINE, '    env cargo build --release --locked -p app --bin app \\'), /first command of its RUN/);
+});
+
+test('pin: a second cargo build, cargo +toolchain, another cargo subcommand or a wrapped cargo is refused', () => {
+  refused(edit('    && mkdir -p /out', '    && cargo build --release -p app\\\n    && mkdir -p /out'), /exactly one cargo invocation/);
+  refused(edit(BUILD_LINE, '    cargo +nightly build --release --locked -p app --bin app \\'), /must be `cargo build`/);
+  refused(edit(BUILD_LINE, '    cargo rustc --release --locked -p app --bin app \\'), /must be `cargo build`/);
+  refused(edit(BUILD_LINE, '    sh -c "cargo build --release --locked -p app --bin app" \\'), /exactly one cargo invocation/);
+  refused(edit('--release --locked -p app', '--locked -p app'), /--release/);
+});
+
+test('pin: cargo config files, SHELL, ONBUILD and heredocs are refused', () => {
+  refused(edit('COPY crates ./crates', 'COPY crates ./crates\nCOPY cfg .cargo/config.toml'), /\.cargo\/ path/);
+  refused(edit('WORKDIR /build', 'WORKDIR /build\nSHELL ["/bin/sh", "-c"]'), /SHELL instruction/);
+  refused(edit('WORKDIR /build', 'WORKDIR /build\nONBUILD RUN true'), /ONBUILD instruction/);
+  refused(edit('COPY crates ./crates', 'COPY crates ./crates\nRUN <<EOF\ntrue\nEOF'), /heredoc/);
 });
 
 test('the ci.yml allow-list has sites= caps on the two src files', () => {
