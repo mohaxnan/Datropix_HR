@@ -163,6 +163,21 @@
 - Lesson: for a stacked PR with main merged in, review `git diff <merge-main-commit> <head>`. The PR file list (100+ files) is mostly noise.
 - Lesson: in this shell, `git show <sha>:path` gets mangled by MSYS. Use a detached worktree plus Grep/Read instead.
 
+## 7k. 2026-12-10 — PR #107 T-0069 migration guard (design ruling + second owner)
+- #107 @ b886212: **CHANGES REQUESTED, one item (G11-A)**, comment 7564535947. Pre-approved if the next push changes only that.
+  Report: `reports/security/2026-12-10_2300_pr107-t0069-migration-guard.md`.
+- Design ruling: B1 holds. The 2 grants are read-only and scoped. The label is a consistency signal, not an
+  attestation, which is fine because it gates only the roll. Every error path of the guard fails closed.
+- G11-A: G11's deploy-role `states:` check looks only at the resource, never the action, so a write action on the
+  bootstrap SFN would pass it, which would undo B1. Asked for an action allow-list + 2 seeded tests. Private detail:
+  `ai-workspace/reports/security/2026-12-10_2300_PR107-detail.md`.
+- Condition recorded for the Terraform pin PR: the reviewer checks that the digest is the one the deploy run pushed
+  and that its revision label = the commit.
+- Lesson: when a PR cites a guardrail as proof of a property, read the guardrail's predicate. "Scoped to resource X"
+  is not "read-only on X".
+- Sandbox 2026-12-10 late: `bash <scratch script>` needs approval, both from Bash and PowerShell. I wrote files
+  with the Write tool in `-wt` and the private repo.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
