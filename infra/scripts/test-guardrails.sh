@@ -256,6 +256,64 @@ expect 1 "G6 log group key from a variable with a default" "$d"; rm -rf "$d"
 d=$(fresh); printf '\nresource "aws_db_instance" "n4" {\n  identifier        = "x(1)"\n  storage_encrypted = true\n  tags = {\n    note = "a}b{c]["\n    tpl  = "$${literal}"\n  }\n}\nresource aws_cloudwatch_log_group n5 {\n  name       = "x[1]"\n  kms_key_id = aws_kms_key.logs.arn\n}\ndata aws_iam_policy_document n6 {\n  statement {\n    sid       = "Brackets{}"\n    actions   = ["kms:Decrypt"]\n    resources = ["*"]\n    condition {\n      test     = "StringEquals"\n      variable = "kms:ViaService"\n      values   = ["s3.${local.region}.amazonaws.com"]\n    }\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
 expect 0 "G6/G10 neutral: brackets in strings, identifier labels, ViaService statement" "$d"; rm -rf "$d"
 
+# T-0062 round 3 (claude-security #114 R1/R2, claude-qa N7): fail closed (G0) on text the rules cannot read.
+# R1: block headers canon() cannot parse (escape in a quoted label, non-ASCII identifier label)
+d=$(fresh); printf '\nresource "aws_kms\\u005fgrant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G0 kms grant with an escaped type label" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|^resource "aws_kms_key" "data" {$|resource "aws_kms_key" "d\\u0061ta" {|' "$d/modules/platform/kms.tf"
+ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt "$role_prin")"
+expect 1 "G0 data key with an escaped name label, non-root decrypt in its policy" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource aws_kms_grant prob\303\251 {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G0 kms grant with a non-ASCII identifier label" "$d"; rm -rf "$d"
+
+# R2: Terraform file forms the rules never read (JSON syntax, override files merged into other files' blocks)
+d=$(fresh); printf '{"resource": {"aws_kms_grant": {"probe": {"key_id": "x", "grantee_principal": "x", "operations": ["Decrypt"]}}}}\n' > "$d/envs/staging/probe.tf.json"
+expect 1 "G0 kms grant in a .tf.json file" "$d"; rm -rf "$d"
+
+d=$(fresh); printf 'resource "aws_ecs_task_definition" "bootstrap_migrate" {\n  task_role_arn = "x"\n}\n' > "$d/modules/platform/bootstrap_override.tf"
+expect 1 "G0 bootstrap task role added by a *_override.tf file" "$d"; rm -rf "$d"
+
+d=$(fresh); printf 'data "aws_iam_policy_document" "deploy" {\n  statement {\n    actions   = ["ecs:RunTask"]\n    resources = ["*"]\n  }\n}\n' > "$d/modules/platform/override.tf"
+expect 1 "G0 deploy policy replaced by an override.tf file" "$d"; rm -rf "$d"
+
+d=$(fresh); printf 'resource "aws_db_instance" "tofu" {\n  identifier = "x"\n}\n' > "$d/modules/platform/probe.tofu"
+expect 1 "G0 OpenTofu-only .tofu file" "$d"; rm -rf "$d"
+
+# Neutral: header spellings canon() turns into the canonical form, and lines that start with a block keyword
+# but are not headers (attributes, list items).
+d=$(fresh); printf '\nresource"aws_db_instance""n8"{\n  identifier        = "x"\n  storage_encrypted = true\n}\ndata   aws_iam_policy_document   n9 {\n  source_policy_documents = [\n    data.aws_iam_policy_document.n10.json,\n  ]\n}\ndata "aws_iam_policy_document" "n10" {\n  dynamic   statement {\n    for_each = []\n    content {\n      actions   = ["s3:GetObject"]\n      resources = ["*"]\n      condition {\n        test     = "StringEquals"\n        variable = "aws:PrincipalTag/team"\n        values   = ["x"]\n      }\n    }\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 0 "G0 neutral: unspaced / identifier headers, keyword-led attributes and list items" "$d"; rm -rf "$d"
+
+# R1/R2 proof that the G0 forms are real Terraform (review: "confirm with terraform validate"): same label and
+# file shapes on the built-in terraform_data resource (no provider download, no credentials). Runs where
+# terraform is installed (CI job iac); skipped elsewhere.
+hcl_proof() { # hcl_proof <name> <0|1 expected validate exit> <grep ERE that must be in the output, or ""> <dir>
+  local out got
+  out=$(terraform -chdir="$4" init -backend=false -no-color >/dev/null 2>&1 && terraform -chdir="$4" validate -no-color 2>&1); got=$?
+  [ "$got" -ne 0 ] && got=1
+  if [ "$got" = "$2" ] && { [ -z "$3" ] || grep -Eq "$3" <<<"$out"; }; then pass=$((pass+1)); echo "ok   terraform: $1"
+  else failn=$((failn+1)); echo "FAIL terraform: $1 (want validate exit $2, got $got)"; echo "$out" | sed 's/^/     /'; fi
+}
+if command -v terraform >/dev/null 2>&1; then
+  # R1: escaped labels are decoded (the references below only resolve if they are), non-ASCII identifiers and
+  # unspaced headers are accepted.
+  d=$(mktemp -d); printf 'resource "terraform_d\\u0061ta" "esc_type" {}\nresource "terraform_data" "pro\\u0062e" {}\nresource terraform_data prob\303\251 {}\nresource"terraform_data""tight"{}\noutput "o" {\n  value = [terraform_data.esc_type.id, terraform_data.probe.id, terraform_data.prob\303\251.id, terraform_data.tight.id]\n}\n' > "$d/main.tf"
+  hcl_proof "escaped / non-ASCII / unspaced block labels are valid and decoded" 0 "" "$d"; rm -rf "$d"
+  # R2: a .tf.json file and override files are loaded (their undeclared reference breaks validate).
+  for form in extra.tf.json x_override.tf override.tf; do
+    d=$(mktemp -d); printf 'resource "terraform_data" "x" {\n  input = "a"\n}\n' > "$d/main.tf"
+    case "$form" in
+      *.json) printf '{"output": {"j": {"value": "${var.r2_probe}"}}}\n' > "$d/$form" ;;
+      *) printf 'resource "terraform_data" "x" {\n  input = var.r2_probe\n}\n' > "$d/$form" ;;
+    esac
+    hcl_proof "$form is loaded by Terraform" 1 'r2_probe' "$d"; rm -rf "$d"
+  done
+else
+  echo "SKIP terraform proofs of the G0 forms: terraform not installed here (CI job iac runs them)"
+fi
+
 # T-0049 G11 bootstrap-migrate task.
 d=$(fresh); sed -i 's|{ name = "DB_MASTER_PASSWORD", valueFrom = .*|{ name = "DB_MASTER_PASSWORD", value = "x" },|' "$d/modules/platform/bootstrap.tf"
 expect 1 "G11 bootstrap master password as plain env" "$d"; rm -rf "$d"
