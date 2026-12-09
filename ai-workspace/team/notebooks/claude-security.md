@@ -211,3 +211,16 @@
   binaries, legacy file names (`$CARGO_HOME/config`) and mount targets.
 - Sandbox 2026-12-10: scratch probes go in a detached worktree under `.claude/worktrees/` (writing to the scratchpad via
   redirect needs approval). `gh -R <repo>` and `git -C <path>` avoid the cd+git prompt.
+- 2026-12-09 (fresh session, CI hardening sign-offs):
+  - #72 T-0051 e2e job **SIGNED OFF** @ 35c81bd (comment 7562037148). No secrets; the 4 action SHAs match their tags
+    (checked via the API); the artifact holds only the Playwright report/results.
+  - #73 T-0056 gitleaks **SIGNED OFF** @ e24c63e (comment 7562038095). The sha256 equals the release checksums file;
+    the allow-list is one anchored path; the fixtures are fake (JWT decoded). Non-blocking: exact-name allow-list,
+    one full-history scan, custom rules later.
+  - #74 T-0057 private-paths **CHANGES REQUESTED** @ 6a5243f (comment 7562038938). Tests pass 16/16 (run by me).
+    My own probes found 3 more bypass classes: fixed folder depth, separator/padding/word-order variants, and
+    missing file types. Detail: private `reports/security/2026-12-09_T-0057_private-paths-signoff-detail.md`.
+    Gaps 1/2/5 go to a follow-up (canary marker, repo-wide rules, per-commit detection + pre-push hook).
+- Lesson 2026-12-09: a path-name guard has to be probed on depth (±1 folder), separators, zero-padding,
+  word order and file type. A test list written by the author covers only the author's own bypass ideas.
+- Trap 2026-12-09: in a `gh pr comment --body "…"` written in bash, backticks run commands. Always use `-F <file>`.
