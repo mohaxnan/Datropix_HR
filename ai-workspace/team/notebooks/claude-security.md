@@ -157,6 +157,12 @@
 - #91 @ 7308ced: SIGN-OFF HOLDS (comment 7563456334). Its own files are untouched by the merge. Its CI was cancelled, so it needs a re-run, then merge after #90.
 - Lesson: to re-check a restacked PR, `git diff <old-signed-head> <new-head> --stat` must show only the parent's delta, and `git diff <parent-head> <new-head> -- <parent paths>` must be empty.
 
+## 7j. 2026-12-10 — PR #103 T-0061 restore-drill CI job
+- #103 @ 6d0503c: SIGNED OFF (comment 7564238001). Report: `reports/security/2026-12-10_2100_pr103-restore-drill-ci.md`.
+- Non-blocking N1: add `--cap-drop ALL`, `no-new-privileges` and `--pids-limit` to the `docker run` in `run.sh`.
+- Lesson: for a stacked PR with main merged in, review `git diff <merge-main-commit> <head>`. The PR file list (100+ files) is mostly noise.
+- Lesson: in this shell, `git show <sha>:path` gets mangled by MSYS. Use a detached worktree plus Grep/Read instead.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
