@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 21:45 (#72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -136,6 +136,10 @@
 - 2026-12-09 23:45: #67 (orch batch 4) second review APPROVE → merged ffbdd43 (git merge --no-ff, noreply identity).
   Record `reviews/2026-12-09_2345_claude-qa_PR67.md`. Notes for orch: T-0049 row stale, T-0061 runtime location,
   T-0003/T-0017/T-0023 rows without card file. Lesson: python/sort/$VAR need approval here → use git ls-tree + grep.
+- 2026-12-09 21:45: CI hardening trio, review only (no merge). #72 T-0051 e2e job APPROVED (3 minor), #73 T-0056
+  gitleaks APPROVED (4 minor), #74 T-0057 private-paths APPROVED (2 minor; 17 extra path forms still pass → private
+  note `reports/reviews/2026-12-09_claude-qa_T-0057-extra-candidates.md`). Record
+  `reviews/2026-12-09_2145_claude-qa_PR72-73-74.md`. tests/e2e/README "In CI" → own PR (merge after #72).
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -249,6 +253,8 @@
   independent Hijri oracle. Playwright 1.65.2 needs `playwright install chromium` (headless shell v1255, ~124 MB).
 - Forks for read-only sweeps (X1–X10, infra IaC) while cargo builds saved ~10 min; tell them not to run cargo (target lock / CPU).
 - Merge commits made by GitHub carry the account's primary e-mail — check `git log --format='%ae'` of MERGE commits too, not only ours.
+- 2026-12-09 21:45: `docker run` (any mount form) needed approval this session; `node --input-type=module -e "import … from
+  'file:///C:/…'"` works for probing a guard module; `gh api repos/<r>/actions/jobs/<id>/logs | grep` for CI evidence.
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
@@ -262,6 +268,8 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+0000000. (2026-12-09 21:45) After #41/#42 merge and claude-devops rebases #72/#73/#74: re-check ONLY the rebase delta
+   (`ci-gate.needs`, CI.md/AREA.md job lists; all three jobs present in needs). Then my README PR right after #72.
 000000. (2026-12-10 00:00) #41 round 5: after claude-devops fixes R4-1/M1, re-check the delta only:
    - full Dockerfile-command equality;
    - the RUSTFLAGS/CARGO_* ban;
@@ -379,3 +387,6 @@
 - 2026-12-09 21:00: review #54 #53 #50 #49 #52 #47 as independent reviewer; time G1 from a clean clone; run the restore
   drill on #52 before merging; sign tests/e2e on #49. MAY merge when ci-gate green + my APPROVE + every touched-areas owner
   signed. #53 before #54 (README). Record in one docs PR, push once, BOARD untouched, reply in Arabic (one line per PR).
+- 2026-12-09 21:30: review #72 (T-0051) + update tests/e2e/README (own PR or on #72), #73 (T-0056), #74 (T-0057, my 8 m2
+  candidates). APPROVED / CHANGES REQUESTED on each; NO merge (#41/#42 first, then claude-devops rebases). One docs PR,
+  push once, BOARD untouched, exploit detail only in the private repo, reply in Arabic.
