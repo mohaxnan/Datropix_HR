@@ -1,0 +1,59 @@
+# cargo-deny policy for the Rust backend (T-0068, from claude-security N4-1 on #41).
+# CI: job `supply-chain` in .github/workflows/ci.yml (pinned cargo-deny binary, sha256-checked) runs
+#   cargo-deny --manifest-path backend/Cargo.toml --locked --config .github/cargo-deny/deny.toml \
+#     check advisories licenses sources
+# Owner: claude-devops; second reviewer: claude-security (OWNERSHIP.md row .github/**). A new license, source or
+# ignored advisory is a visible diff in THIS file and needs both sign-offs.
+# Seeded fixtures that must fail with this exact file: .github/cargo-deny/fixtures/ (runner:
+# .github/scripts/cargo-deny-fixtures.sh). Bans (duplicate versions, wildcards) are not checked yet (follow-up).
+
+[graph]
+# Check every feature and every target, not just what the current build happens to enable.
+all-features = true
+
+[advisories]
+# RustSec advisory database (fetched fresh on every run; vulnerabilities are always errors).
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# A yanked crate version in Cargo.lock is an error.
+yanked = "deny"
+# Unmaintained-crate advisories fail for every crate in the graph, not only direct dependencies.
+unmaintained = "all"
+# An ignored advisory needs: id (or an EXACT crate@version for a yanked crate), a reason, the issue/card that
+# removes it, and claude-security sign-off. Exact versions only: a different version is checked again.
+# cargo-deny warns when an entry no longer matches anything → delete it in the same PR that fixes the cause.
+ignore = [
+    # Found by the first run (2026-12-10). Owner of the fix: claude-backend (backend/Cargo.toml / Cargo.lock),
+    # issue ai-workspace/reports/issues/2026-12-10_1200_cargo-deny-first-findings.md.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no safe upgrade yet; replacement decision with claude-backend (issue 2026-12-10_1200)" },
+    { crate = "serde@1.0.229", reason = "yanked; fix = cargo update -p serde in backend/Cargo.lock (claude-backend, issue 2026-12-10_1200)" },
+    { crate = "serde_core@1.0.229", reason = "yanked; same fix as serde (issue 2026-12-10_1200)" },
+    { crate = "serde_derive@1.0.229", reason = "yanked; same fix as serde (issue 2026-12-10_1200)" },
+]
+
+[licenses]
+# Allow-list (SPDX). Only permissive licenses; no copyleft (GPL/LGPL/AGPL/MPL/EUPL/SSPL) and no
+# "no license". Every entry below is used by the current backend graph (cargo-deny warns on unused ones).
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.93
+unused-allowed-license = "warn"
+
+# Our own crates are `publish = false` + `license = "UNLICENSED"` (proprietary, workspace.package):
+# skip them. Any crate that is NOT publish = false is checked against the allow-list.
+[licenses.private]
+ignore = true
+
+[sources]
+# Only crates.io. A git dependency or any other registry fails the check.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

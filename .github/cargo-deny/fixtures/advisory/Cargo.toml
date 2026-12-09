@@ -1,0 +1,16 @@
+# T-0068 seeded fixture: a crates.io version with a published RustSec vulnerability
+# (smallvec 1.6.0, RUSTSEC-2021-0003, fixed in 1.6.1). deny.toml must reject it (advisories check).
+# Never built; only `cargo metadata` / cargo-deny read it. Not part of the backend workspace.
+[workspace]
+
+[package]
+name = "fixture-advisory"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+smallvec = "=1.6.0"

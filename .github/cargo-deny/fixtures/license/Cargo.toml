@@ -1,0 +1,16 @@
+# T-0068 seeded fixture: a (publishable) crate under a copyleft license that is not on the allow-list.
+# deny.toml must reject it (licenses check). Offline: path dependency only. Not part of the backend workspace.
+[workspace]
+members = ["gpl-dep"]
+
+[package]
+name = "fixture-license"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+fixture-gpl-dep = { path = "gpl-dep" }

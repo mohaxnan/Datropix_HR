@@ -59,6 +59,7 @@ jobs:
       infra: ${{ steps.classify.outputs.infra }}
       e2e: ${{ steps.classify.outputs.e2e }}
       drill: ${{ steps.classify.outputs.drill }}
+      deps: ${{ steps.classify.outputs.deps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,12 +73,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
-            printf '%s\n' heavy=true infra=true e2e=true drill=true >> "$GITHUB_OUTPUT"
-            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac + e2e + restore-drill (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' heavy=true infra=true e2e=true drill=true deps=true >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac + e2e + restore-drill + supply-chain (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           git diff -z --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.z"
-          docs=0; other=0; infra=0; e2e=0; drill=0
+          docs=0; other=0; infra=0; e2e=0; drill=0; deps=0
           while IFS= read -r -d '' path; do
             case "$path" in
               *$'\n'*) other=$((other + 1)) ;;               # odd names never count as docs
@@ -101,8 +102,15 @@ jobs:
               *.md) ;;
               backend/migrations/*|backend/crates/db/bootstrap/*|infra/monitoring/restore-drill/*|.github/workflows/ci.yml) drill=$((drill + 1)) ;;
             esac
+            # supply-chain (T-0068) runs when anything that decides the Rust dependency graph or its policy changes:
+            # any Cargo.toml / Cargo.lock under backend/ (case `*` also matches `/`), cargo config files (source
+            # replacement, [patch]), the toolchain, the cargo-deny policy / fixtures / runner, or this workflow.
+            case "$path" in
+              *.md) ;;
+              backend/Cargo.lock|backend/*Cargo.toml|backend/.cargo/*|.cargo/*|rust-toolchain.toml|.github/cargo-deny/*|.github/scripts/cargo-deny-fixtures.sh|.github/workflows/ci.yml) deps=$((deps + 1)) ;;
+            esac
           done < "$RUNNER_TEMP/changed.z"
-          echo "changed paths: docs=$docs other=$other infra=$infra e2e=$e2e drill=$drill"
+          echo "changed paths: docs=$docs other=$other infra=$infra e2e=$e2e drill=$drill deps=$deps"
           if [ "$infra" -gt 0 ]; then
             echo "infra=true" >> "$GITHUB_OUTPUT"
             echo "### Change scope: $infra path(s) under infra/ or ci.yml → iac runs" >> "$GITHUB_STEP_SUMMARY"
@@ -117,6 +125,7 @@ jobs:
             echo "### Change scope: docs-only ($docs path(s) under ai-workspace/ or *.md) → rust, node, contract NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
             e2e=0     # docs-only PRs skip e2e like the other heavy jobs
             drill=0   # … and the restore drill
+            deps=0    # … and the supply-chain check
           else
             echo "heavy=true" >> "$GITHUB_OUTPUT"
             echo "### Change scope: $other non-docs path(s), $docs docs path(s) → full pipeline" >> "$GITHUB_STEP_SUMMARY"
@@ -136,6 +145,14 @@ jobs:
             echo "drill=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=restore-drill NOT NEEDED::no migration, bootstrap (roles.sql), drill file or ci.yml changed, or docs-only. ci-gate lists restore-drill as NOT NEEDED (not as passed)."
             echo "### Change scope: migrations / roles.sql / drill untouched (or docs-only) → restore-drill NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$deps" -gt 0 ]; then
+            echo "deps=true" >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $deps path(s) among backend Cargo.toml/Cargo.lock, cargo config, rust-toolchain.toml, .github/cargo-deny/ or ci.yml → supply-chain runs" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "deps=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=supply-chain NOT NEEDED::no Cargo.toml / Cargo.lock / cargo config / toolchain / cargo-deny policy / ci.yml changed, or docs-only. ci-gate lists supply-chain as NOT NEEDED (not as passed). Every push to main runs it."
+            echo "### Change scope: Rust dependency graph and its policy untouched (or docs-only) → supply-chain NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   rust:
@@ -644,6 +661,68 @@ jobs:
           check_fails checks "ALTER POLICY tenant_isolation ON demo_notes USING (true)" "demo_notes: "
           echo "both seeded tampers made the drill FAIL with the expected reason"
 
+  # Supply chain (T-0068, claude-security N4-1 on #41): cargo-deny over backend/Cargo.lock with the policy in
+  # .github/cargo-deny/deny.toml — sources (crates.io only: git and any other registry fail), advisories (RustSec:
+  # vulnerabilities, unmaintained, yanked) and licenses (permissive allow-list). The official release binary is
+  # pinned by version AND sha256 (no third-party action, no `cargo install`). Then the seeded fixtures (git source,
+  # unknown registry, GPL crate, vulnerable crate) must each FAIL with the expected diagnostic, so a green job is
+  # never a vacuous pass. Network: crates.io, github.com (advisory-db, the git fixture). No secrets, read-only token.
+  supply-chain:
+    name: supply-chain
+    needs: changes
+    if: needs.changes.outputs.deps == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CARGO_DENY_VERSION: 0.22.3
+      CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c # cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # cargo-deny runs `cargo metadata`; the backend's pinned toolchain resolves the graph exactly like the build.
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          cargo --version
+
+      - name: Install cargo-deny (pinned version + sha256)
+        run: |
+          name="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+          tgz="$RUNNER_TEMP/$name.tar.gz"
+          curl -fsSL -o "$tgz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/$name.tar.gz"
+          echo "${CARGO_DENY_SHA256}  $tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$tgz" -C "$RUNNER_TEMP" "$name/cargo-deny"
+          mv "$RUNNER_TEMP/$name/cargo-deny" "$RUNNER_TEMP/bin/cargo-deny"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/cargo-deny" --version
+
+      - name: cargo-deny — backend (sources, advisories, licenses)
+        run: |
+          set +e
+          cargo-deny --color always --manifest-path backend/Cargo.toml --locked --config .github/cargo-deny/deny.toml \
+            check --show-stats advisories licenses sources 2>&1 | tee "$RUNNER_TEMP/deny.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "### supply-chain: cargo-deny ${CARGO_DENY_VERSION} on backend/Cargo.lock (exit $code)"
+            echo '```'
+            sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/deny.log" | grep -E '^ *(advisories|licenses|sources) (ok|FAILED)' || echo "(no summary line)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - name: Seeded fixtures — every policy rule must bite (git source, unknown registry, GPL, RustSec)
+        run: |
+          set +e
+          bash .github/scripts/cargo-deny-fixtures.sh "$RUNNER_TEMP/bin/cargo-deny" . | tee "$RUNNER_TEMP/deny-fixtures.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "### supply-chain fixtures: $(tail -n1 "$RUNNER_TEMP/deny-fixtures.log")" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
   # Cheap source guards that read files only (no build, no install). Always run.
   repo-guards:
     name: repo-guards
@@ -849,7 +928,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, node, e2e, contract, iac, restore-drill, repo-guards, private-paths, secret-scan, touched-areas]
+    needs: [changes, rust, node, e2e, contract, iac, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -862,6 +941,7 @@ jobs:
             | (.changes.result == "success" and .changes.outputs.infra == "false") as $no_infra
             | (.changes.result == "success" and .changes.outputs.e2e == "false") as $no_e2e
             | (.changes.result == "success" and .changes.outputs.drill == "false") as $no_drill
+            | (.changes.result == "success" and .changes.outputs.deps == "false") as $no_deps
             | to_entries[]
             | .key as $job | .value.result as $result
             | if $result == "success" then "\($job)\tPASS"
@@ -873,6 +953,8 @@ jobs:
                 then "\($job)\tNOT NEEDED (web/, packages/, tests/e2e/ untouched or docs-only)"
               elif $result == "skipped" and $no_drill and $job == "restore-drill"
                 then "\($job)\tNOT NEEDED (migrations, roles.sql, drill untouched or docs-only)"
+              elif $result == "skipped" and $no_deps and $job == "supply-chain"
+                then "\($job)\tNOT NEEDED (Cargo manifests/lock, cargo config, toolchain, cargo-deny policy untouched or docs-only)"
               else "\($job)\tFAIL (\($result))"
               end' <<<"$RESULTS")
           {
@@ -887,5 +969,5 @@ jobs:
             exit 1
           fi
           if grep -q $'\tNOT NEEDED' <<<"$verdicts"; then
-            echo "::notice title=ci-gate passed WITHOUT some jobs::the jobs marked NOT NEEDED above did not run (docs-only change, infra/ untouched, web/packages/tests-e2e untouched and/or migrations/roles.sql/drill untouched)."
+            echo "::notice title=ci-gate passed WITHOUT some jobs::the jobs marked NOT NEEDED above did not run (docs-only change, infra/ untouched, web/packages/tests-e2e untouched, migrations/roles.sql/drill untouched and/or Rust dependency graph untouched)."
           fi
