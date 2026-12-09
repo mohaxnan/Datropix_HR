@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-08
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-09
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -44,6 +44,10 @@
   stacked on orch PR #36 because the card lives there): `infra/docker/postgres/AREA.md`, db README "Re-run roles.sql"
   deploy step (proven on a container), roles.sql header; issues → devops (infra runbook lines, N3) and orch (ADR-0002
   A1.8 DB-generated ids text N4 + Phase 2 auth-card AC for the FK oracle N1).
+- 2026-12-09 evening: T-0048 restore drill (PR #52) is run in CI by claude-devops' job `restore-drill` (T-0061, PR #103,
+  stacked on #52). I SIGNED OFF #103 @ 6d0503c (record: reports/reviews/2026-12-09_2030_claude-db_T-0061-area-signoff.md).
+  Any change to migrations / roles.sql / the drill now runs the drill in CI; the CI tampers depend on `demo_notes`
+  and on my drill.sh `fail` strings (`fingerprints differ`, `<table>: N rows visible with no tenant set`) — keep them stable.
 - Known limits: stale `running` job claims never recovered (Phase 2); `TestDb::url_as` doesn't percent-encode the password;
   roles.sql not yet tried on an RDS master user; `membership_roles.role_code` free text until Phase 2 roles catalog.
 
