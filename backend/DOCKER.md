@@ -23,6 +23,10 @@ as `app_migrator`). A migrate image is a follow-up for the deploy-staging card i
 - **No secrets in layers.** No `ARG`/`ENV` carries a credential; `APP_ENV`, `LOG_LEVEL`, `DATABASE_URL` are set
   by whoever runs the container. `.dockerignore` is an allow-list (manifests, `crates/`, `bins/`, `migrations/`)
   and also drops `target/` and `.env*`.
+- **Build identity (T-0063).** Build arg `APP_VERSION` = the git commit SHA (default `dev`). The api bakes it in
+  at compile time and serves it as `version` in `GET /health`, so a deploy can check which commit runs
+  (`--build-arg APP_VERSION=$(git rev-parse HEAD)`). Only 1–64 chars of `[0-9A-Za-z._-]` are accepted; anything
+  else fails the build. It is not a secret and is never an `ENV` of the runtime image.
 - **Small runtime.** Only the stripped binary on distroless; the toolchain and sources stay in the builder.
 - **Reproducible input.** `cargo build --locked` builds exactly `Cargo.lock`. Cargo registry and target dir are
   BuildKit cache mounts (fast rebuilds, never part of an image).
@@ -48,7 +52,9 @@ docker run --rm datropix-api:local
 # 5. runs against the local compose database (Docker Desktop: host.docker.internal reaches the host)
 docker run --rm -p 127.0.0.1:18080:8080 \
   -e DATABASE_URL=postgres://app_user:local-dev-password@host.docker.internal:55432/datropix \
-  datropix-api:local                      # then: http://127.0.0.1:18080/health → 200, "database":"OK"
+  datropix-api:local                      # then: http://127.0.0.1:18080/health → 200, "database":"OK", "version":"dev"
+# 5b. build identity: rebuild with the commit SHA; /health then reports it
+docker build -f backend/Dockerfile --target api --build-arg APP_VERSION="$(git rev-parse HEAD)" -t datropix-api:local backend
 # 6. worker starts and stops cleanly on SIGTERM
 docker run -d --name datropix-worker-check datropix-worker:local && docker stop datropix-worker-check \
   && docker logs datropix-worker-check && docker rm datropix-worker-check
