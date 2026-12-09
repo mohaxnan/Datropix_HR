@@ -151,10 +151,14 @@ variable "bootstrap_migrate_image" {
   }
 }
 
-variable "bootstrap_migrate_command" {
-  description = "Container command of the bootstrap-migrate task (entry point provided by the T-0052 image)."
-  type        = list(string)
-  default     = ["bootstrap-migrate"]
+variable "bootstrap_migrate_entrypoint" {
+  description = "Absolute path of the bootstrap-migrate binary in the image; set as the task's entryPoint (no arguments). Contract: issue 2026-12-09_0300."
+  type        = string
+  default     = "/usr/local/bin/bootstrap-migrate"
+  validation {
+    condition     = can(regex("^/[A-Za-z0-9._/-]+$", var.bootstrap_migrate_entrypoint))
+    error_message = "bootstrap_migrate_entrypoint must be one absolute path (no shell, no arguments)."
+  }
 }
 
 variable "db_role_password_version" {

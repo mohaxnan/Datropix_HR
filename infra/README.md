@@ -54,19 +54,26 @@ bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seede
      and the three URL secrets `<name>/app/{database-url,worker-database-url,migrator-database-url}`
      (`?sslmode=verify-full`). Nobody types or sees a password.
    - Set `bootstrap_migrate_image` in the tfvars (T-0052 image; staging: immutable tag or digest; production:
-     digest only) and apply: this creates the task definition and lets ONLY the GitHub deploy role run it.
-   - From the deploy workflow (role `<name>-github-deploy`), with NO `--overrides` (guardrail G11):
-     `aws ecs run-task --cluster <name> --task-definition <name>-bootstrap-migrate --launch-type FARGATE
-     --network-configuration "awsvpcConfiguration={subnets=[<private_subnet_ids>],securityGroups=[<tasks_security_group_id>],assignPublicIp=DISABLED}"`
-     then `aws ecs wait tasks-stopped` and `aws ecs describe-tasks ... --query 'tasks[0].containers[0].exitCode'` → must be `0`.
+     digest only) and apply: this registers the task definition AND a state machine `<name>-bootstrap-migrate`
+     that runs exactly that revision (no overrides, no input). Nobody runs the task directly: the deploy role may
+     only start that state machine (PR #60 review B1, guardrail G11). New image = new apply, never a deploy step.
+   - From the deploy workflow (role `<name>-github-deploy`), with output `bootstrap_state_machine_arn`:
+     `aws stepfunctions start-execution --state-machine-arn <bootstrap_state_machine_arn>` → `executionArn`,
+     then poll `aws stepfunctions describe-execution --execution-arn <executionArn> --query status` until it is not
+     `RUNNING` → must be `SUCCEEDED` (the state machine fails on any non-zero exit code).
      The task runs `roles.sql` as the RDS master user, sets the three role passwords (as SCRAM verifiers, because
      RDS logs DDL), then `migrate` as `app_migrator`. Its log group `/<name>/bootstrap-migrate` shows step names
-     and the exit status only. In production its read of the master secret alerts the Owner (expected, once).
+     and the exit status only. Production alerts: a normal deploy is silent (the bootstrap execution role is
+     excluded from `secret-read-by-human`); the task started by anyone but the state machine, or a new
+     bootstrap revision / changed state machine, mails the Owner (the latter also on the apply that bumps the image).
    - Then set `inject_database_url = true` and apply again (api/worker get `DATABASE_URL`).
    - Every later deploy: run the same task (new image) BEFORE rolling api/worker. It re-runs `roles.sql` every time
      (idempotent), so role changes reach existing servers without a manual step (issue 2026-12-09_1000; see
      `backend/crates/db/README.md` "Re-run roles.sql"). Password rotation: bump
      `db_role_password_version`, apply, run the task, then roll the api/worker services.
+   - Bump `db_role_password_version` too (then run the task and roll) after an RDS replacement (new address: the
+     write-only URL secrets keep the old host until the next version) and after an apply that failed half-way
+     (passwords secret and URL secrets may differ; the bump rewrites all four from one set of values).
 8. GitHub → Settings → Environments → `staging`: variable `AWS_DEPLOY_ROLE_ARN` = output `deploy_role_arn`
    (+ `AWS_REGION`, `ECR_REGISTRY`, `WEB_BUCKET`, `CF_DISTRIBUTION_ID`). Variables, not secrets.
 
@@ -80,5 +87,6 @@ and ARNs are all derived from the region; nothing else is hard-coded.
 ## What is NOT here yet (and who owns it)
 - Dockerfiles for api / worker / browser-runner → backend / connectors areas.
 - The deploy workflow file under `.github/workflows/` → see `deploy/README.md` and the issue it links.
-- The `bootstrap-migrate` image + entry point (contract in card T-0049) → claude-backend, T-0052.
+- The `bootstrap-migrate` image + entry point `/usr/local/bin/bootstrap-migrate`, user 65532 (contract: issue
+  2026-12-09_0300) → claude-backend, T-0052/T-0053.
 - Synthetic seed data + its seed-source test → claude-db (issue 2026-12-08_1205).

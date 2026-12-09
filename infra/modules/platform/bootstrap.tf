@@ -20,8 +20,14 @@
 # the container must send each password as a client-side SCRAM-SHA-256 verifier, never as plaintext, so the
 # RDS log in CloudWatch never holds a usable password.
 #
-# Who may start it: only the GitHub deploy role (ecs:RunTask on this family + PassRole of its execution
-# role, deploy_role.tf). The task has NO task role: the container gets no AWS credentials at all.
+# Who may start it (PR #60 review B1): NOBODY runs this task directly. The only principal with ecs:RunTask on
+# it is the Step Functions role below, and only on the EXACT task-definition revision Terraform registered
+# (ARN with revision, not "<family>:*"). The state machine passes no overrides and reads nothing from its
+# execution input. The GitHub deploy role may only states:StartExecution / DescribeExecution on that one
+# state machine (deploy_role.tf): it has no ecs:RunTask and no PassRole on the bootstrap execution role, so
+# it can neither register a revision that uses that role nor run anything else with the master secret.
+# A new image or command reaches the task only through a reviewed Terraform apply. Guardrail G11 checks it.
+# The task has NO task role: the container gets no AWS credentials at all.
 
 locals {
   bootstrap_enabled = var.bootstrap_migrate_image != null
@@ -137,25 +143,28 @@ resource "aws_ecs_task_definition" "bootstrap_migrate" {
     cpu_architecture        = "X86_64"
   }
 
+  # Image contract (issue 2026-12-09_0300, review S2): the binary is the entryPoint (RunTask overrides can
+  # change `command` but never `entryPoint`), it takes NO arguments and rejects unknown ones. Host, port,
+  # database and TLS come from the DATABASE_MIGRATOR_URL secret and constants compiled into the binary
+  # (verify-full, CA file /etc/ssl/certs/rds-global-bundle.pem, require_auth=scram-sha-256); it ignores every
+  # PG* / *SSL* environment variable, and its log level is fixed (no LOG_LEVEL / RUST_LOG, no statement logs).
+  # That is why no PG* variable and no LOG_LEVEL is set here: the master login uses non-libpq names.
   container_definitions = jsonencode([{
     name                   = "bootstrap-migrate"
     image                  = var.bootstrap_migrate_image
-    command                = var.bootstrap_migrate_command
+    entryPoint             = [var.bootstrap_migrate_entrypoint]
+    command                = []
     essential              = true
     readonlyRootFilesystem = true
-    user                   = "10001"
+    user                   = "65532:65532" # = USER of backend/Dockerfile (distroless nonroot)
     linuxParameters        = { capabilities = { drop = ["ALL"] }, initProcessEnabled = true }
-    environment = concat(local.common_env, [
-      { name = "PGHOST", value = aws_db_instance.this.address },
-      { name = "PGPORT", value = "5432" },
-      { name = "PGDATABASE", value = local.db_name },
-      # TLS is forced by the server (rds.force_ssl). verify-full needs the RDS CA bundle in the image (T-0052).
-      { name = "PGSSLMODE", value = "verify-full" },
-    ])
+    environment = [
+      { name = "APP_ENV", value = var.environment },
+    ]
     # Every credential: Secrets Manager → ECS → container. Nothing in overrides, nothing typed by a human.
     secrets = [
-      { name = "PGUSER", valueFrom = "${aws_db_instance.this.master_user_secret[0].secret_arn}:username::" },
-      { name = "PGPASSWORD", valueFrom = "${aws_db_instance.this.master_user_secret[0].secret_arn}:password::" },
+      { name = "DB_MASTER_USER", valueFrom = "${aws_db_instance.this.master_user_secret[0].secret_arn}:username::" },
+      { name = "DB_MASTER_PASSWORD", valueFrom = "${aws_db_instance.this.master_user_secret[0].secret_arn}:password::" },
       { name = "APP_USER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.db_role_passwords.arn}:app_user::" },
       { name = "APP_WORKER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.db_role_passwords.arn}:app_worker::" },
       { name = "APP_MIGRATOR_PASSWORD", valueFrom = "${aws_secretsmanager_secret.db_role_passwords.arn}:app_migrator::" },
@@ -174,4 +183,119 @@ resource "aws_ecs_task_definition" "bootstrap_migrate" {
 
   # The passwords must exist before the first run can succeed.
   depends_on = [aws_secretsmanager_secret_version.db_role_passwords, aws_secretsmanager_secret_version.app_database_url]
+}
+
+# ---------- The only way to run it: a Terraform-owned state machine (review B1) ----------
+locals {
+  bootstrap_sm_name = local.bootstrap_family
+  bootstrap_sm_arn  = "arn:${local.partition}:states:${local.region}:${local.account_id}:stateMachine:${local.bootstrap_sm_name}"
+}
+
+data "aws_iam_policy_document" "bootstrap_sfn_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["states.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [local.bootstrap_sm_arn]
+    }
+  }
+}
+
+resource "aws_iam_role" "bootstrap_sfn" {
+  count              = local.bootstrap_enabled ? 1 : 0
+  name               = "${var.name}-bootstrap-sfn"
+  assume_role_policy = data.aws_iam_policy_document.bootstrap_sfn_assume.json
+}
+
+data "aws_iam_policy_document" "bootstrap_sfn" {
+  count = local.bootstrap_enabled ? 1 : 0
+  # Exactly the revision Terraform registered. A revision registered by anyone else is not runnable here.
+  statement {
+    sid       = "RunPinnedBootstrapRevision"
+    actions   = ["ecs:RunTask"]
+    resources = [aws_ecs_task_definition.bootstrap_migrate[0].arn]
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.this.arn]
+    }
+  }
+  statement {
+    sid       = "TrackBootstrapTask"
+    actions   = ["ecs:DescribeTasks", "ecs:StopTask"]
+    resources = ["arn:${local.partition}:ecs:${local.region}:${local.account_id}:task/${aws_ecs_cluster.this.name}/*"]
+  }
+  statement {
+    sid       = "PassBootstrapExecutionRole"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.bootstrap_execution[0].arn]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+  # ecs:runTask.sync waits on this Step Functions-managed EventBridge rule.
+  statement {
+    sid       = "SyncIntegrationRule"
+    actions   = ["events:PutTargets", "events:PutRule", "events:DescribeRule"]
+    resources = ["arn:${local.partition}:events:${local.region}:${local.account_id}:rule/StepFunctionsGetEventsForECSTaskRule"]
+  }
+}
+
+resource "aws_iam_role_policy" "bootstrap_sfn" {
+  count  = local.bootstrap_enabled ? 1 : 0
+  role   = aws_iam_role.bootstrap_sfn[0].id
+  policy = data.aws_iam_policy_document.bootstrap_sfn[0].json
+}
+
+# Every parameter is a constant from Terraform: no ".$" path reads the execution input, no Overrides.
+# The deploy role's StartExecution input is therefore ignored. Exit code != 0 → the execution FAILS.
+resource "aws_sfn_state_machine" "bootstrap_migrate" {
+  count    = local.bootstrap_enabled ? 1 : 0
+  name     = local.bootstrap_sm_name
+  role_arn = aws_iam_role.bootstrap_sfn[0].arn
+  type     = "STANDARD"
+  definition = jsonencode({
+    Comment = "Runs the Terraform-pinned bootstrap-migrate revision (T-0049). No overrides, no input."
+    StartAt = "RunBootstrapMigrate"
+    States = {
+      RunBootstrapMigrate = {
+        Type     = "Task"
+        Resource = "arn:${local.partition}:states:::ecs:runTask.sync"
+        Parameters = {
+          Cluster        = aws_ecs_cluster.this.arn
+          TaskDefinition = aws_ecs_task_definition.bootstrap_migrate[0].arn
+          LaunchType     = "FARGATE"
+          NetworkConfiguration = {
+            AwsvpcConfiguration = {
+              Subnets        = module.network.private_subnet_ids
+              SecurityGroups = [aws_security_group.tasks.id]
+              AssignPublicIp = "DISABLED"
+            }
+          }
+        }
+        ResultSelector = { "ExitCode.$" = "$.Containers[0].ExitCode" }
+        TimeoutSeconds = 1800
+        Next           = "ExitCodeIsZero"
+      }
+      ExitCodeIsZero = {
+        Type    = "Choice"
+        Choices = [{ Variable = "$.ExitCode", NumericEquals = 0, Next = "Done" }]
+        Default = "Failed"
+      }
+      Done   = { Type = "Succeed" }
+      Failed = { Type = "Fail", Error = "BootstrapMigrateFailed", Cause = "bootstrap-migrate exited non-zero; see /${var.name}/bootstrap-migrate" }
+    }
+  })
 }

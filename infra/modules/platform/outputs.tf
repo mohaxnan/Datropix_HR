@@ -106,6 +106,25 @@ output "bootstrap_task_family" {
   value       = local.bootstrap_enabled ? aws_ecs_task_definition.bootstrap_migrate[0].family : null
 }
 
+output "bootstrap_state_machine_arn" {
+  description = "The ONLY way to run bootstrap-migrate: aws stepfunctions start-execution --state-machine-arn <this> (deploy role). null until bootstrap_migrate_image is set."
+  value       = local.bootstrap_enabled ? aws_sfn_state_machine.bootstrap_migrate[0].arn : null
+}
+
+output "bootstrap_state_machine_name" {
+  value = local.bootstrap_enabled ? aws_sfn_state_machine.bootstrap_migrate[0].name : null
+}
+
+output "bootstrap_runner_role_name" {
+  description = "The only principal with ecs:RunTask on the bootstrap task (Step Functions role)."
+  value       = local.bootstrap_enabled ? aws_iam_role.bootstrap_sfn[0].name : null
+}
+
+output "bootstrap_task_definition_arn" {
+  description = "The pinned revision (with :<rev>) the state machine runs."
+  value       = local.bootstrap_enabled ? aws_ecs_task_definition.bootstrap_migrate[0].arn : null
+}
+
 output "db_role_passwords_secret_arn" {
   value = aws_secretsmanager_secret.db_role_passwords.arn
 }

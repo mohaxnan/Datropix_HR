@@ -62,6 +62,23 @@ run "bootstrap_task_with_pinned_image" {
     condition     = module.platform.bootstrap_task_family == "dxhr-staging-bootstrap-migrate"
     error_message = "bootstrap-migrate task family missing"
   }
+  # PR #60 review B1: it runs only through its Terraform state machine (pinned revision; G11 checks the policy text).
+  assert {
+    condition     = module.platform.bootstrap_state_machine_name == "dxhr-staging-bootstrap-migrate"
+    error_message = "bootstrap-migrate must have its state machine"
+  }
+  assert {
+    condition     = module.platform.bootstrap_runner_role_name == "dxhr-staging-bootstrap-sfn"
+    error_message = "the state machine role must exist (the only RunTask principal)"
+  }
+}
+
+run "no_bootstrap_state_machine_without_image" {
+  command = plan
+  assert {
+    condition     = module.platform.bootstrap_state_machine_name == null && module.platform.bootstrap_runner_role_name == null
+    error_message = "no state machine / runner role before the bootstrap image exists"
+  }
 }
 
 run "rejects_latest_bootstrap_image" {

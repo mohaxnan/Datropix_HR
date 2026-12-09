@@ -85,40 +85,23 @@ data "aws_iam_policy_document" "deploy" {
       values   = ["ecs-tasks.amazonaws.com"]
     }
   }
-  # One-off bootstrap-migrate task (bootstrap.tf): only this family, only in this cluster; no overrides are
-  # needed (everything is in the task definition), see infra/README.md step 7.
+  # One-off bootstrap-migrate task (bootstrap.tf, review B1): the deploy role may only START the
+  # Terraform-owned state machine that runs the pinned revision, and read that execution's status.
+  # No ecs:RunTask and no PassRole on the bootstrap execution role here (guardrail G11).
   dynamic "statement" {
     for_each = local.bootstrap_enabled ? [1] : []
     content {
-      sid       = "RunBootstrapMigrateOnly"
-      actions   = ["ecs:RunTask"]
-      resources = ["arn:${local.partition}:ecs:${local.region}:${local.account_id}:task-definition/${local.bootstrap_family}:*"]
-      condition {
-        test     = "ArnEquals"
-        variable = "ecs:cluster"
-        values   = [aws_ecs_cluster.this.arn]
-      }
+      sid       = "StartBootstrapStateMachineOnly"
+      actions   = ["states:StartExecution"]
+      resources = [aws_sfn_state_machine.bootstrap_migrate[0].arn]
     }
   }
   dynamic "statement" {
     for_each = local.bootstrap_enabled ? [1] : []
     content {
-      sid       = "WatchBootstrapTask"
-      actions   = ["ecs:DescribeTasks"]
-      resources = ["arn:${local.partition}:ecs:${local.region}:${local.account_id}:task/${aws_ecs_cluster.this.name}/*"]
-    }
-  }
-  dynamic "statement" {
-    for_each = local.bootstrap_enabled ? [1] : []
-    content {
-      sid       = "PassBootstrapExecutionRole"
-      actions   = ["iam:PassRole"]
-      resources = [aws_iam_role.bootstrap_execution[0].arn]
-      condition {
-        test     = "StringEquals"
-        variable = "iam:PassedToService"
-        values   = ["ecs-tasks.amazonaws.com"]
-      }
+      sid       = "WatchBootstrapExecution"
+      actions   = ["states:DescribeExecution"]
+      resources = ["arn:${local.partition}:states:${local.region}:${local.account_id}:execution:${aws_sfn_state_machine.bootstrap_migrate[0].name}:*"]
     }
   }
   statement {

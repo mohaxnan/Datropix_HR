@@ -191,6 +191,13 @@
   restore outputs; hard KSA region check, G7 paths, alert_emails), push once, "fixed:" comments, no merge.
 
 ## 9. Session log
+- 2026-12-09 (T-0049 rework, PR #60) — retargeted to main (#59 merged), main merged clean. B1: bootstrap runs only via
+  Terraform state machine (pinned task-def ARN with revision, no overrides/input paths); deploy role = StartExecution +
+  DescribeExecution only (no RunTask, no bootstrap PassRole). S1: bootstrap exec role excluded from secret-read alert,
+  + 2 prod rules (run outside SFN, definition changed). S2: entryPoint, user 65532, no PG*/SSL/LOG env, DB_MASTER_*
+  names, contract issue 0300 updated. G11 + 12 fixtures (66 expected). Session could NOT run bash/docker/terraform
+  (approval) → verification by CI `iac` only. Lesson: any deploy-role grant that lets it choose WHAT runs with a
+  stronger role (RegisterTaskDefinition + PassRole + RunTask family:*) = privilege escalation; pin the revision.
 - 2026-12-09 (T-0047 + T-0049) — T-0047: G6 per block + per-dir S3 SSE, G9 exec literal false everywhere, G10 env-level
   data-key refs (+ backup sid exception), 12 fixtures (11 pass the old check), runner checks gate name → 48 tests.
   T-0049: bootstrap-migrate task + deploy-role RunTask/PassRole/DescribeTasks, write-only passwords/URLs, G11 + 8
