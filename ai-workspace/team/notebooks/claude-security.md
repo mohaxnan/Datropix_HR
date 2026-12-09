@@ -145,6 +145,18 @@
   - Read stacked PRs together with their sibling PRs (#85 build-time vs #90 runtime).
 - Note: docker run and jq need approval in this session, so I used CI logs as test evidence (run 48384308423: guardrails 78/78, deploy tests 11/11).
 
+## 7i. 2026-12-10 — #90 delta re-check + #91 after restack
+- #90 @ 4f0d140: SIGNED OFF (comment 7563455504). B1–B3 and N1/N2 are closed.
+  - The build job runs without id-token. The deploy job only loads the images and checks their ids against the build output.
+  - Live mode fails closed unless the environment's policy is exactly `branch:main`.
+  - CI run 48387092196: 19/19.
+- Residual R1–R3 (see report `reports/security/2026-12-10_0800_pr90-delta-recheck.md`):
+  - R1: the env-API read relies on the repo being public.
+  - R2: the build-arg is a no-op until #85 lands. Suggested a version smoke test for T-0062.
+  - R3: the image-id check proves the artifact was not changed, not build provenance.
+- #91 @ 7308ced: SIGN-OFF HOLDS (comment 7563456334). Its own files are untouched by the merge. Its CI was cancelled, so it needs a re-run, then merge after #90.
+- Lesson: to re-check a restacked PR, `git diff <old-signed-head> <new-head> --stat` must show only the parent's delta, and `git diff <parent-head> <new-head> -- <parent paths>` must be empty.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
