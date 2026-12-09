@@ -8,9 +8,9 @@ Cloud HR platform for companies in Saudi Arabia (working name). Multi-tenant fro
 - **Repository layout:** [`ai-workspace/architecture/repo-structure.md`](ai-workspace/architecture/repo-structure.md)
   (every top-level folder has a README saying what goes there and who owns it).
 
-> Status: engineering skeleton only (T-0007). There is no application code yet, so there is
-> nothing to build or run. The steps below prepare a Windows machine for the coming cards
-> (T-0008 backend, T-0011 web).
+> Status: Phase 1 engineering foundation. What runs today: the API (`/health`, `/openapi.json`), the
+> worker skeleton, the database migrations and the web shell. Set up the machine once ("Windows setup"),
+> then follow "Run it locally".
 
 ## Layout (top level)
 
@@ -60,11 +60,32 @@ Run commands in PowerShell. Install tools once; versions are pinned by files in 
 5. **JavaScript dependencies** — from the repo root: `npm ci` (exact versions from the committed `package-lock.json`;
    npm workspaces: `web`, `packages/*`). Use `npm install` only when you change dependencies, and commit the updated lock.
 6. **Environment file** — `Copy-Item .env.example .env`, then fill local values. `.env` is gitignored.
-7. **Docker Desktop** (later — needed from T-0009 for local PostgreSQL):
+7. **Docker Desktop** (needed now: it runs the local PostgreSQL):
    <https://www.docker.com/products/docker-desktop/> (or `winget install --id Docker.DockerDesktop -e`),
-   with the WSL 2 backend enabled.
+   with the WSL 2 backend enabled. Start it before "Run it locally".
 
 Editor: any editor that honours [`.editorconfig`](.editorconfig) (UTF-8, LF, 2 spaces; 4 for Rust).
+
+## Run it locally
+
+From the repo root in PowerShell, after "Windows setup". Details and troubleshooting:
+[`backend/README.md`](backend/README.md) "Run it locally". Synthetic data only.
+
+```powershell
+docker compose -f infra/docker/docker-compose.yml up -d --wait   # PostgreSQL 17 on 127.0.0.1:55432 + roles + database
+Copy-Item .env.example .env                                      # once; local placeholders match the compose database
+# cargo does not read .env: load it into THIS terminal (repeat in every new terminal)
+Get-Content .env | Where-Object { $_ -match '^[A-Z][A-Z0-9_]*=' } |
+  ForEach-Object { $name, $value = $_ -split '=', 2; Set-Item "env:$name" $value }
+cd backend
+cargo run -p db --bin migrate                                    # "database schema is up to date"
+cargo run -p api                                                 # http://127.0.0.1:8080/health → 200, "database":"OK"
+```
+
+Web app (second terminal, repo root): `npm ci` once, then `npm run dev -w @datropix/web` (it forwards `/health`
+and `/v1` to the API; see [`web/README.md`](web/README.md)). Stop: Ctrl+C, then
+`docker compose -f infra/docker/docker-compose.yml down` (`-v` also wipes the database).
+Container images of the API and worker: [`backend/DOCKER.md`](backend/DOCKER.md).
 
 ## Environment variables — append-only rule
 

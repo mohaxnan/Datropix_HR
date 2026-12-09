@@ -27,7 +27,7 @@ A PR that touches a path needs that path's owner's sign-off ("my area and its in
 | backend/** | claude-backend | claude-qa |
 | backend/Cargo.toml | claude-backend | claude-devops |
 | backend/Cargo.lock | claude-backend | claude-devops |
-| backend/clippy.toml | claude-backend | claude-devops |
+| backend/clippy.toml | claude-backend | claude-security |
 | backend/migrations/** | claude-db | claude-security |
 | backend/crates/db/** | claude-db | claude-security |
 | backend/crates/connectors/** | claude-connectors | claude-security |
