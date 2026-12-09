@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAllowList } from './clippy-allow-guard.mjs';
 import { FORCE_WARN_FLAGS, checkHits, checkMetadata, mergeRuns, parseClippyJson } from './clippy-forcewarn-check.mjs';
-import { dockerBuildPin } from './dockerfile-build-pin.mjs';
+import { canonicalText, checkCanonical, dockerBuildPin } from './dockerfile-build-pin.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..');
@@ -128,6 +128,79 @@ test('pin: cargo config files, SHELL, ONBUILD and heredocs are refused', () => {
   refused(edit('WORKDIR /build', 'WORKDIR /build\nSHELL ["/bin/sh", "-c"]'), /SHELL instruction/);
   refused(edit('WORKDIR /build', 'WORKDIR /build\nONBUILD RUN true'), /ONBUILD instruction/);
   refused(edit('COPY crates ./crates', 'COPY crates ./crates\nRUN <<EOF\ntrue\nEOF'), /heredoc/);
+});
+
+// --- Round 6: allow-list layer. The Dockerfile must equal one committed canonical copy; any other line fails.
+const CANON_FILE = join(here, 'canonical', 'backend-Dockerfile.txt');
+const NEUTRAL_CANON = canonicalText(NEUTRAL);
+const differs = (text) => {
+  const e = checkCanonical(text, NEUTRAL_CANON);
+  assert.equal(e.length, 1, 'the allow-list must refuse this Dockerfile');
+  assert.match(e[0], /differs from its canonical copy/);
+};
+const BUILD_RUN = 'RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \\';
+const RUNTIME = 'COPY --from=builder /out/app /usr/local/bin/app';
+
+test('allow-list: backend/Dockerfile equals the committed canonical copy; the copy has the build shape ci.yml lints', () => {
+  const real = readFileSync(join(repoRoot, 'backend', 'Dockerfile'), 'utf8');
+  const canon = readFileSync(CANON_FILE, 'utf8');
+  assert.deepEqual(checkCanonical(real, canon), [], 'update .github/scripts/canonical/backend-Dockerfile.txt (--print) in the same diff');
+  assert.equal(canon, canonicalText(canon), 'the canonical copy is itself in canonical form');
+  const fromCanon = dockerBuildPin(canon);
+  assert.deepEqual(fromCanon.errors, []);
+  assert.deepEqual(fromCanon.args, dockerBuildPin(real).args);
+});
+
+test('allow-list: comments, blank lines and trailing spaces may change; the neutral fixture equals its own canonical form', () => {
+  assert.deepEqual(checkCanonical(NEUTRAL, NEUTRAL_CANON), []);
+  const cosmetic = edit('WORKDIR /build', '\n# a new comment\n   # an indented comment\nWORKDIR /build   \n\n')
+    .replace(/\n/g, '\r\n');
+  assert.deepEqual(checkCanonical(cosmetic, NEUTRAL_CANON), []);
+});
+
+test('allow-list: parser directives and indentation are part of the shape', () => {
+  differs(edit('# syntax=docker/dockerfile:1', '# syntax=docker/dockerfile:1.99'));
+  differs(edit('# syntax=docker/dockerfile:1', '# syntax=docker/dockerfile:1\n# escape=`'));
+  differs(edit(BUILD_LINE, BUILD_LINE.replace('    cargo', '  cargo')));
+  differs(NEUTRAL.replace(/\n$/, '\nLABEL x=y\n'));
+  differs(edit('ENTRYPOINT ["/usr/local/bin/app"]\n', ''));
+});
+
+// One neutral case per form listed in the round-5 reviews (detail: private repo). Each is a single added or changed
+// line; the pin refuses it because the line is not in the canonical copy, whatever the line does.
+const FORMS = [
+  ['01 extra RUN line, absolute program path', () => edit('COPY crates ./crates', 'COPY crates ./crates\nRUN /usr/local/cargo/bin/cargo build --release -p app')],
+  ['02 extra RUN line, quoted program name', () => edit('COPY crates ./crates', 'COPY crates ./crates\nRUN "cargo" build --release -p app')],
+  ['03 extra COPY into the tool home (file without extension)', () => edit('COPY crates ./crates', 'COPY crates ./crates\nCOPY crates/app/c /usr/local/cargo/config')],
+  ['04 extra COPY of a directory to an absolute dot-directory', () => edit('COPY crates ./crates', 'COPY crates ./crates\nCOPY crates/app/d /build/.cargo')],
+  ['05 extra RUN that writes a file', () => edit('COPY crates ./crates', "COPY crates ./crates\nRUN printf 'x' > /usr/local/cargo/config")],
+  ['06 extra mount option on the build RUN', () => edit(BUILD_RUN, `${BUILD_RUN}\n    --mount=type=bind,source=crates/app/d,target=/build/.cargo \\`)],
+  ['07 runtime COPY from another image', () => edit(RUNTIME, 'COPY --from=docker.io/library/busybox:1 /bin/true /usr/local/bin/app')],
+  ['08 extra COPY to a relative dot-directory', () => edit('COPY crates ./crates', 'COPY crates ./crates\nCOPY crates/app/d ./.cargo')],
+  ['09 extra COPY over a tool binary', () => edit('COPY crates ./crates', 'COPY crates ./crates\nCOPY crates/app/w /usr/local/cargo/bin/cargo')],
+  ['10 extra COPY of a toolchain file', () => edit('COPY crates ./crates', 'COPY crates ./crates\nCOPY crates/app/t.toml ./rust-toolchain.toml')],
+  ['11 extra RUN before the build', () => edit(BUILD_RUN, `RUN true\n${BUILD_RUN}`)],
+  ['12 extra ADD from a URL', () => edit('COPY crates ./crates', 'COPY crates ./crates\nADD https://example.invalid/c /usr/local/cargo/config')],
+  ['13 extra COPY + changed WORKDIR', () => edit('WORKDIR /build', 'COPY crates /w\nWORKDIR /w')],
+];
+for (const [name, make] of FORMS) {
+  test(`allow-list: refused — ${name}`, () => differs(make()));
+}
+
+test('allow-list CLI: exit 0 on the real Dockerfile, 1 on any changed line, 2 on bad usage', () => {
+  const pin = join(here, 'dockerfile-build-pin.mjs');
+  const real = join(repoRoot, 'backend', 'Dockerfile');
+  const run = (args) => spawnSync(process.execPath, [pin, ...args], { encoding: 'utf8' });
+  const ok = run(['--check', real, '--canonical', CANON_FILE]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  const dir = mkdtempSync(join(tmpdir(), 'dockerpin-'));
+  const bad = join(dir, 'Dockerfile');
+  writeFileSync(bad, readFileSync(real, 'utf8').replace('WORKDIR /build', 'WORKDIR /build\nRUN true'));
+  const r = run(['--check', bad, '--canonical', CANON_FILE]);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /::error file=.*title=Dockerfile build pin::Dockerfile differs from its canonical copy at canonical line 4/);
+  assert.equal(run(['--print', real]).stdout, readFileSync(CANON_FILE, 'utf8').replace(/\r\n/g, '\n'));
+  assert.equal(run([]).status, 2);
 });
 
 test('the ci.yml allow-list has sites= caps on the two src files', () => {

@@ -184,9 +184,10 @@ jobs:
       #   dev pass:        --all-targets --all-features (tests, every feature)
       #   production pass: the exact `cargo build` selection of backend/Dockerfile (--release, its packages/bins,
       #                    its features), so cfg(not(debug_assertions)) / default-feature-only code is linted too.
-      # Round 5: the production pass repeats the Dockerfile command token for token (--config included); the pin test
-      #   (dockerfile-build-pin.mjs) refuses any Dockerfile form it cannot compare (CARGO_*/RUSTFLAGS ENV/ARG/prefix,
-      #   a second cargo, cargo +toolchain, cargo config files, SHELL/heredoc).
+      # Round 5: the production pass repeats the Dockerfile command token for token (--config included).
+      # Round 6: backend/Dockerfile must EQUAL .github/scripts/canonical/backend-Dockerfile.txt (allow-list; only
+      #   comments/blank lines/trailing spaces may differ) — job repo-guards, step "Dockerfile build pin". Any build
+      #   shape change updates that copy (and this command, if the cargo build line changed) in the same diff.
       # cargo metadata: every local (path) crate must be a workspace member, or clippy never lints it.
       - name: Clippy force-warn — disallowed_* used only in allow-listed files
         working-directory: backend
@@ -470,6 +471,11 @@ jobs:
 
       - name: Guard script tests (clippy allow guard, text + force-warn layers)
         run: node --test .github/scripts/clippy-allow-guard.test.mjs .github/scripts/clippy-forcewarn-check.test.mjs
+
+      # T-0043 round 6: the image build may compile only what the production clippy pass lints. Allow-list: the
+      # Dockerfile equals its committed canonical copy (owner claude-devops, second reviewer claude-security).
+      - name: Dockerfile build pin — backend/Dockerfile equals its canonical copy
+        run: node .github/scripts/dockerfile-build-pin.mjs --check backend/Dockerfile --canonical .github/scripts/canonical/backend-Dockerfile.txt
 
       # T-0043 text layer; allow-list = workflow-level env CLIPPY_ALLOW_LIST (top of this file).
       - name: No new allow(clippy::disallowed_*) in backend/ (text layer)

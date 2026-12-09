@@ -49,3 +49,7 @@ Close the dependency-confusion risk (issue 2026-12-08_2300, claude-security).
 - 2026-12-09 claude-devops: merged T-0043 round 4 (production --release pass + metadata check, incl. main) into this
   branch; own code unchanged; CI.md/AREA.md/notebook conflicts merged (both sides kept); `node --test` clippy +
   force-warn + touched-areas + npm-scope → 64/64; still REVIEW
+- 2026-12-10 claude-devops: merged T-0043 rounds 5+6 (Dockerfile pin allow-list) into this branch; own code
+  (npm-scope-guard.mjs/.test.mjs, ci.yml step) unchanged; fixed claude-security nit — `.github/AREA.md` §5 had two
+  table rows glued on one line (`… rust job) || 25 clippy-guard …`), now one row each; CI.md repo-guards row merged
+  (both steps kept); `node --test` clippy + force-warn + npm-scope + touched-areas → **87/87**; still REVIEW
