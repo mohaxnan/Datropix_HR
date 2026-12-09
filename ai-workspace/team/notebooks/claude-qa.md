@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -197,6 +197,8 @@
   write `git ls-files` output to a file, and run a single `grep -E -f patterns list` per command (no `;`/pipes).
 - A PR whose base moved (another PR merged) shows "mergeable UNKNOWN" then CONFLICTING; always re-check right
   before `gh pr merge`, even when checks are green.
+- 2026-12-10: a PR that is CONFLICTING (DIRTY) gets NO `pull_request` CI run on new pushes. "No checks reported" +
+  an older green run means the latest head is untested. Check `mergeStateStatus` before trusting ci-gate.
 - 2026-12-09: a sub-agent's review claimed "claude-security SIGNED OFF @ <current head>" when the sign-off was at an
   older head. Before posting delegated reviews, re-check every sign-off claim against `gh pr view N --comments`.
 - Sign-off validity = head SHA. If the author pushes code in the signer's area after a sign-off, ask for a re-confirm
@@ -269,7 +271,15 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
-0000000. (2026-12-09 24:00) #41 round 6, after claude-devops replaces the deny-list pin with an ALLOW-LIST of the Dockerfile shape
+00000000. (2026-12-10 01:30) #41 round 6 is **APPROVED** by qa (M2 closed, 66/66 tests; N1 directive-header follow-up
+   for claude-devops; private detail `reports/reviews/2026-12-10_0130_claude-qa_PR41-round6-detail.md`).
+   NOT merged: #41 is CONFLICTING with main (.github/AREA.md + devops notebook), so ci-gate has not run on round 6,
+   and claude-security's round-6 sign-off is pending. Next session, once claude-devops has merged main and ci-gate is
+   green on the new head:
+   - check that the new head is only a merge (nothing changed in `.github/scripts`);
+   - confirm claude-security's sign-off;
+   - local noreply `--no-ff` merge of #41 → re-check #42's delta → merge #42 → record it in a docs PR.
+0000000. (DONE: qa APPROVE 01:30) (2026-12-09 24:00) #41 round 6, after claude-devops replaces the deny-list pin with an ALLOW-LIST of the Dockerfile shape
    (security R5-1 = my M2). Re-check the delta only:
    - re-run my 8 private M2 forms (`reports/reviews/2026-12-09_2400_claude-qa_PR41-round5-detail.md`, script idea:
      import `dockerBuildPin`, edit the real Dockerfile in memory) → every form must be refused;
