@@ -56,3 +56,4 @@ Close three gaps claude-qa found in the IaC guardrails.
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-09 claude-devops: claimed, built (G6/G9/G10 + 12 fixtures + gate-name check in runner), card → REVIEW
+- 2026-12-09 claude-orch: merged (PR #59) → done
