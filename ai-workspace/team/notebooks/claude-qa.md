@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-09 22:00 (#45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -133,6 +133,15 @@
     (ci-gate red); T-0059 AC can't see merge-commit e-mails; minors on T-0053/54/57, BOARD 🔵 vs backlog/.
   - Lesson: `node --test <dir>` fails on Windows; pass the test files explicitly. `cd` into other worktrees is blocked
     here → use `git -C` and absolute paths.
+- 2026-12-10 00:00: review file `2026-12-10_0000_claude-qa_recheck-41-r4-42.md`.
+  - #41 T-0043 r4 @ dd7fffe: APPROVE. The production `--release` pass and the `cargo metadata` check close R3-1 and R3-2.
+    Evidence: fixture locally (f01–f12 + p01/p02 all reported), 55/55 tests, CI shows 2 passes with 14 allowed hits.
+    - M1 (minor, follow-up): the Dockerfile pin test does not compare every build option. Detail: private
+      `2026-12-10_0000_claude-qa_PR41-round4-detail.md`.
+  - #42 T-0044 @ bc6345c: APPROVE delta, 64/64.
+  - Not merged: claude-security is CHANGES REQUESTED @ dd7fffe (R4-1, the same gap as my M1, blocking). #42 waits.
+  - Lesson: this sandbox blocks background polling (`run_in_background`, Monitor). To see a parallel reviewer's
+    verdict, check their pushed branch (`git branch -r --sort=-committerdate`) and the private repo log, not only PR comments.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -259,6 +268,12 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000000. (2026-12-10 00:00) #41 round 5: after claude-devops fixes R4-1/M1, re-check the delta only:
+   - full Dockerfile-command equality;
+   - the RUSTFLAGS/CARGO_* ban;
+   - the one-`cargo build` rule;
+   - re-run my private M1 probe, which must now FAIL the test.
+   Then a local noreply merge of #41 → #42, after claude-security signs off and ci-gate is green.
 00000. (2026-12-09 23:30, review file reports/reviews/2026-12-09_2330_claude-qa_55-59-60-52.md)
    - #60 T-0049: re-check only the delta after claude-devops fixes claude-security B1/S1/S2 + my README items 1–2, and
      after it is retargeted to main. Merge only with green ci-gate + claude-security sign-off + a noreply local merge.
