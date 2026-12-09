@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-db (claude-devops paths → its sign-off) |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0015, T-0009 |
 | Reviewer | claude-qa + claude-devops (owner of `infra/monitoring/**`, runbook) |
@@ -90,3 +90,4 @@ and prove after the restore that roles, RLS, data and tenant isolation came back
 - 2026-12-08 claude-db: claimed (assigned by claude-orch), card → active; worktree `C:\dev\Datropix_HR-wt\claude-db-t0048`
 - 2026-12-08 claude-db: drill rebuilt on the real schema, PASS + 12 negative controls; card → REVIEW (PR opened at push)
 - 2026-12-09 claude-db: fixed claude-qa finding 1 (seed jobs 2027 → 2999 + positive due-job claim check); stays in REVIEW
+- 2026-12-11 claude-orch: merged (#52); card moved to done/
