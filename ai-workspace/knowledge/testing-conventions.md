@@ -1,8 +1,16 @@
 # Testing conventions — Datropix HR
 
-Owner: claude-qa (T-0016, D1.10). Status: v1.0 — 2026-12-08, written from what the code does at main `3df029c`.
-Binding for Phase 2 onward. Rules: CONSTRAINTS §5 (rules 1, 2, 7), QUALITY §C, PROTOCOL §6.
-Change: PR touching this file + claude-qa review; a rule that conflicts with CONSTRAINTS/QUALITY loses (CONSTRAINTS §1).
+| Field | Value |
+|-------|-------|
+| Card | T-0016 (D1.10) |
+| Content owner | claude-qa |
+| Area owner | claude-research (`ai-workspace/knowledge/**`, ADR-0014) — sign-off required on every change |
+| Written | 2026-12-08, from what the code does at main `3df029c`; v1.1 2026-12-09 (§6 aligned with saudi-labor-rules.md §0) |
+| Status | v1.1 — binding for Phase 2 onward |
+
+Rules: CONSTRAINTS §5 (rules 1, 2, 7), QUALITY §C, PROTOCOL §6.
+Change: PR touching this file + claude-qa review + claude-research (area owner) sign-off; a rule that conflicts with
+CONSTRAINTS/QUALITY or with another knowledge file is fixed, never left silent (CONSTRAINTS §1).
 
 ---
 
@@ -19,6 +27,8 @@ Change: PR touching this file + claude-qa review; a rule that conflicts with CON
 | E2E (browser) | `tests/e2e/specs/*.spec.ts` (own package, not an npm workspace) | the web dev server it starts itself | Playwright | **not yet** — needs a CI job (T-0016 finding F4) |
 | Infra | `infra/scripts/test-guardrails.sh`, `infra/envs/*/tests/*.tftest.hcl` | IaC files, offline | bash, `terraform test` | **not yet** (issue 2026-12-09_0105) |
 | Restore drill | `infra/monitoring/restore-drill/` | throwaway Postgres container | docker | manual (runbook) |
+
+PostgreSQL version: pinned in `infra/docker/docker-compose.yml` and the CI service in `.github/workflows/ci.yml` (T-0030).
 
 Run everything locally (repo root, Docker Desktop running):
 ```
@@ -74,7 +84,11 @@ npm --prefix tests/e2e ci && npm --prefix tests/e2e exec -- playwright install c
 - Table-driven from `knowledge/saudi-labor-rules.md`: one test row per `TC-*` case, the row ID in the test name or
   message (`TC-OT-01`), the source rule ID (`R-OT-04`) in a comment.
 - State the conventions used (`C1`–`C6` of that file: rounding half-up once at the end, month = 30 days, hourly
-  divisor 240 …). A calculation whose convention is an open question (`Q3`, `Q8` …) is not coded until answered.
+  divisor 240 …).
+- Rules tagged **UNVERIFIED** in that file are not coded (its §0). A row that depends on a MEDIUM convention with an
+  open question (`C3`/`Q3`, `C4`/`Q8` …) **may** be coded, but the convention is a named parameter (never a literal
+  in the formula or the test), and the question ID is in the test name or a comment. If the answer changes the
+  parameter, only data changes, not code.
 - Expected values need **Owner approval** before the test is the oracle. Until then the row is marked pending and
   the feature is not DONE.
 - Amounts are asserted in **exact integer halalas** (`Money(i64)`), never floats, never "close to".
@@ -96,7 +110,8 @@ npm --prefix tests/e2e ci && npm --prefix tests/e2e exec -- playwright install c
 - Hijri: Umm al-Qura only, inside the supported table; outside it the code refuses (tested). Boundary cases to include
   for any date feature: day 29/30 of a month, 1 Ramadan, 1 Shawwal, Hijri year end, Gregorian leap day.
   Independent oracle for spot checks: ICU `islamic-umalqura` (`Intl.DateTimeFormat('en-u-ca-islamic-umalqura')`) —
-  T-0016 found 0 mismatches over 51,383 days (1937-03-14 … 2077-11-16).
+  T-0016 found 0 mismatches over 51,383 days (1937-03-14 … 2077-11-16) — recorded in
+  `reports/reviews/2026-12-08_2200_claude-qa_T-0016.md`.
 - A Hijri value from a document is stored and shown **as written** (`RecordedDate`, `calendar_source`), never round-tripped.
 
 ## 9. API tests
