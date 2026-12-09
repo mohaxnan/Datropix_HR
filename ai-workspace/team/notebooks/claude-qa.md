@@ -133,6 +133,9 @@
     (ci-gate red); T-0059 AC can't see merge-commit e-mails; minors on T-0053/54/57, BOARD 🔵 vs backlog/.
   - Lesson: `node --test <dir>` fails on Windows; pass the test files explicitly. `cd` into other worktrees is blocked
     here → use `git -C` and absolute paths.
+- 2026-12-09 23:45: #67 (orch batch 4) second review APPROVE → merged ffbdd43 (git merge --no-ff, noreply identity).
+  Record `reviews/2026-12-09_2345_claude-qa_PR67.md`. Notes for orch: T-0049 row stale, T-0061 runtime location,
+  T-0003/T-0017/T-0023 rows without card file. Lesson: python/sort/$VAR need approval here → use git ls-tree + grep.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
