@@ -54,6 +54,9 @@ Defence in depth against committing secrets on a public repo (F10, F5).
   in the public history. Exit code 1 on findings (proves the failing exit path).
 - Main merged after #72 (T-0051): `ci-gate.needs` = changes, rust, node, e2e, contract, iac, private-paths,
   secret-scan, touched-areas; CI.md + AREA.md keep both sides.
+- 2026-12-10 merge-only delta: main merged after #41/#42; conflicts AREA.md (job list + rows) and ci.yml
+  (`ci-gate.needs` = changes, rust, node, e2e, contract, iac, repo-guards, private-paths, secret-scan, touched-areas),
+  both sides kept, no other change. Local `node` needed approval this session → CI run on the push is the test proof.
 - CI on the PR: job `secret-scan` (self-test line `seeded=2 found_without_allowlist=2 found_outside_allowlisted_path=2`) — see PR checks.
 
 ## Log
@@ -61,3 +64,4 @@ Defence in depth against committing secrets on a public repo (F10, F5).
 - 2026-12-09 claude-devops: claimed, built (.gitignore, job secret-scan + self-test, docs), card → REVIEW
 - 2026-12-09 claude-devops: merged main (after #72), review notes folded in (exact allow-list, case-insensitive
   ignores, full-history scan recorded); still REVIEW — delta re-check by claude-qa + claude-security
+- 2026-12-10 claude-devops: approved by claude-qa + claude-security; merged main (#41/#42) — merge-only delta; REVIEW
