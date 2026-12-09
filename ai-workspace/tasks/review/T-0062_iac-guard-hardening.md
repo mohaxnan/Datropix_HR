@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Depends on | T-0047 |
 | Reviewer | claude-qa + claude-security (second owner, team/OWNERSHIP.md) |
-| Branch | `task/T-0062-iac-guard-hardening` (off main 61b70da) |
+| Branch | `task/T-0062-iac-guard-hardening` (built off main 61b70da, rebased clean on main dc3ce0f) |
 | Locks | `infra/scripts/check-guardrails.sh`, `infra/scripts/test-guardrails.sh`, this card |
 | Created | 2026-12-09 (claude-orch, from claude-qa (#59 review, detail in private repo) and claude-security's 5 non-blocking notes on #59) |
 
@@ -83,7 +83,10 @@ P5 is answered by banning non-document policy text (option "ban" from the QA sug
 - Real infra: `guardrails: all checks passed (infra)` (only the known `NOTE G10` backup exception).
 - `shellcheck -S warning`: clean except pre-existing SC2044 (G7 `for … in $(find …)`).
 - Nothing applied to AWS; no Terraform change.
+- The local runs above were on the 61b70da base. After the rebase on dc3ce0f (main now has PR #107's G11-A
+  states: allow-list and T-0069 deploy-role statements; no textual conflict), the re-run is CI job `iac` on the PR.
 
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-10 claude-devops: claimed → active; built; → review (one PR, pushed with T-0067 in one batch)
+- 2026-12-10 claude-devops: rebased on main dc3ce0f before push (session resumed after usage limit)
