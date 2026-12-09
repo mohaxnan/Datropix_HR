@@ -10,6 +10,20 @@ dist/
 .env
 .env.*
 !.env.example
+# Keys, certificates and keystores (T-0056). A public cert that must be committed needs `git add -f` + review.
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ppk
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+*.tfvars
+!*.tfvars.example
 
 # Logs
 *.log

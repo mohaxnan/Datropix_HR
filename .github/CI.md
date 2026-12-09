@@ -15,6 +15,7 @@ Workflow: `.github/workflows/ci.yml`. It runs on every pull request, on every pu
 | `node` | `npm ci` (exact lockfile), then `lint`, `typecheck`, `test`, `build` in every npm workspace that defines the script | lockfile out of date, or any lint/typecheck/test/build failure |
 | `contract` | `npm run contract:check` (OpenAPI contract vs the server's served document) | the contract and the server disagree |
 | `private-paths` | No file from the private companion repo (ai-workspace/PRIVATE-REPO.md, ADR-0015) is in the public tree | a known private path (or `ai-workspace/conversations/**`, `ai-workspace/knowledge/jisr/**`, any `*.docx`) is tracked |
+| `secret-scan` | gitleaks 8.30.1 (release binary, sha256-pinned; config `.gitleaks.toml` = default rules + only the fake-fixture path) (T-0056). Self-test: the seeded FAKE secrets in `.github/secret-scan/fixtures/` are all found without the allow-list (`selftest.toml`) and again when copied outside the allow-listed path; then the checked-out tree; then, on a PR, every PR commit (`HEAD^1..HEAD^2`). Findings are printed redacted | any secret found, the self-test detects fewer fakes than seeded, the allow-list hides a copied fixture, or the binary's sha256 differs |
 | `touched-areas` | Parser tests pass; every changed path maps to an owner + second reviewer in `ai-workspace/team/OWNERSHIP.md` (last matching row wins). Report in the job summary (T-0028, ADR-0014) | a parser test fails, the OWNERSHIP table is malformed, or a changed path matches no row |
 | `touched-areas-comment` | Posts the report as one PR comment and edits the same comment on every push (not in `ci-gate`, see below) | the GitHub API call fails |
 | `ci-gate` | Every job above ended with `success`, except `rust` / `node` / `contract` may be skipped when `changes` succeeded and said "not needed", and `iac` may be skipped when `changes` succeeded and said `infra/` is untouched (shown as `NOT NEEDED (infra/ untouched)`, never `PASS`) | any job failed or was cancelled, or was skipped for any other reason |
@@ -37,6 +38,7 @@ All third-party actions are pinned to a full commit SHA (tag in a comment). Bump
 - **`iac` runs only when `infra/` (any file) or `ci.yml` changed** on a pull request; pushes to `main` and manual
   runs always run it. No plugin cache between runs (decided T-0042: one AWS provider download per run, shared by
   every directory through `TF_PLUGIN_CACHE_DIR`; adding `actions/cache` would be one more third-party pin for ~10 s).
+- `secret-scan` always runs (≈ 20 s; a secret can hide in a `.md` file too).
 - `private-paths` and `touched-areas` always run (they are cheap and guard the public repo and ownership).
 
 ## Security notes
