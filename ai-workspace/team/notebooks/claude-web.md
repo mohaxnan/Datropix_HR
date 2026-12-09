@@ -44,6 +44,8 @@
   only (`sm:hidden`), top-bar copy `hidden sm:block` → exactly one date at any width (640–767px: top bar only).
   Same markup + sr-only label as T-0050. Branch `task/T-0060-mobile-menu-date` off main, worktree
   `C:\dev\Datropix_HR-wt\claude-web-t0060`. Card file lives only in orch PR #67 → referenced, not created.
+- 2026-12-09, second-owner sign-off on PR #85 (T-0064, /health `version` = git SHA, `pattern` added): SIGNED OFF
+  @ 8bc782a. Type stays `string`, web only reads `status`/`database`; `version` deliberately not shown in UI.
 - Known gaps: no router (pages are lazy() in App.tsx); no dark toggle UI; T-0026 not yet run against a real API.
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
