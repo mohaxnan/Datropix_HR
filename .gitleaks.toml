@@ -1,0 +1,12 @@
+# Secret-scan config for CI (T-0056). gitleaks' default rules + ONE path allow-list: the seeded fake fixture
+# used by the self-test in the `secret-scan` job. Do not add paths here to silence a finding: remove the secret
+# (and rotate it — knowledge/runbooks/incident-breach.md). A real false positive gets a narrow `regexes`/`stopwords`
+# entry with a comment and claude-security review, never a folder-wide path.
+title = "Datropix HR secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Seeded FAKE secrets for the CI self-test (T-0056) - this one exact file only"
+paths = ['''^\.github/secret-scan/fixtures/FAKE-secrets\.txt$''']
