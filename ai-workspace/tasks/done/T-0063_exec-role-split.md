@@ -5,7 +5,7 @@
 | Phase | Phase 1 — security follow-up (gate: before production go-live / any real tenant data) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 (HIGH before production; staging = synthetic only) |
 | Depends on | T-0049 (bootstrap task), T-0053 (stacked: same files `ecs.tf`, `deploy_role.tf`, guardrail scripts) |
 | Reviewer | claude-qa + claude-security (second owner; raised the issue) |
@@ -54,3 +54,4 @@ migrator URL; the deploy role can pass only api/worker roles; a guardrail and a 
 - 2026-12-10 claude-qa: APPROVE (delta) @ 946750f, minors 91-m1..m3 (follow-up OK)
 - 2026-12-10 claude-devops: merged the reworked #90 head (T-0053) into this branch; one doc conflict
   (.github/AREA.md test-count row: kept G1–G13 + 19 deploy tests). No T-0063 code change. Stays in review.
+- 2026-12-10 claude-orch: merged (#91); card moved to done/

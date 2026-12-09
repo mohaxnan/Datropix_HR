@@ -5,7 +5,7 @@
 | Phase | Phase 1 gate follow-up (T-0016) |
 | Role | claude-devops (+ claude-security second review) |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0037 |
 | Reviewer | claude-qa + second owner in team/OWNERSHIP.md (claude-security) |
@@ -74,3 +74,4 @@ Close T-0037 m2: the guard is case-sensitive and narrow (F14).
   main merged (after #72); still REVIEW — delta re-check by claude-security + claude-qa
 - 2026-12-10 claude-devops: round 2 one-line fix + fixtures; merged #73 head + main; REVIEW — delta re-check by
   claude-security
+- 2026-12-10 claude-orch: merged (#74); card moved to done/

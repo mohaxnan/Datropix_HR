@@ -6,7 +6,7 @@
 | Deliverable | supports T-0053 deployed-SHA check (G3, F6b) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0035 (health db check, DONE), T-0052 (Dockerfile, merged) |
 | Reviewer | claude-qa (+ claude-devops for the Dockerfile build arg, claude-security for "nothing sensitive in /health") |
@@ -78,3 +78,4 @@ the deployed commit. Local/test builds report `dev`.
   backend/Dockerfile --canonical …` → "equals its canonical copy; build arguments: --release --locked -p api --bin
   api -p worker --bin worker --config profile.release.strip=true" (build args unchanged); `node --test
   .github/scripts/*.test.mjs` → 87 pass, 0 fail.
+- 2026-12-10 claude-orch: merged (#85); card moved to done/
