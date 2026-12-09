@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAllowList } from './clippy-allow-guard.mjs';
-import { FORCE_WARN_FLAGS, checkHits, parseClippyJson } from './clippy-forcewarn-check.mjs';
+import { FORCE_WARN_FLAGS, checkHits, checkMetadata, mergeRuns, parseClippyJson } from './clippy-forcewarn-check.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..');
@@ -61,6 +61,21 @@ test('ci.yml runs clippy with exactly the force-warn flags of every guarded lint
   assert.ok(ciYml.includes(`-- ${FORCE_WARN_FLAGS.join(' ')}`), `ci.yml must pass: -- ${FORCE_WARN_FLAGS.join(' ')}`);
   assert.match(ciYml, /node \.\.\/\.github\/scripts\/clippy-forcewarn-check\.mjs --json/);
   assert.match(ciYml, /node \.github\/scripts\/clippy-forcewarn-fixture\.mjs/);
+});
+
+test('ci.yml: production force-warn pass = the exact cargo build selection of backend/Dockerfile; metadata check wired', () => {
+  const dockerfile = readFileSync(join(repoRoot, 'backend', 'Dockerfile'), 'utf8');
+  // the whole command across `\` continuations up to `&&`; --config overrides (strip) do not change what compiles
+  const m = /cargo build ([\s\S]*?)&&/.exec(dockerfile);
+  assert.ok(m, 'backend/Dockerfile has a cargo build command');
+  const selection = m[1].replace(/\\\r?\n/g, ' ').replace(/--config\s+\S+/g, '').replace(/\s+/g, ' ').trim();
+  assert.doesNotMatch(selection, /--config/);
+  assert.match(selection, /--release/, 'the production build is --release');
+  const want = `cargo clippy ${selection} --message-format=json \\\n            -- ${FORCE_WARN_FLAGS.join(' ')}`;
+  assert.ok(ciYml.includes(want), `ci.yml must run the production pass:\n${want}`);
+  assert.ok(ciYml.includes('cargo clippy --workspace --all-targets --all-features --locked --message-format=json'), 'dev pass');
+  assert.match(ciYml, /cargo metadata --format-version 1 --locked > "\$meta"/);
+  assert.match(ciYml, /clippy-forcewarn-check\.mjs --json "\$dev" --json "\$prod" --metadata "\$meta"/);
 });
 
 test('the ci.yml allow-list has sites= caps on the two src files', () => {
@@ -132,6 +147,58 @@ test('a stale entry (or a run without force-warn: no hits at all) fails', () => 
   for (const v of violations) assert.match(v.why, /matched no force-warn hit/);
 });
 
+test('two passes: union of hits; a use only the production pass sees is reported; stale check over the union', () => {
+  const dev = parseClippyJson([BASE[0], BASE[1], BASE[3], done()].join('\n'));
+  const prod = parseClippyJson([BASE[0], BASE[2], msg('clippy::disallowed_methods', [['crates/kernel/src/lib.rs', 40]]), done()].join('\n'));
+  const u = mergeRuns([dev, prod]);
+  assert.equal(u.finished, true);
+  assert.equal(u.hits.length, 5, 'BASE[0] from both passes counts once');
+  const { violations } = checkHits({ hits: u.hits, workspace, repo, allowList: LIST });
+  assert.equal(violations.length, 1, 'extract.rs entry is used by the production pass only: not stale');
+  assert.equal(violations[0].file, 'backend/crates/kernel/src/lib.rs');
+  assert.equal(mergeRuns([dev, parseClippyJson(BASE.join('\n'))]).finished, false, 'one unfinished pass fails the union');
+  assert.equal(mergeRuns([]).finished, false);
+});
+
+/** Minimal `cargo metadata` JSON. pkgs: [name, source|null, manifestDir]; members: names. */
+function meta(pkgs, members) {
+  const id = (n) => `path+file:///x#${n}@0.1.0`;
+  return {
+    packages: pkgs.map(([name, source, dir]) => ({ name, id: source ? `${source}#${name}@1.0.0` : id(name), source, manifest_path: `${dir}/Cargo.toml` })),
+    workspace_members: members.map(id),
+  };
+}
+const MEMBERS = [['api', null, '/repo/backend/bins/api'], ['kernel', null, '/repo/backend/crates/kernel']];
+
+test('metadata: members, registry and git packages pass', () => {
+  const m = meta([...MEMBERS, ['serde', 'registry+https://github.com/rust-lang/crates.io-index', '/home/x/serde'], ['g', 'git+https://example.invalid/g', '/home/x/g']], ['api', 'kernel']);
+  assert.deepEqual(checkMetadata(m, repo), []);
+});
+
+test('metadata: a path dependency outside the workspace directory fails (inside or outside the repo)', () => {
+  const r = checkMetadata(meta([...MEMBERS, ['elsewhere', null, '/repo/tools/elsewhere']], ['api', 'kernel']), repo);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].file, 'tools/elsewhere/Cargo.toml');
+  assert.match(r[0].why, /not a workspace member/);
+  const out = checkMetadata(meta([...MEMBERS, ['far', null, '/other/far']], ['api', 'kernel']), repo);
+  assert.match(out[0].file, /outside the repository/);
+});
+
+test('metadata: an in-tree crate kept out of the workspace (exclude) fails', () => {
+  const r = checkMetadata(meta([...MEMBERS, ['kept_out', null, '/repo/backend/crates/kept_out']], ['api', 'kernel']), repo);
+  assert.equal(r[0].file, 'backend/crates/kept_out/Cargo.toml');
+});
+
+test('metadata: a [patch] that points a registry crate at a local path fails (source becomes null)', () => {
+  const r = checkMetadata(meta([...MEMBERS, ['serde', null, '/repo/vendor/serde']], ['api', 'kernel']), repo);
+  assert.equal(r[0].name, 'serde');
+});
+
+test('metadata: an empty / wrong file fails', () => {
+  assert.equal(checkMetadata({}, repo).length, 1);
+  assert.equal(checkMetadata({ packages: [], workspace_members: [] }, repo).length, 1);
+});
+
 test('CLI: exit 0 on the allowed set; exit 1 on a new use, a failed build, a missing list', () => {
   const dir = mkdtempSync(join(tmpdir(), 'forcewarn-'));
   const rel = (lines) => {
@@ -139,9 +206,23 @@ test('CLI: exit 0 on the allowed set; exit 1 on a new use, a failed build, a mis
     writeFileSync(f, lines.join('\n'));
     return f;
   };
+  const okMeta = join(dir, 'meta-ok.json');
+  writeFileSync(okMeta, JSON.stringify(meta(MEMBERS, ['api', 'kernel'])));
+  const badMeta = join(dir, 'meta-bad.json');
+  writeFileSync(badMeta, JSON.stringify(meta([...MEMBERS, ['elsewhere', null, '/repo/tools/elsewhere']], ['api', 'kernel'])));
   const env = { ...process.env, CLIPPY_ALLOW_LIST: LIST.map((e) => `${e.glob} = ${e.lints.join(', ')}`).join('\n') };
-  const cli = (file, e = env) =>
-    spawnSync(process.execPath, [script, '--json', file, '--workspace', workspace, '--repo', repo], { env: e, encoding: 'utf8' });
+  const cli = (file, e = env, m = okMeta, more = []) =>
+    spawnSync(process.execPath, [script, '--json', file, ...more, '--metadata', m, '--workspace', workspace, '--repo', repo], { env: e, encoding: 'utf8' });
+  const outside = cli(rel([...BASE, done()]), env, badMeta);
+  assert.equal(outside.status, 1, 'local crate outside the workspace');
+  assert.match(outside.stdout, /::error file=tools\/elsewhere\/Cargo\.toml/);
+  const noMeta = spawnSync(process.execPath, [script, '--json', rel([...BASE, done()]), '--workspace', workspace, '--repo', repo], { env, encoding: 'utf8' });
+  assert.equal(noMeta.status, 2, '--metadata is required');
+  const two = cli(rel([BASE[0], BASE[1], BASE[3], done()]), env, okMeta, ['--json', rel([BASE[2], done()])]);
+  assert.equal(two.status, 0, `two passes, union is complete: ${two.stdout}`);
+  const twoBad = cli(rel([...BASE, done()]), env, okMeta, ['--json', rel([msg('clippy::disallowed_methods', [['crates/kernel/src/lib.rs', 40]]), done()])]);
+  assert.equal(twoBad.status, 1, 'a use only the second pass sees');
+  assert.equal(cli(rel([...BASE, done()]), env, okMeta, ['--json', rel([done(false)])]).status, 1, 'second pass failed');
   const ok = cli(rel([...BASE, done()]));
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   const bad = cli(rel([...BASE, msg('clippy::disallowed_types', [['crates/db/src/lib.rs', 2]]), done()]));

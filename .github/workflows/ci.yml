@@ -180,15 +180,26 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # Round 4: two passes, because force-warn only sees code the linted configuration compiles —
+      #   dev pass:        --all-targets --all-features (tests, every feature)
+      #   production pass: the exact `cargo build` selection of backend/Dockerfile (--release, its packages/bins,
+      #                    its features), so cfg(not(debug_assertions)) / default-feature-only code is linted too.
+      # cargo metadata: every local (path) crate must be a workspace member, or clippy never lints it.
       - name: Clippy force-warn — disallowed_* used only in allow-listed files
         working-directory: backend
         run: |
-          out="$RUNNER_TEMP/clippy-forcewarn.json"
+          dev="$RUNNER_TEMP/clippy-forcewarn-dev.json"
+          prod="$RUNNER_TEMP/clippy-forcewarn-release.json"
+          meta="$RUNNER_TEMP/cargo-metadata.json"
+          cargo metadata --format-version 1 --locked > "$meta"
           cargo clippy --workspace --all-targets --all-features --locked --message-format=json \
-            -- --force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types > "$out"
-          node ../.github/scripts/clippy-forcewarn-check.mjs --json "$out" --workspace . --repo ..
+            -- --force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types > "$dev"
+          cargo clippy --release --locked -p api --bin api -p worker --bin worker --message-format=json \
+            -- --force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types > "$prod"
+          node ../.github/scripts/clippy-forcewarn-check.mjs --json "$dev" --json "$prod" --metadata "$meta" \
+            --workspace . --repo ..
 
-      - name: Force-warn layer proof — seeded fixture (every hidden form reported, the allowed use passes)
+      - name: Force-warn layer proof — seeded fixture (every hidden form reported incl. release-only code and non-member path crates; the allowed use passes)
         run: node .github/scripts/clippy-forcewarn-fixture.mjs
 
       - name: Test

@@ -14,7 +14,16 @@
 //   - every entry must be used by at least one hit (a stale entry, or a run without force-warn, fails), and the
 //     run must end with build-finished success
 //
-// Usage: CLIPPY_ALLOW_LIST="..." node .github/scripts/clippy-forcewarn-check.mjs --json <file> [--workspace backend] [--repo .]
+//
+// Round 4: force-warn only sees code that the linted build configuration compiles, and only workspace members.
+//   - CI runs the force-warn clippy TWICE: the dev pass (--all-targets --all-features) and the production pass
+//     (--release, exactly the package/bin/feature selection of backend/Dockerfile). Every --json file is read;
+//     the hits are the union (stale check over the union); every run must end with build-finished success.
+//   - --metadata <cargo metadata JSON> is required: every local (path) package must be a workspace member,
+//     because clippy never runs on a non-member (path dependency outside the workspace, `exclude`, [patch] path).
+//
+// Usage: CLIPPY_ALLOW_LIST="..." node .github/scripts/clippy-forcewarn-check.mjs --json <file> [--json <file>...]
+//          --metadata <file> [--workspace backend] [--repo .]
 // Node built-ins only.
 import { readFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
@@ -56,9 +65,47 @@ export function parseClippyJson(text) {
     const key = `${m[1]}|${sites.map((x) => `${x.file}:${x.line}:${x.col}`).join('>')}`;
     if (seen.has(key)) continue; // same diagnostic from the lib and the test target
     seen.add(key);
-    hits.push({ lint: m[1], sites, crate: msg.target?.name ?? '?' });
+    hits.push({ lint: m[1], sites, crate: msg.target?.name ?? '?', key });
   }
   return { hits, finished, errors };
+}
+
+/** Union of several parsed runs (same diagnostic in two passes counts once). finished = every run finished OK. */
+export function mergeRuns(runs) {
+  const seen = new Set();
+  const hits = [];
+  for (const r of runs) {
+    for (const h of r.hits) {
+      if (seen.has(h.key)) continue;
+      seen.add(h.key);
+      hits.push(h);
+    }
+  }
+  return {
+    hits,
+    finished: runs.length > 0 && runs.every((r) => r.finished === true),
+    errors: runs.reduce((n, r) => n + r.errors, 0),
+  };
+}
+
+/**
+ * `cargo metadata --format-version 1` check: clippy only runs on workspace members, so every local package
+ * (source == null: a path dependency, an `exclude`d crate, a [patch] path) must be one. Registry and git
+ * packages are out of scope (supply-chain review). Returns [{ file, name, why }].
+ */
+export function checkMetadata(meta, repo) {
+  const members = new Set(meta?.workspace_members ?? []);
+  if (members.size === 0 || !Array.isArray(meta?.packages)) {
+    return [{ file: '?', name: '?', why: 'cargo metadata has no workspace members / packages (wrong file?)' }];
+  }
+  const out = [];
+  for (const p of meta.packages) {
+    if (p.source != null || members.has(p.id)) continue;
+    const rel = relative(repo, p.manifest_path ?? '');
+    const file = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : `${p.name} (outside the repository)`;
+    out.push({ file, name: p.name, why: `local package "${p.name}" is not a workspace member, so clippy never lints it` });
+  }
+  return out;
 }
 
 /**
@@ -121,17 +168,18 @@ export function checkHits({ hits, workspace, repo, allowList }) {
 }
 
 function main(argv) {
-  const args = { json: null, workspace: 'backend', repo: '.' };
+  const args = { json: [], metadata: null, workspace: 'backend', repo: '.' };
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i].replace(/^--/, '');
-    if (!['json', 'workspace', 'repo'].includes(key) || argv[i + 1] === undefined) {
+    if (!['json', 'metadata', 'workspace', 'repo'].includes(key) || argv[i + 1] === undefined) {
       console.error(`unknown or incomplete argument: ${argv[i]}`);
       return 2;
     }
-    args[key] = argv[i + 1];
+    if (key === 'json') args.json.push(argv[i + 1]);
+    else args[key] = argv[i + 1];
   }
-  if (!args.json) {
-    console.error('--json <file> is required');
+  if (args.json.length === 0 || !args.metadata) {
+    console.error('--json <file> (one per clippy pass) and --metadata <file> are required');
     return 2;
   }
   let allowList;
@@ -141,19 +189,34 @@ function main(argv) {
     console.error(`::error title=clippy allow-list broken::${e.message}`);
     return 1;
   }
-  const { hits, finished, errors } = parseClippyJson(readFileSync(args.json, 'utf8'));
-  if (finished !== true || errors > 0) {
-    console.log(`::error title=clippy force-warn run failed::build-finished=${finished}, ${errors} error message(s)`);
+  const runs = args.json.map((f) => parseClippyJson(readFileSync(f, 'utf8')));
+  runs.forEach((r, i) => {
+    if (r.finished !== true || r.errors > 0) {
+      console.log(`::error title=clippy force-warn run failed::${args.json[i]}: build-finished=${r.finished}, ${r.errors} error message(s)`);
+    }
+  });
+  const { hits, finished, errors } = mergeRuns(runs);
+  if (finished !== true || errors > 0) return 1;
+  const repo = resolve(args.repo);
+  let meta;
+  try {
+    meta = JSON.parse(readFileSync(args.metadata, 'utf8'));
+  } catch (e) {
+    console.log(`::error title=cargo metadata unreadable::${e.message}`);
     return 1;
   }
-  const repo = resolve(args.repo);
+  const outside = checkMetadata(meta, repo);
+  for (const o of outside) console.log(`::error file=${o.file},line=1,title=local crate outside the clippy workspace::${o.why}`);
   const { violations, allowed } = checkHits({ hits, workspace: resolve(args.workspace), repo, allowList });
   for (const a of allowed) console.log(`allowed  ${a.file}:${a.line}  clippy::${a.lint}`);
   for (const v of violations) {
     console.log(`::error file=${v.file},line=${v.line},title=clippy::${v.lint} used outside the allow-list::${v.why}`);
   }
-  console.log(`force-warn: ${hits.length} hit(s), ${allowed.length} allowed, ${violations.length} violation(s)`);
-  return violations.length === 0 ? 0 : 1;
+  console.log(
+    `force-warn: ${runs.length} pass(es), ${hits.length} hit(s), ${allowed.length} allowed, ${violations.length} violation(s); ` +
+      `${outside.length} local package(s) outside the workspace`,
+  );
+  return violations.length === 0 && outside.length === 0 ? 0 : 1;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
