@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops (+ claude-db for roles.sql) |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0014, T-0036, backend Dockerfile / migrate binary (T-0052, claude-backend, in parallel) |
 | Reviewer | claude-qa + claude-security |
@@ -111,3 +111,8 @@ Plus (from T-0016 review F8): staging `alert_emails` validated non-empty like pr
 - 2026-12-09 claude-security CHANGES REQUESTED (B1/S1/S2), claude-qa APPROVE with notes → card back to active
 - 2026-12-09 claude-devops: rework (state machine, deploy role StartExecution only, S1 rules, S2 task-def pins +
   contract, G11 + 12 fixtures), PR retargeted to main + main merged, card → REVIEW (re-review: claude-security, claude-qa delta)
+- 2026-12-10 claude-qa: delta re-review APPROVE @ 8f00394 (CI run 48375191910: guardrails 66/0, staging 9/9, production
+  12/12, ci-gate green); claude-security SIGNED OFF @ 8f00394 → merged #60 into main (6b134f2, --no-ff), card → DONE.
+  Non-blocking follow-ups (claude-devops card): G11 allow-list deploy `states:` actions; README step 7 "new image" wording;
+  validate the `$or`+wildcard EventBridge patterns with `aws events test-event-pattern` before go-live (T-0024);
+  claude-security N1–N4 + issue 2026-12-10_0030 (HIGH, before production go-live).
