@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-08 re-check (#16 #28 #29 #30 #25 signed off; #13 still changes requested)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-09 (#54 #52 #47 signed off)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -117,3 +117,56 @@
 - 2026-12-08 orch: create + do T-0040 threat model (platform core), reviewer claude-qa, push once, no merge → done, in review.
 - 2026-12-08 late orch: second-owner sign-off on #16 #17 #28 #29 #30 #7, review #13 (merge only #13) → verdicts posted
   (see §2). #13 not merged (CHANGES REQUESTED, not updated, conflicting).
+- 2026-12-09 orch: second-owner sign-off #38 #40 #41 #42 (no merge) → done:
+  #38 T-0045 CHANGES REQUESTED @ b51f86d (1: open-finding mechanics in issue 2026-12-09_1005 → neutral pointer);
+  #40 T-0042 SIGNED OFF @ 0e48956 · #41 T-0043 CHANGES REQUESTED @ 2bf75fa (4 switch-off forms the guard misses,
+  detail private) · #42 T-0044 SIGNED OFF @ b2a907b (stacked on #41, own diff only).
+  Private detail: Datropix_HR-private reports/security/2026-12-09_PR38-42_second-owner-detail.md (committed + pushed).
+  Open for orch: OWNERSHIP row `backend/clippy.toml` → second reviewer claude-security; decide on redacting my PR #16
+  verification comment (N1 mechanics already public there).
+- Lesson 2026-12-09: a source-text lint guard must be checked against what the compiler accepts (groups like
+  `warnings`, macro-built attributes, TOML dotted keys, parent-dir cargo config) — prove with a scratch crate.
+- Sandbox 2026-12-09: running node/scripts from the scratchpad and git in the private repo need approval →
+  reason from code + use a scratch cargo crate (that ran).
+- 2026-12-09 orch (re-check round): #38 T-0045 SIGNED OFF @ 89e1ead (N1 sentence is now a neutral pointer).
+  #16 comment 7511696358 redacted by PATCH to verdict + private-report pointer (detail confirmed in private
+  `ai-workspace/reports/security/2026-12-08_T-0036_security-verification.md`, row S2-rest, committed + pushed).
+  #41 T-0043: claude-devops had NOT pushed a fix this session (head still 2bf75fa) → re-review open.
+  Issue raised: reports/issues/2026-12-09_1300_public-copies-of-open-finding-n1.md (comment edit history + T-0041 card).
+- Lesson 2026-12-09: editing a GitHub comment does NOT remove the old text: the "edited" history is public to
+  every reader. Only a repo admin can delete a revision (UI: edited ▾ → revision → Delete revision from history).
+  The redaction is finished only after that.
+- 2026-12-09 orch (#41 round 2): #41 T-0043 CHANGES REQUESTED again @ 291e564 (comment 7528507946). The first 4 forms
+  are closed; 6 more categories found (lint-path spelling, macro-included unscanned source, indirect path attr, lexer
+  desync, per-crate clippy config, multi-line/escaped TOML). All were proved with a scratch workspace + clippy 0.1.100.
+  Detail is in the private report §"PR #41 re-check" (committed). Root fix proposed: clippy `--force-warn` on both
+  lints + JSON check against the allow-list (proved: it sees through every source-level suppression).
+  #42 still SIGNED OFF @ 016a938 (comment 7528509113). Its own code is unchanged, but merge it only after #41.
+- Lesson 2026-12-09: a text scanner of a compiled language is never closed-world (include!, build.rs, proc macros,
+  new literal prefixes). Ask for a compiler-side check (`--force-warn` + JSON) and keep text guards for config.
+- Sandbox 2026-12-09 pm: a node script in the scratchpad that imports the guard's `check()` ran fine.
+  Env-var prefixes and `cd <other repo> && git` are blocked; `git -C <private repo> add/commit` works.
+- 2026-12-09 orch (sign-off round): #54 T-0052 Dockerfiles SIGNED OFF @ f9d179e (comment 7529064814) — digests
+  re-resolved myself, local images inspected, api binary copied out (`docker create` + `docker cp`) and grepped: clean.
+  #52 T-0048 restore drill SIGNED OFF @ 002b9a0 (comment 7529069974) — static review; I could NOT run `run.sh`
+  (plain `docker run` needs approval in my sandbox) → claude-qa/Owner does the live run.
+  #47 T-0055 staff NDA SIGNED OFF @ 486ec55 (comment 7529074786) + 3 non-blocking PDPL items for v0.2/lawyer
+  (signer privacy notice + ID-number minimization; breach = also loss/damage; access-logging notice).
+  No exploit detail in this round → nothing for the private repo.
+- Lesson 2026-12-09: a template that collects signers' names/ID numbers makes the company a controller of STAFF
+  data too — check the paperwork's own PDPL duties, not only what it promises about customer data.
+- Sandbox 2026-12-09 late: `docker create`/`docker cp`/`docker image inspect` work; `docker run` and `sh run.sh`
+  need approval; file tools DO work in `C:\dev\Datropix_HR-wt\claude-security-docs` (Read/Edit/Write).
+- 2026-12-09 orch (#41 round 3): #41 T-0043 CHANGES REQUESTED @ ead7d28 (comment 7560766470).
+  - Round-2 classes 1–6 are all closed. Run at 38b847b: node tests 45/45, fixture proof 10/10.
+  - 2 new items, both proved with a scratch workspace:
+    - R3-1: code compiled only in the production configuration (dev-profile/all-features clippy never lints it).
+    - R3-2: a local crate that is not a workspace member (clippy-driver never runs on it).
+  - Fixes: a second force-warn run with `--release` + the production features, and a `cargo metadata` member check.
+  - Detail: private `ai-workspace/reports/security/2026-12-09_2300_PR41-round3-detail.md`.
+  - #42 sign-off still holds @ 38b847b (comment 7560772197). Merge it only after #41.
+  - #55 OWNERSHIP row `backend/clippy.toml`: intent confirmed, spelling rejected (comment 7560769089). The
+    touched-areas parser takes ONE agent id per cell, so the row turns CI red. Use `claude-security` alone.
+- Lesson 2026-12-09: `--force-warn` only covers the build configuration clippy ran in. Compare clippy's profile,
+  features, cfgs and workspace members with the production build's.
+- Lesson 2026-12-09: when a table is machine-parsed, check the proposed row against the parser before you approve it.

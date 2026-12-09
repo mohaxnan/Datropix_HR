@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0050**
+Next free ID: **T-0060**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -52,17 +52,27 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0035 | /health checks the database | claude-backend | claude-backend | ✅ | P1 | T-0009, T-0031 |
 | T-0036 | DB hardening (deferred T-0009 security S2/S3/S7/S8 + QA R1/R2 + security I6–I8) | claude-db | claude-db | ✅ | P2 | T-0009 |
 | T-0040 | Threat model: platform-core auth, sessions, secrets | claude-security | claude-security | ✅ | P1 | platform-core spec, ADR-0002 A1, ADR-0013 |
-| T-0016 | Phase 1 independent review | claude-qa | claude-qa | 🔵 execution running | P1 | T-0008…T-0015 |
+| T-0016 | Phase 1 independent review | claude-qa | claude-qa | 🟣 PR #45 — gate NOT passed (F1–F15 → T-0050…T-0059 + Owner actions) | P1 | T-0008…T-0015 |
 | T-0037 | Public/private repo split (ADR-0015) | claude-devops | claude-devops | ✅ | P1 | Owner decision 2026-12-07; public home = mohaxnan/Datropix_HR |
 | T-0039 | Phase 2 platform-core + approvals screen flows + Arabic copy | claude-ux | claude-ux | ✅ | P1 | specs platform-core, approvals |
-| T-0042 | CI job: IaC guardrails (terraform fmt/validate/test) | claude-devops | claude-devops | 🟣 PR #40 | P2 | T-0014, T-0015, T-0024 |
-| T-0043 | CI guard: new #[allow(clippy::disallowed_*)] in backend | claude-devops | claude-devops | 🟣 PR #41 | P2 | T-0031, T-0025 |
+| T-0042 | CI job: IaC guardrails (terraform fmt/validate/test) | claude-devops | claude-devops | ✅ | P2 | T-0014, T-0015, T-0024 |
+| T-0043 | CI guard: new #[allow(clippy::disallowed_*)] in backend | claude-devops | claude-devops | 🟣 PR #41 (round 3: clippy --force-warn step) | P2 | T-0031, T-0025 |
 | T-0044 | npm scope @datropix: claim + lockfile link check | claude-devops | claude-devops | 🟣 PR #42 | P3 | Owner claims scope |
-| T-0045 | DB follow-ups: AREA.md infra/docker/postgres, roles.sql re-run step, ADR-0002 id note | claude-db | claude-db | 🟣 PR #38 | P2 | T-0036 |
+| T-0045 | DB follow-ups: AREA.md infra/docker/postgres, roles.sql re-run step, ADR-0002 id note | claude-db | claude-db | ✅ | P2 | T-0036 |
 | T-0046 | Production first apply + post-apply ACs of T-0024 (break-glass MFA via Identity Center first) | claude-devops | — | 🟠 Owner cloud account | P1 | T-0024, Owner AWS account — Phase 3 gate |
-| T-0047 | IaC guardrail gaps: G6 per-file, G9 exec from variable, G10 env-level data-key refs | claude-devops | — | ⬜ | P2 | T-0042 |
-| T-0048 | Restore drill on the real migrations | claude-devops | — | ⬜ | P2 | T-0015, T-0009 |
-| T-0049 | Staging DB bootstrap task (one-off ECS bootstrap-migrate) | claude-devops | — | ⬜ | P2 | T-0014, T-0036 |
+| T-0047 | IaC guardrail gaps: G6 per-file, G9 exec from variable, G10 env-level data-key refs | claude-devops | claude-devops | 🟣 PR #59 | P2 | T-0042 |
+| T-0048 | Restore drill on the real migrations | claude-db (+ claude-devops) | claude-db | 🟣 PR #52 | P2 | T-0015, T-0009 |
+| T-0049 | Staging DB bootstrap task (one-off ECS bootstrap-migrate) | claude-devops | claude-devops | 🟣 PR #60 (stacked on #59) | P2 | T-0014, T-0036 |
+| T-0050 | Web shell shows today's date, Hijri + Gregorian (G4, F3) | claude-web | claude-web | 🟣 PR #49 | P1 | T-0012, T-0011 |
+| T-0051 | CI job for tests/e2e (Playwright), part of ci-gate (G4, F4) | claude-devops | — | ⬜ | P1 | T-0016 e2e suite (PR #45) |
+| T-0052 | Dockerfiles for api and worker (G3, F6a) | claude-backend | claude-backend | ✅ | P1 | T-0008 |
+| T-0053 | deploy-staging workflow on merge to main (OIDC, deployed-SHA check) (G3, F6b) | claude-devops | — | ⬜ | P1 | T-0052, T-0049, T-0014 |
+| T-0054 | First staging apply + G5 alert drill + G6 cloud restore drill (F6c, F8) | claude-devops | — | 🟠 Owner AWS account | P1 | T-0053, Owner AWS account |
+| T-0055 | Staff/contractor NDA template + who signs (PDPL §13, F7) | claude-research | claude-research | ✅ | P1 | T-0004 |
+| T-0056 | Root .gitignore secret patterns + CI secret-scan step (F10, F5) | claude-devops | — | ⬜ | P2 | T-0013 |
+| T-0057 | Private-paths guard: case-insensitive + wider patterns (F14, T-0037 m2) | claude-devops | — | ⬜ | P2 | T-0037 |
+| T-0058 | Local setup works as documented (G1, F15) | claude-backend | claude-backend | ✅ | P1 | T-0035 |
+| T-0059 | Merge identity check: commit e-mails must be noreply (F1, optional) | claude-devops | — | ⬜ | P3 | T-0013 |
 
 ## Dependency graph (Phase 1)
 

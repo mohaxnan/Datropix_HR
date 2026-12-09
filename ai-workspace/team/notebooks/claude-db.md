@@ -40,6 +40,10 @@
   - `tests/sql_text_scan.rs`: no value-carrying SQL text in production; only `src/transaction.rs` sets app.tenant_id.
   - AREA.md for `backend/crates/db` and `backend/migrations` (+ new `backend/migrations/README.md`).
   - 57 db tests (was 43), workspace 122, clippy/fmt clean.
+- 2026-12-09: T-0036 + T-0032 MERGED to main (0007 on main). **T-0045 in REVIEW** (branch `task/T-0045-db-followups`,
+  stacked on orch PR #36 because the card lives there): `infra/docker/postgres/AREA.md`, db README "Re-run roles.sql"
+  deploy step (proven on a container), roles.sql header; issues → devops (infra runbook lines, N3) and orch (ADR-0002
+  A1.8 DB-generated ids text N4 + Phase 2 auth-card AC for the FK oracle N1).
 - Known limits: stale `running` job claims never recovered (Phase 2); `TestDb::url_as` doesn't percent-encode the password;
   roles.sql not yet tried on an RDS master user; `membership_roles.role_code` free text until Phase 2 roles catalog.
 
@@ -102,14 +106,18 @@
 - After a crash: commit leftover work first, then `git rebase --onto origin/main <old-base> <branch>` per stacked branch
   (bottom first); Docker Desktop must be restarted and my container recreated (`down -v`) before re-testing.
 - Sandbox: `cd …; git …` and `for` loops in Bash need approval; single `git -C <wt> …` commands chained with `&&` pass.
+- Git Bash rewrites `/bootstrap/...` args to `C:/Program Files/Git/...` for docker exec → write `//bootstrap/...`.
+  `docker compose … exec` needed approval; plain `docker exec <container>` passes.
+- PROTOCOL §5 (PR #36): never edit BOARD.md — only my card file; claude-orch syncs BOARD.
+- Infra runbooks (`infra/**`, `knowledge/runbooks/**`) are claude-devops'; DB operator steps go in `backend/crates/db/README.md`.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - Wait for: claude-security + claude-qa review of T-0036 and T-0032 PRs (RLS/grants → Owner sign-off per PROTOCOL §7).
 - Waiting on me: Phase 2 platform/auth/jobs build on the db crate; claude-backend must INSERT without `id` (+ RETURNING id).
 
 ## 7. Next steps (ordered)
-1. Answer review rounds on the T-0036 / T-0032 PRs (same branches; if T-0036 changes, update T-0032's maps). Do NOT merge.
-2. Suggested follow-up for orch: AREA.md for `infra/docker/postgres/**`; ADR-0002 note "ids are DB-generated".
+1. Answer review rounds on the T-0045 PR (same branch; retarget to main after #36 merges). Do NOT merge.
+2. Phase 2 auth card (when orch creates it): revoke runtime INSERT on membership tables + definer invite path (N1 AC).
 3. Phase 2: stale-claim recovery + scheduled jobs + per-tenant fairness in jobs_claim; per-tenant roles catalog; platform_* definer functions.
 
 ## 8. Messages from orch

@@ -1,0 +1,13 @@
+# Build context for backend/Dockerfile is backend/. Keep it small and secret-free (T-0052).
+# Allow-list: everything is excluded except what the builder stage copies.
+*
+!Cargo.toml
+!Cargo.lock
+!clippy.toml
+!crates/
+!bins/
+!migrations/
+# Never send build output or local env files, even inside allowed folders.
+**/target/
+**/.env
+**/.env.*
