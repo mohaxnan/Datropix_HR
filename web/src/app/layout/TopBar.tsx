@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { ApiStatus } from '@/components/common/ApiStatus';
 import { LanguageSwitcher } from '@/components/common/LanguageSwitcher';
 import { MobileNav } from './MobileNav';
 
@@ -9,6 +10,7 @@ export function TopBar({ currentPath }: { currentPath: string }) {
       <MobileNav currentPath={currentPath} />
       <span className="text-base font-semibold text-primary md:hidden">{t('app.productName')}</span>
       <div className="ms-auto flex items-center gap-2">
+        <ApiStatus />
         <LanguageSwitcher />
       </div>
     </header>

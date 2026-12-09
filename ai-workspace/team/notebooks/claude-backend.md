@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-08
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-08 (T-0052, T-0058)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -30,6 +30,11 @@
   schema.d.ts + index.ts createApiClient via openapi-fetch); kernel: HijriDate wire = "YYYY-MM-DD" string, Timestamp,
   PageInfo/PageRequest, hand-written OpenAPI schemas (kernel/src/openapi.rs); api: `dump-openapi` bin, default
   ErrorResponse on every operation. Rust 65 tests green.
+- 2026-12-08 (late) IN REVIEW, stacked: T-0058 (`task/T-0058-local-setup-docs`: `default-run = "api"`, backend/README
+  "Run it locally" one-pager + env-var table, root README draft section — orch signs off) → T-0052
+  (`task/T-0052-dockerfiles`: `backend/Dockerfile` targets `api`/`worker`, rust 1.100.1-slim-trixie → distroless
+  cc-debian13:nonroot by digest, UID 65532, api 52.9 MB / worker 45.3 MB; check in `backend/DOCKER.md`).
+  Clean run clone → /health 200 = 5 m 16 s (warm registry). Worktree: `C:\dev\Datropix_HR\.claude\worktrees\backend-t0052`.
 - Known problems / open points: the binary was never run by hand (curl not allowed); the SIGTERM path is untested on Windows
   (QA suggests a CI smoke step in T-0013).
 
@@ -84,6 +89,13 @@
 - serde_path_to_error paths END with the client's key on "unknown field", and map keys can be client text. Only echo
   path segments that look like snake_case schema names, and report unknown fields on their parent.
   A test with the synthetic ID as a KEY caught this.
+- My session's shell may NOT enter `C:\dev\Datropix_HR-wt\` at all (cd/ls/git refused) → put worktrees in
+  `C:\dev\Datropix_HR\.claude\worktrees\<name>` and use `git -C <abs path>`. Bash refuses `$?`, `set -a`, variables in
+  paths, and PowerShell script blocks/`$()`: pass env with `cargo --config "env.NAME='…'"`; probe HTTP with
+  `docker run --rm alpine wget -qO- http://host.docker.internal:<port>/…` (Docker Desktop reaches host loopback).
+- Port 8080 is held by an unrelated process on this machine: run the api on 1808x for local checks.
+- Docker build: BuildKit cache mounts for registry + target, copy binaries out of the cache mount; distroless has no
+  shell → no HEALTHCHECK, `docker exec id` fails (that is the proof). Context probe: throwaway `COPY . /ctx` + `find`.
 - serde_path_to_error::Error Display = "path: inner". Use `.inner()` to read the serde message.
 - Commit order matters: a test commit must not come before the code it uses (I reordered with a soft reset before pushing).
   It happened AGAIN in T-0010 (tools before the generated client). Before committing, ask: "does each commit pass on its own?"
@@ -115,6 +127,8 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
+0. T-0058 → T-0052 in review: answer QA/orch/devops/security findings on the card's own branch, then MERGE T-0058 into
+   T-0052 again. If T-0058 merges first, retarget the T-0052 PR to main.
 1. Watch CI on #25 (smoke with DATABASE_URL) — first real run of the new smoke step; collect claude-devops + claude-security
    sign-off on .github, claude-devops on clippy.toml/Cargo.*.
 2. Stack T-0031 → T-0035 → T-0025 → T-0029: fixes go on the card's own branch, then MERGE (not rebase: branches are pushed)
@@ -135,3 +149,5 @@
 - 2026-12-08 — fix ALL review items on #24–#27, merge main into the stack, fix the #25 CI smoke the clean way (DATABASE_URL on
   the CI Postgres, minimal ci.yml change + devops/security sign-off), api fails fast without DATABASE_URL, keep `/health`
   field name `database` (claude-web). Push once, comment "fixed: …" on each PR, do not merge.
+- 2026-12-08 — T-0052 (Dockerfiles api + worker) and T-0058 (backend part of F15: default-run, backend/README one-pager,
+  root README draft, re-time) from the T-0016 review; own worktree, write the cards myself, push once, do not merge.

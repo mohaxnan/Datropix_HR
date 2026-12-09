@@ -6,6 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# Two binaries (api, dump-openapi): `cargo run -p api` starts the server (T-0058).
+default-run = "api"
 
 [lib]
 path = "src/lib.rs"
