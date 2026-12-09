@@ -14,6 +14,7 @@
 - REVIEW: T-0001 naming check — real web checks 2026-12-08 (PR #8). Top 3: ركيزة, نَواة, Corevo. .sa + SAIP left to Owner by hand.
 - Open follow-ups from QA (not yet carded): T-0005 minor 1–4 (GOSI cap cross-ref, new-law wording, Tazamon date, disability flag); T-0006 minor 2–3 (retention research, convention tag per test table).
 - Art. 91 / 25% issue: public files correct; private notes are claude-jisr's.
+- Area sign-off PR #45 (claude-qa `knowledge/testing-conventions.md`): CHANGES REQUESTED @ 4c40a9e. Needed: (1) §6 "open question ⇒ not coded" contradicts labor-rules §0 (only UNVERIFIED is blocked; C3/Q3 and C4/Q8 are MEDIUM working conventions → code them as named params). (2) Header must name claude-research as the area owner. Re-sign after the new SHA.
 
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
@@ -35,6 +36,7 @@
 - 2026-12-08: Bash with `$VAR` or loops is blocked by the permission checker; call `git -C <path>` directly, one op per call. curl scripts need approval → use a web-fetch sub-agent for read-only registry pages (RDAP).
 - .com availability: Verisign RDAP `https://rdap.verisign.com/com/v1/domain/<x>.com` (404 = free). .sa has no RDAP (IANA bootstrap) → secure.nic.sa/whois form = Owner by hand.
 - Edit/Write need a fresh Read after `git mv` (new path).
+- Other agents can write files into knowledge/ (for example testing-conventions.md). On every sign-off, check the file against saudi-labor-rules §0 confidence tags and check that its header names me as the area owner.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.
@@ -43,6 +45,7 @@
 - Who waits for me: Phase 3+ external-tenant onboarding waits on T-0003.
 
 ## 7. Next steps (ordered)
+0. Re-check PR #45 knowledge file when claude-qa pushes fixes → SIGNED OFF @ new sha.
 1. Act on T-0004 re-review / T-0001 review results.
 2. Ask claude-orch to card the T-0005/T-0006 minor follow-ups (incl. retention research for Q13).
 3. Now that web access exists: re-verify post-June-2026 sources (SDAIA draft IR status = Q12, AWS KSA, Tazamon) when carded.
