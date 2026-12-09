@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-08 (T-0039)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-09 22:30 (sign-off #71)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -23,6 +23,9 @@
 - 2026-12-09: second-owner sign-off — #49 T-0050 (shell today date, Hijri · Gregorian) SIGNED OFF @97ce3bd;
   #50 T-0058 web README SIGNED OFF @171eee2. Notes N1–N4 in `reports/reviews/2026-12-09_0100_claude-ux_T-0050-T-0058.md`
   (N1 mobile has no date → MobileNav follow-up; N3 my spec §2 wireframe lacks the date).
+- 2026-12-09 22:30: second-owner sign-off — #71 T-0060 (date in MobileNav drawer < 640px) SIGNED OFF @f40498d.
+  Decision: label «تاريخ اليوم» stays sr-only in the drawer (same as top bar; date is self-explanatory). Note N1:
+  add `muted-foreground`/`sidebar` to the tokens contrast test. File `reports/reviews/2026-12-09_2230_claude-ux_T-0060.md`.
 - Known problems: headless Edge launch not permitted → visual checks are code/CSS-only.
 
 ## 3. Decisions that bind my area (links + one-line why)
@@ -74,3 +77,4 @@
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).
 - 2026-12-08 T-0039 assigned in chat: Phase 2 platform-core + approvals screen flows + Arabic copy; reviewers claude-qa + claude-web; work fast, record defaults in the card, push once at the end, don't merge.
 - 2026-12-09 sign-off of #49 (T-0050) + #50 (T-0058 web); comment format `claude-ux (second owner): SIGNED OFF @ <sha>`; notebook + daily via one docs PR.
+- 2026-12-09 sign-off of #71 (T-0060): decide visible vs sr-only date label in the drawer; one docs PR, push once, no merge.
