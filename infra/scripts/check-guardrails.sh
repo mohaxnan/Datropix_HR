@@ -24,7 +24,8 @@
 #   G11 bootstrap-migrate task: every credential via secrets.valueFrom (never a plain env value), no task role,
 #       entryPoint set, no PG*/SSL/log-level env; it runs ONLY through its Terraform state machine (pinned
 #       task-definition revision, no Overrides, no input paths); the deploy role has no ecs:RunTask, no PassRole
-#       on the bootstrap execution role, and states:* only on that state machine; no RunTask grant on any
+#       on the bootstrap execution role, and states: grants only on that state machine with actions allow-listed
+#       to StartExecution / DescribeExecution / DescribeStateMachine (no wildcard); no RunTask grant on any
 #       family wildcard; no RunTask --overrides in infra docs/scripts
 #   G12 app containers (api/worker task definitions in ecs.tf, bootstrap task) run as user "65532:65532" = the
 #       USER of backend/Dockerfile; the deploy builds linux/amd64 images and checks the same user (T-0053)
@@ -298,14 +299,20 @@ if [ -f "$bg" ] && grep -q 'bootstrap_exec_role' "$bg"; then
   done
 fi
 # Every ecs:RunTask grant names one task definition (never task-definition/* or "*"). The deploy role has NO
-# ecs:RunTask and no PassRole on the bootstrap execution role; its only bootstrap grant is states:* on the
-# bootstrap state machine. In bootstrap.tf, RunTask is the pinned revision (…bootstrap_migrate[0].arn) only.
+# ecs:RunTask and no PassRole on the bootstrap execution role; its only bootstrap grants are on the bootstrap state
+# machine, and its states: actions are allow-listed to StartExecution, DescribeExecution and DescribeStateMachine
+# (PR #107 G11-A: no write action, no wildcard). In bootstrap.tf, RunTask is the pinned revision only.
 for f in $(tf_files); do
   awk -v file="$f" -v deploy="$([ "${f##*/}" = deploy_role.tf ] && echo 1 || echo 0)" \
       -v boot="$([ "${f##*/}" = bootstrap.tf ] && echo 1 || echo 0)" '
     /^[[:space:]]*#/ { next }
-    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; run=0; wide=0; pin=0; sfn=0; sm=0; pass=0; start=NR } }
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; run=0; wide=0; pin=0; sfn=0; sm=0; pass=0; sfnbad=""; start=NR } }
     inst { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m;
+           # PR #107 G11-A: the deploy role only starts and READS the state machine. Allow-list its states: actions
+           # (exact names; any wildcard such as states:* or states:Describe* is not on the list and fails).
+           if (deploy==1) { s=$0; while (match(s, /"states:[^"]*"/)) { a=substr(s, RSTART+8, RLENGTH-9);
+             if (a!="StartExecution" && a!="DescribeExecution" && a!="DescribeStateMachine") sfnbad=sfnbad " states:" a;
+             s=substr(s, RSTART+RLENGTH) } }
            if ($0 ~ /"ecs:RunTask"|"ecs:StartTask"|"ecs:\*"/ || $0 ~ /actions[[:space:]]*=[[:space:]]*\["\*"\]/) run=1;
            if ($0 ~ /task-definition\/\*|resources[[:space:]]*=[[:space:]]*\["\*"\]/) wide=1;
            if ($0 ~ /resources[[:space:]]*=[[:space:]]*\[aws_ecs_task_definition\.bootstrap_migrate\[0\]\.arn\]/) pin=1;
@@ -318,6 +325,7 @@ for f in $(tf_files); do
              else if (run && boot==1 && !pin) { print "FAIL G11: " file ":" start ": bootstrap RunTask must be the pinned revision aws_ecs_task_definition.bootstrap_migrate[0].arn"; bad=1 }
              if (deploy==1 && pass) { print "FAIL G11: " file ":" start ": deploy role must not reference the bootstrap execution role"; bad=1 }
              if (deploy==1 && sfn && (wide || !sm)) { print "FAIL G11: " file ":" start ": deploy role states:* only on the bootstrap state machine"; bad=1 }
+             if (sfnbad != "") { print "FAIL G11: " file ":" start ": deploy role states: actions must be StartExecution, DescribeExecution or DescribeStateMachine (got" sfnbad ")"; bad=1 }
              inst=0 } }
     END { exit bad }' "$f" || fail=1
 done

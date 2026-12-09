@@ -117,6 +117,16 @@ expect 1 "G11 deploy role references the bootstrap execution role" "$d"; rm -rf 
 d=$(fresh); sed -i 's|      resources = \[aws_sfn_state_machine.bootstrap_migrate\[0\].arn\]|      resources = ["*"]|' "$d/modules/platform/deploy_role.tf"
 expect 1 "G11 deploy role may start any state machine" "$d"; rm -rf "$d"
 
+# PR #107 G11-A: the deploy role only starts + reads the state machine; its states: actions are allow-listed.
+d=$(fresh); sed -i 's|      actions   = \["states:DescribeStateMachine"\]|      actions   = ["states:DescribeStateMachine", "states:UpdateStateMachine"]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role gets a write action on the bootstrap state machine" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|      actions   = \["states:StartExecution"\]|      actions   = ["states:*"]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role gets states:* on the bootstrap state machine" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|      actions   = \["states:DescribeStateMachine"\]|      actions   = ["states:Describe*"]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role gets a states: action wildcard" "$d"; rm -rf "$d"
+
 d=$(fresh); sed -i 's|    resources = \[aws_ecs_task_definition.bootstrap_migrate\[0\].arn\]|    resources = ["arn:${local.partition}:ecs:${local.region}:${local.account_id}:task-definition/${local.bootstrap_family}:*"]|' "$d/modules/platform/bootstrap.tf"
 expect 1 "G11 state machine role may RunTask any revision of the family" "$d"; rm -rf "$d"
 

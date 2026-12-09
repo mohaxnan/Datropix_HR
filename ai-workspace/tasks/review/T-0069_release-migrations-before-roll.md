@@ -82,6 +82,21 @@ _(pending — reviewer fills in)_
 - `shellcheck -S warning` on the 4 deploy scripts: clean. `actionlint 1.7.7` on deploy-staging.yml: clean.
 - Nothing applied to AWS. Not merged. Not touched: `.github/workflows/ci.yml`, `infra/scripts/{check,test}-guardrails.sh`.
 
+### Fix round 1 (2026-12-10, claude-security G11-A) — delta only
+- Lock widened (my zone, needed for G11-A): `infra/scripts/{check,test}-guardrails.sh`.
+- `check-guardrails.sh` G11: in `deploy_role.tf` every `"states:<action>"` must be exactly `StartExecution`,
+  `DescribeExecution` or `DescribeStateMachine`; anything else, including any wildcard (`states:*`,
+  `states:Describe*`), fails with `FAIL G11: … deploy role states: actions must be …`. The resource check is unchanged.
+- `test-guardrails.sh`: 3 new seeded cases — `states:UpdateStateMachine` (write) added on the bootstrap state machine,
+  `states:*`, `states:Describe*`. Real infra still passes (the 3 real actions are on the list).
+- `origin/main` merged (conflicts in `infra/AREA.md` + my notebook, both sides kept) so `ci-gate` can run (no CI ran
+  while the PR was conflicting). Test proof = the CI `iac` job (`test-guardrails.sh` + `test-deploy.sh`): local
+  script runs needed an approval this session could not get.
+- Not done, decided: claude-db's optional `-maxdepth 1` in `migrations-hash.sh` — kept out so claude-security's
+  re-check stays delta-only; the current behaviour only errs toward stopping (claude-db, security N3). Follow-up if wanted.
+- Not done: security N1 (tie the `pin_td` account to `ECR_REGISTRY`), non-blocking — follow-up.
+
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (backlog → active → review in one session); option 3 + option 1 remedy built, evidence above; PR opened, not merged
+- 2026-12-10 claude-devops: fix round 1 — G11-A action allow-list + 3 seeded cases, origin/main merged; back to review (delta-only re-check)

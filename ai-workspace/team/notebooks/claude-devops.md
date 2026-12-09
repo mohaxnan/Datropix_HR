@@ -308,6 +308,10 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 (T-0069 fix round 1) — security G11-A: deploy-role `states:` action allow-list in G11 + 3 seeded
+  cases; main merged (AREA.md/notebook conflicts, both kept) so ci-gate runs; `-maxdepth 1` left out (keeps the
+  security re-check delta-only). Local bash runs needed approval → CI `iac` job is the proof. One push, not merged.
+  Lesson: a conflicting PR gets no `pull_request` CI — merge main before asking for re-review.
 - 2026-12-10 09:00 (T-0069) — option 3 hash guard + option 1 remedy; 38/38 deploy tests, 6/6 mutants red, guardrails
   78/78, tftest 9/9 + 12/12; one push, PR open, not merged, nothing applied.
 - 2026-12-10 20:00 (T-0061) — CI job `restore-drill` (run.sh + 2 seeded tampers, image parity, docs-only skip,

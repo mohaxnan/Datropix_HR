@@ -35,7 +35,7 @@ for these checks (issue 2026-12-09_0105) is job `iac` (T-0042).
 | I5 | Every path here has an owner (claude-devops, or claude-db for `infra/docker/postgres/**`) | job `touched-areas` + test `the real OWNERSHIP.md parses and its first row is the ** fallback` |
 | I6 | Docker work uses its own compose project and ports; never touch another agent's containers | **manual check** |
 | I7 | Paid services or a new cloud account need Owner approval (CONSTRAINTS §4) | **manual check** |
-| I8 | A release never rolls onto a schema without its migrations: `deploy.sh` stops before the state machine starts or anything rolls unless the Terraform-pinned bootstrap image carries the release's migration set; the deploy role only READS what the state machine runs (T-0069, PR #60 B1 kept) | `infra/deploy/test-deploy.sh` `guard …` cases + guardrail **G11** (deploy role `states:*` only on the bootstrap state machine, no RunTask, no bootstrap PassRole) |
+| I8 | A release never rolls onto a schema without its migrations: `deploy.sh` stops before the state machine starts or anything rolls unless the Terraform-pinned bootstrap image carries the release's migration set; the deploy role only READS what the state machine runs (T-0069, PR #60 B1 kept) | `infra/deploy/test-deploy.sh` `guard …` cases + guardrail **G11** (deploy role `states:` grants only on the bootstrap state machine and only the actions `StartExecution` / `DescribeExecution` / `DescribeStateMachine`, no wildcard; no RunTask, no bootstrap PassRole) |
 
 ## 4. How to change things safely
 - **Change the Postgres version:** one PR changes the compose image, the CI service `image:` (tag + index digest) and
