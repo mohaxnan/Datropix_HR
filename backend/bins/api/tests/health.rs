@@ -22,7 +22,7 @@ async fn health_is_200_when_the_database_answers() {
         json_body(response).await,
         serde_json::json!({
             "status": "OK",
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": api::build_info::APP_VERSION,
             "database": "OK"
         })
     );

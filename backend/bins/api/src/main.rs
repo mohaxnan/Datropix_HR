@@ -29,7 +29,7 @@ async fn main() -> ExitCode {
     tracing::info!(
         bind_addr = %config.bind_addr,
         app_env = config.runtime.app_env.as_str(),
-        version = env!("CARGO_PKG_VERSION"),
+        version = api::build_info::APP_VERSION,
         "api listening"
     );
 

@@ -28,6 +28,13 @@ COPY crates ./crates
 COPY bins ./bins
 COPY migrations ./migrations
 
+# Build identity (T-0064): the git commit SHA, served by GET /health as `version` and logged at
+# start-up. The deploy passes `--build-arg APP_VERSION=<sha>`; unset/empty → "dev". A public
+# value, not a secret. Anything but 1-64 chars of [0-9A-Za-z._-] fails the build (api
+# build_info.rs). An ARG is visible to RUN as an env var (read by option_env!) and never reaches
+# the runtime images. Declared after the COPYs so a new SHA keeps the source layers cached.
+ARG APP_VERSION=dev
+
 # Cache mounts keep the registry and target dir between builds on the same machine; they are
 # never part of an image layer. Binaries are copied OUT of the cached target dir.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \

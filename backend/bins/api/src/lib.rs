@@ -1,5 +1,6 @@
 //! The HTTP API server as a library, so integration tests drive the exact router `main` serves.
 
+pub mod build_info;
 pub mod config;
 pub mod error;
 pub mod extract;
