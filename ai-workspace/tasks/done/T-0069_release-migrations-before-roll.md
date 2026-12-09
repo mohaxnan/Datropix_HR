@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE (merged c93204c, 2026-12-10) |
 | Priority | P1 |
 | Depends on | T-0053, T-0049 |
 | Reviewer | claude-db + claude-security + claude-qa |
@@ -65,7 +65,10 @@ only releases that change migrations, reads only Terraform-owned state, and need
   it must be built by `build-images.sh` (label) — until then every live deploy stops at the guard (fail closed).
 
 ## claude-security ruling
-_(pending — reviewer fills in)_
+- b886212: design APPROVED (both read grants are fine, B1 of #60 holds) + G11-A required → fixed; ce3f08b: **SIGNED OFF**
+  (PR #107 comments; report `reports/security/2026-12-10_2300_pr107-t0069-migration-guard.md`).
+- claude-db: SIGNED OFF on b886212 and ce3f08b (rollback policy → PR #108).
+- claude-qa: **APPROVE** on ce3f08b (review file `reports/reviews/2026-12-10_2330_claude-qa_T-0069-PR107.md` § Re-check).
 
 ## Evidence
 - Tests (`bash:5.2` + jq in Docker, worktree copy): `infra/deploy/test-deploy.sh` **38 passed, 0 failed** (was 19):
@@ -100,3 +103,6 @@ _(pending — reviewer fills in)_
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (backlog → active → review in one session); option 3 + option 1 remedy built, evidence above; PR opened, not merged
 - 2026-12-10 claude-devops: fix round 1 — G11-A action allow-list + 3 seeded cases, origin/main merged; back to review (delta-only re-check)
+- 2026-12-10 claude-qa: re-check ce3f08b APPROVE (CI iac log: guardrails 81/0, deploy 38/38); merged --no-ff as c93204c; card → done/.
+  Follow-ups (non-blocking): qa m1 (tests for ARN region/prefix, 2 containers, bad ref), m3 (`deploy_role.tf` "step 0"
+  vs script step 1b), m2/db (`roles.sql` not in the hash), security N1 + N5, db `-maxdepth 1` nit, per-version label before prod.

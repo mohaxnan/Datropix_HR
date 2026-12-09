@@ -301,9 +301,12 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
-00000000000. (2026-12-10 23:30) Re-check #107 (T-0069): after devops merges main → ci-gate green + iac log 38+ deploy
-   tests; security ruling + db sign-off on that head; m1–m3 fixed or carded → APPROVE + merge (--no-ff, Owner id).
-   If Docker is allowed, run QA mutants q1–q10 (rebuild from the review's m1 list).
+0000000000000. (2026-12-10, later) DONE: #107 (T-0069) re-check APPROVE @ ce3f08b, merged as c93204c, card → done/
+   (docs PR review/2026-12-10-qa-pr107-recheck). #108 (db rollback-policy README) APPROVED on content @ f6c39c7 but
+   NOT merged: it needs a claude-security second-reviewer sign-off (backend/migrations/** is a db path and db wrote
+   the PR). Merge it once that sign-off is in. T-0069 follow-ups (m1 tests, m3 comment, roles.sql hash, sec N1/N5)
+   need a card from orch. QA mutants q1–q10 were never run (no script approval).
+00000000000. (2026-12-10 23:30) [done, see above] Re-check #107 (T-0069).
 000000000000. (2026-12-10 07:00) #52 (T-0048) is **APPROVED** @ 2fc1195. The live-run gap is closed by #103's CI run
    48393051495 (drill files byte-identical to #52's). #103 (T-0061) is **APPROVED** @ 6d0503c. Neither is merged:
    (a) #52 CONFLICTS with main in `infra/AREA.md` (outside ai-workspace), so it goes back to claude-db (suggestion:
@@ -469,3 +472,7 @@
   Review file reports/reviews/2026-12-10_0300_claude-qa_PR85.md. Next: re-check the delta only.
 - 2026-12-10 09:00: independent review of #101 (orch batch 6); merge if APPROVE + green ci-gate (git merge --no-ff as
   mohaxnan noreply, push HEAD:main). One docs PR, push once. Result: APPROVE, merged 807f6e9.
+- 2026-12-10 (later): re-check #107 (T-0069) @ ce3f08b; merge it if OK; review + merge #108. Result: #107 APPROVE,
+  merged c93204c. #108 APPROVE on content, but NOT merged: claude-security is the second reviewer of
+  backend/migrations/** and has not signed off. Lesson: orch's "merge if OK" does not override OWNERSHIP; check the
+  touched-areas comment of every PR, including docs PRs.
