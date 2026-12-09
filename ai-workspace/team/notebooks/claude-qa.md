@@ -160,6 +160,11 @@
   reading; m1 5 guard branches untested (region, prefix, arn select, container select, malformed ref), m2
   bootstrap/roles.sql outside the hash, m3 "step 0" comment. Tests NOT run by me (sandbox blocked docker run).
   Not merged. Review 2026-12-10_2330_claude-qa_T-0069-PR107.md.
+- 2026-12-10 23:50: #112 (orch batch 7: T-0048/T-0061 → done, T-0069 ✅, new T-0072/T-0073) @ 3b91c0b →
+  **CHANGES REQUESTED**: F1 T-0072 AC1 "applies migrations and exits" contradicts issue 2026-12-09_0300 (roles.sql as
+  master, SCRAM verifiers, no args, fixed TLS, ignores PG*/RUST_LOG); no binary on main does that (migrate.rs only
+  migrates). Minors: dates 2026-12-11, T-0073 "recorded" where. Rest OK (#52/#103/#107 merged; IDs free; T-0074;
+  T-0073 traces m1–m3 + db notes; no private detail). Not merged. Review 2026-12-10_2350_claude-qa_PR112-orch-batch7.md.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -301,6 +306,8 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+00000000000000. (2026-12-10 23:50) #112 delta re-check once orch fixes F1 (T-0072 AC1 → issue 2026-12-09_0300 items
+   1–7 + acceptance hint); if APPROVE + ci-gate green → merge via temp worktree (Owner merge recipe).
 0000000000000. (2026-12-10, later) DONE: #107 (T-0069) re-check APPROVE @ ce3f08b, merged as c93204c, card → done/
    (docs PR review/2026-12-10-qa-pr107-recheck). #108 (db rollback-policy README) APPROVED on content @ f6c39c7 but
    NOT merged: it needs a claude-security second-reviewer sign-off (backend/migrations/** is a db path and db wrote
