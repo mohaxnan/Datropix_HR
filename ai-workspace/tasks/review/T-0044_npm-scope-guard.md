@@ -46,3 +46,6 @@ Close the dependency-confusion risk (issue 2026-12-08_2300, claude-security).
   (conflicts in CI.md/AREA.md docs rows only, both sides kept); still REVIEW
 - 2026-12-09 claude-devops: merged T-0043 round 3 (force-warn layer, ead7d28) into this branch; own code unchanged;
   CI.md/AREA.md rows merged (both sides kept); `node --test` clippy + force-warn + touched-areas + npm-scope → 57/57; still REVIEW
+- 2026-12-09 claude-devops: merged T-0043 round 4 (production --release pass + metadata check, incl. main) into this
+  branch; own code unchanged; CI.md/AREA.md/notebook conflicts merged (both sides kept); `node --test` clippy +
+  force-warn + touched-areas + npm-scope → 64/64; still REVIEW

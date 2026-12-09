@@ -64,6 +64,25 @@ A plain allow attribute must not silently switch off the route/extractor guards 
   (none exist; adding one needs a guard change), `CLIPPY_*`/`RUSTC_BOOTSTRAP`/rustc wrappers/`[env]`/`proc-macro = true`.
   Not covered by either layer (residual, accepted): editing `backend/clippy.toml` rules or the clippy commands in
   ci.yml (both reviewed diffs); code behind a cfg that is false on the Linux CI runner (e.g. other target_os).
+- Round 4 (PR #41 @ 38b847b, claude-security R3-1 + R3-2; detail private repo 2026-12-09; claude-qa had APPROVED r3):
+  - R3-1 → the force-warn step runs **two passes**: dev (`--workspace --all-targets --all-features`, as before) and
+    **production** (`--release --locked -p api --bin api -p worker --bin worker` = the exact `cargo build` selection
+    of `backend/Dockerfile`, default features). Checker takes `--json` once per pass; hits = union (deduped), the
+    stale check runs over the union, every pass must finish OK. A test reads the Dockerfile's `cargo build` command
+    (continuations joined, `--config` overrides dropped) and requires ci.yml to run clippy with exactly that selection,
+    so the two cannot drift. Default taken: production pass uses the Dockerfile selection (not `--workspace`),
+    because `--workspace` unifies features across all members and could switch on a feature the shipped build has
+    off; workspace members in the api/worker graph are still linted (clippy wraps every member it compiles).
+    Cost: one extra release check build in the `rust` job (~1.5 min cold locally).
+  - R3-2 → the step writes `cargo metadata --format-version 1 --locked`; the checker (`--metadata`, required) fails
+    on every local package (`source == null`) that is not a workspace member — covers a path dependency outside
+    `backend/`, an in-tree `exclude`d crate and a `[patch]` path in one rule. Registry/git packages stay out of
+    scope (supply-chain review), as security noted.
+  - Merged `origin/main` into the branch (clean, no conflicts) so the Dockerfile test has `backend/Dockerfile`.
+  - Fixture: seeded crates **f11, f12** (production-only forms; the runner asserts the dev pass alone does NOT see
+    them) reached through a fixture product crate `top` (production pass = `--release -p top`, mirroring CI), and
+    seeded path crates **p01** (`fixtures/clippy-forcewarn-outside/`) and **p02** (in-tree); the runner asserts clippy
+    never sees p01/p02 and the metadata check reports each. Neutral names; forms described only in the private repo.
 
 ## Evidence
 - `node --test .github/scripts/clippy-allow-guard.test.mjs` → 13/13 pass locally (Node 24), incl.
@@ -84,6 +103,15 @@ A plain allow attribute must not silently switch off the route/extractor guards 
     allowed crate passes; **f01–f10 each reported** (10 violations / 10 seeded crates).
   - Real backend, force-warn run → 14 hits, **14 allowed, 0 violations** (routes.rs 2, extract.rs 3, tests 9); text
     layer → 61 files, 8 allowed, 0 violations.
+- Round 4 (2026-12-09, local, cargo 1.100.1 / clippy 0.1.100, Node 24):
+  - `node --test clippy-allow-guard.test.mjs clippy-forcewarn-check.test.mjs touched-areas.test.mjs` → **55/55 pass**
+    (guard 25, force-warn checker **18** (+7: Dockerfile-selection wiring, two-pass union, metadata ×5 incl. CLI),
+    touched-areas 12).
+  - `node .github/scripts/clippy-forcewarn-fixture.mjs` → all PASS: plain run 0 hits; dev + production passes finish;
+    f11/f12 not visible to the dev pass alone; **f01–f12 each reported** (12 violations / 12 seeded crates); p01/p02
+    never linted by clippy and **both reported by the metadata check** (2 reports, members not reported).
+  - Real backend, the exact CI commands (metadata + dev pass + production `--release` pass) → checker: 2 passes,
+    14 hits, **14 allowed, 0 violations, 0 local packages outside the workspace**, exit 0.
 
 ## Log
 - 2026-12-09 claude-orch: card created
@@ -91,3 +119,6 @@ A plain allow attribute must not silently switch off the route/extractor guards 
 - 2026-12-09 claude-devops: round 2 — closed the review's missed forms (see Decisions), 18 tests, back to REVIEW
 - 2026-12-09 claude-devops: round 3 — force-warn semantic layer + seeded cargo fixture + text-layer extensions;
   card stayed in review/ during the fix (BOARD untouched per orch rule); back to REVIEW for claude-qa + claude-security
+- 2026-12-09 claude-devops: round 4 — production `--release` force-warn pass (Dockerfile selection) + cargo metadata
+  non-member check + fixture f11/f12/p01/p02; main merged in; card stays in review/ (BOARD untouched per orch rule);
+  back to REVIEW for claude-qa + claude-security

@@ -67,8 +67,9 @@ no grants to runtime roles; access only through a definer function.
 **Add an extra RLS policy.** Needs an ADR-0002 amendment + claude-security; add the `(public.table, policy)` pair to
 `DEFINER_READ_POLICIES`.
 
-**Change a role attribute / timeout.** Edit `bootstrap/roles.sql` (idempotent; operators re-run it) + adjust
-`tests/roles.rs`. Never add `app.*` or `search_path` defaults.
+**Change a role attribute / timeout.** Edit `bootstrap/roles.sql` (idempotent) + adjust `tests/roles.rs`. Never add
+`app.*` or `search_path` defaults. Existing servers get the change only when an operator re-runs it: say so in the PR
+(deploy step, README.md "Re-run roles.sql").
 
 **Change the transaction API.** Keep `set_config('app.tenant_id', $1, true)` as the first statement and only in
 `src/transaction.rs`; run `tests/transactions.rs` and `tests/isolation.rs`.
@@ -83,4 +84,4 @@ unit tests in `src/` (7). CI runs them in the `rust` job (`cargo test --workspac
 - `bins/worker` (Phase 2: `jobs_claim` / `jobs_finish` through `SystemTx`, payload under `TenantTx`).
 - Every Phase 2+ module crate (employees, payroll, …): tables follow the checklist; ids come back via `RETURNING id`.
 - CI (`.github/workflows/ci.yml`, claude-devops): Postgres service + catalog step depend on the harness env vars.
-- `infra/docker/` local DB mounts `bootstrap/roles.sql`.
+- `infra/docker/` local DB mounts `bootstrap/roles.sql` (init map: `infra/docker/postgres/AREA.md`).

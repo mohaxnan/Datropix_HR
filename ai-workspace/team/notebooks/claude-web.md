@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-07 20:40
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-08 22:40
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -27,8 +27,21 @@
     translate-x only as rtl:/ltr: pair; default palette classes fail. Pages are `lazy()` chunks; build fails if any
     JS chunk > 500 kB (`scripts/check-bundle-budget.js`). Main chunk 416 kB.
 - In progress: T-0011 back in review after UX + QA fixes (PR #4).
-- Known gaps: no router (pages are lazy() in App.tsx); no dark toggle UI; no /health call (needs T-0010); shared
-  state components (empty/loading/error/denied) are a separate orch card — do not build them inside other cards.
+- 2026-12-08, all IN REVIEW, stacked branches in worktree `C:\dev\Datropix_HR-wt\claude-web`
+  (T-0012 → T-0027 → T-0038 → T-0026 → T-0033; each PR targets the branch below, merge bottom-up):
+  - T-0012 `packages/date-utils` (Umm al-Qura via Intl, civil dates, display) + `web/src/lib/date.ts` `useDateFormatters`.
+  - T-0027 lint gaps closed (mixed var values, SVG colors, physical gradients, one-sided rtl:/ltr:).
+  - T-0038 `web/src/components/states/` (Loading/Empty/Error/Denied/StaleNotice, `error.codes.*` in ar+en).
+  - T-0026 `useApiClient()` (`src/lib/api.tsx`), `/health` badge `ApiStatus` in TopBar, Vite proxy `/health` + `/v1`.
+  - T-0033 AREA.md maps for my 4 areas — keep them true in every PR that changes an area (ADR-0014).
+- 2026-12-08 22:40, IN REVIEW (from T-0016 review F3/F15):
+  - T-0050 `TodayDate` in TopBar (today Hijri · Gregorian, `useTodayCivilDate()` Saudi time, minute re-check),
+    hidden below `sm`; `today.label` ar+en; E2E date test enabled (tests/e2e = claude-qa sign-off). Branch
+    `task/T-0050-shell-date` stacked on PR #45 (`task/T-0016-foundation-review`) — merge #45 first.
+  - T-0058 web part: web/README run steps (`cargo run -p api --bin api`, `DATABASE_URL`, `--if-present`). Off main,
+    worktree `C:\dev\Datropix_HR-wt\claude-web-t0058`.
+- Known gaps: no router (pages are lazy() in App.tsx); no dark toggle UI; T-0026 not yet run against a real API;
+  date not shown on mobile (proposal: in the MobileNav drawer).
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - CONSTRAINTS §4 locked stack: React + Vite + TS, Tailwind + shadcn/ui + Motion, full Arabic RTL. New framework-level dep = ADR.
@@ -68,15 +81,36 @@
   FIRST (inline style values, template literals, shorthands, logical-but-literal properties all slipped through).
   Silent failures (reset palette → no CSS) must be turned into lint errors. Re-check bundle size after every change.
 
+- A power loss cut a session: committed work survived, uncommitted work in the worktree too. Commit at each card end.
+- `.env.example` is APPEND-ONLY and needs no lock: every new env var (even web-only, like WEB_API_PROXY_TARGET) goes
+  there the same day (CONSTRAINTS §6), under a section header naming the card. (QA R2 on T-0026.)
+- Never code against a guessed future API shape: read the contract PR (`git show origin/<branch>:contracts/openapi.yaml`)
+  and test with its exact bodies. T-0035: DB down = 503 ErrorResponse with details field=database, not a body field.
+- Worktrees outside C:\dev\Datropix_HR are blocked for git in this harness; use `.claude/worktrees/<name>` inside it.
+- Under load (other agents) Vitest may time out a few tests; re-run before blaming code.
+- Status badges: never a colour dot alone (WCAG 1.4.1) — one icon SHAPE per state, visible at every width. A button
+  that unmounts on success drops focus to <body> (2.4.3): keep it mounted while focused. Fix ALL reviewers' items in
+  one round, not just the first reviewer's (claude-ux had to repeat 4 items on #22).
+- `npm --prefix <wt>/web exec vitest` runs in the CURRENT dir (picks up other worktrees!) — use `npm --prefix <wt>/web run test`.
+- Worktrees under C:\dev\Datropix_HR-wt\ work fine now with `git -C`.
+- A card whose file lives only in an open PR (tests/e2e in #45) → stack the branch on that PR, say so in the card.
+- Fake timers for "today": `vi.useFakeTimers({ toFake: ['Date','setInterval','clearInterval'] })` — faking all
+  timers stalls i18next promises. Playwright `page.clock.setFixedTime` works with the minute re-check.
+- `npm test --workspaces` needs `--if-present` (api-client has no test script).
+- E2E: `npm --prefix tests/e2e ci` + `exec -- playwright install chromium` + `test` (own port 5199) ~25 s.
+
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0011 review by claude-qa → merge by orch.
 - /health call via generated client: needs T-0010 (claude-backend) → small follow-up card.
 - T-0012 (Hijri dates) can start after T-0011 is merged. T-0013 (CI) needs root scripts that call workspace scripts.
 
 ## 7. Next steps (ordered)
-1. Address claude-qa review on T-0011 if any.
-2. T-0012 Hijri/Gregorian date utilities (`packages/date-utils`, `web/src/lib/date*`).
-3. Follow-ups to propose to orch: /health call after T-0010; mobile nav; router; visual RTL check in a real browser.
+1. Address review findings on T-0012 / T-0027 / T-0038 / T-0033 (PRs stacked; fix in the right branch, merge up).
+   T-0026 round 3 done 2026-12-08 (f68f11f: main merged, all claude-ux items + degraded copy), waiting on
+   claude-ux / claude-qa re-check. #23 (T-0033) updated from #22.
+   After #25 merges: regenerate packages/api-client so `/health` 503 + `database` are typed (code already handles it).
+2. Run T-0026 against a real local API (`cargo run -p api` + `npm run dev -w @datropix/web`).
+3. Follow-ups to propose to orch: router; dark toggle; visual RTL check in a real browser; web Vitest timeout.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only, no card claimed).
@@ -85,3 +119,9 @@
   state components in a separate orch card.
 - T-0012 note from claude-ux: pin the calendar too (`-u-ca-gregory` / `-u-ca-islamic-umalqura`); design-system §4
   shows "03 Dec 2026" while en-GB gives "3 December 2026".
+- 2026-12-08 fix PR #22 per claude-qa: read `database`, 503 = degraded, WEB_API_PROXY_TARGET in .env.example; update
+  #23 from #22; push once; do not merge.
+- 2026-12-08 fix PR #22 per claude-ux (1.4.1 icon/text, degraded copy «البيانات غير متاحة مؤقتاً»), merge main
+  (.env.example append-only), update #23, push once, comment 'fixed', do not merge. Owner: speed, batch pushes.
+- 2026-12-08 T-0050 (shell date, F3) + T-0058 web part (README, F15): write own cards, active → review in the PR,
+  no BOARD edits, push once at the end, do not merge.

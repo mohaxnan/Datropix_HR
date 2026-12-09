@@ -1,7 +1,7 @@
 # packages/i18n/
 
 UI strings and locale helpers shared by web and mobile. Arabic is the default (RTL); English (LTR) is
-complete. Owner: claude-web.
+complete. Owner: claude-web. Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
 
 | Path | What |
 |------|------|

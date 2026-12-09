@@ -21,7 +21,7 @@ Present on `main` (2026-12-08):
 | `infra/scripts/validate.sh`, `check-guardrails.sh`, `test-guardrails.sh` (T-0014) | offline checks: terraform fmt/validate/test; guardrails G1–G10; seeded-violation tests |
 
 Nothing planned beyond the present list; the next infra pieces come as issues (2026-12-08_1200 deploy workflow,
-2026-12-09_0100 DB bootstrap task, 2026-12-09_0105 CI job for these checks).
+2026-12-09_0100 DB bootstrap task); the CI job for these checks (issue 2026-12-09_0105) is job `iac` (T-0042).
 
 ## 3. Invariants (must never break)
 | # | Invariant | Guarded by |
@@ -49,9 +49,11 @@ Nothing planned beyond the present list; the next infra pieces come as issues (2
 | `private-paths` job, step "No private file is tracked in the public tree" | `.github/workflows/ci.yml` | every CI run |
 | `touched-areas` job + `the real OWNERSHIP.md parses and its first row is the ** fallback` | `.github/scripts/touched-areas.test.mjs` | `node --test .github/scripts/touched-areas.test.mjs` |
 | `rust` job step "PostgreSQL service is up, reachable and the pinned version" | `.github/workflows/ci.yml` | every CI run that needs `rust` |
-| `terraform fmt -check`, `init -backend=false`, `validate`, `terraform test` (mock providers) per env root | `infra/scripts/validate.sh` | `bash infra/scripts/validate.sh` (Docker, offline) |
-| guardrails G1–G10 + one seeded violation per check | `infra/scripts/check-guardrails.sh`, `infra/scripts/test-guardrails.sh` | `bash infra/scripts/test-guardrails.sh` (or the `bash:5.2` image) |
-These IaC checks do NOT run in CI yet → issue 2026-12-09_0105 (offline CI job on PRs touching `infra/**`).
+| `terraform fmt -check`, `init -backend=false`, `validate`, `terraform test` (mock providers) per env root | `infra/scripts/validate.sh` + CI job `iac` | `bash infra/scripts/validate.sh` (Docker, offline) · CI: every run where `infra/` or `ci.yml` changed |
+| guardrails G1–G10 + one seeded violation per check | `infra/scripts/check-guardrails.sh`, `infra/scripts/test-guardrails.sh` | `bash infra/scripts/test-guardrails.sh` (or the `bash:5.2` image) · CI: job `iac`, same trigger |
+These IaC checks run in CI (T-0042): job `iac` in `.github/workflows/ci.yml`, fully offline (no cloud credentials,
+`init -backend=false`, mock providers), required by `ci-gate`; when nothing under `infra/` (or `ci.yml`) changed,
+`ci-gate` lists `iac` as NOT NEEDED, not as passed.
 
 ## 6. Dependents
 - **Developers and every agent running the backend locally:** `infra/docker/docker-compose.yml` (project

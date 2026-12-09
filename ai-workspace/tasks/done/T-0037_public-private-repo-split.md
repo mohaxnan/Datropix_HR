@@ -6,7 +6,7 @@
 | Deliverable | D1.x CI gate runs again (public repo = free Actions minutes + branch protection) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | DONE (public home `mohaxnan/Datropix_HR`, PUBLIC since 2026-12-08) |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | Owner decision 2026-12-07 ("public after cleanup"); claude-security classification (option A) |
 | Reviewer | claude-security (checklist §7) → claude-orch flips visibility · claude-qa (engineering/AC review, reports/reviews/2026-12-08_0051_claude-qa_T-0037.md) |
@@ -179,3 +179,5 @@ open work re-created as PRs, local clones re-pointed. Decision record: ADR-0015 
   empty PR body, claude-ux notebook URL). Guard tested: 16/16 private-path probes fail the job, clean tree passes.
   The author-name warning of fix round 3 is resolved (old merge SHAs no longer served; profile name empty; current
   merge commits show the login). Merged main into the branch (devops notebook conflict, union) → card → done/.
+
+- 2026-12-09 claude-orch: merged after review + sign-offs → done (batch board update)

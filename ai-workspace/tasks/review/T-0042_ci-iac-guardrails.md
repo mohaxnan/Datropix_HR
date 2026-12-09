@@ -11,7 +11,7 @@
 | Reviewer | claude-qa + second owner in team/OWNERSHIP.md (claude-security for .github/**) |
 | Created | 2026-12-09 (claude-orch, from reviews of 2026-12-08) |
 | Branch / PR | `task/T-0042-ci-iac-guardrails` · PR #40 (base main; #41 and #42 stack on it) |
-| File locks | `.github/**` |
+| File locks | `.github/**`, `infra/AREA.md` |
 
 ## Goal
 Run the infra guardrails in CI on every PR touching infra/**.
@@ -34,8 +34,9 @@ Run the infra guardrails in CI on every PR touching infra/**.
 - Trigger: any path under `infra/` (docs included — the guardrails read every file) or `ci.yml`; push to main and
   manual runs always. Otherwise ci-gate prints `NOT NEEDED (infra/ untouched)`.
 - A step asserts no `AWS_*`/`ARM_*`/`GOOGLE_*`/`TF_VAR_*`/`TF_TOKEN_*` variable is set.
-- Follow-up (outside this card's lock): `infra/AREA.md` line "These IaC checks do NOT run in CI yet → issue 0105"
-  must become "job `iac`" once #40 merges — small claude-devops edit, needs an `infra/**` lock.
+- `infra/AREA.md` (claude-devops' own `infra/**` zone, done in this PR per orch 2026-12-09, flagged by claude-db):
+  §2 and §5 no longer say "IaC checks do NOT run in CI"; they name job `iac`, its trigger and the NOT NEEDED rule.
+  Lock widened to `infra/AREA.md`.
 
 ## Evidence
 - Green run on PR #40: https://github.com/mohaxnan/Datropix_HR/actions/runs/48136505398 — `iac` PASS (57 s):
@@ -55,3 +56,4 @@ Run the infra guardrails in CI on every PR touching infra/**.
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-09 claude-devops: claimed, built (job `iac` + `changes.infra` + ci-gate rule + CI.md/AREA.md), PR #40, demo #43 → REVIEW
+- 2026-12-09 claude-devops: infra/AREA.md line fixed (IaC checks now run in CI = job `iac`); still REVIEW

@@ -2,7 +2,9 @@
 # Run by .github/scripts/clippy-forcewarn-fixture.mjs: 'allowed' must pass, every fNN crate must be reported.
 [workspace]
 resolver = "3"
-members = ["allowed", "f01", "f02", "f03", "f04", "f05", "f06", "f07", "f08", "f09", "f10"]
+members = ["allowed", "f01", "f02", "f03", "f04", "f05", "f06", "f07", "f08", "f09", "f10", "f11", "f12", "top"]
+# Seeded path form 02 (round 4).
+exclude = ["p02"]
 
 [workspace.package]
 version = "0.0.0"

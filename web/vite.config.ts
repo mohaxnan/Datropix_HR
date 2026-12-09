@@ -4,11 +4,18 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
+// The browser calls the API on the web origin (no CORS, no API address in the bundle).
+// `vite dev` / `vite preview` forward API paths to the local API (default = the API's default bind address).
+const apiProxyTarget = process.env.WEB_API_PROXY_TARGET ?? 'http://127.0.0.1:8080';
+const apiProxy = { '/health': apiProxyTarget, '/v1': apiProxyTarget };
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
+  server: { proxy: apiProxy },
+  preview: { proxy: apiProxy },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
