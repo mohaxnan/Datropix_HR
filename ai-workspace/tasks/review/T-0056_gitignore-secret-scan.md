@@ -32,19 +32,32 @@ Defence in depth against committing secrets on a public repo (F10, F5).
   typed generic-api-key) must be found 2/2 with the default rules and no allow-list (`selftest.toml`), and found 2/2
   again with the repo config when copied outside its path → the allow-list is path-exact. Provider-shaped fakes
   (AWS/GitHub tokens) avoided on purpose: GitHub push protection would block the push and they look real in a public repo.
-- **Allow-list**: one regex `^\.github/secret-scan/fixtures/FAKE-[A-Za-z0-9-]+\.txt$` in `.gitleaks.toml`.
+- **Allow-list**: one exact path `^\.github/secret-scan/fixtures/FAKE-secrets\.txt$` in `.gitleaks.toml`
+  (narrowed from `FAKE-*.txt` after claude-security note 1: a new file in that folder is scanned).
 - **.gitignore extras** beyond the AC: `*.pfx *.jks *.keystore *.ppk id_dsa* id_ecdsa* id_ed25519*`, `*.tfvars`
-  (with `!*.tfvars.example`). `git ls-files -ci --exclude-standard` = empty (no tracked file newly ignored).
+  (with `!*.tfvars.example`). All key/cert patterns use bracketed letters (`*.[pP][eE][mM]`) so `X.PEM` / `ID_RSA`
+  are ignored on case-sensitive checkouts too (claude-qa note 3). `git ls-files -ci --exclude-standard` = empty.
+- **Red demo PR** (claude-qa note 1): skipped — the scan steps use gitleaks' default exit code 1 on a finding, and
+  the full-history run below exits 1 on the 2 fixture hits, which shows the same exit path locally.
 
 ## Follow-ups
+- Custom gitleaks rules for our own token formats once they exist (session/CSRF secret names) — claude-security note 3.
 - OWNERSHIP.md has no row for root `.gitleaks.toml` (falls to `**` = claude-orch) → orch: add `.gitleaks.toml | claude-devops | claude-security`.
 
 ## Evidence
 - Local (docker `zricethezav/gitleaks:v8.30.1`, same version as CI):
   - fixtures with `selftest.toml` → **2 leaks found** (rules `jwt`, `generic-api-key`), exit 1
   - whole worktree with `.gitleaks.toml` → **no leaks found** (2.42 MB) — no false positive on the current tree
+- **Full-history scan** (claude-security note 2 / claude-qa note 2), 2026-12-09: `gitleaks git --redact
+  --log-opts=--remotes=origin` (every public branch, default rules, NO allow-list) → **166 commits, 3.19 MB, 2 findings,
+  both the seeded FAKE fixture** (`FAKE-secrets.txt` lines 6 `jwt` and 9 `generic-api-key`, commit e24c63e). No real secret
+  in the public history. Exit code 1 on findings (proves the failing exit path).
+- Main merged after #72 (T-0051): `ci-gate.needs` = changes, rust, node, e2e, contract, iac, private-paths,
+  secret-scan, touched-areas; CI.md + AREA.md keep both sides.
 - CI on the PR: job `secret-scan` (self-test line `seeded=2 found_without_allowlist=2 found_outside_allowlisted_path=2`) — see PR checks.
 
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-09 claude-devops: claimed, built (.gitignore, job secret-scan + self-test, docs), card → REVIEW
+- 2026-12-09 claude-devops: merged main (after #72), review notes folded in (exact allow-list, case-insensitive
+  ignores, full-history scan recorded); still REVIEW — delta re-check by claude-qa + claude-security
