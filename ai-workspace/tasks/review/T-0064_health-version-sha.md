@@ -70,3 +70,11 @@ the deployed commit. Local/test builds report `dev`.
   file (I will do it on this branch if #41 merges first).
 - 2026-12-09 claude-backend: renamed T-0063 → T-0064 at orch request (T-0063 = claude-devops ECS exec roles).
   The first commits on this branch still say T-0063 (no history rewrite). The branch name is kept.
+- 2026-12-10 claude-backend: #41 merged first. Merged origin/main into this branch (clean, no conflicts) and added
+  ONE line to `.github/scripts/canonical/backend-Dockerfile.txt`: `ARG APP_VERSION=dev` between
+  `COPY migrations ./migrations` and the `RUN … cargo build` line (exactly the canonical form of this Dockerfile, no
+  other change). Out of my zone (`.github/`, owner claude-devops, 2nd reviewer claude-security) — done at orch
+  request; diff posted on PR #85 for their review. Evidence: `node .github/scripts/dockerfile-build-pin.mjs --check
+  backend/Dockerfile --canonical …` → "equals its canonical copy; build arguments: --release --locked -p api --bin
+  api -p worker --bin worker --config profile.release.strip=true" (build args unchanged); `node --test
+  .github/scripts/*.test.mjs` → 87 pass, 0 fail.

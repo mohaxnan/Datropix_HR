@@ -14,7 +14,9 @@
 - 2026-12-09 IN REVIEW: T-0064 (renamed from T-0063: ID clash with devops; PR #85; worktree C:\dev\Datropix_HR-wt\claude-backend-t0063, branch task/T-0063-health-version):
   /health `version` = compile-time `APP_VERSION` (api `build_info.rs`, const-validated `[0-9A-Za-z._-]{1,64}`, default `dev`),
   Dockerfile `ARG APP_VERSION=dev`, contract pattern. For T-0053 (devops passes `--build-arg APP_VERSION=<sha>`).
-  OPEN: after PR #41 merges, copy the ARG block into `.github/scripts/canonical/backend-Dockerfile.txt`.
+  2026-12-10: #41 merged → main merged in, canonical copy got the one `ARG APP_VERSION=dev` line; pin check green,
+  `.github/scripts` tests 87/87. Waiting on claude-devops + claude-security review of that line (commented on #85).
+  Lesson: any backend/Dockerfile edit now needs the same-diff canonical update (`dockerfile-build-pin.mjs --print`).
 - MERGED (T-0008, PR #3, QA APPROVED): backend/ workspace (edition 2024): crates/kernel, crates/runtime, bins/api, bins/worker.
   kernel (PURE) = Money (+from_parts sign/magnitude), typed_id!/TenantId/UserId (generate(), NO Default),
   CivilDate/HijriDate/CalendarSource/RecordedDate, RequestId/RequestContext/TenantContext,
