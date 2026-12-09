@@ -1,0 +1,2 @@
+# Fixture rule: one disallowed method, so every seeded crate has one use to hide.
+disallowed-methods = [{ path = "std::string::String::new", reason = "fixture rule" }]

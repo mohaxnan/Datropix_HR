@@ -24,6 +24,22 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   RUST_BACKTRACE: "1"
+  # T-0043: the route rule (T-0031) and the extractor rule (T-0025) are clippy disallowed_methods /
+  # disallowed_types in backend/clippy.toml. Only the files below may use those items / switch the lints off.
+  # THE ALLOW-LIST LIVES HERE ON PURPOSE: a new line is a visible diff that needs claude-devops AND
+  # claude-security sign-off. Read by BOTH layers of the guard:
+  #   text guard  (repo-guards job, clippy-allow-guard.mjs): switch-off attributes, max=<n> per file
+  #   force-warn  (rust job, clippy-forcewarn-check.mjs): every use clippy sees, sites=<n> per file
+  # Groups (clippy::all, clippy::style, rustc `warnings`), macro-built lint attributes, #[path], include!,
+  # cfg(clippy), *.toml switch-offs, extra clippy.toml and .cargo/config files are never allowed.
+  # Format: <glob> = <lint>[, <lint>] [max=<n>] [sites=<n>]   (see .github/scripts/clippy-allow-guard.mjs)
+  CLIPPY_ALLOW_LIST: |
+    # test-only probe routers and extractor tests
+    backend/bins/api/tests/** = disallowed_methods, disallowed_types
+    # finish(): the ONE place that sets the standard 404/405 fallbacks (T-0031 review M1)
+    backend/bins/api/src/routes.rs = disallowed_methods max=1 sites=2
+    # the only module allowed to wrap axum's Json/Path/Query (T-0025), one inner attribute
+    backend/bins/api/src/extract.rs = disallowed_types max=1 sites=3
 
 defaults:
   run:
@@ -172,6 +188,39 @@ jobs:
       - name: Clippy (warnings are errors)
         working-directory: backend
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      # T-0043 semantic layer (round 3): force-warn cannot be switched off by any attribute, [lints] table,
+      # -A flag, macro, include! or spelling, so every use of a disallowed method/type is reported; the checker
+      # fails on any use outside CLIPPY_ALLOW_LIST (workflow env), on a stale entry and on a failed run.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # Round 4: two passes, because force-warn only sees code the linted configuration compiles —
+      #   dev pass:        --all-targets --all-features (tests, every feature)
+      #   production pass: the exact `cargo build` selection of backend/Dockerfile (--release, its packages/bins,
+      #                    its features), so cfg(not(debug_assertions)) / default-feature-only code is linted too.
+      # Round 5: the production pass repeats the Dockerfile command token for token (--config included).
+      # Round 6: backend/Dockerfile must EQUAL .github/scripts/canonical/backend-Dockerfile.txt (allow-list; only
+      #   comments/blank lines/trailing spaces may differ) — job repo-guards, step "Dockerfile build pin". Any build
+      #   shape change updates that copy (and this command, if the cargo build line changed) in the same diff.
+      # cargo metadata: every local (path) crate must be a workspace member, or clippy never lints it.
+      - name: Clippy force-warn — disallowed_* used only in allow-listed files
+        working-directory: backend
+        run: |
+          dev="$RUNNER_TEMP/clippy-forcewarn-dev.json"
+          prod="$RUNNER_TEMP/clippy-forcewarn-release.json"
+          meta="$RUNNER_TEMP/cargo-metadata.json"
+          cargo metadata --format-version 1 --locked > "$meta"
+          cargo clippy --workspace --all-targets --all-features --locked --message-format=json \
+            -- --force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types > "$dev"
+          cargo clippy --release --locked -p api --bin api -p worker --bin worker --config profile.release.strip=true --message-format=json \
+            -- --force-warn clippy::disallowed_methods --force-warn clippy::disallowed_types > "$prod"
+          node ../.github/scripts/clippy-forcewarn-check.mjs --json "$dev" --json "$prod" --metadata "$meta" \
+            --workspace . --repo ..
+
+      - name: Force-warn layer proof — seeded fixture (every hidden form reported incl. release-only code and non-member path crates; the allowed use passes)
+        run: node .github/scripts/clippy-forcewarn-fixture.mjs
 
       - name: Test
         working-directory: backend
@@ -486,6 +535,32 @@ jobs:
           echo "### Guardrails: $(tail -n1 "$RUNNER_TEMP/guardrails.log")" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
+  # Cheap source guards that read files only (no build, no install). Always run.
+  repo-guards:
+    name: repo-guards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Guard script tests (clippy allow guard, text + force-warn layers)
+        run: node --test .github/scripts/clippy-allow-guard.test.mjs .github/scripts/clippy-forcewarn-check.test.mjs
+
+      # T-0043 round 6: the image build may compile only what the production clippy pass lints. Allow-list: the
+      # Dockerfile equals its committed canonical copy (owner claude-devops, second reviewer claude-security).
+      - name: Dockerfile build pin — backend/Dockerfile equals its canonical copy
+        run: node .github/scripts/dockerfile-build-pin.mjs --check backend/Dockerfile --canonical .github/scripts/canonical/backend-Dockerfile.txt
+
+      # T-0043 text layer; allow-list = workflow-level env CLIPPY_ALLOW_LIST (top of this file).
+      - name: No new allow(clippy::disallowed_*) in backend/ (text layer)
+        run: node .github/scripts/clippy-allow-guard.mjs --root backend --repo .
+
   # Public-repo guard (T-0037, ADR-0015): files that live ONLY in the private companion repo
   # (MOHAM-ALT/Datropix_HR-private) must never be tracked here. See ai-workspace/PRIVATE-REPO.md.
   # Patterns are extended regexes over `git ls-files` output. Do not weaken this list; remove the file instead.
@@ -609,7 +684,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, node, e2e, contract, iac, private-paths, touched-areas]
+    needs: [changes, rust, node, e2e, contract, iac, repo-guards, private-paths, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
