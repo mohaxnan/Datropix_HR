@@ -527,7 +527,7 @@ jobs:
             echo "| \`$dir\` | ok ($lockmsg) | PASS | $tested |" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      - name: Guardrails G1–G12 (real infra passes, every seeded violation fails)
+      - name: Guardrails G1–G13 (real infra passes, every seeded violation fails)
         run: |
           set +e
           bash infra/scripts/test-guardrails.sh | tee "$RUNNER_TEMP/guardrails.log"

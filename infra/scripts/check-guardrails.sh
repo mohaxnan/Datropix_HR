@@ -28,6 +28,11 @@
 #       family wildcard; no RunTask --overrides in infra docs/scripts
 #   G12 app containers (api/worker task definitions in ecs.tf, bootstrap task) run as user "65532:65532" = the
 #       USER of backend/Dockerfile; the deploy builds linux/amd64 images and checks the same user (T-0053)
+#   G13 the migrator DB URL (app/migrator-database-url, role app_migrator) is reachable ONLY by the bootstrap task:
+#       no Allow statement outside bootstrap.tf's bootstrap_execution policy names it; no Allow on every app/*
+#       secret at once (for-loop / values() / splat / wildcard ARN); no container outside bootstrap.tf maps it;
+#       execution roles are per service and the deploy role passes only local.deploy_services roles; production
+#       alerts on any other read (T-0063)
 set -uo pipefail
 
 root="${1:-infra}"
@@ -340,6 +345,62 @@ done
 if [ -f "$root/deploy/build-images.sh" ]; then
   grep -q -- '--platform linux/amd64' "$root/deploy/build-images.sh" \
     || bad G12 "deploy/build-images.sh must build --platform linux/amd64 (task definitions run X86_64)"
+fi
+
+# --- G13 --- migrator URL only for the bootstrap task (T-0063, issue 2026-12-10_0030)
+mig='app/migrator-database-url|migrator[-_]database[-_]url|migrator_url'
+for f in $(tf_files); do
+  awk -v file="$f" -v mig="$mig" -v boot="$([ "${f##*/}" = bootstrap.tf ] && echo 1 || echo 0)" '
+    /^[[:space:]]*#/ { next }
+    /^data "aws_iam_policy_document" "/ { doc=$0 }
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; deny=0; m=0; all=0; gsv=0; start=NR } }
+    inst { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); depth+=n-c;
+           if ($0 ~ /effect[[:space:]]*=[[:space:]]*"Deny"/) deny=1;
+           if ($0 ~ mig) m=1;
+           if ($0 ~ /"secretsmanager:(GetSecretValue|\*)"|"\*"\]/) gsv=1;
+           if ($0 ~ /for[[:space:]]+[a-z_]+(,[[:space:]]*[a-z_]+)?[[:space:]]+in[[:space:]]+aws_secretsmanager_secret\.app|values\(aws_secretsmanager_secret\.app\)|aws_secretsmanager_secret\.app\[\*\]|secret:[^"]*\/app\/\*|secret:\*/) all=1;
+           if (depth<=0 && (n>0||c>0)) {
+             if (m && !deny && !(boot==1 && doc ~ /"bootstrap_execution"/)) { print "FAIL G13: " file ":" start ": Allow statement names the migrator URL outside the bootstrap execution policy"; bad=1 }
+             if (all && gsv && !deny) { print "FAIL G13: " file ":" start ": secret read on every app/* secret at once (would include the migrator URL)"; bad=1 }
+             inst=0 } }
+    END { exit bad }' "$f" || fail=1
+  # Container definitions: only bootstrap.tf may map the migrator URL into a container.
+  if [ "${f##*/}" != bootstrap.tf ]; then
+    hits=$(grep -nE '^[^#]*valueFrom[^#]*('"$mig"')' "$f" || true)
+    [ -z "$hits" ] || bad G13 "a container outside bootstrap.tf gets the migrator URL:
+$f: $hits"
+  fi
+done
+ecs="$root/modules/platform/ecs.tf"
+if [ -f "$ecs" ]; then
+  awk '/^[[:space:]]*#/ { next } /resource "aws_iam_role" "execution"/ { inb=1; d=0 }
+       inb { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); d+=n-c; if ($0 ~ /for_each[[:space:]]*=/) fe=1; if (d<=0 && (n>0||c>0)) inb=0 }
+       END { exit fe ? 0 : 1 }' "$ecs" \
+    || bad G13 "ecs.tf: aws_iam_role.execution must be one role per service (for_each), not one shared role"
+  grep -Eq 'execution_role_arn[[:space:]]*=[[:space:]]*aws_iam_role\.execution\[each\.key\]\.arn' "$ecs" \
+    || bad G13 "ecs.tf: each service task definition must use its own execution role (aws_iam_role.execution[each.key])"
+  grep -Eq 'sid[[:space:]]*=[[:space:]]*"NeverTheMigratorUrl"' "$ecs" \
+    || bad G13 "ecs.tf: service execution roles must carry the explicit Deny NeverTheMigratorUrl"
+fi
+dr="$root/modules/platform/deploy_role.tf"
+if [ -f "$dr" ]; then
+  awk '/^[[:space:]]*#/ { next }
+       /statement[[:space:]]*\{/ { if (!inst) { inst=1; d=0; pass=0; ok=0; loose=0; start=NR } }
+       inst { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); d+=n-c;
+              if ($0 ~ /"iam:PassRole"|"iam:\*"/) pass=1;
+              if ($0 ~ /local\.deploy_services/) ok=1;
+              if ($0 ~ /for[[:space:]]+[a-z_]+(,[[:space:]]*[a-z_]+)?[[:space:]]+in[[:space:]]+aws_iam_role\.|values\(aws_iam_role\.|aws_iam_role\.[a-z_]+\[\*\]|role\/\*|resources[[:space:]]*=[[:space:]]*\["\*"\]/) loose=1;
+              if (d<=0 && (n>0||c>0)) {
+                if (pass && (!ok || loose)) { print "FAIL G13: deploy_role.tf:" start ": iam:PassRole must list only local.deploy_services roles (no loop over every role, no wildcard)"; bad=1 }
+                inst=0 } }
+       END { exit bad }' "$dr" || fail=1
+fi
+bg="$production/break_glass.tf"
+if [ -d "$production" ]; then
+  grep -Eq 'resource "aws_cloudwatch_event_rule" "migrator_url_read"' "$bg" 2>/dev/null \
+    || bad G13 "production must alert on reads of the migrator URL (rule migrator_url_read)"
+  grep -Eq '=[[:space:]]*aws_cloudwatch_event_rule\.migrator_url_read\.name' "$bg" 2>/dev/null \
+    || bad G13 "production rule migrator_url_read has no alert target"
 fi
 
 if [ "$fail" -eq 0 ]; then say "guardrails: all checks passed ($root)"; fi
