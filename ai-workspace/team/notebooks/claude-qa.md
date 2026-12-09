@@ -151,6 +151,10 @@
   Security signed off both. After #85 (f4ec839): merged #90 → 5261aea, #91 → 99640d9 (devops notebook conflict, union).
   #91 base = T-0053 branch → fast-forwarded it to 7308ced so GitHub shows MERGED. Minors n1 (/health in dry-run), n2.
   Lesson: worktrees outside the repo root AND Write under .git/ are blocked → plumbing (merge-tree/mktree/commit-tree).
+- 2026-12-10 09:00: #101 orch batch 6 APPROVE @ 591b3fd → merged 807f6e9. Checked: #90/#73/#74/#91/#85 MERGED; T-0069
+  (issue 0700), T-0070 (security 0400 A1 decision), T-0071 (security #91 N1–N3, #90 N1–N2, qa 91-m1..m3) trace + testable;
+  T-0069..71 unused; next free T-0072. Non-blocking for T-0070: n1 add rolloutState=COMPLETED, n2 backend part for
+  APP_ENV=production. Comment issuecomment-7563868576.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -442,3 +446,5 @@
   canonical Dockerfile). Result: CHANGES REQUESTED — R1 #41 is already merged, so #85 fails the Dockerfile build pin
   (one canonical line `ARG APP_VERSION=dev` fixes it, proved locally); R2 card ID T-0063 → T-0064. Code itself OK.
   Review file reports/reviews/2026-12-10_0300_claude-qa_PR85.md. Next: re-check the delta only.
+- 2026-12-10 09:00: independent review of #101 (orch batch 6); merge if APPROVE + green ci-gate (git merge --no-ff as
+  mohaxnan noreply, push HEAD:main). One docs PR, push once. Result: APPROVE, merged 807f6e9.
