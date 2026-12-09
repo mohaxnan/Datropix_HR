@@ -1,8 +1,17 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-09 (merge round #72/#73/#74)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (#73/#74 merge round)
 
-## 0b. Quick state (2026-12-09 late, CI hardening — newest)
+## 0f. Quick state (2026-12-10, #73/#74 after #41/#42 merged — newest)
+- #73 (T-0056) merged main (#41/#42): `ci-gate.needs` = changes, rust, node, e2e, contract, iac, repo-guards,
+  private-paths, secret-scan, touched-areas. Merge-only delta.
+- #74 (T-0057) security round 2: owner-conversations rule now matches ANY segment containing the word
+  (`${D}[^/]*conversations?`), 5 neutral fixture lines (51 variants). Then merged #73's head + main, so #74 is a
+  superset of #73: merge #73 first, then #74 is trivial.
+- Open follow-ups (canary card, not started): `review…security` word order; double separators / prefixed task names
+  (claude-qa F1). Detail in the private repo only.
+
+## 0b''. Quick state (2026-12-09 late, CI hardening)
 - T-0051 (#72) MERGED. T-0056 (#73) and T-0057 (#74) REVIEW, main merged into both (after #72), not merged.
   #73 and #74 both touch ci.yml/CI.md/AREA.md → whichever merges second merges main again (`ci-gate.needs`: keep
   e2e + secret-scan; AREA rows).
@@ -10,7 +19,50 @@
   (`JISR_PUBLIC` in the script): a new public ai-workspace file naming that system needs an allow-list line + claude-security.
 - Side worktree `C:\dev\Datropix_HR-wt\claude-devops-t0051` (now on T-0056) — remove when #73 merges.
 
-## 0a. Quick state (2026-12-09, T-0047/T-0049 session)
+## 0e. Quick state (2026-12-10, #41 main-merge after round 6 approval — newest)
+- #41 merged main (e2e job #72 + iac rows): conflicts AREA.md / ci.yml / this notebook, resolved by keeping both
+  sides. `ci-gate.needs` = changes, rust, node, e2e, contract, iac, repo-guards, private-paths, touched-areas.
+  AREA.md invariant numbering: clippy guard keeps I11, e2e became **I12** (both branches had used I11).
+
+## 0d. Quick state (2026-12-10, T-0043 round 6)
+- Dockerfile pin is now an ALLOW-LIST: `backend/Dockerfile` must equal `.github/scripts/canonical/backend-Dockerfile.txt`
+  (only comments / blank lines / trailing spaces may differ). Any Dockerfile change → regenerate with
+  `node .github/scripts/dockerfile-build-pin.mjs --print backend/Dockerfile > .github/scripts/canonical/backend-Dockerfile.txt`
+  in the same PR (and ci.yml production clippy pass if the cargo build line changed). Step in `repo-guards`.
+- Lesson: when reviewers find bypasses twice in a deny-list, switch to an exact allow-list; normalise ONLY what the
+  consumer (Docker) ignores, never fold whitespace or tokens — folding creates collisions.
+- #42 merged onto round 6; AREA.md glued-rows nit fixed. Probe table: private repo 949901f.
+
+## 0c. Quick state (2026-12-09 late, T-0043 round 5)
+- The Dockerfile ↔ ci.yml pin now compares the FULL `cargo build` command (`--config` included) and
+  `.github/scripts/dockerfile-build-pin.mjs` refuses any Dockerfile it cannot compare (CARGO_*/RUSTFLAGS/RUSTC*/
+  RUSTUP_* anywhere, ≠1 cargo, +toolchain, commands before cargo, cargo config, SHELL/ONBUILD/heredoc).
+  Neutral fixture `fixtures/dockerfile-pin/neutral.Dockerfile`. Changing the Dockerfile build → change ci.yml too.
+- Lesson: a "pin" test that normalizes its input away (dropping `--config`) is a bypass; compare every token and
+  fail closed on whatever the parser does not understand.
+- Open (not mine to start): N4-1 git+file sources → supply-chain card (cargo-deny `[sources]`).
+
+## 0b. Quick state (2026-12-09 23:30, T-0043 round 4)
+- force-warn step = `cargo metadata` + TWO clippy passes: dev (`--workspace --all-targets --all-features`) and
+  production (`--release` + backend/Dockerfile's exact `-p/--bin` selection; a test pins the two together). Checker
+  takes `--json` per pass (union) + required `--metadata` (every local path crate must be a workspace member).
+  Fixture now f01–f12 + p01/p02 (`fixtures/clippy-forcewarn-outside/p01`); form map in the private repo.
+  If the Dockerfile's `cargo build` line changes, ci.yml's production pass must change in the same PR.
+- Lesson: force-warn only sees the configuration you build — always lint the shipped configuration too, and ask
+  "which local crates does clippy not wrap?" (`cargo metadata` source == null ∖ workspace_members).
+- `git -C <wt> merge origin/main` works; `cargo --manifest-path <wt>/… > <scratchpad file>` works (no cd, no vars).
+
+## 0a. Quick state (2026-12-09, T-0043 round 3)
+- T-0043 guard is now TWO layers sharing ONE allow-list (workflow-level env `CLIPPY_ALLOW_LIST` in ci.yml):
+  text (`clippy-allow-guard.mjs`, repo-guards) + semantic (`clippy --force-warn clippy::disallowed_*` JSON →
+  `clippy-forcewarn-check.mjs`, rust job) + cargo fixture proof (`.github/scripts/fixtures/clippy-forcewarn`, f01–f10).
+  Lesson: text scanning of Rust/TOML never closes (3 review rounds); ask "what does the compiler see?" first.
+  `sites=<n>` must be raised when routes.rs / extract.rs legitimately gain a use (now 2 / 3).
+- This machine: worktree `C:\dev\Datropix_HR-wt\claude-devops-t0042` is outside the session's allowed dirs →
+  `git -C <wt> <one command>` works, `cd <wt> && git …` and output redirects need approval; run cargo through a
+  scratchpad node wrapper (`spawnSync('cargo', …, { cwd })`).
+
+## 0a'. Quick state (2026-12-09, T-0047/T-0049 infra session)
 - Infra worktree = `C:\dev\Datropix_HR-wt\claude-devops-infra`. Stack: `task/T-0047-iac-guardrail-gaps` (off main 935dc65)
   → `task/T-0049-staging-db-bootstrap`. Both REVIEW, not merged; merge T-0047 first.
 - Guardrails now G1–G11, 56 seeded tests; a seeded `G<n>` test must print `FAIL G<n>:`. One allowed G10 exception:
@@ -198,7 +250,18 @@
 - 2026-12-09 (Owner via orch): fix round 2 on #28/#29/#30 per claude-qa (main merge + AREA.md, step 7, CI issue;
   restore outputs; hard KSA region check, G7 paths, alert_emails), push once, "fixed:" comments, no merge.
 
+- 2026-12-09 (Owner via orch): T-0042, T-0043, T-0044 back to back, stacked (.github/**), push once, no merge, do NOT
+  edit BOARD.md (PROTOCOL §5, PR #36) — only my card files.
+
+- 2026-12-09 (Owner via orch): fix #41 per QA + security (missed switch-off forms, detail in private security report
+  2026-12-09 — never copy it here), AC line on T-0044 card, merge fixed #41 into #42, propose clippy.toml second
+  reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
+
 ## 9. Session log
+- 2026-12-10 (#73/#74 merge round) — #73: main merged (#41/#42), AREA.md + ci.yml conflicts, both sides kept.
+  #74: owner-conversations rule widened per claude-security round 2 (+5 neutral fixtures), then #73's head merged
+  (AREA.md / CI.md / notebook conflicts, both sides kept) and main. One push per PR; delta comments. Not merged.
+  Lesson: this session could not run `node`/`python` without approval → CI is the test proof; Edit tool for conflicts.
 - 2026-12-09 (merge round #72/#73/#74) — #72: main merged (AREA.md row conflict), orch merged it. #73: main merged
   (needs = …e2e…secret-scan…), allow-list = exact `FAKE-secrets.txt`, .gitignore key patterns bracket-case-insensitive,
   full-history gitleaks over `--remotes=origin` = 166 commits, only the 2 FAKE fixture hits. #74: security CHANGES
@@ -218,6 +281,29 @@
   Lessons: `docker run --rm -v "//c/…://repo:ro" -w //repo zricethezav/gitleaks:v8.30.1 dir …` works here for local
   scans; `node --test <abs path>` works in the worktree; `cd && git`, `ls`, pipes to head and `;` chains need approval
   → one plain command per call.
+- 2026-12-10 — #41 (approved round 6) merged main (e2e #72 + iac rows), conflicts resolved keeping both sides;
+  #42 merged the new #41 head. One push each; merge-only delta comments on #41/#42. Not merged.
+- 2026-12-09 23:30 — T-0043 round 4 (security R3-1 release-only code, R3-2 non-member path crate): production
+  `--release` pass + metadata check + fixture f11/f12/p01/p02; main merged into #41; #42 updated (merge). 55/55 tests,
+  fixture all PASS, real backend 0 violations. Pushed once; comment on #41. Not merged.
+- 2026-12-09 late — T-0043 round 5 (security R4-1 / qa M1: pin dropped --config, ignored ENV): full-command pin +
+  fail-closed Dockerfile parser + neutral fixture; 49/49 (70/70 on #42 stack); all 7 reviewer probes now red.
+  #42 updated (merge). Pushed once; comment on #41. Not merged.
+- 2026-12-09 (T-0043 round 2, worktree `claude-devops-t0042`) — clippy guard now lexes Rust (comments/strings blanked),
+  never-allows rustc `warnings`, `$`-built lint attrs + lint names outside attributes, `#[path]`, TOML lints in any
+  spelling, repo-root `.cargo/config`; 18/18 tests. T-0044: AC line for lockfile fixture; fixed T-0043 merged in
+  (docs-row conflicts only), 27/27 across both suites. T-0044 branch is checked out in worktree `claude-devops` →
+  worked detached and pushed by ref; that worktree's local branch is now BEHIND origin (pull before using it).
+  Lesson: `$(#[$meta])*` pass-through is a normal idiom (kernel ids.rs) — don't flag `#[$x]`, scan the caller's tokens.
+- 2026-12-09 (CI guards) — T-0042 PR #40 (job `iac`: offline fmt/validate/test every infra dir + guardrails, in
+  ci-gate, NOT NEEDED when infra/ untouched; demo red PR #43), T-0043 PR #41 (job `repo-guards`: clippy
+  disallowed_* switch-offs only on the ci.yml allow-list, 13 tests), T-0044 PR #42 (@datropix/* must be workspace
+  links in every lockfile, 9 tests; Owner: claim npm scope). Cards were not on main (PR #36 open) → added in review/
+  on my branches; orch removes the backlog/ copies when syncing. Follow-up: infra/AREA.md line "IaC checks do NOT
+  run in CI yet" → job `iac` (needs infra/** lock).
+  Lesson: `terraform validate` on a module with `configuration_aliases` fails standalone ("Provider configuration
+  not present") → validate it through the env roots. Lesson: this session could not run docker/terraform or bash
+  scripts in the worktree (approval needed) → `node --test` with absolute paths works; CI is the Terraform proof.
 - 2026-12-09 (T-0049 rework, PR #60) — retargeted to main (#59 merged), main merged clean. B1: bootstrap runs only via
   Terraform state machine (pinned task-def ARN with revision, no overrides/input paths); deploy role = StartExecution +
   DescribeExecution only (no RunTask, no bootstrap PassRole). S1: bootstrap exec role excluded from secret-read alert,

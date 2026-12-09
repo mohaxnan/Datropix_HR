@@ -1,0 +1,7 @@
+# Self-test config for the `secret-scan` CI job (T-0056): gitleaks' default rules WITHOUT the repo's path
+# allow-list. Scanning .github/secret-scan/fixtures/ with it MUST find every seeded fake secret; if it finds
+# fewer, the scanner (or its rules) stopped detecting them and the job fails.
+title = "Datropix HR secret scan - self-test (no allow-list)"
+
+[extend]
+useDefault = true
