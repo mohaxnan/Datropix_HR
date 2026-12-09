@@ -247,14 +247,14 @@ mod tests {
     }
 
     #[test]
-    fn committed_rds_bundle_parses() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("certs/rds-global-bundle.pem");
-        let roots = load_roots(&path).unwrap();
-        assert!(roots.len() >= 100, "{} roots", roots.len());
+    fn missing_or_certless_bundle_is_refused() {
+        // The real RDS bundle is checked in the image: tests/acceptance.sh "image's own bundle".
         assert_eq!(
             load_roots(Path::new("certs/does-not-exist.pem")).err(),
             Some(ProbeError::CaBundle)
         );
+        let not_pem = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert_eq!(load_roots(&not_pem).err(), Some(ProbeError::CaBundle));
     }
 
     #[test]

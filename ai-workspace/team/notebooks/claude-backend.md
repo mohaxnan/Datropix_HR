@@ -15,7 +15,7 @@
   C:\dev\Datropix_HR\.claude\worktrees\backend-t0072). New bin crate `backend/bins/bootstrap-migrate` (lib + main):
   config → tls → roles (roles.sql as master, logs in to `postgres`) → database (owner = app_migrator) → passwords
   (client-side SCRAM verifiers via set_config + static DO) → migrate. Clean-env re-exec (PG* ignored), SCRAM pre-check
-  probe (rustls, RDS bundle only), committed RDS CA bundle, Dockerfile 3rd target, ci.yml prod clippy line, canonical
+  probe (rustls, RDS bundle only), RDS CA bundle via `ADD --checksum` (*.pem is git-ignored), Dockerfile 3rd target, ci.yml prod clippy line, canonical
   copy, build-images.sh/test-deploy.sh (3 images, equal label). Acceptance 19/19 (tests/acceptance.sh, docker only),
   deploy tests 40/40. Open: issue 2026-12-10_1500 (claude-db: roles.sql fails for non-superuser master), 1510 (devops: ECR push).
 - 2026-12-09 IN REVIEW: T-0064 (renamed from T-0063: ID clash with devops; PR #85; worktree C:\dev\Datropix_HR-wt\claude-backend-t0063, branch task/T-0063-health-version):

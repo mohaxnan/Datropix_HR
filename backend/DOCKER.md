@@ -15,7 +15,7 @@ step of the ECS task `<name>-bootstrap-migrate`: roles.sql as the master user, d
 client-side SCRAM verifiers for the three login roles, then the migrations as app_migrator. It takes no arguments,
 runs only with its allow-listed variables (it re-executes itself with a clean environment, so `PG*`, `*SSL*`,
 `RUST_LOG`, `LOG_LEVEL` have no effect), connects with TLS `verify-full` against the public RDS CA bundle baked in
-at `/etc/ssl/certs/rds-global-bundle.pem` (`bins/bootstrap-migrate/certs/`), and refuses any server that does not
+at `/etc/ssl/certs/rds-global-bundle.pem` (Dockerfile `ADD --checksum`, pinned sha256), and refuses any server that does not
 ask for SCRAM-SHA-256. Output = step lines only. Full proof against a TLS Postgres:
 `backend/bins/bootstrap-migrate/tests/acceptance.sh <image>` (docker only). Locally without the image:
 `cargo run -p db --bin migrate` as before.

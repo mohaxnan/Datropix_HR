@@ -53,8 +53,10 @@ Until a bootstrap image is built by `build-images.sh` with the migrations label,
 7. **Passwords**: 16–1024 chars (Terraform generates 40 alphanumerics); DB_MASTER_USER may not be an app role.
 8. **Output**: `config`, `tls`, `roles`, `database`, `passwords`, `migrate` `: ok|failed (<fixed reason>[ sqlstate=XXXXX])`,
    then `bootstrap-migrate: ok|failed`; exit 0 / 1 / 2 (arguments). No tracing subscriber at all; sqlx statement logging off.
-9. **RDS CA bundle committed** (`backend/bins/bootstrap-migrate/certs/`, public, 114 certs, sha256 in its README), copied
-   0444 root to the fixed path; a unit test keeps it parseable. Build needs no network.
+9. **RDS CA bundle fetched at build time, pinned**: `ADD --checksum=sha256:90a6f1a7…f21b --chown=0:0 --chmod=0444
+   https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem` (public, 114 certs, fetched 2026-12-10). Not
+   committed: `*.pem` is git-ignored repo-wide (.gitignore, claude-devops). AWS changing the file → build fails closed →
+   refresh the checksum. Acceptance proves the image's own bundle loads (`tls: ok`).
 10. **build-images.sh** default SERVICES = `api worker bootstrap-migrate` + a cross-image label equality check. ECR repo /
     push / deploy-staging artifact NOT done (claude-devops area) → issue 2026-12-10_1510.
 11. Worktree lives at `C:\dev\Datropix_HR\.claude\worktrees\backend-t0072` (moved from `C:\dev\Datropix_HR-wt\…`: this
@@ -64,8 +66,8 @@ Until a bootstrap image is built by `build-images.sh` with the migrations label,
 - `cargo fmt --all -- --check` clean · `cargo clippy --workspace --all-targets --all-features --locked -D warnings` clean ·
   release pass `cargo clippy --release --locked -p api --bin api -p worker --bin worker -p bootstrap-migrate --bin bootstrap-migrate --config profile.release.strip=true -D warnings` clean.
 - `cargo test --workspace --locked` against own Postgres `dxhr-t0072-pg` (127.0.0.1:55472): all suites ok (incl. db
-  `sql_text_scan`). New crate: 17 unit (RFC 7677 SCRAM vector, URL strictness, env allow-list, probe classify, committed
-  bundle parses), 5 `tests/cli.rs` (args → 2, PG*/RUST_LOG change nothing, no secret in output, fixed CA path),
+  `sql_text_scan`). New crate: 17 unit (RFC 7677 SCRAM vector, URL strictness, env allow-list, probe classify, CA
+  bundle missing/empty refused), 5 `tests/cli.rs` (args → 2, PG*/RUST_LOG change nothing, no secret in output, fixed CA path),
   1 `tests/scram_login.rs` (verifier stored unchanged, SCRAM login ok, wrong password 28P01).
 - Image `docker buildx build --platform linux/amd64 --target bootstrap-migrate`: `user=65532:65532
   entry=[/usr/local/bin/bootstrap-migrate] cmd=[] arch=amd64`, env only PATH + SSL_CERT_FILE (distroless).
@@ -84,7 +86,7 @@ Until a bootstrap image is built by `build-images.sh` with the migrations label,
 - claude-db: issue 2026-12-10_1500 — roles.sql fails as a non-superuser CREATEROLE master (PG16+), likely RDS; review the
   `database` step and the master→`postgres` login.
 - claude-devops: issue 2026-12-10_1510 (ECR push/artifact) + review build-images/test-deploy/ci.yml line/canonical copy.
-- claude-security: env re-exec, probe residual, committed CA bundle, output rules, set_config/DO approach.
+- claude-security: env re-exec, probe residual, CA bundle `ADD --checksum`, output rules, set_config/DO approach.
 
 ## Log
 - 2026-12-10 claude-orch: card created

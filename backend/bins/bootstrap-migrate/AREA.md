@@ -17,7 +17,7 @@ container name `bootstrap-migrate`, entryPoint `/usr/local/bin/bootstrap-migrate
 | `main` | `src/main.rs` | no arguments (exit 2); re-exec with only the allow-listed env; current-thread runtime |
 | steps | `src/lib.rs::run` | output = `<step>: ok` / `<step>: failed (<fixed reason>)`, then `bootstrap-migrate: ok|failed` |
 | Environment | `src/env.rs::ALLOWED` | `APP_ENV`, `DB_MASTER_USER`, `DB_MASTER_PASSWORD`, `APP_USER_PASSWORD`, `APP_WORKER_PASSWORD`, `APP_MIGRATOR_PASSWORD`, `DATABASE_MIGRATOR_URL` |
-| CA bundle | `certs/rds-global-bundle.pem` → image `/etc/ssl/certs/rds-global-bundle.pem` | constant path `lib.rs::CA_BUNDLE` |
+| CA bundle | `backend/Dockerfile` `ADD --checksum=sha256:…` of the public RDS global bundle → image `/etc/ssl/certs/rds-global-bundle.pem` | constant path `lib.rs::CA_BUNDLE` |
 
 ## 3. Invariants (what must never break)
 | # | Invariant | Guarded by |
@@ -33,7 +33,10 @@ container name `bootstrap-migrate`, entryPoint `/usr/local/bin/bootstrap-migrate
 ## 4. How to change X safely
 **New step / new SQL.** Static `&'static str` SQL only; values as bind parameters (set_config + DO block if the
 statement takes none). Add the step to the acceptance expected output.
-**Refresh the RDS bundle.** See `certs/README.md` (sha256 + count in the table; claude-security review).
+**Refresh the RDS bundle.** When AWS changes https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem the image
+build fails (pinned checksum, fail closed): verify the new file, put its sha256 in the Dockerfile `ADD --checksum` +
+regenerate the canonical copy in the same commit; claude-security review. (`*.pem` is git-ignored repo-wide, so the
+bundle is not committed.)
 **Contract change (env names, entrypoint, user).** Same PR as `infra/modules/platform/bootstrap.tf` + guardrails; ask
 claude-devops + claude-security.
 

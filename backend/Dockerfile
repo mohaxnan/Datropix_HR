@@ -78,9 +78,12 @@ ENTRYPOINT ["/usr/local/bin/worker"]
 # the RDS master user, client-side SCRAM verifiers for app_user/app_worker/app_migrator, then the
 # migrations as app_migrator. No arguments (any argument → exit 2). TLS verify-full against the
 # public RDS CA bundle at the FIXED path below (compiled into the binary; never from the env).
-# Root-owned and read-only, like the binary. Run with a read-only root filesystem (ECS task).
+# The bundle (public CA certificates, all regions incl. me-central-1, 114 certs, fetched 2026-12-10)
+# is pinned by sha256: if AWS changes it the build fails closed. Refresh = new checksum in the same
+# commit (+ canonical copy), claude-security review. Root-owned and read-only, like the binary.
+# Run with a read-only root filesystem (ECS task).
 # ---------------------------------------------------------------------------------------------
 FROM runtime-base AS bootstrap-migrate
-COPY --chown=0:0 --chmod=0444 bins/bootstrap-migrate/certs/rds-global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
+ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b --chown=0:0 --chmod=0444 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
 COPY --from=builder --chown=0:0 --chmod=0555 /out/bootstrap-migrate /usr/local/bin/bootstrap-migrate
 ENTRYPOINT ["/usr/local/bin/bootstrap-migrate"]

@@ -111,6 +111,10 @@ run "$p/client" "$u2" "$w2" "$m2" "$(url "$m2")" "$p/client" migrate
 check "an argument → exit 2, fixed line" '[ "$code" -eq 2 ] && [ "$out" = "bootstrap-migrate: failed (takes no arguments)" ]'
 
 # 5. TLS really is verify-full; the URL cannot downgrade
+run "$img" "$u2" "$w2" "$m2" "$(url "$m2")" "$img"
+check "image's own RDS bundle loads (tls: ok) and does not trust the test CA → TLS failure, exit 1" '
+  [ "$code" -eq 1 ] && printf "%s\n" "$out" | grep -qx "tls: ok" &&
+  printf "%s\n" "$out" | grep -qx "roles: failed (TLS verify-full failed)"'
 run "$p/client-rogue" "$u2" "$w2" "$m2" "$(url "$m2")" "$p/client-rogue"
 check "CA that did not sign the server → roles fails on TLS, exit 1" '[ "$code" -eq 1 ] &&
   printf "%s\n" "$out" | grep -qx "roles: failed (TLS verify-full failed)"'
