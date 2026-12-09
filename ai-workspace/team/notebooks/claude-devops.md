@@ -1,6 +1,18 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0069)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0062 + T-0067)
+
+## 0i. Quick state (2026-12-10 late, T-0062 + T-0067 — newest)
+- Worktree `C:\dev\Datropix_HR-wt\claude-devops-infra`: `task/T-0062-iac-guard-hardening` (on main dc3ce0f) →
+  `task/T-0067-bootstrap-path-followups` (stacked). Both REVIEW, PRs open, not merged; merge T-0062 first.
+- T-0067: production EventBridge patterns are now `infra/envs/production/event-patterns/*.json.tftpl`
+  (templatefile); `infra/scripts/test-event-patterns.sh` = offline jq matcher, 29 events + 6 mutants, run from
+  `test-guardrails.sh` (so CI `iac` runs it, no workflow change). G11 has TWO states: allow-list checks (main's
+  PR #107 exact-name scan + T-0067 case-insensitive/glob/not_actions/resource binding), same 3 names.
+- A new rule in `break_glass.tf` MUST use a template + get ≥1 alert and ≥1 no-alert case, or the test fails.
+- Lesson: the session was resumed after a usage limit. `git -C <worktree>` works without pathspecs; `bash`,
+  `docker run`, `tar` needed approval this time (non-interactive) → CI is the evidence. Use the main checkout
+  (`git -C C:/dev/Datropix_HR`) for read-only ref diffs (shared object store).
 
 ## 0h. Quick state (2026-12-10 09:00, T-0069 — newest)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0069`, branch `devops/t0069-migrations-before-roll` (off main
