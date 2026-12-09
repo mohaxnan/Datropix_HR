@@ -49,12 +49,32 @@ variable "db_multi_az" {
 }
 
 variable "alert_emails" {
-  description = "Who receives alerts (the Owner). Only in staging.tfvars (gitignored) — never in git."
+  description = "Who receives alerts (the Owner). Only in staging.tfvars (gitignored) — never in git. At least one address (as in production)."
   type        = list(string)
-  default     = []
+  # No default: an apply without tfvars must not create an alert topic that alerts nobody (T-0016 review F8).
+  validation {
+    condition     = length(var.alert_emails) > 0 && alltrue([for e in var.alert_emails : can(regex("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$", e))])
+    error_message = "alert_emails must hold at least one e-mail address (the Owner)."
+  }
 }
 
 variable "inject_database_url" {
   type    = bool
   default = false
+}
+
+variable "bootstrap_migrate_image" {
+  description = "Image of the one-off bootstrap-migrate task (T-0052 build, pinned tag or digest). null = task not created yet."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.bootstrap_migrate_image == null || can(regex("^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$", var.bootstrap_migrate_image)) && !endswith(coalesce(var.bootstrap_migrate_image, "-"), ":latest")
+    error_message = "bootstrap_migrate_image must be registry/repo:tag or registry/repo@sha256:<digest>, not :latest."
+  }
+}
+
+variable "db_role_password_version" {
+  description = "Bump to rotate the app DB role passwords (see infra/README.md step 7)."
+  type        = number
+  default     = 1
 }

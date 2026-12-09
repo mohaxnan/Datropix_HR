@@ -93,6 +93,107 @@ expect 1 "G10 kms:* on the data key variable in monitoring" "$d"; rm -rf "$d"
 d=$(fresh); printf '\ndata "aws_iam_policy_document" "leak" {\n  statement {\n    sid       = "BackupServiceDataKey"\n    actions   = ["kms:Decrypt*"]\n    resources = [module.platform.kms_data_key_arn]\n  }\n}\n' >> "$d/envs/staging/main.tf"
 expect 1 "G10 backup exception sid reused outside monitoring/backup.tf" "$d"; rm -rf "$d"
 
+# T-0049 G11 bootstrap-migrate task.
+d=$(fresh); sed -i 's|{ name = "DB_MASTER_PASSWORD", valueFrom = .*|{ name = "DB_MASTER_PASSWORD", value = "x" },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap master password as plain env" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "APP_USER_PASSWORD", valueFrom = .*|{ name = "APP_USER_PASSWORD", value = var.app_user_password },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap role password from a variable" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "DATABASE_MIGRATOR_URL", valueFrom = .*||' "$d/modules/platform/bootstrap.tf"
+sed -i 's|{ name = "APP_ENV", value = var.environment },|{ name = "APP_ENV", value = var.environment },\n      { name = "DATABASE_MIGRATOR_URL", value = local.url },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap migrator URL moved to environment" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|  # no task_role_arn on purpose.*|  task_role_arn = aws_iam_role.execution.arn|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap task gets a task role" "$d"; rm -rf "$d"
+
+# PR #60 review B1: the deploy role must not run the task itself, only start the pinned state machine.
+d=$(fresh); sed -i 's|      actions   = \["states:StartExecution"\]|      actions   = ["states:StartExecution", "ecs:RunTask"]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role regains ecs:RunTask" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|      resources = \[aws_sfn_state_machine.bootstrap_migrate\[0\].arn\]|      resources = [aws_sfn_state_machine.bootstrap_migrate[0].arn, aws_iam_role.bootstrap_execution[0].arn]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role references the bootstrap execution role" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|      resources = \[aws_sfn_state_machine.bootstrap_migrate\[0\].arn\]|      resources = ["*"]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role may start any state machine" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|    resources = \[aws_ecs_task_definition.bootstrap_migrate\[0\].arn\]|    resources = ["arn:${local.partition}:ecs:${local.region}:${local.account_id}:task-definition/${local.bootstrap_family}:*"]|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 state machine role may RunTask any revision of the family" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|          TaskDefinition = aws_ecs_task_definition.bootstrap_migrate\[0\].arn|          TaskDefinition = aws_ecs_task_definition.bootstrap_migrate[0].family|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 state machine runs the family, not the pinned revision" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|          LaunchType     = "FARGATE"|          LaunchType     = "FARGATE"\n          Overrides      = { ContainerOverrides = [] }|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 state machine passes Overrides" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|          LaunchType     = "FARGATE"|          "Overrides.$"  = "$.overrides"|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 state machine reads overrides from the execution input" "$d"; rm -rf "$d"
+
+# Review S2: image contract pinned in the task definition.
+d=$(fresh); sed -i '/entryPoint             = \[var.bootstrap_migrate_entrypoint\]/d' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap task without entryPoint" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "APP_ENV", value = var.environment },|{ name = "APP_ENV", value = var.environment },\n      { name = "PGSSLMODE", value = "prefer" },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap task sets a libpq TLS variable" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "APP_ENV", value = var.environment },|{ name = "APP_ENV", value = var.environment },\n      { name = "RUST_LOG", value = "sqlx=trace" },|' "$d/modules/platform/bootstrap.tf"
+expect 1 "G11 bootstrap task sets its log level" "$d"; rm -rf "$d"
+
+# T-0053 G12: one container user (image USER 65532) + amd64 builds.
+d=$(fresh); sed -i 's|    user                   = "65532:65532" # = USER of backend/Dockerfile (distroless nonroot); guardrail G12|    user                   = "10001"|' "$d/modules/platform/ecs.tf"
+expect 1 "G12 api/worker task user differs from the image user" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i '/    user                   = "65532:65532" # = USER of backend\/Dockerfile (distroless nonroot)$/d' "$d/modules/platform/bootstrap.tf"
+expect 1 "G12 bootstrap task without a user (would run as the image default)" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|--platform linux/amd64|--platform linux/arm64|' "$d/deploy/build-images.sh"
+expect 1 "G12 images built for another architecture" "$d"; rm -rf "$d"
+
+# infra/ next to a backend/ whose Dockerfile runs as root (the check reads <infra>/../backend/Dockerfile).
+d=$(mktemp -d); mv "$(fresh)" "$d/infra"; mkdir -p "$d/backend"
+printf 'FROM x AS runtime-base\nUSER 0:0\n' > "$d/backend/Dockerfile"
+expect 1 "G12 Dockerfile USER is not 65532" "$d/infra"; rm -rf "$d"
+
+# T-0063 G13: the migrator URL is for the bootstrap task only.
+# (a) the pre-T-0063 shape: a service execution role reads every app/* secret
+d=$(fresh); sed -i 's|      resources = \[aws_secretsmanager_secret.app\[local.service_db_secret\[each.key\]\].arn\]|      resources = [for s in aws_secretsmanager_secret.app : s.arn]|' "$d/modules/platform/ecs.tf"
+expect 1 "G13 service execution role reads every app secret" "$d"; rm -rf "$d"
+
+# (b) an Allow naming the migrator URL in another policy
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "leak" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = [aws_secretsmanager_secret.app["app/migrator-database-url"].arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 Allow on the migrator URL outside the bootstrap policy" "$d"; rm -rf "$d"
+
+# (c) a wildcard secret ARN over app/*
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "wide" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = ["arn:aws:secretsmanager:me-central-1:000000000000:secret:dxhr-staging/app/*"]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G13 wildcard read over every app secret" "$d"; rm -rf "$d"
+
+# (d) the api container maps the migrator URL
+d=$(fresh); sed -i 's|{ name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.app\[local.service_db_secret\[each.key\]\].arn },|{ name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.app["app/migrator-database-url"].arn },|' "$d/modules/platform/ecs.tf"
+expect 1 "G13 service container mapped to the migrator URL" "$d"; rm -rf "$d"
+
+# (e) back to one shared execution role
+d=$(fresh); sed -i 's|  execution_role_arn       = aws_iam_role.execution\[each.key\].arn|  execution_role_arn       = aws_iam_role.execution["api"].arn|' "$d/modules/platform/ecs.tf"
+expect 1 "G13 task definitions share one execution role" "$d"; rm -rf "$d"
+
+# (f) the explicit Deny removed
+d=$(fresh); sed -i 's|sid       = "NeverTheMigratorUrl"|sid       = "Removed"|' "$d/modules/platform/ecs.tf"
+expect 1 "G13 execution roles lose the migrator Deny" "$d"; rm -rf "$d"
+
+# (g) deploy role may pass every execution role
+d=$(fresh); sed -i 's|    resources = concat(\[for s in local.deploy_services : aws_iam_role.execution\[s\].arn\], \[for s in local.deploy_services : aws_iam_role.task\[s\].arn\])|    resources = concat([for r in aws_iam_role.execution : r.arn], [for s in local.deploy_services : aws_iam_role.task[s].arn])|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G13 deploy role passes every execution role" "$d"; rm -rf "$d"
+
+if [ -d "$infra/envs/production" ]; then
+  d=$(fresh); sed -i '/    migrator    = aws_cloudwatch_event_rule.migrator_url_read.name/d' "$d/envs/production/break_glass.tf"
+  expect 1 "G13 production migrator-URL alert has no target" "$d"; rm -rf "$d"
+fi
+
+d=$(fresh); printf '\naws ecs run-task --cluster c --task-definition dxhr-staging-bootstrap-migrate --overrides file://o.json\n' >> "$d/deploy/README.md"
+expect 1 "G11 run-task with overrides in a runbook" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_secretsmanager_secret_version" "x" {\n  secret_id        = "x"\n  secret_string_wo = "hunter2hunter2"\n}\n' >> "$d/modules/platform/secrets.tf"
+expect 1 "G4 literal write-only secret value" "$d"; rm -rf "$d"
+
 d=$(fresh); sed -i '/kms_key_arn = var.kms_data_key_arn/d' "$d/monitoring/backup.tf"
 expect 1 "G8 backup vault without KMS" "$d"; rm -rf "$d"
 
@@ -185,6 +286,13 @@ if [ -d "$infra/envs/production" ]; then
 
   d=$(fresh); sed -i 's/logging = "NONE"/logging = "DEFAULT"/' "$d/modules/platform/ecs.tf"
   expect 1 "G9 exec session logging on" "$d"; rm -rf "$d"
+
+  # Review S1: bootstrap exec role excluded from the secret-read alert, but its replacement alert dropped.
+  d=$(fresh); sed -i '/    bs_run      = aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.name/d' "$d/envs/production/break_glass.tf"
+  expect 1 "G11 bootstrap run-outside-state-machine alert has no target" "$d"; rm -rf "$d"
+
+  d=$(fresh); sed -i 's/"bootstrap_definition_changed"/"bootstrap_changed_renamed"/' "$d/envs/production/break_glass.tf"
+  expect 1 "G11 bootstrap definition-changed alert missing" "$d"; rm -rf "$d"
 fi
 
 echo "guardrail tests: $pass passed, $failn failed"

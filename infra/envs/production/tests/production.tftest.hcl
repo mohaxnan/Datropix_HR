@@ -42,7 +42,7 @@ run "plans_in_ksa_region" {
     error_message = "audit trail must be multi-region with log file validation"
   }
   assert {
-    condition     = length(aws_cloudwatch_event_target.break_glass) == 4
+    condition     = length(aws_cloudwatch_event_target.break_glass) == 7
     error_message = "every break-glass / secret-read rule must alert the Owner"
   }
   assert {
@@ -57,6 +57,45 @@ run "plans_in_ksa_region" {
   assert {
     condition     = strcontains(aws_cloudwatch_event_rule.secret_read_by_root_or_user.event_pattern, "IAMUser") && strcontains(aws_cloudwatch_event_rule.secret_read_by_root_or_user.event_pattern, "Root")
     error_message = "secret reads by root / IAM users must alert too"
+  }
+  # PR #60 review S1: a normal deploy (bootstrap exec role reads the master secret) is silent; any other
+  # read still alerts, and the bootstrap task started outside its state machine or redefined alerts.
+  assert {
+    condition = alltrue([
+      strcontains(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern, "dxhr-production-api-ecs-exec"),
+      strcontains(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern, "dxhr-production-worker-ecs-exec"),
+      strcontains(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern, "dxhr-production-bootstrap-exec"),
+      !strcontains(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern, "dxhr-production-ecs-execution"),
+    ])
+    error_message = "secret_read_by_human must exclude exactly the per-service ECS execution roles and the bootstrap execution role"
+  }
+  # T-0063: any read of the migrator URL by a role other than the bootstrap execution role alerts.
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_event_rule.migrator_url_read.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+      strcontains(aws_cloudwatch_event_rule.migrator_url_read.event_pattern, "dxhr-production/app/migrator-database-url"),
+      strcontains(aws_cloudwatch_event_rule.migrator_url_read.event_pattern, "dxhr-production-bootstrap-exec"),
+      !strcontains(aws_cloudwatch_event_rule.migrator_url_read.event_pattern, "api-ecs-exec"),
+      strcontains(aws_cloudwatch_event_rule.migrator_url_read.event_pattern, "IAMUser"),
+    ])
+    error_message = "a migrator URL read by anyone but the bootstrap execution role must alert"
+  }
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.state == "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS",
+      strcontains(aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.event_pattern, "dxhr-production-bootstrap-sfn"),
+      strcontains(aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.event_pattern, "RunTask"),
+      strcontains(aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.event_pattern, "IAMUser"),
+    ])
+    error_message = "bootstrap-migrate started by anyone but its state machine must alert"
+  }
+  assert {
+    condition = alltrue([
+      strcontains(aws_cloudwatch_event_rule.bootstrap_definition_changed.event_pattern, "RegisterTaskDefinition"),
+      strcontains(aws_cloudwatch_event_rule.bootstrap_definition_changed.event_pattern, "UpdateStateMachine"),
+      strcontains(aws_cloudwatch_event_rule.bootstrap_definition_changed.event_pattern, "dxhr-production-bootstrap-exec"),
+    ])
+    error_message = "a new bootstrap revision / changed state machine must alert"
   }
   # The break-glass container definition is only known after apply (module outputs inside it);
   # its "no log driver / valueFrom only" rules are enforced offline by guardrail G9 instead.
@@ -148,4 +187,28 @@ run "rejects_empty_ksa_list" {
     ksa_region_codes = []
   }
   expect_failures = [var.ksa_region_codes]
+}
+
+# T-0049: production runs the bootstrap-migrate image only when pinned by digest.
+run "bootstrap_task_with_digest_image" {
+  command = plan
+  variables {
+    bootstrap_migrate_image = "000000000000.dkr.ecr.xx-ksa-1.amazonaws.com/dxhr-production/api@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  }
+  assert {
+    condition     = module.platform.bootstrap_task_family == "dxhr-production-bootstrap-migrate"
+    error_message = "bootstrap-migrate task family missing"
+  }
+  assert {
+    condition     = module.platform.bootstrap_runner_role_name == "dxhr-production-bootstrap-sfn" && module.platform.bootstrap_state_machine_name == "dxhr-production-bootstrap-migrate"
+    error_message = "production bootstrap runs only through its state machine; names must match the S1 alert rules"
+  }
+}
+
+run "rejects_bootstrap_image_by_tag" {
+  command = plan
+  variables {
+    bootstrap_migrate_image = "000000000000.dkr.ecr.xx-ksa-1.amazonaws.com/dxhr-production/api:v1"
+  }
+  expect_failures = [var.bootstrap_migrate_image]
 }

@@ -98,21 +98,50 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
   }
 }
 
-# Execution role: pulls images, writes logs, reads ONLY the app secrets to inject them.
+# Execution roles, ONE PER SERVICE (T-0063): ECS uses it to pull the image, write logs and inject the secrets
+# of THAT service only. api → app/database-url (app_user), worker → app/worker-database-url (app_worker), any
+# other service → no secret. The migrator URL (app/migrator-database-url, role app_migrator = schema owner) is
+# readable ONLY by <name>-bootstrap-exec (bootstrap.tf); every service execution role also carries an explicit
+# Deny on it. Before T-0063 one shared role read every app/* secret, so a deploy-role-registered api revision
+# could have mapped the migrator URL into a service (issue 2026-12-10_0030). Guardrail G13 keeps it closed.
+locals {
+  service_db_secret = {
+    api    = "app/database-url"
+    worker = "app/worker-database-url"
+  }
+  # Services the GitHub deploy role may roll (and therefore PassRole for): api + worker only.
+  deploy_services = [for s in ["api", "worker"] : s if contains(keys(var.services), s)]
+}
+
 resource "aws_iam_role" "execution" {
-  name               = "${var.name}-ecs-execution"
+  for_each           = var.services
+  name               = "${var.name}-${each.key}-ecs-exec"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
 }
 
 resource "aws_iam_role_policy_attachment" "execution_managed" {
-  role       = aws_iam_role.execution.name
+  for_each   = var.services
+  role       = aws_iam_role.execution[each.key].name
   policy_arn = "arn:${local.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
 data "aws_iam_policy_document" "execution_secrets" {
+  for_each = var.services
+
+  dynamic "statement" {
+    for_each = contains(keys(local.service_db_secret), each.key) ? [1] : []
+    content {
+      sid       = "OwnDatabaseUrlOnly"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [aws_secretsmanager_secret.app[local.service_db_secret[each.key]].arn]
+    }
+  }
+  # Defence in depth: even a later Allow added by mistake cannot open the migrator URL to a service.
   statement {
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [for s in aws_secretsmanager_secret.app : s.arn]
+    sid       = "NeverTheMigratorUrl"
+    effect    = "Deny"
+    actions   = ["secretsmanager:*"]
+    resources = [aws_secretsmanager_secret.app["app/migrator-database-url"].arn]
   }
   # The data key also protects RDS snapshots and the files bucket: Decrypt only when Secrets Manager
   # (task secrets) or ECR (image layers) call KMS for this role, never a direct kms:Decrypt.
@@ -138,8 +167,9 @@ data "aws_iam_policy_document" "execution_secrets" {
 }
 
 resource "aws_iam_role_policy" "execution_secrets" {
-  role   = aws_iam_role.execution.id
-  policy = data.aws_iam_policy_document.execution_secrets.json
+  for_each = var.services
+  role     = aws_iam_role.execution[each.key].id
+  policy   = data.aws_iam_policy_document.execution_secrets[each.key].json
 }
 
 # One task role per service: least privilege, only what that process does at runtime.
@@ -229,7 +259,7 @@ resource "aws_ecs_task_definition" "this" {
   network_mode             = "awsvpc"
   cpu                      = each.value.cpu
   memory                   = each.value.memory
-  execution_role_arn       = aws_iam_role.execution.arn
+  execution_role_arn       = aws_iam_role.execution[each.key].arn
   task_role_arn            = aws_iam_role.task[each.key].arn
 
   runtime_platform {
@@ -242,16 +272,16 @@ resource "aws_ecs_task_definition" "this" {
     image                  = "${aws_ecr_repository.this[each.key].repository_url}:${var.image_tag}"
     essential              = true
     readonlyRootFilesystem = true
-    user                   = "10001"
+    user                   = "65532:65532" # = USER of backend/Dockerfile (distroless nonroot); guardrail G12
     linuxParameters        = { capabilities = { drop = ["ALL"] }, initProcessEnabled = true }
     portMappings           = each.value.port > 0 ? [{ containerPort = each.value.port, protocol = "tcp" }] : []
     environment = concat(
       local.common_env,
       each.key == "api" ? [{ name = "API_BIND_ADDR", value = "0.0.0.0:${each.value.port}" }] : [],
     )
-    # api → app_user, worker → app_worker (separate secrets, separate DB roles).
-    secrets = var.inject_database_url && contains(["api", "worker"], each.key) ? [
-      { name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.app[each.key == "api" ? "app/database-url" : "app/worker-database-url"].arn },
+    # api → app_user, worker → app_worker (separate secrets, separate DB roles, separate execution roles).
+    secrets = var.inject_database_url && contains(keys(local.service_db_secret), each.key) ? [
+      { name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.app[local.service_db_secret[each.key]].arn },
     ] : []
     logConfiguration = {
       logDriver = "awslogs"

@@ -21,6 +21,18 @@
 #   G10 no personal data from the DB into logs (log_error_verbosity terse, log_min_error_statement panic,
 #       no log_statement all/mod) and every kms:Decrypt on the data key (module, module output or variable
 #       reference) has a kms:ViaService condition
+#   G11 bootstrap-migrate task: every credential via secrets.valueFrom (never a plain env value), no task role,
+#       entryPoint set, no PG*/SSL/log-level env; it runs ONLY through its Terraform state machine (pinned
+#       task-definition revision, no Overrides, no input paths); the deploy role has no ecs:RunTask, no PassRole
+#       on the bootstrap execution role, and states:* only on that state machine; no RunTask grant on any
+#       family wildcard; no RunTask --overrides in infra docs/scripts
+#   G12 app containers (api/worker task definitions in ecs.tf, bootstrap task) run as user "65532:65532" = the
+#       USER of backend/Dockerfile; the deploy builds linux/amd64 images and checks the same user (T-0053)
+#   G13 the migrator DB URL (app/migrator-database-url, role app_migrator) is reachable ONLY by the bootstrap task:
+#       no Allow statement outside bootstrap.tf's bootstrap_execution policy names it; no Allow on every app/*
+#       secret at once (for-loop / values() / splat / wildcard ARN); no container outside bootstrap.tf maps it;
+#       execution roles are per service and the deploy role passes only local.deploy_services roles; production
+#       alerts on any other read (T-0063)
 set -uo pipefail
 
 root="${1:-infra}"
@@ -63,7 +75,7 @@ fi
 # --- G4 ---
 hits=$(find "$root" -type f -not -path '*/.terraform/*' -not -name '.terraform.lock.hcl' \
          -not -name 'check-guardrails.sh' -not -name 'test-guardrails.sh' \
-         -exec grep -nHE '(AKIA|ASIA)[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(password|secret_string|secret_key)[[:space:]]*=[[:space:]]*"[^"$]+"|"[A-Z_]*PASSWORD"[[:space:]]*,[[:space:]]*value[[:space:]]*=[[:space:]]*"[^"$]+"|://[^:/"$<[:space:]]+:[^@"$<[:space:]]+@' {} + 2>/dev/null || true)
+         -exec grep -nHE '(AKIA|ASIA)[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(password|secret_string|secret_string_wo|secret_key)[[:space:]]*=[[:space:]]*"[^"$]+"|"[A-Z_]*PASSWORD"[[:space:]]*,[[:space:]]*value[[:space:]]*=[[:space:]]*"[^"$]+"|://[^:/"$<[:space:]]+:[^@"$<[:space:]]+@' {} + 2>/dev/null || true)
 [ -z "$hits" ] || bad G4 "possible secret material:
 $hits"
 
@@ -243,6 +255,153 @@ for f in $(tf_files); do
              inst=0 } }
     END { exit bad }' "$f" || fail=1
 done
+
+# --- G11 --- one-off bootstrap-migrate task (T-0049): credentials only via secrets.valueFrom, no AWS
+# credentials in the container, RunTask only on that family, never RunTask overrides in our docs/scripts.
+bs="$root/modules/platform/bootstrap.tf"
+if [ -f "$bs" ]; then
+  for n in DB_MASTER_USER DB_MASTER_PASSWORD APP_USER_PASSWORD APP_WORKER_PASSWORD APP_MIGRATOR_PASSWORD DATABASE_MIGRATOR_URL; do
+    grep -Eq "\\{[[:space:]]*name[[:space:]]*=[[:space:]]*\"$n\",[[:space:]]*valueFrom[[:space:]]*=" "$bs" \
+      || bad G11 "bootstrap task must get $n from secrets valueFrom"
+  done
+  hits=$(grep -nE 'name[[:space:]]*=[[:space:]]*"[A-Z_]*(PASSWORD|SECRET|TOKEN|URL|USER)[A-Z_]*",[[:space:]]*value[[:space:]]*=' "$bs" || true)
+  [ -z "$hits" ] || bad G11 "bootstrap task sets a credential as a plain environment value:
+$hits"
+  # Image contract (review S2): libpq/TLS/log-level knobs are never set by the task; the binary is the entryPoint.
+  hits=$(grep -nE 'name[[:space:]]*=[[:space:]]*"(PG[A-Z_]*|[A-Z_]*SSL[A-Z_]*|LOG_LEVEL|RUST_LOG)"' "$bs" || true)
+  [ -z "$hits" ] || bad G11 "bootstrap task sets a PG*/SSL/log-level variable (host, TLS and log level are fixed in the binary):
+$hits"
+  grep -Eq 'entryPoint[[:space:]]*=[[:space:]]*\[var\.bootstrap_migrate_entrypoint\]' "$bs" \
+    || bad G11 "bootstrap task must set entryPoint = [var.bootstrap_migrate_entrypoint] (overrides cannot change it)"
+  awk '/^[[:space:]]*#/ { next }
+       /resource "aws_ecs_task_definition" "bootstrap_migrate"/ { inb=1; d=0 }
+       inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); d+=n-m; if ($0 ~ /task_role_arn[[:space:]]*=/) found=1; if (d<=0 && (n>0||m>0)) inb=0 }
+       END { exit found ? 1 : 0 }' "$bs" \
+    || bad G11 "bootstrap task must have no task_role_arn (the container gets no AWS credentials)"
+  # Review B1: the state machine runs the exact Terraform revision, with constant parameters only.
+  grep -Eq 'TaskDefinition[[:space:]]*=[[:space:]]*aws_ecs_task_definition\.bootstrap_migrate\[0\]\.arn' "$bs" \
+    || bad G11 "bootstrap state machine must run TaskDefinition = aws_ecs_task_definition.bootstrap_migrate[0].arn (pinned revision)"
+  # Any ".$" key (a value taken from the execution input/context) except the exit-code ResultSelector.
+  hits=$(grep -nE '^[^#]*(Overrides|"[A-Za-z]+\.\$")' "$bs" | grep -vE '"ExitCode\.\$"[[:space:]]*=[[:space:]]*"\$\.Containers\[0\]\.ExitCode"' || true)
+  [ -z "$hits" ] || bad G11 "bootstrap state machine takes Overrides or reads its execution input:
+$hits"
+fi
+# Review S1: production may exclude the bootstrap execution role from the secret-read alert ONLY while the two
+# bootstrap rules (run outside the state machine / definition changed) exist and mail the alerts topic.
+bg="$production/break_glass.tf"
+if [ -f "$bg" ] && grep -q 'bootstrap_exec_role' "$bg"; then
+  for r in bootstrap_run_outside_state_machine bootstrap_definition_changed; do
+    grep -Eq "resource \"aws_cloudwatch_event_rule\" \"$r\"" "$bg" \
+      || bad G11 "production excludes the bootstrap execution role from secret alerts but rule $r is missing"
+    grep -Eq "=[[:space:]]*aws_cloudwatch_event_rule\\.$r\\.name" "$bg" \
+      || bad G11 "production rule $r has no alert target"
+  done
+fi
+# Every ecs:RunTask grant names one task definition (never task-definition/* or "*"). The deploy role has NO
+# ecs:RunTask and no PassRole on the bootstrap execution role; its only bootstrap grant is states:* on the
+# bootstrap state machine. In bootstrap.tf, RunTask is the pinned revision (…bootstrap_migrate[0].arn) only.
+for f in $(tf_files); do
+  awk -v file="$f" -v deploy="$([ "${f##*/}" = deploy_role.tf ] && echo 1 || echo 0)" \
+      -v boot="$([ "${f##*/}" = bootstrap.tf ] && echo 1 || echo 0)" '
+    /^[[:space:]]*#/ { next }
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; run=0; wide=0; pin=0; sfn=0; sm=0; pass=0; start=NR } }
+    inst { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); depth+=n-m;
+           if ($0 ~ /"ecs:RunTask"|"ecs:StartTask"|"ecs:\*"/ || $0 ~ /actions[[:space:]]*=[[:space:]]*\["\*"\]/) run=1;
+           if ($0 ~ /task-definition\/\*|resources[[:space:]]*=[[:space:]]*\["\*"\]/) wide=1;
+           if ($0 ~ /resources[[:space:]]*=[[:space:]]*\[aws_ecs_task_definition\.bootstrap_migrate\[0\]\.arn\]/) pin=1;
+           if ($0 ~ /"states:/) sfn=1;
+           if ($0 ~ /aws_sfn_state_machine\.bootstrap_migrate\[0\]/) sm=1;
+           if ($0 ~ /bootstrap_execution|bootstrap-exec/) pass=1;
+           if (depth<=0 && (n>0||m>0)) {
+             if (run && wide) { print "FAIL G11: " file ":" start ": ecs:RunTask on any task definition"; bad=1 }
+             else if (run && deploy==1) { print "FAIL G11: " file ":" start ": deploy role must not ecs:RunTask (use the bootstrap state machine)"; bad=1 }
+             else if (run && boot==1 && !pin) { print "FAIL G11: " file ":" start ": bootstrap RunTask must be the pinned revision aws_ecs_task_definition.bootstrap_migrate[0].arn"; bad=1 }
+             if (deploy==1 && pass) { print "FAIL G11: " file ":" start ": deploy role must not reference the bootstrap execution role"; bad=1 }
+             if (deploy==1 && sfn && (wide || !sm)) { print "FAIL G11: " file ":" start ": deploy role states:* only on the bootstrap state machine"; bad=1 }
+             inst=0 } }
+    END { exit bad }' "$f" || fail=1
+done
+# Our runbooks/scripts never pass RunTask overrides (they would put values into CloudTrail for 400 days).
+hits=$(find "$root" -type f \( -name '*.sh' -o -name '*.md' -o -name '*.yml' \) -not -path '*/.terraform/*' \
+         -not -name 'check-guardrails.sh' -not -name 'test-guardrails.sh' \
+         -exec grep -nHE 'run-task.*--overrides|--overrides.*run-task|RunTask.*overrides' {} + 2>/dev/null || true)
+[ -z "$hits" ] || bad G11 "ecs run-task with --overrides (secrets would land in CloudTrail):
+$hits"
+
+# --- G12 --- one container user for every app image (T-0053): the task definitions must say what the image says.
+want_user='"65532:65532"'
+grep -q 'FROM .* AS runtime-base' "$root/../backend/Dockerfile" 2>/dev/null \
+  && ! grep -Eq '^USER 65532:65532$' "$root/../backend/Dockerfile" \
+  && bad G12 "backend/Dockerfile USER is not 65532:65532 (task definitions and the deploy checks assume it)"
+for f in "$root/modules/platform/ecs.tf" "$root/modules/platform/bootstrap.tf"; do
+  [ -f "$f" ] || continue
+  hits=$(grep -nE '^[^#]*[[:space:]]user[[:space:]]*=' "$f" | grep -vF "= $want_user" || true)
+  [ -z "$hits" ] || bad G12 "container user must be $want_user (image USER) in $f:
+$hits"
+  grep -Eq "^[^#]*[[:space:]]user[[:space:]]*=[[:space:]]*$want_user" "$f" \
+    || bad G12 "$f: container definition without user = $want_user"
+done
+# The deploy builds for the task definitions' architecture.
+if [ -f "$root/deploy/build-images.sh" ]; then
+  grep -q -- '--platform linux/amd64' "$root/deploy/build-images.sh" \
+    || bad G12 "deploy/build-images.sh must build --platform linux/amd64 (task definitions run X86_64)"
+fi
+
+# --- G13 --- migrator URL only for the bootstrap task (T-0063, issue 2026-12-10_0030)
+mig='app/migrator-database-url|migrator[-_]database[-_]url|migrator_url'
+for f in $(tf_files); do
+  awk -v file="$f" -v mig="$mig" -v boot="$([ "${f##*/}" = bootstrap.tf ] && echo 1 || echo 0)" '
+    /^[[:space:]]*#/ { next }
+    /^data "aws_iam_policy_document" "/ { doc=$0 }
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; deny=0; m=0; all=0; gsv=0; start=NR } }
+    inst { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); depth+=n-c;
+           if ($0 ~ /effect[[:space:]]*=[[:space:]]*"Deny"/) deny=1;
+           if ($0 ~ mig) m=1;
+           if ($0 ~ /"secretsmanager:(GetSecretValue|\*)"|"\*"\]/) gsv=1;
+           if ($0 ~ /for[[:space:]]+[a-z_]+(,[[:space:]]*[a-z_]+)?[[:space:]]+in[[:space:]]+aws_secretsmanager_secret\.app|values\(aws_secretsmanager_secret\.app\)|aws_secretsmanager_secret\.app\[\*\]|secret:[^"]*\/app\/\*|secret:\*/) all=1;
+           if (depth<=0 && (n>0||c>0)) {
+             if (m && !deny && !(boot==1 && doc ~ /"bootstrap_execution"/)) { print "FAIL G13: " file ":" start ": Allow statement names the migrator URL outside the bootstrap execution policy"; bad=1 }
+             if (all && gsv && !deny) { print "FAIL G13: " file ":" start ": secret read on every app/* secret at once (would include the migrator URL)"; bad=1 }
+             inst=0 } }
+    END { exit bad }' "$f" || fail=1
+  # Container definitions: only bootstrap.tf may map the migrator URL into a container.
+  if [ "${f##*/}" != bootstrap.tf ]; then
+    hits=$(grep -nE '^[^#]*valueFrom[^#]*('"$mig"')' "$f" || true)
+    [ -z "$hits" ] || bad G13 "a container outside bootstrap.tf gets the migrator URL:
+$f: $hits"
+  fi
+done
+ecs="$root/modules/platform/ecs.tf"
+if [ -f "$ecs" ]; then
+  awk '/^[[:space:]]*#/ { next } /resource "aws_iam_role" "execution"/ { inb=1; d=0 }
+       inb { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); d+=n-c; if ($0 ~ /for_each[[:space:]]*=/) fe=1; if (d<=0 && (n>0||c>0)) inb=0 }
+       END { exit fe ? 0 : 1 }' "$ecs" \
+    || bad G13 "ecs.tf: aws_iam_role.execution must be one role per service (for_each), not one shared role"
+  grep -Eq 'execution_role_arn[[:space:]]*=[[:space:]]*aws_iam_role\.execution\[each\.key\]\.arn' "$ecs" \
+    || bad G13 "ecs.tf: each service task definition must use its own execution role (aws_iam_role.execution[each.key])"
+  grep -Eq 'sid[[:space:]]*=[[:space:]]*"NeverTheMigratorUrl"' "$ecs" \
+    || bad G13 "ecs.tf: service execution roles must carry the explicit Deny NeverTheMigratorUrl"
+fi
+dr="$root/modules/platform/deploy_role.tf"
+if [ -f "$dr" ]; then
+  awk '/^[[:space:]]*#/ { next }
+       /statement[[:space:]]*\{/ { if (!inst) { inst=1; d=0; pass=0; ok=0; loose=0; start=NR } }
+       inst { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); d+=n-c;
+              if ($0 ~ /"iam:PassRole"|"iam:\*"/) pass=1;
+              if ($0 ~ /local\.deploy_services/) ok=1;
+              if ($0 ~ /for[[:space:]]+[a-z_]+(,[[:space:]]*[a-z_]+)?[[:space:]]+in[[:space:]]+aws_iam_role\.|values\(aws_iam_role\.|aws_iam_role\.[a-z_]+\[\*\]|role\/\*|resources[[:space:]]*=[[:space:]]*\["\*"\]/) loose=1;
+              if (d<=0 && (n>0||c>0)) {
+                if (pass && (!ok || loose)) { print "FAIL G13: deploy_role.tf:" start ": iam:PassRole must list only local.deploy_services roles (no loop over every role, no wildcard)"; bad=1 }
+                inst=0 } }
+       END { exit bad }' "$dr" || fail=1
+fi
+bg="$production/break_glass.tf"
+if [ -d "$production" ]; then
+  grep -Eq 'resource "aws_cloudwatch_event_rule" "migrator_url_read"' "$bg" 2>/dev/null \
+    || bad G13 "production must alert on reads of the migrator URL (rule migrator_url_read)"
+  grep -Eq '=[[:space:]]*aws_cloudwatch_event_rule\.migrator_url_read\.name' "$bg" 2>/dev/null \
+    || bad G13 "production rule migrator_url_read has no alert target"
+fi
 
 if [ "$fail" -eq 0 ]; then say "guardrails: all checks passed ($root)"; fi
 exit "$fail"

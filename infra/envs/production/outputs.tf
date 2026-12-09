@@ -7,6 +7,11 @@ output "deploy_role_arn" {
   value       = module.platform.deploy_role_arn
 }
 
+output "bootstrap_state_machine_arn" {
+  description = "GitHub environment variable BOOTSTRAP_STATE_MACHINE_ARN: the deploy runs bootstrap-migrate only through it."
+  value       = module.platform.bootstrap_state_machine_arn
+}
+
 output "ecr_repository_urls" {
   value = module.platform.ecr_repository_urls
 }

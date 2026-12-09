@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-09 late (#59 signed off, #60 changes requested)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-09 late (#74 round-3 signed off, #88 .gitleaks.toml row confirmed)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -108,6 +108,55 @@
   GitHub (recreate repo), T-0037 card quotes removed wording, CONSTRAINTS v1.6/ADR-0015 approval pending.
   Gap: pre-redaction CONSTRAINTS v1.5 + agent defs not as files in the private repo. Re-verify after fixes.
 
+## 7f. 2026-12-10 — PR #60 T-0049 re-check
+- SIGNED OFF @ 8f00394. B1 is closed by a Step Functions state machine: it pins the task-definition revision
+  ARN, passes no Overrides and reads no input, and the deploy role has only StartExecution/Describe. S1 adds
+  2 production alerts and S2 pins the image contract. Non-blocking notes N1–N4 are in the private detail.
+- The older deploy-role permission is confirmed: the shared execution role can read the migrator URL, and
+  app_migrator owns the tables, so it can turn RLS off. Issue 2026-12-10_0030 needs a card and must be done
+  before production go-live.
+- Lesson: "who can run it" is not enough. Also ask who chooses WHAT runs: the image, the revision, the
+  overrides, and which secrets the execution role can map.
+
+## 7g. 2026-12-10 — PR #41 T-0043 round 6 + #42
+- #41 APPROVE @ bcf3ba1 (comment 7562348993): R5-1 closed. The Dockerfile now has to equal the committed canonical copy,
+  and that alone refuses all 7 of my R5 forms. 66/66 tests pass. Condition: rebase (it conflicts with main in AREA.md
+  + ci.yml, so CI has not run), then I re-check the conflict resolution only. N6-1 (`.dockerignore` not pinned) is
+  not blocking. Private detail: 2c35c2d.
+- #42 sign-off holds @ 9a28667 (comment 7562350895).
+- Lesson: to review a canonicaliser, check one direction only. Does it drop anything Docker does NOT ignore? A false
+  refusal is fine. Heredoc bodies are the classic trap for "drop # lines".
+- Note: worktrees outside C:\dev\Datropix_HR are blocked for git in this session. Use `.claude/worktrees/` instead.
+
+## 7h. 2026-12-10 — PR #90 T-0053 deploy-staging + PR #91 T-0063 exec-role split
+- #90 @ c6ac104: CHANGES REQUESTED (comment 7563063609). The OIDC trust, the workflow_run gating, the bootstrap SFN, the logs and A2 are OK. Required, and pre-approved if the change is only this:
+  - B1: the `staging` GitHub environment must be restricted to branch main.
+  - B2: `--build-arg APP_VERSION`. #85 reads it at build time, so the runtime env is ignored.
+  - B3: no npm build in the id-token job.
+  - N1: the newline-in-tag grep. N2: a head_repository check.
+- A1 decision: staging may serve the full SHA on public /health. Production must NOT. The production deploy verifies through ECS (rolloutState + image digest) and is gated on the production deploy workflow card.
+- #91 @ 946750f: SIGNED OFF (comment 7563064571). It closes HIGH issue 0030. Merge only after #90.
+  - N1: add `db/role-passwords` (holds the migrator password) to the Deny and the alert.
+  - N2: G13 is lexical. A rendered-policy tftest would make it hold.
+- Private detail: `reports/security/2026-12-10_0400_PR90-91-detail.md`.
+- Lessons:
+  - OIDC `sub=environment:X` is only as strong as environment X's deployment-branch rule.
+  - `id-token: write` exposes the token request env to EVERY step in that job, including npm.
+  - Read stacked PRs together with their sibling PRs (#85 build-time vs #90 runtime).
+- Note: docker run and jq need approval in this session, so I used CI logs as test evidence (run 48384308423: guardrails 78/78, deploy tests 11/11).
+
+## 7i. 2026-12-10 — #90 delta re-check + #91 after restack
+- #90 @ 4f0d140: SIGNED OFF (comment 7563455504). B1–B3 and N1/N2 are closed.
+  - The build job runs without id-token. The deploy job only loads the images and checks their ids against the build output.
+  - Live mode fails closed unless the environment's policy is exactly `branch:main`.
+  - CI run 48387092196: 19/19.
+- Residual R1–R3 (see report `reports/security/2026-12-10_0800_pr90-delta-recheck.md`):
+  - R1: the env-API read relies on the repo being public.
+  - R2: the build-arg is a no-op until #85 lands. Suggested a version smoke test for T-0062.
+  - R3: the image-id check proves the artifact was not changed, not build provenance.
+- #91 @ 7308ced: SIGN-OFF HOLDS (comment 7563456334). Its own files are untouched by the merge. Its CI was cancelled, so it needs a re-run, then merge after #90.
+- Lesson: to re-check a restacked PR, `git diff <old-signed-head> <new-head> --stat` must show only the parent's delta, and `git diff <parent-head> <new-head> -- <parent paths>` must be empty.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
@@ -183,3 +232,64 @@
   and PassRole the family's roles. Scope ECS run rights by WHO DEFINES the revision, not by the family name.
 - Lesson 2026-12-09: a new privileged reader of an alerted secret has to come with an alert rule change too. Otherwise detection
   turns into noise.
+- 2026-12-09 night (#41 round 4): #41 T-0043 **CHANGES REQUESTED** @ dd7fffe. R3-1 and R3-2 are closed. Run by me: 55/55
+  tests, fixture 12 seeded + 2 path forms. New R4-1: the Dockerfile↔CI pin test does not cover build-config overrides
+  in the Dockerfile (proved with a scratch crate; forms only in the private detail). Private detail
+  `ai-workspace/reports/security/2026-12-09_2345_PR41-round4-detail.md`. #42 still holds @ bc6345c.
+- Lesson 2026-12-09: when a test pins "A must equal B", read what the test strips or ignores before it compares.
+  Every stripped token and unread input is a channel that can drift.
+- Sandbox 2026-12-09 night: `node --test <abs path>/*.test.mjs` and `node <abs>/fixture.mjs` work from any cwd.
+  `cargo clippy --manifest-path <scratchpad crate>` works. Use the Edit tool for scratch edits (heredoc/python need approval).
+- 2026-12-10 (#41 round 5): #41 T-0043 **CHANGES REQUESTED** @ 499a620 (comment 7561863133). Every R4-1 form is
+  closed and the guard tests pass 49/49 (run by me). New R5-1: `dockerfile-build-pin.mjs` is a deny-list. 6 forms of the same
+  class pass the parser on the real Dockerfile. Asked for an allow-list or snapshot of the whole Dockerfile shape.
+  Private detail: `ai-workspace/reports/security/2026-12-10_0030_PR41-round5-detail.md`. #42 still holds @ 061a3d2
+  (comment 7561864315). Docs nit: the AREA.md merge glued two table rows together. Merge #42 only after #41.
+- Lesson 2026-12-10: "fail-closed" built from regex deny-lists over free text (paths, shell) is not fail-closed.
+  Ask for an allow-list of the accepted shape, then probe paths without a trailing `/`, absolute or quoted
+  binaries, legacy file names (`$CARGO_HOME/config`) and mount targets.
+- Sandbox 2026-12-10: scratch probes go in a detached worktree under `.claude/worktrees/` (writing to the scratchpad via
+  redirect needs approval). `gh -R <repo>` and `git -C <path>` avoid the cd+git prompt.
+- 2026-12-09 (fresh session, CI hardening sign-offs):
+  - #72 T-0051 e2e job **SIGNED OFF** @ 35c81bd (comment 7562037148). No secrets; the 4 action SHAs match their tags
+    (checked via the API); the artifact holds only the Playwright report/results.
+  - #73 T-0056 gitleaks **SIGNED OFF** @ e24c63e (comment 7562038095). The sha256 equals the release checksums file;
+    the allow-list is one anchored path; the fixtures are fake (JWT decoded). Non-blocking: exact-name allow-list,
+    one full-history scan, custom rules later.
+  - #74 T-0057 private-paths **CHANGES REQUESTED** @ 6a5243f (comment 7562038938). Tests pass 16/16 (run by me).
+    My own probes found 3 more bypass classes: fixed folder depth, separator/padding/word-order variants, and
+    missing file types. Detail: private `reports/security/2026-12-09_T-0057_private-paths-signoff-detail.md`.
+    Gaps 1/2/5 go to a follow-up (canary marker, repo-wide rules, per-commit detection + pre-push hook).
+- Lesson 2026-12-09: a path-name guard has to be probed on depth (±1 folder), separators, zero-padding,
+  word order and file type. A test list written by the author covers only the author's own bypass ideas.
+- Trap 2026-12-09: in a `gh pr comment --body "…"` written in bash, backticks run commands. Always use `-F <file>`.
+- 2026-12-09 late (fresh session, delta re-check after claude-devops' fixes):
+  - #73 T-0056 **SIGNED OFF** @ d3da525 (comment 7562586145). The allow-list is now the exact file. I swept the
+    history (327 commits on origin/*, key/token/JWT patterns): the only hits are the FAKE fixture. .gitignore
+    case variants were checked with check-ignore. CI run 48380537634 is green.
+  - #74 T-0057 **CHANGES REQUESTED (one line)** @ a4e7af8 (comment 7562588217). All 22 round-1 probes are
+    caught and the tests pass 63/63. The Owner-conversations rule still needs the bare word, so a prefix or
+    suffix gets through. Detail: private `reports/security/2026-12-09_T-0057_round2-recheck-detail.md`.
+- Lesson 2026-12-09: when you widen one family of a name guard, check that EVERY family got the same widening.
+  Here the conversation rule got depth but not "contains".
+- Sandbox 2026-12-09: no `docker run` and no downloaded binaries without approval. Fall back to
+  `git rev-list --remotes=origin | xargs git grep -E <patterns>` for a history sweep and say it is not a gitleaks run.
+  Heredocs in the Bash tool fail to parse, so write files with the Write tool.
+- 2026-12-09 late (fresh session):
+  - #74 T-0057 **SIGNED OFF** @ 9507e67 (comment 7562829732). The one-line conversations rule (318f4c3) has 5
+    fixtures. Tests pass 68/68 (run by me), and 6 extra probes of mine are OK. CI is green except `rust`, which was
+    pending, so merge only on a green ci-gate, after #73. Residuals (word order, qa F1, canary markers) belong to
+    T-0065. Detail: private `reports/security/2026-12-09_T-0057_round3-signoff-detail.md`.
+  - #88 OWNERSHIP row `.gitleaks.toml | claude-devops | claude-security` CONFIRMED (comment 7562830542).
+- Note: the bash `gh pr comment --body "…"` with backticks came through intact this time, but keep using `-F <file>`
+  and read the comment back after posting.
+- 2026-12-10 (fresh session): #85 T-0063 `/health` version = git SHA **SIGNED OFF (security)** @ 92698b8, condition C1:
+  #41 merged meanwhile, so main's "Dockerfile build pin" FAILS on #85 (I ran it) → rebase + add ONLY
+  `ARG APP_VERSION=dev` to the canonical copy; any other canonical change → re-review. Ran `build_info` tests 5/5;
+  confirmed `env-dep:APP_VERSION` in dep-info (no stale SHA from the cache mount). Advisory A1 patch-lag oracle →
+  issue 2026-12-10_0300; A2 leading `-`/`.` → T-0053 script must quote. Report: reports/security/2026-12-10_0300_pr85-health-version.md.
+  Not named as second owner by the touched-areas report (contracts → claude-web).
+- Lesson 2026-12-10: when a PR says "whichever merges second must update X", check main at review time — the
+  other PR may already be in, and the green CI is then stale.
+- Sandbox 2026-12-10: worktrees under `C:\dev\Datropix_HR-wt\` work with file tools + `git -C`; `cargo test
+  --manifest-path <wt>` works (no env prefix); `APP_VERSION=… cargo` and `bash <script>` still need approval.

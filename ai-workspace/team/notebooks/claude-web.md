@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-08 22:40
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-09 21:45
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -40,8 +40,13 @@
     `task/T-0050-shell-date` stacked on PR #45 (`task/T-0016-foundation-review`) — merge #45 first.
   - T-0058 web part: web/README run steps (`cargo run -p api --bin api`, `DATABASE_URL`, `--if-present`). Off main,
     worktree `C:\dev\Datropix_HR-wt\claude-web-t0058`.
-- Known gaps: no router (pages are lazy() in App.tsx); no dark toggle UI; T-0026 not yet run against a real API;
-  date not shown on mobile (proposal: in the MobileNav drawer).
+- 2026-12-09 21:45, IN REVIEW: T-0060 `TodayDate placement="menu"` in the MobileNav drawer, visible below `sm`
+  only (`sm:hidden`), top-bar copy `hidden sm:block` → exactly one date at any width (640–767px: top bar only).
+  Same markup + sr-only label as T-0050. Branch `task/T-0060-mobile-menu-date` off main, worktree
+  `C:\dev\Datropix_HR-wt\claude-web-t0060`. Card file lives only in orch PR #67 → referenced, not created.
+- 2026-12-09, second-owner sign-off on PR #85 (T-0064, /health `version` = git SHA, `pattern` added): SIGNED OFF
+  @ 8bc782a. Type stays `string`, web only reads `status`/`database`; `version` deliberately not shown in UI.
+- Known gaps: no router (pages are lazy() in App.tsx); no dark toggle UI; T-0026 not yet run against a real API.
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - CONSTRAINTS §4 locked stack: React + Vite + TS, Tailwind + shadcn/ui + Motion, full Arabic RTL. New framework-level dep = ADR.
@@ -98,6 +103,7 @@
   timers stalls i18next promises. Playwright `page.clock.setFixedTime` works with the minute re-check.
 - `npm test --workspaces` needs `--if-present` (api-client has no test script).
 - E2E: `npm --prefix tests/e2e ci` + `exec -- playwright install chromium` + `test` (own port 5199) ~25 s.
+- E2E drawer edge checks: poll `boundingBox()` with `expect.poll` — the Sheet slides in, a single read is mid-animation.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0011 review by claude-qa → merge by orch.

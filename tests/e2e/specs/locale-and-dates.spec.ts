@@ -80,3 +80,64 @@ test.describe('Hijri and Gregorian date on screen', () => {
     await expect(page.locator('time[datetime="2025-03-01"]')).toHaveText('1 Ramadan 1446 · 01 Mar 2025');
   });
 });
+
+/** Left and right edge (CSS px) of the open drawer; polled so the slide-in animation can finish. */
+async function drawerEdges(page: Page) {
+  const box = await page.getByRole('dialog', { name: 'Datropix HR' }).boundingBox();
+  return box ? { left: Math.round(box.x), right: Math.round(box.x + box.width) } : null;
+}
+
+test.describe('date on a phone (375px): in the menu drawer, not the top bar', () => {
+  // T-0060: below 640px the top bar has no room for the date, so the mobile menu shows it.
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
+
+  test('Arabic: the drawer opens from the right and shows the same date and label as the top bar', async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date('2025-03-01T09:00:00Z')); // 1 Ramadan 1446 AH (Umm al-Qura)
+    await page.goto('/');
+    await expectDocumentLocale(page, 'ar', 'rtl');
+    await expect(page.getByTestId('today-date')).toBeHidden();
+
+    await page.getByRole('button', { name: 'القائمة' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Datropix HR' });
+    const date = drawer.getByTestId('today-date-menu');
+    await expect(date).toBeVisible();
+    await expect(date.locator('time[datetime="2025-03-01"]')).toHaveText('1 رمضان 1446 · 01 مارس 2025');
+    await expect(date).toHaveText('تاريخ اليوم: 1 رمضان 1446 · 01 مارس 2025');
+    // The label is screen-reader text, exactly as in the top bar.
+    await expect(date.locator('.sr-only')).toHaveText('تاريخ اليوم:');
+    // Inline-start drawer in RTL: anchored to the right edge of the viewport.
+    await expect.poll(async () => drawerEdges(page)).toMatchObject({ right: 375 });
+    await page.screenshot({ path: 'test-results/t0060-ar-375-menu-date.png' });
+  });
+
+  test('English: the drawer opens from the left with the English date and label', async ({ page }) => {
+    await page.addInitScript((key) => window.localStorage.setItem(key, 'en'), LOCALE_STORAGE_KEY);
+    await page.clock.setFixedTime(new Date('2025-03-01T09:00:00Z'));
+    await page.goto('/');
+    await expectDocumentLocale(page, 'en', 'ltr');
+    await expect(page.getByTestId('today-date')).toBeHidden();
+
+    await page.getByRole('button', { name: 'Menu' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Datropix HR' });
+    const date = drawer.getByTestId('today-date-menu');
+    await expect(date).toHaveText("Today's date: 1 Ramadan 1446 · 01 Mar 2025");
+    await expect(date.locator('.sr-only')).toHaveText("Today's date:");
+    await expect.poll(async () => drawerEdges(page)).toMatchObject({ left: 0 });
+    await page.screenshot({ path: 'test-results/t0060-en-375-menu-date.png' });
+  });
+});
+
+test.describe('date on a tablet (700px): top bar only, not repeated in the drawer', () => {
+  test.use({ viewport: { width: 700, height: 900 } });
+
+  test('exactly one date is visible with the drawer open', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2025-03-01T09:00:00Z'));
+    await page.goto('/');
+    await expect(page.getByTestId('today-date')).toBeVisible();
+    await page.getByRole('button', { name: 'القائمة' }).click();
+    await expect(page.getByRole('dialog', { name: 'Datropix HR' })).toBeVisible();
+    await expect(page.getByTestId('today-date-menu')).toBeHidden();
+  });
+});
