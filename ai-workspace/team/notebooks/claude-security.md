@@ -108,6 +108,26 @@
   GitHub (recreate repo), T-0037 card quotes removed wording, CONSTRAINTS v1.6/ADR-0015 approval pending.
   Gap: pre-redaction CONSTRAINTS v1.5 + agent defs not as files in the private repo. Re-verify after fixes.
 
+## 7f. 2026-12-10 — PR #60 T-0049 re-check
+- SIGNED OFF @ 8f00394. B1 is closed by a Step Functions state machine: it pins the task-definition revision
+  ARN, passes no Overrides and reads no input, and the deploy role has only StartExecution/Describe. S1 adds
+  2 production alerts and S2 pins the image contract. Non-blocking notes N1–N4 are in the private detail.
+- The older deploy-role permission is confirmed: the shared execution role can read the migrator URL, and
+  app_migrator owns the tables, so it can turn RLS off. Issue 2026-12-10_0030 needs a card and must be done
+  before production go-live.
+- Lesson: "who can run it" is not enough. Also ask who chooses WHAT runs: the image, the revision, the
+  overrides, and which secrets the execution role can map.
+
+## 7g. 2026-12-10 — PR #41 T-0043 round 6 + #42
+- #41 APPROVE @ bcf3ba1 (comment 7562348993): R5-1 closed. The Dockerfile now has to equal the committed canonical copy,
+  and that alone refuses all 7 of my R5 forms. 66/66 tests pass. Condition: rebase (it conflicts with main in AREA.md
+  + ci.yml, so CI has not run), then I re-check the conflict resolution only. N6-1 (`.dockerignore` not pinned) is
+  not blocking. Private detail: 2c35c2d.
+- #42 sign-off holds @ 9a28667 (comment 7562350895).
+- Lesson: to review a canonicaliser, check one direction only. Does it drop anything Docker does NOT ignore? A false
+  refusal is fine. Heredoc bodies are the classic trap for "drop # lines".
+- Note: worktrees outside C:\dev\Datropix_HR are blocked for git in this session. Use `.claude/worktrees/` instead.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
@@ -201,3 +221,16 @@
   binaries, legacy file names (`$CARGO_HOME/config`) and mount targets.
 - Sandbox 2026-12-10: scratch probes go in a detached worktree under `.claude/worktrees/` (writing to the scratchpad via
   redirect needs approval). `gh -R <repo>` and `git -C <path>` avoid the cd+git prompt.
+- 2026-12-09 (fresh session, CI hardening sign-offs):
+  - #72 T-0051 e2e job **SIGNED OFF** @ 35c81bd (comment 7562037148). No secrets; the 4 action SHAs match their tags
+    (checked via the API); the artifact holds only the Playwright report/results.
+  - #73 T-0056 gitleaks **SIGNED OFF** @ e24c63e (comment 7562038095). The sha256 equals the release checksums file;
+    the allow-list is one anchored path; the fixtures are fake (JWT decoded). Non-blocking: exact-name allow-list,
+    one full-history scan, custom rules later.
+  - #74 T-0057 private-paths **CHANGES REQUESTED** @ 6a5243f (comment 7562038938). Tests pass 16/16 (run by me).
+    My own probes found 3 more bypass classes: fixed folder depth, separator/padding/word-order variants, and
+    missing file types. Detail: private `reports/security/2026-12-09_T-0057_private-paths-signoff-detail.md`.
+    Gaps 1/2/5 go to a follow-up (canary marker, repo-wide rules, per-commit detection + pre-push hook).
+- Lesson 2026-12-09: a path-name guard has to be probed on depth (±1 folder), separators, zero-padding,
+  word order and file type. A test list written by the author covers only the author's own bypass ideas.
+- Trap 2026-12-09: in a `gh pr comment --body "…"` written in bash, backticks run commands. Always use `-F <file>`.

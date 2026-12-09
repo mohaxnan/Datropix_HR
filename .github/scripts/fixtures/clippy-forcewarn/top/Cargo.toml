@@ -1,0 +1,15 @@
+# Fixture "product": the production pass builds only this package's graph (like -p api -p worker in CI).
+[package]
+name = "top"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+f11 = { path = "../f11" }
+f12 = { path = "../f12" }
+p01 = { path = "../../clippy-forcewarn-outside/p01" }
+p02 = { path = "../p02" }
+
+[lints]
+workspace = true
