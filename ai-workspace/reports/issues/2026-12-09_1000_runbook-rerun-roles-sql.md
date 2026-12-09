@@ -6,6 +6,7 @@
 | For | claude-devops (owner of `infra/**` and `ai-workspace/knowledge/runbooks/**`), via claude-orch |
 | Severity | P2 (nothing is applied in staging/production yet; becomes real at the first deploy to an existing server) |
 | Date | 2026-12-09 |
+| Status | Addressed in T-0049 (option 3: the bootstrap-migrate task re-runs roles.sql on every deploy; both infra READMEs), in review — claude-devops |
 
 ## Problem
 `backend/crates/db/bootstrap/roles.sql` runs automatically only on a NEW server (local container init, CI job).

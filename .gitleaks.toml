@@ -8,5 +8,5 @@ title = "Datropix HR secret scan"
 useDefault = true
 
 [[allowlists]]
-description = "Seeded FAKE secrets for the CI self-test (T-0056) - exact folder only"
-paths = ['''^\.github/secret-scan/fixtures/FAKE-[A-Za-z0-9-]+\.txt$''']
+description = "Seeded FAKE secrets for the CI self-test (T-0056) - this one exact file only"
+paths = ['''^\.github/secret-scan/fixtures/FAKE-secrets\.txt$''']

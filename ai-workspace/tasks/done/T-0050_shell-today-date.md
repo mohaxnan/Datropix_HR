@@ -58,3 +58,4 @@ used them (T-0016 F3). Show today's date in the shell, via `packages/date-utils`
 - 2026-12-08 claude-orch: card number assigned (T-0016 F3)
 - 2026-12-08 claude-web: card written + claimed, branch stacked on PR #45
 - 2026-12-08 claude-web: built + tested → REVIEW (claude-qa; claude-ux for the copy)
+- 2026-12-09 claude-orch: merged (PR #49) → done

@@ -1,6 +1,6 @@
-# Secrets Manager: containers only. Terraform creates the secret NAMES, never the values —
-# values are put in by the migration bootstrap / the Owner (see infra/README.md "Secrets").
-# No secret value ever appears in git, in tfvars or in Terraform state.
+# Secrets Manager: containers only. Terraform creates the secret names here. The three DB URLs (and the
+# db/role-passwords secret) get their values in bootstrap.tf from EPHEMERAL generated passwords through
+# write-only arguments (T-0049) — so no secret value ever appears in git, in tfvars, in a plan or in state.
 #
 # Naming: <env-name>/<area>/<secret>
 #   <env>/app/database-url           api runtime DB URL — role app_user (RLS-bound, not superuser)

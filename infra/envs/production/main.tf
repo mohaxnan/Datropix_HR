@@ -9,7 +9,7 @@
 # certificate metadata, no data) and global IAM.
 
 terraform {
-  required_version = ">= 1.10"
+  required_version = ">= 1.11"
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -75,6 +75,9 @@ module "platform" {
   files_noncurrent_days = 30
   log_retention_days    = 365 # audit trail for a year
   inject_database_url   = var.inject_database_url
+
+  bootstrap_migrate_image  = var.bootstrap_migrate_image
+  db_role_password_version = var.db_role_password_version
 
   services = {
     api = {
