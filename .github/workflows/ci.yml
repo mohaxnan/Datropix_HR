@@ -58,6 +58,7 @@ jobs:
       heavy: ${{ steps.classify.outputs.heavy }}
       infra: ${{ steps.classify.outputs.infra }}
       e2e: ${{ steps.classify.outputs.e2e }}
+      drill: ${{ steps.classify.outputs.drill }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,14 +72,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "heavy=true" >> "$GITHUB_OUTPUT"
-            echo "infra=true" >> "$GITHUB_OUTPUT"
-            echo "e2e=true" >> "$GITHUB_OUTPUT"
-            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac + e2e (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' heavy=true infra=true e2e=true drill=true >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac + e2e + restore-drill (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           git diff -z --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.z"
-          docs=0; other=0; infra=0; e2e=0
+          docs=0; other=0; infra=0; e2e=0; drill=0
           while IFS= read -r -d '' path; do
             case "$path" in
               *$'\n'*) other=$((other + 1)) ;;               # odd names never count as docs
@@ -96,8 +95,14 @@ jobs:
             case "$path" in
               web/*|packages/*|tests/e2e/*|package.json|package-lock.json|.nvmrc|.github/workflows/ci.yml) e2e=$((e2e + 1)) ;;
             esac
+            # restore-drill (T-0061) runs when a migration, the DB bootstrap (roles.sql), the drill itself or this
+            # workflow changes — and the PR is not docs-only (rule below). Markdown in those folders never triggers it.
+            case "$path" in
+              *.md) ;;
+              backend/migrations/*|backend/crates/db/bootstrap/*|infra/monitoring/restore-drill/*|.github/workflows/ci.yml) drill=$((drill + 1)) ;;
+            esac
           done < "$RUNNER_TEMP/changed.z"
-          echo "changed paths: docs=$docs other=$other infra=$infra"
+          echo "changed paths: docs=$docs other=$other infra=$infra e2e=$e2e drill=$drill"
           if [ "$infra" -gt 0 ]; then
             echo "infra=true" >> "$GITHUB_OUTPUT"
             echo "### Change scope: $infra path(s) under infra/ or ci.yml → iac runs" >> "$GITHUB_STEP_SUMMARY"
@@ -110,7 +115,8 @@ jobs:
             echo "heavy=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=rust / node / contract NOT NEEDED::all $docs changed path(s) are under ai-workspace/ or *.md. ci-gate lists them as NOT NEEDED (not as passed)."
             echo "### Change scope: docs-only ($docs path(s) under ai-workspace/ or *.md) → rust, node, contract NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
-            e2e=0   # docs-only PRs skip e2e like the other heavy jobs
+            e2e=0     # docs-only PRs skip e2e like the other heavy jobs
+            drill=0   # … and the restore drill
           else
             echo "heavy=true" >> "$GITHUB_OUTPUT"
             echo "### Change scope: $other non-docs path(s), $docs docs path(s) → full pipeline" >> "$GITHUB_STEP_SUMMARY"
@@ -122,6 +128,14 @@ jobs:
             echo "e2e=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=e2e NOT NEEDED::no path under web/, packages/, tests/e2e/ (nor root package*.json, .nvmrc, ci.yml) changed, or docs-only. ci-gate lists e2e as NOT NEEDED (not as passed)."
             echo "### Change scope: web/, packages/, tests/e2e/ untouched (or docs-only) → e2e NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$drill" -gt 0 ]; then
+            echo "drill=true" >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $drill path(s) under backend/migrations/, backend/crates/db/bootstrap/, infra/monitoring/restore-drill/ or ci.yml → restore-drill runs" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "drill=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=restore-drill NOT NEEDED::no migration, bootstrap (roles.sql), drill file or ci.yml changed, or docs-only. ci-gate lists restore-drill as NOT NEEDED (not as passed)."
+            echo "### Change scope: migrations / roles.sql / drill untouched (or docs-only) → restore-drill NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   rust:
@@ -547,6 +561,89 @@ jobs:
           echo "### Deploy script: $(tail -n1 "$RUNNER_TEMP/deploy-tests.log")" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
+  # T-0061: the restore drill (T-0048) on the REAL schema: backend/crates/db/bootstrap/roles.sql + every file in
+  # backend/migrations, synthetic seed through the real roles, pg_dump → fresh server → pg_restore --create, then the
+  # fingerprint + tenant-isolation checks. Runs exactly the one command a human runs (run.sh): ONE throw-away
+  # postgres container (same image + digest as the rust job's service), --network none, nothing published, repo
+  # folders mounted read-only, trust auth on unix sockets only → no password, no secret, synthetic data only.
+  # Then two seeded tampers (DRILL_TAMPER_SQL) must make the drill FAIL, so a green job is never a vacuous pass.
+  restore-drill:
+    name: restore-drill
+    needs: changes
+    if: needs.changes.outputs.drill == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No credentials in this job
+        run: |
+          leaked=$(env | cut -d= -f1 | grep -E '^(AWS_|ARM_|GOOGLE_|PGPASS|DATABASE_URL|DRILL_TAMPER_)' || true)
+          if [ -n "$leaked" ]; then echo "::error::the restore-drill job must run without credentials or a preset tamper, found: $leaked"; exit 1; fi
+          echo "OK: no AWS_/ARM_/GOOGLE_/PGPASS*/DATABASE_URL/DRILL_TAMPER_* variable set"
+
+      - name: Drill image = the CI Postgres image (tag + digest)
+        id: image
+        run: |
+          drill_image=$(sed -n 's/^image=\(postgres:[^[:space:]]*\)$/\1/p' infra/monitoring/restore-drill/run.sh)
+          # Only real YAML keys (line = indentation + "image:"), so this script's own text never counts.
+          mapfile -t ci_images < <(grep -E '^[[:space:]]+image:[[:space:]]+postgres:' .github/workflows/ci.yml \
+            | sed -E 's/^[[:space:]]+image:[[:space:]]+//; s/[[:space:]].*$//' | sort -u)
+          echo "run.sh: ${drill_image:-<none>}"; echo "ci.yml: ${ci_images[*]:-<none>}"
+          [ -n "$drill_image" ] || { echo "::error::no 'image=postgres:…' line in infra/monitoring/restore-drill/run.sh"; exit 1; }
+          [ "${#ci_images[@]}" -eq 1 ] || { echo "::error::expected exactly one Postgres service image in ci.yml, found ${#ci_images[@]}"; exit 1; }
+          [ "$drill_image" = "${ci_images[0]}" ] \
+            || { echo "::error title=drill image drift::run.sh uses $drill_image, the CI Postgres service uses ${ci_images[0]} — change both in one PR (AREA.md: Change the Postgres version)"; exit 1; }
+          case "$drill_image" in *@sha256:*) ;; *) echo "::error::drill image is not pinned by digest"; exit 1 ;; esac
+          echo "image=$drill_image" >> "$GITHUB_OUTPUT"
+          docker pull -q "$drill_image"
+
+      - name: Restore drill (run.sh) — must PASS
+        run: |
+          start=$(date +%s)
+          set +e
+          sh infra/monitoring/restore-drill/run.sh 2>&1 | tee "$RUNNER_TEMP/drill.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          secs=$(( $(date +%s) - start ))
+          verdict=$(grep -E '^[0-9:]+ RESTORE DRILL: ' "$RUNNER_TEMP/drill.log" | tail -n1 | sed 's/^[0-9:]* //')
+          {
+            echo "### restore-drill"
+            echo "| Run | Exit | Verdict | Seconds |"
+            echo "|-----|------|---------|---------|"
+            echo "| clean (no tamper) | $code | ${verdict:-none} | $secs |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -ne 0 ] || [ "$verdict" != "RESTORE DRILL: PASS" ]; then
+            echo "::error title=restore drill failed::exit $code, verdict '${verdict:-none}' (log above)"; exit 1
+          fi
+          echo "restore drill: PASS in ${secs}s"
+
+      # Negative controls (T-0048 card, Evidence): each damages the RESTORED database at one stage; the drill
+      # must exit non-zero with "RESTORE DRILL: FAIL (<expected reason>)". If either PASSes, the checks stopped biting.
+      - name: Seeded tampers — the drill must FAIL
+        run: |
+          check_fails() {  # $1 = stage, $2 = tamper SQL, $3 = expected FAIL reason (fixed string)
+            start=$(date +%s)
+            set +e
+            DRILL_TAMPER_AT="$1" DRILL_TAMPER_SQL="$2" sh infra/monitoring/restore-drill/run.sh > "$RUNNER_TEMP/tamper.log" 2>&1
+            code=$?
+            set -e
+            secs=$(( $(date +%s) - start ))
+            verdict=$(grep -E '^[0-9:]+ RESTORE DRILL: ' "$RUNNER_TEMP/tamper.log" | tail -n1 | sed 's/^[0-9:]* //')
+            echo "| tamper @ $1: \`$2\` | $code | ${verdict:-none} | $secs |" >> "$GITHUB_STEP_SUMMARY"
+            echo "tamper @ $1: exit $code, ${verdict:-no verdict} (${secs}s)"
+            if [ "$code" -eq 0 ] || ! grep -qF "RESTORE DRILL: FAIL ($3" <<<"$verdict"; then
+              echo "::group::drill log ($1)"; cat "$RUNNER_TEMP/tamper.log"; echo "::endgroup::"
+              echo "::error title=tamper not caught::stage $1, '$2' → exit $code, '${verdict:-none}', expected FAIL ($3…)"
+              return 1
+            fi
+          }
+          check_fails restore "GRANT CONNECT ON DATABASE datropix TO PUBLIC" "fingerprints differ"
+          check_fails checks "ALTER POLICY tenant_isolation ON demo_notes USING (true)" "demo_notes: "
+          echo "both seeded tampers made the drill FAIL with the expected reason"
+
   # Cheap source guards that read files only (no build, no install). Always run.
   repo-guards:
     name: repo-guards
@@ -752,7 +849,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, node, e2e, contract, iac, repo-guards, private-paths, secret-scan, touched-areas]
+    needs: [changes, rust, node, e2e, contract, iac, restore-drill, repo-guards, private-paths, secret-scan, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -764,6 +861,7 @@ jobs:
             (.changes.result == "success" and .changes.outputs.heavy == "false") as $docs_only
             | (.changes.result == "success" and .changes.outputs.infra == "false") as $no_infra
             | (.changes.result == "success" and .changes.outputs.e2e == "false") as $no_e2e
+            | (.changes.result == "success" and .changes.outputs.drill == "false") as $no_drill
             | to_entries[]
             | .key as $job | .value.result as $result
             | if $result == "success" then "\($job)\tPASS"
@@ -773,6 +871,8 @@ jobs:
                 then "\($job)\tNOT NEEDED (infra/ untouched)"
               elif $result == "skipped" and $no_e2e and $job == "e2e"
                 then "\($job)\tNOT NEEDED (web/, packages/, tests/e2e/ untouched or docs-only)"
+              elif $result == "skipped" and $no_drill and $job == "restore-drill"
+                then "\($job)\tNOT NEEDED (migrations, roles.sql, drill untouched or docs-only)"
               else "\($job)\tFAIL (\($result))"
               end' <<<"$RESULTS")
           {
@@ -787,5 +887,5 @@ jobs:
             exit 1
           fi
           if grep -q $'\tNOT NEEDED' <<<"$verdicts"; then
-            echo "::notice title=ci-gate passed WITHOUT some jobs::the jobs marked NOT NEEDED above did not run (docs-only change, infra/ untouched and/or web/packages/tests-e2e untouched)."
+            echo "::notice title=ci-gate passed WITHOUT some jobs::the jobs marked NOT NEEDED above did not run (docs-only change, infra/ untouched, web/packages/tests-e2e untouched and/or migrations/roles.sql/drill untouched)."
           fi

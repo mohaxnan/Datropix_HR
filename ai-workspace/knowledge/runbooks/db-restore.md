@@ -1,7 +1,8 @@
 # Runbook — database backups, retention, restore
 
 Source: `infra/modules/platform/database.tf` (RDS automated backups) + `infra/monitoring/backup.tf`
-(AWS Backup). Tested: local restore drill `infra/monitoring/restore-drill/drill.sh` (T-0015, PASS).
+(AWS Backup). Tested: local restore drill on the real migrations, `sh infra/monitoring/restore-drill/run.sh`
+(T-0015, T-0048: PASS).
 
 ## What is backed up, where, how long
 
@@ -54,12 +55,36 @@ aws backup describe-restore-job --restore-job-id <id>   # until COMPLETED
 
 ## C. Logical dump (staging copies, local rehearsal)
 `pg_dump -Fc` + `pg_dumpall --globals-only --no-role-passwords` → new server → replay globals (skip the admin role)
-→ `pg_restore --exit-on-error`. Rehearsed by the drill script; run it any time:
+→ run `backend/crates/db/bootstrap/roles.sql` (re-asserts the roles) → `pg_restore --create -d postgres --exit-on-error`.
+**Use `--create`**: only then does the restore bring back the database owner (`app_migrator`), its ACL
+(PUBLIC has no CONNECT, migration 0001) and database-level settings. Restoring into a hand-made empty database
+silently loses them (pg_dump puts database-level ACL/settings only into the `--create` part).
+
+Rehearsed on the REAL schema (T-0048) by one command from the repo root (needs Docker only; Linux/macOS sh or
+Git Bash; one throw-away container, `--network none`, repo folders mounted read-only):
 ```
-docker run --rm --name dxhr-devops-restore-drill --user postgres \
-  -v "<repo>/infra/monitoring/restore-drill:/drill:ro" \
-  postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94 sh /drill/drill.sh
+sh infra/monitoring/restore-drill/run.sh        # exit 0 + "RESTORE DRILL: PASS"
 ```
+What it does (`infra/monitoring/restore-drill/drill.sh`, PostgreSQL 17.6 pinned by digest):
+1. Source server: `roles.sql`, database owned by `app_migrator`, EVERY file in `backend/migrations` as `app_migrator`
+   (one transaction each, recorded in `_sqlx_migrations` with sqlx's SHA-384 checksum).
+2. SYNTHETIC seed (`synthetic-seed*.sql`, `.test` e-mails, placeholder hashes) written through the real roles:
+   tenant rows by `app_user` under RLS, one transaction per tenant; jobs create their claims via the definer trigger.
+3. Backup (globals + `pg_dump -Fc`), restore into a FRESH server as above.
+4. Fingerprint source vs restored, must be identical: every table's row count + ordered hash (tables found in the
+   catalog), roles + attributes + settings + memberships, database owner/ACL, schema/table/column/function ACLs,
+   default privileges, RLS flags, policies, constraints, indexes, triggers, function bodies, sequences, extensions.
+5. After-restore checks = the list below, automated: 4 app roles without SUPERUSER/BYPASSRLS/…; PUBLIC cannot
+   CONNECT; migration count + latest version = files in git; every tenant table ENABLE + FORCE RLS + `tenant_isolation`;
+   `app_user` (real login, per-request transaction) sees exactly its tenant's rows in every tenant table, 0 of the
+   others, 0 with no tenant set; a cross-tenant INSERT is refused by RLS; global tables are `permission denied`;
+   the `auth_*` and `jobs_claim` definer functions still work (owner + EXECUTE restored).
+
+Negative controls (reviewers): `DRILL_TAMPER_SQL='<SQL run on the restored DB>'` [+ `DRILL_TAMPER_AT=checks`]
+damages the restored database before the comparison (default) or after it; the drill must then FAIL. Examples:
+`ALTER POLICY tenant_isolation ON demo_notes USING (true)` (AT=checks) → FAIL; `DROP POLICY definer_read ON
+user_memberships` → FAIL. Never set them in a real drill.
+
 Never take a logical dump of PRODUCTION to a laptop or out of the KSA region.
 
 ## Checks before switching the app to the restored DB
