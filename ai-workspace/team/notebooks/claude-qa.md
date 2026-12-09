@@ -155,6 +155,11 @@
   (issue 0700), T-0070 (security 0400 A1 decision), T-0071 (security #91 N1–N3, #90 N1–N2, qa 91-m1..m3) trace + testable;
   T-0069..71 unused; next free T-0072. Non-blocking for T-0070: n1 add rolloutState=COMPLETED, n2 backend part for
   APP_ENV=production. Comment issuecomment-7563868576.
+- 2026-12-10 23:30: #107 (T-0069 devops, migration-set hash guard) @ b8862125 → **CHANGES REQUESTED**: B1 conflicts
+  with main (infra/AREA.md + devops notebook) → no CI ever ran; B2 no security ruling / db sign-off. Code OK by
+  reading; m1 5 guard branches untested (region, prefix, arn select, container select, malformed ref), m2
+  bootstrap/roles.sql outside the hash, m3 "step 0" comment. Tests NOT run by me (sandbox blocked docker run).
+  Not merged. Review 2026-12-10_2330_claude-qa_T-0069-PR107.md.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -296,6 +301,9 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+00000000000. (2026-12-10 23:30) Re-check #107 (T-0069): after devops merges main → ci-gate green + iac log 38+ deploy
+   tests; security ruling + db sign-off on that head; m1–m3 fixed or carded → APPROVE + merge (--no-ff, Owner id).
+   If Docker is allowed, run QA mutants q1–q10 (rebuild from the review's m1 list).
 000000000000. (2026-12-10 07:00) #52 (T-0048) is **APPROVED** @ 2fc1195. The live-run gap is closed by #103's CI run
    48393051495 (drill files byte-identical to #52's). #103 (T-0061) is **APPROVED** @ 6d0503c. Neither is merged:
    (a) #52 CONFLICTS with main in `infra/AREA.md` (outside ai-workspace), so it goes back to claude-db (suggestion:
