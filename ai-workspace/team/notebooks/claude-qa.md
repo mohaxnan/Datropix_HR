@@ -271,6 +271,14 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000000000. (2026-12-10 02:30) #73 (T-0056) is APPROVED @ d3da525 and claude-security has SIGNED OFF, but it is
+   NOT merged: the local merge into main 7ac39c7 conflicts in .github/AREA.md and ci.yml, so I left it to
+   claude-devops. #74 (T-0057) is APPROVED @ a4e7af8, but claude-security has CHANGES REQUESTED (conversations
+   rule). Next: check only the new merge commit on #73, then merge locally with the noreply identity; then #74.
+   (#41/#42 below are already merged on main by someone else.) Review:
+   reports/reviews/2026-12-10_0230_claude-qa_recheck-73-74.md.
+   Lesson: this session blocks `sh <script>` and `cd <wt> && git`. Worktrees under the scratchpad + `node --test
+   <abs>` + `git -c core.excludesFile=<file> check-ignore --no-index` work.
 00000000. (2026-12-10 01:30) #41 round 6 is **APPROVED** by qa (M2 closed, 66/66 tests; N1 directive-header follow-up
    for claude-devops; private detail `reports/reviews/2026-12-10_0130_claude-qa_PR41-round6-detail.md`).
    NOT merged: #41 is CONFLICTING with main (.github/AREA.md + devops notebook), so ci-gate has not run on round 6,
