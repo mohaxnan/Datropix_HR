@@ -21,8 +21,8 @@ const JISR_PUBLIC = ['decisions/adr-0008_jisr-connector-product\\.md'];
 
 /** [regex source, why] — compiled with the `i` flag. Keep each rule as narrow as its private file family. */
 export const RULES = [
-  // a folder or file named conversation(s) anywhere under ai-workspace
-  [`^ai-workspace/${D}conversations?(/|\\.|$)`, 'Owner conversations'],
+  // any folder or file whose name CONTAINS conversation(s), anywhere under ai-workspace (prefix/suffix included)
+  [`^ai-workspace/${D}[^/]*conversations?`, 'Owner conversations'],
   // any path under ai-workspace that names the third-party HR system (knowledge, specs, notebooks, analysis, ...)
   [`^ai-workspace/(?!(?:${JISR_PUBLIC.join('|')})$).*jisr`, 'third-party HR system material (see JISR_PUBLIC for exceptions)'],
   // Windows strips a trailing space/dot from a path segment, so `conversations /x` lands in `conversations/` on checkout

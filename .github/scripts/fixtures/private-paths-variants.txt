@@ -27,6 +27,11 @@ ai-workspace/knowledge/x/jisr.md
 ai-workspace/reports/analysis/x_map-jisr.md
 ai-workspace/conversation/x.md
 ai-workspace/notes/conversations/x.md
+ai-workspace/conversations-archive/x.md
+ai-workspace/conversations_old/x.md
+ai-workspace/Owner Conversations/x.md
+ai-workspace/reports/owner-conversation-x.md
+ai-workspace/notes/conversation-log.md
 ai-workspace/reports/reviews/x_review-blueprint.md
 ai-workspace/reports/security/x_security-review-T-0009.md
 # file types
