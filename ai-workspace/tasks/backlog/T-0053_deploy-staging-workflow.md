@@ -16,7 +16,7 @@ Every merge to main builds the images and deploys staging, so G3 can pass (F6b).
 
 ## Acceptance criteria
 - [ ] Workflow builds api/worker images from T-0052, pushes to ECR via OIDC (no long-lived keys)
-- [ ] Runs bootstrap-migrate (T-0049) then updates ECS services; deployed SHA is checked via /health or a version endpoint
+- [ ] Runs bootstrap-migrate (T-0049) then updates ECS services; deployed SHA is checked via a `version` field in /health (added by claude-backend as part of this card, backend sign-off)
 - [ ] No secrets in logs; manual approval not needed for staging; production is not touched
 - [ ] Dry-run mode works without an AWS account (plan/validate only) and runs in CI
 

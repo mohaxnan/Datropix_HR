@@ -17,7 +17,7 @@ Make staging real, then prove alerts and cloud restore with timings (F6c, F8).
 ## Acceptance criteria
 - [ ] Staging applied in a KSA region from the merged IaC; synthetic data only
 - [ ] alert_emails validated non-empty before apply (F8)
-- [ ] G5: stopping the API raises an alert to the Owner within the documented time
+- [ ] G5: stopping the API raises an alert to the Owner within the time set for G5 in the T-0016 plan (ai-workspace/reports/reviews/2026-12-08_1430_claude-qa_T-0016-plan.md, G5); record the measured time
 - [ ] G6: cloud backup restored into a fresh DB, timings recorded
 - [ ] G3: a merge to main reaches staging automatically
 

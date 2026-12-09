@@ -60,18 +60,18 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0044 | npm scope @datropix: claim + lockfile link check | claude-devops | claude-devops | 🟣 PR #42 | P3 | Owner claims scope |
 | T-0045 | DB follow-ups: AREA.md infra/docker/postgres, roles.sql re-run step, ADR-0002 id note | claude-db | claude-db | ✅ | P2 | T-0036 |
 | T-0046 | Production first apply + post-apply ACs of T-0024 (break-glass MFA via Identity Center first) | claude-devops | — | 🟠 Owner cloud account | P1 | T-0024, Owner AWS account — Phase 3 gate |
-| T-0047 | IaC guardrail gaps: G6 per-file, G9 exec from variable, G10 env-level data-key refs | claude-devops | claude-devops | 🔵 | P2 | T-0042 |
-| T-0048 | Restore drill on the real migrations | claude-db | claude-db | 🟣 PR #52 | P2 | T-0015, T-0009 |
-| T-0049 | Staging DB bootstrap task (one-off ECS bootstrap-migrate) | claude-devops | claude-devops | 🔵 | P2 | T-0014, T-0036 |
+| T-0047 | IaC guardrail gaps: G6 per-file, G9 exec from variable, G10 env-level data-key refs | claude-devops | claude-devops | 🟣 PR #59 | P2 | T-0042 |
+| T-0048 | Restore drill on the real migrations | claude-db (+ claude-devops) | claude-db | 🟣 PR #52 | P2 | T-0015, T-0009 |
+| T-0049 | Staging DB bootstrap task (one-off ECS bootstrap-migrate) | claude-devops | claude-devops | 🟣 PR #60 (stacked on #59) | P2 | T-0014, T-0036 |
 | T-0050 | Web shell shows today's date, Hijri + Gregorian (G4, F3) | claude-web | claude-web | 🟣 PR #49 | P1 | T-0012, T-0011 |
 | T-0051 | CI job for tests/e2e (Playwright), part of ci-gate (G4, F4) | claude-devops | — | ⬜ | P1 | T-0016 e2e suite (PR #45) |
-| T-0052 | Dockerfiles for api and worker (G3, F6a) | claude-backend | claude-backend | 🟣 PR #54 | P1 | T-0008 |
+| T-0052 | Dockerfiles for api and worker (G3, F6a) | claude-backend | claude-backend | ✅ | P1 | T-0008 |
 | T-0053 | deploy-staging workflow on merge to main (OIDC, deployed-SHA check) (G3, F6b) | claude-devops | — | ⬜ | P1 | T-0052, T-0049, T-0014 |
 | T-0054 | First staging apply + G5 alert drill + G6 cloud restore drill (F6c, F8) | claude-devops | — | 🟠 Owner AWS account | P1 | T-0053, Owner AWS account |
-| T-0055 | Staff/contractor NDA template + who signs (PDPL §13, F7) | claude-research | claude-research | 🟣 PR #47 | P1 | T-0004 |
+| T-0055 | Staff/contractor NDA template + who signs (PDPL §13, F7) | claude-research | claude-research | ✅ | P1 | T-0004 |
 | T-0056 | Root .gitignore secret patterns + CI secret-scan step (F10, F5) | claude-devops | — | ⬜ | P2 | T-0013 |
 | T-0057 | Private-paths guard: case-insensitive + wider patterns (F14, T-0037 m2) | claude-devops | — | ⬜ | P2 | T-0037 |
-| T-0058 | Local setup works as documented (G1, F15) | claude-backend | claude-backend | 🟣 PR #53 + web part PR #50 | P1 | T-0035 |
+| T-0058 | Local setup works as documented (G1, F15) | claude-backend | claude-backend | ✅ | P1 | T-0035 |
 | T-0059 | Merge identity check: commit e-mails must be noreply (F1, optional) | claude-devops | — | ⬜ | P3 | T-0013 |
 
 ## Dependency graph (Phase 1)

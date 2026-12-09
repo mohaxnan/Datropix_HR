@@ -15,7 +15,7 @@
 Close T-0037 m2: the guard is case-sensitive and narrow (F14).
 
 ## Acceptance criteria
-- [ ] Guard matches case-insensitively and covers the patterns claude-security lists in its private report
+- [ ] Guard matches case-insensitively and covers the 8 bypass candidates from claude-qa's T-0037 review (m2), plus any claude-security adds in its private report
 - [ ] Each bypass candidate from the report has a neutral seeded fixture that now fails
 - [ ] No false positive on the current tree
 
