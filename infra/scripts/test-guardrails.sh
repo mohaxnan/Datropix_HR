@@ -256,6 +256,73 @@ expect 1 "G6 log group key from a variable with a default" "$d"; rm -rf "$d"
 d=$(fresh); printf '\nresource "aws_db_instance" "n4" {\n  identifier        = "x(1)"\n  storage_encrypted = true\n  tags = {\n    note = "a}b{c]["\n    tpl  = "$${literal}"\n  }\n}\nresource aws_cloudwatch_log_group n5 {\n  name       = "x[1]"\n  kms_key_id = aws_kms_key.logs.arn\n}\ndata aws_iam_policy_document n6 {\n  statement {\n    sid       = "Brackets{}"\n    actions   = ["kms:Decrypt"]\n    resources = ["*"]\n    condition {\n      test     = "StringEquals"\n      variable = "kms:ViaService"\n      values   = ["s3.${local.region}.amazonaws.com"]\n    }\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
 expect 0 "G6/G10 neutral: brackets in strings, identifier labels, ViaService statement" "$d"; rm -rf "$d"
 
+# T-0078 (claude-security ruling, spec item 5): kms:ReEncryptFrom = Decrypt in G10 (a)/(b)/(d); plus claude-orch's
+# decision on issue 2026-12-10_2359 item 1: kms:CreateGrant without a GrantOperations / GrantIsForAWSResource limit
+# = Decrypt. Each seed passed the guard at origin/main 4e99a48 (its matcher only tested "kms:decrypt" / "decrypt").
+cond() { # cond <test> <variable> <values>: one condition block (statement indent); ends in a literal \n for %b
+  printf '    condition {\n      test     = "%s"\n      variable = "%s"\n      values   = %b\n    }\\n' "$1" "$2" "$3"
+}
+via_s3='["s3.me-central-1.amazonaws.com"]'
+d=$(fresh); g10_stmt '["kms:ReEncryptFrom"]' '["*"]'
+expect 1 "G10 identity kms:ReEncryptFrom on * without ViaService" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "probe" {\n  statement {\n    actions   = ["kms:ReEncrypt*"]\n    resources = [aws_kms_key.data.arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G10 kms:ReEncrypt* on aws_kms_key.data.arn" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:reencrypt*"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 lower-case kms:reencrypt*" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:*From"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 wildcard kms:*From" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '[\n      "kms:Encrypt",\n      "kms:Re*",\n    ]' '["*"]'
+expect 1 "G10 kms:Re* on a later line of a multi-line actions list" "$d"; rm -rf "$d"
+
+d=$(fresh); ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt "$role_prin" | sed 's/kms:Decrypt/kms:ReEncryptFrom/')"
+expect 1 "G10 data-key policy gives a non-root principal kms:ReEncryptFrom" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_kms_grant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["ReEncryptFrom"]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 kms grant with ReEncryptFrom" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_kms_grant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations = [\n    "Encrypt",\n    "ReEncryptFrom",\n  ]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 kms grant with ReEncryptFrom on a later line" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_kms_grant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations = [\n    "Encrypt",\n    var.extra_op,\n  ]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 kms grant with a non-literal operation in a multi-line list" "$d"; rm -rf "$d"
+
+# CreateGrant (orch decision item 1)
+d=$(fresh); g10_stmt '["kms:CreateGrant"]' '["*"]'
+expect 1 "G10 identity kms:CreateGrant on * without a limit" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Create*"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 wildcard kms:Create* on the data key" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:CreateGrant"]' '["*"]' "$(cond ForAllValues:StringEquals kms:GrantOperations '["Encrypt", "Decrypt"]')"
+expect 1 "G10 kms:CreateGrant limited to operations that include Decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:CreateGrant"]' '["*"]' "$(cond ForAnyValue:StringEquals kms:GrantOperations '["Encrypt"]')"
+expect 1 "G10 kms:CreateGrant with ForAnyValue (not a limit)" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:CreateGrant"]' '["*"]' "$(cond ForAllValues:StringLike kms:GrantOperations '["*"]')"
+expect 1 "G10 kms:CreateGrant with a wildcard GrantOperations limit" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:CreateGrant"]' '["*"]' "$(cond Bool kms:GrantIsForAWSResource '["false"]')"
+expect 1 "G10 kms:CreateGrant with GrantIsForAWSResource = false" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:CreateGrant", "kms:Decrypt"]' '["*"]' "$(cond Bool kms:GrantIsForAWSResource '["true"]')"
+expect 1 "G10 kms:Decrypt next to a CreateGrant limit (limit does not cover Decrypt)" "$d"; rm -rf "$d"
+
+d=$(fresh); ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt "$role_prin" | sed 's/kms:Decrypt/kms:CreateGrant/')"
+expect 1 "G10 data-key policy gives a non-root principal kms:CreateGrant" "$d"; rm -rf "$d"
+
+# Neutral (must PASS): ReEncryptTo only, ReEncryptFrom with ViaService (multi-line values), Encrypt/ReEncryptTo
+# grant, CreateGrant limited by GrantIsForAWSResource or by a multi-line non-decrypt GrantOperations list.
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "t78n1" {\n  statement {\n    actions   = ["kms:ReEncryptTo"]\n    resources = ["*"]\n  }\n  statement {\n    actions   = ["kms:ReEncryptFrom"]\n    resources = ["*"]\n%b  }\n  statement {\n    actions   = ["kms:CreateGrant"]\n    resources = ["*"]\n%b  }\n  statement {\n    actions   = ["kms:CreateGrant"]\n    resources = ["*"]\n%b  }\n}\nresource "aws_kms_grant" "t78n2" {\n  key_id            = aws_kms_key.data.arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Encrypt", "ReEncryptTo"]\n}\n' \
+  "$(cond StringEquals kms:ViaService '[\n        "s3.me-central-1.amazonaws.com",\n        "rds.me-central-1.amazonaws.com",\n      ]')" \
+  "$(cond Bool kms:GrantIsForAWSResource '["true"]')" \
+  "$(cond ForAllValues:StringEquals kms:GrantOperations '[\n        "Encrypt",\n        "GenerateDataKey",\n      ]')" >> "$d/modules/platform/ecs.tf"
+expect 0 "G10 neutral (T-0078): ReEncryptTo, ReEncryptFrom + ViaService, CreateGrant limits, Encrypt/ReEncryptTo grant" "$d"; rm -rf "$d"
+
 # T-0062 round 3 (claude-security #114 R1/R2, claude-qa N7): fail closed (G0) on text the rules cannot read.
 # R1: block headers canon() cannot parse (escape in a quoted label, non-ASCII identifier label)
 d=$(fresh); printf '\nresource "aws_kms\\u005fgrant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n' >> "$d/envs/staging/main.tf"
