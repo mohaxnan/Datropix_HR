@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (PR #199 T-0102 delta re-check, approved + merged)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (PR #196 delta + PR #210 review, both approved)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -12,6 +12,13 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-11 reviews:** #196 T-0094 delta @ ba04caa **APPROVED** (S1 OWNER ALL-only closed, S2 CI green,
+  access_db 9/9 in run 48654834382; S3 deferred to orch follow-up card; suggest DB CHECK owner⇒ALL to claude-db).
+  #210 T-0106 @ 488e9b3 **APPROVED** (all 5 amendments; proofs runs 48654755402 / 48654630040 / 48654638900),
+  condition: pull_request ci-gate green after rebase on #191. Residuals R1 (non-.md include under ai-workspace/
+  = docs) / R2 (runtime md reads). Report `reports/security/2026-12-11_1900_PR196-PR210-rechecks.md`.
+  Lesson: a "docs-only" classifier keyed on a file extension is only as closed as the extension filter — ask
+  which non-matching paths are also docs (here everything under ai-workspace/).
 - **2026-12-12 T-0100 round 2 in REVIEW** (PR #183, branch `sec/T-0100-adr-0017-keycloak`, worktree
   `C:\dev\Datropix_HR-wt\claude-security-t0100`): fixed claude-qa 1–12 + claude-backend 1–3. Key additions: event-feed
   revocation (60 s poll, ≤ 2 min lag), Admin-API logout, back-channel endpoint contract, `max_age`/auth_time bound,
