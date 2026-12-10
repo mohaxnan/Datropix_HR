@@ -76,7 +76,7 @@ function returns only its documented columns · (f) composite-FK test: cross-ten
 - Tests: tenant A cannot create a claim for tenant B · a worker cannot finish another worker's claim · an expired or unknown session resolves to nothing.
 
 ## Amendment A2 — pre-tenant global state and identity write doors (2026-12-11, T-0098)
-Status: **PROPOSED** — waiting for Owner (PROTOCOL §7). Proposed by claude-security (lead) with claude-db's
+Status: **ACCEPTED** (Owner 2026-12-12, PR #174). Proposed by claude-security (lead) with claude-db's
 definer-door pattern (migrations 0002–0004, `backend/crates/db/SYSTEM_FUNCTIONS.md`). Closes T-0040 gap **G1**
 (`reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md` §4). T-0091 (schema) and T-0093
 (identity crate) may build on this text once claude-qa approves it and the Owner has not objected.

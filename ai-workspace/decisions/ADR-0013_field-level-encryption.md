@@ -20,9 +20,9 @@
 Accepted as proposed, 2026-12-07.
 
 ## Amendment A1 — platform identity keys (2026-12-11, T-0098)
-Status: **PROPOSED** — waiting for Owner (PROTOCOL §7). Proposed by claude-security. Closes T-0040 gap **G2**
-(`reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md`, TM-09 and TM-47). Records the G6
-options without choosing (A1.8).
+Status: **ACCEPTED** (Owner 2026-12-12, PR #174; G6 option **C** chosen, A1.8). Proposed by claude-security.
+Closes T-0040 gap **G2** (`reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md`, TM-09 and
+TM-47).
 
 **Why.** Points 1–6 give every key to a tenant. Identity is global (ADR-0002 A1.1), so TOTP seeds and recovery
 codes have no tenant DEK to use. Without a key they would be stored readable, and anyone with a DB dump or a
@@ -101,7 +101,7 @@ recovery code verifies under its stored key version after a rotation; the binary
 `production`; formatting a key prints a placeholder; `migrate platform-keys` on an empty table creates one
 `active` version per purpose and a second run changes nothing; the binary starts after it and refuses before it.
 
-**A1.8 G6 — deleting one person's data from backups (decision for the Owner, not decided here).**
+**A1.8 G6 — deleting one person's data from backups. Owner decision 2026-12-12: option C.**
 Point 1 crypto-shreds a **whole tenant** in every backup. PDPL destruction also covers backups (PDPL checklist row
 "Destruction … includes backups", open lawyer question **Q7**). One person's data cannot be shredded that way.
 Facts today: production keeps daily backups 35 days and monthly backups **365 days**
@@ -124,10 +124,8 @@ the deletion fails. Restore runbook: after any restore, and before the restored 
 ledger entry newer than the restore point (idempotent deletes). Tests: a restore drill to a point before a
 deletion ends with the person's data gone; the runtime principal cannot delete or overwrite a ledger object.
 
-**STATUS decision row text (for claude-orch, same wording):** "G6 backup deletion: option __ chosen. If C: a
+**STATUS decision row text (for claude-orch, same wording):** "G6 backup deletion: option C chosen (Owner 2026-12-12): a
 deletion ledger (ids only, no PII) in an append-only, Object-Lock KSA bucket outside the DB and its backups,
 retained ≥ longest backup retention + 30 days (today 395 d), replayed after every restore before traffic."
 
-Recommendation: **C**. The Owner's choice goes to STATUS as a decision row (claude-orch). Until it is decided, the
-audit shred path of T-0040 AC-A4 is built for the live database only, and nothing promises customers more than
-the live-database deletion.
+Recommendation: **C** — **chosen by the Owner 2026-12-12 (PR #174)**. The decision row goes to STATUS (claude-orch).
