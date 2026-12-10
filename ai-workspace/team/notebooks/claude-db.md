@@ -201,3 +201,9 @@
   Ruling: hash = `backend/migrations/*.sql` + ALL `backend/crates/db/bootstrap/*.sql`, both non-recursive
   (`-maxdepth 1 -type f`), lines prefixed `migrations/` / `bootstrap/`. Over-count vs sqlx only causes safe stops.
   RULE for me: any new .sql in `bootstrap/` changes the release hash → needs a re-pinned bootstrap image (Terraform).
+- 2026-12-10: T-0084 (security N1 on #137, private detail): worktree claude-db-t0084, branch
+  task/T-0084-roles-admin-without-set; one PR; push once; no merge. Done → REVIEW (qa + security).
+  Rule now: another role may hold ADMIN on an app role only as the PG16 creator grant (grantor oid 10 + CREATEROLE).
+  Lesson: a deliberately-failing test run leaves cluster roles behind → drop them before the full suite.
+  Lesson: Bash `cd <wt> && git ...` and PowerShell paths outside C:\dev\Datropix_HR are blocked; use `git -C`,
+  `cargo --manifest-path`, `docker run` (compose up needs approval) instead.

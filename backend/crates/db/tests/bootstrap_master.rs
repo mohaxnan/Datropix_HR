@@ -280,9 +280,10 @@ async fn a_createrole_createdb_master_runs_the_bootstrap_sql_and_every_failure_i
 
     // 4b'. (T-0083, security S1 on #129) SET without INHERIT on app_definer / app_migrator held by ANOTHER
     //      role lets it `SET ROLE` and act as the owner (replace definer functions, change policies): fails
-    //      the run for the master and for a superuser. A membership with neither SET nor INHERIT stays
-    //      allowed (positive control); SET held by the admin running the file itself is allowed (the
-    //      temporary grant of app_database.sql), but not when someone else runs it.
+    //      the run for the master and for a superuser; so does ADMIN (T-0084). A membership with neither SET,
+    //      INHERIT nor ADMIN stays allowed (positive control); SET held by the admin running the file itself
+    //      is allowed (the temporary grant of app_database.sql), but not when someone else runs it. The
+    //      master's own ADMIN grant (creator shape) passes for a superuser run: every `exec(ROLES_SQL)` below.
     exec(&mut conn, "CREATE ROLE t0083_ops NOLOGIN")
         .await
         .unwrap();
@@ -298,6 +299,25 @@ async fn a_createrole_createdb_master_runs_the_bootstrap_sql_and_every_failure_i
         (
             "GRANT app_definer TO t0083_ops WITH ADMIN TRUE, INHERIT FALSE, SET TRUE",
             "REVOKE app_definer FROM t0083_ops",
+        ),
+        // T-0084: ADMIN without SET is the same hole one step later (the holder may
+        // `GRANT app_definer TO itself WITH SET TRUE`): fails too, whoever granted it ...
+        (
+            "GRANT app_definer TO t0083_ops WITH ADMIN TRUE, INHERIT FALSE, SET FALSE",
+            "REVOKE app_definer FROM t0083_ops",
+        ),
+        (
+            "GRANT app_migrator TO t0083_ops WITH ADMIN TRUE, INHERIT FALSE, SET FALSE
+                 GRANTED BY t0074_rds_master",
+            "REVOKE app_migrator FROM t0083_ops GRANTED BY t0074_rds_master",
+        ),
+        // ... and for a CREATEROLE role unless it is the creator-grant shape (grantor = bootstrap superuser).
+        (
+            "ALTER ROLE t0083_ops CREATEROLE;
+             GRANT app_definer TO t0083_ops WITH ADMIN TRUE, INHERIT FALSE, SET FALSE
+                 GRANTED BY t0074_rds_master",
+            "REVOKE app_definer FROM t0083_ops GRANTED BY t0074_rds_master;
+             ALTER ROLE t0083_ops NOCREATEROLE",
         ),
     ] {
         exec(&mut conn, wrong).await.unwrap();

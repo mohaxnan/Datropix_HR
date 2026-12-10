@@ -22,7 +22,8 @@
 -- None of them is SUPERUSER, BYPASSRLS, CREATEDB, CREATEROLE or REPLICATION.
 -- Memberships (asserted at the end, T-0080): app_migrator is a member of app_definer (SET only, no INHERIT,
 -- no ADMIN) and nothing else; the other three are members of nothing. Any other role (the admin) may hold
--- a membership IN them only without INHERIT, so it never silently gains their rights.
+-- a membership IN them only without INHERIT, so it never silently gains their rights; SET and ADMIN are
+-- limited further (see the membership assertion below).
 
 -- PG16+: a non-superuser CREATE ROLE grants the new role back to its creator with these options. With
 -- `inherit` the admin would inherit app_migrator's rights; keep the creator's grant ADMIN-only (T-0080).
@@ -92,6 +93,9 @@ GRANT app_definer TO app_migrator WITH INHERIT FALSE, SET TRUE;
 -- SET on an app role (T-0083, security S1 on #129) is allowed only for the admin running this file (the
 -- temporary SET grant of app_database.sql, or one an older run left behind): any other role with SET could
 -- `SET ROLE app_definer` / `app_migrator` and replace definer functions or policies, whatever INHERIT says.
+-- ADMIN on an app role (T-0084) is the same risk one step later (the holder may grant itself SET), so another
+-- role may hold it only in the shape of the PG16+ creator grant: granted by the bootstrap superuser (oid 10)
+-- to a CREATEROLE role, i.e. the admin that created the roles when someone else (a superuser) runs this file.
 -- Fails closed; the message names roles only.
 DO $memberships$
 DECLARE
@@ -108,12 +112,18 @@ BEGIN
                AND m.set_option AND NOT m.inherit_option AND NOT m.admin_option)
       AND NOT (m.member::regrole::text NOT IN ('app_migrator', 'app_user', 'app_worker', 'app_definer')
                AND NOT m.inherit_option
-               AND (NOT m.set_option OR m.member = current_user::regrole));
+               AND (m.member = current_user::regrole
+                    OR (NOT m.set_option
+                        AND (NOT m.admin_option
+                             OR (m.grantor = 10::oid
+                                 AND EXISTS (SELECT 1 FROM pg_catalog.pg_roles a
+                                             WHERE a.oid = m.member AND a.rolcreaterole))))));
     IF wrong IS NOT NULL THEN
         RAISE EXCEPTION 'roles.sql: unexpected role membership(s): %', wrong
             USING ERRCODE = 'invalid_grant_operation',
                   HINT = 'Revoke them (an INHERIT membership of the admin: re-grant it WITH INHERIT FALSE; '
-                         'a SET membership of another role: REVOKE it, or re-grant it WITH SET FALSE).';
+                         'a SET or ADMIN membership of another role: REVOKE it, or re-grant it WITH SET FALSE '
+                         'and REVOKE ADMIN OPTION FOR it).';
     END IF;
 END
 $memberships$;
