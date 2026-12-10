@@ -318,6 +318,71 @@ printf 'resource "aws_db_instance" "n11" {\n  identifier        = "x"\n  storage
 printf 'variable "n12" {\n  type = string\n}\n' > "$d/modules/platform/sub-dir_v2.x/main.tf"
 expect 0 "G0 neutral: . _ - in file and directory names" "$d"; rm -rf "$d"
 
+# T-0062 round 5 (claude-security R4, claude-qa N9): a module source that loads code from outside the files the
+# rules read. Each form is seeded with blind() (FAIL G0, no other gate): the pre-fix guard passed it. Where the
+# form can hold local code, that code is the same Decrypt grant as above.
+modcall() { # modcall <source> [file]: append a module call to envs/staging/main.tf (or the given file)
+  printf '\nmodule "probe" {\n  source = "%s"\n}\n' "$1" >> "${2:-$d/envs/staging/main.tf}"
+}
+d=$(fresh); mkdir -p "$d/envs/staging/.terraform/m"; printf "$grant" > "$d/envs/staging/.terraform/m/main.tf"
+modcall "./.terraform/m"
+blind "G0 kms grant in a module under a force-added .terraform directory" "$d"; rm -rf "$d"
+
+d=$(fresh); o="$d-outside"; mkdir -p "$o"; printf "$grant" > "$o/main.tf"
+modcall "../../../$(basename "$o")"   # envs/staging -> ../../ = the infra dir, one more = its parent
+blind "G0 kms grant in a module outside the infra dir (escaping ../ path)" "$d"; rm -rf "$d" "$o"
+
+d=$(fresh); o="$d-abs"; mkdir -p "$o"; printf "$grant" > "$o/main.tf"
+modcall "$o"
+blind "G0 kms grant in a module at an absolute path" "$d"; rm -rf "$d" "$o"
+
+d=$(fresh); printf '\nmodule "probe" {\n  source  = "terraform-aws-modules/kms/aws"\n  version = "3.1.0"\n}\n' >> "$d/envs/staging/main.tf"
+blind "G0 registry module source" "$d"; rm -rf "$d"
+
+d=$(fresh); modcall "git::https://example.com/probe.git?ref=v1"
+blind "G0 git module source" "$d"; rm -rf "$d"
+
+d=$(fresh); modcall "https://example.com/probe.zip"
+blind "G0 http(s) module source" "$d"; rm -rf "$d"
+
+d=$(fresh); modcall "s3::https://s3.amazonaws.com/probe/m.zip"
+blind "G0 s3 module source" "$d"; rm -rf "$d"
+
+# symlinked directory: the source path itself is a clean ./ path inside infra/, only the link escapes
+d=$(fresh); o="$d-linked"; mkdir -p "$o"; printf "$grant" > "$o/main.tf"; ln -s "$o" "$d/envs/staging/linked"
+modcall "./linked"
+blind "G0 kms grant in a module reached through a symlinked directory" "$d"; rm -rf "$d" "$o"
+
+d=$(fresh); o="$d-linkf"; mkdir -p "$o"; printf 'variable "n" {\n  type = string\n}\n' > "$o/v.tf"; ln -s "$o/v.tf" "$d/envs/staging/v.tf"
+expect 1 "G0 symlinked file under infra" "$d"; rm -rf "$d" "$o"
+
+d=$(fresh); printf '\nmodule "probe" { source = "../../modules/network" }\n' >> "$d/envs/staging/main.tf"
+expect 1 "G0 one-line module block" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nmodule "probe" {\n  version = "1.0.0"\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G0 module block without a source" "$d"; rm -rf "$d"
+
+d=$(fresh); modcall "../../modules/does-not-exist"
+expect 1 "G0 module source to a directory that does not exist" "$d"; rm -rf "$d"
+
+# Neutral: ./ and ../ sources (with . and .. components) to directories inside infra/, a module argument map.
+d=$(fresh); mkdir -p "$d/envs/staging/sub" "$d/modules/probe-mod_v2"
+printf 'variable "n13" {\n  type    = string\n  default = "x"\n}\n' > "$d/envs/staging/sub/main.tf"
+cp "$d/envs/staging/sub/main.tf" "$d/modules/probe-mod_v2/main.tf"
+printf '\nmodule "n13a" {\n  source = "./sub"\n}\nmodule "n13b" {\n  source = "../../modules/./platform/../probe-mod_v2"\n  n13    = "y"\n  providers = {\n    aws = aws\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 0 "G0 neutral: ./ and ../ module sources inside the infra dir" "$d"; rm -rf "$d"
+
+# G5 (security round 4, non-blocking): an auto-loaded *.tfvars.json tracked by git. Needs git (CI iac has it).
+if command -v git >/dev/null 2>&1; then
+  d=$(fresh); printf '{"aws_region": "us-east-1"}\n' > "$d/envs/staging/terraform.tfvars.json"
+  git -C "$d" init -q && git -C "$d" add -f envs/staging/terraform.tfvars.json
+  here_pwd="$PWD"; cd "$d" || exit 1
+  expect 1 "G5 tracked terraform.tfvars.json" "$d"
+  cd "$here_pwd" || exit 1; rm -rf "$d"
+else
+  echo "skip G5 tracked terraform.tfvars.json (git not installed here)"
+fi
+
 # R1/R2 proof that the G0 forms are real Terraform (review: "confirm with terraform validate"): same label and
 # file shapes on the built-in terraform_data resource (no provider download, no credentials). Runs where
 # terraform is installed (CI job iac); skipped elsewhere.

@@ -156,6 +156,21 @@ Defaults decided: allow-list over quoting every loop (one check, every loop stay
 BOM check added now (cheap, same gate). Not done (follow-up issue): symlinks under infra/ and local module
 `source` paths outside infra/ (security N-src; none today).
 
+## Round 5 — claude-security R4 @ 94a7130 (+ claude-qa N9, same class; security non-blocking N-TFVARS-JSON)
+Detail: private repo, security note `2026-12-11_0430_PR114-115-round4.md`, QA note `…_0330_…round4-detail.md`.
+
+| Item | Fix | Seeded fixtures (block "T-0062 round 5") |
+|------|-----|------|
+| R4/N9 Terraform loads module code from wherever `module.source` points; the rules read only `infra/` outside `.terraform/` | G0 (e): every `module` block needs exactly one direct `source = "./…"` / `"../…"` line (components `[A-Za-z0-9._-]`), resolved lexically to an EXISTING directory inside the infra dir, no `.terraform` component; else `FAIL`. One-line module blocks, missing source, non-literal source fail too. `FAIL` on any symlink under `infra/` (outside `.terraform/`) and on a symlinked infra dir | blind(): Decrypt grant via `./.terraform/m`; via `../../../<outside dir>`; via an absolute path; registry source; `git::`; `https://`; `s3::`; grant through a symlinked dir with a clean `./linked` source. expect 1: symlinked file, one-line block, no source, missing dir. 1 neutral (`./sub`, `../../modules/./platform/../probe-mod_v2` + providers map) |
+| N-TFVARS-JSON (optional, small) | G5 also matches `*.tfvars.json` | `G5 tracked terraform.tfvars.json` (runs where git exists = CI `iac`) |
+
+Defaults decided: allow-list of the source string + lexical resolution (no `realpath`: symlinks are banned
+outright, so lexical = physical); the target must exist (Terraform would fail anyway; fail closed); `.terraform`
+stays pruned for the symlink scan (CI runs after `init`, which may link provider binaries there — nothing in
+there is reachable once module sources cannot point into it). Out of scope here → follow-up issue (plan-JSON
+check): `module` blocks inside `*.tftest.hcl` (test-only, never applied), `case "$root"` without `LC_ALL=C`
+(CI-fixed root), QA N10 (`:` in root).
+
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-10 claude-devops: claimed → active; built; → review (one PR, pushed with T-0067 in one batch)
@@ -166,3 +181,5 @@ BOM check added now (cheap, same gate). Not done (follow-up issue): symlinks und
   proofs; card stays in review; CI `iac` on the new head is the evidence
 - 2026-12-10 claude-devops: round 4 (security R3 = QA Q1, + N-BOM) — G0 (c) path allow-list + G0 (d) BOM,
   5 blind fixtures + 1 neutral; card stays in review; CI `iac` on the new head is the evidence
+- 2026-12-10 claude-devops: round 5 (security R4, QA N9, + G5 tfvars.json) — G0 (e) module-source allow-list +
+  symlink FAIL, 8 blind + 4 seeded + 1 neutral + 1 G5; card stays in review
