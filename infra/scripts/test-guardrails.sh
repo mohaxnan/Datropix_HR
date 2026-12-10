@@ -862,6 +862,37 @@ expect 1 "G13 h wildcard secret ARN over every env secret" "$d"; rm -rf "$d"
 d=$(fresh); printf '\ndata "aws_iam_policy_document" "sid" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = [aws_secretsmanager_secret_version.db_role_passwords.secret_id]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
 expect 1 "G13 h Allow on the role-passwords secret version secret_id" "$d"; rm -rf "$d"
 
+# T-0087: wildcard forms that never spell the secret: segment. Each (q*) seed passes the T-0086 G13 h.
+# (q1) wildcard resource segment
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "q1" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = ["arn:aws:secretsmanager:me-central-1:000000000000:*"]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h wildcard ARN without a secret segment (q1)" "$d"; rm -rf "$d"
+
+# (q2) wildcard inside the resource-type segment, interpolated partition
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "q2" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = ["arn:${local.partition}:secretsmanager:*:*:secr*"]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G13 h wildcard ARN without a secret segment (q2)" "$d"; rm -rf "$d"
+
+# (q3) the same form held in a local (line rule, outside any statement)
+d=$(fresh); printf '\nlocals {\n  all_sm = "arn:aws:secretsmanager:*:*:*"\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h wildcard ARN without a secret segment in a local (q3)" "$d"; rm -rf "$d"
+
+# (q4) every resource with a secret-value read, single-line and multi-line action lists
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "q4" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = ["*"]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h secret read on every resource (q4)" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "q4b" {\n  statement {\n    effect = "Allow"\n    actions = [\n      "logs:PutLogEvents",\n      "SecretsManager:Get*",\n    ]\n    resources = [\n      "*",\n    ]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G13 h secret read on every resource, multi-line lists (q4b)" "$d"; rm -rf "$d"
+
+# (q5) not_resources / not_actions in an Allow
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "q5" {\n  statement {\n    actions       = ["secretsmanager:BatchGetSecretValue"]\n    not_resources = ["arn:aws:s3:::x"]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h secret read with not_resources (q5)" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "q5b" {\n  statement {\n    not_actions = ["iam:*"]\n    resources   = ["*"]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h not_actions on every resource (q5b)" "$d"; rm -rf "$d"
+
+# neutral: every-resource statements without a secret read, a Deny on every resource, other services' wildcards
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "qok" {\n  statement {\n    actions   = ["secretsmanager:ListSecrets", "ecr:GetAuthorizationToken"]\n    resources = ["*"]\n  }\n  statement {\n    effect    = "Deny"\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = ["*"]\n  }\n  statement {\n    actions   = ["ssm:GetParameter"]\n    resources = ["arn:aws:ssm:*:*:parameter/*", "arn:aws:logs:*:*:*"]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 0 "G13 h neutral: every-resource non-secret reads, Deny on every resource, other wildcard ARNs" "$d"; rm -rf "$d"
+
 # neutral: a wildcard secret ARN that cannot cover a bootstrap-only name, and a new harmless module output
 d=$(fresh); printf '\ndata "aws_iam_policy_document" "wok" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = ["arn:${local.partition}:secretsmanager:*:*:secret:${local.name}/connectors/jisr-*"]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
 printf '\noutput "files_bucket_copy" {\n  value = aws_s3_bucket.files.id\n}\n' >> "$d/modules/platform/outputs.tf"

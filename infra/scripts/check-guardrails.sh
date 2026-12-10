@@ -848,8 +848,11 @@ fi
 # output block; module.platform outputs are resolved from modules/platform/outputs.tf (every output whose value
 # reaches such a secret, on top of the fixed names) instead of a fixed list; a secret ARN with an IAM wildcard
 # (* or ?) is tested against the two bootstrap-only names.
-# Residual: a name assembled from fragments (format/join) or a fully variable ARN is not seen here — the IAM Deny
-# statements and the production alert are the controls for that.
+# T-0087 (security N1 on #155): also any wildcard ARN that covers a bootstrap-only secret without spelling
+# `secret:` (wildcard resource / resource-type / service segment), and, inside an Allow statement of a policy
+# document, a secret-value read on every resource (resources = ["*"], not_resources, not_actions).
+# Residual: a name assembled from fragments (format/join), a fully variable ARN, and "*" resources in a jsonencode
+# policy are not seen here — the IAM Deny statements and the production alert are the controls for that.
 g13h_fns='
     function hit(s,   t) {
       if (s ~ bsec) return 1
@@ -870,7 +873,39 @@ g13h_fns='
         gsub(/[?]/, "#", p); gsub(/[*@]/, "~", p); gsub(/~/, ".*", p); gsub(/#/, ".", p)
         if ("n/db/role-passwords-AbC123" ~ ("^" p "$") || "n/app/migrator-database-url-AbC123" ~ ("^" p "$")) return 1
       }
+      # T-0087: a wildcard ARN that never spells `secret:` (a wildcard resource or resource-type segment, or a
+      # wildcard service). Partition, region and account are not what we test; the rest is matched as an IAM glob
+      # against the two bootstrap-only secret ARNs.
+      t = s
+      while (match(t, /"arn:[^"]*"/)) {
+        p = substr(t, RSTART + 1, RLENGTH - 2); t = substr(t, RSTART + RLENGTH)
+        if (p !~ /[*?]/ || p ~ /secret:/) continue
+        if (globcov(p, "arn:aws:secretsmanager:r:0:secret:n/db/role-passwords-AbC123") \
+         || globcov(p, "arn:aws:secretsmanager:r:0:secret:n/app/migrator-database-url-AbC123")) return 1
+      }
       return 0
+    }
+    function globre(p,   r, i, ch) { # IAM glob -> anchored ERE (* any run, ? one char, everything else literal)
+      r = ""
+      for (i = 1; i <= length(p); i++) {
+        ch = substr(p, i, 1)
+        if (ch == "*") { r = r ".*" }
+        else if (ch == "?") { r = r "." }
+        else if (ch ~ /[A-Za-z0-9_\/:@-]/) { r = r ch }
+        else if (ch == "\\" || ch == "^" || ch == "]") { r = r "\\" ch }
+        else { r = r "[" ch "]" }
+      }
+      return "^" r "$"
+    }
+    function globcov(p, target,   f, n, i, q) { # does ARN glob p (interpolations = *) cover target?
+      gsub(/[$][{][^}]*[}]/, "*", p)
+      n = split(p, f, ":")
+      if (n >= 6) { q = "arn:*:" f[3] ":*:*"; for (i = 6; i <= n; i++) q = q ":" f[i]; p = q }
+      return (target ~ globre(p))
+    }
+    function secread(a) { # an IAM action string (glob, any case) that covers a secret-value read
+      a = tolower(a)
+      return ("secretsmanager:getsecretvalue" ~ globre(a) || "secretsmanager:batchgetsecretvalue" ~ globre(a))
     }'
 # every aws_secretsmanager_secret_version lives in bootstrap.tf (they carry the bootstrap-only values), so any
 # reference to one elsewhere counts — its .arn / .secret_id is the secret's ARN.
@@ -900,12 +935,24 @@ for f in $(tf_files); do
       if (rel == "envs/production/break_glass.tf" && s ~ /^[ \t]*(migrator_url|role_passwords)_secret_name[ \t]*=[ \t]*module\.platform\.(migrator_url_secret_name|db_role_passwords_secret_name)[ \t]*$/) return 1
       return 0
     }
-    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; deny=0; h=0; start=NR } }
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; deny=0; h=0; rd=0; rall=0; cur=""; start=NR } }
     inst { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); depth+=n-c
            if ($0 ~ /effect[[:space:]]*=[[:space:]]*"Deny"/) deny=1
            if (hit($0)) h=1
+           # T-0087: a secret-value read on every resource (resources = ["*"], or not_resources / not_actions in an
+           # Allow) covers the bootstrap-only secrets without naming them. cur = the list the line belongs to.
+           if ($0 ~ /^[ \t]*[A-Za-z_]+[ \t]*=/ || n > 0) { cur = ""
+             if ($0 ~ /^[ \t]*actions[ \t]*=/) cur = "a"; else if ($0 ~ /^[ \t]*resources[ \t]*=/) cur = "r"
+             if ($0 ~ /^[ \t]*not_actions[ \t]*=/) rd = 1
+             if ($0 ~ /^[ \t]*not_resources[ \t]*=/) rall = 1 }
+           q = $0
+           while (match(q, /"[^"]*"/)) {
+             v = substr(q, RSTART + 1, RLENGTH - 2); q = substr(q, RSTART + RLENGTH)
+             if (cur == "a" && secread(v)) rd = 1
+             if (cur == "r" && v == "*") rall = 1 }
            if (depth<=0 && (n>0||c>0)) {
              if (h && !deny) { print "FAIL G13: " file ":" start ": Allow statement reaches a bootstrap-only secret or an indirect app/* secret reference (G13 h)"; bad=1 }
+             if (rd && rall && !deny) { print "FAIL G13: " file ":" start ": Allow statement reads secret values on every resource (covers the bootstrap-only secrets, G13 h)"; bad=1 }
              inst=0 }
            next }
     hit($0) && !allowed($0) { print "FAIL G13: " file ":" NR ": bootstrap-only secret / indirect app/* secret reference outside a Deny statement (G13 h): " $0; bad=1 }
