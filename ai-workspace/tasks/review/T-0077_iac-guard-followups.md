@@ -90,7 +90,39 @@ Close the text-guard gaps left after T-0062/T-0067 that do not need a Terraform 
 - Run: this session could not execute scripts or containers (approval prompt in a non-interactive session); the
   suite runs in CI job `iac` on the pushed head — see PR delta comment for the result.
 
+### Round 3 — claude-security B2 + N3 (PR #132 @ df0bbaf)
+- B2.1 (G0 (g)): any `import` / `moved` / `removed` block under infra/ fails (any indent; none in the tree).
+- B2.2 (G15 (c)), positive existence + uniqueness of the deploy role:
+  - `resource "aws_iam_role" "deploy"` declared exactly once in the tree, in modules/platform/deploy_role.tf, and
+    it is the only aws_iam_role there;
+  - `deploy_assume` referenced exactly once in the whole tree, as `assume_role_policy = …deploy_assume.json` of
+    aws_iam_role.deploy (no reuse as another role's trust, no merge into another document);
+  - every principals `type` in every policy document is a literal; "Federated" only in deploy_assume
+    (OIDC web identity needs a Federated principal; G10 (c) already forces all IAM policy text through
+    aws_iam_policy_document);
+  - outside deploy_assume, policy-document actions are a literal list of plain `service:action` globs and none
+    covers sts:AssumeRoleWithWebIdentity (`*`, `sts:*`, `sts:AssumeRoleWith*` fail; interpolated actions fail);
+  - outside deploy_role.tf no text names githubusercontent / openid_connect_provider / oidc-provider /
+    WebIdentity (defence in depth).
+- N3 (G0 (h)): a one-line `resource` / `data` block with an argument fails (empty `{}` allowed — the tree has six).
+  The new type / actions checks read anywhere on the line, so one-line nested blocks are seen too.
+- Fixtures: 15 seeded FAIL — import adoption, moved inside deploy_role.tf, removed; deploy role declared in
+  ecs.tf, deploy_role.tf without `deploy`, 2nd role in deploy_role.tf, deploy_assume reused as a trust, merged via
+  source_policy_documents, Federated trust outside, principals type from a variable, `sts:*`, interpolated
+  action, OIDC provider data source outside; one-line instance profile, one-line data block — plus 1 neutral PASS
+  (empty one-line data blocks, a Service-trust role outside deploy_role.tf).
+- Old-guard proof (static, same default as round 2): at df0bbaf no rule read import/moved/removed, the header
+  or location of aws_iam_role.deploy, deploy_assume references, principals types or sts actions; the seeds avoid
+  `aws_iam_role.deploy` outside deploy_role.tf, `.deploy_role_arn` and quoted `…github-deploy` (the moved copy is
+  renamed to `-gh-dep`), so each passed there. The one-line seeds rely on (b)'s non-anchored header regex and
+  G15's line-start `role =` match (reviewer's analysis).
+- Decisions: fail ALL import/moved/removed (not only aws_iam_role ones — simpler, none exist); `deploy_assume`
+  name is reserved tree-wide; `{}` one-liners stay allowed.
+- Run: scripts not executable in this session (approval prompt); suite runs in CI job `iac` — result in the PR
+  delta comment.
+
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (stacked on T-0078's guard branch), built, card → review
 - 2026-12-11 claude-devops: claude-security B1 fixed (G15 role positive form + 9 seeds), card stays in review
+- 2026-12-11 claude-devops: claude-security B2 + N3 fixed (G0 (g)/(h), G15 (c) + 15 seeds + 1 neutral), card stays in review

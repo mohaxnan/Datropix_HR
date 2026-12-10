@@ -382,6 +382,60 @@ expect 1 "G15 role attribute other than .name/.id" "$d"; rm -rf "$d"
 d=$(fresh); printf '\nresource "aws_iam_role_policy" "t77r1" {\n  role   = aws_iam_role.task["api"].id\n  policy = data.aws_iam_policy_document.t77r1.json\n}\nresource "aws_iam_policy_attachment" "t77r2" {\n  name       = "x"\n  policy_arn = aws_iam_policy.t77r2.arn\n  roles = [\n    aws_iam_role.execution["api"].name,\n    aws_iam_role.task[each.key].name,\n  ]\n}\nresource "aws_iam_instance_profile" "t77r3" {\n  name = "x"\n  role = aws_iam_role.flow.name\n}\n' >> "$d/modules/platform/ecs.tf"
 expect 0 "G15 neutral (B1): literal aws_iam_role.<x>[…].name|id references" "$d"; rm -rf "$d"
 
+# PR #132 B2 (claude-security delta @ df0bbaf): another aws_iam_role must not be able to BE the deploy role.
+# Each seed below passed the guard at #132 head df0bbaf (no rule read import / moved / removed blocks, the
+# existence of aws_iam_role.deploy in deploy_role.tf or who carries the GitHub OIDC trust).
+d=$(fresh); printf '\nlocals { n = join("-", [var.name_prefix, "github", "deploy"]) }\nimport {\n  to = aws_iam_role.x\n  id = local.n\n}\nresource "aws_iam_role" "x" {\n  name               = local.n\n  assume_role_policy = data.aws_iam_policy_document.probe.json\n}\nresource "aws_iam_role_policy" "p" {\n  role   = aws_iam_role.x.name\n  policy = data.aws_iam_policy_document.probe.json\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G0 import block adopts the deploy role into another aws_iam_role" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nmoved {\n  from = aws_iam_role.deploy\n  to   = aws_iam_role.x\n}\n' >> "$d/modules/platform/deploy_role.tf"
+expect 1 "G0 moved block inside deploy_role.tf renames the deploy role away" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nremoved {\n  from = aws_iam_role.flow\n  lifecycle {\n    destroy = false\n  }\n}\n' >> "$d/modules/network/main.tf"
+expect 1 "G0 removed block" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -n '/^resource "aws_iam_role" "deploy" {/,/^}/p' "$d/modules/platform/deploy_role.tf" | sed 's/-github-deploy/-gh-dep/' >> "$d/modules/platform/ecs.tf"
+sed -i '/^resource "aws_iam_role" "deploy" {/,/^}/d' "$d/modules/platform/deploy_role.tf"
+expect 1 "G15 aws_iam_role.deploy declared outside deploy_role.tf" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/^resource "aws_iam_role" "deploy" {/resource "aws_iam_role" "deploy2" {/' "$d/modules/platform/deploy_role.tf"
+expect 1 "G15 deploy_role.tf without resource aws_iam_role deploy" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_role" "x" {\n  name               = "x"\n  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json\n}\n' >> "$d/modules/platform/deploy_role.tf"
+expect 1 "G15 second aws_iam_role in deploy_role.tf" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_role" "x" {\n  name               = "x"\n  assume_role_policy = data.aws_iam_policy_document.deploy_assume.json\n}\nresource "aws_iam_role_policy" "p" {\n  role   = aws_iam_role.x.name\n  policy = data.aws_iam_policy_document.probe.json\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G15 another role reuses the GitHub OIDC trust document" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "t" {\n  source_policy_documents = [data.aws_iam_policy_document.deploy_assume.json]\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G15 GitHub OIDC trust document merged into another document" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "t" {\n  statement {\n    actions = ["sts:AssumeRoleWith*"]\n    principals {\n      type        = "Federated"\n      identifiers = [local.p]\n    }\n  }\n}\nresource "aws_iam_role" "x" {\n  name               = "x"\n  assume_role_policy = data.aws_iam_policy_document.t.json\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G15 Federated (OIDC) trust on a role outside deploy_role.tf" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "t" {\n  statement {\n    actions = ["sts:AssumeRole"]\n    principals {\n      type        = var.ptype\n      identifiers = [local.p]\n    }\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G15 principals type from a variable" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "t" {\n  statement {\n    actions = ["sts:*"]\n    principals {\n      type        = "AWS"\n      identifiers = ["*"]\n    }\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G15 trust action wildcard covering AssumeRoleWithWebIdentity" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "t" {\n  statement {\n    actions = ["sts:AssumeRoleWith${"Web"}Identity"]\n    principals {\n      type        = "Service"\n      identifiers = ["ecs-tasks.amazonaws.com"]\n    }\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G15 trust action built by interpolation" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_openid_connect_provider" "gh" {\n  url = "https://token.actions.githubusercontent.com"\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G15 GitHub OIDC provider named outside deploy_role.tf" "$d"; rm -rf "$d"
+
+# PR #132 N3: a one-line resource block hid its only argument from the line-based rules (passed at df0bbaf).
+d=$(fresh); printf '\nresource "aws_iam_instance_profile" "probe" { role = local.deploy_name }\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G0 one-line resource block (instance profile role)" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_role" "d" { name = "x" }\n' >> "$d/envs/staging/main.tf"
+expect 1 "G0 one-line data block" "$d"; rm -rf "$d"
+
+# Neutral (must PASS): empty one-line data blocks, a Service trust with plain actions on a new role.
+d=$(fresh); printf '\ndata "aws_region" "t77n" {}\ndata "aws_partition" "t77n" { }\ndata "aws_iam_policy_document" "t77n" {\n  statement {\n    actions = ["sts:AssumeRole", "sts:TagSession"]\n    principals {\n      type        = "Service"\n      identifiers = ["ecs-tasks.amazonaws.com"]\n    }\n  }\n}\nresource "aws_iam_role" "t77n" {\n  name               = "t77n"\n  assume_role_policy = data.aws_iam_policy_document.t77n.json\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 0 "G15 neutral (B2/N3): empty one-line data blocks, Service trust role outside deploy_role.tf" "$d"; rm -rf "$d"
+
 d=$(fresh); g15_att '"arn:aws:iam::aws:policy/AdministratorAccess"'
 expect 1 "G15 AWS managed policy not on the allow-list" "$d"; rm -rf "$d"
 
