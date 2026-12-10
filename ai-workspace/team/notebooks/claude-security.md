@@ -401,3 +401,9 @@
 - Local cargo test with a DB URL needed approval this session lacked → relied on CI rust job (Postgres service).
 - Lesson: check every numeric setting bound against the spec AMENDMENTS (§13), not only the card's own decision text.
 - Next: re-check #180 new head for B1 only (+ N2 if added).
+
+## 7h. 2026-12-12 — PR #180 T-0092 delta re-check
+- APPROVE @ 63e7aa6 (comment 7596807085). B1 idle 5–60 / absolute 60–1440 with both-side boundary tests (unit + DB);
+  N2 legal-entity update rollback test; N4 all 4 `security.*` keys → `security_alert.setting.update`. CI green.
+- Non-blocking N6: alert classification keyed on `group == Security`, not the `security.` prefix → suggest prefix⇔group assert.
+- Lesson (again): a classification keyed on a field is only as closed as that field — check what escapes the key.
