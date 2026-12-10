@@ -41,6 +41,15 @@ ADR-0002 A2 / ADR-0013 A1 / ADR-0016 / T-0040 §3 is superseded vs still ours, a
 - Recommended one realm per environment + Organizations; platform admins in a separate realm.
 - No Keycloak tokens stored; back-channel logout for revocation; absolute timeout counted from `auth_time`.
 - Vendor facts I could not re-verify (web lookup not permitted this session) are marked "verify at build" in the ADR.
+- Round 2 (review fixes): revocation independent of a live Keycloak session = worker polls Keycloak user/admin
+  events every 60 s with a `view-events`-only client (max lag ≤ 2 min; alert 5 min; sensitive actions blocked at
+  15 min) — chosen over a custom Java event-listener SPI (no Java code of ours in the IdP).
+- Logout ends the Keycloak session server-side (Admin API delete by `sid`), never the end-session confirm page.
+- `users.mfa_enabled` kept as a mirror fed by the event feed + Keycloak conditional OTP for users with OTP.
+- Global e-mail stays platform/break-glass only: self-service e-mail change off in Keycloak; callback never writes `users.email`.
+- `auth_security_events.account_mac` dropped (no `throttle-mac` left).
+- Minimum Keycloak version 26.8.2 (from the T-0101 research report). CONSTRAINTS §4 amendment written as ADR
+  section D9 + open point O-K4; CONSTRAINTS.md itself not edited.
 
 ## Evidence
 - ADR: `ai-workspace/decisions/ADR-0017_identity-via-keycloak.md` (design document; no tests apply).
@@ -48,5 +57,10 @@ ADR-0002 A2 / ADR-0013 A1 / ADR-0016 / T-0040 §3 is superseded vs still ours, a
   addresses / secrets / private ADR text: none.
 - Private note: `C:/dev/Datropix_HR-private` → `reports/security/2026-12-12_T-0100_keycloak-misconfig-paths.md`.
 
+- Round 2: every claude-qa item (1–12) and claude-backend item (1–3) mapped to an ADR section in the PR fix-summary
+  comment; private note extended (round-2 section) in the private repo.
+
 ## Log
 - 2026-12-12 claude-security: card created from claude-orch's dispatch, ADR written, moved to review.
+- 2026-12-12 claude-security: round 2 — fixed claude-qa (5 major + 7 minor) and claude-backend (3 must-fix) on
+  head e96e420; back in review. Do not merge; Owner decides.

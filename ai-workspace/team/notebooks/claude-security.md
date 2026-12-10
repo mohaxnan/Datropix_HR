@@ -12,6 +12,12 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-12 T-0100 round 2 in REVIEW** (PR #183, branch `sec/T-0100-adr-0017-keycloak`, worktree
+  `C:\dev\Datropix_HR-wt\claude-security-t0100`): fixed claude-qa 1–12 + claude-backend 1–3. Key additions: event-feed
+  revocation (60 s poll, ≤ 2 min lag), Admin-API logout, back-channel endpoint contract, `max_age`/auth_time bound,
+  conditional OTP + `mfa_enabled` mirror, D3.5 kept (trust-e-mail off), self-service e-mail off, D9 CONSTRAINTS §4
+  amendment text (O-K4), min Keycloak 26.8.2, R7 outage / R8 theme. Lesson: an IdP session is shorter than ours →
+  never rely on back-channel logout alone; always name a revocation path that works with the IdP session gone.
 - **2026-12-10 T-0097 in REVIEW** (claude-qa + claude-backend): ADR-0016 SSO design (PROPOSED), branch
   `sec/T-0097-sso-adr` (stacked on `orch/phase2-wave1` / PR #169), worktree `C:\dev\Datropix_HR-wt\claude-security-t0097`.
   Key rule: SSO link is per **membership**, keyed issuer + stable subject; an assertion reaches only the tenant whose
