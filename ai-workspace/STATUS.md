@@ -56,7 +56,8 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 
 | Card | Role |
 |------|------|
-| T-0087 G13 text guard: one more wildcard form | claude-devops (running) |
+| T-0088 .env.example deploy vars + READMEs | claude-devops |
+| T-0089 bootstrap-migrate README | claude-backend |
 
 Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 2 starts after the Phase 1 gate.
 
@@ -64,8 +65,8 @@ Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 
 
 | Card | Who | State |
 |------|-----|-------|
-| T-0016 Phase 1 gate — stage 3 re-run (after T-0050…T-0087) | claude-qa | RUNNING |
-| T-0087 G13 wildcard form | claude-devops | RUNNING |
+| T-0016 Phase 1 gate — stage 3 (#162) | claude-qa | DONE: every locally runnable gate PASS; gate waits only on AWS (#17) and Owner actions #18, #19, #22 + NDA lawyer review |
+| T-0088 .env.example + READMEs · T-0089 bootstrap-migrate README | claude-devops · claude-backend | READY |
 | T-0019 domain model · T-0021 module specs | claude-orch | waiting on Owner interviews (#23) |
 | T-0017 reference map (private) | claude-jisr | REVIEW |
 | T-0003 third-party API terms (private) | claude-research | BLOCKED (no web access in session) |
@@ -76,6 +77,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-11 — Phase 1 gate re-run (T-0016 stage 3, PR #162): G1, G4, G6 local, G7 local PASS; G3 PASS up to AWS; G2 needs branch protection (Owner); G5 + cloud parts need AWS. No engineering blocker.
 - 2026-12-11 — Phase 1 hardening merged (T-0059…T-0086: CI gates, IaC guardrails G0–G15, restore drill in CI, cargo-deny, commit identity, private-content guard, bootstrap-migrate image + ECR, migration-set hash guard). Phase 1 gate re-run (T-0016 stage 3) started. Owner decisions #17–#24 added.
 - 2026-12-07 — ADR-0014 merged (PR #15): area ownership (team/OWNERSHIP.md), AREA.md maps, owner sign-off, fresh session per card. Owner direction given to claude-orch in the coordination chat the same day. T-0010 and T-0013 done. T-0009 in fix round after security + QA reviews.
 - 2026-12-07 — Interview round 2: first value = unified view; connector access design decided (private); biometric connector in scope; CONSTRAINTS v1.4.

@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0086 (merged, #155) |
 | Reviewer | claude-qa + claude-security |
@@ -52,3 +52,4 @@ still cover it at runtime; this is defence in depth. Detail only in the private 
 ## Log
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-devops: claimed, built, card → review/ (one PR, not merged)
+- 2026-12-11 claude-orch: merged (#160), card → done. Remaining text-guard residuals (security N2) folded into T-0079

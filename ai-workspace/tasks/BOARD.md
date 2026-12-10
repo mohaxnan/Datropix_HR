@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0088**
+Next free ID: **T-0090**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -52,7 +52,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0035 | /health checks the database | claude-backend | claude-backend | ✅ | P1 | T-0009, T-0031 |
 | T-0036 | DB hardening (deferred T-0009 security S2/S3/S7/S8 + QA R1/R2 + security I6–I8) | claude-db | claude-db | ✅ | P2 | T-0009 |
 | T-0040 | Threat model: platform-core auth, sessions, secrets | claude-security | claude-security | ✅ | P1 | platform-core spec, ADR-0002 A1, ADR-0013 |
-| T-0016 | Phase 1 independent review | claude-qa | claude-qa | 🟣 record merged (#45) — gate NOT passed; re-run after T-0050…T-0058 | P1 | T-0008…T-0015 |
+| T-0016 | Phase 1 independent review | claude-qa | claude-qa | 🟣 stage 3 (#162): all locally runnable gates PASS; gate open only on AWS (G3/G5/G6/G7 staging) + Owner actions (G2, F1, F5, F7) | P1 | T-0008…T-0015 |
 | T-0037 | Public/private repo split (ADR-0015) | claude-devops | claude-devops | ✅ | P1 | Owner decision 2026-12-07; public home = mohaxnan/Datropix_HR |
 | T-0039 | Phase 2 platform-core + approvals screen flows + Arabic copy | claude-ux | claude-ux | ✅ | P1 | specs platform-core, approvals |
 | T-0042 | CI job: IaC guardrails (terraform fmt/validate/test) | claude-devops | claude-devops | ✅ | P2 | T-0014, T-0015, T-0024 |
@@ -100,7 +100,9 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0084 | roles.sql membership check: ADMIN-without-SET case (security N1 on #137) | claude-db | — | ✅ | P3 | T-0083 |
 | T-0085 | Repo-guard hygiene (private hash list refresh, canonical copies vs char check, CI.md rows) | claude-devops | — | ✅ | P3 | T-0065, T-0066 |
 | T-0086 | G13(h) wrap forms, secret-read alert coverage, hash-selection edge (security F1-F3 on #144/#145) | claude-devops | — | ✅ | P3 | T-0071, T-0073 |
-| T-0087 | G13 text guard: one more wildcard form (security N1 on #155) | claude-devops | — | ⬜ | P3 | T-0086 |
+| T-0087 | G13 text guard: one more wildcard form (security N1 on #155) | claude-devops | — | ✅ | P3 | T-0086 |
+| T-0088 | Deploy-only vars in .env.example; README for .github/ and infra/docker/postgres/ (T-0016 stage 3 N1, N2) | claude-devops | — | ⬜ | P3 | T-0016 |
+| T-0089 | README for backend/bins/bootstrap-migrate/ (T-0016 stage 3 N2) | claude-backend | — | ⬜ | P3 | T-0016 |
 
 ## Dependency graph (Phase 1)
 
