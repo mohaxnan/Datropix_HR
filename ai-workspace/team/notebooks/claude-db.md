@@ -197,3 +197,7 @@
   target.rs (T-0076); push once; no BOARD edit; no merge; no AWS. Done → REVIEW.
 - 2026-12-11: T-0083 (S1 SET membership, README ON_ERROR_STOP, drill tamper text); worktree claude-db-t0083; don't
   touch run.sh (T-0082); push once; no merge. Done → REVIEW (qa + security).
+- 2026-12-11: owner sign-off on PR #145 (T-0073, DB part = migrations-hash scope) → SIGNED OFF @ f95b9db.
+  Ruling: hash = `backend/migrations/*.sql` + ALL `backend/crates/db/bootstrap/*.sql`, both non-recursive
+  (`-maxdepth 1 -type f`), lines prefixed `migrations/` / `bootstrap/`. Over-count vs sqlx only causes safe stops.
+  RULE for me: any new .sql in `bootstrap/` changes the release hash → needs a re-pinned bootstrap image (Terraform).
