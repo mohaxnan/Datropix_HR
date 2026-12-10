@@ -74,3 +74,127 @@ function returns only its documented columns · (f) composite-FK test: cross-ten
 - **Job state:** `jobs_finish(job_id, worker_id, outcome, error)` is EXECUTE for `app_worker` only. It checks that the claim belongs to this worker, then sets DONE, RETRY (with run_at) or DEAD.
 - **Session lookup:** `auth_resolve_session(token_hash)` returns user_id, tenant_id and expiry only. `sessions` has no direct grants.
 - Tests: tenant A cannot create a claim for tenant B · a worker cannot finish another worker's claim · an expired or unknown session resolves to nothing.
+
+## Amendment A2 — pre-tenant global state and identity write doors (2026-12-11, T-0098)
+Status: **PROPOSED** — waiting for Owner (PROTOCOL §7). Proposed by claude-security (lead) with claude-db's
+definer-door pattern (migrations 0002–0004, `backend/crates/db/SYSTEM_FUNCTIONS.md`). Closes T-0040 gap **G1**
+(`reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md` §4). T-0091 (schema) and T-0093
+(identity crate) may build on this text once claude-qa approves it and the Owner has not objected.
+
+**Why.** Identity is global (A1.1: `users` has no tenant). Login, MFA, password reset, throttling and invite
+acceptance all run **before** a tenant is chosen, so RLS cannot protect them. A1.1 says a new global table needs
+an ADR, and A1.3 says definer functions are the only cross-tenant doors. A2 names the exact tables and doors.
+
+**A2.1 New global tables.** They join the A1.1 allow-list. No `tenant_id`, no RLS, and **no direct grant of any
+kind to `app_user` or `app_worker`**. They are read and written only through the A2.3 doors. Owner is
+`app_migrator`; `app_definer` gets only the privileges its doors need.
+
+| Table | Holds (minimum columns) | Retention |
+|-------|-------------------------|-----------|
+| `users` (existing, new columns) | `totp_secret_enc` + `totp_key_version` (ADR-0013 A1), `totp_last_step` (replay guard), `password_changed_at` | life of the account |
+| `user_recovery_codes` | user_id, `code_mac` (HMAC, ADR-0013 A1), `mac_key_version`, `used_at` | until regenerated or the account is deleted |
+| `auth_login_tickets` | `ticket_hash` (SHA-256), user_id, state `password_ok` → `mfa_ok` → `consumed`, `attempts`, `expires_at` (≤ 5 min) | purged 24 h after expiry |
+| `password_reset_tokens` | `token_hash` (SHA-256), user_id, `expires_at` (30 min), `used_at`, `revoked_at` | purged 7 days after expiry |
+| `auth_throttle` | `key_kind` ∈ {`account`, `source`, `account_source`}, `key_mac` (HMAC, never a plain e-mail or IP), window start, count, `locked_until` | purged when the window and the lock end |
+| `auth_security_events` | `occurred_at` (clock_timestamp), `kind` (fixed code list), `user_id` (NULL if unknown), `account_mac` (when the user is unknown), `source_ip`, `request_id` | **90 days**, then purged |
+| `platform_data_keys` | purpose, version, **wrapped** key, status (ADR-0013 A1.3) | retired versions kept until no row uses them |
+
+Invites are **not** global. `user_invites` stays tenant-owned: tenant_id, normalized `email`, role codes,
+`token_hash`, `expires_at` (48 h), `accepted_at`, `revoked_at`, `invited_by_membership_id`. It gets RLS like every
+tenant table, and an inviter with `users.invite` creates it under tenant context. Only the **pre-auth lookup and
+the acceptance** cross the tenant line, through A2.3 doors.
+
+Data minimisation: no A2.1 table stores a plaintext token, the e-mail of an unknown account, a TOTP seed or a
+recovery code. `source_ip` is kept only in `auth_security_events` (needed for incident response) and expires
+with it. Throttle keys are HMACs of the normalized e-mail and of the source address (IPv4 /32 and /24, IPv6 /64).
+
+**A2.2 What the database enforces and what the app enforces.** Password and TOTP checks happen in the identity
+crate: argon2id verification and the decrypted seed never enter SQL. So the doors cannot know whether a password
+was right. They enforce what SQL can enforce: which rows and columns change, single use, expiry against
+`clock_timestamp()`, state order (ticket → MFA → session), membership and tenant status, and the "revoke
+everything" side effects.
+Residual **R1**: an attacker who can run arbitrary SQL as `app_user` can drive identity state for any user.
+Mitigations: SQL is bind-only (QUALITY §D), the doors below are the only write path, and open point **O1** (a
+separate `app_auth` login role) narrows it further.
+
+**A2.3 New SECURITY DEFINER doors.** Each one: owner `app_definer`, `SET search_path = pg_catalog, public, pg_temp`,
+schema-qualified names, EXECUTE revoked from PUBLIC and granted as listed, a row in `SYSTEM_FUNCTIONS.md`, an
+A1.6(e) column test, and the A2.5 state tests. Exact signatures are claude-db's call in T-0091. The behaviour and
+the returned columns below are binding.
+
+| Door | Grant | Does | Returns (only) |
+|------|-------|------|----------------|
+| `auth_throttle_hit(keys, …)` | app_user | Atomically counts one attempt for each (kind, key_mac). Applies the per-(account, source) lockout (5 fails → 15 min, spec §5) and a softer per-account ceiling (T-0040 TM-14) | allow / delay seconds / `locked_until` |
+| `auth_throttle_reset(key_mac)` | app_user | After a success, clears the **(account, source)** counter only. Never clears the per-account ceiling or a per-source counter | nothing |
+| `auth_security_event_record(kind, …)` | app_user | Insert-only into `auth_security_events`; `kind` from the fixed list | nothing |
+| `auth_ticket_issue(user_id, ticket_hash)` | app_user | After a correct password: a new ticket in `password_ok`. Revokes the user's older open tickets | nothing |
+| `auth_ticket_mfa_material(ticket_hash)` | app_user | Increments `attempts`. Refuses when attempts > 5, expired, or not `password_ok` | user_id, `totp_secret_enc`, `totp_key_version`, `totp_last_step` |
+| `auth_ticket_mfa_pass(ticket_hash, step)` | app_user | Sets `mfa_ok` and `totp_last_step = step` **only if step > totp_last_step**, in one conditional UPDATE (replay-safe) | ok / refused |
+| `auth_recovery_code_consume(ticket_hash, code_mac)` | app_user | One conditional `UPDATE … WHERE used_at IS NULL`, so two parallel uses cannot both pass. Sets `mfa_ok` | ok / refused |
+| `auth_create_session(ticket_hash, tenant_id, token_hash, idle_s, absolute_s)` | app_user | Needs a ticket in `mfa_ok`, or in `password_ok` when the user has no MFA **and** neither the target tenant's policy nor the user's roles there require it (T-0040 TM-11). Needs an **active membership** of that user in an **active** tenant: the tenant comes from that check, never from input alone (closes private finding I3). Consumes the ticket. Clamps the timeouts to the platform bounds (T-0040 G4) | session id, expires_at |
+| `auth_revoke_session(token_hash)` | app_user | Logout | nothing |
+| `auth_revoke_user_sessions(user_id, keep_token_hash)` | app_user | Revokes the user's sessions in **every** tenant (optionally keeping the caller's), plus all open tickets and reset tokens | count |
+| `auth_reset_issue(user_id, token_hash)` | app_user | Revokes the user's older reset tokens and inserts the new one (TTL 30 min) | nothing |
+| `auth_reset_consume(token_hash, new_password_hash)` | app_user | Single use. Sets the password and `password_changed_at`. Revokes all sessions, tickets and reset tokens of the user. **Does not** touch MFA and creates **no** session | user_id |
+| `auth_password_change(ticket_hash, new_password_hash)` | app_user | Needs a fresh ticket (re-auth ≤ 5 min, T-0040 TM-12) of that user. Same revocations as reset, except the caller's current session | ok / refused |
+| `auth_mfa_enroll(ticket_hash, seed_enc, key_version, code_macs[])` · `auth_mfa_disable(ticket_hash)` | app_user | Need a fresh `mfa_ok` ticket (or `password_ok` for the first enrolment). Enrol replaces the seed and the whole recovery-code set. Disable revokes other sessions | ok / refused |
+| `auth_invite_lookup(token_hash)` | app_user | Pre-auth read of one open, unexpired, unrevoked invite | invite_id, tenant_id, tenant_name_ar, tenant_name_en, invited e-mail, role_codes, expires_at. **Nothing about the inviter and nothing about whether the e-mail already has an account** |
+| `auth_invite_accept_new(token_hash, new_user_id, password_hash)` | app_user | Only when **no** user has the invited e-mail. Creates the user with exactly that e-mail, plus the membership and its roles in the invite's tenant. Marks the invite accepted (single use) | user_id, tenant_id |
+| `auth_invite_accept_existing(token_hash, ticket_hash)` | app_user | Only for an existing account. The ticket must be a fresh `mfa_ok` ticket (or `password_ok` under the MFA rule above) **of the user whose e-mail equals the invite e-mail**. Adds the membership and its roles. Never changes credentials (T-0040 TM-32) | tenant_id |
+| `platform_keys_wrapped()` | app_user, app_worker | Startup read of the platform key blobs (ADR-0013 A1.3). Writes to `platform_data_keys` are ops-only (migration or the rotation door, not runtime) | purpose, version, wrapped key, status |
+| `auth_purge_expired()` | app_worker | Deletes expired tickets, tokens and throttle rows, and security events past the retention above | counts |
+
+Every door gives the **same** result (no row, or the same error code) for unknown, expired, used, revoked and
+wrong-state input, so there is no existence oracle. Doors take **hashes or MACs only**, never a plaintext token or
+code. Only `auth_find_user` returns a password hash. Only `auth_ticket_mfa_material` returns the seed ciphertext.
+
+**A2.4 Rules that come with A2**
+1. `users`, `sessions`, `user_recovery_codes`, `password_reset_tokens`, `platform_data_keys` and the `auth_*`
+   tables: no INSERT, UPDATE or DELETE for any runtime role. New accounts appear only through `auth_invite_accept_new`, and the first tenant OWNER through
+   the `platform_*` door of T-0099. Global e-mail change and global user disable are **not** part of A2: they are
+   platform or break-glass only (T-0040 G3 and G5 → T-0099). Tenant admins change memberships only.
+2. The A1.6(a) catalog test stays exact: the A2.1 tables join the global allow-list, and any other table without
+   `tenant_id` still fails CI.
+3. `user_invites` follows the full tenant-table pattern (ENABLE + FORCE RLS, composite FKs, UNIQUE (tenant_id, id)).
+   Its `definer_read` policy for `app_definer` must be added to the `DEFINER_READ_POLICIES` allow-list in
+   `tests/catalog.rs` (the guard from the T-0009 review). The accept doors write the membership, its roles and
+   the invite's `accepted_at` the way `jobs_finish` writes `jobs`: they set `app.tenant_id` to the invite's
+   tenant for those writes and restore the caller's value afterwards, so the normal RLS WITH CHECK applies.
+   No write policy for `app_definer` on any tenant table.
+4. Pre-tenant events are visible to the platform only. When a known user's event concerns a tenant they belong
+   to (for example a lockout), the identity crate also writes an `audit_events` row in **that** tenant only, with
+   kind and time and no data about the user's activity in other tenants. A shared identity must not leak one
+   tenant's activity to another.
+5. Any later door in this family needs a new migration, a `SYSTEM_FUNCTIONS.md` row and a claude-security review
+   (the A1.3 rule, unchanged).
+
+**A2.5 Mandatory tests (added to A1.6)**
+- (g) each door returns only its documented columns (A1.6(e) style)
+- (h) single use under concurrency: two parallel consumes of one reset token, recovery code, invite or ticket →
+  exactly one succeeds
+- (i) expired, used, revoked and unknown input give identical results
+- (j) a replayed TOTP step is refused
+- (k) ticket attempt limit: the 6th attempt is refused
+- (l) `auth_create_session` refuses a tenant without an active membership, a suspended tenant, a `password_ok`
+  ticket where MFA is required, and a consumed ticket
+- (m) reset and password change revoke sessions in **all** tenants (test with a two-tenant user)
+- (n) invite accept: e-mail mismatch refused, `accept_new` refused when the e-mail exists, `accept_existing`
+  refused with another user's ticket
+- (o) catalog: runtime roles have no direct privilege on any A2.1 table
+- (p) `auth_purge_expired` removes expired rows only
+- (q) schema: no A2.1 column holds a plaintext token, the e-mail of an unknown account, a seed or a recovery code
+
+**A2.6 Open point for the Owner**
+- **O1 — a separate login role for identity writes (recommended, does not block v1).** Every door above is granted
+  to `app_user`, the role every HR endpoint uses, so an SQL injection anywhere could call them (R1). A dedicated
+  `app_auth` login role, used only by the identity crate through its own pool and secret, would confine the write
+  doors. Cost: one bootstrap role, one secret, one pool, catalog test updates. Recommendation: do it before the
+  first external tenant. The v1 pilot may run with `app_user`.
+
+**Alternatives considered**
+- *In-process throttling only:* cheap, but it resets on every deploy and does not hold across instances, and the
+  per-account counter must be shared. Rejected for the account counter. An in-process limiter may still sit in
+  front of the DB one.
+- *Redis for throttling:* ADR-0010 keeps the infrastructure Postgres-only at the start. Rejected for now.
+- *Invites as a global table:* this would put tenant-chosen data (role codes, inviter) outside RLS. Rejected: keep
+  invites tenant-owned and open only the lookup and accept doors.

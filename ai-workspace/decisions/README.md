@@ -9,7 +9,7 @@ Only ACCEPTED decisions bind agents. Template: templates/decision.md
 | ADR | Title | Status | Date |
 |-----|-------|--------|------|
 | [ADR-0001](ADR-0001_multi-agent-workspace.md) | Multi-agent workspace & governance | ACCEPTED | 2026-12-07 |
-| [ADR-0002](ADR-0002_tenant-isolation-rls.md) | Tenant isolation with PostgreSQL RLS | ACCEPTED | 2026-12-07 |
+| [ADR-0002](ADR-0002_tenant-isolation-rls.md) | Tenant isolation with PostgreSQL RLS | ACCEPTED (Amendment A2 PROPOSED 2026-12-11, T-0098) | 2026-12-07 |
 | [ADR-0003](ADR-0003_repo-layout.md) | Monorepo layout & code location | ACCEPTED (visibility superseded by ADR-0015) | 2026-12-07 |
 | [ADR-0005](ADR-0005_api-design-rules.md) | API design rules (lessons from Jisr) | ACCEPTED | 2026-12-07 |
 | ADR-0006 | Coexistence strategy (private) | ACCEPTED | 2026-12-07 |
@@ -21,7 +21,7 @@ Only ACCEPTED decisions bind agents. Template: templates/decision.md
 | [ADR-0004](ADR-0004_cloud-provider.md) | Cloud provider (AWS vs Azure, Saudi region) | ACCEPTED (AWS KSA, fallback Azure KSA) | 2026-12-07 |
 
 | ADR-0012 | Connector connect mechanism (private) | ACCEPTED | 2026-12-07 |
-| [ADR-0013](ADR-0013_field-level-encryption.md) | Field-level encryption, tenant keys, blind index | ACCEPTED | 2026-12-07 |
+| [ADR-0013](ADR-0013_field-level-encryption.md) | Field-level encryption, tenant keys, blind index | ACCEPTED (Amendment A1 PROPOSED 2026-12-11, T-0098) | 2026-12-07 |
 | [ADR-0014](ADR-0014_area-ownership-and-change-safety.md) | Area ownership, AREA.md maps, owner sign-off, fresh session per task | ACCEPTED | 2026-12-07 |
 | [ADR-0015](ADR-0015_public-repo-private-companion.md) | Public sanitized repo + private companion repo | ACCEPTED (Owner 2026-12-07; v1.6 wording approved 2026-12-08) | 2026-12-07 |
 

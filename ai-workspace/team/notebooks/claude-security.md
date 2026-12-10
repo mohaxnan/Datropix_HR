@@ -359,3 +359,13 @@
   prod alert hold. N2: further G13 text-guard residuals (same class, not blocking), folded into T-0079; handed to
   orch. Static reading only (probe run not approved). Detail: private 6c62092.
 - Lesson: test every form the normaliser skips, not only the ones it rewrites.
+
+## 7z. 2026-12-11 — T-0098 ADR text (lead)
+- Wrote ADR-0002 **A2** (7 global tables, 20 definer doors with exact return columns, tests (g)–(q), O1 `app_auth`
+  role) and ADR-0013 **A1** (3 purpose-separated platform keys, own KMS key per env, `LocalKek` + prod start guard,
+  rotation per key, G6 options A/B/C → recommend C). Both PROPOSED. Report:
+  `reports/security/2026-12-11_1200_T-0098_adr-identity-global-state.md` (has the STATUS rows for orch).
+- Card file not moved (it lives only on orch's PR #172 branch) — orch moves it.
+- Lesson: the DB can enforce state order and single use, never "the password was right" — say the residual (R1)
+  out loud in the ADR instead of implying the doors prove authentication.
+- Next: review T-0091 against A2.3/A2.5 when claude-db opens it.
