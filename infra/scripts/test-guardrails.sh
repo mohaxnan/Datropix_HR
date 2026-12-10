@@ -1,14 +1,31 @@
 #!/usr/bin/env bash
 # Tests for check-guardrails.sh: the real infra/ must pass, and each seeded violation must fail.
 # Usage: infra/scripts/test-guardrails.sh   (run from the repo root)
+#        GUARDRAIL_SHARD=k/n infra/scripts/test-guardrails.sh   runs only test k, k+n, k+2n, … (T-0081: CI runs the n
+#        shards as parallel jobs; together they run every test exactly once). Unset = 1/1 = every test.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 check="$here/check-guardrails.sh"
 infra="$(cd "$here/.." && pwd)"
-pass=0; failn=0
+pass=0; failn=0; units=0; skipn=0
 
-expect() { # expect <0|1> <name> <dir>; a seeded test named "G<n> ..." must fail with "FAIL G<n>:" in the output
+shard="${GUARDRAIL_SHARD:-1/1}"
+if ! [[ "$shard" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ]; then
+  echo "GUARDRAIL_SHARD must be k/n with 1 <= k <= n, got: $shard" >&2; exit 2
+fi
+shard_k="${BASH_REMATCH[1]}"; shard_n="${BASH_REMATCH[2]}"
+
+mine() { # count one test; true when it belongs to this shard (every test does when unsharded). Every test helper
+  # (expect, blind, hcl_proof, event patterns) calls it once, BEFORE any check runs, so the split is by test.
+  units=$((units+1))
+  [ $(( (units - 1) % shard_n + 1 )) -eq "$shard_k" ] && return 0
+  skipn=$((skipn+1)); return 1
+}
+
+expect() { mine || return 0; run_expect "$@"; }
+
+run_expect() { # run_expect <0|1> <name> <dir>; a seeded test named "G<n> ..." must fail with "FAIL G<n>:" in the output
   local want="$1" name="$2" dir="$3" got gate
   out=$(bash "$check" "$dir" 2>&1); got=$?
   [ "$got" -ne 0 ] && got=1
@@ -519,7 +536,8 @@ expect 0 "G0 neutral: unspaced / identifier headers, keyword-led attributes and 
 # (no G0 (c)/(d)) passed the seed, because no other rule saw the grant.
 grant='resource "aws_kms_grant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:${local.partition}:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n'
 blind() { # blind <name> <dir>
-  expect 1 "$1" "$2"
+  mine || return 0
+  run_expect 1 "$1" "$2"
   if grep -qE '^FAIL G([1-9]|1[0-9]):' <<<"$out"; then failn=$((failn+1)); echo "FAIL $1: another gate saw the seed, so it does not prove the pre-fix miss"; echo "$out" | sed 's/^/     /'
   else pass=$((pass+1)); echo "ok   $1: no rule but G0 saw it (pre-fix guard passed it)"; fi
 }
@@ -615,6 +633,7 @@ fi
 # terraform is installed (CI job iac); skipped elsewhere.
 hcl_proof() { # hcl_proof <name> <0|1 expected validate exit> <grep ERE that must be in the output, or ""> <dir>
   local out got
+  mine || return 0
   out=$(terraform -chdir="$4" init -backend=false -no-color >/dev/null 2>&1 && terraform -chdir="$4" validate -no-color 2>&1); got=$?
   [ "$got" -ne 0 ] && got=1
   if [ "$got" = "$2" ] && { [ -z "$3" ] || grep -Eq "$3" <<<"$out"; }; then pass=$((pass+1)); echo "ok   terraform: $1"
@@ -925,8 +944,15 @@ if [ -d "$infra/envs/production" ]; then
 fi
 
 # T-0067: production EventBridge alert patterns matched offline against sample CloudTrail events (needs jq).
-if out=$(bash "$here/test-event-patterns.sh" 2>&1); then pass=$((pass+1)); echo "ok   event patterns ($(tail -n1 <<<"$out"))"
+if ! mine; then :
+elif out=$(bash "$here/test-event-patterns.sh" 2>&1); then pass=$((pass+1)); echo "ok   event patterns ($(tail -n1 <<<"$out"))"
 else failn=$((failn+1)); echo "FAIL event patterns"; echo "$out" | sed 's/^/     /'; fi
 
-echo "guardrail tests: $pass passed, $failn failed"
+if [ "$shard_n" -eq 1 ]; then
+  echo "guardrail tests: $pass passed, $failn failed"
+else
+  # A shard that ran nothing proves nothing (e.g. n larger than the number of tests).
+  [ $((units - skipn)) -gt 0 ] || { failn=$((failn+1)); echo "FAIL shard $shard ran no test ($units tests in total)"; }
+  echo "guardrail tests: $pass passed, $failn failed (shard $shard: $((units - skipn)) of $units tests, the other $skipn in the other shards)"
+fi
 [ "$failn" -eq 0 ]

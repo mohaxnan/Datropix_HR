@@ -483,8 +483,8 @@ jobs:
 
   # IaC checks (T-0042, infra/AREA.md §5). Fully OFFLINE: no cloud credentials, no secrets.*, no state, no
   # backend (init -backend=false); `terraform test` plans with the mock providers in envs/<env>/tests/.
-  # Same checks as infra/scripts/validate.sh + test-guardrails.sh (G1–G11, each proven by a seeded violation),
-  # but with a native Terraform binary instead of Docker. Runs only when infra/ or this file changed.
+  # Same checks as infra/scripts/validate.sh, with a native Terraform binary instead of Docker; the guardrail tests
+  # (test-guardrails.sh) run in the parallel job iac-guardrails (T-0081). Runs only when infra/ or this file changed.
   iac:
     name: iac
     needs: changes
@@ -558,15 +558,6 @@ jobs:
             echo "| \`$dir\` | ok ($lockmsg) | PASS | $tested |" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      - name: Guardrails G1–G13 (real infra passes, every seeded violation fails)
-        run: |
-          set +e
-          bash infra/scripts/test-guardrails.sh | tee "$RUNNER_TEMP/guardrails.log"
-          code=${PIPESTATUS[0]}
-          set -e
-          echo "### Guardrails: $(tail -n1 "$RUNNER_TEMP/guardrails.log")" >> "$GITHUB_STEP_SUMMARY"
-          exit "$code"
-
       # T-0053: infra/deploy/deploy.sh against stub aws/docker/curl (no AWS account): bootstrap before any
       # roll, failed migration = no roll, /health version check, user 65532, DRY_RUN calls nothing.
       - name: Deploy script tests (stub AWS, offline)
@@ -576,6 +567,60 @@ jobs:
           code=${PIPESTATUS[0]}
           set -e
           echo "### Deploy script: $(tail -n1 "$RUNNER_TEMP/deploy-tests.log")" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+  # T-0081: infra/scripts/test-guardrails.sh (G0–G15: real infra passes, every seeded violation fails, terraform
+  # proofs of the G0 forms, event patterns) took ~7.5 of the old 10-minute iac job. It runs here as parallel shards:
+  # shard k runs tests k, k+n, k+2n, … where n = the number of matrix legs (strategy.job-total, so the matrix list
+  # and n cannot disagree). Together the shards run every test exactly once; ci-gate needs every leg to succeed.
+  # Same offline rules as iac: no credentials, no secrets.*, same trigger.
+  iac-guardrails:
+    name: iac-guardrails (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+      CHECKPOINT_DISABLE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No cloud credentials in this job
+        run: |
+          leaked=$(env | cut -d= -f1 | grep -E '^(AWS_|ARM_|GOOGLE_|TF_VAR_|TF_TOKEN_)' || true)
+          if [ -n "$leaked" ]; then echo "::error::the iac-guardrails job must run without cloud credentials, found: $leaked"; exit 1; fi
+          echo "OK: no AWS_/ARM_/GOOGLE_/TF_VAR_/TF_TOKEN_ variable set"
+
+      # The terraform proofs of the G0 forms (hcl_proof) need the binary; built-in terraform_data only, no download.
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.13.5
+          terraform_wrapper: false
+
+      - name: Guardrail tests, this shard (real infra passes, every seeded violation fails)
+        env:
+          GUARDRAIL_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
+        run: |
+          # job-index is 0-based, the script's k is 1-based.
+          export GUARDRAIL_SHARD="$(( ${GUARDRAIL_SHARD%/*} + 1 ))/${GUARDRAIL_SHARD#*/}"
+          echo "GUARDRAIL_SHARD=$GUARDRAIL_SHARD"
+          set +e
+          bash infra/scripts/test-guardrails.sh | tee "$RUNNER_TEMP/guardrails.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "### Guardrails $GUARDRAIL_SHARD: $(tail -n1 "$RUNNER_TEMP/guardrails.log")" >> "$GITHUB_STEP_SUMMARY"
+          # git (G5) and terraform (G0 proofs) are installed here: a "skip"/"SKIP" line would be a silently dropped test.
+          if grep -E '^(skip|SKIP) ' "$RUNNER_TEMP/guardrails.log"; then
+            echo "::error title=guardrail test skipped::a guardrail test was skipped in CI (see the lines above)"; exit 1
+          fi
           exit "$code"
 
   # T-0061: the restore drill (T-0048) on the REAL schema: backend/crates/db/bootstrap/roles.sql + every file in
@@ -983,7 +1028,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, node, e2e, contract, iac, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
+    needs: [changes, rust, node, e2e, contract, iac, iac-guardrails, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1002,7 +1047,7 @@ jobs:
             | if $result == "success" then "\($job)\tPASS"
               elif $result == "skipped" and $docs_only and ($job | IN("rust", "node", "contract"))
                 then "\($job)\tNOT NEEDED (docs-only change: ai-workspace/ or *.md)"
-              elif $result == "skipped" and $no_infra and $job == "iac"
+              elif $result == "skipped" and $no_infra and ($job | IN("iac", "iac-guardrails"))
                 then "\($job)\tNOT NEEDED (infra/ untouched)"
               elif $result == "skipped" and $no_e2e and $job == "e2e"
                 then "\($job)\tNOT NEEDED (web/, packages/, tests/e2e/ untouched or docs-only)"

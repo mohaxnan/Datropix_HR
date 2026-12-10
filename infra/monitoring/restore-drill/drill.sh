@@ -199,7 +199,8 @@ as_user() { pq 5434 app_user -d "$db" -At "$@"; }
 for tbl in $tenant_tables; do
   # No tenant set (NULLIF → NULL) → nothing visible.
   none=$(as_user -c "SELECT count(*) FROM $tbl")
-  [ "$none" = 0 ] || fail "$tbl: $none rows visible with no tenant set"
+  # Fixed text first, count last: CI's seeded tamper matches the prefix "<table>: rows visible with no tenant set".
+  [ "$none" = 0 ] || fail "$tbl: rows visible with no tenant set ($none)"
   for t in $tenants; do
     expected=$(dst_admin -d "$db" -At -c "SELECT count(*) FROM $tbl WHERE tenant_id = '$t'")
     got=$(as_user -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$t', true)" \
