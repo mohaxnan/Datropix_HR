@@ -21,6 +21,15 @@ use crate::{SETTINGS_READ, SETTINGS_UPDATE, field_error, query_failed};
 /// Audit action of a settings change (one event per changed key).
 pub const SETTING_UPDATE: Action = Action::new("tenancy.setting.update");
 
+/// Audit action of a change to a [`SettingGroup::Security`] key (session timeouts, MFA policy,
+/// password length): a security alert (`security_alert` category, spec §9; orch decision on
+/// PR #180 N4). Replaces [`SETTING_UPDATE`] for those keys — one event per changed key.
+pub const SECURITY_SETTING_UPDATE: Action = Action::new("security_alert.setting.update");
+
+/// Session bounds of spec platform-core §13 G4: idle 5–60 minutes, absolute 1–24 hours.
+pub const SESSION_IDLE_MINUTES_RANGE: (i64, i64) = (5, 60);
+pub const SESSION_ABSOLUTE_MINUTES_RANGE: (i64, i64) = (60, 1440);
+
 /// UI group of a setting (UX 02 §4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -158,14 +167,20 @@ pub const SETTINGS: [SettingDef; 14] = [
         group: SettingGroup::Security,
         value_type: ValueType::Integer,
         default: || json!(30),
-        check: |v| int_in(v, 5, 240),
+        check: |v| {
+            let (min, max) = SESSION_IDLE_MINUTES_RANGE;
+            int_in(v, min, max)
+        },
     },
     SettingDef {
         key: SESSION_ABSOLUTE_MINUTES,
         group: SettingGroup::Security,
         value_type: ValueType::Integer,
         default: || json!(720),
-        check: |v| int_in(v, 60, 1440),
+        check: |v| {
+            let (min, max) = SESSION_ABSOLUTE_MINUTES_RANGE;
+            int_in(v, min, max)
+        },
     },
     SettingDef {
         key: MFA_POLICY,
@@ -361,7 +376,7 @@ pub async fn update_settings(
             &actor,
             meta,
             AuditEvent {
-                action: SETTING_UPDATE,
+                action: audit_action(key),
                 entity_type: "tenant_setting",
                 entity_id: None,
                 before: Some(single(key, effective(&before, key))),
@@ -372,6 +387,14 @@ pub async fn update_settings(
     }
     tx.commit().await?;
     Ok(views(&stored))
+}
+
+/// The audit action of a change to `key`: a security alert for security settings.
+pub fn audit_action(key: &str) -> Action {
+    match definition(key) {
+        Some(def) if def.group == SettingGroup::Security => SECURITY_SETTING_UPDATE,
+        _ => SETTING_UPDATE,
+    }
 }
 
 // --- storage (shared with the company profile) --------------------------------------------------
@@ -692,6 +715,45 @@ mod tests {
     }
 
     #[test]
+    fn session_bounds_follow_spec_g4() {
+        // Spec platform-core §13 G4: idle 5–60 min, absolute 1–24 h. Last allowed value ok,
+        // next value OUT_OF_RANGE (PR #180 B1).
+        let cases: [(&str, i64, Result<(), &str>); 8] = [
+            (SESSION_IDLE_MINUTES, 4, Err("OUT_OF_RANGE")),
+            (SESSION_IDLE_MINUTES, 5, Ok(())),
+            (SESSION_IDLE_MINUTES, 60, Ok(())),
+            (SESSION_IDLE_MINUTES, 61, Err("OUT_OF_RANGE")),
+            (SESSION_ABSOLUTE_MINUTES, 59, Err("OUT_OF_RANGE")),
+            (SESSION_ABSOLUTE_MINUTES, 60, Ok(())),
+            (SESSION_ABSOLUTE_MINUTES, 1440, Ok(())),
+            (SESSION_ABSOLUTE_MINUTES, 1441, Err("OUT_OF_RANGE")),
+        ];
+        for (key, value, expected) in cases {
+            assert_eq!(
+                definition(key).unwrap().check(&json!(value)),
+                expected,
+                "{key} {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn security_settings_are_audited_as_security_alerts() {
+        for def in SETTINGS {
+            let action = audit_action(def.key);
+            if def.group == SettingGroup::Security {
+                assert_eq!(action, SECURITY_SETTING_UPDATE, "{}", def.key);
+                assert_eq!(action.category(), audit::SECURITY_ALERT);
+            } else {
+                assert_eq!(action, SETTING_UPDATE, "{}", def.key);
+            }
+        }
+        for key in [SESSION_IDLE_MINUTES, SESSION_ABSOLUTE_MINUTES, MFA_POLICY] {
+            assert_eq!(audit_action(key), SECURITY_SETTING_UPDATE, "{key}");
+        }
+    }
+
+    #[test]
     fn change_validation_names_fields_not_values() {
         let changes = [
             SettingChange {
@@ -727,9 +789,11 @@ mod tests {
 
     #[test]
     fn cross_key_rules() {
+        // With the G4 bounds idle (≤ 60) can no longer exceed absolute (≥ 60) through the API;
+        // the rule stays as defence in depth and is tested on a raw map.
         let mut stored = Stored::new();
-        stored.insert(SESSION_IDLE_MINUTES.into(), json!(240));
-        stored.insert(SESSION_ABSOLUTE_MINUTES.into(), json!(60));
+        stored.insert(SESSION_IDLE_MINUTES.into(), json!(60));
+        stored.insert(SESSION_ABSOLUTE_MINUTES.into(), json!(30));
         let changes = [SettingChange {
             key: SESSION_ABSOLUTE_MINUTES.into(),
             value: Some(json!(60)),

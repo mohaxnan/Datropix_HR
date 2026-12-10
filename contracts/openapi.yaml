@@ -326,10 +326,11 @@ paths:
         `general.default_language` `ar` | `en` · `display.calendar` `HIJRI_FIRST` | `GREGORIAN_FIRST` |
         `BOTH` · `display.digits` `WESTERN` | `ARABIC_INDIC` · `work.week_start` ISO weekday 1 (Monday)–7
         (Sunday, default) · `work.weekend_days` 0–6 distinct ISO weekdays (default [5, 6]) ·
-        `work.weekly_hours` 1–48 · `security.session_idle_minutes` 5–240 (default 30) ·
+        `work.weekly_hours` 1–48 · `security.session_idle_minutes` 5–60 (default 30) ·
         `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
         `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
-        Audited: one `tenancy.setting.update` event per key whose value changes.
+        Audited: one event per key whose value changes — `security_alert.setting.update` for
+        `security.*` keys (a security alert), `tenancy.setting.update` for the others.
       requestBody:
         required: true
         content:
