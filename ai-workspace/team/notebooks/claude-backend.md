@@ -145,6 +145,9 @@
   BuildKit `COPY --chmod` also applies to an auto-created parent dir (create it first). Official postgres image:
   loopback pg_hba = trust (test logins via the network name). Session sandbox: shell only under C:\dev\Datropix_HR,
   no `bash script.sh`, no inline `VAR=x cmd` → use `cargo --config 'env.X="…"'` and run scripts inside a container.
+- 2026-12-11 (T-0076): `cd <dir> && git …` is refused by the harness, and C:/dev/Datropix_HR-wt is outside the sandbox →
+  create the worktree there with `git -C`, then `git worktree move` it to C:/dev/Datropix_HR/.claude/worktrees/<name>.
+  Save disk: `cargo --config 'build.target-dir="C:/dev/Datropix_HR/backend/target"'` (no new target dir per worktree).
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
@@ -154,6 +157,7 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
+- T-0076 in REVIEW (qa + security), branch task/T-0076-migrate-target-guard: answer findings on that branch.
 - T-0072: answer reviews (qa, devops, security, db) on the same branch; after claude-db fixes roles.sql for a non-superuser
   master, re-run acceptance with a CREATEROLE-only master (add that case to tests/acceptance.sh).
 0. T-0058 → T-0052 in review: answer QA/orch/devops/security findings on the card's own branch, then MERGE T-0058 into

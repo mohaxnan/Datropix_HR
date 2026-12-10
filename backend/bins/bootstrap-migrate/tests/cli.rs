@@ -120,6 +120,24 @@ fn migrator_url_must_match_the_migrator_secret() {
 }
 
 #[test]
+fn migrator_url_must_not_name_a_system_database() {
+    for db in ["postgres", "template0", "Template1", "RDSADMIN"] {
+        let url = format!(
+            "postgres://app_migrator:{}@db.example.test:5432/{db}?sslmode=verify-full",
+            SECRETS[3]
+        );
+        let (code, out) = run(&[], &base(&url));
+        assert_eq!(code, 1, "{db}: {out}");
+        assert_eq!(
+            out,
+            "config: failed (DATABASE_MIGRATOR_URL must not name a system database)\nbootstrap-migrate: failed\n",
+            "{db}"
+        );
+        assert_no_secret(&out);
+    }
+}
+
+#[test]
 fn valid_config_then_fixed_ca_path() {
     let url = format!(
         "postgres://app_migrator:{}@db.example.test:5432/datropix?sslmode=verify-full",
