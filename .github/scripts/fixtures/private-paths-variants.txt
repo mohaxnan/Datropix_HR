@@ -55,3 +55,21 @@ x/a.Z
 ai-workspace/conversations /x.md
 ai-workspace/Conversations./x.md
 ai-workspace/x./y.md
+# T-0065: runs of separators, other separators, prefixed task names (claude-qa F1 on #74)
+ai-workspace/decisions/ADR__0006_x.md
+ai-workspace/decisions/adr - 0006.md
+ai-workspace/decisions/adr+0006.md
+ai-workspace/tasks/backlog/card-T-0003.md
+ai-workspace/tasks/backlog/copy of T-0023.md
+ai-workspace/tasks/backlog/T--0017.md
+ai-workspace/reports/blueprint--review.md
+ai-workspace/reports/security/T-0009_review-security.md
+ai-workspace/reports/security/x_review__security_T--0009.md
+# T-0065: outside ai-workspace/ (residual gap 2) — every root except the code roots
+docs/conversations/x.md
+knowledge/jisr/x.md
+docs/jisr/x.md
+docs/decisions/ADR-0012.md
+notes/tasks/T-0017_x.md
+reports/2026-12-10_blueprint-recheck.md
+docs/conversations /x.md

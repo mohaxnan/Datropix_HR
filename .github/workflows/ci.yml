@@ -811,24 +811,32 @@ jobs:
   # claude-qa's T-0037 m2). Do not weaken the list; remove the file instead. Tests (every m2 bypass candidate is
   # a fixture, plus "no hit on the current tree"): .github/scripts/private-paths.test.mjs.
   # The T-0009 security report may be published only after T-0036 is DONE and claude-security agrees.
+  # T-0065: + content layer (a renamed copy of a private file fails: opaque hash list
+  # .github/scripts/private-content.sha256) + every commit of a PR (a file added then deleted still lands in history).
   private-paths:
     name: private-paths
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history so HEAD^1..HEAD^2 (= every commit of the PR) is available.
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
-      - name: Guard tests (bypass fixtures caught, look-alikes not)
+      - name: Guard tests (bypass fixtures caught, look-alikes not, content + history layers)
         run: node --test .github/scripts/private-paths.test.mjs
 
-      - name: No private file is tracked in the public tree
+      - name: No private file is tracked in the public tree (names + content)
         run: git ls-files -z | node .github/scripts/private-paths.mjs
+
+      - name: No private path or content in any commit of the pull request
+        if: github.event_name == 'pull_request'
+        run: node .github/scripts/private-paths.mjs --history HEAD^1..HEAD^2
 
   # Secret scan (T-0056): gitleaks, the official release binary pinned by version AND sha256 (no third-party action).
   # 1) self-test: the seeded FAKE fixture must be found by the default rules, and found again when copied outside
