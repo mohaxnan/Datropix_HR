@@ -42,10 +42,207 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/audit/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The audit log, newest first, with optional filters.
+         * @description Permission: `platform.audit.read`. Filters combine with AND. `from` is inclusive, `to`
+         *     exclusive (400 `to` MUST_BE_AFTER_FROM otherwise). Security alerts (spec §9) are events whose
+         *     `action` starts with `security_alert.`.
+         */
+        get: operations["listAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenancy/company-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The company profile (display names).
+         * @description Permission: `platform.company.read`.
+         */
+        get: operations["getCompanyProfile"];
+        /**
+         * Replace the company display names.
+         * @description Permission: `platform.company.update`. Names are trimmed; each must be 1–200 characters
+         *     (400 with `details` naming `display_name_ar` / `display_name_en`). Audited
+         *     (`tenancy.company_profile.update`) when a name changes.
+         */
+        put: operations["updateCompanyProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenancy/feature-flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The company's feature flags with their effective values (read-only).
+         * @description Permission: `platform.settings.read`. A flag not listed is off.
+         */
+        get: operations["listFeatureFlags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenancy/legal-entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The company's legal entities, oldest first.
+         * @description Permission: `platform.company.read`.
+         */
+        get: operations["listLegalEntities"];
+        put?: never;
+        /**
+         * Add a legal entity.
+         * @description Permission: `platform.company.update`. 400 names every invalid field; 409 CONFLICT with
+         *     `details` = [{field: unified_number, code: DUPLICATE}] when the company already has an entity
+         *     with this unified number. Audited (`tenancy.legal_entity.create`).
+         */
+        post: operations["createLegalEntity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenancy/legal-entities/{legal_entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One legal entity.
+         * @description Permission: `platform.company.read`. 404 when it is not one of the company's entities.
+         */
+        get: operations["getLegalEntity"];
+        /**
+         * Replace every writable field of a legal entity.
+         * @description Permission: `platform.company.update`. Same rules as create; 404 when it is not one of the
+         *     company's entities. Legal entities are never deleted: set `status` to `INACTIVE`. Audited
+         *     (`tenancy.legal_entity.update`, changed fields only) when something changes.
+         */
+        put: operations["updateLegalEntity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenancy/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every company setting (spec §7) with its default.
+         * @description Permission: `platform.settings.read`.
+         */
+        get: operations["getCompanySettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change some settings, all or none.
+         * @description Permission: `platform.settings.update`. Each change names a `key` from `getCompanySettings`;
+         *     `value: null` (or no `value`) restores the default. Field errors point at `changes[i].key`
+         *     (UNKNOWN_SETTING, DUPLICATE) or `changes[i].value` (INVALID_VALUE, OUT_OF_RANGE, DUPLICATE,
+         *     INCONSISTENT for rules across keys: idle timeout ≤ absolute session length; the week start is
+         *     not a weekend day). Allowed values per key:
+         *     `general.timezone` IANA zone id (default `Asia/Riyadh`) · `general.currency` `SAR` ·
+         *     `general.default_language` `ar` | `en` · `display.calendar` `HIJRI_FIRST` | `GREGORIAN_FIRST` |
+         *     `BOTH` · `display.digits` `WESTERN` | `ARABIC_INDIC` · `work.week_start` ISO weekday 1 (Monday)–7
+         *     (Sunday, default) · `work.weekend_days` 0–6 distinct ISO weekdays (default [5, 6]) ·
+         *     `work.weekly_hours` 1–48 · `security.session_idle_minutes` 5–60 (default 30) ·
+         *     `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
+         *     `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
+         *     Audited: one event per key whose value changes — `security_alert.setting.update` for
+         *     `security.*` keys (a security alert), `tenancy.setting.update` for the others.
+         */
+        patch: operations["updateCompanySettings"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description USER = a signed-in user · SYSTEM = a background job · PLATFORM = a platform administrator.
+         * @enum {string}
+         */
+        ActorKind: "USER" | "SYSTEM" | "PLATFORM";
+        AuditEventPage: {
+            items: components["schemas"]["AuditEventView"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description One audit event. `before` / `after` hold only the changed fields; credential fields show
+         *     `[REDACTED]` (before) and `[CHANGED]` (after), never a value.
+         */
+        AuditEventView: {
+            /** @description `module.resource.verb`, e.g. `tenancy.setting.update`. */
+            action: string;
+            actor_kind: components["schemas"]["ActorKind"];
+            /**
+             * Format: uuid
+             * @description The user for USER actors; null for SYSTEM and PLATFORM.
+             */
+            actor_user_id: string | null;
+            /** @description Changed fields after the change. */
+            after: Record<string, never> | null;
+            /** @description Changed fields before the change (null for a creation). */
+            before: Record<string, never> | null;
+            /** Format: uuid */
+            entity_id: string | null;
+            /** @description e.g. `legal_entity`, `tenant_setting`. */
+            entity_type: string;
+            /** @description True when the event also holds encrypted personal values (not returned here). */
+            has_encrypted_values: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description Client IP address of the request, if known. */
+            ip: string | null;
+            occurred_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            request_id: string | null;
+        };
         /**
          * @description Which calendar the source document used.
          * @enum {string}
@@ -57,6 +254,23 @@ export interface components {
          * @example 2027-03-01
          */
         CivilDate: string;
+        /** @description The company's display names. A name is null until it is first set. */
+        CompanyProfile: {
+            display_name_ar: string | null;
+            display_name_en: string | null;
+        };
+        CompanyProfileUpdate: {
+            /** @description 1–200 characters after trimming. */
+            display_name_ar: string;
+            /** @description 1–200 characters after trimming. */
+            display_name_en: string;
+        };
+        CompanySettingsResponse: {
+            settings: components["schemas"]["SettingView"][];
+        };
+        CompanySettingsUpdate: {
+            changes: components["schemas"]["SettingChange"][];
+        };
         ErrorBody: {
             /** @description Stable machine code; the UI translates it (ADR-0005 rule 8). */
             code: components["schemas"]["ErrorCode"];
@@ -78,11 +292,24 @@ export interface components {
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
         };
+        FeatureFlagsResponse: {
+            flags: components["schemas"]["FeatureFlagView"][];
+        };
+        FeatureFlagView: {
+            enabled: boolean;
+            key: string;
+            source: components["schemas"]["FlagSource"];
+        };
         /** @description One field-level problem. `field` is a schema field path (never a client-chosen key or value); `code` is UPPER_SNAKE. */
         FieldError: {
             code: string;
             field: string;
         };
+        /**
+         * @description DEFAULT = no stored value (the default in code) · PLAN = from the subscription plan · TENANT = company override.
+         * @enum {string}
+         */
+        FlagSource: "DEFAULT" | "PLAN" | "TENANT";
         HealthResponse: {
             /** @description The database answered the health query (an unavailable database is a 503, not a value here). */
             database: components["schemas"]["HealthStatus"];
@@ -100,6 +327,78 @@ export interface components {
          * @example 1448-09-23
          */
         HijriDate: string;
+        /** @description A legal entity (establishment) of the company. */
+        LegalEntity: {
+            address_additional_no: string | null;
+            address_building_no: string | null;
+            address_city: string | null;
+            address_district: string | null;
+            address_postal_code: string | null;
+            address_short: string | null;
+            address_street: string | null;
+            cr_confirmed_on: null | components["schemas"]["CivilDate"];
+            cr_number: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            gosi_registration_no: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Display form `<office>-<sequence>` (read-only). */
+            mhrsd_establishment_no: string | null;
+            mhrsd_office_code: string | null;
+            mhrsd_sequence: string | null;
+            muqeem_establishment_no: string | null;
+            name_ar: string;
+            name_en: string;
+            payroll_bank_sarie_id: string | null;
+            /** @description Last 4 characters of the payroll IBAN (read-only; the IBAN itself is never returned). */
+            payroll_iban_last4: string | null;
+            status: components["schemas"]["LegalEntityStatus"];
+            unified_number: string | null;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /**
+         * @description The writable fields of a legal entity (government fields #1–7 + national address). Optional
+         *     identifiers may be omitted or null; an empty string is invalid. The payroll IBAN is not
+         *     writable yet (field encryption comes with the secrets module).
+         */
+        LegalEntityInput: {
+            address_additional_no?: string | null;
+            address_building_no?: string | null;
+            /** @description 1–100 characters. */
+            address_city?: string | null;
+            /** @description 1–200 characters. */
+            address_district?: string | null;
+            address_postal_code?: string | null;
+            address_short?: string | null;
+            /** @description 1–200 characters. */
+            address_street?: string | null;
+            /** @description Date of the latest annual CR confirmation. */
+            cr_confirmed_on?: null | components["schemas"]["CivilDate"];
+            /** @description Commercial registration number (legacy). */
+            cr_number?: string | null;
+            gosi_registration_no?: string | null;
+            /** @description MHRSD labor office code. Given together with mhrsd_sequence (else 400 mhrsd_sequence BOTH_OR_NONE). */
+            mhrsd_office_code?: string | null;
+            mhrsd_sequence?: string | null;
+            muqeem_establishment_no?: string | null;
+            /** @description 1–200 characters after trimming. */
+            name_ar: string;
+            /** @description 1–200 characters after trimming. */
+            name_en: string;
+            payroll_bank_sarie_id?: string | null;
+            status: components["schemas"]["LegalEntityStatus"];
+            /** @description Unified National Number (700). Unique within the company. */
+            unified_number?: string | null;
+        };
+        LegalEntityPage: {
+            items: components["schemas"]["LegalEntity"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description INACTIVE replaces deletion (employees and payroll reference legal entities).
+         * @enum {string}
+         */
+        LegalEntityStatus: "ACTIVE" | "INACTIVE";
         /**
          * Format: int64
          * @description Amount in halalas (1 SAR = 100 halalas), signed 64-bit integer. Never a decimal.
@@ -119,12 +418,39 @@ export interface components {
             gregorian: components["schemas"]["CivilDate"];
             hijri: null | components["schemas"]["HijriDate"];
         };
+        SettingChange: {
+            key: string;
+            /** @description The new value; null or absent restores the default. */
+            value?: unknown;
+        };
+        /**
+         * @description Screen group of a setting.
+         * @enum {string}
+         */
+        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY";
+        /** @description One company setting. `value` and `default_value` have the JSON shape named by `value_type`. */
+        SettingView: {
+            default_value: unknown;
+            group: components["schemas"]["SettingGroup"];
+            /** @description True when no value is stored (the default applies). */
+            is_default: boolean;
+            /** @description Stable key, e.g. `general.timezone`. */
+            key: string;
+            /** @description The effective value (the stored one, or the default). */
+            value: unknown;
+            value_type: components["schemas"]["ValueType"];
+        };
         /**
          * Format: date-time
          * @description Instant in UTC, RFC 3339 with milliseconds and Z.
          * @example 2026-12-07T09:00:00.000Z
          */
         Timestamp: string;
+        /**
+         * @description JSON shape of a setting value (STRING_LIST / INTEGER_LIST are arrays).
+         * @enum {string}
+         */
+        ValueType: "STRING" | "INTEGER" | "BOOLEAN" | "STRING_LIST" | "INTEGER_LIST";
     };
     responses: never;
     parameters: never;
@@ -188,6 +514,338 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAuditEvents: {
+        parameters: {
+            query?: {
+                /** @description Only this action, e.g. `tenancy.setting.update`. */
+                action?: string;
+                /** @description Only events of this user. */
+                actor_user_id?: string;
+                /** @description The previous page's `page.next_cursor`; omit for the first page. */
+                cursor?: string;
+                /** @description Only events about this record. */
+                entity_id?: string;
+                /** @description Only events about this kind of record, e.g. `legal_entity`. */
+                entity_type?: string;
+                /** @description Events at or after this instant. */
+                from?: components["schemas"]["Timestamp"];
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Events before this instant. */
+                to?: components["schemas"]["Timestamp"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of audit events, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCompanyProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyProfile"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCompanyProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated company profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyProfile"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listFeatureFlags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tenant's feature flags. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureFlagsResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLegalEntities: {
+        parameters: {
+            query?: {
+                /** @description The previous page's `page.next_cursor`; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of legal entities, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntityPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createLegalEntity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalEntityInput"];
+            };
+        };
+        responses: {
+            /** @description The created legal entity. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntity"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLegalEntity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The legal entity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntity"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateLegalEntity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalEntityInput"];
+            };
+        };
+        responses: {
+            /** @description The updated legal entity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntity"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCompanySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every company setting with its default. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanySettingsResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCompanySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanySettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Every company setting after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanySettingsResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */

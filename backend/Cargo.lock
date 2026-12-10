@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "access"
+version = "0.1.0"
+dependencies = [
+ "db",
+ "kernel",
+ "uuid",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -30,6 +39,8 @@ dependencies = [
 name = "api"
 version = "0.1.0"
 dependencies = [
+ "access",
+ "audit",
  "axum",
  "db",
  "http-body-util",
@@ -38,6 +49,8 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "sqlx",
+ "tenancy",
  "tokio",
  "tower",
  "tower-http",
@@ -62,6 +75,23 @@ name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
+
+[[package]]
+name = "audit"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "chrono",
+ "db",
+ "kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
 
 [[package]]
 name = "autocfg"
@@ -759,6 +789,10 @@ dependencies = [
  "zerotrie",
  "zerovec",
 ]
+
+[[package]]
+name = "identity"
+version = "0.1.0"
 
 [[package]]
 name = "idna"
@@ -1579,6 +1613,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "tenancy"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "audit",
+ "chrono",
+ "db",
+ "kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1869,6 +1921,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "uuid",
 ]
 
 [[package]]

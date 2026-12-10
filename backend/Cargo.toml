@@ -4,6 +4,10 @@ members = [
     "crates/kernel",
     "crates/runtime",
     "crates/db",
+    "crates/access",
+    "crates/audit",
+    "crates/identity",
+    "crates/tenancy",
     "bins/api",
     "bins/worker",
     "bins/bootstrap-migrate",
@@ -21,6 +25,9 @@ publish = false
 kernel = { path = "crates/kernel" }
 runtime = { path = "crates/runtime" }
 db = { path = "crates/db" }
+access = { path = "crates/access" }
+audit = { path = "crates/audit" }
+tenancy = { path = "crates/tenancy" }
 
 # HTTP
 # default-features = false drops `tracing` and `tower-log`: axum's built-in rejection events

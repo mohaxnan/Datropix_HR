@@ -14,8 +14,11 @@ error body. Business rules live in module crates, not here.
 |------|-------|-------|
 | `main` | `src/main.rs` | config → logging → bind → lazy `app_user` pool → `serve` until signal → close pool (5 s bound) |
 | `ApiConfig` (`API_BIND_ADDR`, `DATABASE_URL` required) | `src/config.rs` | `Debug` never prints the URL |
-| `build_router(database)` | `src/lib.rs` | all routes + middleware |
-| `routes::documented()`, `routes::router()`, `routes::finish()`, `AppState {openapi, database}` | `src/routes.rs` | routes ONLY via `OpenApiRouter::routes(routes!(handler))`; runtime guard: undocumented route → 500 |
+| `build_router(database)`, `build_router_with_access(database, access)` | `src/lib.rs` | all routes + middleware; `build_router` uses the deny-all permission check |
+| `routes::documented()`, `routes::router()`, `routes::router_with_access()`, `routes::finish()`, `routes::finish_with_access()`, `AppState {openapi, database, access}` | `src/routes.rs` | routes ONLY via `OpenApiRouter::routes(routes!(handler))`; runtime guard: undocumented route → 500 |
+| `Authenticated`, `Meta` | `src/auth.rs` | `Authenticated` = the `access::Principal` request extension (inserted by the session middleware of T-0093; absent → 401, never built from request input); `Meta` = audit request id |
+| `/v1/tenancy/company-profile` (GET, PUT), `/v1/tenancy/legal-entities` (GET, POST), `/v1/tenancy/legal-entities/{legal_entity_id}` (GET, PUT), `/v1/tenancy/settings` (GET, PATCH), `/v1/tenancy/feature-flags` (GET) | `src/routes/tenancy.rs` | thin: call the `tenancy` crate (permission + audit live there) (T-0092) |
+| `/v1/audit/events` (GET) | `src/routes/audit.rs` | calls `audit::list` (T-0092) |
 | `GET /health` (`getHealth`) | `src/routes/health.rs` | 200 `{status, version, database}`; 503 SERVICE_UNAVAILABLE when `Database::ping` fails (T-0035) |
 | `GET /openapi.json` (`getOpenApiDocument`), `ApiDoc`, `document()` | `src/openapi.rs` | generated doc; the `dump-openapi` bin (`src/bin/dump-openapi.rs`) prints it for the drift check |
 | `ApiJson` (body in + out), `ApiPath`, `ApiQuery` | `src/extract.rs` | the only extractors; reject in the standard format, never echo input or client keys (T-0025) |
@@ -37,6 +40,7 @@ error body. Business rules live in module crates, not here.
 | 9 | Config errors / `Debug` never print the DB URL; the api refuses to start (fast, before binding) without `DATABASE_URL` in every APP_ENV | `src/config.rs::tests::database_url_is_required_and_never_printed`, `…::default_and_custom_bind_addr`, `tests/startup_config.rs::missing_database_url_stops_the_api_before_it_listens`, `…::an_invalid_database_url_is_rejected_without_echoing_it`; CI smoke step (`database: OK` on the CI Postgres) |
 | 10 | Graceful shutdown, bounded by the grace period | `tests/shutdown.rs::serves_requests_then_stops_gracefully_on_signal`, `…::gives_up_after_the_grace_period_when_a_connection_stays_busy` |
 | 11 | No SQL and no business logic in handlers (they call module crates; tenant SQL only via `db::TenantTx`) | manual check at review (+ db crate `tests/sql_text_scan.rs`) |
+| 12 | Every `/v1/` endpoint needs a principal (401) and its permission (403, deny-all by default); another tenant's record is a 404 | `tests/tenancy_api.rs::every_endpoint_needs_authentication`, `…::the_deny_all_default_forbids_every_endpoint`, `…::company_admin_flow_is_audited_isolated_and_logs_no_values` |
 
 ## 4. How to change X safely
 **Add an endpoint.** (1) Write it in `contracts/openapi.yaml` FIRST (hot-spot lock; operationId, `default` ErrorResponse,

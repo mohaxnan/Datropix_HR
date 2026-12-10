@@ -17,6 +17,8 @@ name = "api"
 path = "src/main.rs"
 
 [dependencies]
+access = { workspace = true }
+audit = { workspace = true, features = ["openapi"] }
 axum = { workspace = true }
 db = { workspace = true }
 kernel = { workspace = true, features = ["openapi"] }
@@ -24,17 +26,20 @@ runtime = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = { workspace = true }
+tenancy = { workspace = true, features = ["openapi"] }
 tokio = { workspace = true }
 tower-http = { workspace = true }
 tracing = { workspace = true }
-utoipa = { workspace = true }
+utoipa = { workspace = true, features = ["uuid"] }
 utoipa-axum = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 db = { workspace = true, features = ["test-util"] }
 http-body-util = { workspace = true }
 kernel = { workspace = true, features = ["openapi", "test-util"] }
 runtime = { workspace = true, features = ["test-util"] }
+sqlx = { workspace = true }
 tokio = { workspace = true, features = ["io-util"] }
 tower = { workspace = true }
 tracing-subscriber = { workspace = true }

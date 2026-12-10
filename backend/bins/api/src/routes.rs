@@ -8,11 +8,14 @@
 //! - at runtime, a matched route that is not in the document answers 500 and logs an error
 //!   ([`finish`]), so any test that calls it fails.
 
+pub mod audit;
 pub mod health;
+pub mod tenancy;
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use access::{AccessControl, DenyAll};
 use axum::Router;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::Method;
@@ -34,6 +37,8 @@ pub struct AppState {
     pub openapi: Arc<utoipa::openapi::OpenApi>,
     /// The api's connection pool (role `app_user`).
     pub database: Database,
+    /// The permission check every service calls (deny-all until T-0094 provides the real one).
+    pub access: Arc<dyn AccessControl>,
 }
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -41,20 +46,51 @@ pub fn documented() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health::health))
         .routes(routes!(openapi::openapi_json))
+        .routes(routes!(
+            tenancy::get_company_profile,
+            tenancy::update_company_profile
+        ))
+        .routes(routes!(
+            tenancy::list_legal_entities,
+            tenancy::create_legal_entity
+        ))
+        .routes(routes!(
+            tenancy::get_legal_entity,
+            tenancy::update_legal_entity
+        ))
+        .routes(routes!(tenancy::get_settings, tenancy::update_settings))
+        .routes(routes!(tenancy::list_feature_flags))
+        .routes(routes!(audit::list_audit_events))
 }
 
-/// The routes of [`documented`], ready to serve (without the shared middleware).
+/// The routes of [`documented`], ready to serve (without the shared middleware). Every permission
+/// check is denied ([`DenyAll`]).
 pub fn router(database: Database) -> Router {
     finish(documented(), database)
 }
 
+/// [`router`] with another permission check.
+pub fn router_with_access(database: Database, access: Arc<dyn AccessControl>) -> Router {
+    finish_with_access(documented(), database, access)
+}
+
+/// Turns documented routes into the served router (deny-all permission check); see
+/// [`finish_with_access`]. Public so tests can prove the guard.
+pub fn finish(routes: OpenApiRouter<AppState>, database: Database) -> Router {
+    finish_with_access(routes, database, Arc::new(DenyAll))
+}
+
 /// Turns documented routes into the served router: the undocumented-route guard, the standard
-/// 404/405 fallbacks, and the state. Public so tests can prove the guard.
+/// 404/405 fallbacks, and the state.
 // The ONE place that sets fallbacks: they answer only the standard 404/405 error bodies, which
 // every operation already documents as its `default` response. clippy forbids fallbacks
 // everywhere else, because `route_layer` (the guard) does not wrap them (T-0031 review M1).
 #[allow(clippy::disallowed_methods)]
-pub fn finish(routes: OpenApiRouter<AppState>, database: Database) -> Router {
+pub fn finish_with_access(
+    routes: OpenApiRouter<AppState>,
+    database: Database,
+    access: Arc<dyn AccessControl>,
+) -> Router {
     let (router, document) = routes.split_for_parts();
     let operations = Arc::new(DocumentedOperations::of(&document));
     router
@@ -67,6 +103,7 @@ pub fn finish(routes: OpenApiRouter<AppState>, database: Database) -> Router {
         .with_state(AppState {
             openapi: Arc::new(document),
             database,
+            access,
         })
 }
 

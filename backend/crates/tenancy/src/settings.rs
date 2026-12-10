@@ -1,0 +1,839 @@
+//! Typed company settings (spec platform-core §7, UX 02 §4). The key list, types, defaults and
+//! allowed values live HERE (table `tenant_settings` stores only values that differ from the
+//! default; a missing row means "default"). Restoring the default deletes the row.
+//!
+//! Decisions (card T-0092): week days are ISO numbers 1 = Monday … 7 = Sunday; defaults follow the
+//! Saudi working week (Sunday start, Friday + Saturday weekend, 48 h/week, Labor Law art. 98);
+//! session timeouts and MFA defaults come from spec §5.
+
+use std::collections::{BTreeMap, HashSet};
+
+use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use db::{Database, TenantTx};
+use kernel::AppError;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::Row;
+
+use crate::{SETTINGS_READ, SETTINGS_UPDATE, field_error, query_failed};
+
+/// Audit action of a settings change (one event per changed key).
+pub const SETTING_UPDATE: Action = Action::new("tenancy.setting.update");
+
+/// Audit action of a change to a [`SettingGroup::Security`] key (session timeouts, MFA policy,
+/// password length): a security alert (`security_alert` category, spec §9; orch decision on
+/// PR #180 N4). Replaces [`SETTING_UPDATE`] for those keys — one event per changed key.
+pub const SECURITY_SETTING_UPDATE: Action = Action::new("security_alert.setting.update");
+
+/// Session bounds of spec platform-core §13 G4: idle 5–60 minutes, absolute 1–24 hours.
+pub const SESSION_IDLE_MINUTES_RANGE: (i64, i64) = (5, 60);
+pub const SESSION_ABSOLUTE_MINUTES_RANGE: (i64, i64) = (60, 1440);
+
+/// UI group of a setting (UX 02 §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SettingGroup {
+    General,
+    Dates,
+    WorkDays,
+    Security,
+    /// Company profile values: changed through the company-profile endpoint, not listed here.
+    #[serde(skip)]
+    Company,
+}
+
+/// JSON shape of a setting value (`tenant_settings.value_type`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ValueType {
+    String,
+    Integer,
+    Boolean,
+    StringList,
+    IntegerList,
+}
+
+impl ValueType {
+    fn db_name(self) -> &'static str {
+        match self {
+            ValueType::String => "string",
+            ValueType::Integer => "integer",
+            ValueType::Boolean => "boolean",
+            ValueType::StringList => "string_list",
+            ValueType::IntegerList => "integer_list",
+        }
+    }
+}
+
+/// One known setting.
+#[derive(Debug, Clone, Copy)]
+pub struct SettingDef {
+    pub key: &'static str,
+    pub group: SettingGroup,
+    pub value_type: ValueType,
+    default: fn() -> Value,
+    /// `Err(code)` when the value is not allowed (codes: INVALID_VALUE, OUT_OF_RANGE, DUPLICATE).
+    check: fn(&Value) -> Result<(), &'static str>,
+}
+
+impl SettingDef {
+    pub fn default_value(&self) -> Value {
+        (self.default)()
+    }
+
+    pub fn check(&self, value: &Value) -> Result<(), &'static str> {
+        (self.check)(value)
+    }
+}
+
+pub const TIMEZONE: &str = "general.timezone";
+pub const CURRENCY: &str = "general.currency";
+pub const DEFAULT_LANGUAGE: &str = "general.default_language";
+pub const CALENDAR_DISPLAY: &str = "display.calendar";
+pub const DIGITS: &str = "display.digits";
+pub const WEEK_START: &str = "work.week_start";
+pub const WEEKEND_DAYS: &str = "work.weekend_days";
+pub const WEEKLY_HOURS: &str = "work.weekly_hours";
+pub const SESSION_IDLE_MINUTES: &str = "security.session_idle_minutes";
+pub const SESSION_ABSOLUTE_MINUTES: &str = "security.session_absolute_minutes";
+pub const MFA_POLICY: &str = "security.mfa_policy";
+pub const PASSWORD_MIN_LENGTH: &str = "security.password_min_length";
+pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
+pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
+
+/// Every known setting, in display order.
+pub const SETTINGS: [SettingDef; 14] = [
+    SettingDef {
+        key: TIMEZONE,
+        group: SettingGroup::General,
+        value_type: ValueType::String,
+        default: || json!("Asia/Riyadh"),
+        check: check_timezone,
+    },
+    SettingDef {
+        key: CURRENCY,
+        group: SettingGroup::General,
+        value_type: ValueType::String,
+        default: || json!("SAR"),
+        check: |v| one_of(v, &["SAR"]),
+    },
+    SettingDef {
+        key: DEFAULT_LANGUAGE,
+        group: SettingGroup::General,
+        value_type: ValueType::String,
+        default: || json!("ar"),
+        check: |v| one_of(v, &["ar", "en"]),
+    },
+    SettingDef {
+        key: CALENDAR_DISPLAY,
+        group: SettingGroup::Dates,
+        value_type: ValueType::String,
+        default: || json!("BOTH"),
+        check: |v| one_of(v, &["HIJRI_FIRST", "GREGORIAN_FIRST", "BOTH"]),
+    },
+    SettingDef {
+        key: DIGITS,
+        group: SettingGroup::Dates,
+        value_type: ValueType::String,
+        default: || json!("WESTERN"),
+        check: |v| one_of(v, &["WESTERN", "ARABIC_INDIC"]),
+    },
+    SettingDef {
+        key: WEEK_START,
+        group: SettingGroup::WorkDays,
+        value_type: ValueType::Integer,
+        default: || json!(7),
+        check: |v| int_in(v, 1, 7),
+    },
+    SettingDef {
+        key: WEEKEND_DAYS,
+        group: SettingGroup::WorkDays,
+        value_type: ValueType::IntegerList,
+        default: || json!([5, 6]),
+        check: check_weekend_days,
+    },
+    SettingDef {
+        key: WEEKLY_HOURS,
+        group: SettingGroup::WorkDays,
+        value_type: ValueType::Integer,
+        default: || json!(48),
+        check: |v| int_in(v, 1, 48),
+    },
+    SettingDef {
+        key: SESSION_IDLE_MINUTES,
+        group: SettingGroup::Security,
+        value_type: ValueType::Integer,
+        default: || json!(30),
+        check: |v| {
+            let (min, max) = SESSION_IDLE_MINUTES_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: SESSION_ABSOLUTE_MINUTES,
+        group: SettingGroup::Security,
+        value_type: ValueType::Integer,
+        default: || json!(720),
+        check: |v| {
+            let (min, max) = SESSION_ABSOLUTE_MINUTES_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: MFA_POLICY,
+        group: SettingGroup::Security,
+        value_type: ValueType::String,
+        default: || json!("ADMINS"),
+        check: |v| one_of(v, &["ADMINS", "ALL_USERS"]),
+    },
+    SettingDef {
+        key: PASSWORD_MIN_LENGTH,
+        group: SettingGroup::Security,
+        value_type: ValueType::Integer,
+        default: || json!(12),
+        check: |v| int_in(v, 12, 128),
+    },
+    SettingDef {
+        key: COMPANY_DISPLAY_NAME_AR,
+        group: SettingGroup::Company,
+        value_type: ValueType::String,
+        default: || Value::Null,
+        check: check_display_name,
+    },
+    SettingDef {
+        key: COMPANY_DISPLAY_NAME_EN,
+        group: SettingGroup::Company,
+        value_type: ValueType::String,
+        default: || Value::Null,
+        check: check_display_name,
+    },
+];
+
+pub fn definition(key: &str) -> Option<&'static SettingDef> {
+    SETTINGS.iter().find(|def| def.key == key)
+}
+
+// --- the typed interface for other modules ------------------------------------------------------
+
+/// Hijri / Gregorian display preference (company default; users may override).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalendarDisplay {
+    HijriFirst,
+    GregorianFirst,
+    Both,
+}
+
+/// Who must use two-step verification. OWNER and HR_ADMIN always must (spec §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MfaPolicy {
+    Admins,
+    AllUsers,
+}
+
+/// The company settings with defaults filled in (spec §7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanySettings {
+    /// IANA zone id, e.g. `Asia/Riyadh`.
+    pub timezone: String,
+    /// ISO 4217 code; `SAR` only in v1 (money is integer halalas).
+    pub currency: String,
+    /// `ar` or `en`.
+    pub default_language: String,
+    pub calendar_display: CalendarDisplay,
+    /// True: Arabic-Indic digits by default.
+    pub arabic_indic_digits: bool,
+    /// ISO weekday 1 = Monday … 7 = Sunday.
+    pub week_start: u8,
+    /// ISO weekdays, ascending.
+    pub weekend_days: Vec<u8>,
+    pub weekly_hours: u8,
+    pub session_idle_minutes: u32,
+    pub session_absolute_minutes: u32,
+    pub mfa_policy: MfaPolicy,
+    pub password_min_length: u32,
+}
+
+/// The typed company settings of the transaction's tenant, defaults filled in.
+pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppError> {
+    let stored = load_stored(tx).await?;
+    let get = |key: &str| effective(&stored, key);
+    let text = |key: &str| get(key).as_str().unwrap_or_default().to_owned();
+    let int = |key: &str| get(key).as_i64().unwrap_or_default();
+    let small = |key: &str| u8::try_from(int(key)).unwrap_or_default();
+    let minutes = |key: &str| u32::try_from(int(key)).unwrap_or_default();
+    let mut weekend_days: Vec<u8> = get(WEEKEND_DAYS)
+        .as_array()
+        .map(|days| {
+            days.iter()
+                .filter_map(|d| d.as_u64().and_then(|d| u8::try_from(d).ok()))
+                .collect()
+        })
+        .unwrap_or_default();
+    weekend_days.sort_unstable();
+    Ok(CompanySettings {
+        timezone: text(TIMEZONE),
+        currency: text(CURRENCY),
+        default_language: text(DEFAULT_LANGUAGE),
+        calendar_display: match get(CALENDAR_DISPLAY).as_str() {
+            Some("HIJRI_FIRST") => CalendarDisplay::HijriFirst,
+            Some("GREGORIAN_FIRST") => CalendarDisplay::GregorianFirst,
+            _ => CalendarDisplay::Both,
+        },
+        arabic_indic_digits: get(DIGITS).as_str() == Some("ARABIC_INDIC"),
+        week_start: small(WEEK_START),
+        weekend_days,
+        weekly_hours: small(WEEKLY_HOURS),
+        session_idle_minutes: minutes(SESSION_IDLE_MINUTES),
+        session_absolute_minutes: minutes(SESSION_ABSOLUTE_MINUTES),
+        mfa_policy: match get(MFA_POLICY).as_str() {
+            Some("ALL_USERS") => MfaPolicy::AllUsers,
+            _ => MfaPolicy::Admins,
+        },
+        password_min_length: minutes(PASSWORD_MIN_LENGTH),
+    })
+}
+
+// --- API services -------------------------------------------------------------------------------
+
+/// One setting as shown on the settings screen.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SettingView {
+    /// Stable key, e.g. `general.timezone`.
+    pub key: String,
+    pub group: SettingGroup,
+    pub value_type: ValueType,
+    /// The effective value (the stored one, or the default).
+    pub value: Value,
+    pub default_value: Value,
+    /// True when no value is stored (the default applies).
+    pub is_default: bool,
+}
+
+/// One change of a settings update. `value: null` (or no `value`) restores the default.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SettingChange {
+    pub key: String,
+    #[serde(default)]
+    pub value: Option<Value>,
+}
+
+/// Every setting of the screen (not the `company.*` profile keys). Needs `platform.settings.read`.
+pub async fn list_settings(
+    database: &Database,
+    caller: &Caller<'_>,
+) -> Result<Vec<SettingView>, AppError> {
+    let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
+    caller.require(&mut tx, SETTINGS_READ).await?;
+    let stored = load_stored(&mut tx).await?;
+    tx.commit().await?;
+    Ok(views(&stored))
+}
+
+/// Applies `changes` atomically: all valid or none, one audit event per changed key, in the same
+/// transaction. Needs `platform.settings.update`. Returns the settings after the change.
+pub async fn update_settings(
+    database: &Database,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    changes: &[SettingChange],
+) -> Result<Vec<SettingView>, AppError> {
+    let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
+    caller.require(&mut tx, SETTINGS_UPDATE).await?;
+    validate_changes(changes)?;
+    let mut stored = load_stored_for_update(&mut tx).await?;
+    let before = stored.clone();
+    for change in changes {
+        // Setting the default value IS restoring the default: no row is kept for it, so a
+        // stored row always means "differs from the default".
+        let value = change.value.clone().filter(|value| {
+            Some(value)
+                != definition(&change.key)
+                    .map(SettingDef::default_value)
+                    .as_ref()
+        });
+        match value {
+            Some(value) => stored.insert(change.key.clone(), value),
+            None => stored.remove(&change.key),
+        };
+    }
+    check_consistency(&stored, changes)?;
+
+    let actor = Actor::from_principal(&caller.principal);
+    for change in changes {
+        let key = change.key.as_str();
+        if before.get(key) == stored.get(key) {
+            continue; // nothing changes: no write, no audit event
+        }
+        write_value(&mut tx, key, stored.get(key)).await?;
+        audit::record(
+            &mut tx,
+            &actor,
+            meta,
+            AuditEvent {
+                action: audit_action(key),
+                entity_type: "tenant_setting",
+                entity_id: None,
+                before: Some(single(key, effective(&before, key))),
+                after: Some(single(key, effective(&stored, key))),
+            },
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(views(&stored))
+}
+
+/// The audit action of a change to `key`: a security alert for security settings.
+pub fn audit_action(key: &str) -> Action {
+    match definition(key) {
+        Some(def) if def.group == SettingGroup::Security => SECURITY_SETTING_UPDATE,
+        _ => SETTING_UPDATE,
+    }
+}
+
+// --- storage (shared with the company profile) --------------------------------------------------
+
+pub(crate) type Stored = BTreeMap<String, Value>;
+
+/// `{key: value}` — the audit before/after of one setting.
+pub(crate) fn single(key: &str, value: Value) -> Value {
+    let mut object = serde_json::Map::new();
+    object.insert(key.to_owned(), value);
+    Value::Object(object)
+}
+
+/// The stored (non-default) values of the transaction's tenant.
+pub(crate) async fn load_stored(tx: &mut TenantTx) -> Result<Stored, AppError> {
+    let rows = sqlx::query("SELECT key, value FROM tenant_settings WHERE tenant_id = $1")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("load settings"))?;
+    to_stored(rows)
+}
+
+/// Class key (first half) of the per-tenant advisory lock that serializes settings writers. The
+/// second half is `hashtext(tenant_id::text)`; a hash collision only serializes two tenants.
+pub const SETTINGS_WRITE_LOCK_CLASS: i32 = 0x5e77_0001;
+
+/// Same as [`load_stored`] for writers: first takes the tenant's settings write lock (held until
+/// the transaction ends), so concurrent writers run one after the other and each validates the
+/// cross-setting rules (e.g. week start is not a weekend day) against the latest committed values.
+/// `FOR UPDATE` alone is not enough: a key still at its default has no row to lock.
+pub(crate) async fn load_stored_for_update(tx: &mut TenantTx) -> Result<Stored, AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::uuid::text))")
+        .bind(SETTINGS_WRITE_LOCK_CLASS)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("lock settings"))?;
+    let rows =
+        sqlx::query("SELECT key, value FROM tenant_settings WHERE tenant_id = $1 FOR UPDATE")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("load settings"))?;
+    to_stored(rows)
+}
+
+fn to_stored(rows: Vec<sqlx::postgres::PgRow>) -> Result<Stored, AppError> {
+    let mut stored = Stored::new();
+    for row in rows {
+        let key: String = row
+            .try_get("key")
+            .map_err(query_failed("read setting key"))?;
+        let value: Value = row
+            .try_get("value")
+            .map_err(query_failed("read setting value"))?;
+        // A key or value the code no longer accepts falls back to the default (never trusted).
+        if definition(&key).is_some_and(|def| def.check(&value).is_ok()) {
+            stored.insert(key, value);
+        }
+    }
+    Ok(stored)
+}
+
+/// The stored value, or the default.
+pub(crate) fn effective(stored: &Stored, key: &str) -> Value {
+    stored
+        .get(key)
+        .cloned()
+        .or_else(|| definition(key).map(SettingDef::default_value))
+        .unwrap_or(Value::Null)
+}
+
+/// Stores `value` for `key` (insert or update), or deletes the row when `value` is `None`.
+pub(crate) async fn write_value(
+    tx: &mut TenantTx,
+    key: &str,
+    value: Option<&Value>,
+) -> Result<(), AppError> {
+    let tenant_id = *tx.tenant().tenant_id.as_uuid();
+    match (value, definition(key)) {
+        (Some(value), Some(def)) => {
+            sqlx::query(
+                "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, $2, $3, $4) \
+                 ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value",
+            )
+            .bind(tenant_id)
+            .bind(key)
+            .bind(def.value_type.db_name())
+            .bind(value)
+            .execute(&mut **tx)
+            .await
+            .map_err(query_failed("write setting"))?;
+        }
+        (None, _) => {
+            sqlx::query("DELETE FROM tenant_settings WHERE tenant_id = $1 AND key = $2")
+                .bind(tenant_id)
+                .bind(key)
+                .execute(&mut **tx)
+                .await
+                .map_err(query_failed("reset setting"))?;
+        }
+        (Some(_), None) => {
+            tracing::error!("write of an unknown setting key");
+            return Err(AppError::internal());
+        }
+    }
+    Ok(())
+}
+
+fn views(stored: &Stored) -> Vec<SettingView> {
+    SETTINGS
+        .iter()
+        .filter(|def| def.group != SettingGroup::Company)
+        .map(|def| SettingView {
+            key: def.key.to_owned(),
+            group: def.group,
+            value_type: def.value_type,
+            value: effective(stored, def.key),
+            default_value: def.default_value(),
+            is_default: !stored.contains_key(def.key),
+        })
+        .collect()
+}
+
+fn validate_changes(changes: &[SettingChange]) -> Result<(), AppError> {
+    let mut problems = Vec::new();
+    if changes.is_empty() {
+        problems.push(field_error("changes", "EMPTY"));
+    }
+    let mut seen = HashSet::new();
+    for (index, change) in changes.iter().enumerate() {
+        let key_field = format!("changes[{index}].key");
+        let Some(def) = definition(&change.key).filter(|d| d.group != SettingGroup::Company) else {
+            problems.push(field_error(key_field, "UNKNOWN_SETTING"));
+            continue;
+        };
+        if !seen.insert(def.key) {
+            problems.push(field_error(key_field, "DUPLICATE"));
+            continue;
+        }
+        if let Some(value) = &change.value
+            && let Err(code) = def.check(value)
+        {
+            problems.push(field_error(format!("changes[{index}].value"), code));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+/// Rules across keys, checked on the values as they will be after the change.
+fn check_consistency(stored: &Stored, changes: &[SettingChange]) -> Result<(), AppError> {
+    let idle = effective(stored, SESSION_IDLE_MINUTES).as_i64();
+    let absolute = effective(stored, SESSION_ABSOLUTE_MINUTES).as_i64();
+    let week_start = effective(stored, WEEK_START).as_i64();
+    let weekend = effective(stored, WEEKEND_DAYS);
+    let mut problems = Vec::new();
+    let blame = |keys: &[&str], problems: &mut Vec<_>| {
+        // Point at the changed key that took part (the first one in the request).
+        if let Some(index) = changes.iter().position(|c| keys.contains(&c.key.as_str())) {
+            problems.push(field_error(
+                format!("changes[{index}].value"),
+                "INCONSISTENT",
+            ));
+        }
+    };
+    if idle > absolute {
+        blame(
+            &[SESSION_IDLE_MINUTES, SESSION_ABSOLUTE_MINUTES],
+            &mut problems,
+        );
+    }
+    let week_start_is_weekend = weekend
+        .as_array()
+        .is_some_and(|days| days.iter().any(|d| d.as_i64() == week_start));
+    if week_start_is_weekend {
+        blame(&[WEEK_START, WEEKEND_DAYS], &mut problems);
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+// --- value checks ---------------------------------------------------------------------------------
+
+fn one_of(value: &Value, allowed: &[&str]) -> Result<(), &'static str> {
+    match value.as_str() {
+        Some(text) if allowed.contains(&text) => Ok(()),
+        _ => Err("INVALID_VALUE"),
+    }
+}
+
+fn int_in(value: &Value, min: i64, max: i64) -> Result<(), &'static str> {
+    match value.as_i64() {
+        Some(n) if (min..=max).contains(&n) => Ok(()),
+        Some(_) => Err("OUT_OF_RANGE"),
+        None => Err("INVALID_VALUE"),
+    }
+}
+
+/// IANA zone id shape (`Area/Location[/Sub]`, e.g. `Asia/Riyadh`), at most 64 characters. The
+/// zone database itself is not embedded: an unknown but well-formed id is accepted.
+fn check_timezone(value: &Value) -> Result<(), &'static str> {
+    let Some(zone) = value.as_str() else {
+        return Err("INVALID_VALUE");
+    };
+    let parts: Vec<&str> = zone.split('/').collect();
+    let part_ok = |part: &&str| {
+        part.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+'))
+    };
+    if zone.len() <= 64 && (2..=3).contains(&parts.len()) && parts.iter().all(part_ok) {
+        Ok(())
+    } else {
+        Err("INVALID_VALUE")
+    }
+}
+
+/// 0 to 6 distinct ISO weekdays (a company has at least one working day).
+fn check_weekend_days(value: &Value) -> Result<(), &'static str> {
+    let Some(days) = value.as_array() else {
+        return Err("INVALID_VALUE");
+    };
+    let mut seen = HashSet::new();
+    for day in days {
+        match day.as_i64() {
+            Some(d) if (1..=7).contains(&d) => {
+                if !seen.insert(d) {
+                    return Err("DUPLICATE");
+                }
+            }
+            Some(_) => return Err("OUT_OF_RANGE"),
+            None => return Err("INVALID_VALUE"),
+        }
+    }
+    if days.len() > 6 {
+        return Err("OUT_OF_RANGE");
+    }
+    Ok(())
+}
+
+/// 1 to 200 characters, not only spaces, no control characters (same bounds as `tenants.name_*`).
+pub(crate) fn check_display_name(value: &Value) -> Result<(), &'static str> {
+    let Some(name) = value.as_str() else {
+        return Err("INVALID_VALUE");
+    };
+    let length = name.chars().count();
+    if name.trim().is_empty() || name.chars().any(char::is_control) {
+        Err("INVALID_VALUE")
+    } else if length > 200 {
+        Err("OUT_OF_RANGE")
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_default_passes_its_own_check_except_unset_profile_names() {
+        for def in SETTINGS {
+            let default = def.default_value();
+            if def.group == SettingGroup::Company {
+                assert_eq!(default, Value::Null);
+            } else {
+                assert_eq!(def.check(&default), Ok(()), "{}", def.key);
+            }
+        }
+    }
+
+    #[test]
+    fn keys_are_unique_and_match_the_table_check() {
+        let mut keys = HashSet::new();
+        for def in SETTINGS {
+            assert!(keys.insert(def.key), "duplicate {}", def.key);
+            assert!(def.key.len() <= 100);
+            for segment in def.key.split('.') {
+                assert!(segment.as_bytes()[0].is_ascii_lowercase(), "{}", def.key);
+                assert!(
+                    segment
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+                    "{}",
+                    def.key
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn value_checks() {
+        let cases: [(&str, Value, Result<(), &str>); 16] = [
+            (TIMEZONE, json!("Asia/Riyadh"), Ok(())),
+            (TIMEZONE, json!("America/Argentina/Buenos_Aires"), Ok(())),
+            (TIMEZONE, json!("riyadh"), Err("INVALID_VALUE")),
+            (TIMEZONE, json!("Asia/Riyadh; DROP"), Err("INVALID_VALUE")),
+            (CURRENCY, json!("USD"), Err("INVALID_VALUE")),
+            (DEFAULT_LANGUAGE, json!("en"), Ok(())),
+            (WEEK_START, json!(0), Err("OUT_OF_RANGE")),
+            (WEEK_START, json!("7"), Err("INVALID_VALUE")),
+            (WEEKEND_DAYS, json!([]), Ok(())),
+            (WEEKEND_DAYS, json!([5, 5]), Err("DUPLICATE")),
+            (
+                WEEKEND_DAYS,
+                json!([1, 2, 3, 4, 5, 6, 7]),
+                Err("OUT_OF_RANGE"),
+            ),
+            (WEEKEND_DAYS, json!([8]), Err("OUT_OF_RANGE")),
+            (SESSION_IDLE_MINUTES, json!(4), Err("OUT_OF_RANGE")),
+            (SESSION_IDLE_MINUTES, json!(30.5), Err("INVALID_VALUE")),
+            (PASSWORD_MIN_LENGTH, json!(11), Err("OUT_OF_RANGE")),
+            (MFA_POLICY, json!("ALL_USERS"), Ok(())),
+        ];
+        for (key, value, expected) in cases {
+            assert_eq!(
+                definition(key).unwrap().check(&value),
+                expected,
+                "{key} {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn session_bounds_follow_spec_g4() {
+        // Spec platform-core §13 G4: idle 5–60 min, absolute 1–24 h. Last allowed value ok,
+        // next value OUT_OF_RANGE (PR #180 B1).
+        let cases: [(&str, i64, Result<(), &str>); 8] = [
+            (SESSION_IDLE_MINUTES, 4, Err("OUT_OF_RANGE")),
+            (SESSION_IDLE_MINUTES, 5, Ok(())),
+            (SESSION_IDLE_MINUTES, 60, Ok(())),
+            (SESSION_IDLE_MINUTES, 61, Err("OUT_OF_RANGE")),
+            (SESSION_ABSOLUTE_MINUTES, 59, Err("OUT_OF_RANGE")),
+            (SESSION_ABSOLUTE_MINUTES, 60, Ok(())),
+            (SESSION_ABSOLUTE_MINUTES, 1440, Ok(())),
+            (SESSION_ABSOLUTE_MINUTES, 1441, Err("OUT_OF_RANGE")),
+        ];
+        for (key, value, expected) in cases {
+            assert_eq!(
+                definition(key).unwrap().check(&json!(value)),
+                expected,
+                "{key} {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn security_settings_are_audited_as_security_alerts() {
+        for def in SETTINGS {
+            let action = audit_action(def.key);
+            if def.group == SettingGroup::Security {
+                assert_eq!(action, SECURITY_SETTING_UPDATE, "{}", def.key);
+                assert_eq!(action.category(), audit::SECURITY_ALERT);
+            } else {
+                assert_eq!(action, SETTING_UPDATE, "{}", def.key);
+            }
+        }
+        for key in [SESSION_IDLE_MINUTES, SESSION_ABSOLUTE_MINUTES, MFA_POLICY] {
+            assert_eq!(audit_action(key), SECURITY_SETTING_UPDATE, "{key}");
+        }
+    }
+
+    #[test]
+    fn change_validation_names_fields_not_values() {
+        let changes = [
+            SettingChange {
+                key: "general.timezone".into(),
+                value: Some(json!(1)),
+            },
+            SettingChange {
+                key: "Not A Key".into(),
+                value: None,
+            },
+            SettingChange {
+                key: COMPANY_DISPLAY_NAME_AR.into(),
+                value: Some(json!("x")),
+            },
+            SettingChange {
+                key: "general.timezone".into(),
+                value: None,
+            },
+        ];
+        let details = validate_changes(&changes).unwrap_err().details;
+        let got: Vec<(String, String)> = details.into_iter().map(|d| (d.field, d.code)).collect();
+        assert_eq!(
+            got,
+            [
+                ("changes[0].value".into(), "INVALID_VALUE".into()),
+                ("changes[1].key".into(), "UNKNOWN_SETTING".into()),
+                ("changes[2].key".into(), "UNKNOWN_SETTING".into()),
+                ("changes[3].key".into(), "DUPLICATE".into()),
+            ]
+        );
+        assert!(validate_changes(&[]).is_err());
+    }
+
+    #[test]
+    fn cross_key_rules() {
+        // With the G4 bounds idle (≤ 60) can no longer exceed absolute (≥ 60) through the API;
+        // the rule stays as defence in depth and is tested on a raw map.
+        let mut stored = Stored::new();
+        stored.insert(SESSION_IDLE_MINUTES.into(), json!(60));
+        stored.insert(SESSION_ABSOLUTE_MINUTES.into(), json!(30));
+        let changes = [SettingChange {
+            key: SESSION_ABSOLUTE_MINUTES.into(),
+            value: Some(json!(60)),
+        }];
+        assert!(check_consistency(&stored, &changes).is_err());
+
+        let mut stored = Stored::new();
+        stored.insert(WEEKEND_DAYS.into(), json!([7]));
+        let changes = [SettingChange {
+            key: WEEKEND_DAYS.into(),
+            value: Some(json!([7])),
+        }];
+        assert!(
+            check_consistency(&stored, &changes).is_err(),
+            "week start (Sunday) is a weekend day"
+        );
+        assert!(check_consistency(&Stored::new(), &[]).is_ok());
+    }
+
+    #[test]
+    fn display_names() {
+        assert_eq!(check_display_name(&json!("Synthetic Trading Co.")), Ok(()));
+        assert_eq!(check_display_name(&json!("   ")), Err("INVALID_VALUE"));
+        assert_eq!(check_display_name(&json!("a\nb")), Err("INVALID_VALUE"));
+        assert_eq!(
+            check_display_name(&json!("x".repeat(201))),
+            Err("OUT_OF_RANGE")
+        );
+    }
+}

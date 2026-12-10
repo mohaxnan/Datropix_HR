@@ -5,7 +5,7 @@
 > Project Owner: @mohmmed (the human owner — the only one who approves locked changes)
 > Orchestrator: claude-orch (see team/ROSTER.md)
 > Current phase: see STATUS.md — it is the ONLY place the current phase is written.
-> Version: 1.6 — 2026-12-07 (public-repo redaction of rules 17–27 wording, T-0037 — approved in writing by the Owner 2026-12-08; meaning unchanged)
+> Version: 1.7 — 2026-12-10 (§4: Keycloak as non-Rust server component #2, ADR-0017 — accepted by the Owner in chat with claude-orch 2026-12-10, O-K4). Previous: 1.6 — 2026-12-07 (public-repo redaction of rules 17–27, T-0037)
 > Previous: 1.5 — 2026-12-07 (accepted ADR-0002 A1, 0004, 0010, 0011; date rule; Jisr rules 18–19 aligned)
 
 ---
@@ -70,8 +70,14 @@ Hosting:        AWS Saudi region (fallback Azure Saudi Arabia East) — ADR-0004
                  Exception: STAGING with SYNTHETIC data only may run in AWS UAE (me-central-1)
                  until AWS KSA is live; no real personal data, no real connector secrets there.
 Jobs:           PostgreSQL job queue (ADR-0010) — no Redis/SQS/Kafka
-Browser-runner: Playwright TypeScript sidecar (ADR-0011) — the ONLY non-Rust server component;
+Browser-runner: Playwright TypeScript sidecar (ADR-0011) — non-Rust server component #1;
                 no business logic, no secret storage, no DB access
+Identity (IdP): Keycloak (ADR-0017) — non-Rust server component #2 (Java). Apache-2.0, CNCF.
+                Self-hosted by us in the Saudi region, own PostgreSQL instance, never SaaS.
+                Version pinned (exact 26.x patch >= 26.8.2, image by digest); realm config as code.
+                Authentication only: no business logic, no tenancy/roles/permissions (those stay in Rust).
+                It stores credentials (password hashes, OTP secrets) — the only component allowed to.
+                No custom Java code (no SPI extensions) without a new ADR.
 PDF generation: Typst (Arabic PDFs)
 QR:             qrcode crate (generate) · rxing crate (backend decode) · Expo camera (mobile)
 Onboarding UI:  driver.js (AI assistant highlights)
@@ -82,7 +88,7 @@ Build tool:     Claude Code (all code is ours — no Lovable / no-code builders)
 NOT allowed without Owner approval + ADR:
 ```
 ✗ Any other backend language or framework (Node/Express, NestJS, Django, Go...)
-  (sole exception: browser-runner per ADR-0011)
+  (exceptions: browser-runner per ADR-0011, Keycloak per ADR-0017 — and only within their rows above)
 ✗ Any ORM/DB library that bypasses RLS or connects as a superuser / BYPASSRLS role
 ✗ Hosting or storing customer data outside Saudi Arabia (synthetic-only staging exception above)
 ✗ Firebase / Supabase / Lovable / any hosted BaaS holding customer data

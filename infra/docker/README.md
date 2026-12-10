@@ -7,6 +7,7 @@ Change map (invariants, what others rely on): [../AREA.md](../AREA.md).
 | File | What |
 |------|------|
 | `docker-compose.yml` | PostgreSQL 17 (pinned `17.6-alpine`) on `127.0.0.1:55432`, data in volume `datropix-pgdata` |
+| `keycloak/` (T-0102, spike) | OPTIONAL local Keycloak 26.8.2 + own Postgres, start with `bash keycloak/up.sh`, own project `datropix-keycloak-local` on `127.0.0.1:58080`, synthetic realm `datropix-demo` — see [keycloak/README.md](keycloak/README.md) |
 | `postgres/init/10-bootstrap.sh` | First start only: creates the 4 roles (`backend/crates/db/bootstrap/roles.sql`), sets local passwords, creates database `datropix` owned by `app_migrator` |
 
 ## Use
