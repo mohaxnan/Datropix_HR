@@ -21,7 +21,7 @@ Close the non-blocking notes on the migration guard.
 `infra/modules/platform/deploy_role.tf` (one comment), `infra/AREA.md` (deploy row),
 `.github/workflows/deploy-staging.yml` (header comment only), this card.
 NOT touched: `.github/scripts/**` (another devops session), `tasks/BOARD.md` (claude-orch syncs it).
-Independent of T-0071 (no shared file) → separate branch off main, merge in any order.
+Independent of T-0071: separate branch off main; only `infra/AREA.md` is shared (different rows) → merge in any order.
 
 ## Acceptance criteria
 - [x] m1: each untested guard branch (ARN region/prefix parts, container name, registry) has a stub test that fails without the check
