@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11: PR #173 (T-0090) APPROVED by me @ d0ba796; all sign-offs + CI in place except the **Owner sign-off**. Merge
+  it (git merge --no-ff as mohaxnan) once the Owner signs off on that head; then card review/ → done/. Container
+  `qa-pr173` (55473) removable: `docker compose -p qa-pr173 down -v`.
 - 2026-12-11: PR #117 (T-0068 cargo-deny) merged by me (1a90260); PR #118 (T-0059) CHANGES REQUESTED @ 60895438, base now
   main — re-check at devops' next head with claude-security; review `reports/reviews/2026-12-11_0200_claude-qa_T-0068-T-0059.md`.
   Session sandbox: `git -C` on worktrees under `C:\dev\Datropix_HR-wt\` are blocked → use `C:\dev\Datropix_HR\.claude\worktrees\`.
@@ -341,6 +344,9 @@
   only the final diff; if an earlier commit leaks, squash to one commit (same tree), force-with-lease the PR branch,
   wait for ci-gate, then merge. The old SHA stays reachable on GitHub until a support purge → tell orch.
 
+- 2026-12-11 (#173): Git-Bash rewrites `/tmp/x.sql` in `docker exec … psql -f` into a Windows path, and MSYS_NO_PATHCONV
+  needs approval. Feed SQL on stdin instead: `docker exec -i <ctr> psql -U postgres -d datropix < <scratch>/probe.sql`.
+
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
@@ -562,3 +568,7 @@
 - 2026-12-11: re-check records #161 (security, generic wording) → merge if clean + green; review orch #163 (batch 16)
   → merge if green and sane. Result: #161 APPROVE after squash (first commit leaked detail) → merged; #163 APPROVE
   (minor: T-0087 card AC "CI green; security signs off" box left unticked) → merged.
+- 2026-12-11: review #173 (T-0090 Phase 2 schema A) @ d0ba796 vs card + my #169 m1; comment only; do NOT merge (Owner
+  sign-off missing). Result: **APPROVE @ d0ba796** (comment 7594377142). 68/68 db tests on own PG (project `qa-pr173`,
+  55473), SQL probes (RLS, append-only incl. owner, role_code FK, no column grants). m1 a–e all closed. security +
+  devops SIGNED OFF @ d0ba796, CI green. Waiting only for the Owner (PROTOCOL §7); any new head → re-check.
