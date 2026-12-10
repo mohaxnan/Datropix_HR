@@ -11,7 +11,8 @@
 # SCRAM-SHA-256 verifier and the new passwords log in; the log_statement=ddl server log holds no plaintext
 # password; PG*/RUST_LOG/LOG_LEVEL in the environment change nothing; every login is TLS + SCRAM; any
 # argument → exit 2; wrong CA / wrong host name / sslmode=disable fail; a server asking for md5, cleartext
-# or trust gets no login at all (the SCRAM pre-check stops before any password is sent).
+# or trust gets no login at all (the SCRAM pre-check stops before any password is sent); a NON-superuser
+# master (CREATEROLE CREATEDB, the RDS shape; T-0074) on a fresh server succeeds twice too.
 set -eu
 
 img="${1:?usage: acceptance.sh <bootstrap-migrate image>}"
@@ -44,17 +45,22 @@ for target in pg client client-rogue; do
 done
 
 docker network create "$net" >/dev/null
-docker run -d --name "$pg" --network "$net" --network-alias "$host" --network-alias "pg-other.t0072.test" \
-  -e POSTGRES_USER="$master" -e POSTGRES_PASSWORD="$master_pw" -e POSTGRES_DB="$db" \
-  "$p/pg" -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key \
-  -c log_statement=ddl -c log_connections=on -c password_encryption=scram-sha-256 >/dev/null
-i=0
-until docker exec "$pg" pg_isready -q -h 127.0.0.1 -U "$master" -d "$db" 2>/dev/null; do
-  i=$((i + 1)); [ "$i" -lt 90 ] || { echo "postgres did not start:"; docker logs "$pg" 2>&1 | tail -5; exit 1; }
-  sleep 1
-done
+# The server's superuser. Sections 1-7 also use it as the bootstrap master; section 8 uses a non-superuser.
+su="$master"; su_pw="$master_pw"
+start_pg() {
+  docker run -d --name "$pg" --network "$net" --network-alias "$host" --network-alias "pg-other.t0072.test" \
+    -e POSTGRES_USER="$su" -e POSTGRES_PASSWORD="$su_pw" -e POSTGRES_DB="$db" \
+    "$p/pg" -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key \
+    -c log_statement=ddl -c log_connections=on -c password_encryption=scram-sha-256 >/dev/null
+  i=0
+  until docker exec "$pg" pg_isready -q -h 127.0.0.1 -U "$su" -d "$db" 2>/dev/null; do
+    i=$((i + 1)); [ "$i" -lt 90 ] || { echo "postgres did not start:"; docker logs "$pg" 2>&1 | tail -5; exit 1; }
+    sleep 1
+  done
+}
+start_pg
 
-psql_admin() { docker exec "$pg" psql -U "$master" -d "$db" -v ON_ERROR_STOP=1 -Atc "$1"; }
+psql_admin() { docker exec "$pg" psql -U "$su" -d "$db" -v ON_ERROR_STOP=1 -Atc "$1"; }
 pglog() { docker logs "$pg" 2>&1; }
 
 # run <image> <user pw> <worker pw> <migrator pw> <url> [docker run args...] → $out, $code
@@ -159,6 +165,45 @@ check "every bootstrap-migrate login is TLS ($n logins)" '[ "$n" -ge 6 ] && [ "$
 out=$(printf '%s\n' "$log" | grep "connection authenticated:" | grep -Ec "method=(password|md5)" || true)
 m=$(printf '%s\n' "$log" | grep -Ec "connection authenticated: identity=\"($master|app_migrator)\" method=scram-sha-256" || true)
 check "no cleartext/md5 login at all; master + app_migrator logins are SCRAM ($m)" '[ "$out" -eq 0 ] && [ "$m" -ge "$n" ]'
+
+# 8. NON-superuser master (T-0074, the RDS shape): LOGIN CREATEROLE CREATEDB, no SUPERUSER / REPLICATION /
+# BYPASSRLS, owner of `postgres` and of the app database "the instance created"; the four roles do not exist
+# yet. Fresh server, same host name. Two runs: create + rotation (idempotent re-run after 0001 closed the
+# app database to everyone but app_user/app_worker/app_migrator).
+docker rm -f "$pg" >/dev/null
+start_pg
+master=dxrds; master_pw=$(rnd AccRds)
+# log_statement off for this one session: the master's password must not reach the server log.
+docker exec "$pg" psql -U "$su" -d "$db" -v ON_ERROR_STOP=1 -q -c "SET log_statement = 'none'" \
+  -c "CREATE ROLE $master LOGIN CREATEROLE CREATEDB PASSWORD '$master_pw'" \
+  -c "ALTER DATABASE postgres OWNER TO $master" -c "ALTER DATABASE $db OWNER TO $master" >/dev/null
+out=$(psql_admin "SELECT rolsuper OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = '$master'")
+check "non-superuser master: no SUPERUSER/REPLICATION/BYPASSRLS" '[ "$out" = f ]'
+run "$p/client" "$u1" "$w1" "$m1" "$(url "$m1")" "$p/client"
+check "non-superuser master, first run: exit 0, exactly the step lines" '[ "$code" -eq 0 ] && [ "$out" = "$expected" ]'
+run "$p/client" "$u2" "$w2" "$m2" "$(url "$m2")" "$p/client"
+check "non-superuser master, second run (rotation): exit 0, same lines" '[ "$code" -eq 0 ] && [ "$out" = "$expected" ]'
+out=$(psql_admin "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$db'")
+check "non-superuser master: app database now owned by app_migrator" '[ "$out" = app_migrator ]'
+out=$(psql_admin "SELECT count(*) FROM pg_roles WHERE rolname IN ('app_migrator','app_user','app_worker','app_definer')
+  AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+  AND rolcanlogin = (rolname <> 'app_definer')")
+check "non-superuser master: the 4 roles exist with exactly the intended attributes" '[ "$out" = 4 ]'
+out=$(psql_admin "SELECT count(*) FROM pg_auth_members WHERE member = '$master'::regrole
+  AND roleid = 'app_migrator'::regrole AND (grantor = member OR set_option OR inherit_option)")
+check "non-superuser master keeps no SET/INHERIT membership in app_migrator" '[ "$out" = 0 ]'
+out=$(psql_admin "SELECT has_database_privilege('$master', 'postgres', 'CONNECT')::text
+  || ',' || has_database_privilege('public', 'postgres', 'CONNECT')::text")
+check "non-superuser master can still CONNECT to postgres; PUBLIC cannot" '[ "$out" = "true,false" ]'
+out=$(psql_admin "SELECT max(version) FROM _sqlx_migrations WHERE success")
+check "non-superuser master: migrations applied" '[ -n "$out" ] && [ "$out" -ge 1 ]'
+out=$(login app_user "$u2")
+check "non-superuser master: app_user logs in with the rotated password" '[ "$out" = app_user ]'
+log=$(pglog); out=""
+for secret in "$master_pw" "$u1" "$w1" "$m1" "$u2" "$w2" "$m2"; do
+  case "$log" in *"$secret"*) out="a plaintext password is in the server log" ;; esac
+done
+check "non-superuser master: server log holds no plaintext password" '[ -z "$out" ]'
 
 echo "acceptance: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
