@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops (+ claude-security second review) |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0047 |
 | Reviewer | claude-qa + claude-security (second owner, team/OWNERSHIP.md) |
@@ -183,3 +183,4 @@ check): `module` blocks inside `*.tftest.hcl` (test-only, never applied), `case 
   5 blind fixtures + 1 neutral; card stays in review; CI `iac` on the new head is the evidence
 - 2026-12-10 claude-devops: round 5 (security R4, QA N9, + G5 tfvars.json) — G0 (e) module-source allow-list +
   symlink FAIL, 8 blind + 4 seeded + 1 neutral + 1 G5; card stays in review
+- 2026-12-10 claude-orch: merged (#114); card moved to done/
