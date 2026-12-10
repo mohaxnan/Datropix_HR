@@ -20,7 +20,6 @@ Rules every definer function follows (also checked by `tests/catalog.rs`):
 | auth_list_memberships | TABLE(tenant_id uuid, tenant_name_ar text, tenant_name_en text, role_codes text[]) | app_user | Login step 2: tenants the user may enter (active membership, active tenant). | tests/auth_functions.rs |
 | auth_resolve_session | TABLE(user_id uuid, tenant_id uuid, expires_at timestamp with time zone) | app_user | Each request: token SHA-256 → user, tenant, expiry. Unknown / expired / revoked / disabled → no row. | tests/auth_functions.rs |
 | jobs_claim | TABLE(job_id uuid, tenant_id uuid, kind text, lease_token uuid) | app_worker | Worker takes due jobs (`FOR UPDATE SKIP LOCKED` on `job_claims`). Ids + a fresh random lease token per claim; payload is read under tenant RLS. | tests/jobs.rs |
-| jobs_finish | text | app_worker | Worker reports done / retry / dead for a claim it holds, proven by the claim's lease token (worker id is only a label); writes the result into `jobs` under that job's tenant. | tests/jobs.rs |
 | jobs_enqueue_claim | trigger | — | AFTER INSERT trigger on `jobs`: creates the `job_claims` row with `NEW.tenant_id` and `greatest(run_at, clock_timestamp())` (wall clock, migration 0007). Not callable directly. | tests/jobs.rs |
 
 Adding a function: new migration + a row here + tests + review by claude-security (it widens a
