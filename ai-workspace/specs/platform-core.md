@@ -84,22 +84,34 @@ SSO build, custom role builder UI (late Phase 2 if time), platform-admin console
 - These are security clarifications inside the approved scope; the Owner reviews them with the Phase 2 sign-off (PROTOCOL §7).
 
 ## 14. Amendment 2026-12-11 — identity by Keycloak (ADR-0017, accepted 2026-12-10; card T-0105)
-ADR-0017 is the source of truth; where §4, §5, §12 or §13 above say otherwise, this section wins.
+ADR-0017 is the source of truth. This section only points to it; where §4, §5, §12 or §13 differ, **ADR-0017**
+applies, and nothing here weakens ADR-0017, ADR-0016 or T-0040.
 - **§4 screens:** Login, MFA setup/verify, Forgot/reset password and the credential parts of My account (password,
   MFA, recovery codes) are the **Keycloak login/account theme** (Arabic/English, RTL, theme as code — T-0095).
   Our React app keeps: login redirect, callback, tenant select, signed-out page, My account (language, links to
   Keycloak account pages) and every admin screen.
-- **§5 workflows:** our API is the only OIDC client of Keycloak (BFF, authorization code + PKCE, confidential client).
-  After the callback our API issues **its own** session (`__Host-` cookie, CSRF token, Origin check, one tenant per
-  session) exactly as §5 says; no Keycloak token is stored in the browser. Absolute timeout counts from `auth_time`;
-  `max_age` is always sent. Logout ends our session and the Keycloak session (Admin API). Back-channel logout and an
-  event feed (≤ 2 min lag) revoke our sessions after a password change, MFA removal or disable in Keycloak.
-- **Invite:** we create the membership and the Keycloak account (provisioning client); Keycloak sends the
-  set-password / verify-email action. The 48 h expiry stays.
-- **Password, lockout, reset, TOTP, recovery codes:** Keycloak realm settings (T-0104), values as §13 G7 where
-  Keycloak supports them (password ≥ 12, Argon2, temporary lockout 5 attempts / 15 min, reset invalidates sessions,
-  OTP always asked once enrolled). §13 G7 items Keycloak cannot express are listed in T-0104 as accepted residuals.
-- **MFA policy per company** (OWNER/HR_ADMIN mandatory) stays ours: our API requires `acr` for MFA on those roles.
+- **§5 sessions (ADR-0017 D2):** our API is the only OIDC client of Keycloak (BFF, authorization code + PKCE,
+  confidential client). After the callback our API issues **its own** session (`__Host-` cookie, CSRF token, Origin
+  check, one tenant per session) as §5 says. **No Keycloak token (ID, access or refresh) is stored anywhere** — not in
+  the browser, not in our DB. Absolute timeout counts from `auth_time`; `max_age` is always sent. Logout ends our
+  session and the Keycloak session (Admin API, D2.10).
+- **Revocation (ADR-0017 D2.11–D2.13):** back-channel logout is the fast path; the **event feed** is the guarantee
+  and revokes our sessions in all tenants for **every** event listed in D2.12 (≤ 2 min lag). If the feed is more than
+  5 min behind an alert fires; more than **15 min** behind, the API refuses sensitive actions until it catches up.
+  `users.status` stays ours and is the only status the API checks (D2.13).
+- **Invite (ADR-0017 D4.5):** inviting creates only the invitation. The `users` row (first use) and the
+  **membership are created only at acceptance**, by our accept door, after a callback whose verified e-mail (mailbox
+  proof per D4.5; an IdP-asserted `email_verified` is never trusted) equals the invite e-mail. A new person also sets
+  up OTP when the inviting tenant's MFA rule requires it. The 48 h expiry stays.
+- **MFA rule (ADR-0017 D5, ADR-0002 A2.3):** MFA is required when **the user has MFA, or** the tenant requires it,
+  **or** the user holds a privileged role (OWNER/HR_ADMIN) in that tenant. The API requests the level with
+  `acr_values` and **verifies the returned `acr`**; a session needing MFA is never issued without it. A user who
+  enrolled OTP is always asked for it.
+- **Password, lockout, reset, TOTP, recovery codes:** Keycloak realm settings (ADR-0017 D5, card T-0104): password
+  ≥ 12 characters, Argon2, temporary lockout 5 failures / 15 min, reset revokes sessions and never removes OTP,
+  reusable OTP code off. Where Keycloak cannot express a §13 G7 value, ADR-0017's compensating controls apply;
+  **any gap outside residuals R1–R8 goes to the Owner** — a card does not accept new risk.
+- **Identity link (ADR-0017 D4, ADR-0016):** a person is linked by (issuer, subject) only — **never by e-mail**.
 - **Platform admin (G5):** separate `datropix-platform` realm (T-0099).
-- **§12 acceptance:** "lockout works; reset kills sessions; recovery codes work once each" are proven by the
-  KC-* config/integration tests (T-0104, T-0093) instead of our own code.
+- **§12 acceptance:** "lockout works; reset kills sessions; recovery codes work once each" are proven by the KC-*
+  config/integration tests (T-0104, T-0093).
