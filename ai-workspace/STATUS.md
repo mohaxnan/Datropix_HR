@@ -47,7 +47,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | 18 | Turn on branch protection for `main` (or accept the risk in writing) | Phase 1 gate G2 | T-0016 plan D4 |
 | 19 | GitHub secret scanning + push protection; "keep my email private" + "block pushes that expose my email" | — (hardening) | repo settings |
 | 20 | Restrict GitHub Environment `staging` to `main` before `STAGING_DEPLOY_ENABLED` | first staging deploy | infra/README.md |
-| 21 | Claim the `@datropix` npm scope | supply chain | reports/issues/2026-12-08_2300_npm-scope-dependency-confusion.md |
+| 21 | Claim the `@datropix` npm scope | supply chain | claude-devops report 2026-12-08 (npm scope) |
 | 22 | Old merge commits in public history carry a personal e-mail: accept or rewrite history | — | private repo |
 | 23 | Interviews for the domain model and module specs | T-0019, T-0021 | — |
 | 24 | Legal review before any external customer | T-0003 | private repo |
