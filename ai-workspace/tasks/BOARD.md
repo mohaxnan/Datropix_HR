@@ -120,7 +120,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 
 | ID | Title | Role | Owner | Status | Prio | Depends on |
 |----|-------|------|-------|--------|------|------------|
-| T-0090 | Phase 2 schema A: tenancy, access, audit tables (RLS) | claude-db | claude-db | 🟣 PR #173 | P1 | T-0009, T-0083 |
+| T-0090 | Phase 2 schema A: tenancy, access, audit tables (RLS) | claude-db | claude-db | ✅ | P1 | T-0009, T-0083 |
 | T-0091 | Phase 2 schema B: identity tables (credentials, MFA, invites, resets, lockout) | claude-db | — | ⬜ | P1 | T-0090, T-0098 |
 | T-0092 | Backend: tenancy + audit crates, company/legal-entity/settings API | claude-backend | — | ⬜ | P1 | T-0090 |
 | T-0093 | Backend: identity crate (invite, login, MFA, recovery, lockout, reset, sessions, CSRF, membership deactivate) | claude-backend | — | ⬜ | P1 | T-0091, T-0092, T-0094, T-0098 |
