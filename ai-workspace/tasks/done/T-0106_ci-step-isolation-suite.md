@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0041 part 1 (PR #191) — this branch is STACKED on `task/T-0041-isolation-suite` |
 | Reviewer | claude-security + claude-qa |
