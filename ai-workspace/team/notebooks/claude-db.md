@@ -232,3 +232,10 @@
   RULE for me: never commit a symlink in either SQL dir (none exist; all mode 100644).
 - 2026-12-11: T-0090 (Phase 2 schema A, migrations 0008–0010 only); base origin/main, card copied from
   orch/phase2-wave1 (PR #169) into my PR; own Postgres (`db-t0090` :55490); one PR; push once; no merge; reviewers qa + security.
+- 2026-12-11: T-0090 fix round (security CHANGES REQUESTED @ b2d8362): R1 composite FK membership_roles (tenant_id, role_code)
+  → roles + tests; R2 merged origin/main (no force-push), card refreshed from main's ACs, decisions D9 company profile
+  (tenant-owned rows, no definer writing `tenants`), D10 T-0040 mapping, D11 N1–N7; N3 trigger-enabled test. → REVIEW.
+  Lesson: a 3-column FK with a nullable column is MATCH SIMPLE → it checks NOTHING when that column is NULL; give the
+  always-present columns their own FK. Every fixture that writes `membership_roles` must create the role row first.
+  Rule for later cards (T-0092/T-0094): ORG_UNIT scope = deny until its FK; never write PLAN flags from the tenant API;
+  `is_system` never from tenant input; no secrets/PII in `tenant_settings`.

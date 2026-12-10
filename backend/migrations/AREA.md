@@ -19,7 +19,7 @@ one transaction per file.
 | `0006_demo_rls_template.sql` | `demo_notes` — the reference pattern for tenant tables |
 | `0007_db_hardening.sql` | DB-generated ids + column-level grants on tenant tables; immutable membership owner; wall-clock job clamp |
 | `0008_tenancy_legal_entities_settings_flags.sql` | tenant tables `legal_entities` (gov fields #1-7 + national address, IBAN enc/bidx per ADR-0013), `tenant_settings` (typed value + schema_version), `feature_flags`; trigger function `set_updated_at()` |
-| `0009_access_roles_permissions.sql` | global `permissions` catalog (ADR-0002 A1.1, no runtime grant); tenant tables `roles`, `role_permissions`; `membership_roles` gains `role_id` (composite FK with `role_code`) + data scope (ALL / LEGAL_ENTITY / ORG_UNIT / TEAM / SELF, default SELF) |
+| `0009_access_roles_permissions.sql` | global `permissions` catalog (ADR-0002 A1.1, no runtime grant); tenant tables `roles`, `role_permissions`; `membership_roles.role_code` → `roles` (composite FK, also without `role_id`); `membership_roles` gains `role_id` (composite FK with `role_code`) + data scope (ALL / LEGAL_ENTITY / ORG_UNIT / TEAM / SELF, default SELF) |
 | `0010_audit_events.sql` | tenant table `audit_events`: SELECT + INSERT only for runtime roles; owner-proof append-only trigger (only a crypto-shred of the PII ciphertext may UPDATE) |
 
 The interface other areas see: table/column names, the grants per role, and the definer function signatures
