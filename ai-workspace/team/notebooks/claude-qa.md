@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 01:30: #216 orch batch 23 (docs) **APPROVE @ ef0235b** + merged `a6aad8b` (noreply identity). Review
+  `reports/reviews/2026-12-13_0130_claude-qa_PR216_orch-batch-23.md`; n1–n3 non-blocking to orch.
+  Lesson: a Bash command containing `grep`/`cd` on a path outside C:\dev\Datropix_HR is blocked as a whole — use `git -C` and Read.
 - 2026-12-13 00:30: #196 T-0094 delta **APPROVE @ ba04caa** — items 1–6 closed (OWNER ALL-only + 2 new DB tests,
   matrix asserts 2xx, role_code pattern, AC1 note). Local run on own PG `qa-pr196d-pg` (55527) aborted: **C: disk
   full** (0 bytes) → evidence = CI 48654834382 rust log (access_db 9/9 incl. both new tests); security APPROVED same head. Not merged (merge train elsewhere; Owner sign-off).
