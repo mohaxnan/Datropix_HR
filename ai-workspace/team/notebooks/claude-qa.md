@@ -9,6 +9,15 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-10 (e): #186 T-0101 research **APPROVE @ 36482fc** + squash-merged 225a58a (sources spot-checked via gh api;
+  card left in review/ for orch + Owner). #183 T-0100 **APPROVE @ 9cbc157** + squash-merged 135030d (security
+  notebook conflict, both kept); card → done/. #180 T-0092 delta @ 63e7aa6 **CHANGES REQUESTED**: B1 + AC-A2 fixed,
+  my #2 settings write skew (week_start vs weekend_days) neither locked nor deferred on the card; not merged (Owner
+  sign-off needed anyway). #184 orch batch 20 **CHANGES REQUESTED** (stale: Next free ID T-0101 taken, T-0100 ✅,
+  STATUS "PROPOSED"). Review `reports/reviews/2026-12-10_2300_claude-qa_186-183-180-184.md`.
+  Lesson: `-wt/` worktrees are outside this session's allowed dirs → use `.claude/worktrees/`; `cargo test` and
+  env-var PowerShell needed approval → relied on CI `rust` on the exact head. Squash via `git merge --squash` +
+  commit as mohaxnan + push HEAD:main + `gh pr close` (GitHub shows "closed", the commit title carries `(#N)`).
 - 2026-12-12 (d): PR #183 delta re-review **APPROVE** @ f530d54 — items 1–12 all resolved (D2.12 event feed,
   D2.13, D5 mirror + conditional OTP, D4.2/D4.4/D4.5, D9 + O-K4, D1 min 26.8.2 checked vs PR #186 report).
   Notes N1–N5: merge #186 first; #183 CONFLICTING (security notebook only) → rebase, no ci-gate yet; devops card id
