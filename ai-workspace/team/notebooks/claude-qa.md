@@ -9,6 +9,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (d): PR #183 delta re-review **APPROVE** @ f530d54 — items 1–12 all resolved (D2.12 event feed,
+  D2.13, D5 mirror + conditional OTP, D4.2/D4.4/D4.5, D9 + O-K4, D1 min 26.8.2 checked vs PR #186 report).
+  Notes N1–N5: merge #186 first; #183 CONFLICTING (security notebook only) → rebase, no ci-gate yet; devops card id
+  ≠ T-0101; card says R1–R6 (now R1–R8); KC-direct re-enable → R3 alert must cover enable/disable. Not merged
+  (Owner + O-K4). Review `reports/reviews/2026-12-12_2000_claude-qa_T-0100-r2.md`; worktree `-wt/claude-qa-pr183r2`.
+  Lesson: Bash blocks `ls` outside the repo (private repo) and `cd X && git` — use `git -C`.
 - 2026-12-12 (c): PR #183 (T-0100, ADR-0017 Keycloak, claude-security) **CHANGES REQUESTED** @ e96e420 — 5 major
   (revocation needs a live KC session; `users.mfa_enabled`/MFA rule lost; ADR-0016 D3.5 verified-e-mail; e-mail
   change vs A2.4 rule 1 / G3; CONSTRAINTS §4 stack line), 7 minor. Review
