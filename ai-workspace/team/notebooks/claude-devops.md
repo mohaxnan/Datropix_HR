@@ -530,6 +530,10 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 23:50 — T-0102 fix round 1 (PR #199): realm user profile `email` edit = admin only, `verifyEmail` true,
+  impersonation feature off, `KC_HOSTNAME`. Static 12/12, live 23/23 (red first). Lessons: Keycloak 26 default user
+  profile lets users edit their e-mail (account API 204); realm import is once-only, so a running stack needs the
+  delta via admin API (`PUT /users/profile` takes the raw profile JSON); Node `fetch` overrides `Host` → use node:http.
 - 2026-12-11 22:00 — T-0088: `.env.example` deploy-only section (6 names, commented out, `<from-…-secret>`
   placeholders); `infra/docker/postgres/README.md`; `.github/README.md` refused (CONFLICT WARNING, hijacks the repo
   home page) → issue to orch for a QUALITY §F exception. Branch stacked on orch/batch-16. Card → review/.

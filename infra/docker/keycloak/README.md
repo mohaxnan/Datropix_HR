@@ -30,7 +30,9 @@ tenant. Not staging, not production, nothing in AWS. Synthetic users only, gener
 | TOTP | RFC 6238, 6 digits, 30 s, look-around 1, a used code is refused. `tenant.admin` must set up an authenticator app at first login; the default browser flow then asks for the code at every login of any user who has OTP |
 | Events | login events on (kept 7 days), admin events on **without** representations (no copy of personal data) |
 | Users | `tenant.admin` (role `tenant-admin`) and `employee.demo` (role `employee`), e-mails on `demo.datropix.invalid` (reserved, undeliverable) |
-| Off | self-registration, "forgot password" (no mail server), remember-me |
+| E-mail (D4.2) | editable **by admins only** (user profile: `email` edit = `admin`; the account console shows it read-only and the account API refuses a change with `error-user-attribute-read-only`); e-mail verification **on** (seeded users are already verified, so no mail server needed); no update-email action; duplicates refused |
+| Off | self-registration, "forgot password" (no mail server), remember-me, username change, **impersonation** (feature disabled) |
+| Hostname | fixed `KC_HOSTNAME=http://localhost:58080`: a forged `Host` header does not change URLs/issuer |
 
 ## Open
 | URL | Who |
@@ -45,6 +47,8 @@ docker compose -f infra/docker/keycloak/docker-compose.yml down -v   # stop + wi
 ```
 Do not change `KC_DB_PASSWORD` in `.env` after the first start (Postgres keeps the first one); wipe with `down -v`
 instead. Changing a demo password in `.env` only takes effect after `down -v` (the realm is imported once).
+The same holds for edits to `realm/datropix-demo-realm.json`: an existing stack keeps its old realm until `down -v`
+(or until the change is applied through the admin console/API).
 
 ## What the Owner will see (no screenshots)
 1. Open the tenant link. A Keycloak login card appears, **in Arabic, laid out right-to-left**: title
@@ -69,3 +73,6 @@ instead. Changing a demo password in `.env` only takes effect after `down -v` (t
 - No client for our Rust API or web app yet; the account console is the only app used here.
 - Look = Keycloak's default `keycloak.v2` theme with the shipped Arabic messages; a Datropix theme is a later card.
 - Realm config is imported once at first start; there is no "applied config matches git" CI check yet (D6).
+- `live-check.mjs` uses the `admin-cli` password grant in the tenant realm (on by default). KC-7 wants that grant off
+  in tenant realms: move the test to a dedicated test client before the realm baseline.
+- E-mail verification needs a mail server for any NEW user; identity providers ("trust e-mail" off) come with KC-5b/KC-7.

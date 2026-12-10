@@ -35,7 +35,8 @@ Keycloak on its own Postgres, realm config as code, admin console on localhost o
 - infra/docker/keycloak/**
 - infra/docker/README.md, infra/AREA.md (one row each)
 - ai-workspace/team/notebooks/claude-devops.md, ai-workspace/reports/daily/2026-12-10_1900_claude-devops_T-0102.md,
-  ai-workspace/reports/daily/2026-12-10_2300_claude-devops_T-0102.md
+  ai-workspace/reports/daily/2026-12-10_2300_claude-devops_T-0102.md,
+  ai-workspace/reports/daily/2026-12-10_2350_claude-devops_T-0102-fix1.md
 - ai-workspace/tasks/review/T-0102_keycloak-local-spike.md
 
 ## Decisions taken (Owner asked for speed — sensible defaults, recorded here)
@@ -93,9 +94,27 @@ Keycloak on its own Postgres, realm config as code, admin console on localhost o
   a value" (fail closed, seen during the session).
 - Stack left running locally for the Owner (stop command above).
 
+### Fix round 1 (claude-security CHANGES REQUESTED @ 1a7a4ee, D4.2)
+- Realm: user-profile component (`declarative-user-profile`) with `email.permissions.edit = ["admin"]` (also
+  `username` → admin-only, consistent with `editUsernameAllowed=false`); `verifyEmail: true`. No UPDATE_EMAIL action.
+- Compose (cheap extras): `KC_FEATURES_DISABLED: impersonation`, `KC_HOSTNAME: http://localhost:58080`.
+- Static: **12 pass, 0 fail** (+ D4.2 test: verifyEmail, email/username edit admin-only, no unmanaged-attribute policy,
+  no enabled UPDATE_EMAIL, seeded users verified; + compose test: impersonation off, fixed hostname).
+- Live, **red first** on the old realm: `verifyEmail` FAIL, profile edit `["admin","user"]` FAIL, user e-mail change via
+  account API **204 (accepted)** FAIL, impersonation **200** FAIL. (The test e-mail change was reverted afterwards.)
+- Fresh-import proof: the new realm JSON POSTed as throwaway realm `t0102-import-probe` → 201, its profile email edit
+  `["admin"]`, `${email}` display name kept literal (not env-substituted), `verifyEmail` true; probe deleted (204).
+- Running stack: delta applied via admin API (realm PUT 204, user profile PUT 200, Owner's data/volume kept), Keycloak
+  container recreated for the new env → Healthy. Live check → **23 ok, 0 FAIL**: account API e-mail change →
+  400 `error-user-attribute-read-only`, e-mail unchanged; impersonation → 501; forged `Host: evil.example` → issuer
+  stays `http://localhost:58080/realms/datropix-demo`.
+- `up-script.test.sh` not re-run (file unchanged; the tool asked for approval this session).
+
 ## Log
 - 2026-12-10 claude-devops: card created + claimed as T-0101 (no card from orch); first draft (start-dev, embedded DB).
   Session interrupted by a machine shutdown.
 - 2026-12-10 (later) claude-devops: resumed in `.claude/worktrees/devops-t0101`; renumbered to T-0102 (orch), rebased on
   origin/main e66f47e; aligned with ADR-0017 ACCEPTED: own Postgres, `up.sh` secret generation, lockout 15 min,
   maxLength 64, events, tests. One PR, not merged, nothing in AWS.
+- 2026-12-10 (night) claude-devops: fix round 1 for claude-security (D4.2 e-mail admin-only + verifyEmail; extras:
+  impersonation off, KC_HOSTNAME). Static 12/12, live 23/23. Card stays in review/; delta re-check asked.

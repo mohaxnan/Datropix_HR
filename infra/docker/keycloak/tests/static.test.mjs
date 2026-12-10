@@ -61,6 +61,29 @@ test('synthetic users only, no literal password in the realm', () => {
   assert.equal(realm.registrationAllowed, false);
 });
 
+test('D4.2: e-mail editable by admin only, verification on, no self-service account changes', () => {
+  assert.equal(realm.verifyEmail, true);
+  assert.equal(realm.editUsernameAllowed, false);
+  assert.equal(realm.duplicateEmailsAllowed, false);
+  assert.equal(realm.resetPasswordAllowed, false);
+  const ups = realm.components?.['org.keycloak.userprofile.UserProfileProvider'];
+  assert.equal(ups?.length, 1, 'exactly one user-profile component');
+  const cfg = JSON.parse(ups[0].config['kc.user.profile.config'][0]);
+  const attr = (n) => cfg.attributes.find((a) => a.name === n);
+  assert.deepEqual(attr('email').permissions.edit, ['admin']);
+  assert.deepEqual(attr('username').permissions.edit, ['admin']);
+  assert.equal(cfg.unmanagedAttributePolicy, undefined, 'unmanaged attributes stay disabled');
+  // No UPDATE_EMAIL required action is configured (it stays off; feature not enabled).
+  assert.ok(!(realm.requiredActions ?? []).some((a) => a.alias === 'UPDATE_EMAIL' && a.enabled));
+  for (const u of realm.users) assert.equal(u.emailVerified, true, `${u.username} seeded as verified (no SMTP)`);
+});
+
+test('compose: impersonation disabled, fixed hostname', () => {
+  assert.match(compose, /\n\s+KC_FEATURES_DISABLED: [^\n]*\bimpersonation\b/);
+  assert.match(compose, /\n\s+KC_HOSTNAME: http:\/\/localhost:58080\s*\n/);
+  assert.doesNotMatch(compose, /KC_FEATURES:[^\n]*update-email/);
+});
+
 test('images pinned by digest; Keycloak >= 26.8.2', () => {
   const images = lines.filter((l) => /^\s*image:/.test(l));
   assert.equal(images.length, 2);

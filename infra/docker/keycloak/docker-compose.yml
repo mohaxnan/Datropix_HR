@@ -58,6 +58,10 @@ services:
       KC_DEMO_EMPLOYEE_PASSWORD: ${KC_DEMO_EMPLOYEE_PASSWORD:?run infra/docker/keycloak/up.sh}
       KC_HEALTH_ENABLED: "true"
       KC_HTTP_PORT: "8080"
+      # Fixed public URL: Keycloak ignores the request's Host header (no DNS-rebinding route to the admin console).
+      KC_HOSTNAME: http://localhost:58080
+      # ADR-0017 KC-7: no impersonation (admins cannot log in as a user).
+      KC_FEATURES_DISABLED: impersonation
     ports:
       # Loopback only: the login pages AND the admin console (/admin) are reachable from this machine only
       # (ADR-0017 D6 "admin console never on the internet"; locally = localhost). Management port 9000 not published.

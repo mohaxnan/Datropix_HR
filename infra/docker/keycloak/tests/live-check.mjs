@@ -2,6 +2,7 @@
 // Changes state: 5 wrong logins for employee.demo, then unlocks it again through the admin API.
 //   node infra/docker/keycloak/tests/live-check.mjs infra/docker/keycloak/.env
 import { readFileSync } from 'node:fs';
+import http from 'node:http';
 const envFile = process.argv[2];
 const env = Object.fromEntries(readFileSync(envFile, 'utf8').split('\n').filter((l) => /^\w+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()]));
 const B = 'http://localhost:58080';
@@ -43,6 +44,30 @@ const empOk = await token('datropix-demo', 'employee.demo', env.KC_DEMO_EMPLOYEE
 ok(empOk.status === 200, `employee.demo logs in with the .env password (${empOk.status})`);
 const admTry = await token('datropix-demo', 'tenant.admin', env.KC_DEMO_ADMIN_PASSWORD);
 ok(admTry.status === 400 && /not fully set up/i.test(admTry.body.error_description ?? ''), `tenant.admin blocked until TOTP set up: ${admTry.body.error_description}`);
+
+// 3b. D4.2: e-mail is admin-only (user profile), verification on; the user cannot change it via the account API.
+ok(realm.verifyEmail === true, 'verifyEmail on');
+const up = await (await api('/users/profile')).json();
+const upEmail = up.attributes?.find((a) => a.name === 'email');
+ok(JSON.stringify(upEmail?.permissions?.edit) === '["admin"]', `user profile email edit = ${JSON.stringify(upEmail?.permissions?.edit)}`);
+const ra = await (await api('/authentication/required-actions')).json();
+ok(!ra.some((a) => a.alias === 'UPDATE_EMAIL' && a.enabled), 'UPDATE_EMAIL required action not enabled');
+const accTok = empOk.body.access_token;
+const AH = { authorization: `Bearer ${accTok}`, 'content-type': 'application/json', accept: 'application/json' };
+const me = await fetch(`${B}/realms/datropix-demo/account/`, { headers: AH });
+const meBody = await me.json();
+ok(me.status === 200 && meBody.email === emp.email, `account API readable by the user (${me.status})`);
+const change = await fetch(`${B}/realms/datropix-demo/account/`, { method: 'POST', headers: AH, body: JSON.stringify({ ...meBody, email: 'changed.by.user@demo.datropix.invalid' }) });
+const changeBody = await change.text();
+const empAfter = await (await api(`/users/${emp.id}`)).json();
+ok(change.status === 400 && empAfter.email === emp.email, `user e-mail change refused (${change.status} ${changeBody.slice(0, 80)}); e-mail unchanged`);
+
+// 3c. impersonation feature off; Host header ignored (fixed hostname).
+const imp = await api(`/users/${emp.id}/impersonation`, { method: 'POST' });
+ok(imp.status !== 200, `impersonation refused (${imp.status})`);
+// fetch() overrides Host, so use node:http to send a forged one.
+const evil = await new Promise((res, rej) => http.get({ host: '127.0.0.1', port: 58080, path: '/realms/datropix-demo/.well-known/openid-configuration', headers: { host: 'evil.example:58080' } }, (r) => { let d = ''; r.on('data', (c) => (d += c)); r.on('end', () => res(JSON.parse(d))); }).on('error', rej));
+ok(evil.issuer === `${B}/realms/datropix-demo`, `issuer ignores Host header: ${evil.issuer}`);
 
 // 4. password policy: 11 chars refused
 const short = await api(`/users/${emp.id}/reset-password`, { method: 'PUT', body: JSON.stringify({ type: 'password', value: 'Short11char', temporary: false }) });
