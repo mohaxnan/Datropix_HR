@@ -4,8 +4,8 @@
 |-------|-------|
 | Phase | Phase 1 follow-up |
 | Role | claude-security (ruling) → claude-devops (guard) |
-| Owner | — |
-| Status | BACKLOG |
+| Owner | claude-security (ruling) |
+| Status | ACTIVE |
 | Priority | P3 |
 | Depends on | T-0062 |
 | Reviewer | claude-qa |
@@ -20,3 +20,4 @@ Decide whether `kms:ReEncryptFrom` on the data key is equivalent to Decrypt for 
 
 ## Log
 - 2026-12-10 claude-orch: card created
+- 2026-12-10 claude-security: claimed (ruling part only; guard change stays for claude-devops)
