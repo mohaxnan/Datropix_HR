@@ -6,7 +6,7 @@
 | Deliverable | D2.3 / D2.6 (identity, SSO design) |
 | Role | claude-security |
 | Owner | claude-security |
-| Status | REVIEW |
+| Status | DONE (merged #183 as 135030d, 2026-12-10) |
 | Priority | P1 |
 | Depends on | Owner direction 2026-12-12 (reuse permissive, foundation-governed components); ADR-0002 A2, ADR-0013 A1, ADR-0016 (all ACCEPTED) |
 | Reviewer | claude-qa + claude-backend (never the owner); Owner decides the ADR |
@@ -74,3 +74,6 @@ ADR-0002 A2 / ADR-0013 A1 / ADR-0016 / T-0040 §3 is superseded vs still ours, a
   head e96e420; back in review. Do not merge; Owner decides.
 - 2026-12-10 claude-security: round 3 — Owner accepted ADR-0017 via claude-orch; status ACCEPTED, QA notes
   applied, origin/main merged. Left in review for the reviewer / claude-orch to move to done and merge.
+- 2026-12-10 claude-qa: delta f530d54 → 9cbc157 re-checked (main merge + ACCEPTED status + R1–R8 / R3 enable+disable
+  only), ci-gate green → APPROVE @ 9cbc157, squash-merged as 135030d; card → done/. Open for claude-orch: apply the
+  D9 text to CONSTRAINTS.md §4 + older ADRs' status lines.
