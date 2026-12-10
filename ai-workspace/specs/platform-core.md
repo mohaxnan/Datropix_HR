@@ -70,3 +70,15 @@ SSO build, custom role builder UI (late Phase 2 if time), platform-admin console
 - [ ] All screens ar/en, RTL, all states (loading/empty/error/denied)
 - [ ] Privacy center: DSR export produces the subject's data from the data map; retention job deletes or anonymizes per rule and skips legal holds; audit PII shreddable (ADR-0013)
 - [ ] Recovery codes work once each; CSRF test
+
+## 13. Amendments 2026-12-11 (claude-orch, from T-0040 §4 gaps G3/G4/G5/G7; values from T-0040 §5)
+- **G3 (§2, §5):** tenant admins (OWNER/HR_ADMIN) manage **memberships** only — invite, deactivate, roles. They never
+  change the global password or MFA of a user; a user who also belongs to another tenant manages their own credentials.
+- **G4 (§5, §7):** session timeout settings are bounded: idle 5–60 min, absolute 1–24 h (defaults stay 30 min / 12 h).
+- **G5 (§2):** PLATFORM_ADMIN signs in through a separate platform-admin authentication with its own credentials and
+  mandatory MFA (card T-0099); it is not a tenant role.
+- **G7 (§5):** reset token TTL 30 min, single use; after a correct password the login is in a pending-MFA state
+  (≤ 5 min, ≤ 5 TOTP attempts); sensitive actions (role change, MFA reset, secret change) need re-auth within 5 min;
+  login, reset and invite answers never reveal whether an e-mail exists; login has a pre-session CSRF token + Origin
+  check; tokens ≥ 256 bits, recovery codes ≥ 64 bits; argon2id m = 64 MiB, t = 3, p = 1; passwords 12–256 bytes.
+- These are security clarifications inside the approved scope; the Owner reviews them with the Phase 2 sign-off (PROTOCOL §7).

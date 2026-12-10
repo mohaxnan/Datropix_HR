@@ -2,10 +2,10 @@
 
 > Status: IN PROGRESS (local build) — Owner decision 2026-12-11: start Phase 2 locally while the Phase 1 gate waits
 > only on AWS + Owner actions; no deploy before that gate closes.
-> Wave 1 cards: T-0090…T-0097 (tenancy, identity, access, audit, web auth/admin, SSO ADR) + T-0041 isolation suite.
+> Wave 1 cards: T-0090…T-0099 (tenancy, identity, access, audit, web auth/admin, SSO ADR) + T-0041 isolation suite.
 > Wave 2 (cards after wave 1 schema lands): secrets (KMS envelope; local dev key), jobs/outbox crate, files,
 > privacy center (PDPL), approvals engine (deliverable 9), custom role builder (late).
-> Prerequisite: Phase 1 accepted · ADR-0002 (RLS strategy) ACCEPTED
+> Prerequisite: ADR-0002 (RLS strategy) ACCEPTED · deploy of Phase 2 waits for the Phase 1 gate (Owner exception to CONSTRAINTS #29, 2026-12-11)
 > Version 0.1 — 2026-12-07
 
 ## Objective
