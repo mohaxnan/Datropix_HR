@@ -29,6 +29,10 @@
   (36/36 pass locally). R1 = definer closed world keyed by name → an overload slips (proven: cov3 → []); key by
   regprocedure. S1–S5, N1–N4 non-blocking. https://github.com/mohaxnan/Datropix_HR/pull/191#issuecomment-7598554991 Lesson: a
   closed-world check over functions must key by signature (oid), never by name; `pg_temp` absent ≠ safe (searched first).
+- 2026-12-11: DELTA re-check of **PR #191** @ 8fae171 → **APPROVE (DB side)**. R1 fixed (oid-keyed, EXECUTE per oid, overload
+  = fail); S1 also fixed (pg_temp present + last). 38/38 on own PG (`db-rev191b` :55473) + own throwaway probe (same-grant
+  overload, pg_temp first → both red) = 39/39; probe reverted. https://github.com/mohaxnan/Datropix_HR/pull/191#issuecomment-7601421586
+  Lesson: test the overload case where the EXECUTE set is IDENTICAL — only a name-uniqueness rule catches it.
 - 2026-12-08: repo moved — public home is now **mohaxnan/Datropix_HR**, my PR is **#1** (old #14 in the archive repo is history).
 - 2026-12-08 late: PR #16 (T-0036, 0007 hardening) QA APPROVED + security SIGNED OFF; PR #17 (T-0032 AREA.md, stacked on #16)
   APPROVED + SIGNED OFF. Round 1 done: main merged (BOARD conflict), scanner F1/N2 (AssertSqlSafe token, leaks,
