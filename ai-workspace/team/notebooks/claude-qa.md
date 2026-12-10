@@ -16,6 +16,10 @@
   in DB; F5/F6 minor. Not merged (Owner + security). Review `reports/reviews/2026-12-12_2200_claude-qa_PR196_T-0094.md`.
   Lessons: `docker run` works in Bash (not PowerShell); a test file added after `cargo test` started is not picked
   up; Docker-on-Windows DB suites are slow (access_db 175 s) — check `pg_stat_activity` before calling it a hang.
+- 2026-12-12 23:40: #187 delta **APPROVE @ b1d7749** — F1–F6 closed (F1 proven by mutation), 263/263 ×3, lint/build,
+  CI 48637684034 green. Non-blocking: N1 CompanyPage test does not pin the functional append; N2 dead `RANGES`; N3 ux
+  approval is at 73da2c1. Not merged (after #180). Review reports/reviews/2026-12-12_2340_PR-187_T-0096-partA_qa-delta.md.
+  Lesson: worktrees outside C:\dev\Datropix_HR are blocked in this session → use .claude/worktrees/<name>.
 - 2026-12-12 23:00: #187 T-0096 part A (claude-web, stacked on #180) **CHANGES REQUESTED @ 73da2c1** — F1 must-fix:
   audit "load more" stale response overwrites a newly filtered list (reproduced with a Vitest probe; same pattern in
   LegalEntitiesPanel); F2 flaky routing test (lazy page vs 1 s findBy); F3 E2E deferral not recorded; F4–F6 minor/nits.
