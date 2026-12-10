@@ -335,3 +335,11 @@
   exemption is tied to the right block, and look for sibling resources that expose the same ARN (detail: private).
 - Lesson: when a hash claims to match a tool's file selection, read the tool's own source for every selection
   rule, not only recursion (detail: private).
+- 2026-12-11: **#150 T-0085 SIGNED OFF @ 0b49abb**. I regenerated the private hash list from the clean private repo
+  and got the same bytes (99 hashes, header has no names). The 2 new hashes are long free-text files, so they cannot
+  be guessed. The canonical-copy gate fails closed: 12 probes refused, a missing copy or invalid UTF-8 exits 1.
+  Tests 217/217 (run by me). Detail: private `reports/security/2026-12-11_1600_PR150-T-0085-detail.md`.
+- Lesson: to review a hash list, regenerate it yourself and compare bytes. Then map each NEW hash to its source
+  (locally only) and judge whether that source could be guessed.
+- Sandbox 2026-12-11: `node <abs script> <args>` works from any cwd. `cd X && …` chains and PowerShell `$var`
+  strings need approval.
