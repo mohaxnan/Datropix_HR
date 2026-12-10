@@ -1,0 +1,197 @@
+import type { TFunction } from 'i18next';
+import { CheckIcon, CopyIcon, ShieldIcon } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { InlineMessage } from '@/components/ui/field';
+import { useDateFormatters } from '@/lib/date';
+import { type AuditEvent, changeRows, i18nKeyOf } from './auditModel';
+
+type Translate = TFunction<'admin'>;
+
+/** Known actions get words; a new action shows its code (never hidden, never an error). */
+export function actionLabel(t: Translate, action: string): string {
+  return t(`audit.action.${i18nKeyOf(action)}`, { defaultValue: action });
+}
+
+export function actorLabel(t: Translate, event: Pick<AuditEvent, 'actor_kind' | 'actor_user_id'>) {
+  if (event.actor_kind !== 'USER') return t(`audit.actor.${event.actor_kind}`);
+  // Names come with the Users screens (T-0096 part B); until then the user's ID, shortened.
+  return (
+    <span>
+      {t('audit.actor.USER')}{' '}
+      {event.actor_user_id ? (
+        <bdi dir="ltr" className="font-mono text-xs" title={event.actor_user_id}>
+          {event.actor_user_id.slice(0, 8)}
+        </bdi>
+      ) : null}
+    </span>
+  );
+}
+
+export function recordLabel(t: Translate, event: Pick<AuditEvent, 'entity_type'>): string {
+  return t(`audit.entity.${event.entity_type}`, { defaultValue: event.entity_type });
+}
+
+/** Before/after values: credential markers become words; everything else is shown as data, LTR-isolated. */
+function ValueText({ value, present }: { value: unknown; present: boolean }) {
+  const { t } = useTranslation('admin');
+  if (!present || value === null || value === undefined || value === '') {
+    return <span className="text-muted-foreground">{t('audit.value.empty')}</span>;
+  }
+  if (value === '[REDACTED]') return <span className="italic">{t('audit.value.redacted')}</span>;
+  if (value === '[CHANGED]') return <span className="italic">{t('audit.value.changed')}</span>;
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return <bdi className="break-all">{text}</bdi>;
+}
+
+/** Detail of one audit event (ux/02 §5): action, time, actor, record, IP, reference, before/after. */
+export function AuditEventDialog({ event, onClose }: { event: AuditEvent | null; onClose: () => void }) {
+  const { t } = useTranslation('admin');
+  const formatters = useDateFormatters();
+  return (
+    <Dialog open={event !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
+      {event ? (
+        <DialogContent closeLabel={t('common.close')} className="max-w-2xl">
+          <EventDetail event={event} time={formatters.instant(event.occurred_at)} />
+        </DialogContent>
+      ) : null}
+    </Dialog>
+  );
+}
+
+function EventDetail({ event, time }: { event: AuditEvent; time: string }) {
+  const { t } = useTranslation('admin');
+  const rows = changeRows(event);
+  const action = actionLabel(t, event.action);
+  return (
+    <>
+      <DialogTitle>{t('audit.detail.title', { action, time })}</DialogTitle>
+      <DialogDescription className="sr-only">{t('audit.subtitle')}</DialogDescription>
+      <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+        <DetailItem label={t('audit.detail.time')}>
+          <time dateTime={event.occurred_at}>{time}</time>{' '}
+          <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">
+            {event.occurred_at}
+          </bdi>
+        </DetailItem>
+        <DetailItem label={t('audit.detail.actor')}>
+          {event.actor_kind === 'USER' && event.actor_user_id ? (
+            <>
+              {t('audit.actor.USER')}{' '}
+              <bdi dir="ltr" className="font-mono text-xs break-all">
+                {event.actor_user_id}
+              </bdi>
+            </>
+          ) : (
+            t(`audit.actor.${event.actor_kind}`)
+          )}
+        </DetailItem>
+        <DetailItem label={t('audit.detail.record')}>{recordLabel(t, event)}</DetailItem>
+        <DetailItem label={t('audit.detail.record_id')}>
+          <Mono value={event.entity_id} />
+        </DetailItem>
+        <DetailItem label={t('audit.detail.ip')}>
+          <Mono value={event.ip} />
+        </DetailItem>
+        <DetailItem label={t('audit.detail.ref')}>
+          {event.request_id ? <CopyableReference value={event.request_id} /> : <Mono value={null} />}
+        </DetailItem>
+      </dl>
+
+      {event.has_encrypted_values ? (
+        <InlineMessage>
+          <span className="inline-flex items-center gap-2">
+            <ShieldIcon className="size-4 shrink-0" aria-hidden="true" />
+            {t('audit.detail.encrypted')}
+          </span>
+        </InlineMessage>
+      ) : null}
+
+      <section aria-labelledby="audit-changes-heading" className="flex flex-col gap-2">
+        <h3 id="audit-changes-heading" className="font-semibold">
+          {t('audit.detail.changes')}
+        </h3>
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t('audit.detail.no_changes')}</p>
+        ) : (
+          <div className="overflow-x-auto rounded-card border border-border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted text-muted-foreground">
+                <tr>
+                  <th scope="col" className="px-3 py-2 text-start font-medium">
+                    {t('audit.detail.field')}
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-start font-medium">
+                    {t('audit.detail.before')}
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-start font-medium">
+                    {t('audit.detail.after')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.field} className="border-t border-border align-top">
+                    <th scope="row" className="px-3 py-2 text-start font-normal">
+                      <bdi dir="ltr" className="font-mono text-xs">
+                        {row.field}
+                      </bdi>
+                    </th>
+                    <td className="px-3 py-2">
+                      <ValueText value={row.before} present={row.hasBefore} />
+                    </td>
+                    <td className="px-3 py-2">
+                      <ValueText value={row.after} present={row.hasAfter} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+function DetailItem({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function Mono({ value }: { value: string | null }) {
+  const { t } = useTranslation('admin');
+  if (!value) return <span className="text-muted-foreground">{t('audit.detail.unknown')}</span>;
+  return (
+    <bdi dir="ltr" className="font-mono text-xs break-all">
+      {value}
+    </bdi>
+  );
+}
+
+function CopyableReference({ value }: { value: string }) {
+  const { t } = useTranslation('admin');
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <Mono value={value} />
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          void navigator.clipboard?.writeText(value).then(() => setCopied(true));
+        }}
+      >
+        {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+        {copied ? t('audit.detail.copied') : t('audit.detail.copy')}
+      </Button>
+    </span>
+  );
+}

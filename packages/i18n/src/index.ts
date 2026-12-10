@@ -1,5 +1,7 @@
 import arCommon from '../locales/ar/common.json' with { type: 'json' };
 import enCommon from '../locales/en/common.json' with { type: 'json' };
+import arAdmin from '../locales/ar/admin.json' with { type: 'json' };
+import enAdmin from '../locales/en/admin.json' with { type: 'json' };
 
 export const SUPPORTED_LOCALES = ['ar', 'en'] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
@@ -9,13 +11,13 @@ export type Direction = 'rtl' | 'ltr';
 export const DEFAULT_LOCALE: Locale = 'ar';
 
 /** Namespaces: one per product module (+ `common` for the shell). */
-export const NAMESPACES = ['common'] as const;
+export const NAMESPACES = ['common', 'admin'] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 export const DEFAULT_NAMESPACE: Namespace = 'common';
 
 export const resources = {
-  ar: { common: arCommon },
-  en: { common: enCommon },
+  ar: { common: arCommon, admin: arAdmin },
+  en: { common: enCommon, admin: enAdmin },
 } as const satisfies Record<Locale, Record<Namespace, unknown>>;
 
 export function isSupportedLocale(value: unknown): value is Locale {
