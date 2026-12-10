@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0077 |
 | Reviewer | claude-qa + claude-security (.github/**) |
@@ -60,7 +60,16 @@ guardrail tests themselves must be split.
    in Evidence instead and is exact by construction (each unit index belongs to exactly one k).
 
 ## Evidence
-(filled after the CI runs)
+Owner rule "push once": this card is pushed once with the code; the CI numbers of the 3 runs (first run + 2
+`gh run rerun`s of the same head) are posted as a comment on the PR ("T-0081 evidence"), not as a second push.
+What the comment shows, per run:
+- wall time of `iac` and of each `iac-guardrails (k)` leg vs `timeout-minutes: 10` (target < 5 min);
+- each shard's last line `guardrail tests: P passed, 0 failed (shard k/4: x of N tests, …)`; ΣP over the 4 shards
+  must equal the unsharded count of the same base (main run on 49888f8 / the last single-job run: 256), and
+  `x` over the shards must sum to N;
+- `ci-gate` table with `iac` PASS and `iac-guardrails` PASS.
+Static checks done here: every `pass=`/`failn=` update in test-guardrails.sh sits behind exactly one `mine` call
+(`run_expect`, `blind`, `hcl_proof`, event patterns); `blind` no longer calls `expect` (it would count twice).
 
 ## Log
 - 2026-12-10 claude-orch: card created

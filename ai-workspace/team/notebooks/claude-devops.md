@@ -1,8 +1,17 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 late (T-0078 guard, T-0077, chores)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 06:00 (T-0081 iac shards)
 
-## 0o. Quick state (2026-12-11, T-0077 round 2 — newest)
+## 0p. Quick state (2026-12-10 06:00, T-0081 — CI iac runtime)
+- Branch `task/T-0081-iac-ci-runtime` (wt `.claude/worktrees/claude-devops-t0081`; `C:/dev/Datropix_HR-wt` was
+  blocked for this session). Card in review/. Guardrail tests now run as job `iac-guardrails` (4-leg matrix,
+  `GUARDRAIL_SHARD=k/n`); `iac` = Terraform + deploy tests. Baseline: guardrails 256 tests, ~7.5 min sequential.
+- Adding a guardrail test: just call expect/blind/hcl_proof as before — sharding is automatic. A NEW helper that
+  bumps `pass`/`failn` must call `mine || return 0` first, else it runs in every shard (double count).
+- Lesson: a 4-leg matrix's single `needs` result is the AND of the legs; derive n from `strategy.job-total` so
+  the list and n can never disagree. Measure with `gh api …/runs/<id>/jobs` step timestamps.
+
+## 0o. Quick state (2026-12-11, T-0077 round 2)
 - claude-security B1 on #132: G15 (a) only knew 3 spellings of the deploy role → computed role names escaped.
   Fixed with a POSITIVE form: IAM attachment `role`/`role_name`/`roles` = only `aws_iam_role.<x>[…].name|id`;
   no `data "aws_iam_role"`. 9 seeds + 1 neutral. Then merged #132 head into #133 (T-0077c chores branch).
