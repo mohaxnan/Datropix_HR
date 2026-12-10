@@ -25,7 +25,8 @@
 #   2. New-release migrations (T-0069): deploy.sh stops (after the push, before the state machine starts or anything
 #      rolls) unless the Terraform-pinned bootstrap image carries the release's migration set. The pinned image must
 #      be built by infra/deploy/build-images.sh (migrations label) — see infra/deploy/README.md § New-release
-#      migrations. A merge that changes backend/migrations needs a reviewed Terraform apply, then a re-run.
+#      migrations. A merge that changes backend/migrations or backend/crates/db/bootstrap/*.sql (T-0073) needs a
+#      reviewed Terraform apply, then a re-run.
 #   3. The variables in infra/deploy/README.md § Variables are set on the `staging` environment.
 #
 # Public-repo rules (CI.md): no secrets.* anywhere — only vars.* (role ARN, region, registry, bucket, ids, URL,

@@ -106,7 +106,7 @@ data "aws_iam_policy_document" "deploy" {
       resources = [aws_sfn_state_machine.bootstrap_migrate[0].arn]
     }
   }
-  # T-0069 migration guard (infra/deploy/deploy.sh step 0): READ the state machine definition to find the pinned
+  # T-0069 migration guard (infra/deploy/deploy.sh step 1b): READ the state machine definition to find the pinned
   # task-definition revision, so the deploy can compare the pinned image's migration set with the release's and
   # stop on a difference. Read-only: it cannot change the definition, the revision or the image (B1 kept).
   dynamic "statement" {
