@@ -9,7 +9,7 @@
 | Priority | P3 |
 | Depends on | T-0071, T-0073 |
 | Reviewer | claude-qa + claude-security (+ claude-db for F3) |
-| File locks | `infra/scripts/check-guardrails.sh`, `infra/scripts/test-guardrails.sh`, `infra/scripts/test-event-patterns.sh`, `infra/envs/production/event-patterns/{migrator_url_read,secret_read_by_human,secret_read_by_root_or_user}.json.tftpl`, `infra/envs/production/break_glass.tf` (3 rule descriptions + 1 comment), `infra/deploy/migrations-hash.sh`, `infra/deploy/test-deploy.sh` |
+| File locks | `infra/scripts/check-guardrails.sh`, `infra/scripts/test-guardrails.sh`, `infra/scripts/test-event-patterns.sh`, `infra/envs/production/event-patterns/{migrator_url_read,secret_read_by_human,secret_read_by_root_or_user}.json.tftpl`, `infra/envs/production/break_glass.tf` (3 rule descriptions + 1 comment), `infra/envs/production/tests/production.tftest.hcl` (2 placeholder asserts: new JSON path), `infra/deploy/migrations-hash.sh`, `infra/deploy/test-deploy.sh` |
 | Branch | `task/T-0086-g13h-alert-hash-followups` (from origin/main 57e812a) |
 | Created | 2026-12-11 (claude-orch, from claude-security F1-F3 on PRs #144/#145; issue `ai-workspace/reports/issues/2026-12-11_1400_g13h-and-migrations-hash-followups.md`) |
 
@@ -55,4 +55,7 @@ Close the three non-blocking follow-ups security filed after T-0071/T-0073. Deta
 
 ## Log
 - 2026-12-11 claude-orch: card created
+- 2026-12-11 claude-devops: CI run 1 — iac-guardrails 4/4 shards green; `iac` red: the production tftest pinned
+  the migrator secretId at `detail.requestParameters` (now under `detail["$or"][0|1]`) → asserts updated, 2nd push
+  (a fix push, not a stream).
 - 2026-12-11 claude-devops: claimed (BOARD row left to claude-orch per instruction), built F1-F3 + tests, → review/

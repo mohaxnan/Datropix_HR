@@ -146,12 +146,17 @@ run "plans_in_ksa_region" {
     error_message = "placeholder bootstrap_exec_role: migrator / definition rules must name the bootstrap execution role"
   }
   assert {
-    condition     = jsondecode(aws_cloudwatch_event_rule.migrator_url_read.event_pattern).detail.requestParameters.secretId[0].wildcard == "*dxhr-production/app/migrator-database-url*"
+    # T-0086: the secretId match sits in both GetSecretValue branches of detail["$or"] (role / root-or-user).
+    condition = alltrue([
+      for b in [0, 1] : jsondecode(aws_cloudwatch_event_rule.migrator_url_read.event_pattern).detail["$or"][b].requestParameters.secretId[0].wildcard == "*dxhr-production/app/migrator-database-url*"
+    ])
     error_message = "placeholder migrator_url_secret_name: migrator_url_read must match the migrator URL secret name"
   }
   # T-0071 (security #91 N1): the same rule watches the role-passwords secret.
   assert {
-    condition     = jsondecode(aws_cloudwatch_event_rule.migrator_url_read.event_pattern).detail.requestParameters.secretId[1].wildcard == "*dxhr-production/db/role-passwords*"
+    condition = alltrue([
+      for b in [0, 1] : jsondecode(aws_cloudwatch_event_rule.migrator_url_read.event_pattern).detail["$or"][b].requestParameters.secretId[1].wildcard == "*dxhr-production/db/role-passwords*"
+    ])
     error_message = "placeholder role_passwords_secret_name: migrator_url_read must also match the role-passwords secret name"
   }
   # T-0071 (security N2, qa 91-m1): G13 is lexical; this checks the VALUE the execution-role Allow is built from
