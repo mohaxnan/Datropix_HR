@@ -70,7 +70,7 @@ Independent of T-0071: separate branch off main; only `infra/AREA.md` is shared 
   | "reference is malformed" check → `|| true` | m1(g) |
   | `-maxdepth 1` removed | hash: sub-directory .sql does not count |
   | bootstrap set dropped from the hash | 3 hash tests (edited roles.sql, new bootstrap file, missing dir) |
-- Guardrails / tftest: see the T-0071 card run (same session); this card changes one comment in a .tf file.
+- On this branch: `check-guardrails.sh` all passed; `test-guardrails.sh` 4 shards **242 tests, 0 failed**; `terraform fmt -check -recursive` clean (only a .tf comment changed).
 - Not run: the real image build (CI `deploy-staging` `build` job runs build-images.sh on the PR).
 
 ## Not changed (noted)
