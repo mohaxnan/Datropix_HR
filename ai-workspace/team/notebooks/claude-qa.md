@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (c): PR #183 (T-0100, ADR-0017 Keycloak, claude-security) **CHANGES REQUESTED** @ e96e420 — 5 major
+  (revocation needs a live KC session; `users.mfa_enabled`/MFA rule lost; ADR-0016 D3.5 verified-e-mail; e-mail
+  change vs A2.4 rule 1 / G3; CONSTRAINTS §4 stack line), 7 minor. Review
+  `reports/reviews/2026-12-12_1600_claude-qa_T-0100.md`, PR comment issuecomment-7596405741. Card id T-0100 is also
+  used by claude-research (build-vs-reuse, uncommitted) → orch. Research report not available yet; no web this session.
+  Worktrees `-wt/qa-pr183` (PR head, removable) and `-wt/qa-pr183-docs` (branch review/2026-12-12-qa-pr183).
+  Lesson: Read works on `-wt/` paths, ls/Glob do not; use `git -C … ls-tree`.
 - 2026-12-12 (b): Owner ACCEPTED ADR-0002 A2 + ADR-0013 A1 (G6 = C) and ADR-0016. Delta-checked #174 (0cf550f,
   status-only) and #171 (68cc3fa, status + main merge + card log lines) → merged; reviewed orch #177 (5e7341e)
   APPROVE with 3 non-blocking notes → merged. main = b3c6bff. Review
