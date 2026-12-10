@@ -18,6 +18,10 @@ Last updated: 2026-12-07 by claude-db (T-0009; previous: claude-backend T-0010).
 | `bins/worker` | top | Job runner skeleton (no jobs until the `jobs` crate, Phase 2) |
 | `crates/db` | 0 | Infra (T-0009, claude-db): `Database` pool per runtime role, `TenantTx` (transaction-local `app.tenant_id`), `SystemTx` (definer calls), `DbError`, embedded migrations + `migrate` bin, `testing::TestDb` (feature `test-util`). Uses `runtime` for config. Details: `backend/crates/db/README.md` |
 | `migrations/` | — | `NNNN_<module>_<what>.sql`, linear, never edited after merge. Roles come first from `crates/db/bootstrap/roles.sql` |
+| `crates/access` | 1 | Permission seam (T-0092): `Principal` (from authentication only), `Permission` codes, `AccessControl` (+ `Caller::require` inside the tenant tx), `DenyAll` default. Roles/scopes: T-0094 |
+| `crates/audit` | 1 | Append-only audit log (T-0092): `record` in the caller's `TenantTx` (changed fields only, credential deny-list), `list` with filters + keyset cursor, `security_alert.*` action category |
+| `crates/identity` | 1 | Empty until T-0093 (users, sessions, MFA) |
+| `crates/tenancy` | 1 | Company profile (settings keys `company.*`), legal entities, typed settings registry (`current_settings`), feature flags (`is_enabled`); API services check permission first and audit in the same tx (T-0092) |
 
 Domain and platform crates depend on `kernel` (and emit `tracing` events) but never on `runtime`.
 

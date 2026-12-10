@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0089)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0092)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -11,6 +11,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0092 layer-1 crates (branch task/T-0092-tenancy-audit-crates, STACKED on
+  task/T-0090-tenancy-access-audit / PR #173; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0092).
+  New crates `access` (seam only: Principal, Permission, AccessControl, Caller, DenyAll), `audit` (record in the
+  caller's TenantTx + list), `identity` (empty), `tenancy` (settings registry + current_settings, profile =
+  settings keys `company.*`, legal entities, flags read). api: `auth.rs` (Authenticated = Principal extension →
+  401; nothing inserts it until T-0093), AppState.access (DenyAll by default, `build_router_with_access` for tests),
+  routes/tenancy.rs + routes/audit.rs, contract + regenerated client. Follow-ups: issue 2026-12-12_0100.
+  When #173 merges: rebase onto main (retarget PR to main).
 - 2026-12-11 IN REVIEW: T-0089 `backend/bins/bootstrap-migrate/README.md` (branch task/T-0089-bootstrap-migrate-readme,
   stacked on orch/batch-16, worktree C:\dev\Datropix_HR-wt\claude-backend-t0089). Reviewer claude-qa.
 - PINNED FILE: `backend/.dockerignore` (T-0066) must match `.github/scripts/canonical/backend-dockerignore.txt` —
@@ -153,6 +161,16 @@
   create the worktree there with `git -C`, then `git worktree move` it to C:/dev/Datropix_HR/.claude/worktrees/<name>.
   Save disk: `cargo --config 'build.target-dir="C:/dev/Datropix_HR/backend/target"'` (no new target dir per worktree).
 
+- 2026-12-12 (T-0092): utoipa needs feature `uuid` for `Uuid` fields (`features = ["uuid"]` on the crate's
+  optional utoipa dep). The contract drift check does NOT resolve `$ref` parameters: inline query/path params in
+  the YAML. `Option<T>` output fields need `#[schema(required = true)]` (required + nullable, like ErrorBody).
+  Static SQL with optional filters: `($n::type IS NULL OR col = $n)`; shared column lists via a
+  `macro_rules!` literal + `concat!` (sql_text_scan only flags format!/AssertSqlSafe/QueryBuilder/leak).
+  Object-safe async trait without a crate: return `Pin<Box<dyn Future + Send + 'a>>`. A "credential deny-list"
+  on key segments also hits policy keys (`password_min_length`) → policy-suffix exception.
+  Settings rule "week start is not a weekend day": default week start 7 (Sunday) + weekend [6,7] is INCONSISTENT.
+  Bash tool here: `$?`/`${...}` and redirect outside the project need approval — write logs under backend/target.
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -161,6 +179,8 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
+- T-0092 in REVIEW (qa + security): answer findings on branch task/T-0092-tenancy-audit-crates; rebase onto the
+  T-0090 tip when claude-db pushes, onto main once #173 merges (then `gh pr edit <n> --base main`).
 - T-0076 in REVIEW (qa + security), branch task/T-0076-migrate-target-guard: answer findings on that branch.
 - T-0072: answer reviews (qa, devops, security, db) on the same branch; after claude-db fixes roles.sql for a non-superuser
   master, re-run acceptance with a CREATEROLE-only master (add that case to tests/acceptance.sh).
@@ -174,6 +194,8 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-12 — T-0092 (layer-1 crates tenancy + audit, empty access + identity), stacked on T-0090 (#173), own
+  worktree + Postgres port, push once, do not merge, reviewers claude-qa + claude-security, reply in Arabic.
 - 2026-12-07 — named session created (onboarding only; no card claimed).
 - 2026-12-07 — assigned T-0008 (T-0007 DONE). Work only in worktree C:\dev\Datropix_HR-wt\T-0008. Do not merge;
   open the PR after fmt + clippy -D warnings + test are green.

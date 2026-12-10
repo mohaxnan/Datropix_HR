@@ -1,0 +1,760 @@
+//! tenancy services against a real PostgreSQL (db::testing harness, real `app_user` role + RLS).
+//! Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use access::{AccessControl, Caller, DenyAll, Permission, Principal, RequireFuture};
+use audit::RequestMeta;
+use db::TenantTx;
+use db::testing::TestDb;
+use kernel::{CivilDate, ErrorCode, PageRequest, TenantContext, TenantId, UserId};
+use serde_json::{Value, json};
+use tenancy::legal_entities::{self, LegalEntityInput, LegalEntityStatus};
+use tenancy::profile::{self, CompanyProfileUpdate};
+use tenancy::settings::{self, SettingChange};
+use tenancy::{flags, settings::MfaPolicy};
+use uuid::Uuid;
+
+/// Grants every permission (test double for the T-0094 implementation).
+struct AllowAll;
+
+impl AccessControl for AllowAll {
+    fn require<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        _permission: Permission,
+    ) -> RequireFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// Grants only the listed permissions.
+struct Only(&'static [Permission]);
+
+impl AccessControl for Only {
+    fn require<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> RequireFuture<'a> {
+        let allowed = self.0.contains(&permission);
+        Box::pin(async move {
+            if allowed {
+                Ok(())
+            } else {
+                Err(access::AccessDenied)
+            }
+        })
+    }
+}
+
+async fn tenant(db: &TestDb, name: &str) -> Principal {
+    let tenant_id = TenantId::generate();
+    sqlx::query("INSERT INTO tenants (id, name_ar, name_en) VALUES ($1, $2, $2)")
+        .bind(tenant_id.as_uuid())
+        .bind(name)
+        .execute(db.migrator())
+        .await
+        .unwrap();
+    Principal {
+        tenant: TenantContext { tenant_id },
+        user_id: UserId::generate(),
+        membership_id: Uuid::now_v7(),
+    }
+}
+
+fn caller<'a>(principal: Principal, access: &'a dyn AccessControl) -> Caller<'a> {
+    Caller { principal, access }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta {
+        request_id: Some(Uuid::now_v7()),
+        ip: Some("192.0.2.10".parse().unwrap()),
+    }
+}
+
+fn change(key: &str, value: Option<Value>) -> SettingChange {
+    SettingChange {
+        key: key.to_owned(),
+        value,
+    }
+}
+
+/// (action, entity_type, entity_id, before, after) of the tenant's audit rows, oldest first.
+async fn audit_rows(
+    db: &TestDb,
+    principal: &Principal,
+) -> Vec<(String, String, Option<Uuid>, Option<Value>, Option<Value>)> {
+    let mut tx = db.app_user().begin_tenant(&principal.tenant).await.unwrap();
+    let rows = sqlx::query_as(
+        "SELECT action, entity_type, entity_id, before_data, after_data FROM audit_events \
+         ORDER BY occurred_at, id",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    rows
+}
+
+async fn stored_setting_count(db: &TestDb, principal: &Principal) -> i64 {
+    let mut tx = db.app_user().begin_tenant(&principal.tenant).await.unwrap();
+    let count = sqlx::query_scalar("SELECT count(*) FROM tenant_settings")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    count
+}
+
+fn entity_input(unified: &str) -> LegalEntityInput {
+    LegalEntityInput {
+        name_ar: "شركة تجريبية".into(),
+        name_en: "Synthetic Trading Co.".into(),
+        status: LegalEntityStatus::Active,
+        unified_number: Some(unified.into()),
+        cr_number: Some("1010000001".into()),
+        cr_confirmed_on: CivilDate::from_ymd(2026, 3, 1),
+        mhrsd_office_code: Some("10".into()),
+        mhrsd_sequence: Some("123456".into()),
+        gosi_registration_no: None,
+        muqeem_establishment_no: None,
+        payroll_bank_sarie_id: None,
+        address_building_no: Some("1234".into()),
+        address_street: None,
+        address_district: None,
+        address_city: Some("Riyadh".into()),
+        address_postal_code: Some("12345".into()),
+        address_additional_no: None,
+        address_short: None,
+    }
+}
+
+#[tokio::test]
+async fn settings_have_defaults_and_updates_are_typed_validated_and_audited() {
+    let db = TestDb::create().await;
+    let owner = tenant(&db, "Synthetic A").await;
+    let allow = AllowAll;
+    let caller = caller(owner, &allow);
+
+    let listed = settings::list_settings(db.app_user(), &caller)
+        .await
+        .unwrap();
+    assert!(listed.iter().all(|s| s.is_default));
+    assert!(listed.iter().all(|s| !s.key.starts_with("company.")));
+    let timezone = listed.iter().find(|s| s.key == settings::TIMEZONE).unwrap();
+    assert_eq!(timezone.value, json!("Asia/Riyadh"));
+
+    let updated = settings::update_settings(
+        db.app_user(),
+        &caller,
+        &meta(),
+        &[
+            change(settings::WEEKEND_DAYS, Some(json!([6, 7]))),
+            change(settings::WEEK_START, Some(json!(1))),
+            change(settings::MFA_POLICY, Some(json!("ALL_USERS"))),
+            // Setting a default value stores nothing and audits nothing.
+            change(settings::CURRENCY, Some(json!("SAR"))),
+        ],
+    )
+    .await
+    .unwrap();
+    let weekend = updated
+        .iter()
+        .find(|s| s.key == settings::WEEKEND_DAYS)
+        .unwrap();
+    assert_eq!(
+        (weekend.value.clone(), weekend.is_default),
+        (json!([6, 7]), false)
+    );
+    assert_eq!(stored_setting_count(&db, &owner).await, 3);
+
+    let mut tx = db.app_user().begin_tenant(&owner.tenant).await.unwrap();
+    let typed = tenancy::current_settings(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(typed.weekend_days, [6, 7]);
+    assert_eq!(typed.week_start, 1);
+    assert_eq!(typed.mfa_policy, MfaPolicy::AllUsers);
+    assert_eq!(typed.session_idle_minutes, 30);
+    assert_eq!(typed.timezone, "Asia/Riyadh");
+
+    let rows = audit_rows(&db, &owner).await;
+    assert_eq!(rows.len(), 3, "one event per changed key: {rows:?}");
+    assert_eq!(rows[0].0, "tenancy.setting.update");
+    assert_eq!(rows[0].1, "tenant_setting");
+    assert_eq!(rows[0].3, Some(json!({"work.weekend_days": [5, 6]})));
+    assert_eq!(rows[0].4, Some(json!({"work.weekend_days": [6, 7]})));
+
+    // Restore the default: the row goes, the change is audited.
+    settings::update_settings(
+        db.app_user(),
+        &caller,
+        &meta(),
+        &[change(settings::MFA_POLICY, None)],
+    )
+    .await
+    .unwrap();
+    assert_eq!(stored_setting_count(&db, &owner).await, 2);
+    let rows = audit_rows(&db, &owner).await;
+    assert_eq!(
+        rows.last().unwrap().4,
+        Some(json!({"security.mfa_policy": "ADMINS"}))
+    );
+
+    // Invalid batch: nothing is written (all or nothing), the error names fields only.
+    let error = settings::update_settings(
+        db.app_user(),
+        &caller,
+        &meta(),
+        &[
+            change(settings::TIMEZONE, Some(json!("Europe/London"))),
+            change(settings::SESSION_IDLE_MINUTES, Some(json!(9999))),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(error.details[0].field, "changes[1].value");
+    assert_eq!(error.details[0].code, "OUT_OF_RANGE");
+    assert_eq!(audit_rows(&db, &owner).await.len(), 4);
+    let mut tx = db.app_user().begin_tenant(&owner.tenant).await.unwrap();
+    assert_eq!(
+        tenancy::current_settings(&mut tx).await.unwrap().timezone,
+        "Asia/Riyadh"
+    );
+    tx.commit().await.unwrap();
+
+    // Cross-key rule: idle longer than the absolute limit.
+    let error = settings::update_settings(
+        db.app_user(),
+        &caller,
+        &meta(),
+        &[
+            change(settings::SESSION_IDLE_MINUTES, Some(json!(240))),
+            change(settings::SESSION_ABSOLUTE_MINUTES, Some(json!(60))),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details[0].code, "INCONSISTENT");
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_failed_audit_insert_rolls_the_mutation_back() {
+    // T-0040 AC-A2: the change and its audit row commit together or not at all.
+    let db = TestDb::create().await;
+    let owner = tenant(&db, "Synthetic A").await;
+    let allow = AllowAll;
+    let caller = caller(owner, &allow);
+    // Test-only sabotage, as the table owner: every audit insert fails.
+    sqlx::raw_sql(
+        "CREATE FUNCTION test_fail_audit() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'forced audit failure'; END $$; \
+         CREATE TRIGGER test_fail_audit BEFORE INSERT ON audit_events \
+         FOR EACH ROW EXECUTE FUNCTION test_fail_audit();",
+    )
+    .execute(db.migrator())
+    .await
+    .unwrap();
+
+    let error = settings::update_settings(
+        db.app_user(),
+        &caller,
+        &meta(),
+        &[change(settings::TIMEZONE, Some(json!("Asia/Dubai")))],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal);
+    assert_eq!(
+        stored_setting_count(&db, &owner).await,
+        0,
+        "setting rolled back"
+    );
+
+    let error =
+        legal_entities::create(db.app_user(), &caller, &meta(), &entity_input("7000000001"))
+            .await
+            .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal);
+    let page = legal_entities::list(
+        db.app_user(),
+        &caller,
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(page.items.is_empty(), "legal entity rolled back");
+
+    let error = profile::update_profile(
+        db.app_user(),
+        &caller,
+        &meta(),
+        &CompanyProfileUpdate {
+            display_name_ar: "اسم".into(),
+            display_name_en: "Name".into(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal);
+    assert_eq!(
+        profile::get_profile(db.app_user(), &caller)
+            .await
+            .unwrap()
+            .display_name_en,
+        None
+    );
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn deny_all_refuses_every_service_before_touching_data() {
+    let db = TestDb::create().await;
+    let owner = tenant(&db, "Synthetic A").await;
+    let deny = DenyAll;
+    let caller = caller(owner, &deny);
+    let page = PageRequest::new(None, None).unwrap();
+    let forbidden = |code: ErrorCode| assert_eq!(code, ErrorCode::Forbidden);
+
+    forbidden(
+        settings::list_settings(db.app_user(), &caller)
+            .await
+            .unwrap_err()
+            .code,
+    );
+    // Even an invalid request gets 403 first: a denied caller learns nothing about validation.
+    forbidden(
+        settings::update_settings(db.app_user(), &caller, &meta(), &[change("bad", None)])
+            .await
+            .unwrap_err()
+            .code,
+    );
+    forbidden(
+        flags::list_flags(db.app_user(), &caller)
+            .await
+            .unwrap_err()
+            .code,
+    );
+    forbidden(
+        profile::get_profile(db.app_user(), &caller)
+            .await
+            .unwrap_err()
+            .code,
+    );
+    forbidden(
+        profile::update_profile(
+            db.app_user(),
+            &caller,
+            &meta(),
+            &CompanyProfileUpdate {
+                display_name_ar: "x".into(),
+                display_name_en: "y".into(),
+            },
+        )
+        .await
+        .unwrap_err()
+        .code,
+    );
+    forbidden(
+        legal_entities::list(db.app_user(), &caller, &page)
+            .await
+            .unwrap_err()
+            .code,
+    );
+    forbidden(
+        legal_entities::get(db.app_user(), &caller, Uuid::now_v7())
+            .await
+            .unwrap_err()
+            .code,
+    );
+    forbidden(
+        legal_entities::create(db.app_user(), &caller, &meta(), &entity_input("7000000001"))
+            .await
+            .unwrap_err()
+            .code,
+    );
+    forbidden(
+        legal_entities::update(
+            db.app_user(),
+            &caller,
+            &meta(),
+            Uuid::now_v7(),
+            &entity_input("7000000001"),
+        )
+        .await
+        .unwrap_err()
+        .code,
+    );
+    assert!(audit_rows(&db, &owner).await.is_empty());
+    assert_eq!(stored_setting_count(&db, &owner).await, 0);
+
+    // Read permission alone does not allow writes.
+    let read_only = Only(&[tenancy::COMPANY_READ, tenancy::SETTINGS_READ]);
+    let reader = Caller {
+        principal: owner,
+        access: &read_only,
+    };
+    assert!(
+        settings::list_settings(db.app_user(), &reader)
+            .await
+            .is_ok()
+    );
+    forbidden(
+        settings::update_settings(
+            db.app_user(),
+            &reader,
+            &meta(),
+            &[change(settings::TIMEZONE, Some(json!("Asia/Dubai")))],
+        )
+        .await
+        .unwrap_err()
+        .code,
+    );
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn legal_entities_crud_pagination_conflict_and_audit() {
+    let db = TestDb::create().await;
+    let owner = tenant(&db, "Synthetic A").await;
+    let allow = AllowAll;
+    let caller = caller(owner, &allow);
+
+    let first =
+        legal_entities::create(db.app_user(), &caller, &meta(), &entity_input("7000000001"))
+            .await
+            .unwrap();
+    assert_eq!(first.mhrsd_establishment_no.as_deref(), Some("10-123456"));
+    assert_eq!(first.payroll_iban_last4, None);
+    let second =
+        legal_entities::create(db.app_user(), &caller, &meta(), &entity_input("7000000002"))
+            .await
+            .unwrap();
+
+    // Same UNN twice in one company: 409 on the field, nothing written.
+    let error =
+        legal_entities::create(db.app_user(), &caller, &meta(), &entity_input("7000000001"))
+            .await
+            .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.details[0].field, "unified_number");
+
+    // Pagination: one per page, oldest first.
+    let page1 = legal_entities::list(
+        db.app_user(),
+        &caller,
+        &PageRequest::new(Some(1), None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        page1.items.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [first.id]
+    );
+    assert!(page1.page.has_more());
+    let cursor = page1.page.next_cursor().map(str::to_owned);
+    let page2 = legal_entities::list(
+        db.app_user(),
+        &caller,
+        &PageRequest::new(Some(1), cursor).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        page2.items.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [second.id]
+    );
+    assert!(!page2.page.has_more());
+
+    // Deactivate + rename: the audit row holds only the changed fields.
+    let mut changed = entity_input("7000000001");
+    changed.status = LegalEntityStatus::Inactive;
+    changed.name_en = "Synthetic Trading Co. (closed)".into();
+    let updated = legal_entities::update(db.app_user(), &caller, &meta(), first.id, &changed)
+        .await
+        .unwrap();
+    assert_eq!(updated.status, LegalEntityStatus::Inactive);
+    assert!(updated.updated_at >= first.updated_at);
+    // An identical replace changes nothing and writes no audit event.
+    legal_entities::update(db.app_user(), &caller, &meta(), first.id, &changed)
+        .await
+        .unwrap();
+
+    let rows = audit_rows(&db, &owner).await;
+    let actions: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    assert_eq!(
+        actions,
+        [
+            "tenancy.legal_entity.create",
+            "tenancy.legal_entity.create",
+            "tenancy.legal_entity.update"
+        ]
+    );
+    let update = &rows[2];
+    assert_eq!(update.2, Some(first.id));
+    assert_eq!(
+        update.3,
+        Some(json!({"status": "ACTIVE", "name_en": "Synthetic Trading Co."}))
+    );
+    assert_eq!(
+        update.4,
+        Some(json!({"status": "INACTIVE", "name_en": "Synthetic Trading Co. (closed)"}))
+    );
+    // The creation event carries the values, but never an IBAN field value.
+    let created = rows[0].4.as_ref().unwrap();
+    assert_eq!(created["unified_number"], json!("7000000001"));
+    assert_eq!(created["payroll_iban_last4"], json!(audit::redact::CHANGED));
+
+    // Unknown id: 404 for read and replace.
+    let missing = Uuid::now_v7();
+    assert_eq!(
+        legal_entities::get(db.app_user(), &caller, missing)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        legal_entities::update(db.app_user(), &caller, &meta(), missing, &changed)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn one_company_never_sees_or_changes_another_companys_data() {
+    let db = TestDb::create().await;
+    let a = tenant(&db, "Synthetic A").await;
+    let b = tenant(&db, "Synthetic B").await;
+    let allow = AllowAll;
+    let (caller_a, caller_b) = (caller(a, &allow), caller(b, &allow));
+    let page = PageRequest::new(None, None).unwrap();
+
+    let entity = legal_entities::create(
+        db.app_user(),
+        &caller_a,
+        &meta(),
+        &entity_input("7000000001"),
+    )
+    .await
+    .unwrap();
+    settings::update_settings(
+        db.app_user(),
+        &caller_a,
+        &meta(),
+        &[change(settings::TIMEZONE, Some(json!("Asia/Dubai")))],
+    )
+    .await
+    .unwrap();
+    profile::update_profile(
+        db.app_user(),
+        &caller_a,
+        &meta(),
+        &CompanyProfileUpdate {
+            display_name_ar: "أ".into(),
+            display_name_en: "A".into(),
+        },
+    )
+    .await
+    .unwrap();
+
+    // B: A's entity does not exist; the same UNN is free in B (per-company uniqueness, no oracle).
+    assert!(
+        legal_entities::list(db.app_user(), &caller_b, &page)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert_eq!(
+        legal_entities::get(db.app_user(), &caller_b, entity.id)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        legal_entities::update(
+            db.app_user(),
+            &caller_b,
+            &meta(),
+            entity.id,
+            &entity_input("7000000009")
+        )
+        .await
+        .unwrap_err()
+        .code,
+        ErrorCode::NotFound
+    );
+    legal_entities::create(
+        db.app_user(),
+        &caller_b,
+        &meta(),
+        &entity_input("7000000001"),
+    )
+    .await
+    .unwrap();
+    let timezone_b = settings::list_settings(db.app_user(), &caller_b)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|s| s.key == settings::TIMEZONE)
+        .unwrap();
+    assert_eq!(timezone_b.value, json!("Asia/Riyadh"));
+    assert_eq!(
+        profile::get_profile(db.app_user(), &caller_b)
+            .await
+            .unwrap()
+            .display_name_en,
+        None
+    );
+
+    // A is unchanged by B's work; each audit log holds only its own events.
+    assert_eq!(
+        legal_entities::get(db.app_user(), &caller_a, entity.id)
+            .await
+            .unwrap()
+            .name_en,
+        "Synthetic Trading Co."
+    );
+    assert_eq!(audit_rows(&db, &a).await.len(), 3);
+    assert_eq!(audit_rows(&db, &b).await.len(), 1);
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn company_profile_read_update_and_audit() {
+    let db = TestDb::create().await;
+    let owner = tenant(&db, "Synthetic A").await;
+    let allow = AllowAll;
+    let caller = caller(owner, &allow);
+
+    let empty = profile::get_profile(db.app_user(), &caller).await.unwrap();
+    assert_eq!((empty.display_name_ar, empty.display_name_en), (None, None));
+
+    let update = CompanyProfileUpdate {
+        display_name_ar: "  شركة تجريبية  ".into(),
+        display_name_en: "Synthetic Co.".into(),
+    };
+    let saved = profile::update_profile(db.app_user(), &caller, &meta(), &update)
+        .await
+        .unwrap();
+    assert_eq!(saved.display_name_ar.as_deref(), Some("شركة تجريبية"));
+    profile::update_profile(db.app_user(), &caller, &meta(), &update)
+        .await
+        .unwrap();
+    let rows = audit_rows(&db, &owner).await;
+    assert_eq!(rows.len(), 1, "an unchanged profile writes no second event");
+    assert_eq!(rows[0].0, "tenancy.company_profile.update");
+    assert_eq!(
+        rows[0].3,
+        Some(json!({"display_name_ar": null, "display_name_en": null}))
+    );
+
+    let error = profile::update_profile(
+        db.app_user(),
+        &caller,
+        &meta(),
+        &CompanyProfileUpdate {
+            display_name_ar: " ".into(),
+            display_name_en: "x".repeat(201),
+        },
+    )
+    .await
+    .unwrap_err();
+    let fields: Vec<(&str, &str)> = error
+        .details
+        .iter()
+        .map(|d| (d.field.as_str(), d.code.as_str()))
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            ("display_name_ar", "INVALID_VALUE"),
+            ("display_name_en", "OUT_OF_RANGE")
+        ]
+    );
+
+    // The profile keys are not listed or changeable as plain settings.
+    let error = settings::update_settings(
+        db.app_user(),
+        &caller,
+        &meta(),
+        &[change(
+            settings::COMPANY_DISPLAY_NAME_EN,
+            Some(json!("Other")),
+        )],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details[0].code, "UNKNOWN_SETTING");
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn feature_flags_are_read_with_their_source() {
+    let db = TestDb::create().await;
+    let owner = tenant(&db, "Synthetic A").await;
+    let allow = AllowAll;
+    let caller = caller(owner, &allow);
+
+    let mut tx = db.app_user().begin_tenant(&owner.tenant).await.unwrap();
+    assert!(
+        !tenancy::is_enabled(&mut tx, "synthetic.unknown_flag")
+            .await
+            .unwrap()
+    );
+    sqlx::query(
+        "INSERT INTO feature_flags (tenant_id, key, enabled, source) VALUES \
+         ($1, 'synthetic.plan_flag', true, 'PLAN'), ($1, 'synthetic.tenant_flag', false, 'TENANT')",
+    )
+    .bind(owner.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert!(
+        tenancy::is_enabled(&mut tx, "synthetic.plan_flag")
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
+
+    let listed = flags::list_flags(db.app_user(), &caller).await.unwrap();
+    let got: Vec<(String, bool, flags::FlagSource)> = listed
+        .into_iter()
+        .map(|f| (f.key, f.enabled, f.source))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("synthetic.plan_flag".into(), true, flags::FlagSource::Plan),
+            (
+                "synthetic.tenant_flag".into(),
+                false,
+                flags::FlagSource::Tenant
+            ),
+        ]
+    );
+    // Another company sees none of them.
+    let other = tenant(&db, "Synthetic B").await;
+    assert!(
+        flags::list_flags(
+            db.app_user(),
+            &Caller {
+                principal: other,
+                access: &allow
+            }
+        )
+        .await
+        .unwrap()
+        .is_empty()
+    );
+    db.drop_database().await;
+}

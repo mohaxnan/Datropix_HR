@@ -56,9 +56,23 @@ info:
 
     **Request IDs**: clients may send `x-request-id` (1–64 characters of `A-Z a-z 0-9 . _ -`).
     Otherwise the server generates one. It is always returned in the `x-request-id` header.
+
+    **Authentication and permissions** (spec platform-core §6). Every `/v1/` endpoint needs a signed-in
+    caller acting for ONE company (tenant): otherwise 401 UNAUTHENTICATED. Each operation then checks one
+    permission code (`module.resource.action`, named in its description) in the server: otherwise
+    403 FORBIDDEN, before any validation. Until sign-in exists (identity, T-0093) every `/v1/` call
+    answers 401; until roles exist (access, T-0094) every permission check is denied.
+    A record of another company is never visible: it answers 404 NOT_FOUND like a missing one.
+
+    **Audit**: every change made through this API is recorded in the audit log in the same
+    transaction (`GET /v1/audit/events`); a change whose audit record cannot be written is not made.
 tags:
   - name: ops
     description: Operational endpoints (health, API description).
+  - name: tenancy
+    description: Company profile, legal entities, settings and feature flags.
+  - name: audit
+    description: The append-only audit log.
 paths:
   /health:
     get:
@@ -101,6 +115,329 @@ paths:
             application/json:
               schema:
                 type: object
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  # --- tenancy (T-0092) ------------------------------------------------------------------------
+  /v1/tenancy/company-profile:
+    get:
+      tags: [tenancy]
+      operationId: getCompanyProfile
+      summary: The company profile (display names).
+      description: "Permission: `platform.company.read`."
+      responses:
+        "200":
+          description: The company profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyProfile"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [tenancy]
+      operationId: updateCompanyProfile
+      summary: Replace the company display names.
+      description: |
+        Permission: `platform.company.update`. Names are trimmed; each must be 1–200 characters
+        (400 with `details` naming `display_name_ar` / `display_name_en`). Audited
+        (`tenancy.company_profile.update`) when a name changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyProfileUpdate"
+      responses:
+        "200":
+          description: The updated company profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyProfile"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tenancy/legal-entities:
+    get:
+      tags: [tenancy]
+      operationId: listLegalEntities
+      summary: The company's legal entities, oldest first.
+      description: "Permission: `platform.company.read`."
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1–200 (default 50).
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          required: false
+          description: The previous page's `page.next_cursor`; omit for the first page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of legal entities, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegalEntityPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [tenancy]
+      operationId: createLegalEntity
+      summary: Add a legal entity.
+      description: |
+        Permission: `platform.company.update`. 400 names every invalid field; 409 CONFLICT with
+        `details` = [{field: unified_number, code: DUPLICATE}] when the company already has an entity
+        with this unified number. Audited (`tenancy.legal_entity.create`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LegalEntityInput"
+      responses:
+        "201":
+          description: The created legal entity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegalEntity"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tenancy/legal-entities/{legal_entity_id}:
+    get:
+      tags: [tenancy]
+      operationId: getLegalEntity
+      summary: One legal entity.
+      description: "Permission: `platform.company.read`. 404 when it is not one of the company's entities."
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The legal entity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegalEntity"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [tenancy]
+      operationId: updateLegalEntity
+      summary: Replace every writable field of a legal entity.
+      description: |
+        Permission: `platform.company.update`. Same rules as create; 404 when it is not one of the
+        company's entities. Legal entities are never deleted: set `status` to `INACTIVE`. Audited
+        (`tenancy.legal_entity.update`, changed fields only) when something changes.
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LegalEntityInput"
+      responses:
+        "200":
+          description: The updated legal entity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegalEntity"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tenancy/settings:
+    get:
+      tags: [tenancy]
+      operationId: getCompanySettings
+      summary: Every company setting (spec §7) with its default.
+      description: "Permission: `platform.settings.read`."
+      responses:
+        "200":
+          description: Every company setting with its default.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanySettingsResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags: [tenancy]
+      operationId: updateCompanySettings
+      summary: Change some settings, all or none.
+      description: |
+        Permission: `platform.settings.update`. Each change names a `key` from `getCompanySettings`;
+        `value: null` (or no `value`) restores the default. Field errors point at `changes[i].key`
+        (UNKNOWN_SETTING, DUPLICATE) or `changes[i].value` (INVALID_VALUE, OUT_OF_RANGE, DUPLICATE,
+        INCONSISTENT for rules across keys: idle timeout ≤ absolute session length; the week start is
+        not a weekend day). Allowed values per key:
+        `general.timezone` IANA zone id (default `Asia/Riyadh`) · `general.currency` `SAR` ·
+        `general.default_language` `ar` | `en` · `display.calendar` `HIJRI_FIRST` | `GREGORIAN_FIRST` |
+        `BOTH` · `display.digits` `WESTERN` | `ARABIC_INDIC` · `work.week_start` ISO weekday 1 (Monday)–7
+        (Sunday, default) · `work.weekend_days` 0–6 distinct ISO weekdays (default [5, 6]) ·
+        `work.weekly_hours` 1–48 · `security.session_idle_minutes` 5–240 (default 30) ·
+        `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
+        `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
+        Audited: one `tenancy.setting.update` event per key whose value changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanySettingsUpdate"
+      responses:
+        "200":
+          description: Every company setting after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanySettingsResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/tenancy/feature-flags:
+    get:
+      tags: [tenancy]
+      operationId: listFeatureFlags
+      summary: The company's feature flags with their effective values (read-only).
+      description: "Permission: `platform.settings.read`. A flag not listed is off."
+      responses:
+        "200":
+          description: The tenant's feature flags.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeatureFlagsResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  # --- audit (T-0092) --------------------------------------------------------------------------
+  /v1/audit/events:
+    get:
+      tags: [audit]
+      operationId: listAuditEvents
+      summary: The audit log, newest first, with optional filters.
+      description: |
+        Permission: `platform.audit.read`. Filters combine with AND. `from` is inclusive, `to`
+        exclusive (400 `to` MUST_BE_AFTER_FROM otherwise). Security alerts (spec §9) are events whose
+        `action` starts with `security_alert.`.
+      parameters:
+        - name: actor_user_id
+          in: query
+          required: false
+          description: Only events of this user.
+          schema:
+            type: string
+            format: uuid
+        - name: entity_type
+          in: query
+          required: false
+          description: Only events about this kind of record, e.g. `legal_entity`.
+          schema:
+            type: string
+        - name: entity_id
+          in: query
+          required: false
+          description: Only events about this record.
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          required: false
+          description: Only this action, e.g. `tenancy.setting.update`.
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          description: Events at or after this instant.
+          schema:
+            $ref: "#/components/schemas/Timestamp"
+        - name: to
+          in: query
+          required: false
+          description: Events before this instant.
+          schema:
+            $ref: "#/components/schemas/Timestamp"
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1–200 (default 50).
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          required: false
+          description: The previous page's `page.next_cursor`; omit for the first page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of audit events, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEventPage"
         default:
           description: Any error, in the standard error format.
           content:
@@ -232,3 +569,329 @@ components:
         next_cursor:
           type: [string, "null"]
           description: Pass as `cursor` to get the next page. Null exactly when has_more is false.
+
+    # --- tenancy (T-0092) --------------------------------------------------------------------
+    CompanyProfile:
+      type: object
+      description: The company's display names. A name is null until it is first set.
+      required: [display_name_ar, display_name_en]
+      properties:
+        display_name_ar:
+          type: [string, "null"]
+        display_name_en:
+          type: [string, "null"]
+    CompanyProfileUpdate:
+      type: object
+      additionalProperties: false
+      required: [display_name_ar, display_name_en]
+      properties:
+        display_name_ar:
+          type: string
+          description: 1–200 characters after trimming.
+        display_name_en:
+          type: string
+          description: 1–200 characters after trimming.
+    LegalEntityStatus:
+      type: string
+      description: INACTIVE replaces deletion (employees and payroll reference legal entities).
+      enum: [ACTIVE, INACTIVE]
+    LegalEntityInput:
+      type: object
+      description: |
+        The writable fields of a legal entity (government fields #1–7 + national address). Optional
+        identifiers may be omitted or null; an empty string is invalid. The payroll IBAN is not
+        writable yet (field encryption comes with the secrets module).
+      additionalProperties: false
+      required: [name_ar, name_en, status]
+      properties:
+        name_ar:
+          type: string
+          description: 1–200 characters after trimming.
+        name_en:
+          type: string
+          description: 1–200 characters after trimming.
+        status:
+          $ref: "#/components/schemas/LegalEntityStatus"
+        unified_number:
+          type: [string, "null"]
+          pattern: "^7[0-9]{9}$"
+          description: Unified National Number (700). Unique within the company.
+        cr_number:
+          type: [string, "null"]
+          pattern: "^[0-9]{1,20}$"
+          description: Commercial registration number (legacy).
+        cr_confirmed_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: Date of the latest annual CR confirmation.
+        mhrsd_office_code:
+          type: [string, "null"]
+          pattern: "^[0-9]{1,10}$"
+          description: MHRSD labor office code. Given together with mhrsd_sequence (else 400 mhrsd_sequence BOTH_OR_NONE).
+        mhrsd_sequence:
+          type: [string, "null"]
+          pattern: "^[0-9]{1,20}$"
+        gosi_registration_no:
+          type: [string, "null"]
+          pattern: "^[0-9A-Za-z-]{1,30}$"
+        muqeem_establishment_no:
+          type: [string, "null"]
+          pattern: "^[0-9A-Za-z-]{1,30}$"
+        payroll_bank_sarie_id:
+          type: [string, "null"]
+          pattern: "^[0-9A-Z]{1,12}$"
+        address_building_no:
+          type: [string, "null"]
+          pattern: "^[0-9]{4}$"
+        address_street:
+          type: [string, "null"]
+          description: 1–200 characters.
+        address_district:
+          type: [string, "null"]
+          description: 1–200 characters.
+        address_city:
+          type: [string, "null"]
+          description: 1–100 characters.
+        address_postal_code:
+          type: [string, "null"]
+          pattern: "^[0-9]{5}$"
+        address_additional_no:
+          type: [string, "null"]
+          pattern: "^[0-9]{4}$"
+        address_short:
+          type: [string, "null"]
+          pattern: "^[A-Z]{4}[0-9]{4}$"
+    LegalEntity:
+      type: object
+      description: A legal entity (establishment) of the company.
+      required:
+        - id
+        - name_ar
+        - name_en
+        - status
+        - unified_number
+        - cr_number
+        - cr_confirmed_on
+        - mhrsd_office_code
+        - mhrsd_sequence
+        - mhrsd_establishment_no
+        - gosi_registration_no
+        - muqeem_establishment_no
+        - payroll_bank_sarie_id
+        - payroll_iban_last4
+        - address_building_no
+        - address_street
+        - address_district
+        - address_city
+        - address_postal_code
+        - address_additional_no
+        - address_short
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        status:
+          $ref: "#/components/schemas/LegalEntityStatus"
+        unified_number:
+          type: [string, "null"]
+        cr_number:
+          type: [string, "null"]
+        cr_confirmed_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        mhrsd_office_code:
+          type: [string, "null"]
+        mhrsd_sequence:
+          type: [string, "null"]
+        mhrsd_establishment_no:
+          type: [string, "null"]
+          description: Display form `<office>-<sequence>` (read-only).
+        gosi_registration_no:
+          type: [string, "null"]
+        muqeem_establishment_no:
+          type: [string, "null"]
+        payroll_bank_sarie_id:
+          type: [string, "null"]
+        payroll_iban_last4:
+          type: [string, "null"]
+          description: Last 4 characters of the payroll IBAN (read-only; the IBAN itself is never returned).
+        address_building_no:
+          type: [string, "null"]
+        address_street:
+          type: [string, "null"]
+        address_district:
+          type: [string, "null"]
+        address_city:
+          type: [string, "null"]
+        address_postal_code:
+          type: [string, "null"]
+        address_additional_no:
+          type: [string, "null"]
+        address_short:
+          type: [string, "null"]
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    LegalEntityPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegalEntity"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    SettingGroup:
+      type: string
+      description: Screen group of a setting.
+      enum: [GENERAL, DATES, WORK_DAYS, SECURITY]
+    ValueType:
+      type: string
+      description: JSON shape of a setting value (STRING_LIST / INTEGER_LIST are arrays).
+      enum: [STRING, INTEGER, BOOLEAN, STRING_LIST, INTEGER_LIST]
+    SettingView:
+      type: object
+      description: One company setting. `value` and `default_value` have the JSON shape named by `value_type`.
+      required: [key, group, value_type, value, default_value, is_default]
+      properties:
+        key:
+          type: string
+          description: Stable key, e.g. `general.timezone`.
+        group:
+          $ref: "#/components/schemas/SettingGroup"
+        value_type:
+          $ref: "#/components/schemas/ValueType"
+        value:
+          description: The effective value (the stored one, or the default).
+        default_value: {}
+        is_default:
+          type: boolean
+          description: True when no value is stored (the default applies).
+    SettingChange:
+      type: object
+      additionalProperties: false
+      required: [key]
+      properties:
+        key:
+          type: string
+        value:
+          description: The new value; null or absent restores the default.
+    CompanySettingsUpdate:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingChange"
+    CompanySettingsResponse:
+      type: object
+      required: [settings]
+      properties:
+        settings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingView"
+    FlagSource:
+      type: string
+      description: DEFAULT = no stored value (the default in code) · PLAN = from the subscription plan · TENANT = company override.
+      enum: [DEFAULT, PLAN, TENANT]
+    FeatureFlagView:
+      type: object
+      required: [key, enabled, source]
+      properties:
+        key:
+          type: string
+        enabled:
+          type: boolean
+        source:
+          $ref: "#/components/schemas/FlagSource"
+    FeatureFlagsResponse:
+      type: object
+      required: [flags]
+      properties:
+        flags:
+          type: array
+          items:
+            $ref: "#/components/schemas/FeatureFlagView"
+
+    # --- audit (T-0092) ----------------------------------------------------------------------
+    ActorKind:
+      type: string
+      description: USER = a signed-in user · SYSTEM = a background job · PLATFORM = a platform administrator.
+      enum: [USER, SYSTEM, PLATFORM]
+    AuditEventView:
+      type: object
+      description: |
+        One audit event. `before` / `after` hold only the changed fields; credential fields show
+        `[REDACTED]` (before) and `[CHANGED]` (after), never a value.
+      required:
+        - id
+        - occurred_at
+        - actor_kind
+        - actor_user_id
+        - action
+        - entity_type
+        - entity_id
+        - before
+        - after
+        - has_encrypted_values
+        - request_id
+        - ip
+      properties:
+        id:
+          type: string
+          format: uuid
+        occurred_at:
+          $ref: "#/components/schemas/Timestamp"
+        actor_kind:
+          $ref: "#/components/schemas/ActorKind"
+        actor_user_id:
+          type: [string, "null"]
+          format: uuid
+          description: The user for USER actors; null for SYSTEM and PLATFORM.
+        action:
+          type: string
+          description: "`module.resource.verb`, e.g. `tenancy.setting.update`."
+        entity_type:
+          type: string
+          description: e.g. `legal_entity`, `tenant_setting`.
+        entity_id:
+          type: [string, "null"]
+          format: uuid
+        before:
+          type: [object, "null"]
+          description: Changed fields before the change (null for a creation).
+        after:
+          type: [object, "null"]
+          description: Changed fields after the change.
+        has_encrypted_values:
+          type: boolean
+          description: True when the event also holds encrypted personal values (not returned here).
+        request_id:
+          type: [string, "null"]
+          format: uuid
+        ip:
+          type: [string, "null"]
+          description: Client IP address of the request, if known.
+    AuditEventPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEventView"
+        page:
+          $ref: "#/components/schemas/PageInfo"
