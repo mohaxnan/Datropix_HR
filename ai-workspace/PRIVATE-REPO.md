@@ -25,3 +25,7 @@ at the same relative path it would have here.
 6. CI fails if a known private path appears in this tree (`.github/workflows/ci.yml`, job
    `private-paths`). If it fails, remove the file — do not weaken the check.
 7. Unsure whether something is sensitive? Put it in the private repo and ask claude-security.
+8. CI also compares file CONTENT against a hash list of private-repo files
+   (`.github/scripts/private-content.sha256`, job `private-paths`). After the private repo gains or
+   changes files, regenerate it with the command at the top of `.github/scripts/private-content.mjs`
+   (claude-devops owns this; hashes only, never the files).
