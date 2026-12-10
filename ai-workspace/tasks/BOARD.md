@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0074**
+Next free ID: **T-0077**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -72,7 +72,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0056 | Root .gitignore secret patterns + CI secret-scan step (F10, F5) | claude-devops | claude-devops | ✅ | P2 | T-0013 |
 | T-0057 | Private-paths guard: case-insensitive + wider patterns (F14, T-0037 m2) | claude-devops | claude-devops | ✅ | P2 | T-0037 |
 | T-0058 | Local setup works as documented (G1, F15) | claude-backend | claude-backend | ✅ | P1 | T-0035 |
-| T-0059 | Merge identity check: commit e-mails must be noreply (F1, optional) | claude-devops | — | ⬜ | P3 | T-0013 |
+| T-0059 | Merge identity check: commit e-mails must be noreply (F1, optional) | claude-devops | — | ✅ | P3 | T-0013 |
 | T-0060 | Today's date also in the mobile menu (<640px) | claude-web | claude-web | ✅ | P3 | T-0050 |
 | T-0061 | CI job runs the restore drill when migrations or roles.sql change | claude-devops | — | ✅ | P1 | T-0048 |
 | T-0062 | IaC guard hardening: G6/G10 text-check gaps + T-0047 review notes | claude-devops | — | ⬜ | P2 | T-0047 |
@@ -81,12 +81,15 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0065 | Private-paths guard v2: remaining gaps after T-0057 | claude-devops | — | ⬜ | P2 | T-0057 |
 | T-0066 | Dockerfile pin follow-ups: lines before `# syntax=`, pin .dockerignore | claude-devops | — | ⬜ | P3 | T-0043 |
 | T-0067 | Bootstrap path follow-ups: G11 covers states:* on the deploy role, README step 7 wording, EventBridge pattern tests | claude-devops | — | ⬜ | P2 | T-0049 — before T-0024 apply |
-| T-0068 | Supply chain: cargo-deny (git/registry sources, advisories, licenses) in CI | claude-devops | — | ⬜ | P2 | T-0013 |
+| T-0068 | Supply chain: cargo-deny (git/registry sources, advisories, licenses) in CI | claude-devops | — | ✅ | P2 | T-0013 |
 | T-0069 | New-release migrations run before the services roll (blocker for STAGING_DEPLOY_ENABLED) | claude-devops | — | ✅ | P1 | T-0053, T-0049 |
 | T-0070 | Production deploy workflow; no SHA in public /health (A1) | claude-devops | — | ⬜ | P2 | T-0046, T-0069, T-0071 |
 | T-0071 | Exec-role + deploy-staging follow-ups (#90/#91 notes) | claude-devops | — | ⬜ | P2 | T-0063, T-0053 |
-| T-0072 | Bootstrap/migrate image built with the release (unblocks T-0069 guard) | claude-backend (+ claude-devops) | — | ⬜ | P1 | T-0052, T-0069 |
+| T-0072 | Bootstrap/migrate image built with the release (unblocks T-0069 guard) | claude-backend (+ claude-devops) | — | ✅ | P1 | T-0052, T-0069 |
 | T-0073 | T-0069 follow-ups (guard test gaps, hash scope, naming) | claude-devops | — | ⬜ | P3 | T-0069 |
+| T-0074 | roles.sql + app DB ownership work with a non-superuser RDS master (blocks first RDS bootstrap) | claude-db | — | ⬜ | P1 | T-0072, T-0049 |
+| T-0075 | Bootstrap-migrate image to ECR (repo, artifact, push; CI acceptance run) | claude-devops | — | ⬜ | P1 | T-0072, T-0053 |
+| T-0076 | bootstrap-migrate refuses system databases as the target | claude-backend | — | ⬜ | P3 | T-0072 |
 
 ## Dependency graph (Phase 1)
 
