@@ -1,0 +1,276 @@
+import type { TFunction } from 'i18next';
+import { useId } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
+import { Input, Select } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
+import { toLatinDigits } from '@/lib/digits';
+import { CHOICES, type SettingView, i18nKeyOf, timeZoneKey, timeZones, weekdaysFrom } from './settingsModel';
+
+/** Integer field text → number when it is a whole number (Arabic-Indic digits converted), else the text. */
+export function integerInput(text: string): number | string {
+  const value = toLatinDigits(text).trim();
+  return /^-?[0-9]+$/.test(value) ? Number(value) : value;
+}
+
+type Translate = TFunction<'admin'>;
+
+/** A setting value as words, in the active language (for "Default: …" and read-only values). */
+export function formatSettingValue(t: Translate, key: string, value: unknown): string {
+  if (value === null || value === undefined) return t('settings.value.none');
+  const choice = CHOICES[key];
+  if (choice && typeof value === 'string') return t(`settings.value.${choice.i18n}.${value}`, { defaultValue: value });
+  if (key === 'work.week_start' && typeof value === 'number') return t(`settings.weekday.${value}`);
+  if (key === 'work.weekend_days' && Array.isArray(value)) {
+    if (value.length === 0) return t('settings.value.none');
+    return value.map((day) => t(`settings.weekday.${String(day)}`)).join(t('settings.list_separator', { defaultValue: ', ' }));
+  }
+  if (typeof value === 'boolean') return t(`settings.value.${String(value)}`);
+  if (Array.isArray(value)) return value.join(', ');
+  return String(value);
+}
+
+interface SettingControlProps {
+  setting: SettingView;
+  value: unknown;
+  isDefault: boolean;
+  /** Week start currently shown (orders the weekend chips). */
+  weekStart: number;
+  readOnly: boolean;
+  /** Error code from the server (`INVALID_VALUE`, `OUT_OF_RANGE`…). */
+  errorCode?: string;
+  onChange: (value: unknown) => void;
+  onRestoreDefault: () => void;
+}
+
+/** One setting: label, description, control, default, "changed" marker and restore (ux/02 §4). */
+export function SettingControl({
+  setting,
+  value,
+  isDefault,
+  weekStart,
+  readOnly,
+  errorCode,
+  onChange,
+  onRestoreDefault,
+}: SettingControlProps) {
+  const { t, i18n } = useTranslation('admin');
+  const id = useId();
+  const descId = `${id}-desc`;
+  const metaId = `${id}-meta`;
+  const errorId = `${id}-error`;
+  const known = i18nKeyOf(setting.key);
+  const label = t(`settings.key.${known}.label`, { defaultValue: setting.key });
+  const description = t(`settings.key.${known}.desc`, { defaultValue: '' });
+  const describedBy = [description ? descId : null, metaId, errorCode ? errorId : null].filter(Boolean).join(' ');
+  const invalid = errorCode ? true : undefined;
+  const common = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid, disabled: readOnly };
+  const radioLike = (CHOICES[setting.key]?.values.length ?? 0) > 1;
+  const groupLike = radioLike || setting.key === 'work.weekend_days';
+
+  const control = renderControl();
+
+  const meta = (
+    <p id={metaId} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <span>{t('settings.default', { value: formatSettingValue(t, setting.key, setting.default_value) })}</span>
+      {!isDefault ? (
+        <span className="rounded-badge border border-info-border bg-info-bg px-2 py-0.5 font-medium text-info-fg">
+          {t('settings.changed')}
+        </span>
+      ) : null}
+    </p>
+  );
+
+  const body = (
+    <>
+      {description ? (
+        <p id={descId} className="text-sm text-muted-foreground">
+          {description}
+        </p>
+      ) : null}
+      {control}
+      <div className="flex flex-wrap items-center gap-3">
+        {meta}
+        {!isDefault && !readOnly ? (
+          <Button type="button" variant="link" size="sm" className="h-auto px-0" onClick={onRestoreDefault}>
+            {t('settings.reset_default')}
+            <span className="sr-only">: {label}</span>
+          </Button>
+        ) : null}
+      </div>
+      {errorCode ? (
+        <p id={errorId} className="text-xs font-medium text-danger-fg">
+          {t(`settings.error.${errorCode}`, { defaultValue: t('settings.error.generic') })}
+        </p>
+      ) : null}
+    </>
+  );
+
+  if (groupLike) {
+    return (
+      <fieldset
+        className="flex flex-col gap-2 border-b border-border pb-6 last:border-b-0"
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
+        data-setting={setting.key}
+      >
+        <legend className="mb-1 font-medium">{label}</legend>
+        {body}
+      </fieldset>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2 border-b border-border pb-6 last:border-b-0" data-setting={setting.key}>
+      <label htmlFor={id} className="font-medium">
+        {label}
+      </label>
+      {body}
+    </div>
+  );
+
+  function renderControl() {
+    const choice = CHOICES[setting.key];
+    if (choice && choice.values.length > 1) {
+      return (
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          {choice.values.map((option) => (
+            <label key={option} className="inline-flex min-h-(--control-height) items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name={id}
+                value={option}
+                checked={value === option}
+                disabled={readOnly}
+                onChange={() => onChange(option)}
+                className="size-4 accent-primary"
+              />
+              {t(`settings.value.${choice.i18n}.${option}`)}
+            </label>
+          ))}
+        </div>
+      );
+    }
+    if (choice) {
+      return (
+        <Select {...common} value={String(value)} onChange={(event) => onChange(event.target.value)} className="max-w-sm">
+          {choice.values.map((option) => (
+            <option key={option} value={option}>
+              {t(`settings.value.${choice.i18n}.${option}`)}
+            </option>
+          ))}
+        </Select>
+      );
+    }
+    if (setting.key === 'general.timezone') {
+      return (
+        <Select
+          {...common}
+          value={String(value)}
+          onChange={(event) => onChange(event.target.value)}
+          className="max-w-sm"
+        >
+          {timeZones(String(value)).map((zone) => {
+            const key = `settings.tz.${timeZoneKey(zone)}`;
+            const city = i18n.exists(key, { ns: 'admin' }) ? t(key as never) : null;
+            return (
+              <option key={zone} value={zone} dir={city ? undefined : 'ltr'}>
+                {city ? `${city} (${zone})` : zone}
+              </option>
+            );
+          })}
+        </Select>
+      );
+    }
+    if (setting.key === 'work.week_start') {
+      return (
+        <Select
+          {...common}
+          value={String(value)}
+          onChange={(event) => onChange(Number(event.target.value))}
+          className="max-w-sm"
+        >
+          {[1, 2, 3, 4, 5, 6, 7].map((day) => (
+            <option key={day} value={day}>
+              {t(`settings.weekday.${day}`)}
+            </option>
+          ))}
+        </Select>
+      );
+    }
+    if (setting.key === 'work.weekend_days') {
+      const selected = new Set(Array.isArray(value) ? (value as number[]) : []);
+      return (
+        <div className="flex flex-wrap gap-2">
+          {weekdaysFrom(weekStart).map((day) => {
+            const on = selected.has(day);
+            return (
+              <button
+                key={day}
+                type="button"
+                aria-pressed={on}
+                disabled={readOnly}
+                onClick={() => {
+                  const next = new Set(selected);
+                  if (on) next.delete(day);
+                  else next.add(day);
+                  onChange([...next].sort((a, b) => a - b));
+                }}
+                className={cn(
+                  'inline-flex h-(--control-height) items-center rounded-badge border px-4 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60',
+                  on
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-input bg-card text-foreground hover:bg-accent',
+                )}
+              >
+                {t(`settings.weekday.${day}`)}
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+    if (setting.value_type === 'INTEGER') {
+      return (
+        <Input
+          {...common}
+          // Text + numeric keyboard, not type="number": a number input empties itself on Arabic-Indic
+          // digits; here they are converted to 0–9. A non-integer stays text and the server rejects it.
+          type="text"
+          inputMode="numeric"
+          dir="ltr"
+          autoComplete="off"
+          value={value === null || value === undefined ? '' : String(value)}
+          onChange={(event) => onChange(integerInput(event.target.value))}
+          className="max-w-40 tabular-nums"
+        />
+      );
+    }
+    if (setting.value_type === 'STRING') {
+      return (
+        <Input
+          {...common}
+          value={typeof value === 'string' ? value : ''}
+          onChange={(event) => onChange(event.target.value)}
+          className="max-w-sm"
+        />
+      );
+    }
+    if (setting.value_type === 'BOOLEAN') {
+      return (
+        <input
+          {...common}
+          type="checkbox"
+          checked={value === true}
+          onChange={(event) => onChange(event.target.checked)}
+          className="size-5 accent-primary"
+        />
+      );
+    }
+    // A list setting the screen doesn't know yet: shown, not editable.
+    return (
+      <p id={id} className="text-sm">
+        {t('settings.other_value', { value: formatSettingValue(t, setting.key, value) })}
+      </p>
+    );
+  }
+}

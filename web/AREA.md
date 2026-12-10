@@ -12,16 +12,19 @@ data; every rule lives in the API. It reaches the API only through the generated
 |------|-----------|------------------|
 | `index.html` → `src/main.tsx` | boot: creates i18n + the API client, renders `<AppProviders><App/></AppProviders>` | the browser |
 | `src/app/providers.tsx` | `AppProviders({ i18n, apiClient })`: i18n, Radix direction, Motion (reduced motion), `AppErrorBoundary`, `ApiClientProvider` | every test that renders the app |
-| `src/app/App.tsx` | page routes (each page a `lazy()` chunk), `LoadingState` as the chunk fallback | — |
+| `src/app/App.tsx` | `ROUTES` path → page (each page a `lazy()` chunk), `routeFor` (unknown path → NotFoundPage), `LoadingState` as the chunk fallback | routing tests |
+| `src/app/router.tsx` | minimal History-API router (T-0096): `usePathname`, `navigate`, `Link`, `isCurrentPath` — no router dependency | App, NavLinks, pages |
 | `src/app/i18n.ts` | `createI18n()`, `LOCALE_STORAGE_KEY` (`datropix.locale`), keeps `<html lang dir>` in step | tests, LanguageSwitcher |
 | `src/app/layout/` | AppShell, SideNav (inline-start), MobileNav drawer (today's date below `sm`, T-0060), NavLinks, TopBar (TodayDate from `sm` + ApiStatus + LanguageSwitcher) | every page |
-| `src/components/ui/` | shadcn primitives adapted to tokens + logical CSS | all components |
-| `src/components/states/` | `LoadingState`, `EmptyState`, `ErrorState`, `DeniedState`, `StaleNotice`, `errorMessage` (T-0038) | every future screen |
+| `src/components/ui/` | shadcn primitives adapted to tokens + logical CSS; `dialog.tsx` (centered `DialogContent`, inline-end `DrawerContent`), `field.tsx` (`Field`, `Input`, `Select`, `InlineMessage`) (T-0096) | all components |
+| `src/components/states/` | `LoadingState`, `EmptyState`, `ErrorState`, `DeniedState`, `StaleNotice`, `errorMessage` (T-0038); `ApiFailureState` (403 → denied, else error) + `SaveFailureMessage` (T-0096) | every future screen |
 | `src/components/common/` | `LanguageSwitcher`, `ApiStatus`, `TodayDate` (today in Hijri + Gregorian, T-0050; `placement` `topbar` from `sm` / `menu` below `sm`, T-0060) | TopBar, MobileNav |
 | `src/lib/api.tsx` | `createWebApiClient`, `ApiClientProvider`, `useApiClient()` — the ONLY way to call the API | every future screen |
 | `src/lib/apiHealth.ts` | `checkApiHealth`, `useApiHealth` (`/health`, T-0026) | ApiStatus |
+| `src/lib/apiResult.ts` | `callApi` (folds HTTP + network failures into `ApiFailure`: unauthenticated / denied / error), `useApiLoad` (loading → ready / failed, reload) (T-0096) | every screen that loads data |
+| `src/lib/permissions.tsx` | `PermissionsProvider`, `usePermissions().can(code)`, `PERMISSION` codes; unknown = allowed, server decides (UI hiding is convenience only) (T-0096) | admin screens |
 | `src/lib/date.ts` | `useDateFormatters()` over `@datropix/date-utils` + the user's display settings; `useTodayCivilDate()` (Saudi time, turns over at midnight) | any screen that shows a date |
-| `src/modules/<module>/` | one folder per product module (today: `home`) | — |
+| `src/modules/<module>/` | one folder per product module: `home` (+ NotFoundPage), `company` (`/admin/company`), `settings` (`/admin/settings`), `audit` (`/admin/audit`) (T-0096) | — |
 | `lint-rules/` | ESLint plugin `datropix` (`logical-properties-only`, `no-hardcoded-design-values`) + Stylelint config | `npm run lint` |
 | `scripts/check-built-css.js`, `scripts/check-bundle-budget.js` | build guards (no physical CSS shipped; JS chunk ≤ 500 kB) | `npm run build` |
 | `vite.config.ts` | `@` alias, dev/preview proxy of `/health` + `/v1` to `WEB_API_PROXY_TARGET` | developers |
@@ -47,7 +50,7 @@ data; every rule lives in the API. It reaches the API only through the generated
 - **Call a new endpoint:** the contract changes first (claude-backend, `contracts/openapi.yaml`), regenerate
   `packages/api-client`, then call it via `useApiClient()`; test with `createStubApiClient` (`src/test/apiStub.ts`) —
   a real client with a stubbed network layer, never a mock of the client.
-- **Add a string:** add the same key to `packages/i18n/locales/ar/common.json` and `en/common.json` (the i18n test fails
+- **Add a string:** add the same key to `packages/i18n/locales/ar/<ns>.json` and `en/<ns>.json` (`common` shell, `admin` company admin) (the i18n test fails
   if they differ); Arabic copy reviewed by claude-ux.
 - **Add a shadcn component:** copy from shadcn new-york, replace `pl/pr/left/right` with `ps/pe/start/end`, radius with
   `rounded-input`/`rounded-card`, colors with semantic tokens; lint must pass with no disables.

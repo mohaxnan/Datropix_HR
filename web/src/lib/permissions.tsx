@@ -1,0 +1,41 @@
+import { createContext, type ReactNode, useContext } from 'react';
+
+/**
+ * What the signed-in user may do, by permission code (`module.resource.action`, spec §2).
+ *
+ * UI HIDING IS CONVENIENCE ONLY (spec §6): the server checks every call and answers 403; screens
+ * show the denied state on 403 whatever this says. Until identity (T-0093) exposes the caller's
+ * permissions, nothing is known → every action is offered and the server decides.
+ * Part B of T-0096 wires the real list.
+ */
+export interface Permissions {
+  /** `false` only when the permission is KNOWN to be missing. */
+  readonly can: (code: string) => boolean;
+}
+
+export const UNKNOWN_PERMISSIONS: Permissions = { can: () => true };
+
+/** A known list of granted permission codes (tests; later the session's list). */
+export function grantedPermissions(codes: Iterable<string>): Permissions {
+  const granted = new Set(codes);
+  return { can: (code) => granted.has(code) };
+}
+
+const PermissionsContext = createContext<Permissions>(UNKNOWN_PERMISSIONS);
+
+export function PermissionsProvider({ value, children }: { value: Permissions; children: ReactNode }) {
+  return <PermissionsContext.Provider value={value}>{children}</PermissionsContext.Provider>;
+}
+
+export function usePermissions(): Permissions {
+  return useContext(PermissionsContext);
+}
+
+/** Permission codes used by the company admin screens (contract T-0092 operation descriptions). */
+export const PERMISSION = {
+  companyRead: 'platform.company.read',
+  companyUpdate: 'platform.company.update',
+  settingsRead: 'platform.settings.read',
+  settingsUpdate: 'platform.settings.update',
+  auditRead: 'platform.audit.read',
+} as const;
