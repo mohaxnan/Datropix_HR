@@ -488,6 +488,10 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 (T-0085) — private-content.sha256 regenerated (97 → 99 hashes, private head 97e70f7); canonical copies
+  now pass a strict char gate (no BOM/CR/non-ASCII, no comment exception) inside checkCanonical/checkDockerignore,
+  +8 tests (58); CI.md test counts + bootstrap path. deploy-staging.yml already had the bootstrap path. Lesson: the
+  `C:/dev/Datropix_HR-wt` path is blocked in some sessions → use `.claude/worktrees/<name>` from the start.
 - 2026-12-10 (T-0065 + T-0066) — private-paths v2 (16 new fixtures, all bypassed old guard; content hash layer
   97 hashes; PR history mode; full main history clean) + Dockerfile directive rule (old accepted 5/7 seeds) and
   .dockerignore pin. 180/180 guard tests, actionlint clean. One push, 2 stacked PRs, not merged.

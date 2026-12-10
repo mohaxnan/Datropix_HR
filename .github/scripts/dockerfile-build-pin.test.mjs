@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  charsetErrors, checkCanonical, checkDockerignore, dockerfileCharsetErrors, dockerignoreLines, parserDirectives,
+  canonicalCopyErrors, charsetErrors, checkCanonical, checkDockerignore, dockerfileCharsetErrors, dockerignoreLines,
+  parserDirectives,
 } from './dockerfile-build-pin.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -195,6 +196,44 @@ test('Dockerfile: readable non-ASCII text in an ordinary comment line stays cosm
   assert.deepEqual(checkCanonical(real.replace('WORKDIR /build', '# \u{645}\u{644}\u{627}\u{62D}\u{638}\u{629} — \u{628}\u{646}\u{627}\u{621}\nWORKDIR /build'), canon), []);
   assert.deepEqual(dockerfileCharsetErrors(real), []);
   assert.deepEqual(charsetErrors(realIgnore, '.dockerignore'), []);
+});
+
+// T-0085 (claude-security note on #142): the committed canonical copies pass the same gate, with no exception.
+test('canonical copies: both committed copies pass the strict gate (no BOM, LF only, printable ASCII + tab)', () => {
+  assert.deepEqual(canonicalCopyErrors(canon, 'canonical Dockerfile copy'), []);
+  assert.deepEqual(canonicalCopyErrors(canonIgnore, 'canonical .dockerignore copy'), []);
+});
+
+const CANON_SEEDS = [
+  ['C1 U+200B inside an instruction', (t) => t.replace('WORKDIR /build', 'WORKDIR /build\u{200B}'), CHAR_ERR],
+  ['C2 bidi override', (t) => t.replace('WORKDIR /build', '\u{202E}WORKDIR /build'), CHAR_ERR],
+  ['C3 Cyrillic look-alike letter', (t) => t.replace('WORKDIR', 'W\u{41E}RKDIR'), CHAR_ERR],
+  ['C4 readable non-ASCII text (no comment exception in a copy)', (t) => `${t}# \u{645}\u{644}\u{627}\u{62D}\u{638}\u{629}\n`, CHAR_ERR],
+  ['C5 BOM at byte 0', (t) => `\u{FEFF}${t}`, /starts with a BOM/],
+  ['C6 CRLF line ends', (t) => t.replace(/\n/g, '\r\n'), /contains a CR/],
+];
+for (const [name, edit, want] of CANON_SEEDS) {
+  test(`canonical copies: refused — ${name}`, () => {
+    const badCanon = edit(canon);
+    assert.notEqual(badCanon, canon, 'seed did not change the copy');
+    assert.match(checkCanonical(real, badCanon).join('\n'), want);
+    const ignoreSeed = edit(canonIgnore.replace(/^\*$/m, 'WORKDIR /build'));
+    assert.match(checkDockerignore(realIgnore, ignoreSeed).join('\n'), want);
+  });
+}
+
+test('canonical copies CLI: --check / --check-ignore exit 1 when the copy carries a hidden character', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dockercanon-'));
+  const c = join(dir, 'canon.txt');
+  writeFileSync(c, canon.replace('--release', '--release\u{200B}'));
+  const r = run(['--check', DOCKERFILE, '--canonical', c]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, CHAR_ERR);
+  const ci = join(dir, 'canon-ignore.txt');
+  writeFileSync(ci, `\u{FEFF}${canonIgnore}`);
+  const ri = run(['--check-ignore', IGNORE, '--canonical', ci, '--dockerfile', DOCKERFILE]);
+  assert.equal(ri.status, 1, ri.stdout + ri.stderr);
+  assert.match(ri.stdout, /starts with a BOM/);
 });
 
 test('character gate CLI: --check / --check-ignore exit 1, --print / --print-ignore refuse (exit 1, nothing printed)', () => {

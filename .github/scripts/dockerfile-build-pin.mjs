@@ -155,6 +155,18 @@ export function charsetErrors(text, what, commentLine = () => false) {
 }
 
 /**
+ * Character gate for a committed canonical copy (T-0085, claude-security note on #142). A canonical copy is what
+ * --print / --print-ignore write: no BOM, LF line ends, no comment lines, every byte printable ASCII or tab. It gets
+ * NO exception at all (stricter than the live files), so a reviewer reading the copy sees exactly the bytes the live
+ * file is compared with — no invisible character, look-alike letter or bidi control can hide in it.
+ */
+export function canonicalCopyErrors(text, what) {
+  if (text.charCodeAt(0) === 0xfeff) return [`${what} starts with a BOM (a canonical copy is written by --print: no BOM)`];
+  if (text.includes('\r')) return [`${what} contains a CR (a canonical copy is written by --print: LF line ends only)`];
+  return charsetErrors(text, what);
+}
+
+/**
  * Dockerfile character gate: only comment lines AFTER the first instruction use the comment rule. Lines before it
  * (the directive area — where a look-alike such as `# sуntax=` with a Cyrillic у could pass for a directive to a
  * reader while Docker reads a plain comment) stay strict.
@@ -240,7 +252,8 @@ export function checkDockerignore(ignoreText, canonicalFileText, perDockerfile =
   if (perDockerfile) {
     errors.push(`${perDockerfile} exists: BuildKit reads it INSTEAD of the pinned .dockerignore; remove it`);
   }
-  const charErrors = charsetErrors(ignoreText, '.dockerignore');
+  const charErrors = [...charsetErrors(ignoreText, '.dockerignore'),
+    ...canonicalCopyErrors(canonicalFileText, 'canonical .dockerignore copy')];
   if (charErrors.length) return [...errors, ...charErrors]; // fail closed: never compare normalised text
   const got = dockerignoreLines(ignoreText);
   const want = fileLines(canonicalFileText);
@@ -268,7 +281,8 @@ const fileLines = (text) => text.split(/\r?\n/).filter((l, i, a) => !(l === '' &
  * error naming the first difference.
  */
 export function checkCanonical(dockerfileText, canonicalFileText) {
-  const charErrors = dockerfileCharsetErrors(dockerfileText);
+  const charErrors = [...dockerfileCharsetErrors(dockerfileText),
+    ...canonicalCopyErrors(canonicalFileText, 'canonical Dockerfile copy')];
   if (charErrors.length) return charErrors; // fail closed: never compare normalised text
   const directiveErrors = parserDirectives(dockerfileText).errors;
   if (directiveErrors.length) return directiveErrors;
