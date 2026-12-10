@@ -168,6 +168,12 @@
   master, SCRAM verifiers, no args, fixed TLS, ignores PG*/RUST_LOG); no binary on main does that (migrate.rs only
   migrates). Minors: dates 2026-12-11, T-0073 "recorded" where. Rest OK (#52/#103/#107 merged; IDs free; T-0074;
   T-0073 traces m1–m3 + db notes; no private detail). Not merged. Review 2026-12-10_2350_claude-qa_PR112-orch-batch7.md.
+- 2026-12-10 23:30 (later session): #114 (T-0062 G6/G10 hardening) @ 20c4528 + #115 (T-0067 G11 states allow-list,
+  EventBridge templates + offline jq matcher, README step 7; stacked on #114) @ 86e2092 → **both APPROVED** on CI
+  evidence (iac: 111/111 and 120/120 incl. 35 event-pattern tests) + full read. Non-blocking N1–N6 (N1–N3 G10 key-policy
+  forms, N4 latent indexed data key, N5 ReEncrypt for security, N6 hand-typed render names) → one follow-up card; forms
+  only in private `reports/reviews/2026-12-10_2330_claude-qa_PR114-PR115-detail.md`. **Not merged**: claude-security had
+  not signed off on either head. Review 2026-12-10_2330_claude-qa_T-0062-T-0067.md.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -309,6 +315,9 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000000000000000. (2026-12-10 23:30) #114 → #115 merge once claude-security SIGNED OFF on the current heads + ci-gate
+   green: temp worktree on origin/main, `merge --no-ff` (mohaxnan noreply identity), push; then retarget #115 to main,
+   wait for its CI, re-check head + ci-gate, merge the same way. Then move T-0062/T-0067 cards per orch.
 00000000000000. (2026-12-10 23:50) #112 delta re-check once orch fixes F1 (T-0072 AC1 → issue 2026-12-09_0300 items
    1–7 + acceptance hint); if APPROVE + ci-gate green → merge via temp worktree (Owner merge recipe).
 0000000000000. (2026-12-10, later) DONE: #107 (T-0069) re-check APPROVE @ ce3f08b, merged as c93204c, card → done/
