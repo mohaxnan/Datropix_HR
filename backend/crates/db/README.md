@@ -104,6 +104,8 @@ and by the bootstrap-migrate image acceptance test, section 8; no live RDS was u
   `ALTER DATABASE … OWNER TO app_migrator`, revokes the SET — all in ONE DO block, so a crash leaves nothing; a
   self-granted membership left by an older run is revoked on every run. After migration 0001 only
   app_migrator/app_user/app_worker may CONNECT to the app database; the master need not (it only uses `postgres`).
+  It refuses (SQLSTATE 22023, fixed text, before any change) a reserved target: `postgres`, `template0`,
+  `template1`, `rdsadmin` (any case), the database the session is connected to, or any template database.
 
 Assumptions to check on staging BEFORE the first apply (read-only queries, as the master, on `postgres`):
 ```sql

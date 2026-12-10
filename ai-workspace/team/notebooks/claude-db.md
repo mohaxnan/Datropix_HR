@@ -171,3 +171,6 @@
   policy recorded in docs PR (branch `db/t0069-signoff`, worktree `C:\dev\Datropix_HR-wt\claude-db-t0069`).
 - 2026-12-10: T-0074 (roles.sql + app DB owner for a non-superuser RDS master); worktree claude-db-t0074; minimal
   binary change allowed, claude-backend reviews; push once at the end; no BOARD edit; no merge; no AWS.
+- 2026-12-11: T-0074 fix round: security R1 (refuse reserved DBs in app_database.sql) → done, back to REVIEW.
+  Lesson: a script that hands over ownership by name must deny-list reserved/template/connected DBs FIRST.
+  Test DB on default :55432 (testing.rs DEFAULT_ADMIN_URL) avoids env-var prefixes the sandbox blocks.

@@ -12,6 +12,11 @@
 -- itself SET for this one statement. All of it is ONE DO block = one transaction: the self-GRANT, the
 -- owner change and the REVOKE commit together or not at all — a crash leaves no membership behind.
 -- A self-granted membership left by an older, non-atomic version is revoked on every run.
+--
+-- Reserved databases are refused FIRST, before anything changes (security review R1 on PR #123): the
+-- maintenance database `postgres`, `template0`/`template1`, the RDS admin database `rdsadmin` (names
+-- compared case-insensitively), the database this session is connected to, and any template database.
+-- A misconfigured URL must never hand one of these to app_migrator. Fixed text: the name is not echoed.
 
 DO $app_database$
 DECLARE
@@ -21,6 +26,13 @@ DECLARE
     owner_oid oid;
     self_grant boolean;
 BEGIN
+    IF pg_catalog.lower(target) IN ('postgres', 'template0', 'template1', 'rdsadmin')
+       OR target = pg_catalog.current_database()
+       OR EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = target AND datistemplate) THEN
+        RAISE EXCEPTION 'app_database.sql: the app database name is a reserved database'
+            USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+
     IF migrator IS NULL THEN
         RAISE EXCEPTION 'app_database.sql: role app_migrator does not exist (run roles.sql first)'
             USING ERRCODE = 'undefined_object';

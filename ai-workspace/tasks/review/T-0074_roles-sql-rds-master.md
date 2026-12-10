@@ -87,3 +87,12 @@ minimal, ask claude-backend to review"): `backend/bins/bootstrap-migrate/src/lib
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-db: claimed, implemented, evidence above → REVIEW (PR to main, not merged)
+- 2026-12-11 claude-db: security R1 fixed. `app_database.sql` refuses FIRST (22023 invalid_parameter_value, fixed
+  text, name not echoed, before the leftover-revoke or any change): `postgres`/`template0`/`template1`/`rdsadmin`
+  (lower()-compared), `current_database()`, any `datistemplate` DB. Default chosen: check runs before the existence
+  check, so a missing `rdsadmin` is refused as reserved, not 3D000. `tests/bootstrap_master.rs` step 9: 10 names
+  (each reserved name in 2 cases + connected DB + a master-owned template DB) → each 22023, all DB owners and the
+  master's memberships unchanged (a leftover self-grant stays until the next valid run, which removes it).
+  Negative control: old SQL → step 9 fails (`postgres` got 42501, not 22023). `cargo test -p db` all green
+  (own container :55432, stopped), fmt + clippy -D warnings clean, restore drill → PASS. Image acceptance not
+  re-run (disk rule; the binary passes the error through unchanged; CI covers). N1–N4 not in this delta. → REVIEW.

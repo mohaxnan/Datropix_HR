@@ -16,7 +16,13 @@ const APP_DATABASE_SQL: &str = include_str!("../bootstrap/app_database.sql");
 
 /// Fixed synthetic names (static SQL only); removed at the start and at the end. One statement each:
 /// DROP DATABASE cannot run inside the implicit transaction of a multi-statement query.
-const CLEANUP: [&str; 3] = [
+const CLEANUP: [&str; 5] = [
+    "DO $c$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_database WHERE datname = 't0074_template_db') THEN
+            ALTER DATABASE t0074_template_db IS_TEMPLATE false;
+        END IF;
+    END $c$",
+    "DROP DATABASE IF EXISTS t0074_template_db WITH (FORCE)",
     "DROP DATABASE IF EXISTS t0074_app_db WITH (FORCE)",
     "DROP DATABASE IF EXISTS t0074_foreign_db WITH (FORCE)",
     "DO $c$ BEGIN
@@ -248,6 +254,76 @@ async fn a_createrole_createdb_master_runs_the_bootstrap_sql_and_every_failure_i
         app_database_as_master(&mut conn, "t0074_no_such_db").await,
         Err("3D000".into())
     );
+
+    // 9. Reserved databases are refused before anything changes (security R1): every reserved name, in
+    //    any case (checked before existence, so a missing `rdsadmin` is refused too), the connected
+    //    database and a template database the master owns. A leftover self-grant stays untouched by a
+    //    refused run (nothing changes at all); owners stay as they were.
+    exec(
+        &mut conn,
+        "CREATE DATABASE t0074_template_db OWNER t0074_rds_master IS_TEMPLATE true",
+    )
+    .await
+    .unwrap();
+    let current: String = sqlx::query_scalar("SELECT current_database()::text")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    exec(
+        &mut conn,
+        "GRANT app_migrator TO t0074_rds_master WITH INHERIT FALSE, SET TRUE GRANTED BY t0074_rds_master",
+    )
+    .await
+    .unwrap();
+    let reserved = [
+        "postgres",
+        "POSTGRES",
+        "template0",
+        "Template0",
+        "template1",
+        "TEMPLATE1",
+        "rdsadmin",
+        "RdsAdmin",
+        current.as_str(),
+        "t0074_template_db",
+    ];
+    for name in reserved {
+        let before: Vec<(String, String)> = sqlx::query_as(
+            "SELECT datname::text, pg_get_userbyid(datdba)::text FROM pg_database ORDER BY 1",
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(
+            app_database_as_master(&mut conn, name).await,
+            Err("22023".into()),
+            "app_database.sql must refuse the reserved database `{name}`"
+        );
+        let after: Vec<(String, String)> = sqlx::query_as(
+            "SELECT datname::text, pg_get_userbyid(datdba)::text FROM pg_database ORDER BY 1",
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(
+            before, after,
+            "a refused run changed a database owner (`{name}`)"
+        );
+        assert_eq!(
+            master_in_migrator(&mut conn).await.len(),
+            2,
+            "a refused run changed memberships (`{name}`)"
+        );
+    }
+    assert_eq!(
+        owner(&mut conn, "t0074_template_db").await,
+        "t0074_rds_master"
+    );
+    // The next valid run cleans the leftover up.
+    app_database_as_master(&mut conn, "t0074_app_db")
+        .await
+        .unwrap();
+    assert_eq!(master_in_migrator(&mut conn).await, ADMIN_ONLY);
 
     cleanup(&mut conn).await;
     sqlx::query("SELECT pg_advisory_unlock($1)")
