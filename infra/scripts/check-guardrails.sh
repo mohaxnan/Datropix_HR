@@ -4,7 +4,8 @@
 #
 # What it enforces (CONSTRAINTS §4/§6, ADR-0004, PDPL Phase 1):
 #   G0 fail closed on Terraform text the rules cannot read: no *.tf.json / override.tf / *_override.tf /
-#      *.tofu(.json) file under infra/, and every block header is canonical ASCII after canon() (T-0062 round 3)
+#      *.tofu(.json) file under infra/, and every block header is canonical ASCII after canon() (T-0062 round 3);
+#      every path under infra/ is [A-Za-z0-9._/-] only and no *.tf file has a UTF-8 BOM (T-0062 round 4)
 #   G1 staging is declared synthetic-only and its region is UAE (me-central-1) or a listed KSA code
 #   G2 no connector secret (HR system / ClickUp / Drive) is declared or referenced in staging
 #   G3 staging seed data may only come from a path containing "synthetic"
@@ -134,6 +135,20 @@ hcl_strip_raw() {
 hits=$(find "$root" -not -path '*/.terraform/*' \( -name '*.tf.json' -o -name 'override.tf' -o -name '*_override.tf' \
          -o -name '*.tofu' -o -name '*.tofu.json' \) -print 2>/dev/null || true)
 [ -z "$hits" ] || bad G0 "Terraform file form the guardrails do not read (JSON syntax / override / OpenTofu) — use plain *.tf:
+$hits"
+# (c) Every path under infra/ (and the infra dir argument itself) uses only [A-Za-z0-9._/-] (LC_ALL=C). The rules
+#     below iterate `for f in $(tf_files)`: a space / tab / newline splits a path and a glob character (* ? [)
+#     expands it, so the file is silently never read, while Terraform loads it (T-0062 round 4, review R3 / Q1).
+#     find -name tests each path component (every directory is visited too); a newline in a name is caught
+#     because the bracket expression matches it.
+case "$root" in *[!A-Za-z0-9._/-]*) bad G0 "infra dir path has a character outside [A-Za-z0-9._/-]: $root" ;; esac
+hits=$(LC_ALL=C find "$root" -mindepth 1 -name .terraform -prune -o -name '*[!A-Za-z0-9._-]*' -print 2>/dev/null || true)
+[ -z "$hits" ] || bad G0 "path with a character outside [A-Za-z0-9._/-] (the rules split / glob-expand it and never read it) — rename it:
+$hits"
+# (d) No UTF-8 byte-order mark in a *.tf file: HCL strips a leading BOM, but it hides line 1 from every
+#     ^-anchored rule (claude-security round 3, N-BOM). find -exec: no path splitting.
+hits=$(tf_files -exec env LC_ALL=C grep -l $'\xef\xbb\xbf' {} + 2>/dev/null || true)
+[ -z "$hits" ] || bad G0 "UTF-8 byte-order mark in a Terraform file (hides the first line from the rules) — save without BOM:
 $hits"
 # (b) After canonicalisation every block header is ASCII `keyword "label" ["label"] {` (dynamic: any indent).
 #     A header canon() could not parse (escape in a quoted label, non-ASCII identifier, …) is valid Terraform

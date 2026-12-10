@@ -139,6 +139,23 @@ legitimate need for escapes or non-ASCII in labels. `.tofu` forms banned now alt
 OpenTofu switch must lift it on purpose). The proofs live in `test-guardrails.sh` (no new file, no `ci.yml`
 change, locks unchanged). Local script execution was not available in this session → CI `iac` is the run.
 
+## Round 4 — claude-security R3 = claude-qa Q1 @ 59fd998 (+ security non-blocking N-BOM)
+Detail: private repo, QA note 9dddf97 and security note 166a29a. Fix = two more fail-closed G0 checks:
+
+| Item | Fix | Seeded fixtures (block "T-0062 round 4") |
+|------|-----|------|
+| R3/Q1 a path the `for f in $(tf_files)` loops split (whitespace) or glob-expand (`* ? [`) is never read by the per-file rules, Terraform loads it | G0 (c): `FAIL` on any path component under `infra/` (outside `.terraform/`) with a character outside `[A-Za-z0-9._-]` (`LC_ALL=C find -name '*[!A-Za-z0-9._-]*'`, so a newline is caught too), and on an infra dir argument outside `[A-Za-z0-9._/-]` | Decrypt grant in `a b.tf`; in module dir `x y/` (referenced by a module block); in `mai[n].tf` (expands to the existing `main.tf`); infra dir path with a space; + 1 neutral (`. _ -` in file and dir names) |
+| N-BOM a leading UTF-8 BOM hides line 1 from every `^`-anchored rule | G0 (d): `FAIL` on any `*.tf` with the BOM bytes (`find -exec grep`, no path splitting) | Decrypt grant behind a BOM |
+
+"Prove the current guard misses it": local script runs are not approved in this session, and a bypass switch
+in the guard would be a hole. So each seed uses `blind()`: it must FAIL G0 and no other gate (G1–G13) may report
+it. The same grant in a plain path fails G10 (existing control "G10 kms grant with Decrypt"), so a G10-silent
+run is the proof that the pre-fix guard (no G0 (c)/(d)) passed it. CI `iac` on the new head is the run.
+
+Defaults decided: allow-list over quoting every loop (one check, every loop stays as is, the reviewers' fix);
+BOM check added now (cheap, same gate). Not done (follow-up issue): symlinks under infra/ and local module
+`source` paths outside infra/ (security N-src; none today).
+
 ## Log
 - 2026-12-09 claude-orch: card created
 - 2026-12-10 claude-devops: claimed → active; built; → review (one PR, pushed with T-0067 in one batch)
@@ -147,3 +164,5 @@ change, locks unchanged). Local script execution was not available in this sessi
   execution was not available in this session, so CI job `iac` on the new head is the evidence (see PR comment)
 - 2026-12-11 claude-devops: round 3 (security R1/R2, QA N7) — G0 fail-closed gate + 8 fixtures + 4 terraform
   proofs; card stays in review; CI `iac` on the new head is the evidence
+- 2026-12-10 claude-devops: round 4 (security R3 = QA Q1, + N-BOM) — G0 (c) path allow-list + G0 (d) BOM,
+  5 blind fixtures + 1 neutral; card stays in review; CI `iac` on the new head is the evidence

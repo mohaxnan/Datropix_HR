@@ -286,6 +286,38 @@ expect 1 "G0 OpenTofu-only .tofu file" "$d"; rm -rf "$d"
 d=$(fresh); printf '\nresource"aws_db_instance""n8"{\n  identifier        = "x"\n  storage_encrypted = true\n}\ndata   aws_iam_policy_document   n9 {\n  source_policy_documents = [\n    data.aws_iam_policy_document.n10.json,\n  ]\n}\ndata "aws_iam_policy_document" "n10" {\n  dynamic   statement {\n    for_each = []\n    content {\n      actions   = ["s3:GetObject"]\n      resources = ["*"]\n      condition {\n        test     = "StringEquals"\n        variable = "aws:PrincipalTag/team"\n        values   = ["x"]\n      }\n    }\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
 expect 0 "G0 neutral: unspaced / identifier headers, keyword-led attributes and list items" "$d"; rm -rf "$d"
 
+# T-0062 round 4 (claude-security R3 = claude-qa Q1, security N-BOM): paths the `for f in $(tf_files)` loops split
+# or glob-expand, and a leading BOM. Each seed is the G10 (d) Decrypt grant (control: "G10 kms grant with Decrypt"
+# above fails G10). blind() requires FAIL G0 AND no FAIL from any other gate: that is the proof the pre-fix guard
+# (no G0 (c)/(d)) passed the seed, because no other rule saw the grant.
+grant='resource "aws_kms_grant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n'
+blind() { # blind <name> <dir>
+  expect 1 "$1" "$2"
+  if grep -qE '^FAIL G([1-9]|1[0-9]):' <<<"$out"; then failn=$((failn+1)); echo "FAIL $1: another gate saw the seed, so it does not prove the pre-fix miss"; echo "$out" | sed 's/^/     /'
+  else pass=$((pass+1)); echo "ok   $1: no rule but G0 saw it (pre-fix guard passed it)"; fi
+}
+d=$(fresh); printf "$grant" > "$d/envs/staging/a b.tf"
+blind "G0 kms grant in a file whose name has a space" "$d"; rm -rf "$d"
+
+d=$(fresh); mkdir -p "$d/envs/staging/x y"; printf "$grant" > "$d/envs/staging/x y/main.tf"
+printf '\nmodule "probe" {\n  source = "./x y"\n}\n' >> "$d/envs/staging/main.tf"
+blind "G0 kms grant in a module directory whose name has a space" "$d"; rm -rf "$d"
+
+# glob character: `mai[n].tf` expands to the existing main.tf, so the seeded file itself is never read
+d=$(fresh); printf "$grant" > "$d/envs/staging/mai[n].tf"
+blind "G0 kms grant in a file whose name has a glob character" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\xef\xbb\xbf'"$grant" > "$d/envs/staging/probe.tf"
+blind "G0 kms grant behind a UTF-8 BOM" "$d"; rm -rf "$d"
+
+d=$(fresh); mv "$d" "$d a"; expect 1 "G0 infra dir path has a space" "$d a"; rm -rf "$d a"
+
+# Neutral: names with every allowed punctuation (. _ -) in file and directory, compliant content.
+d=$(fresh); mkdir -p "$d/modules/platform/sub-dir_v2.x"
+printf 'resource "aws_db_instance" "n11" {\n  identifier        = "x"\n  storage_encrypted = true\n}\n' > "$d/modules/platform/probe-1_v2.x.tf"
+printf 'variable "n12" {\n  type = string\n}\n' > "$d/modules/platform/sub-dir_v2.x/main.tf"
+expect 0 "G0 neutral: . _ - in file and directory names" "$d"; rm -rf "$d"
+
 # R1/R2 proof that the G0 forms are real Terraform (review: "confirm with terraform validate"): same label and
 # file shapes on the built-in terraform_data resource (no provider download, no credentials). Runs where
 # terraform is installed (CI job iac); skipped elsewhere.
