@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (claude-backend, 2026-12-10; branch task/T-0094-access-crate stacked on task/T-0092-tenancy-audit-crates, PR #180) |
+| Status | DONE (merged #196 2026-12-11; Owner sign-off PROTOCOL §7; S3 → T-0107) |
 | Priority | P1 |
 | Depends on | T-0090, T-0092 |
 | Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |

@@ -48,7 +48,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | 19 | GitHub secret scanning + push protection; "keep my email private" + "block pushes that expose my email" | — (hardening) | repo settings |
 | 20 | Restrict GitHub Environment `staging` to `main` before `STAGING_DEPLOY_ENABLED` | first staging deploy | infra/README.md |
 | 21 | Claim the `@datropix` npm scope | supply chain | claude-devops report 2026-12-08 (npm scope) |
-| 22 | Old merge commits in public history carry a personal e-mail: accept or rewrite history | — | private repo |
+| 22 | Old merge commits in public history carry a personal e-mail: accept or rewrite history (also merge commit 7745b8d of #199, 2026-12-10 — merged by an agent session without the noreply identity) | — | private repo |
 | 23 | Interviews for the domain model and module specs | T-0019, T-0021 | — |
 | 24 | Legal review before any external customer | T-0003 | private repo |
 | 25 | Ask GitHub Support to purge an orphaned commit that still opens by its SHA (security detail; low risk — runtime controls cover it). Same request as the old PR #16 comment revision | — | private repo |
@@ -58,6 +58,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | 29 | O1 — separate `app_auth` login role for identity writes (recommended before the first external tenant) | none for v1 | decisions/ADR-0002 A2.6 |
 | ~~30~~ | DECIDED 2026-12-12 (Owner) ACCEPTED — Accept ADR-0016 SSO design (T-0097, PR #171; design only) | SSO build (later) | decisions/ADR-0016 |
 | ~~31~~ | DECIDED 2026-12-10 (Owner) ACCEPTED — ADR-0017 identity via Keycloak + CONSTRAINTS §4 amendment (Keycloak = non-Rust server #2, self-hosted KSA, pinned ≥ 26.8.2) (O-K4; O-K1–O-K3 and residuals R1–R8 accepted with the ADR) | identity build (T-0091/93/95/99 reduced; T-0102–T-0105) | decisions/ADR-0017 |
+| ~~32~~ | DECIDED 2026-12-11 (Owner) SIGNED OFF — PROTOCOL §7 sign-offs: #180 T-0092 (audit), #191 T-0041 part 1 (RLS test suite), #196 T-0094 (permissions); all merged | — | PRs #180, #191, #196 |
 
 ## Ready to start now (no blockers)
 
