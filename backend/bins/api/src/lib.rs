@@ -19,8 +19,8 @@ pub fn build_router(database: Database) -> Router {
     middleware::apply(routes::router(database))
 }
 
-/// [`build_router`] with another permission check than the deny-all default (tests, and the
-/// access crate's implementation once T-0094 wires it in `main`).
+/// [`build_router`] with another permission check than the role-based default
+/// ([`access::RoleAccess`]); for tests.
 pub fn build_router_with_access(
     database: Database,
     access: std::sync::Arc<dyn access::AccessControl>,

@@ -42,6 +42,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/access/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every permission code the API checks (the rows of the roles matrix).
+         * @description Permission: `platform.role.read`.
+         */
+        get: operations["listPermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The company's roles with the permission codes each grants.
+         * @description Permission: `platform.role.read`.
+         */
+        get: operations["listRoles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The company's users (memberships) with their roles, oldest first.
+         * @description Permission: `platform.user.read`. Ids, status and roles only; names and e-mail addresses come
+         *     from the identity endpoints (T-0096).
+         */
+        get: operations["listUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/users/{membership_id}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a user a role with a data scope.
+         * @description Permission: `platform.role.assign` (scope ALL). The caller must hold every permission of the
+         *     role under a scope covering the requested one, and only an owner assigns `owner`; otherwise
+         *     403. 404 when the membership is not one of the company's; 400 names invalid fields
+         *     (`role_code` UNKNOWN_ROLE, `legal_entity_id` REQUIRED / NOT_ALLOWED / UNKNOWN, `scope`
+         *     NOT_AVAILABLE for ORG_UNIT); 409 CONFLICT `role_code` ALREADY_ASSIGNED. Audited
+         *     (`access.role_assignment.create`) with a security alert (`security_alert.role_assignment.create`).
+         */
+        post: operations["assignRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/users/{membership_id}/roles/{role_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a role from a user.
+         * @description Same permission and rules as assigning. 404 when the user does not hold the role; 409
+         *     CONFLICT `role_code` LAST_OWNER when it is the company's last active owner. Audited
+         *     (`access.role_assignment.delete`) with a security alert (`security_alert.role_assignment.delete`).
+         */
+        delete: operations["unassignRole"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/audit/events": {
         parameters: {
             query?: never;
@@ -398,6 +506,26 @@ export interface components {
          * @enum {string}
          */
         LegalEntityStatus: "ACTIVE" | "INACTIVE";
+        /** @description One user of the company. */
+        Member: {
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            membership_id: string;
+            /** @description Roles held, sorted by role code. */
+            roles: components["schemas"]["RoleAssignment"][];
+            status: components["schemas"]["MembershipStatus"];
+            /** Format: uuid */
+            user_id: string;
+        };
+        MemberPage: {
+            items: components["schemas"]["Member"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description Status of a membership in this company.
+         * @enum {string}
+         */
+        MembershipStatus: "ACTIVE" | "SUSPENDED";
         /**
          * Format: int64
          * @description Amount in halalas (1 SAR = 100 halalas), signed 64-bit integer. Never a decimal.
@@ -411,12 +539,77 @@ export interface components {
             /** @description Pass as `cursor` to get the next page. Null exactly when has_more is false. */
             next_cursor: string | null;
         };
+        PermissionListResponse: {
+            /** @description Sorted by code. */
+            permissions: components["schemas"]["PermissionView"][];
+        };
+        /** @description One entry of the permission catalog. */
+        PermissionView: {
+            /** @description `module.resource.action`. */
+            code: string;
+            /** @description English description; the UI shows a translated label by code. */
+            description: string;
+            module: string;
+        };
         /** @description A civil date from a document. The Gregorian value always; the Hijri value as written when calendar_source is HIJRI, null otherwise. */
         RecordedDate: {
             calendar_source: components["schemas"]["CalendarSource"];
             gregorian: components["schemas"]["CivilDate"];
             hijri: null | components["schemas"]["HijriDate"];
         };
+        /** @description One role held by a membership. */
+        RoleAssignment: {
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            legal_entity_id: string | null;
+            /** Format: uuid */
+            membership_id: string;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            role_code: string;
+            scope: components["schemas"]["ScopeKind"];
+        };
+        RoleAssignmentInput: {
+            /**
+             * Format: uuid
+             * @description Required when `scope` is LEGAL_ENTITY, otherwise omitted or null.
+             */
+            legal_entity_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Required when `scope` is ORG_UNIT, otherwise omitted or null.
+             */
+            org_unit_id?: string | null;
+            /** @description Code of one of the company's roles. */
+            role_code: string;
+            scope: components["schemas"]["ScopeKind"];
+        };
+        RoleListResponse: {
+            /** @description Default roles first (owner, hr_admin, hr_officer, manager, employee), then others by code. */
+            roles: components["schemas"]["RoleView"][];
+        };
+        /** @description A role of the company with the permission codes it grants. */
+        RoleView: {
+            /** @description Stable code, e.g. `owner`, `hr_admin`. */
+            code: string;
+            /** Format: uuid */
+            id: string;
+            /** @description A default role (cannot be deleted or renamed). */
+            is_system: boolean;
+            name_ar: string;
+            name_en: string;
+            /** @description Sorted permission codes. */
+            permissions: string[];
+        };
+        /**
+         * @description The data a role assignment applies to: ALL = the whole company · LEGAL_ENTITY = one legal
+         *     entity and its people · ORG_UNIT = one org unit and the units below · TEAM = the holder's
+         *     reports (manager chain) · SELF = the holder's own data.
+         * @enum {string}
+         */
+        ScopeKind: "ALL" | "LEGAL_ENTITY" | "ORG_UNIT" | "TEAM" | "SELF";
         SettingChange: {
             key: string;
             /** @description The new value; null or absent restores the default. */
@@ -514,6 +707,163 @@ export interface operations {
                 content: {
                     "application/json": Record<string, never>;
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The permission catalog. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionListResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's roles with their permissions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleListResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listUsers: {
+        parameters: {
+            query?: {
+                /** @description The previous page's `page.next_cursor`; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the company's users (memberships) with their roles, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assignRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleAssignmentInput"];
+            };
+        };
+        responses: {
+            /** @description The new role assignment. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleAssignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unassignRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The role was removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {

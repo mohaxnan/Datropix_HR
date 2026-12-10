@@ -2,7 +2,9 @@
 //! Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use access::{AccessControl, Caller, DenyAll, Permission, Principal, RequireFuture};
+use access::{
+    AccessControl, Caller, DataScope, DenyAll, Grants, GrantsFuture, Permission, Principal,
+};
 use audit::RequestMeta;
 use db::TenantTx;
 use db::testing::TestDb;
@@ -18,33 +20,33 @@ use uuid::Uuid;
 struct AllowAll;
 
 impl AccessControl for AllowAll {
-    fn require<'a>(
+    fn grants<'a>(
         &'a self,
         _tx: &'a mut TenantTx,
         _principal: &'a Principal,
         _permission: Permission,
-    ) -> RequireFuture<'a> {
-        Box::pin(async { Ok(()) })
+    ) -> GrantsFuture<'a> {
+        Box::pin(async { Ok(Grants::new([DataScope::All])) })
     }
 }
 
-/// Grants only the listed permissions.
+/// Grants only the listed permissions (scope ALL).
 struct Only(&'static [Permission]);
 
 impl AccessControl for Only {
-    fn require<'a>(
+    fn grants<'a>(
         &'a self,
         _tx: &'a mut TenantTx,
         _principal: &'a Principal,
         permission: Permission,
-    ) -> RequireFuture<'a> {
+    ) -> GrantsFuture<'a> {
         let allowed = self.0.contains(&permission);
         Box::pin(async move {
-            if allowed {
-                Ok(())
+            Ok(if allowed {
+                Grants::new([DataScope::All])
             } else {
-                Err(access::AccessDenied)
-            }
+                Grants::none()
+            })
         })
     }
 }

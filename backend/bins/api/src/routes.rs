@@ -10,12 +10,13 @@
 
 pub mod audit;
 pub mod health;
+pub mod roles;
 pub mod tenancy;
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use access::{AccessControl, DenyAll};
+use access::{AccessControl, Registry, RoleAccess};
 use axum::Router;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::Method;
@@ -37,9 +38,19 @@ pub struct AppState {
     pub openapi: Arc<utoipa::openapi::OpenApi>,
     /// The api's connection pool (role `app_user`).
     pub database: Database,
-    /// The permission check every service calls (deny-all until T-0094 provides the real one).
+    /// The permission check every service calls ([`RoleAccess`] in production).
     pub access: Arc<dyn AccessControl>,
+    /// Every module's permission declarations ([`PERMISSION_REGISTRY`]).
+    pub registry: Registry,
 }
+
+/// The permission declarations of every module the api serves. A new module adds its
+/// `PERMISSIONS` here (and its codes to the catalog migration).
+pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    ::tenancy::PERMISSIONS,
+    ::audit::PERMISSIONS,
+]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
 pub fn documented() -> OpenApiRouter<AppState> {
@@ -61,10 +72,15 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(tenancy::get_settings, tenancy::update_settings))
         .routes(routes!(tenancy::list_feature_flags))
         .routes(routes!(audit::list_audit_events))
+        .routes(routes!(roles::list_permissions))
+        .routes(routes!(roles::list_roles))
+        .routes(routes!(roles::list_users))
+        .routes(routes!(roles::assign_role))
+        .routes(routes!(roles::unassign_role))
 }
 
-/// The routes of [`documented`], ready to serve (without the shared middleware). Every permission
-/// check is denied ([`DenyAll`]).
+/// The routes of [`documented`], ready to serve (without the shared middleware), with the
+/// role-based permission check ([`RoleAccess`]).
 pub fn router(database: Database) -> Router {
     finish(documented(), database)
 }
@@ -74,10 +90,10 @@ pub fn router_with_access(database: Database, access: Arc<dyn AccessControl>) ->
     finish_with_access(documented(), database, access)
 }
 
-/// Turns documented routes into the served router (deny-all permission check); see
+/// Turns documented routes into the served router (role-based permission check); see
 /// [`finish_with_access`]. Public so tests can prove the guard.
 pub fn finish(routes: OpenApiRouter<AppState>, database: Database) -> Router {
-    finish_with_access(routes, database, Arc::new(DenyAll))
+    finish_with_access(routes, database, Arc::new(RoleAccess))
 }
 
 /// Turns documented routes into the served router: the undocumented-route guard, the standard
@@ -104,6 +120,7 @@ pub fn finish_with_access(
             openapi: Arc::new(document),
             database,
             access,
+            registry: PERMISSION_REGISTRY,
         })
 }
 

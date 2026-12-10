@@ -2,7 +2,7 @@
 //! cursor-paginated (ADR-0005 rule 2). Reads run in the caller's tenant transaction (RLS) and
 //! filter on `tenant_id` too (ADR-0002 §6).
 
-use access::{Caller, Permission};
+use access::{Caller, DefaultRole, Permission, PermissionDef};
 use chrono::{DateTime, TimeZone, Utc};
 use db::Database;
 use kernel::{AppError, FieldError, PageInfo, PageRequest, Timestamp};
@@ -13,6 +13,13 @@ use uuid::Uuid;
 
 /// Read the audit log (OWNER and HR_ADMIN by default, spec §2 / UX 02 §5).
 pub const AUDIT_READ: Permission = Permission::new("platform.audit.read");
+
+/// Every permission this crate checks, with its default roles (OWNER holds every permission).
+pub const PERMISSIONS: &[PermissionDef] = &[PermissionDef {
+    permission: AUDIT_READ,
+    description: "View the company's audit log",
+    roles: &[DefaultRole::HrAdmin],
+}];
 
 /// Who performed an audited action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

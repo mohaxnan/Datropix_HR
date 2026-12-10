@@ -2,7 +2,9 @@
 //! role + RLS). Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use access::{AccessControl, Caller, DenyAll, Permission, Principal, RequireFuture};
+use access::{
+    AccessControl, Caller, DataScope, DenyAll, Grants, GrantsFuture, Permission, Principal,
+};
 use audit::{
     Action, Actor, ActorKind, AuditEvent, AuditFilter, RequestMeta, SECURITY_ALERT, redact,
 };
@@ -15,13 +17,13 @@ use uuid::Uuid;
 struct AllowAll;
 
 impl AccessControl for AllowAll {
-    fn require<'a>(
+    fn grants<'a>(
         &'a self,
         _tx: &'a mut TenantTx,
         _principal: &'a Principal,
         _permission: Permission,
-    ) -> RequireFuture<'a> {
-        Box::pin(async { Ok(()) })
+    ) -> GrantsFuture<'a> {
+        Box::pin(async { Ok(Grants::new([DataScope::All])) })
     }
 }
 

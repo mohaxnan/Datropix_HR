@@ -1,16 +1,33 @@
 [package]
 name = "access"
-description = "Layer 1 platform: roles, permissions, data scopes. Until T-0094: only the permission-check seam with a deny-all default."
+description = "Layer 1 platform: permission registry, default roles, role assignments with data scopes, require(permission, scope)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Derives utoipa schemas for the DTOs used in the published API contract.
+openapi = ["dep:utoipa", "kernel/openapi"]
+# Fixtures for other crates' tests: catalog seeding, members with roles (synthetic data only).
+test-util = []
+
 [dependencies]
+chrono = { workspace = true }
 db = { workspace = true }
 kernel = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
+
+[dev-dependencies]
+access = { path = ".", features = ["test-util"] }
+db = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

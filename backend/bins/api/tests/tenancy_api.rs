@@ -8,7 +8,7 @@ mod common;
 
 use std::sync::Arc;
 
-use access::{AccessControl, Permission, Principal, RequireFuture};
+use access::{AccessControl, DataScope, Grants, GrantsFuture, Permission, Principal};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::Request;
@@ -44,13 +44,13 @@ const OPERATIONS: [(&str, &str); 10] = [
 struct AllowAll;
 
 impl AccessControl for AllowAll {
-    fn require<'a>(
+    fn grants<'a>(
         &'a self,
         _tx: &'a mut TenantTx,
         _principal: &'a Principal,
         _permission: Permission,
-    ) -> RequireFuture<'a> {
-        Box::pin(async { Ok(()) })
+    ) -> GrantsFuture<'a> {
+        Box::pin(async { Ok(Grants::new([DataScope::All])) })
     }
 }
 

@@ -12,7 +12,8 @@ Write and read the append-only audit log of one tenant.
 |------|-------|-------|
 | `record`, `Actor`, `RequestMeta`, `AuditEvent`, `Action`, `SECURITY_ALERT` | `src/lib.rs` | in the caller's `TenantTx`; error → caller must not commit |
 | `redact::{prepare, is_denied_key, REDACTED, CHANGED}` | `src/redact.rs` | changed fields only; credential deny-list on key segments |
-| `list`, `AuditFilter`, `AuditEventView`, `AuditEventPage`, `AUDIT_READ` | `src/query.rs` | static SQL with optional filters, keyset cursor `(occurred_at, id)` |
+| `list`, `AuditFilter`, `AuditEventView`, `AuditEventPage`, `AUDIT_READ`, `PERMISSIONS` | `src/query.rs` | static SQL with optional filters, keyset cursor `(occurred_at, id)`; `PERMISSIONS` = registry declaration (T-0094) |
+| `AccessChangeLog` | `src/access_log.rs` | implements `access::ChangeLog` (T-0094): each role change → its audit row + a `security_alert.*` row; unit test keeps the codes equal to `access::AccessAction` |
 
 ## 3. Invariants
 | # | Invariant | Guarded by |

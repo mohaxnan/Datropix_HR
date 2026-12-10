@@ -1,0 +1,76 @@
+# T-0094 — Backend: `access` crate — permission codes, default roles, `require(permission, scope)`
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 2 — Platform core (wave 1) |
+| Role | claude-backend |
+| Owner | claude-backend |
+| Status | ACTIVE (claude-backend, 2026-12-12; branch task/T-0094-access-crate stacked on task/T-0092-tenancy-audit-crates) |
+| Priority | P1 |
+| Depends on | T-0090, T-0092 |
+| Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |
+| File locks | `backend/crates/access/**`, `backend/bins/api/src/routes/{roles,permissions}*`, `backend/bins/api/src/routes.rs`, `backend/bins/api/src/middleware.rs`, `backend/bins/api/src/openapi.rs`, `contracts/openapi.yaml` (hot spots, one active card at a time; no Cargo.toml lock — member created by T-0092) |
+| Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
+
+## Goal
+Fine-grained `module.resource.action` permissions grouped into per-tenant roles (spec §2) and checked in the service layer.
+
+Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/PHASE2_PLATFORM_CORE.md`, `architecture/domain-model.md` §1, `architecture/module-boundaries.md` (layer 1), ADR-0002 (RLS), ADR-0013 (field encryption), threat model T-0040.
+
+## Acceptance criteria
+- [ ] Permission registry in code (each crate declares its codes); default roles OWNER, HR_ADMIN, HR_OFFICER, MANAGER, EMPLOYEE seeded per new tenant
+- [ ] `require(permission, scope)` with scopes ALL / LEGAL_ENTITY / ORG_UNIT / TEAM / SELF; deny by default
+- [ ] Role/permission/assignment changes audited (via `audit`) and raise a security alert event for new admin/role change
+- [ ] A permission-matrix test harness other crates reuse: every role × every registered endpoint (expected allow/deny table)
+- [ ] PLATFORM_ADMIN cannot read tenant HR data by default
+- [ ] All T-0040 threat model `ai-workspace/reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md` §3 ACs under D2.4 apply (AC-I1 role-escalation matrix: nobody grants a permission they do not hold)
+- [ ] API: list roles + permissions, assign/unassign a role on a membership; list users of the tenant (for T-0096)
+- [ ] Defines the `access` trait T-0092 calls (replaces its deny-all default)
+- [ ] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md
+- [ ] Synthetic data only; nothing applied to AWS
+
+## Decisions (claude-backend, 2026-12-12 — defaults chosen for speed, reviewers please challenge)
+- D1 **Dependency direction.** `audit` depends on `access` (it checks `platform.audit.read`), so `access` cannot call
+  `audit::record`. `access` defines a `ChangeLog` port; `audit::AccessChangeLog` implements it (actor + request
+  meta bound by the caller). Each role change → its audit row + a `security_alert.*` row, same transaction.
+- D2 **`require(permission, scope)`** = `Caller::require_for(tx, P, &Target)`; `Caller::require(tx, P)` (used by
+  T-0092) means scope = whole company and is satisfied only by an ALL grant. Trait reshaped: `AccessControl::grants`
+  returns every scope the caller holds P under (lookup error = 500, never a silent deny); coverage logic lives in one
+  place (`scope.rs`). Target kinds: Tenant / LegalEntity / Subject (membership, legal entity, org-unit path, manager
+  chain — filled by the module owning the data, Phase 4).
+- D3 **Registry.** Each crate exports `PERMISSIONS: &[PermissionDef]` (code, English description, default roles;
+  OWNER implicit = every code). The api's `PERMISSION_REGISTRY` lists the modules (access, tenancy, audit). The
+  `permissions` catalog rows need a claude-db migration → issue `reports/issues/2026-12-12_0300_T-0094-permission-catalog-migration.md`
+  (exact SQL inside). Tests seed the catalog themselves (`access::testing::seed_catalog`).
+- D4 **Default policy** (table in `backend/crates/access/README.md`, enforced by `bins/api/tests/permission_matrix.rs`):
+  settings.update and role.assign OWNER only (settings hold MFA/session/password policy); HR_ADMIN reads/edits company
+  + legal entities, reads settings, audit, roles, users; HR_OFFICER reads company + settings; MANAGER/EMPLOYEE get
+  nothing yet (their codes come with the HR modules).
+- D5 **Escalation (AC-I1)** `roles::ensure_can_grant` (public, for identity's invite T-0093): every permission of the
+  role must be held by the caller under a scope that covers the requested scope (ALL covers all; LEGAL_ENTITY/ORG_UNIT
+  only the same id; TEAM/SELF cover no grant to others); OWNER only by an OWNER. Same rule for removal. The last ACTIVE
+  owner assignment cannot be removed (409 LAST_OWNER; owner rows locked FOR UPDATE first).
+- D6 **Deny by default.** No grant without: membership of the principal's own user, status `active`, an assignment,
+  a role row, a role_permissions row. Read fresh per request (AC-S5 for suspended members). PLATFORM_ADMIN has no
+  membership → holds nothing (tested). ORG_UNIT assignments refused (400 NOT_AVAILABLE) until org units exist.
+- D7 **API** (`/v1/access/*`, tag access): GET permissions, GET roles, GET users (memberships + roles, paginated; no
+  names/emails — global identity is not readable by app_user, T-0096 adds them), POST users/{membership_id}/roles,
+  DELETE users/{membership_id}/roles/{role_code}. Scope is required on assign (no silent default).
+- D8 **Default roles** seeded/aligned by `roles::sync_system_roles(tx, registry, log)` (idempotent; adds/removes codes
+  of system roles; audited `access.system_role.sync`). Caller = tenant creation (T-0099).
+- D9 Lock note: beyond `access/**` + api files, this card touched T-0092's own crates minimally (same author, stacked
+  branch): `tenancy/src/lib.rs` + `audit/src/query.rs` (PERMISSIONS as `PermissionDef`), new `audit/src/access_log.rs`,
+  test doubles in tenancy/audit/api tests (trait reshape), `backend/README.md` row, `audit/AREA.md` rows.
+
+## Follow-ups (not in this card)
+- claude-db: catalog migration (issue above) + then a catalog == registry test in api tests.
+- T-0093: session middleware inserts `Principal`; invite uses `ensure_can_grant`; re-auth ≤ 5 min before role changes (G7).
+- T-0096: names/emails in the users list; deactivate = membership status only (AC-U1).
+- T-0099: call `sync_system_roles` at tenant creation; platform principal separate (AC-T4).
+- Custom role builder (spec §11, late Phase 2): create/rename/delete non-system roles.
+
+## Log
+- 2026-12-11 claude-orch: card created
+- 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
+- 2026-12-12 claude-backend: claimed; branch task/T-0094-access-crate stacked on task/T-0092-tenancy-audit-crates
+  (PR #180 in review); worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0094; own Postgres 127.0.0.1:55494.

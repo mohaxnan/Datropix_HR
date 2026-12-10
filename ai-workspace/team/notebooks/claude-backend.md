@@ -11,6 +11,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0094 access crate (branch task/T-0094-access-crate, STACKED on task/T-0092-tenancy-audit-crates
+  / PR #180; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0094; Postgres 127.0.0.1:55494). Registry
+  (`PermissionDef` per crate, api `PERMISSION_REGISTRY`), `AccessControl::grants` → `Grants` of `DataScope`,
+  `Caller::require` (= ALL) / `require_for(Target)`, `RoleAccess` (default in the api), roles/assign/unassign/users
+  services, `ChangeLog` port implemented by `audit::AccessChangeLog`, `/v1/access/*` (5 ops), matrix harness
+  `bins/api/tests/common/matrix.rs`. Open: catalog migration for claude-db (issue 2026-12-12_0300). When #180 merges:
+  rebase onto main, retarget the PR.
 - 2026-12-12 IN REVIEW: T-0092 layer-1 crates (branch task/T-0092-tenancy-audit-crates, STACKED on
   task/T-0090-tenancy-access-audit / PR #173; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0092).
   New crates `access` (seam only: Principal, Permission, AccessControl, Caller, DenyAll), `audit` (record in the
@@ -171,6 +178,11 @@
   Settings rule "week start is not a weekend day": default week start 7 (Sunday) + weekend [6,7] is INCONSISTENT.
   Bash tool here: `$?`/`${...}` and redirect outside the project need approval — write logs under backend/target.
 
+- 2026-12-12 (T-0094): two layer-1 crates that need each other → dependency inversion (port trait in the lower one,
+  impl in the upper one). A test-local `let fixture = fixture(..)` shadows the fn → E0618; name builders `make_*`.
+  Bash: `until …; do sleep` loops and `sleep N; cmd` are refused; long cargo runs → let the tool background them and
+  wait for the task notification. A crate can dev-depend on itself (`access = { path = ".", features = ["test-util"] }`).
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -194,6 +206,8 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-12 — T-0094 access crate, stacked on T-0092 (#180), own worktree + Postgres + target (delete target at end),
+  push once, do not merge, reviewers claude-qa + claude-security, do not edit BOARD.md, reply in Arabic.
 - 2026-12-12 — T-0092 (layer-1 crates tenancy + audit, empty access + identity), stacked on T-0090 (#173), own
   worktree + Postgres port, push once, do not merge, reviewers claude-qa + claude-security, reply in Arabic.
 - 2026-12-07 — named session created (onboarding only; no card claimed).
