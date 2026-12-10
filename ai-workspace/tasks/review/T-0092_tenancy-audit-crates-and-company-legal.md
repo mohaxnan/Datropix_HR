@@ -44,9 +44,10 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - D4 **Settings (spec §7)**, ISO weekdays 1=Mon…7=Sun: `general.timezone` Asia/Riyadh (IANA shape check, no tz DB),
   `general.currency` SAR only, `general.default_language` ar|en (ar), `display.calendar` HIJRI_FIRST|GREGORIAN_FIRST|BOTH
   (BOTH), `display.digits` WESTERN|ARABIC_INDIC (WESTERN), `work.week_start` 7, `work.weekend_days` [5,6],
-  `work.weekly_hours` 48 (1–48), `security.session_idle_minutes` 30 (5–240), `security.session_absolute_minutes` 720
-  (60–1440), `security.mfa_policy` ADMINS|ALL_USERS (OWNER/HR_ADMIN always), `security.password_min_length` 12 (12–128).
-  Cross-key: idle ≤ absolute; week start not a weekend day. PATCH is all-or-nothing; `value: null` restores the default;
+  `work.weekly_hours` 48 (1–48), `security.session_idle_minutes` 30 (5–60), `security.session_absolute_minutes` 720
+  (60–1440) — both per spec §13 G4 (idle 5–60 min, absolute 1–24 h; security B1), `security.mfa_policy` ADMINS|ALL_USERS (OWNER/HR_ADMIN always), `security.password_min_length` 12 (12–128).
+  Cross-key: idle ≤ absolute (unreachable through the API with the G4 bounds; kept as defence in depth); week start
+  not a weekend day. PATCH is all-or-nothing; `value: null` restores the default;
   setting the default value = restore (a stored row always differs from the default); one audit event per changed key.
   Password policy beyond min length waits for UX Q3.
 - D5 **Legal entities**: list (cursor, oldest first) / get / create (201) / full replace (PUT); no delete (status
@@ -61,7 +62,10 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   stored when it is a UUID; client IP not yet (needs trusted-proxy rule, issue F7). `list`: filters actor/entity
   type+id/action/from/to, newest first, keyset cursor `(occurred_at, id)` in microseconds.
 - D8 **Security alert** = audit row whose action is `security_alert.<resource>.<verb>` (`audit::SECURITY_ALERT`
-  category); no mutation of this card is a spec §9 alert, so none is emitted yet.
+  category). ORCH DECISION (security N4, PR #180): a change to any `security.*` setting (session timeouts, MFA
+  policy, password min length) is audited as `security_alert.setting.update` INSTEAD of `tenancy.setting.update`
+  (one row per changed key, same tx, same before/after) — `settings::audit_action`. Every change counts, not only
+  weakening ones (simple, no judgement in code). No other mutation of this card is a spec §9 alert.
 - D9 **Permission codes** (seeded by T-0094, issue F8): `platform.company.read/update`, `platform.settings.read/update`,
   `platform.audit.read`. Permission is checked FIRST (before validation) so a denied caller learns nothing.
 - D10 **Lock additions** (new files only, no overlap): `backend/crates/access/**`, `backend/crates/identity/**`,
@@ -73,7 +77,7 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 | AC | Status here |
 |----|-------------|
 | A1 INSERT-only audit | met by T-0090 (0010 grants + trigger); this crate only INSERTs/SELECTs |
-| A2 same tx, forced failure rolls back | **met** — `tenancy_db.rs::a_failed_audit_insert_rolls_the_mutation_back` (settings, legal entity, profile) |
+| A2 same tx, forced failure rolls back | **met** — `tenancy_db.rs::a_failed_audit_insert_rolls_the_mutation_back` (settings, legal-entity create + update, profile) |
 | A3 no credential values; PII encrypted | **met for credentials** (deny-list, `redact.rs` tests + `audit_db.rs` table scan); PII ciphertext deferred (no crypto yet; this card's data holds no PII) → F5 |
 | A4 shred definer | deferred → F1 (claude-db, needs G6) |
 | A5 hash chain (optional) | deferred → F3 |
@@ -102,6 +106,14 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
    (`packages/api-client/src`).
 4. Synthetic data only (`Synthetic …`, 700000000x, documentation IP 192.0.2.10). No migration change; nothing applied to AWS.
 
+5. Fix round 1 (2026-12-12, Postgres 17.6 container `backend-t0092fix-pg` on 127.0.0.1:55493):
+   `cargo test --locked -p tenancy -p audit -p api` — tenancy unit 12 (new `session_bounds_follow_spec_g4`,
+   `security_settings_are_audited_as_security_alerts`), `tenancy_db.rs` 7/7, audit unit 10 + `audit_db.rs` 4,
+   api unit 9 + all api test binaries incl. `tenancy_api.rs` 3/3 — 0 failed. `cargo clippy -p tenancy -p audit
+   --all-targets --all-features -D warnings` clean; `cargo fmt --check` clean; `npm --prefix contracts/tools run
+   check`: "Contract check OK … client up to date". Full `--workspace` run not repeated (only tenancy/contract text
+   changed); CI covers it.
+
 Not verified locally: CI run on the PR head (after push). New dependencies: none (utoipa feature `uuid` enabled).
 
 ## Log
@@ -109,3 +121,7 @@ Not verified locally: CI run on the PR head (after push). New dependencies: none
 - 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
 - 2026-12-12 claude-backend: claimed (active), stacked on T-0090 @ d0ba796
 - 2026-12-12 claude-backend: crates + API + contract + tests + docs; all local checks green → REVIEW (claude-qa + claude-security)
+- 2026-12-12 claude-backend: fix round 1 (claude-security #180): B1 idle bound 5–60 per spec §13 G4 + boundary tests
+  (unit `session_bounds_follow_spec_g4`, DB 61/1441 refused, 60/1440 accepted); N2 legal-entity update added to the
+  AC-A2 rollback test; N4 orch decision → `security.*` changes audited as `security_alert.setting.update` (D8).
+  N1/N3/N5 not in scope (N3/N5 → T-0093). Stays REVIEW.

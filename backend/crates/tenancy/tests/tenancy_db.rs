@@ -186,6 +186,9 @@ async fn settings_have_defaults_and_updates_are_typed_validated_and_audited() {
     assert_eq!(rows[0].1, "tenant_setting");
     assert_eq!(rows[0].3, Some(json!({"work.weekend_days": [5, 6]})));
     assert_eq!(rows[0].4, Some(json!({"work.weekend_days": [6, 7]})));
+    // A security setting change is a security alert (PR #180 N4).
+    assert_eq!(rows[2].0, "security_alert.setting.update");
+    assert_eq!(rows[2].4, Some(json!({"security.mfa_policy": "ALL_USERS"})));
 
     // Restore the default: the row goes, the change is audited.
     settings::update_settings(
@@ -226,19 +229,59 @@ async fn settings_have_defaults_and_updates_are_typed_validated_and_audited() {
     );
     tx.commit().await.unwrap();
 
-    // Cross-key rule: idle longer than the absolute limit.
+    // Spec §13 G4 bounds through the service: the next value after the last allowed one is
+    // OUT_OF_RANGE (idle 61 min, absolute 1441 min); nothing is written.
     let error = settings::update_settings(
         db.app_user(),
         &caller,
         &meta(),
         &[
-            change(settings::SESSION_IDLE_MINUTES, Some(json!(240))),
-            change(settings::SESSION_ABSOLUTE_MINUTES, Some(json!(60))),
+            change(settings::SESSION_IDLE_MINUTES, Some(json!(61))),
+            change(settings::SESSION_ABSOLUTE_MINUTES, Some(json!(1441))),
         ],
     )
     .await
     .unwrap_err();
-    assert_eq!(error.details[0].code, "INCONSISTENT");
+    let fields: Vec<(&str, &str)> = error
+        .details
+        .iter()
+        .map(|d| (d.field.as_str(), d.code.as_str()))
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            ("changes[0].value", "OUT_OF_RANGE"),
+            ("changes[1].value", "OUT_OF_RANGE")
+        ]
+    );
+    assert_eq!(audit_rows(&db, &owner).await.len(), 4);
+
+    // The last allowed values are accepted and audited as security alerts.
+    settings::update_settings(
+        db.app_user(),
+        &caller,
+        &meta(),
+        &[
+            change(settings::SESSION_IDLE_MINUTES, Some(json!(60))),
+            change(settings::SESSION_ABSOLUTE_MINUTES, Some(json!(1440))),
+        ],
+    )
+    .await
+    .unwrap();
+    let mut tx = db.app_user().begin_tenant(&owner.tenant).await.unwrap();
+    let typed = tenancy::current_settings(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        (typed.session_idle_minutes, typed.session_absolute_minutes),
+        (60, 1440)
+    );
+    let rows = audit_rows(&db, &owner).await;
+    assert_eq!(rows.len(), 6);
+    assert!(
+        rows[4..]
+            .iter()
+            .all(|r| r.0 == "security_alert.setting.update")
+    );
     db.drop_database().await;
 }
 
@@ -249,6 +292,11 @@ async fn a_failed_audit_insert_rolls_the_mutation_back() {
     let owner = tenant(&db, "Synthetic A").await;
     let allow = AllowAll;
     let caller = caller(owner, &allow);
+    // An entity that exists before the sabotage, for the update case (PR #180 N2).
+    let existing =
+        legal_entities::create(db.app_user(), &caller, &meta(), &entity_input("7000000002"))
+            .await
+            .unwrap();
     // Test-only sabotage, as the table owner: every audit insert fails.
     sqlx::raw_sql(
         "CREATE FUNCTION test_fail_audit() RETURNS trigger LANGUAGE plpgsql AS \
@@ -287,7 +335,31 @@ async fn a_failed_audit_insert_rolls_the_mutation_back() {
     )
     .await
     .unwrap();
-    assert!(page.items.is_empty(), "legal entity rolled back");
+    assert_eq!(
+        page.items.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [existing.id],
+        "legal entity create rolled back"
+    );
+
+    let mut changed = entity_input("7000000002");
+    changed.status = LegalEntityStatus::Inactive;
+    changed.name_en = "Synthetic Trading Co. (closed)".into();
+    let error = legal_entities::update(db.app_user(), &caller, &meta(), existing.id, &changed)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal);
+    let after = legal_entities::get(db.app_user(), &caller, existing.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        (after.status, after.name_en, after.updated_at),
+        (
+            LegalEntityStatus::Active,
+            existing.name_en.clone(),
+            existing.updated_at
+        ),
+        "legal entity update rolled back"
+    );
 
     let error = profile::update_profile(
         db.app_user(),

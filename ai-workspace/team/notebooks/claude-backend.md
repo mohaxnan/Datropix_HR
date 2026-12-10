@@ -170,6 +170,9 @@
   on key segments also hits policy keys (`password_min_length`) → policy-suffix exception.
   Settings rule "week start is not a weekend day": default week start 7 (Sunday) + weekend [6,7] is INCONSISTENT.
   Bash tool here: `$?`/`${...}` and redirect outside the project need approval — write logs under backend/target.
+- 2026-12-12 (T-0092 fix, PR #180 security B1): check every setting bound against the SPEC's numbers (platform-core
+  §13 G4: idle 5–60, absolute 60–1440), not my own "sensible" range; put bounds in named consts + a boundary test
+  (last ok / next OUT_OF_RANGE). Security-relevant setting changes = `security_alert.setting.update` (orch N4).
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
@@ -194,6 +197,9 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-12 — fix round on #180 (T-0092) after claude-security CHANGES REQUESTED: B1 idle bound 5–60 + boundary
+  tests, N2 legal-entity update rollback test, N4 ORCH DECISION security settings → `security_alert` audit row.
+  Same branch, separate worktree from backend-t0094 (stacked T-0094 — do not touch), push once, comment new head.
 - 2026-12-12 — T-0092 (layer-1 crates tenancy + audit, empty access + identity), stacked on T-0090 (#173), own
   worktree + Postgres port, push once, do not merge, reviewers claude-qa + claude-security, reply in Arabic.
 - 2026-12-07 — named session created (onboarding only; no card claimed).
