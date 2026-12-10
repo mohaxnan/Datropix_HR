@@ -6,6 +6,11 @@
 --   membership_roles   (existing, 0003) gains role_id + data scope (ALL / LEGAL_ENTITY / ORG_UNIT / TEAM / SELF)
 -- Expand only (backend/migrations/README.md rule 2): role_code stays and stays required; role_id is
 -- optional for now and, when given, must name a role of the same tenant WITH the same code.
+-- role_code itself must name an existing role of the same tenant (composite FK promised in the 0003
+-- header; claude-security PR #173 R1): no assignment to a role that does not exist, and a role
+-- cannot be deleted while any assignment (with or without role_id) still names it — otherwise a
+-- re-created role with the same code would silently inherit the old assignments. No production
+-- data exists yet (nothing applied to AWS), so the FK is created VALID.
 
 -- Global permission catalog. No tenant data, no runtime grant (catalog guard: global tables have no
 -- direct privileges). Codes are written by migrations of the crate that declares them; the FK from
@@ -70,10 +75,13 @@ ALTER TABLE membership_roles
     ADD CONSTRAINT membership_roles_scope_org_unit CHECK ((scope = 'ORG_UNIT') = (scope_org_unit_id IS NOT NULL)),
     ADD CONSTRAINT membership_roles_role FOREIGN KEY (tenant_id, role_id, role_code)
         REFERENCES roles (tenant_id, id, code),
+    ADD CONSTRAINT membership_roles_role_code FOREIGN KEY (tenant_id, role_code)
+        REFERENCES roles (tenant_id, code),
     ADD CONSTRAINT membership_roles_scope_legal_entity_fk FOREIGN KEY (tenant_id, scope_legal_entity_id)
         REFERENCES legal_entities (tenant_id, id),
     ADD CONSTRAINT membership_roles_tenant_id_membership_id_role_id_key UNIQUE (tenant_id, membership_id, role_id);
 CREATE INDEX membership_roles_role ON membership_roles (tenant_id, role_id) WHERE role_id IS NOT NULL;
+CREATE INDEX membership_roles_role_code ON membership_roles (tenant_id, role_code);
 CREATE INDEX membership_roles_scope_legal_entity ON membership_roles (tenant_id, scope_legal_entity_id)
     WHERE scope_legal_entity_id IS NOT NULL;
 

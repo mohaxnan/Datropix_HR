@@ -14,11 +14,19 @@ FROM generate_series(1, 60) AS g
 WHERE ((g - 1) % 3) + 1 = :n
    OR (g % 5 = 0 AND (g % 3) + 1 = :n);
 
--- Roles: everyone is an employee; every 4th member also hr.admin.
+-- The five default roles first: membership_roles.role_code is a composite FK to roles (0009).
+INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system)
+VALUES (:'tenant'::uuid, 'owner', 'المالك', 'Owner', true),
+       (:'tenant'::uuid, 'hr_admin', 'مدير الموارد البشرية', 'HR admin', true),
+       (:'tenant'::uuid, 'hr_officer', 'أخصائي الموارد البشرية', 'HR officer', true),
+       (:'tenant'::uuid, 'manager', 'مدير مباشر', 'Manager', true),
+       (:'tenant'::uuid, 'employee', 'موظف', 'Employee', true);
+
+-- Assignments by role_code only: everyone is an employee; every 4th member also hr_admin.
 INSERT INTO membership_roles (tenant_id, membership_id, role_code)
 SELECT m.tenant_id, m.id, r.code
 FROM user_memberships AS m
-CROSS JOIN (VALUES ('employee'), ('hr.admin')) AS r(code)
+CROSS JOIN (VALUES ('employee'), ('hr_admin')) AS r(code)
 WHERE r.code = 'employee'
    OR right(m.user_id::text, 2)::int % 4 = 0;
 
@@ -28,8 +36,8 @@ SELECT m.tenant_id, m.id, 'Synthetic note ' || :n || '-' || i || ' by ' || right
 FROM user_memberships AS m
 CROSS JOIN generate_series(1, 40) AS i;
 
--- Phase 2 schema A (T-0090): one legal entity, a few settings and flags, the five default roles with
--- the synthetic permission codes, role ids + scopes on the assignments, and audit events.
+-- Phase 2 schema A (T-0090): one legal entity, a few settings and flags, the synthetic permission
+-- codes on the default roles (seeded above), role ids + scopes on the assignments, and audit events.
 INSERT INTO legal_entities (tenant_id, name_ar, name_en, unified_number, mhrsd_office_code, mhrsd_sequence,
                             address_city, address_postal_code)
 VALUES (:'tenant'::uuid, 'منشأة تجريبية ' || :n, 'Synthetic establishment ' || :n,
@@ -44,21 +52,14 @@ INSERT INTO feature_flags (tenant_id, key, enabled, source)
 VALUES (:'tenant'::uuid, 'synthetic.feature_a', true, 'PLAN'),
        (:'tenant'::uuid, 'synthetic.feature_b', :n = 2, 'TENANT');
 
-INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system)
-VALUES (:'tenant'::uuid, 'owner', 'المالك', 'Owner', true),
-       (:'tenant'::uuid, 'hr_admin', 'مدير الموارد البشرية', 'HR admin', true),
-       (:'tenant'::uuid, 'hr_officer', 'أخصائي الموارد البشرية', 'HR officer', true),
-       (:'tenant'::uuid, 'manager', 'مدير مباشر', 'Manager', true),
-       (:'tenant'::uuid, 'employee', 'موظف', 'Employee', true);
-
 INSERT INTO role_permissions (tenant_id, role_id, permission_code)
 SELECT r.tenant_id, r.id, p.code
 FROM roles AS r
 CROSS JOIN (VALUES ('synthetic.record.read'), ('synthetic.record.write')) AS p(code)
 WHERE p.code = 'synthetic.record.read' OR r.code IN ('owner', 'hr_admin');
 
--- Every 3rd member also manages within the legal entity: role id + LEGAL_ENTITY scope. The role
--- rows above (role_code only, scope SELF by default) stay as release N-1 writes them.
+-- Every 3rd member also manages within the legal entity: role id + LEGAL_ENTITY scope. The
+-- assignments above (role_code only, scope SELF by default) stay as release N-1 writes them.
 INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id, scope, scope_legal_entity_id)
 SELECT m.tenant_id, m.id, r.code, r.id, 'LEGAL_ENTITY', l.id
 FROM user_memberships AS m

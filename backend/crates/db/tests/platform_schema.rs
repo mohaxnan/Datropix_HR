@@ -57,6 +57,33 @@ const INSERT_PII_EVENT: &str = "INSERT INTO audit_events (tenant_id, actor_kind,
      VALUES ($1, 'USER', $2, $3, 'tenancy.legal_entity.update', 'legal_entity', $3, \
              decode(repeat('ab', 40), 'hex'), decode(repeat('cd', 40), 'hex'), 1, $3, '192.0.2.10')";
 
+/// claude-security PR #173 N3: the owner-level guard only holds while its triggers exist and fire
+/// in normal (origin) replication mode; a later migration must not drop or disable them silently.
+#[tokio::test]
+async fn audit_append_only_triggers_exist_and_are_enabled() {
+    let db = TestDb::create().await;
+    let admin = db.admin_pool().await;
+    let triggers: Vec<(String, String)> = sqlx::query_as(
+        "SELECT tgname::text, tgenabled::text FROM pg_trigger
+         WHERE tgrelid = 'public.audit_events'::regclass AND NOT tgisinternal ORDER BY tgname",
+    )
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        triggers,
+        [
+            ("audit_events_append_only_row".to_owned(), "O".to_owned()),
+            (
+                "audit_events_append_only_truncate".to_owned(),
+                "O".to_owned()
+            ),
+        ]
+    );
+    admin.close().await;
+    db.drop_database().await;
+}
+
 #[tokio::test]
 async fn audit_events_are_append_only_for_every_role_including_the_owner() {
     let db = TestDb::create().await;
@@ -474,12 +501,31 @@ async fn default_roles_are_seedable_per_tenant_and_assignments_carry_a_checked_s
         ["employee", "hr_admin", "hr_officer", "manager", "owner"]
     );
 
-    let cases: [(&str, &'static str, Result<u64, &str>); 9] = [
+    let cases: [(&str, &'static str, Result<u64, &str>); 12] = [
         (
             "role_id with its own code, scope ALL",
             "INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id, scope) \
-             SELECT $1, $3, code, id, 'ALL' FROM roles WHERE code = 'owner' AND $2::uuid IS NOT NULL",
+             SELECT $1, $3, code, id, 'ALL' FROM roles WHERE code = 'manager' AND $2::uuid IS NOT NULL",
             Ok(1),
+        ),
+        (
+            "role_code only, naming an existing role",
+            "INSERT INTO membership_roles (tenant_id, membership_id, role_code) \
+             VALUES ($1, $3, 'hr_admin') RETURNING $2::uuid",
+            Ok(1),
+        ),
+        // PR #173 R1: role_code is FK-checked even without role_id (MATCH SIMPLE would skip the
+        // three-column FK when role_id is NULL).
+        (
+            "role_code only, naming a role that does not exist",
+            "INSERT INTO membership_roles (tenant_id, membership_id, role_code) \
+             VALUES ($1, $3, 'no_such_role') RETURNING $2::uuid",
+            Err(FK_VIOLATION),
+        ),
+        (
+            "a role assigned by role_code only (role_id NULL) cannot be deleted",
+            "DELETE FROM roles WHERE code = 'owner' AND tenant_id = $1 AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL",
+            Err(FK_VIOLATION),
         ),
         (
             "scoped to an own legal entity",
@@ -491,7 +537,7 @@ async fn default_roles_are_seedable_per_tenant_and_assignments_carry_a_checked_s
         (
             "role_id whose code differs from role_code",
             "INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id) \
-             SELECT $1, $3, 'owner', id FROM roles WHERE code = 'employee' AND $2::uuid IS NOT NULL",
+             SELECT $1, $3, 'manager', id FROM roles WHERE code = 'employee' AND $2::uuid IS NOT NULL",
             Err(FK_VIOLATION),
         ),
         (
@@ -612,6 +658,15 @@ async fn new_composite_foreign_keys_reject_cross_tenant_references() {
     admin.close().await;
 
     let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
+    // An own, unassigned role: role_code then always names an existing role of A, so only the
+    // foreign id can trip the FK below (the seeded membership already holds `owner`).
+    run(
+        &mut tx,
+        "INSERT INTO roles (tenant_id, code, name_ar, name_en) \
+         SELECT $1, 'auditor', 'مراجع', 'Auditor' WHERE $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL",
+        &a,
+    )
+    .await;
     // Binds: $1 = A's tenant, $2 = B's role / entity id, $3 = A's membership.
     let a_with = |foreign: Uuid| Tenant {
         id: a.id,
@@ -626,7 +681,7 @@ async fn new_composite_foreign_keys_reject_cross_tenant_references() {
         ),
         (
             "membership_roles.role_id",
-            "INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id) VALUES ($1, $3, 'owner', $2)",
+            "INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id) VALUES ($1, $3, 'auditor', $2)",
             b_role,
         ),
         (

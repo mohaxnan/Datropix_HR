@@ -48,9 +48,14 @@ pub const TENANT_TABLES: [TenantTable; 10] = [
         name: "legal_entities",
         insert: "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'كيان', 'Fixture entity')",
     },
+    // role_code must name a role of the same tenant (composite FK), and the seeded membership already
+    // holds the tenant's only role, so the fixture creates its own role in the same statement. With
+    // B's tenant id the role insert is refused by WITH CHECK first.
     TenantTable {
         name: "membership_roles",
-        insert: "INSERT INTO membership_roles (tenant_id, membership_id, role_code) VALUES ($1, $3, 'hr.viewer')",
+        insert: "WITH r AS (INSERT INTO roles (tenant_id, code, name_ar, name_en) \
+                 VALUES ($1, 'fixture_assignee', 'دور', 'Fixture assignee') RETURNING tenant_id, code) \
+                 INSERT INTO membership_roles (tenant_id, membership_id, role_code) SELECT tenant_id, $3, code FROM r",
     },
     // The role comes from the attacker's own tenant (RLS hides every other): with B's tenant id the
     // row is (B, A's role) and WITH CHECK refuses it before the composite FK would.
@@ -139,6 +144,16 @@ pub async fn insert_membership(pool: &PgPool, tenant: Uuid, user: Uuid, roles: &
         .await
         .expect("insert membership");
     for role in roles {
+        // role_code is a composite FK to roles (0009): the role row must exist first.
+        sqlx::query(
+            "INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, $2, 'دور تجريبي', 'Synthetic role')
+             ON CONFLICT (tenant_id, code) DO NOTHING",
+        )
+        .bind(tenant)
+        .bind(*role)
+        .execute(&mut *tx)
+        .await
+        .expect("insert role");
         sqlx::query(
             "INSERT INTO membership_roles (id, tenant_id, membership_id, role_code) VALUES ($1, $2, $3, $4)",
         )
@@ -211,7 +226,8 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO legal_entities (tenant_id, name_ar, name_en, unified_number) VALUES ($1, 'منشأة تجريبية', 'Synthetic establishment', '7000000001')",
         "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, 'locale.default_language', 'string', '\"ar\"')",
         "INSERT INTO feature_flags (tenant_id, key, enabled, source) VALUES ($1, 'seed.flag', false, 'PLAN')",
-        "INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system) VALUES ($1, 'owner', 'المالك', 'Owner', true)",
+        "INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system) VALUES ($1, 'owner', 'المالك', 'Owner', true) \
+         ON CONFLICT (tenant_id, code) DO UPDATE SET is_system = true",
         "INSERT INTO role_permissions (tenant_id, role_id, permission_code) \
          SELECT $1, id, 'platform.fixture.read' FROM roles WHERE code = 'owner'",
         "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type, after_data) \
@@ -229,12 +245,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
 }
 
 /// A tenant with one user (`user-<label>@example.test`), an active membership with role
-/// `hr.admin`, one demo note, one job, and one row in each Phase 2 schema A table.
+/// `owner` (the tenant's only role), one demo note, one job, and one row in each Phase 2 schema A
+/// table.
 pub async fn seed_tenant(db: &TestDb, label: &str) -> Tenant {
     let pool = db.migrator();
     let id = insert_tenant(pool, label).await;
     let user_id = insert_user(pool, &format!("user-{label}@example.test")).await;
-    let membership_id = insert_membership(pool, id, user_id, &["hr.admin"]).await;
+    let membership_id = insert_membership(pool, id, user_id, &["owner"]).await;
     insert_note(pool, id, membership_id, &format!("note of {label}")).await;
     insert_job(pool, id, "demo.echo", 3).await;
     insert_platform_rows(pool, id, user_id, membership_id).await;
