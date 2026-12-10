@@ -8,7 +8,8 @@
 #      every path under infra/ is [A-Za-z0-9._/-] only and no *.tf file has a UTF-8 BOM (T-0062 round 4);
 #      every module source is a ./ or ../ path to a directory inside infra/ (no .terraform), no symlink under
 #      infra/ (T-0062 round 5); no module block and no JSON form in terraform test files, root path checked
-#      under LC_ALL=C (T-0077)
+#      under LC_ALL=C (T-0077); no import / moved / removed block, no one-line resource / data block with an
+#      argument (PR #132 B2 / N3)
 #   G1 staging is declared synthetic-only and its region is UAE (me-central-1) or a listed KSA code
 #   G2 no connector secret (HR system / ClickUp / Drive) is declared or referenced in staging
 #   G3 staging seed data may only come from a path containing "synthetic"
@@ -244,6 +245,27 @@ hits=$(find "$root" -not -path '*/.terraform/*' -name '*.tftest.hcl' -exec awk '
     line ~ /(^|[^A-Za-z0-9_])module[[:space:]]*[{]/ { print FILENAME ":" FNR ": " $0 }' {} + 2>/dev/null || true)
 [ -z "$hits" ] || bad G0 "module block in a terraform test file (tests may only run their own directory):
 $hits"
+# (g) PR #132 B2: no import / moved / removed block under infra/. They re-bind state: an import can make a
+#     second aws_iam_role resource adopt the deploy role, a moved block can rename aws_iam_role.deploy away from
+#     deploy_role.tf, and the IAM rules (G11/G15) would then read the wrong resource. Imports stay one-off
+#     operator CLI work (runbook). Any indent, so a block nested anywhere also fails.
+for f in $(tf_files); do
+  hits=$(hcl_strip "$f" | LC_ALL=C awk -v file="$f" '
+    /^[ \t]*(import|moved|removed)[ \t]*[{]/ { print file ":" NR ": " $0 }')
+  [ -z "$hits" ] || bad G0 "import / moved / removed block (state re-binding is operator CLI work, not code):
+$hits"
+done
+# (h) PR #132 N3: no one-line resource / data block. HCL allows `resource "t" "n" { arg = v }` (one argument);
+#     the rules read attributes one per line, so the argument would be invisible. An empty `{}` is fine
+#     (data "aws_caller_identity" "current" {}). Modules: (e).
+for f in $(tf_files); do
+  hits=$(hcl_strip "$f" | LC_ALL=C awk -v file="$f" '
+    /^(resource|data) "[A-Za-z0-9_-]+" "[A-Za-z0-9_-]+" [{]/ {
+      rest = $0; sub(/^(resource|data) "[A-Za-z0-9_-]+" "[A-Za-z0-9_-]+" [{]/, "", rest)
+      if (rest !~ /^[ \t\r]*([}][ \t\r]*)?$/) print file ":" NR ": " $0 }')
+  [ -z "$hits" ] || bad G0 "one-line resource / data block with an argument (the rules read one attribute per line) — write it over several lines:
+$hits"
+done
 
 staging="$root/envs/staging"
 production="$root/envs/production"
@@ -932,6 +954,77 @@ for f in $(tf_files); do
         val=line; sub(/^[^=]*=/, "", val); start=NR; bal=gsub(/[[(]/,"&",val)-gsub(/[])]/,"&",val)
         if (bal>0) acc=1; else chkv() }
     }
+    END { exit bad }' || fail=1
+done
+# (c) PR #132 B2: the role (a) protects really IS the deploy role. Positive existence + uniqueness:
+#     - `resource "aws_iam_role" "deploy"` is declared exactly once in the tree, in modules/platform/deploy_role.tf,
+#       and it is the only aws_iam_role in that file;
+#     - GitHub OIDC trust (web identity) needs a Federated principal, and IAM policy text only comes from
+#       aws_iam_policy_document (G10 (c)). So: every principals `type` in every policy document is a literal,
+#       and "Federated" (any case) appears only in deploy_role.tf's data "aws_iam_policy_document" "deploy_assume";
+#       a non-literal type (variable, dynamic content, function) fails. Read anywhere on the line, so a one-line
+#       `principals { type = … }` block is seen too;
+#     - deploy_assume is referenced exactly once, as the assume_role_policy of aws_iam_role.deploy (not merged
+#       into another document, not the trust of another role);
+#     - defence in depth: outside deploy_role.tf no text names the GitHub OIDC issuer / provider
+#       (githubusercontent, openid_connect_provider, oidc-provider, WebIdentity; any case).
+#     Together with (g) of G0 (no import / moved / removed), no other aws_iam_role can be or become the role
+#     GitHub Actions assumes.
+g15_dep="$root/modules/platform/deploy_role.tf"
+g15_decl=$(for f in $(tf_files); do hcl_strip "$f" | awk -v file="$f" '/^resource "aws_iam_role" "deploy" [{]/ { print file ":" NR }'; done)
+if [ "$(printf '%s\n' "$g15_decl" | grep -c .)" -ne 1 ] || [ "${g15_decl%:*}" != "$g15_dep" ]; then
+  bad G15 "resource \"aws_iam_role\" \"deploy\" must be declared exactly once, in modules/platform/deploy_role.tf (found: ${g15_decl:-none})"
+fi
+if [ -f "$g15_dep" ]; then
+  hits=$(hcl_strip "$g15_dep" | awk -v file="$g15_dep" '/^resource "aws_iam_role" "/ && !/^resource "aws_iam_role" "deploy" [{]/ { print file ":" NR ": " $0 }')
+  [ -z "$hits" ] || bad G15 "deploy_role.tf may declare only the deploy role (aws_iam_role.deploy):
+$hits"
+fi
+# deploy_assume (any module, so another file of the platform module cannot reuse it as a trust or merge it):
+# referenced exactly once in the whole tree, and that once is the deploy role trust in deploy_role.tf.
+hits=$(for f in $(tf_files); do hcl_strip "$f" | awk -v file="$f" -v isdep="$([ "$f" = "$g15_dep" ] && echo 1 || echo 0)" '
+    /^(resource|data|module|output|locals|variable|provider|terraform|check)[[:space:]{"]/ { blk=$0 }
+    /deploy_assume([^A-Za-z0-9_-]|$)/ && !/^data "aws_iam_policy_document" "deploy_assume" [{]/ {
+      ok = isdep && blk ~ /^resource "aws_iam_role" "deploy" [{]/ && $0 ~ /^[[:space:]]*assume_role_policy[[:space:]]*=[[:space:]]*data[.]aws_iam_policy_document[.]deploy_assume[.]json[[:space:]]*$/
+      print (ok ? "OK " : "BAD ") file ":" NR ": " $0 }'; done)
+if [ "$(grep -c '^OK ' <<<"$hits")" -ne 1 ] || grep -q '^BAD ' <<<"$hits"; then
+  bad G15 "the GitHub OIDC trust document deploy_assume must be referenced exactly once, as the assume_role_policy of aws_iam_role.deploy in deploy_role.tf:
+${hits:-<no reference>}"
+fi
+for f in $(tf_files); do
+  hcl_strip "$f" | awk -v file="$f" -v isdep="$([ "$f" = "$g15_dep" ] && echo 1 || echo 0)" '
+    function no(msg) { print "FAIL G15: " file ":" NR ": " msg; bad=1 }
+    /^(resource|data|module|output|locals|variable|provider|terraform|import|moved|removed|check)[[:space:]{"]/ { doc="" }
+    /^data "aws_iam_policy_document" "/ { doc=$0; sub(/^data "aws_iam_policy_document" "/, "", doc); sub(/".*/, "", doc) }
+    {
+      line=$0
+      if (!isdep && tolower(line) ~ /githubusercontent|openid_connect_provider|oidc-provider|webidentity/)
+        no("GitHub OIDC issuer / provider / web identity named outside deploy_role.tf (only the deploy role may trust GitHub)")
+      if (doc != "" && match(line, /(^|[^A-Za-z0-9_.])type[[:space:]]*=[[:space:]]*[^=]/)) {
+        v=substr(line, RSTART+RLENGTH-1); sub(/^[[:space:]]+/, "", v)
+        if (v !~ /^"[^"$%]*"/) no("principals type is not a literal string (cannot prove it is not Federated)")
+        else { match(v, /^"[^"]*"/); t=tolower(substr(v, 2, RLENGTH-2))
+          if (t == "federated" && !(isdep && doc == "deploy_assume"))
+            no("Federated principal outside deploy_role.tf deploy_assume (only the deploy role may trust GitHub OIDC)") }
+      }
+      # an action (literal glob, any case) that covers sts:AssumeRoleWithWebIdentity: only in deploy_assume
+      if (doc != "" && !(isdep && doc == "deploy_assume")) {
+        if (inact) { acts=acts " " line; abal+=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (abal<=0) { inact=0; chka() } }
+        else if (match(line, /(^|[^A-Za-z0-9_.])(not_)?actions[[:space:]]*=/)) {   # anywhere: one-line blocks too
+          acts=substr(line, RSTART); astart=NR; notact=(acts ~ /not_actions/); line=acts
+          abal=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (abal>0) inact=1; else chka() }
+      }
+    }
+    function chka(   r, a, k, i, p) {
+      r=acts; sub(/^[^=]*=/, "", r); k=0
+      while (match(r, /"[^"]*"/)) { a[++k]=tolower(substr(r, RSTART+1, RLENGTH-2)); r=substr(r, 1, RSTART-1) " " substr(r, RSTART+RLENGTH) }
+      gsub(/[][,[:space:]]/, "", r)
+      if (r != "") { print "FAIL G15: " file ":" astart ": policy actions are not a literal list (cannot prove they exclude sts:AssumeRoleWithWebIdentity)"; bad=1; return }
+      if (notact) return   # not_actions in a trust: Federated is still needed (checked above)
+      for (i=1; i<=k; i++) { p=a[i]
+        if (p !~ /^[a-z0-9:*?_-]+$/) { print "FAIL G15: " file ":" astart ": action \"" a[i] "\" is not a plain service:action literal"; bad=1; continue }
+        gsub(/[*]/, ".*", p); gsub(/[?]/, ".", p)
+        if ("sts:assumerolewithwebidentity" ~ ("^" p "$")) { print "FAIL G15: " file ":" astart ": action " a[i] " covers sts:AssumeRoleWithWebIdentity outside deploy_role.tf deploy_assume"; bad=1 } } }
     END { exit bad }' || fail=1
 done
 

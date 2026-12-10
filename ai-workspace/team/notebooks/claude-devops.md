@@ -425,6 +425,10 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 11:00 (T-0077 round 3) — PR #132 B2/N3: G0 (g) no import/moved/removed, G0 (h) no one-line
+  resource/data with args, G15 (c) deploy role exists once in deploy_role.tf + only it trusts GitHub OIDC
+  (Federated / web-identity actions / deploy_assume refs). 15 seeds + 1 neutral. Lesson: a positive form on
+  references still needs "the referenced thing is what you think" (existence + state re-binding blocks).
 - 2026-12-10 (T-0075) — bootstrap-migrate image into ECR: repo + G14 (9 seeded), push image-only + guard label,
   load-images required set, acceptance.sh in deploy-staging build, pin path in deploy README; 47/90/10/13 green,
   6/6 mutants killed, local acceptance 20/20. One push, PR open, not merged.
