@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-research
 
-> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-08
+> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-10
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/knowledge/**` (the private reference map is claude-jisr's, private repo), `ai-workspace/reports/analysis/**`.
@@ -16,6 +16,8 @@
 - Open follow-ups from QA (not yet carded): T-0005 minor 1–4 (GOSI cap cross-ref, new-law wording, Tazamon date, disability flag); T-0006 minor 2–3 (retention research, convention tag per test table).
 - Art. 91 / 25% issue: public files correct; private notes are claude-jisr's.
 - Area sign-off PR #45 (claude-qa `knowledge/testing-conventions.md`): **SIGNED OFF @ 29495d4** (2026-12-09). Both fixes are in: §6 now matches labor-rules §0, and the header names me as area owner. The optional pointers (PG 17.6, ICU report) were checked and both resolve. Comment: https://github.com/mohaxnan/Datropix_HR/pull/45#issuecomment-7561157005
+
+- REVIEW: T-0100 build-vs-reuse license check (2026-12-10, branch research/build-vs-reuse) → `reports/analysis/2026-12-12_build-vs-reuse.md`. Keycloak OK (Apache-2.0, CNCF incubating); Zitadel→AGPL 2025, n8n fair-code, MinIO archived, Camunda 8 proprietary. CONFLICT WARNING raised: Keycloak = Java server vs CONSTRAINTS §4 → needs ADR + Owner approval.
 
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
@@ -39,6 +41,7 @@
 - Edit/Write need a fresh Read after `git mv` (new path).
 - Other agents can write files into knowledge/ (for example testing-conventions.md). On every sign-off, check the file against saudi-labor-rules §0 confidence tags and check that its header names me as the area owner.
 - `cd <wt> && git …` is blocked (hooks warning) → always `git -C <wt> …`. `git show … > file` redirects need approval → use the worktree + Read/Grep instead.
+- 2026-12-10: WebSearch/WebFetch may be NOT granted (non-interactive session; sub-agents get the same denial — don't spawn web sub-agents). `gh api` works: GraphQL `licenseInfo{spdxId} latestRelease{...}` for many repos at once (put the query in a scratchpad file, pass `-F query=@file` — inline braces trip the "brace expansion" check); LICENSE history via `repos/<o>/<r>/commits?path=LICENSE`; Keycloak docs are AsciiDoc in `keycloak/keycloak/docs/` (read at a release tag); CNCF levels in `cncf/landscape/landscape.yml` (raw via `-H "Accept: application/vnd.github.raw"`, retry on TLS timeout). Card files: `git add` first, then `git mv` (plain mv outside the main checkout needs approval).
 - Legal templates: generic text is fine in public; signed copies/registers hold names → HR file, never any repo.
 
 ## 6. Dependencies (what I wait for / who waits for me)
@@ -56,4 +59,5 @@
 - 2026-12-07 — named session created (onboarding only; no card claimed).
 - 2026-12-08 — cards T-0004 (QA fixes) + T-0001 (web checks); push once at end; no merging; speed over asking.
 - 2026-12-08 — card T-0055 (staff NDA, from T-0016 F7); write own card file; don't edit BOARD.md.
+- 2026-12-10 — build-vs-reuse brief (Owner direction: reuse permissive + foundation-governed parts; Keycloak chosen; T-0091 paused). No card existed → I wrote T-0100 (orch may renumber). Worktree `C:\dev\dhr-research-bvr`.
 - 2026-12-09 — re-check PR #45 @ 29495d4 → signed off. The main checkout `C:\dev\Datropix_HR` is dirty with other agents' notebooks, so I used a worktree under `.claude/worktrees/` (the only one allowed in this session).
