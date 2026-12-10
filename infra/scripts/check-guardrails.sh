@@ -5,13 +5,15 @@
 # What it enforces (CONSTRAINTS §4/§6, ADR-0004, PDPL Phase 1):
 #   G0 fail closed on Terraform text the rules cannot read: no *.tf.json / override.tf / *_override.tf /
 #      *.tofu(.json) file under infra/, and every block header is canonical ASCII after canon() (T-0062 round 3);
-#      every path under infra/ is [A-Za-z0-9._/-] only and no *.tf file has a UTF-8 BOM (T-0062 round 4)
+#      every path under infra/ is [A-Za-z0-9._/-] only and no *.tf file has a UTF-8 BOM (T-0062 round 4);
+#      every module source is a ./ or ../ path to a directory inside infra/ (no .terraform), no symlink under
+#      infra/ (T-0062 round 5)
 #   G1 staging is declared synthetic-only and its region is UAE (me-central-1) or a listed KSA code
 #   G2 no connector secret (HR system / ClickUp / Drive) is declared or referenced in staging
 #   G3 staging seed data may only come from a path containing "synthetic"
 #   G4 no secret material in infra files (AWS keys, private keys, literal passwords incl. *PASSWORD
 #      container env values and credentials inside URLs)
-#   G5 no state, tfvars or backend.hcl files inside infra/ (they stay on the operator machine)
+#   G5 no state, tfvars (incl. *.tfvars.json) or backend.hcl files inside infra/ (they stay on the operator machine)
 #   G6 encryption at rest, per resource block: every RDS instance/cluster has a literal storage_encrypted = true,
 #      every S3 bucket has an SSE config in the same directory that references it, every CloudWatch log group
 #      has a KMS key reference (aws_kms_key.<x>.arn, or var.<x> declared nullable = false without default, so
@@ -162,6 +164,65 @@ for f in $(tf_files); do
   [ -z "$hits" ] || bad G0 "block header in a form the guardrails cannot parse (use \"plain_ascii\" labels, no escapes):
 $hits"
 done
+# (e) Terraform loads module code from wherever `module.source` points; the rules read only files under infra/
+#     outside .terraform/ (T-0062 round 5, claude-security R4 / claude-qa N9). So every module block must have
+#     exactly one direct `source = "./…"` or `"../…"` attribute line (components [A-Za-z0-9._-] only) that
+#     resolves (lexically) to an existing directory inside infra/ with no .terraform component. Registry, git::,
+#     http(s), s3::, absolute and escaping paths fail. A one-line module block, a missing or non-literal source
+#     fails too. Symlinks under infra/ fail (find does not descend into a linked directory, so a "local" source
+#     through one is never read).
+[ -L "$root" ] && bad G0 "infra dir is a symlink: $root"
+hits=$(find "$root" -mindepth 1 -name .terraform -prune -o -type l -print 2>/dev/null || true)
+[ -z "$hits" ] || bad G0 "symlink under infra/ (the rules do not follow it, Terraform does) — use a real file or directory:
+$hits"
+mod_src_bad=""
+for f in $(tf_files); do
+  # one line per module block: <header line>|<source value, or <none> / <many> / <one-line>>
+  srcs=$(hcl_strip "$f" | awk '
+    function flush() { if (inmod) print hl "|" ((ns == 1) ? sv : (ns == 0 ? "<none>" : "<many>")) }
+    !inmod && /^module "[A-Za-z0-9_-]+" [{]/ {
+      rest = $0; sub(/^module "[A-Za-z0-9_-]+" [{]/, "", rest)
+      if (rest !~ /^[ \t\r]*$/) { print NR "|<one-line>"; next }
+      inmod = 1; depth = 1; ns = 0; sv = ""; hl = NR; next
+    }
+    inmod {
+      line = $0
+      if (depth == 1 && line ~ /^[ \t]*source[ \t]*=/) {
+        v = line; sub(/^[ \t]*source[ \t]*=[ \t]*/, "", v); sub(/[ \t\r]+$/, "", v); ns++; sv = v
+      }
+      o = gsub(/[{[(]/, "&", line); c = gsub(/[]})]/, "&", line); depth += o - c
+      if (depth <= 0) { flush(); inmod = 0 }
+    }
+    END { flush() }')
+  [ -n "$srcs" ] || continue
+  rel="${f#"$root"/}"; fdir=""; case "$rel" in */*) fdir="${rel%/*}" ;; esac
+  while IFS='|' read -r ln v; do
+    why=""
+    if ! LC_ALL=C grep -Eq '^"\.\.?(/[A-Za-z0-9._-]+)+"$' <<<"$v"; then
+      why="not a quoted ./ or ../ path with [A-Za-z0-9._-] components"
+    else
+      p="${v#\"}"; p="${p%\"}"; stack="$fdir"
+      IFS='/' read -r -a parts <<<"$p"
+      for c in "${parts[@]}"; do
+        case "$c" in
+          .) ;;
+          ..) if [ -z "$stack" ]; then why="resolves outside the infra dir"; break; fi
+              case "$stack" in */*) stack="${stack%/*}" ;; *) stack="" ;; esac ;;
+          .terraform) why="goes through a .terraform directory"; break ;;
+          *) stack="${stack:+$stack/}$c" ;;
+        esac
+      done
+      if [ -z "$why" ]; then
+        case "/$stack/" in */.terraform/*) why="resolves into a .terraform directory" ;; esac
+      fi
+      if [ -z "$why" ] && [ -z "$stack" ]; then why="resolves to the infra dir itself"; fi
+      if [ -z "$why" ] && [ ! -d "$root/$stack" ]; then why="resolves to $stack, which is not a directory"; fi
+    fi
+    [ -z "$why" ] || mod_src_bad="$mod_src_bad
+$f:$ln: source $v — $why"
+  done <<<"$srcs"
+done
+[ -z "$mod_src_bad" ] || bad G0 "module source outside the files the guardrails read (only ./ or ../ paths to a directory inside infra/):$mod_src_bad"
 
 staging="$root/envs/staging"
 production="$root/envs/production"
@@ -202,7 +263,7 @@ $hits"
 
 # --- G5 ---
 hits=$(find "$root" -not -path '*/.terraform/*' \( -name '*.tfstate' -o -name '*.tfstate.*' \
-         -o -name '*.tfvars' -o -name 'backend.hcl' -o -name '*.tfplan' \) -print 2>/dev/null || true)
+         -o -name '*.tfvars' -o -name '*.tfvars.json' -o -name 'backend.hcl' -o -name '*.tfplan' \) -print 2>/dev/null || true)
 if [ -n "$hits" ] && command -v git >/dev/null 2>&1; then
   # Present on disk is fine (operator machine); tracked by git is not.
   tracked=""
