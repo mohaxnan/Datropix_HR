@@ -1,8 +1,23 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0075; T-0059 rework; T-0062 round 5)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 late (T-0078 guard, T-0077, chores)
 
-## 0l. Quick state (2026-12-10, T-0075 round 2 — newest)
+## 0n. Quick state (2026-12-10 late, T-0078 guard + T-0077 + chores — newest)
+- Three stacked branches, one PR each, NOT merged, nothing applied:
+  `task/T-0078-g10-createGrant-reencrypt` (wt `claude-devops-t0077`) → `task/T-0077-iac-guard-followups`
+  (wt `…-t0077b`) → `task/chores-t0075-readme-deploy-paths` (wt `…-t0077c`). Merge in that order.
+- G10 now: decrypt-capable = matches kms:Decrypt OR kms:ReEncryptFrom; kms:CreateGrant counts unless
+  ViaService / ForAllValues:StringEquals GrantOperations without Decrypt/ReEncryptFrom / GrantIsForAWSResource
+  true. Grants: ReEncryptFrom fails; ops list read across lines. Multi-line condition values now read.
+- New G15 (IAM attachments): deploy role only in deploy_role.tf, managed-policy ARN allow-list (5 policies).
+  G0 (f): no module block / *.tftest.json in tests; root check `LC_ALL=C tr` + "x" sentinel.
+- Tests now: guardrails ~241, event patterns 42 (+7 placeholder pins), production tftest 13.
+- Lessons: `[ -z "$(… | tr -d …)" ]` hides a leftover newline (command substitution strips it) — append a
+  sentinel. Old-guard proof without a bypass switch: mount the origin/main check-guardrails.sh over the new one
+  (`-v old.sh://infra/scripts/check-guardrails.sh:ro`) and run the NEW test file: every new seed must report
+  "want exit 1, got 0". terraform 1.13.5 image runs `terraform test` locally (cp the ro mount to /w first).
+
+## 0l. Quick state (2026-12-10, T-0075 round 2)
 - claude-security B1 on #124: tag pin into a repo the deploy role can push is not a pin → `bootstrap_migrate_image`
   is **digest-only everywhere** (module + staging + production validation). New staging tftest runs (tag, tag+digest);
   G14 extended (condition text digest-only in 3 files, +3 seeded tests → expect 93 guardrail tests, staging tftest 12).

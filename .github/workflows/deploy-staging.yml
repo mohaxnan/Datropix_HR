@@ -44,6 +44,7 @@ on:
       - backend/.dockerignore
       - backend/bins/bootstrap-migrate/** # T-0075: its image acceptance test runs in `build`
       - backend/migrations/** # embedded in the bootstrap image; a new set must pass the acceptance test
+      - backend/crates/db/bootstrap/** # roles.sql / app_database.sql are embedded in the bootstrap image too (claude-qa #128)
       - infra/deploy/**
       - .github/workflows/deploy-staging.yml
   workflow_dispatch:
