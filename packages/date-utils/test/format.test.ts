@@ -66,4 +66,10 @@ describe('formatInstant', () => {
       '03 ديسمبر 2026، 12:05 م',
     );
   });
+
+  it('adds seconds on request', () => {
+    expect(
+      formatInstant('2026-12-07T21:30:45.000Z', { locale: 'en', calendar: 'gregorian', withSeconds: true }),
+    ).toBe('08 Dec 2026, 00:30:45');
+  });
 });

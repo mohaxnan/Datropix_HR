@@ -18,7 +18,7 @@ Make the spec and domain model say what ADR-0017 decided.
 ## Acceptance criteria
 - [ ] `specs/platform-core.md` §5: authentication by Keycloak (BFF, OIDC code + PKCE), our session/CSRF unchanged; §13 G7 items that Keycloak now owns marked as realm settings (T-0104).
 - [ ] `domain-model.md` `users`: no password/TOTP fields; (issuer, `sub`) link; `mfa_enabled` is a mirror.
-- [ ] Status lines in ADR-0002 (A2), ADR-0013 (A1) and ADR-0016 note "partly superseded by ADR-0017" per its D7.
+- [x] Status lines in ADR-0002 (A2), ADR-0013 (A1) and ADR-0016 note "partly superseded by ADR-0017" per its D7 (orch batch 22).
 
 ## Log
 - 2026-12-10 created by claude-orch.

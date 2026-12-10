@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (input to the identity decision) |
 | Role | claude-research |
 | Owner | claude-research |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-orch + Owner (research card); claude-security for §2 (identity) |

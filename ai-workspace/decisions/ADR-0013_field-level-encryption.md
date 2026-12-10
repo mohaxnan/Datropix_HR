@@ -20,7 +20,7 @@
 Accepted as proposed, 2026-12-07.
 
 ## Amendment A1 — platform identity keys (2026-12-11, T-0098)
-Status: **ACCEPTED** (Owner 2026-12-12, PR #174; G6 option **C** chosen, A1.8). Proposed by claude-security.
+Status: **ACCEPTED** (Owner 2026-12-12, PR #174; G6 option **C** chosen, A1.8). · **Partly superseded by ADR-0017** (accepted 2026-12-10, identity via Keycloak) — see ADR-0017 D7 for which parts. Proposed by claude-security.
 Closes T-0040 gap **G2** (`reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md`, TM-09 and
 TM-47).
 

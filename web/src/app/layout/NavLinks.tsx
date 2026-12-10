@@ -1,6 +1,7 @@
 import { cva } from 'class-variance-authority';
-import { HomeIcon, type LucideIcon } from 'lucide-react';
+import { Building2Icon, HomeIcon, type LucideIcon, ScrollTextIcon, SettingsIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { Link, isCurrentPath } from '../router';
 
 /** One style for every navigation item: hover, current page and a visible keyboard focus ring. */
 export const navItemVariants = cva(
@@ -17,9 +18,24 @@ export const navItemVariants = cva(
 );
 
 type NavItem = { href: string; labelKey: string; icon: LucideIcon };
+type NavGroup = { labelKey?: string; items: NavItem[] };
 
-/** Navigation entries. Modules add theirs here as screens arrive (one list for side nav + mobile drawer). */
-const NAV_ITEMS: NavItem[] = [{ href: '/', labelKey: 'nav.home', icon: HomeIcon }];
+/**
+ * Navigation entries, in groups. Modules add theirs here as screens arrive (one list for side nav +
+ * mobile drawer). Items the user may not open will be hidden once permissions are known (T-0096
+ * part B); hiding is convenience only — a deep link shows the denied state (ux/README §2).
+ */
+const NAV_GROUPS: NavGroup[] = [
+  { items: [{ href: '/', labelKey: 'nav.home', icon: HomeIcon }] },
+  {
+    labelKey: 'admin:nav.group',
+    items: [
+      { href: '/admin/company', labelKey: 'admin:nav.company', icon: Building2Icon },
+      { href: '/admin/settings', labelKey: 'admin:nav.settings', icon: SettingsIcon },
+      { href: '/admin/audit', labelKey: 'admin:nav.audit', icon: ScrollTextIcon },
+    ],
+  },
+];
 
 type NavLinksProps = {
   /** Path of the page being shown; marks the current item. */
@@ -31,20 +47,36 @@ type NavLinksProps = {
 export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
   const { t } = useTranslation();
   return (
-    <nav aria-label={t('nav.label')} className="flex flex-col gap-1 p-2">
-      {NAV_ITEMS.map(({ href, labelKey, icon: Icon }) => {
-        const current = href === currentPath;
+    <nav aria-label={t('nav.label')} className="flex flex-col gap-4 p-2">
+      {NAV_GROUPS.map((group, index) => {
+        const headingId = group.labelKey ? `nav-group-${index}` : undefined;
         return (
-          <a
-            key={href}
-            href={href}
-            aria-current={current ? 'page' : undefined}
-            className={navItemVariants({ current })}
-            onClick={onNavigate}
-          >
-            <Icon className="size-4" aria-hidden="true" />
-            {t(labelKey)}
-          </a>
+          <div key={group.labelKey ?? index} className="flex flex-col gap-1">
+            {group.labelKey ? (
+              // A label, not a heading: the page's own <h1> stays the first heading users reach.
+              <p id={headingId} className="px-3 pt-2 text-xs font-semibold text-muted-foreground">
+                {t(group.labelKey)}
+              </p>
+            ) : null}
+            <ul aria-labelledby={headingId} className="flex flex-col gap-1">
+              {group.items.map(({ href, labelKey, icon: Icon }) => {
+                const current = isCurrentPath(href, currentPath);
+                return (
+                  <li key={href}>
+                    <Link
+                      href={href}
+                      aria-current={current ? 'page' : undefined}
+                      className={navItemVariants({ current })}
+                      onClick={onNavigate}
+                    >
+                      <Icon className="size-4" aria-hidden="true" />
+                      {t(labelKey)}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         );
       })}
     </nav>
