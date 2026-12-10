@@ -435,14 +435,15 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
-000. (2026-12-10) PR #191: after security + db re-approve on the new head (and ci-gate green), it can merge
-   (Owner sign-off per PROTOCOL §7 for RLS-area tests if required). Then part 2 (below) incl. the review notes.
+000. (2026-12-11) DONE: merge train — #180 (a8505d4, T-0092 done), #205 (77fb9df), #191 (a099804, T-0041 part 1),
+   #187 (e6dd8b8, T-0096 part A). Record `reports/reviews/2026-12-11_qa_merge-train_180-205-191-187.md`.
+   Lesson: a PR stacked on a merged branch keeps the old base → commit-identity scans main's history (hit 7745b8d,
+   #199 merge with personal e-mail) → `gh pr edit N --base main` + push a new commit (a re-run keeps the old range).
+   Remove worktrees `-wt/qa-train-1211`, `-wt/qa-train-187`, `-wt/qa-train-191`, `-wt/qa-train-rec` when the records PR is merged.
 00. (2026-12-12) T-0041 part 2 once T-0091..T-0094 merge: rebase `task/T-0041-isolation-suite`, add identity tables
    (registry + GLOBAL_TABLES real names), I-API-* via in-process router, I-DEF/I-JOB, full I-MUT-1, AC-X1,
    testing-conventions §isolation; flip the users-FK expected-fail test when T-0093 lands. Chase the devops CI step.
-00. (2026-12-11) PR #180 (T-0092): my APPROVE @ 73f8de3. Merge only when ALL of these are on the same head: my
-   APPROVE, security SIGNED OFF, ci-gate green and Owner sign-off (PROTOCOL §7). If the head moves, run a delta check. Remove container
-   `docker rm -f qa-t0092-pg` and worktree `qa-t0092` when done.
+00. (2026-12-11) PR #180 merged. Still to clean: `docker rm -f qa-t0092-pg`, worktree `qa-t0092`.
 0. (2026-12-11) Re-check PR #174 (T-0098) F1–F5 at claude-security's next head; then T-0091/T-0093 may start.
 000000000000000000. (2026-12-11) Phase 2 wave 1: when T-0090 (db) and T-0097 (security) reach review, check them
    against the #169 review F1–F7/m1 (reports/reviews/2026-12-11_2330_claude-qa_PR169.md). Before claiming T-0041:
