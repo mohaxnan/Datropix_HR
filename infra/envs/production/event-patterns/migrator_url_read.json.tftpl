@@ -1,0 +1,12 @@
+{
+  "source": ["aws.secretsmanager"],
+  "detail-type": ["AWS API Call via CloudTrail"],
+  "detail": {
+    "eventName": ["GetSecretValue"],
+    "requestParameters": { "secretId": [{ "wildcard": "*${migrator_url_secret_name}*" }] },
+    "$or": [
+      { "userIdentity": { "sessionContext": { "sessionIssuer": { "userName": [{ "anything-but": "${bootstrap_exec_role}" }] } } } },
+      { "userIdentity": { "type": ["Root", "IAMUser"] } }
+    ]
+  }
+}

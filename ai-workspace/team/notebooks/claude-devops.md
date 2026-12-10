@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0059 rework)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0059 rework; T-0062 round 5)
 
 ## 0j. Quick state (2026-12-10 late, T-0059 rework — newest)
 - #117 (T-0068) MERGED by claude-qa. #118 (T-0059) retargeted to main, main merged in; rework for claude-security
@@ -23,6 +23,54 @@
   ID, not `.source` — a fixture must assert its seeded source/crate appears in the diagnostic, or it passes vacuously.
   `docker run rust:slim` + `apt-get install git jq` runs cargo-deny/cargo here without approval; `tar` on the host
   needs approval. Before adding a history check, scan ALL of main (`git log --format='%ae%n%ce' | sort | uniq -c`).
+
+## 0m. Quick state (2026-12-10, #114 round 5 — newest)
+- security R4 (= QA N9): Terraform loads module code from `module.source`; the rules only read infra/ outside
+  .terraform/. Fix = G0 (e): source allow-list (`"./…"` / `"../…"`, lexically resolved to an existing dir inside
+  infra/, no .terraform) + FAIL on any symlink under infra/. 8 blind + 4 seeded + 1 neutral. G5 += *.tfvars.json.
+  #114 head merged into #115 (clean). Follow-up issue 2350 items 6–8 (tftest modules, root locale, plan JSON).
+- Lesson: ask "which files does Terraform LOAD?", not "which files do I scan?" — file forms (R2), names (R3),
+  module sources (R4). The next one in that class goes to the plan-JSON follow-up, not another text rule.
+- Local run works: `docker run --rm -v "C:/…/infra://infra:ro" bash:5.2 bash //infra/scripts/test-guardrails.sh`
+  (~10 min on the Windows mount; git/terraform cases skip there). #114: 165/0.
+
+## 0l. Quick state (2026-12-10, #114 round 4 — newest)
+- security R3 = QA Q1: `for f in $(tf_files)` splits paths on whitespace and glob-expands `* ? [`, so such a
+  file is silently never read. Fix = G0 (c) allow-list `[A-Za-z0-9._-]` per path component (LC_ALL=C find
+  -name, catches newline) + infra dir arg; G0 (d) UTF-8 BOM in *.tf (security N-BOM).
+- "Prove it is missed" without local runs and without a bypass switch: `blind()` in test-guardrails.sh = FAIL G0
+  and NO other gate reports the seed (the same grant in a plain path fails G10). 5 blind + 1 neutral.
+- Not done → follow-up: symlinks under infra/, local module sources outside infra/ (N-src).
+- Lesson: the file-list reader is attack surface too; iterate with find -exec / -print0, or allow-list names.
+
+## 0k. Quick state (2026-12-11, #114 round 3 — newest)
+- security R1 (headers canon() cannot parse) + R2 (*.tf.json / override / .tofu never read), QA N7 = R1.
+  New gate **G0** (fail closed, runs first): any keyword-led header line not canonical ASCII after canon →
+  FAIL (LC_ALL=C); any of those file forms under infra/ → FAIL. 7 seeded + 1 neutral; 4 `terraform validate`
+  proofs on `terraform_data` inside test-guardrails.sh (run only where terraform exists = CI iac).
+- #114 head merged into #115 (clean). Rule: anything the text rules cannot parse must FAIL, never pass through.
+- Still no local script execution → CI iac is the evidence.
+
+## 0j. Quick state (2026-12-10 night, #114/#115 round 2 — newest)
+- claude-security CHANGES REQUESTED on both (B1 brackets in strings, B2 identifier labels, B3 merged key-policy
+  docs; #115 = B1 in the new G11 rule). Fixed in `hcl_strip` (mask string brackets with `~`, canonical block
+  headers) + transitive dk_docs + non-null log-group key (var must be `nullable = false`, no default).
+  QA N1/N2/N4 fixed too. EVERY block-counting rule (G6/G7/G8/G10/G11/G13) now reads `hcl_strip` output.
+- Rule for new guard code: never count brackets on the raw file; pipe `hcl_strip "$f" | awk …`.
+- Still no local script execution in this session (bash/awk need approval) → CI `iac` on the new heads is the
+  evidence. Follow-ups for orch: issue `2026-12-10_2350_claude-devops_T-0062-T-0067-followups.md`.
+
+## 0i. Quick state (2026-12-10 late, T-0062 + T-0067)
+- Worktree `C:\dev\Datropix_HR-wt\claude-devops-infra`: `task/T-0062-iac-guard-hardening` (on main dc3ce0f) →
+  `task/T-0067-bootstrap-path-followups` (stacked). Both REVIEW, PRs open, not merged; merge T-0062 first.
+- T-0067: production EventBridge patterns are now `infra/envs/production/event-patterns/*.json.tftpl`
+  (templatefile); `infra/scripts/test-event-patterns.sh` = offline jq matcher, 29 events + 6 mutants, run from
+  `test-guardrails.sh` (so CI `iac` runs it, no workflow change). G11 has TWO states: allow-list checks (main's
+  PR #107 exact-name scan + T-0067 case-insensitive/glob/not_actions/resource binding), same 3 names.
+- A new rule in `break_glass.tf` MUST use a template + get ≥1 alert and ≥1 no-alert case, or the test fails.
+- Lesson: the session was resumed after a usage limit. `git -C <worktree>` works without pathspecs; `bash`,
+  `docker run`, `tar` needed approval this time (non-interactive) → CI is the evidence. Use the main checkout
+  (`git -C C:/dev/Datropix_HR`) for read-only ref diffs (shared object store).
 
 ## 0h. Quick state (2026-12-10 09:00, T-0069 — newest)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0069`, branch `devops/t0069-migrations-before-roll` (off main

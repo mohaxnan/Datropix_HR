@@ -97,6 +97,23 @@ run "plans_in_ksa_region" {
     ])
     error_message = "a new bootstrap revision / changed state machine must alert"
   }
+  # T-0067: the patterns are JSON templates; the rendered text must be valid JSON (break_glass_assumed holds the
+  # role ARN, unknown at plan; its template is checked by infra/scripts/test-event-patterns.sh).
+  assert {
+    condition = alltrue([for p in [
+      aws_cloudwatch_event_rule.break_glass_used.event_pattern,
+      aws_cloudwatch_event_rule.secret_read_by_human.event_pattern,
+      aws_cloudwatch_event_rule.secret_read_by_root_or_user.event_pattern,
+      aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.event_pattern,
+      aws_cloudwatch_event_rule.bootstrap_definition_changed.event_pattern,
+      aws_cloudwatch_event_rule.migrator_url_read.event_pattern,
+    ] : can(jsondecode(p))])
+    error_message = "every alert event pattern must render to valid JSON"
+  }
+  assert {
+    condition     = jsondecode(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern).detail.userIdentity.sessionContext.sessionIssuer.userName[0]["anything-but"] == ["dxhr-production-api-ecs-exec", "dxhr-production-browser-runner-ecs-exec", "dxhr-production-worker-ecs-exec", "dxhr-production-bootstrap-exec"]
+    error_message = "secret_read_by_human anything-but list must be exactly the per-service execution roles + bootstrap-exec (keep test-event-patterns.sh in step)"
+  }
   # The break-glass container definition is only known after apply (module outputs inside it);
   # its "no log driver / valueFrom only" rules are enforced offline by guardrail G9 instead.
   assert {

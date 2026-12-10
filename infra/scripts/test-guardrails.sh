@@ -23,7 +23,7 @@ expect() { # expect <0|1> <name> <dir>; a seeded test named "G<n> ..." must fail
 fresh() { # copy infra (without provider binaries / Terraform data dirs) into a temp dir, print its path
   local d; d="$(mktemp -d)"
   (cd "$infra" && find . -type f \( -name '*.tf' -o -name '*.sh' -o -name '*.md' -o -name '*.example' \
-      -o -name '*.hcl' -o -name '*.sql' -o -name '*.yml' -o -name '*.json' \) \
+      -o -name '*.hcl' -o -name '*.sql' -o -name '*.yml' -o -name '*.json' -o -name '*.tftpl' \) \
       -not -path '*/.terraform/*' | tar -cf - -T -) | (cd "$d" && tar -xf -)
   echo "$d"
 }
@@ -457,6 +457,38 @@ expect 1 "G11 state machine passes Overrides" "$d"; rm -rf "$d"
 d=$(fresh); sed -i 's|          LaunchType     = "FARGATE"|          "Overrides.$"  = "$.overrides"|' "$d/modules/platform/bootstrap.tf"
 expect 1 "G11 state machine reads overrides from the execution input" "$d"; rm -rf "$d"
 
+# T-0067: the deploy role's states:* allow-list (StartExecution on the bootstrap machine + literal Describe*).
+dr_start='      actions   = \["states:StartExecution"\]'
+dr_watch='      actions   = \["states:DescribeExecution"\]'
+d=$(fresh); sed -i "s|$dr_start|      actions   = [\"states:StartExecution\", \"states:UpdateStateMachine\"]|" "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role may UpdateStateMachine" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i "s|$dr_watch|      actions   = [\"states:*\"]|" "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role states:* on its executions" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i "s|$dr_start|      actions   = [\"states:Start*\"]|" "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role states:Start* (incl. StartSyncExecution)" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i "s|$dr_watch|      actions   = [\"states:Describe*\"]|" "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role states:Describe* wildcard" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i "s|$dr_watch|      actions   = [\"states:DescribeExecution\", \"STATES:StopExecution\"]|" "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role upper-case STATES:StopExecution" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|    actions   = \["cloudfront:CreateInvalidation"\]|    actions   = ["cloudfront:CreateInvalidation", "st*:*"]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role service wildcard st*:* reaches states" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i "s|$dr_watch|      not_actions = [\"s3:*\"]|" "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role not_actions" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i "s|$dr_watch|      actions   = [\"states:DescribeExecution\", \"states:DescribeStateMachine\"]|" "$d/modules/platform/deploy_role.tf"
+expect 0 "G11 neutral: literal states:Describe* actions are allowed" "$d"; rm -rf "$d"
+
+# claude-security #115 (B1 in the T-0067 rule): a bracket in a string value before the actions line, in the
+# dynamic "statement" / content {} form. Upper-case STATES: so only the T-0067 rule (case-insensitive) can see it.
+d=$(fresh); sed -i "s|      sid       = \"WatchBootstrapExecution\"|      sid       = \"WatchBootstrapExecution\"\n      condition {\n        test     = \"StringEquals\"\n        variable = \"aws:PrincipalTag/team\"\n        values   = [\"}\"]\n      }|; s|$dr_watch|      actions   = [\"states:DescribeExecution\", \"STATES:UpdateStateMachine\"]|" "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role write action after a bracket in a condition value (T-0067 rule, content form)" "$d"; rm -rf "$d"
+
 # Review S2: image contract pinned in the task definition.
 d=$(fresh); sed -i '/entryPoint             = \[var.bootstrap_migrate_entrypoint\]/d' "$d/modules/platform/bootstrap.tf"
 expect 1 "G11 bootstrap task without entryPoint" "$d"; rm -rf "$d"
@@ -622,6 +654,10 @@ if [ -d "$infra/envs/production" ]; then
   d=$(fresh); sed -i 's/"bootstrap_definition_changed"/"bootstrap_changed_renamed"/' "$d/envs/production/break_glass.tf"
   expect 1 "G11 bootstrap definition-changed alert missing" "$d"; rm -rf "$d"
 fi
+
+# T-0067: production EventBridge alert patterns matched offline against sample CloudTrail events (needs jq).
+if out=$(bash "$here/test-event-patterns.sh" 2>&1); then pass=$((pass+1)); echo "ok   event patterns ($(tail -n1 <<<"$out"))"
+else failn=$((failn+1)); echo "FAIL event patterns"; echo "$out" | sed 's/^/     /'; fi
 
 echo "guardrail tests: $pass passed, $failn failed"
 [ "$failn" -eq 0 ]
