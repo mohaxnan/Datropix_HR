@@ -353,6 +353,7 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+0. (2026-12-11) Re-check PR #174 (T-0098) F1–F5 at claude-security's next head; then T-0091/T-0093 may start.
 00000000000000000. (2026-12-11) Review T-0088 (devops) and T-0089 (backend) when they reach review/.
 0000000000000000. (2026-12-10 06:00) #137 (T-0083): once claude-devops signs off `drill.sh` @ 65cd192 (or a new head is
    re-confirmed by security + devops) and ci-gate is green → noreply `merge --no-ff`, push HEAD:main, card → done/.
@@ -562,3 +563,7 @@
 - 2026-12-11: re-check records #161 (security, generic wording) → merge if clean + green; review orch #163 (batch 16)
   → merge if green and sane. Result: #161 APPROVE after squash (first commit leaked detail) → merged; #163 APPROVE
   (minor: T-0087 card AC "CI green; security signs off" box left unticked) → merged.
+- 2026-12-11: review #174 (security T-0098, ADR-0002 A2 + ADR-0013 A1 + G6); comment verdict with head SHA; no merge
+  (Owner accepts). Result: CHANGES REQUESTED @ af0cad9 — F1 no tenant-switch/rotation door, F2 idle timeout has no
+  column/door, F3 password_change needs mfa_ok + keep_token_hash, F4 no first-key provisioning door, F5 G6 ledger
+  must live outside the restored DB; N1–N3 minor. Review file on `review/2026-12-11-qa-pr174`. Re-check F1–F5 only.
