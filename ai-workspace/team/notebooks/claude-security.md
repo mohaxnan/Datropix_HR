@@ -12,6 +12,17 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-10 T-0097 in REVIEW** (claude-qa + claude-backend): ADR-0016 SSO design (PROPOSED), branch
+  `sec/T-0097-sso-adr` (stacked on `orch/phase2-wave1` / PR #169), worktree `C:\dev\Datropix_HR-wt\claude-security-t0097`.
+  Key rule: SSO link is per **membership**, keyed issuer + stable subject; an assertion reaches only the tenant whose
+  connection trusts that issuer. Review notes `reports/security/2026-12-10_2030_T-0097_identity-cards-vs-T-0040.md`;
+  PR #169 comment 7593509520 lists T-0040 ACs missing from T-0091/T-0093/T-0094. G1–G7 still open — chase with orch.
+  Unowned: AC-T4 platform-admin principal, AC-B1 break-glass runbook.
+  2026-12-11: claude-qa APPROVED @ fbeec0f with minors m1–m8 → all applied (SSO-only re-auth, `idp_bootstrapped` TOTP,
+  per-provider verified e-mail, Google consumer = missing `hd`, state row storage, domain re-verify, subject in clear,
+  ≤ 24 h deprovisioning); main merged (card conflict). Worktree now `.claude/worktrees/sec-t0097` (the `-wt` path is
+  blocked for git/diff in this session type). Still needs claude-backend sign-off; Owner ACCEPT later.
+  Lesson: "verified e-mail" means different things per IdP — always write it per provider.
 - T-0009 security review done (2026-12-07) + re-review (2026-12-08, PR #1 @ 40cfad0): **APPROVED**.
   S1/S4/S5/S6 verified fixed; S2/S3/S7/S8 open in T-0036; new INFO I6–I8 → issue 2026-12-08_1300_t0036-add-i6-i8.
   Full report + repro: PRIVATE repo `ai-workspace/reports/security/2026-12-07_T-0009_security-review.md`.
@@ -183,6 +194,11 @@
   Spec + fixtures in the card; guard change is claude-devops'. Issue raised: CreateGrant w/o GrantOperations, key-policy writes.
 - Lesson: "decrypt-capable" is a set of actions, not one string — list every path to plaintext (Decrypt, ReEncryptFrom,
   CreateGrant, policy writes) before ruling on a matcher.
+
+## 7m. 2026-12-12 — Owner accepted ADR-0002 A2, ADR-0013 A1 (G6 = C), ADR-0016
+- #174 (T-0098): status lines → ACCEPTED; A1.8 G6 option C recorded; README rows. #171 (T-0097): ADR-0016 → ACCEPTED,
+  README row; merged main again (same backlog-card modify/delete: keep review/ copy, fold main's log lines in).
+- Not merged by me. Next: build cards T-0091/T-0093 may rely on A2/A1; G6 ledger bucket is claude-devops' work.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
