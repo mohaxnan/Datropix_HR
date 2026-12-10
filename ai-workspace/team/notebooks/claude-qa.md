@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- **T-0041 PR #191 fix round 1 (2026-12-10):** security F1/F2 + db R1 fixed (oid-keyed definers, overload rule,
+  pg_temp must be last), 2 new canaries, 38/38 green on own PG `qa-t0041-pg` :55481. Waiting for re-review by
+  claude-security + claude-db. Part-2 backlog = card Log 2026-12-10. CI issue 2026-12-12_1200 updated (ready for devops).
 - **T-0041 (my card, ACTIVE)** 2026-12-12: part 1 delivered on `task/T-0041-isolation-suite` — `tests/isolation/`
   = OWN Cargo workspace (a backend member outside backend/ breaks the Docker build + `--locked`; orch's one-line
   Cargo.toml lock released unused, CONFLICT WARNING in card log). Covers I-COV-1/3/4, I-SQL-1..11 on the 10
@@ -240,6 +243,8 @@
   pushed with a small PR that I never merge. NEVER write uncommitted files into C:\dev\Datropix_HR (orch rule).
 
 ## 5. Lessons learned
+- 2026-12-10: catalog closed-world checks must key by `oid`, never by name (overloads), and a definer's search_path
+  needs `pg_temp` explicitly LAST — absent means searched first. Prove canaries red on the old code before pushing.
 - 2026-12-10: a PR's green checks can predate a guard that merged since (e.g. #41's Dockerfile build pin). Always
   merge the PR into a throwaway worktree at current origin/main and run the new guards locally before verdict.
   HTTP to localhost (curl / Invoke-RestMethod) needs approval here: use the container start-up log + integration tests.
@@ -373,6 +378,8 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000. (2026-12-10) PR #191: after security + db re-approve on the new head (and ci-gate green), it can merge
+   (Owner sign-off per PROTOCOL §7 for RLS-area tests if required). Then part 2 (below) incl. the review notes.
 00. (2026-12-12) T-0041 part 2 once T-0091..T-0094 merge: rebase `task/T-0041-isolation-suite`, add identity tables
    (registry + GLOBAL_TABLES real names), I-API-* via in-process router, I-DEF/I-JOB, full I-MUT-1, AC-X1,
    testing-conventions §isolation; flip the users-FK expected-fail test when T-0093 lands. Chase the devops CI step.

@@ -59,7 +59,10 @@ when a new tenant-owned table or tenant-scoped endpoint is added without being c
   (a) the catalog set equals the set in `backend/crates/db/SYSTEM_FUNCTIONS.md`, both directions (an
   undocumented definer function, or a documented one that does not exist, fails CI with the name);
   (b) each one is owned by `app_definer`;
-  (c) its `proconfig` sets `search_path` to fixed schemas, with `pg_temp` last or absent;
+  (c) its `proconfig` sets `search_path` to fixed schemas, with `pg_temp` explicitly **last** (absent is
+  NOT safe: PostgreSQL then searches `pg_temp` first for relations — claude-security F2, PR #191);
+  every check is keyed by `pg_proc.oid` and a definer name with more than one overload fails (the doc lists
+  names only — claude-security F1 / claude-db R1, PR #191);
   (d) EXECUTE is revoked from PUBLIC and granted only to its documented role (`auth_*` → `app_user`;
   `jobs_claim` / `jobs_finish` → `app_worker` only; the trigger function `jobs_enqueue_claim` → no role) —
   checked with `has_function_privilege` for every login role, not only the documented one;
@@ -219,6 +222,15 @@ Caller = A's **OWNER** (highest tenant role), so a pass cannot be explained by a
   security_invoker, matview over tenant table, TRUNCATE grant, INSERT(id) grant, runtime role owns table, nested
   pg_read_all_data (I-SQL-8); shared sequence + identity column (I-SQL-11); USING(true) seen by the read/insert
   probes (sql_layer); every static-scan rule (synthetic sources). Full I-MUT-1 matrix incl. (f) handler query: part 2.
+- **Fix round 1 (2026-12-10, after claude-security F1/F2 + claude-db R1 on #191):** `cov3_problems` keyed by
+  `oid` (EXECUTE per oid via `has_function_privilege(role, oid)`, `regprocedure` in messages) + "overloaded
+  SECURITY DEFINER function" rule; `search_path_problems` requires `pg_temp` present and last. New canaries:
+  `canary_cov3_overloaded_definer_with_a_wider_execute_grant` (jobs_claim(text,integer) → app_user;
+  auth_find_user(text,integer) → app_user+app_worker, both via migration_assign_definer) and
+  `canary_cov3_definer_search_path_without_pg_temp`; unit case `no_temp` flipped to 1 problem, `temp_middle` added.
+  Red proof: the 3 new/changed tests FAIL on the previous catalog.rs (9 pass / 3 fail), pass on the fix.
+  Full run on own PG 17.6 (container qa-t0041-pg, port 55481): **38/38 pass** (unit 1, coverage 12,
+  catalog_hardening 5, pool_leak 4, role_canary 1, sql_layer 10, static_scan 5); clippy `-D warnings` + fmt clean.
 - CI run link + duration: **not in CI yet** — issue reports/issues/2026-12-12_1200 (own CI step needed, claude-devops).
 
 ## Notes for claude-orch
@@ -255,3 +267,13 @@ Caller = A's **OWNER** (highest tenant role), so a pass cannot be explained by a
   …, false)` is a named scan exception (one-shot admin process, not a runtime pool) that fails if it goes stale.
   Info for claude-security (no fail): pg_class.reltuples / pg_stat_* show ALL-tenant row volume per table to the
   runtime roles (aggregate, not per tenant).
+- 2026-12-10 claude-qa: fix round 1 on PR #191 — F1/R1 (overloads, oid-keyed) and F2 (pg_temp must be last) fixed
+  with canaries, see Evidence. AC I-COV-3(c) text changed to "last". **Non-blocking review notes moved to part 2:**
+  security N1 (sql2 for membership_roles/role_permissions: insert against an existing A parent so the target's own
+  WITH CHECK runs), N2 = db S2 (I-SQL-5 + pool_leak no-context writes: assert SQLSTATE 42501/22P02; add UPDATE/DELETE
+  under each bad context → 0 rows + A hash unchanged), N3 (document static-scan limits in README), N5 (set of
+  non-superuser roles == documented set); db S3 (ownership via pg_shdepend deptype 'o' + pg_database.datdba),
+  S4 (tenant→global FKs as a closed world with reasons), S5 (pg_stats_ext canary with a real CREATE STATISTICS +
+  pg_stats_ext_exprs; explicit accepted-risk line for aggregate volume → claude-security), nits N1 (exclusion
+  constraints in the unique-key check), N2 (cov3f: close/detach the hijacker connection), N3 (I-SQL-9 for both
+  roles), N4 (pg_db_role_setting has no app.* / row_security / search_path for runtime roles or the database).

@@ -165,7 +165,12 @@ pub async fn cov4_problems(pool: &PgPool) -> Vec<String> {
 
 #[derive(Debug, sqlx::FromRow)]
 struct DefinerFunction {
+    /// `pg_proc.oid` as int8: every per-function check is keyed by oid, never by name, so an
+    /// overload (same name, other arguments) cannot hide behind a documented sibling.
+    oid: i64,
     name: String,
+    /// `oid::regprocedure`, e.g. `auth_find_user(text)`: used in messages.
+    signature: String,
     returns: String,
     owner: String,
     config: Option<Vec<String>>,
@@ -195,8 +200,10 @@ pub fn documented_definers() -> BTreeMap<String, (String, BTreeSet<String>)> {
 /// I-COV-3 (a)–(d): the closed world of SECURITY DEFINER functions, taken from `pg_proc`.
 pub async fn cov3_problems(pool: &PgPool) -> Vec<String> {
     let rows: Vec<DefinerFunction> = sqlx::query_as(concat!(
-        "SELECT CASE WHEN n.nspname = 'public' THEN p.proname::text
+        "SELECT p.oid::int8 AS oid,
+                CASE WHEN n.nspname = 'public' THEN p.proname::text
                      ELSE n.nspname || '.' || p.proname END AS name,
+                p.oid::regprocedure::text AS signature,
                 pg_get_function_result(p.oid) AS returns,
                 pg_get_userbyid(p.proowner)::text AS owner,
                 p.proconfig AS config,
@@ -205,7 +212,7 @@ pub async fn cov3_problems(pool: &PgPool) -> Vec<String> {
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
          WHERE p.prosecdef AND ",
         user_schema!("n.nspname"),
-        " ORDER BY 1"
+        " ORDER BY 2, 3"
     ))
     .fetch_all(pool)
     .await
@@ -229,9 +236,25 @@ pub async fn cov3_problems(pool: &PgPool) -> Vec<String> {
     if documented.is_empty() {
         problems.push("SYSTEM_FUNCTIONS.md: the function table could not be parsed".to_owned());
     }
+    // SYSTEM_FUNCTIONS.md lists names only, so an overloaded definer cannot be documented: every
+    // definer name must map to exactly one pg_proc row.
+    let mut overloads: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for function in &rows {
+        overloads
+            .entry(function.name.clone())
+            .or_default()
+            .push(function.signature.clone());
+    }
+    for (name, signatures) in overloads.iter().filter(|(_, s)| s.len() > 1) {
+        problems.push(format!(
+            "{name}: overloaded SECURITY DEFINER function ({}); each definer name must be unique",
+            signatures.join(", ")
+        ));
+    }
     let mut actual = BTreeSet::new();
     for function in rows {
         let name = function.name.clone();
+        let signature = function.signature.clone();
         actual.insert(name.clone());
         // (a) documented, same result signature
         match documented.get(&name) {
@@ -251,30 +274,25 @@ pub async fn cov3_problems(pool: &PgPool) -> Vec<String> {
                 function.owner
             ));
         }
-        // (c) fixed search_path, pg_temp last or absent
+        // (c) fixed search_path, pg_temp explicitly last
         problems.extend(search_path_problems(
             &name,
             function.config.as_deref(),
             &schemas,
         ));
-        // (d) EXECUTE: not PUBLIC, exactly the documented login roles
+        // (d) EXECUTE: not PUBLIC, exactly the documented login roles — checked per oid
         if function.public_exec {
             problems.push(format!("{name}: EXECUTE is granted to PUBLIC"));
         }
         let mut executes = BTreeSet::new();
         for role in &login_roles {
-            let can: bool = sqlx::query_scalar(
-                "SELECT has_function_privilege($1, p.oid, 'EXECUTE')
-                 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                 WHERE p.prosecdef AND (CASE WHEN n.nspname = 'public' THEN p.proname::text
-                                             ELSE n.nspname || '.' || p.proname END) = $2
-                 LIMIT 1",
-            )
-            .bind(role)
-            .bind(&name)
-            .fetch_one(pool)
-            .await
-            .expect("catalog: execute privilege");
+            let can: bool =
+                sqlx::query_scalar("SELECT has_function_privilege($1, $2::int8::oid, 'EXECUTE')")
+                    .bind(role)
+                    .bind(function.oid)
+                    .fetch_one(pool)
+                    .await
+                    .expect("catalog: execute privilege");
             if can {
                 executes.insert(role.clone());
             }
@@ -283,7 +301,8 @@ pub async fn cov3_problems(pool: &PgPool) -> Vec<String> {
             && executes != *expected
         {
             problems.push(format!(
-                "{name}: EXECUTE held by {executes:?}, SYSTEM_FUNCTIONS.md says {expected:?}"
+                "{name}: EXECUTE held by {executes:?}, SYSTEM_FUNCTIONS.md says {expected:?} \
+                 ({signature})"
             ));
         }
     }
@@ -314,7 +333,9 @@ pub async fn cov3_problems(pool: &PgPool) -> Vec<String> {
     problems
 }
 
-/// I-COV-3 (c): `proconfig` pins `search_path` to existing schemas, no `$user`, `pg_temp` last or absent.
+/// I-COV-3 (c): `proconfig` pins `search_path` to existing schemas, no `$user`, and `pg_temp`
+/// explicitly LAST. Absent is not safe: when `pg_temp` is not listed, PostgreSQL searches it
+/// FIRST for relations and types, so a temp table could shadow an unqualified table.
 pub fn search_path_problems(
     name: &str,
     config: Option<&[String]>,
@@ -349,6 +370,12 @@ pub fn search_path_problems(
                 "{name}: search_path entry `{entry}` is not a fixed existing schema"
             ));
         }
+    }
+    if !entries.iter().any(|entry| entry == "pg_temp") {
+        problems.push(format!(
+            "{name}: pg_temp is absent from search_path, so it is searched first; list it last \
+             (got {setting})"
+        ));
     }
     problems
 }

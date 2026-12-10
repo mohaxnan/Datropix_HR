@@ -303,6 +303,65 @@ async fn canary_cov3_documented_function_dropped_and_execute_widened() {
     done(db, admin).await;
 }
 
+/// claude-security F1 / claude-db R1: a second overload of a documented definer, created the
+/// documented way (owner app_definer, fixed search_path, EXECUTE via migration_assign_definer) but
+/// opened to an extra role, must be red. Before the fix the check keyed by name and looked at one
+/// overload only (0 problems).
+#[tokio::test]
+async fn canary_cov3_overloaded_definer_with_a_wider_execute_grant() {
+    let (db, admin) = broken(
+        "CREATE FUNCTION jobs_claim(p_kind text, p_limit integer)
+             RETURNS TABLE (job_id uuid, tenant_id uuid, kind text, lease_token uuid)
+             LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+             AS 'SELECT NULL::uuid, NULL::uuid, NULL::text, NULL::uuid WHERE false';
+         SELECT migration_assign_definer('jobs_claim(text, integer)', ARRAY['app_user']);
+         CREATE FUNCTION auth_find_user(p_email text, p_extra integer)
+             RETURNS TABLE (user_id uuid, password_hash text, mfa_enabled boolean, status text)
+             LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+             AS 'SELECT NULL::uuid, NULL::text, NULL::boolean, NULL::text WHERE false';
+         SELECT migration_assign_definer('auth_find_user(text, integer)', ARRAY['app_user', 'app_worker']);",
+    )
+    .await;
+    assert_reported(
+        &cov3_problems(&admin).await,
+        &[
+            "jobs_claim: overloaded SECURITY DEFINER function",
+            "jobs_claim: EXECUTE held by {\"app_user\"}, SYSTEM_FUNCTIONS.md says {\"app_worker\"} (jobs_claim(text,integer))",
+            "auth_find_user: overloaded SECURITY DEFINER function",
+            "auth_find_user: EXECUTE held by {\"app_user\", \"app_worker\"}, SYSTEM_FUNCTIONS.md says {\"app_user\"} (auth_find_user(text,integer))",
+        ],
+    );
+    done(db, admin).await;
+}
+
+/// claude-security F2: `pg_temp` absent from a definer's search_path is searched FIRST for
+/// relations, so a temp table would shadow an unqualified table. Must be red.
+#[tokio::test]
+async fn canary_cov3_definer_search_path_without_pg_temp() {
+    let (db, admin) = broken(
+        "CREATE FUNCTION qa_canary_no_temp() RETURNS integer LANGUAGE sql SECURITY DEFINER
+             SET search_path = pg_catalog, public AS 'SELECT 1';
+         SELECT migration_assign_definer('qa_canary_no_temp()', ARRAY[]::text[]);",
+    )
+    .await;
+    let problems = cov3_problems(&admin).await;
+    assert_reported(
+        &problems,
+        &["qa_canary_no_temp: pg_temp is absent from search_path, so it is searched first"],
+    );
+    // The only other complaint is the missing SYSTEM_FUNCTIONS.md row: owner, EXECUTE and PUBLIC
+    // are all correct, so the search_path rule alone turns this red.
+    assert!(
+        problems
+            .iter()
+            .filter(|p| p.starts_with("qa_canary_no_temp"))
+            .all(|p| p.contains("pg_temp is absent")
+                || p.contains("not listed in SYSTEM_FUNCTIONS.md")),
+        "{problems:#?}"
+    );
+    done(db, admin).await;
+}
+
 #[test]
 fn search_path_rule_unit_cases() {
     let schemas = ["pg_catalog", "public"]
@@ -311,9 +370,15 @@ fn search_path_rule_unit_cases() {
         .collect();
     let ok = vec!["search_path=pg_catalog, public, pg_temp".to_owned()];
     assert!(search_path_problems("f", Some(&ok), &schemas).is_empty());
+    // F2: absent pg_temp is searched first → not safe.
     let no_temp = vec!["search_path=pg_catalog, public".to_owned()];
-    assert!(search_path_problems("f", Some(&no_temp), &schemas).is_empty());
-    let user = vec!["search_path=\"$user\", public".to_owned()];
+    assert_eq!(search_path_problems("f", Some(&no_temp), &schemas).len(), 1);
+    let temp_middle = vec!["search_path=pg_catalog, pg_temp, public".to_owned()];
+    assert_eq!(
+        search_path_problems("f", Some(&temp_middle), &schemas).len(),
+        1
+    );
+    let user = vec!["search_path=\"$user\", public, pg_temp".to_owned()];
     assert_eq!(search_path_problems("f", Some(&user), &schemas).len(), 1);
     let missing = vec!["search_path=hr, pg_temp".to_owned()];
     assert_eq!(search_path_problems("f", Some(&missing), &schemas).len(), 1);

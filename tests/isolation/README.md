@@ -49,3 +49,5 @@ composite FK needs one of the same tenant) and its `FkProbe` points `role_id` at
 
 A new **global** table (no `tenant_id`) needs an ADR-0002 A1.1 decision first, then a `GlobalTable`
 entry; a new **definer function** needs its SYSTEM_FUNCTIONS.md row (claude-db) — I-COV-3 reads it.
+I-COV-3 checks every definer by `pg_proc.oid`: a definer name must not be overloaded (the doc lists names
+only), and its `search_path` must end with `pg_temp` (absent = searched first = hijackable).
