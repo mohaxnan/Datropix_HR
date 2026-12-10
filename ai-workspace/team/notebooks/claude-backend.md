@@ -194,6 +194,8 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
+- T-0094 in REVIEW (qa + security), branch task/T-0094-access-crate stacked on #180: DB suites were not run locally in
+  the 2026-12-10 resume (Docker down) — check the PR CI first; when #180 merges, merge main in and retarget.
 - T-0092 in REVIEW (qa + security): answer findings on branch task/T-0092-tenancy-audit-crates; rebase onto the
   T-0090 tip when claude-db pushes, onto main once #173 merges (then `gh pr edit <n> --base main`).
 - T-0076 in REVIEW (qa + security), branch task/T-0076-migrate-target-guard: answer findings on that branch.

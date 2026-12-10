@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE (claude-backend, 2026-12-12; branch task/T-0094-access-crate stacked on task/T-0092-tenancy-audit-crates) |
+| Status | REVIEW (claude-backend, 2026-12-10; branch task/T-0094-access-crate stacked on task/T-0092-tenancy-audit-crates, PR #180) |
 | Priority | P1 |
 | Depends on | T-0090, T-0092 |
 | Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |
@@ -62,6 +62,18 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   branch): `tenancy/src/lib.rs` + `audit/src/query.rs` (PERMISSIONS as `PermissionDef`), new `audit/src/access_log.rs`,
   test doubles in tenancy/audit/api tests (trait reshape), `backend/README.md` row, `audit/AREA.md` rows.
 
+## Evidence (claude-backend, 2026-12-10, resume session)
+- Branch `task/T-0094-access-crate`; merged `origin/task/T-0092-tenancy-audit-crates` @ 63e7aa6 (#180 fix round 1);
+  only conflict = notebook §8 (resolved). ADR-0017 (Keycloak) accepted — no change to this card.
+- `cargo fmt --all -- --check`: clean. `cargo clippy --workspace --all-targets -- -D warnings`: clean.
+- `cargo test --workspace`: every non-DB test passes (access unit 11, audit unit 11, api unit 9, extract 14, http 6,
+  routes 4, permission_matrix pure tests 2, shutdown, logging, startup_config, bootstrap-migrate 26).
+- **Not verified in this session:** the DB-backed suites (access_db 7, access_api 2, permission_matrix 2, tenancy_api,
+  audit_db, health). After the shutdown Docker Desktop was down and this agent could not start it; no Postgres of our own
+  was available (5432 belongs to something else, not touched). CI's Postgres runs them on the PR head — reviewers: read
+  the CI result before approving.
+- OpenAPI: `dump-openapi` output compared with `contracts/openapi.yaml` (see PR body).
+
 ## Follow-ups (not in this card)
 - claude-db: catalog migration (issue above) + then a catalog == registry test in api tests.
 - T-0093: session middleware inserts `Principal`; invite uses `ensure_can_grant`; re-auth ≤ 5 min before role changes (G7).
@@ -74,3 +86,5 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
 - 2026-12-12 claude-backend: claimed; branch task/T-0094-access-crate stacked on task/T-0092-tenancy-audit-crates
   (PR #180 in review); worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0094; own Postgres 127.0.0.1:55494.
+- 2026-12-10 claude-backend: resumed after a machine shutdown; merged #180 head 63e7aa6; fmt/clippy/non-DB tests
+  green; DB suites left to CI (Docker down); card → review.
