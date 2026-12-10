@@ -1,0 +1,321 @@
+{
+  "nav": {
+    "group": "Company admin",
+    "company": "Company profile",
+    "settings": "Settings",
+    "audit": "Audit log"
+  },
+  "common": {
+    "edit": "Edit",
+    "cancel": "Cancel",
+    "close": "Close",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved",
+    "saveFailed": "Not saved. Nothing was changed — check the fields and try again.",
+    "required": "This field is required.",
+    "notSet": "Not set",
+    "loadMore": "Load more",
+    "loadingMore": "Loading more…",
+    "endOfList": "That's everything.",
+    "invalidFormat": "This value isn't in the expected format.",
+    "tooLong": "This is too long (up to {{max}} characters).",
+    "sessionEnded": "Your session has ended. Sign in again, then retry — your changes are still here.",
+    "notAllowed": "You don't have permission to make this change. Ask the account owner."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "description": "The address may be wrong, or the page has moved.",
+    "home": "Back to home"
+  },
+  "company": {
+    "title": "Company profile",
+    "tabs": "Company profile sections",
+    "tab": {
+      "profile": "Company details",
+      "entities": "Legal entities"
+    },
+    "field": {
+      "name_ar": "Company name (Arabic)",
+      "name_en": "Company name (English)"
+    },
+    "ops_moved": "Time zone, currency and working days are set in Settings.",
+    "ops_link": "Open Settings",
+    "edit": "Edit company details",
+    "readonly": "You can view the company details only. The account owner can change them.",
+    "name_length": "Enter 1 to 200 characters."
+  },
+  "entities": {
+    "caption": "Legal entities",
+    "add": "Add legal entity",
+    "edit": "Edit legal entity",
+    "empty": "Add the first one (commercial registration) so employees can be linked to it later.",
+    "actions": "Edit {{name}}",
+    "col": {
+      "name": "Name",
+      "cr": "CR number",
+      "unified": "Unified number (700)",
+      "gosi": "GOSI establishment no.",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "status": {
+      "ACTIVE": "Active",
+      "INACTIVE": "Inactive"
+    },
+    "status_hint": "Legal entities are never deleted: set the status to Inactive instead, so employee and payroll history stays linked.",
+    "section": {
+      "names": "Name and status",
+      "government": "Government registrations",
+      "bank": "Payroll bank",
+      "address": "National address"
+    },
+    "field": {
+      "name_ar": "Name (Arabic)",
+      "name_en": "Name (English)",
+      "status": "Status",
+      "unified_number": "Unified establishment number (700)",
+      "cr_number": "Commercial registration (CR) number",
+      "cr_confirmed_on": "Last annual CR confirmation",
+      "mhrsd_office_code": "MHRSD labor office code",
+      "mhrsd_sequence": "MHRSD file sequence",
+      "mhrsd_establishment_no": "MHRSD establishment file number",
+      "gosi_registration_no": "GOSI establishment number",
+      "muqeem_establishment_no": "Muqeem establishment number",
+      "payroll_bank_sarie_id": "Payroll bank (SARIE code)",
+      "payroll_iban_last4": "Payroll IBAN",
+      "address_building_no": "Building number",
+      "address_street": "Street",
+      "address_district": "District",
+      "address_city": "City",
+      "address_postal_code": "Postal code",
+      "address_additional_no": "Additional number",
+      "address_short": "Short address"
+    },
+    "hint": {
+      "unified_number": "10 digits starting with 7.",
+      "cr_number": "Digits only.",
+      "mhrsd": "Enter both the office code and the sequence, or neither.",
+      "payroll_bank_sarie_id": "Capital letters and digits, up to 12.",
+      "address_building_no": "4 digits.",
+      "address_postal_code": "5 digits.",
+      "address_additional_no": "4 digits.",
+      "address_short": "4 capital letters then 4 digits, e.g. ABCD1234.",
+      "iban_readonly": "Ends in {{last4}}. The full IBAN is never shown and can't be changed here yet."
+    },
+    "error": {
+      "unified_number": "The unified number has 10 digits and starts with 7.",
+      "digits": "Digits only.",
+      "code": "Letters, digits and dashes only (up to 30).",
+      "sarie": "Capital letters and digits only (up to 12).",
+      "building": "Enter 4 digits.",
+      "postal": "Enter 5 digits.",
+      "short": "Use 4 capital letters then 4 digits.",
+      "both_or_none": "Enter both the office code and the sequence, or neither.",
+      "duplicate": "Another legal entity of the company already has this unified number."
+    },
+    "created": "Legal entity added.",
+    "updated": "Legal entity saved.",
+    "empty_title": "No legal entities yet"
+  },
+  "settings": {
+    "title": "Settings",
+    "groups": "Settings groups",
+    "group": {
+      "GENERAL": "General",
+      "DATES": "Dates & display",
+      "WORK_DAYS": "Working days",
+      "SECURITY": "Security"
+    },
+    "default": "Default: {{value}}",
+    "changed": "Changed",
+    "reset_default": "Restore default",
+    "save": "Save changes",
+    "discard": "Discard changes",
+    "unsaved": "You have unsaved changes in this group.",
+    "readonly": "You can view settings only. The account owner can change them.",
+    "saved": "Settings saved.",
+    "security_confirm": {
+      "title": "Change security settings?",
+      "body": "This change applies to new sessions and is recorded in the audit log.",
+      "confirm": "Save security settings"
+    },
+    "key": {
+      "general_timezone": {
+        "label": "Time zone",
+        "desc": "Used for all times and alerts in the company."
+      },
+      "general_currency": {
+        "label": "Currency",
+        "desc": "Currency for salaries and amounts in the company."
+      },
+      "general_default_language": {
+        "label": "Default language",
+        "desc": "Interface language for new users and emails. Each user can change their own."
+      },
+      "display_calendar": {
+        "label": "Date display",
+        "desc": "How dates appear by default. Each user can change their preference."
+      },
+      "display_digits": {
+        "label": "Digits",
+        "desc": "How numbers are written across the app."
+      },
+      "work_week_start": {
+        "label": "Week starts on",
+        "desc": "The first day of the working week."
+      },
+      "work_weekend_days": {
+        "label": "Weekend days",
+        "desc": "Days that don't count as working days."
+      },
+      "work_weekly_hours": {
+        "label": "Weekly working hours",
+        "desc": "Standard hours in a working week (1–48)."
+      },
+      "security_session_idle_minutes": {
+        "label": "Inactivity timeout (minutes)",
+        "desc": "Users are signed out automatically after this long without activity (5–60)."
+      },
+      "security_session_absolute_minutes": {
+        "label": "Maximum session length (minutes)",
+        "desc": "The longest a session can last, even when active (60–1440)."
+      },
+      "security_mfa_policy": {
+        "label": "Two-step verification policy",
+        "desc": "Who must use two-step verification. Account owners and HR admins always must."
+      },
+      "security_password_min_length": {
+        "label": "Minimum password length",
+        "desc": "The fewest characters a password may have (12–128)."
+      }
+    },
+    "value": {
+      "language": {
+        "ar": "العربية",
+        "en": "English"
+      },
+      "calendar": {
+        "HIJRI_FIRST": "Hijri first",
+        "GREGORIAN_FIRST": "Gregorian first",
+        "BOTH": "Both"
+      },
+      "digits": {
+        "WESTERN": "0123",
+        "ARABIC_INDIC": "٠١٢٣"
+      },
+      "mfa": {
+        "ADMINS": "Account owners and HR admins",
+        "ALL_USERS": "All users"
+      },
+      "currency": {
+        "SAR": "Saudi riyal (SAR)"
+      },
+      "none": "None",
+      "true": "On",
+      "false": "Off"
+    },
+    "weekday": {
+      "1": "Monday",
+      "2": "Tuesday",
+      "3": "Wednesday",
+      "4": "Thursday",
+      "5": "Friday",
+      "6": "Saturday",
+      "7": "Sunday"
+    },
+    "error": {
+      "INVALID_VALUE": "This value isn't allowed.",
+      "OUT_OF_RANGE": "This value is outside the allowed range.",
+      "DUPLICATE": "A day is listed twice.",
+      "INCONSISTENT": "This doesn't fit with another setting (the inactivity timeout can't exceed the maximum session length; the week can't start on a weekend day).",
+      "UNKNOWN_SETTING": "This setting no longer exists. Reload the page.",
+      "generic": "This value wasn't accepted."
+    },
+    "other_value": "Current value: {{value}}",
+    "list_separator": ", ",
+    "tz": {
+      "Asia_Riyadh": "Riyadh",
+      "Asia_Dubai": "Dubai",
+      "Asia_Kuwait": "Kuwait",
+      "Asia_Bahrain": "Bahrain",
+      "Asia_Qatar": "Doha",
+      "Asia_Muscat": "Muscat",
+      "Asia_Amman": "Amman",
+      "Africa_Cairo": "Cairo",
+      "Europe_London": "London",
+      "UTC": "Coordinated Universal Time"
+    }
+  },
+  "audit": {
+    "title": "Audit log",
+    "subtitle": "Every important change in the company: who made it, when, and what changed. The log can't be edited or deleted.",
+    "filters": "Filter the audit log",
+    "filter": {
+      "actor": "Actor (user ID)",
+      "actor_hint": "Paste a user ID. Picking a user by name comes with the Users page.",
+      "entity": "Record type",
+      "action": "Action",
+      "from": "From date",
+      "to": "To date",
+      "any": "Any"
+    },
+    "apply": "Apply",
+    "clear": "Clear filters",
+    "invalid_uuid": "This isn't a valid ID.",
+    "to_before_from": "The end date must be on or after the start date.",
+    "caption": "Audit events, newest first",
+    "col": {
+      "time": "Time",
+      "actor": "Actor",
+      "action": "Action",
+      "record": "Record"
+    },
+    "actor": {
+      "SYSTEM": "System",
+      "PLATFORM": "Platform support",
+      "USER": "User"
+    },
+    "open": "Open details: {{action}}",
+    "empty": "No activity in this period. Try a wider date range.",
+    "empty_filtered": "No activity matches these filters.",
+    "load_more": "Load more",
+    "detail": {
+      "title": "{{action}} · {{time}}",
+      "time": "Time",
+      "actor": "Actor",
+      "record": "Record",
+      "record_id": "Record ID",
+      "ip": "IP address",
+      "ref": "Reference code",
+      "changes": "Changes",
+      "field": "Field",
+      "before": "Before",
+      "after": "After",
+      "no_changes": "No field changes recorded.",
+      "encrypted": "This event also holds protected personal values. They are not shown here.",
+      "unknown": "Not available",
+      "copy": "Copy reference code",
+      "copied": "Copied"
+    },
+    "value": {
+      "redacted": "Hidden",
+      "changed": "Changed (value not shown)",
+      "empty": "(empty)"
+    },
+    "action": {
+      "tenancy_company_profile_update": "Company details changed",
+      "tenancy_legal_entity_create": "Legal entity added",
+      "tenancy_legal_entity_update": "Legal entity changed",
+      "tenancy_setting_update": "Setting changed",
+      "security_alert_role_change": "Security alert: role changed",
+      "security_alert_setting_update": "Security alert: security setting changed"
+    },
+    "entity": {
+      "company_profile": "Company details",
+      "legal_entity": "Legal entity",
+      "tenant_setting": "Setting"
+    },
+    "empty_title": "No activity found"
+  }
+}

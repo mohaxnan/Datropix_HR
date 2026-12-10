@@ -1,0 +1,16 @@
+[package]
+name = "access"
+description = "Layer 1 platform: roles, permissions, data scopes. Until T-0094: only the permission-check seam with a deny-all default."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+db = { workspace = true }
+kernel = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

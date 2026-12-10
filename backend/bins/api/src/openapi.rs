@@ -37,7 +37,11 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         kernel::Timestamp,
         kernel::PageInfo
     )),
-    tags((name = "ops", description = "Operational endpoints (health, API description)."))
+    tags(
+        (name = "ops", description = "Operational endpoints (health, API description)."),
+        (name = "tenancy", description = "Company profile, legal entities, settings and feature flags."),
+        (name = "audit", description = "The append-only audit log.")
+    )
 )]
 pub struct ApiDoc;
 

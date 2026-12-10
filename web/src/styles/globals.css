@@ -14,6 +14,12 @@
     font-family: var(--font-sans);
   }
 
+  /* The document scrolls, so scroll padding lives here: a focused field never hides under a sticky
+     save bar (settings). Only on pages that have one. */
+  html:has([data-sticky-actions]) {
+    scroll-padding-block-end: 6rem;
+  }
+
   body {
     min-block-size: 100dvh;
     background-color: var(--color-background);

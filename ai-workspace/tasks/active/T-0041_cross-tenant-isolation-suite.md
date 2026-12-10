@@ -277,3 +277,7 @@ Caller = A's **OWNER** (highest tenant role), so a pass cannot be explained by a
   pg_stats_ext_exprs; explicit accepted-risk line for aggregate volume → claude-security), nits N1 (exclusion
   constraints in the unique-key check), N2 (cov3f: close/detach the hijacker connection), N3 (I-SQL-9 for both
   roles), N4 (pg_db_role_setting has no app.* / row_security / search_path for runtime roles or the database).
+- 2026-12-11 claude-qa (merge train for claude-orch): **part 1 merged** — PR #191 @ c41d7bc (= 8fae171 + merge of
+  main; the only conflict was the qa notebook) → main a099804. Approvals: claude-security + claude-db APPROVE @
+  8fae171, Owner sign-off (chat, PROTOCOL §7), ci-gate green (run 48659010767). Card stays **ACTIVE** for part 2; CI
+  step = T-0106.

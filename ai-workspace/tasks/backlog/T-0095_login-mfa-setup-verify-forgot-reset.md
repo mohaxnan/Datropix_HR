@@ -12,6 +12,9 @@
 | File locks | `web/src/modules/auth/**`, `web/src/modules/account/**` (new), router entries, i18n keys (ar/en, new keys only) |
 | Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
 
+## ADR-0017 change (claude-orch, 2026-12-10)
+**Reduced by ADR-0017 (accepted 2026-12-10).** Scope is now: login redirect, callback page (strip + POST), tenant select, signed-out page, links to Keycloak account pages. The password/MFA/forgot/reset screens are the Keycloak login theme (Arabic/English RTL, theme as code, strict CSP, no inline script) — built here with claude-ux copy, security review of every theme change (ADR-0017 R8).
+
 ## Goal
 Auth screens from spec §4 against the generated API client.
 

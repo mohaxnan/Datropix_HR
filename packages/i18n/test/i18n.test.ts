@@ -39,10 +39,32 @@ describe('resources', () => {
   });
 
   it('Arabic strings actually contain Arabic script (except product/language names)', () => {
-    const allowedLatin = new Set(['app.productName', 'language.en']);
-    for (const [key, value] of flattenKeys(resources.ar.common)) {
-      if (allowedLatin.has(key)) continue;
-      expect(value as string, key).toMatch(/[؀-ۿ]/);
+    // Product/language names, and pure templates whose words come from other (Arabic) strings.
+    // `digits.WESTERN` is the digit sample itself ("0123", ux spec), the same in every language.
+    const allowedLatin = new Set([
+      'common:app.productName',
+      'common:language.en',
+      'admin:audit.detail.title',
+      'admin:settings.value.digits.WESTERN',
+    ]);
+    for (const ns of NAMESPACES) {
+      for (const [key, value] of flattenKeys(resources.ar[ns])) {
+        if (allowedLatin.has(`${ns}:${key}`)) continue;
+        expect(value as string, `${ns}:${key}`).toMatch(/[؀-ۿ]/);
+      }
+    }
+  });
+
+  it('keys never contain a dot (i18next reads dots as nesting)', () => {
+    for (const ns of NAMESPACES) {
+      const walk = (value: unknown) => {
+        if (!value || typeof value !== 'object') return;
+        for (const [key, child] of Object.entries(value)) {
+          expect(key, `${ns}: ${key}`).not.toContain('.');
+          walk(child);
+        }
+      };
+      walk(resources.en[ns]);
     }
   });
 });

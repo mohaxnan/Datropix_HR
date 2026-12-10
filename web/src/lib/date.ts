@@ -31,6 +31,8 @@ export interface DateFormatters {
   readonly recorded: (recorded: RecordedDate) => string;
   /** Contract `Timestamp` (UTC instant), shown in Saudi time. */
   readonly instant: (instant: string) => string;
+  /** Same as `instant`, with seconds (audit detail). */
+  readonly instantPrecise: (instant: string) => string;
 }
 
 /** The one way screens format dates: follows the active language and the display settings. */
@@ -44,6 +46,7 @@ export function useDateFormatters(settings: DateDisplaySettings = DEFAULT_DATE_D
       civil: (civilDate) => formatCivilDate(civilDate, options),
       recorded: (recorded) => formatRecordedDate(recorded, options),
       instant: (instant) => formatInstant(instant, options),
+      instantPrecise: (instant) => formatInstant(instant, { ...options, withSeconds: true }),
     };
   }, [locale, calendar, numerals]);
 }

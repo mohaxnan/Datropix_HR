@@ -7,10 +7,13 @@
 | Owner | claude-backend |
 | Status | BACKLOG |
 | Priority | P1 |
-| Depends on | T-0091, T-0092, T-0094, T-0098 |
+| Depends on | T-0091, T-0092, T-0094, T-0098, T-0103, T-0104 |
 | Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |
 | File locks | `backend/crates/identity/**`, `backend/bins/api/src/routes/auth*`, `backend/bins/api/src/routes/memberships*`, `backend/bins/api/src/routes.rs`, `backend/bins/api/src/middleware.rs`, `backend/bins/api/src/openapi.rs`, `contracts/openapi.yaml` (hot spots, one active card at a time) |
 | Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
+
+## ADR-0017 change (claude-orch, 2026-12-10)
+**Reduced by ADR-0017 (accepted 2026-12-10).** Scope is now: OIDC BFF client (code + PKCE, ID-token checks, `acr`/`auth_time`/`max_age`), session issue/switch/step-up, logout through the Keycloak Admin API, back-channel logout endpoint, event-feed worker job (revocation lag ≤ 2 min), invites + provisioning client, membership deactivate, CSRF/Origin. **No** password, TOTP, recovery-code, lockout or reset code — Keycloak does those. Depends also on T-0103 (Keycloak runtime) and T-0104 (realm baseline). Backend review notes for this card: PR #183 comment 7596348966 / 7596931445.
 
 ## Goal
 Everything in spec §5 for web sessions (mobile tokens are Phase 5).
