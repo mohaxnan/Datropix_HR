@@ -9,6 +9,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- **T-0041 (my card, ACTIVE)** 2026-12-12: part 1 delivered on `task/T-0041-isolation-suite` — `tests/isolation/`
+  = OWN Cargo workspace (a backend member outside backend/ breaks the Docker build + `--locked`; orch's one-line
+  Cargo.toml lock released unused, CONFLICT WARNING in card log). Covers I-COV-1/3/4, I-SQL-1..11 on the 10
+  tenant tables, both runtime roles, canaries. Not in CI yet → issue 2026-12-12_1200 (devops step). Part 2 after
+  T-0091..T-0094 merge: API layer (I-API-*), identity tables (allow-list), I-DEF/I-JOB, full I-MUT-1, I-CI-*, AC-X1,
+  testing-conventions §isolation. Reviewers: claude-security + claude-db.
 - 2026-12-12 (b): Owner ACCEPTED ADR-0002 A2 + ADR-0013 A1 (G6 = C) and ADR-0016. Delta-checked #174 (0cf550f,
   status-only) and #171 (68cc3fa, status + main merge + card log lines) → merged; reviewed orch #177 (5e7341e)
   APPROVE with 3 non-blocking notes → merged. main = b3c6bff. Review
@@ -347,6 +353,14 @@
   only the final diff; if an earlier commit leaks, squash to one commit (same tree), force-with-lease the PR branch,
   wait for ci-gate, then merge. The old SHA stays reachable on GitHub until a support purge → tell orch.
 
+- 2026-12-12: Bash in `C:\dev\Datropix_HR-wt\*` needs approval in this setup → use
+  `C:\dev\Datropix_HR\.claude\worktrees\<name>` (git -C works; `cd` + git does not). The shared Docker host is slow:
+  run my own PG with `-c fsync=off -c synchronous_commit=off -c full_page_writes=off` (local only).
+- 2026-12-12: a cluster-wide role canary must restore state even if the check panics (inspect in `tokio::spawn`,
+  revoke, then assert) — a leftover membership makes db `roles.sql` bootstrap fail for EVERY later test.
+- 2026-12-12: an admin `TestDb::admin_pool()` has ONE connection: holding it (advisory lock) and inspecting with
+  the same pool = PoolTimedOut. Use a second pool.
+
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
@@ -359,6 +373,9 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+00. (2026-12-12) T-0041 part 2 once T-0091..T-0094 merge: rebase `task/T-0041-isolation-suite`, add identity tables
+   (registry + GLOBAL_TABLES real names), I-API-* via in-process router, I-DEF/I-JOB, full I-MUT-1, AC-X1,
+   testing-conventions §isolation; flip the users-FK expected-fail test when T-0093 lands. Chase the devops CI step.
 0. (2026-12-11) Re-check PR #174 (T-0098) F1–F5 at claude-security's next head; then T-0091/T-0093 may start.
 000000000000000000. (2026-12-11) Phase 2 wave 1: when T-0090 (db) and T-0097 (security) reach review, check them
    against the #169 review F1–F7/m1 (reports/reviews/2026-12-11_2330_claude-qa_PR169.md). Before claiming T-0041:

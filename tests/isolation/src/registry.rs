@@ -1,0 +1,238 @@
+//! The suite's registries. The coverage tests (tests/coverage.rs) compare each one with the catalog in
+//! BOTH directions: an unregistered object fails CI with its name, and so does a stale entry.
+//!
+//! Adding a tenant table (3 steps, see README.md): 1. add a [`TenantTable`] row with an insert
+//! fixture; 2. add a [`FkProbe`] for each composite FK the table has to another tenant table;
+//! 3. run the suite — every SQL-layer test now covers the table for both runtime roles.
+
+/// Binds the five fixture parameters by name, so an insert fixture may use any subset of them:
+/// `p.tenant_id`, `p.user_id`, `p.membership_id`, `p.tag` (a fresh lower-case identifier, unique per
+/// call: use it for keys and codes) and `p.marker` (the tenant's marker text: use it for free text).
+macro_rules! with_params {
+    ($($rest:literal),+ $(,)?) => {
+        concat!(
+            "WITH p AS (SELECT $1::uuid AS tenant_id, $2::uuid AS user_id, $3::uuid AS membership_id, \
+             $4::text AS tag, $5::text AS marker) ",
+            $($rest),+
+        )
+    };
+}
+
+/// A tenant-owned table (RLS on `tenant_id`) and one valid INSERT of a new row as a runtime role
+/// writes it (only granted columns, never `id`). The suite runs it:
+/// - as the owner, to seed tenants A and B (so every registered table has rows in both);
+/// - as each runtime role inside tenant A with tenant B's id (must fail: I-SQL-2) and with A's own id
+///   (must succeed: the positive control that proves the failure comes from RLS);
+/// - with no / empty / unknown tenant context (must fail: I-SQL-5).
+#[derive(Debug, Clone, Copy)]
+pub struct TenantTable {
+    /// Schema-qualified, as the catalog prints it (`format('%I.%I')`).
+    pub name: &'static str,
+    pub insert: &'static str,
+}
+
+pub const TENANT_TABLES: &[TenantTable] = &[
+    TenantTable {
+        name: "public.audit_events",
+        insert: with_params!(
+            "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type, after_data) \
+             SELECT tenant_id, 'USER', user_id, membership_id, 'qa.isolation.create', 'qa_fixture', \
+                    jsonb_build_object('marker', marker) FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.demo_notes",
+        insert: with_params!(
+            "INSERT INTO demo_notes (tenant_id, author_membership_id, body) SELECT tenant_id, membership_id, marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.feature_flags",
+        insert: with_params!(
+            "INSERT INTO feature_flags (tenant_id, key, enabled) SELECT tenant_id, 'qa.' || tag, true FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.jobs",
+        insert: with_params!(
+            "INSERT INTO jobs (tenant_id, kind, payload) SELECT tenant_id, 'demo.echo', jsonb_build_object('marker', marker) FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.legal_entities",
+        insert: with_params!(
+            "INSERT INTO legal_entities (tenant_id, name_ar, name_en) SELECT tenant_id, 'منشأة ' || tag, marker FROM p"
+        ),
+    },
+    // An assignment needs a role of the same tenant (composite FKs): the fixture creates one first.
+    TenantTable {
+        name: "public.membership_roles",
+        insert: with_params!(
+            ", r AS (INSERT INTO roles (tenant_id, code, name_ar, name_en) \
+                    SELECT tenant_id, 'qa_' || tag, 'دور', marker FROM p RETURNING tenant_id, id, code) \
+             INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id, scope) \
+             SELECT r.tenant_id, p.membership_id, r.code, r.id, 'SELF' FROM r, p"
+        ),
+    },
+    TenantTable {
+        name: "public.role_permissions",
+        insert: with_params!(
+            ", r AS (INSERT INTO roles (tenant_id, code, name_ar, name_en) \
+                    SELECT tenant_id, 'qa_' || tag, 'دور', marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO role_permissions (tenant_id, role_id, permission_code) \
+             SELECT tenant_id, id, 'qa.isolation.read' FROM r"
+        ),
+    },
+    TenantTable {
+        name: "public.roles",
+        insert: with_params!(
+            "INSERT INTO roles (tenant_id, code, name_ar, name_en) SELECT tenant_id, 'qa_' || tag, 'دور', marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.tenant_settings",
+        insert: with_params!(
+            "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+             SELECT tenant_id, 'qa.' || tag, 'string', to_jsonb(marker) FROM p"
+        ),
+    },
+    // `p.user_id` is always a fresh user (the fixture creates one per call).
+    TenantTable {
+        name: "public.user_memberships",
+        insert: with_params!(
+            "INSERT INTO user_memberships (tenant_id, user_id) SELECT tenant_id, user_id FROM p"
+        ),
+    },
+];
+
+/// Synthetic global permission the fixtures grant (`qa` module).
+pub const FIXTURE_PERMISSION: &str = "qa.isolation.read";
+
+/// ADR-0002 A1.1 global tables (no RLS) that exist today. Every entry must exist (no stale entries)
+/// and no runtime role holds ANY privilege on it, table or column level (A1.1, A1.7). A global
+/// reference table that the runtime may read gets `runtime_select: true` (none yet).
+///
+/// Waiting for T-0091 (ADR-0002 A2, claude-qa PR #169 review): the global identity tables (reset
+/// tokens, throttle counters, pre-tenant events, credentials …) are added in part 2 under their real names.
+#[derive(Debug, Clone, Copy)]
+pub struct GlobalTable {
+    pub name: &'static str,
+    pub runtime_select: bool,
+    /// A1.7: carries a `tenant_id` column but is reached only through the definer functions.
+    pub has_tenant_id: bool,
+}
+
+pub const GLOBAL_TABLES: &[GlobalTable] = &[
+    GlobalTable {
+        name: "public._sqlx_migrations",
+        runtime_select: false,
+        has_tenant_id: false,
+    },
+    GlobalTable {
+        name: "public.job_claims",
+        runtime_select: false,
+        has_tenant_id: true,
+    },
+    GlobalTable {
+        name: "public.permissions",
+        runtime_select: false,
+        has_tenant_id: false,
+    },
+    GlobalTable {
+        name: "public.sessions",
+        runtime_select: false,
+        has_tenant_id: true,
+    },
+    GlobalTable {
+        name: "public.tenants",
+        runtime_select: false,
+        has_tenant_id: false,
+    },
+    GlobalTable {
+        name: "public.users",
+        runtime_select: false,
+        has_tenant_id: false,
+    },
+];
+
+/// The app roles and the FULL (recursive) set of roles each one is a member of (bootstrap/roles.sql,
+/// T-0080). I-SQL-8: anything else (app_definer for a runtime role, pg_read_all_data,
+/// pg_write_all_data, pg_maintain, rds_superuser …) fails CI.
+pub const ROLE_MEMBERSHIPS: &[(&str, &[&str])] = &[
+    ("app_definer", &[]),
+    ("app_migrator", &["app_definer"]),
+    ("app_user", &[]),
+    ("app_worker", &[]),
+];
+
+/// The only policies besides `tenant_isolation` (`schema.table`, policy): FOR SELECT TO app_definer,
+/// so the auth_* definer functions can read memberships across tenants (migration 0003). Any other
+/// policy fails I-SQL-8: a permissive policy is OR-ed with tenant_isolation and widens it.
+pub const DEFINER_READ_POLICIES: &[(&str, &str)] = &[
+    ("public.membership_roles", "definer_read"),
+    ("public.user_memberships", "definer_read"),
+];
+
+/// The runtime roles every SQL-layer test runs as.
+pub const RUNTIME_ROLES: [&str; 2] = ["app_user", "app_worker"];
+
+/// What a composite-FK probe points at in tenant B (the attacked tenant).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FkTarget {
+    Membership,
+    RoleId,
+    /// A role code that exists ONLY in B.
+    RoleCode,
+    LegalEntity,
+}
+
+/// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
+/// A with `$1` = a real B value and again with a random value: both must fail with the SAME SQLSTATE,
+/// message and detail (values masked), or the error tells A that B's value exists.
+/// `$1` is bound as text; the statement casts it. `$2` = A's tenant id, `$3` = A's bare membership
+/// (no role assignment yet, so no unique key can fire before the FK does).
+#[derive(Debug, Clone, Copy)]
+pub struct FkProbe {
+    /// `schema.table.constraint`, as the catalog names it.
+    pub constraint: &'static str,
+    pub target: FkTarget,
+    pub statement: &'static str,
+}
+
+pub const FK_PROBES: &[FkProbe] = &[
+    FkProbe {
+        constraint: "public.demo_notes.demo_notes_tenant_id_author_membership_id_fkey",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($2, $1::uuid, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.membership_roles.membership_roles_tenant_id_membership_id_fkey",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO membership_roles (tenant_id, membership_id, role_code) VALUES ($2, $1::uuid, 'owner')",
+    },
+    FkProbe {
+        constraint: "public.membership_roles.membership_roles_role",
+        target: FkTarget::RoleId,
+        statement: "INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id) \
+                    VALUES ($2, $3, 'owner', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.membership_roles.membership_roles_role_code",
+        target: FkTarget::RoleCode,
+        statement: "INSERT INTO membership_roles (tenant_id, membership_id, role_code) VALUES ($2, $3, $1)",
+    },
+    FkProbe {
+        constraint: "public.membership_roles.membership_roles_scope_legal_entity_fk",
+        target: FkTarget::LegalEntity,
+        statement: "INSERT INTO membership_roles (tenant_id, membership_id, role_code, scope, scope_legal_entity_id) \
+                    VALUES ($2, $3, 'owner', 'LEGAL_ENTITY', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.role_permissions.role_permissions_tenant_id_role_id_fkey",
+        target: FkTarget::RoleId,
+        statement: "INSERT INTO role_permissions (tenant_id, role_id, permission_code) VALUES ($2, $1::uuid, 'qa.isolation.read')",
+    },
+];
+
+/// The card that will close the `users` FK existence oracle (I-SQL-7 expected-fail test).
+pub const USERS_FK_TRACKING_CARD: &str = "T-0093";

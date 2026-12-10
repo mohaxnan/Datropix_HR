@@ -1,0 +1,325 @@
+//! The shared fixture (T-0041 "Test fixture"): tenants A and B with every default role, a user who
+//! is a member of both, tenant C with no rows at all, and at least one row of EVERY registered tenant
+//! table in A and in B. Every free-text value of a tenant carries its marker (`zz-tenant-b-<hex>`), so
+//! "B leaked" is a substring search. Written as the table owner (`app_migrator`): FORCE RLS applies to
+//! it too, so every tenant row is written in a transaction that sets `app.tenant_id` first.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use db::testing::TestDb;
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::probe;
+use crate::registry::{FIXTURE_PERMISSION, TENANT_TABLES, TenantTable};
+
+/// The default roles of platform-core §2 (seeded per tenant; T-0094 will seed them for real).
+pub const DEFAULT_ROLES: [&str; 5] = ["owner", "hr_admin", "hr_officer", "manager", "employee"];
+
+#[derive(Debug, Clone)]
+pub struct Tenant {
+    pub id: Uuid,
+    /// Present in every free-text value of this tenant.
+    pub marker: String,
+    /// Lower-case identifier prefix for keys and codes of this tenant (`zzb1a2b3c4d`).
+    pub tag: String,
+    pub owner_user: Uuid,
+    pub owner_membership: Uuid,
+    /// A membership with no role assignment (FK probes assign roles to it).
+    pub bare_membership: Uuid,
+    pub role_ids: BTreeMap<&'static str, Uuid>,
+    /// A role code that exists in this tenant only.
+    pub only_role_code: String,
+    pub legal_entity: Uuid,
+    /// A user who is a member of this tenant only.
+    pub only_user: Uuid,
+}
+
+pub struct World {
+    pub db: TestDb,
+    /// Superuser pool on the test database (bypasses RLS): ground truth for counts and row hashes.
+    pub admin: PgPool,
+    pub a: Tenant,
+    pub b: Tenant,
+    /// A tenant with no rows in any tenant table.
+    pub c: Uuid,
+    /// Member of A and of B.
+    pub shared_user: Uuid,
+    counter: AtomicU32,
+}
+
+impl World {
+    pub async fn create() -> World {
+        let db = TestDb::create().await;
+        let admin = db.admin_pool().await;
+        let migrator = db.migrator().clone();
+        sqlx::query(
+            "INSERT INTO permissions (code, module, description) VALUES ($1, 'qa', 'Synthetic isolation-suite permission')",
+        )
+        .bind(FIXTURE_PERMISSION)
+        .execute(&migrator)
+        .await
+        .expect("fixture permission");
+
+        let a = seed_tenant(&migrator, "a").await;
+        let b = seed_tenant(&migrator, "b").await;
+        let c = insert_tenant(&migrator, "c", "zz-tenant-c").await;
+        let shared_user = insert_user(&migrator, &format!("shared.{}", a.tag)).await;
+        for tenant in [&a, &b] {
+            insert_membership(&migrator, tenant, shared_user, Some("employee")).await;
+        }
+
+        let world = World {
+            db,
+            admin,
+            a,
+            b,
+            c,
+            shared_user,
+            counter: AtomicU32::new(0),
+        };
+        // Every registered table gets at least one row in A and in B through its own fixture.
+        for table in TENANT_TABLES {
+            for tenant in [&world.a, &world.b] {
+                let user = world.fresh_user().await;
+                let mut tx = probe::begin(&migrator, Some(&tenant.id.to_string())).await;
+                world
+                    .insert(
+                        &mut tx,
+                        table,
+                        tenant.id,
+                        user,
+                        tenant.owner_membership,
+                        tenant,
+                    )
+                    .await
+                    .unwrap_or_else(|e| panic!("seed {} for {}: {e}", table.name, tenant.tag));
+                tx.commit().await.expect("commit seed");
+            }
+        }
+        for table in TENANT_TABLES {
+            for tenant in [&world.a, &world.b] {
+                assert!(
+                    world.owned_rows(table.name, tenant.id).await > 0,
+                    "fixture left {} empty for tenant {}",
+                    table.name,
+                    tenant.tag
+                );
+            }
+            assert_eq!(world.owned_rows(table.name, world.c).await, 0);
+        }
+        world
+    }
+
+    /// Runs `table`'s insert fixture on `conn` with `tenant_id` (possibly another tenant's) and a
+    /// fresh tag; free text gets `marker_of`'s marker.
+    pub async fn insert(
+        &self,
+        conn: &mut PgConnection,
+        table: &TenantTable,
+        tenant_id: Uuid,
+        user: Uuid,
+        membership: Uuid,
+        marker_of: &Tenant,
+    ) -> Result<u64, sqlx::Error> {
+        let tag = self.next_tag(marker_of);
+        sqlx::query(table.insert)
+            .bind(tenant_id)
+            .bind(user)
+            .bind(membership)
+            .bind(tag)
+            .bind(&marker_of.marker)
+            .execute(conn)
+            .await
+            .map(|done| done.rows_affected())
+    }
+
+    /// A new global user with no membership (the user fixture of `user_memberships`).
+    pub async fn fresh_user(&self) -> Uuid {
+        let tag = format!("fresh{}", self.counter.fetch_add(1, Ordering::Relaxed));
+        insert_user(self.db.migrator(), &format!("{tag}.{}", self.a.tag)).await
+    }
+
+    /// A fresh lower-case identifier of `tenant`.
+    pub fn next_tag(&self, tenant: &Tenant) -> String {
+        format!(
+            "{}n{}",
+            tenant.tag,
+            self.counter.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
+    /// Rows of `table` that belong to `tenant` (ground truth, RLS bypassed).
+    pub async fn owned_rows(&self, table: &str, tenant: Uuid) -> i64 {
+        // Audited: registry table name.
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM {table} WHERE tenant_id = $1"
+        )))
+        .bind(tenant)
+        .fetch_one(&self.admin)
+        .await
+        .expect("ground-truth count")
+    }
+
+    /// One id of `table` owned by `tenant` (the oldest), RLS bypassed.
+    pub async fn some_id(&self, table: &str, tenant: Uuid) -> Uuid {
+        // Audited: registry table name.
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT id FROM {table} WHERE tenant_id = $1 ORDER BY id LIMIT 1"
+        )))
+        .bind(tenant)
+        .fetch_one(&self.admin)
+        .await
+        .expect("an id of the tenant")
+    }
+
+    /// md5 of the whole row `id` of `table` (every column), RLS bypassed.
+    pub async fn row_hash(&self, table: &str, id: Uuid) -> Option<String> {
+        // Audited: registry table name.
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT md5(t::text) FROM {table} t WHERE id = $1"
+        )))
+        .bind(id)
+        .fetch_optional(&self.admin)
+        .await
+        .expect("row hash")
+    }
+
+    /// md5 over every row of `tenant` in `table`, ordered (detects any change in that tenant).
+    pub async fn tenant_hash(&self, table: &str, tenant: Uuid) -> String {
+        // Audited: registry table name.
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT coalesce(md5(string_agg(t::text, '|' ORDER BY t.id)), '') FROM {table} t WHERE tenant_id = $1"
+        )))
+        .bind(tenant)
+        .fetch_one(&self.admin)
+        .await
+        .expect("tenant hash")
+    }
+
+    pub async fn drop(self) {
+        self.admin.close().await;
+        self.db.drop_database().await;
+    }
+}
+
+async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
+    // UUIDv7: the first 12 hex digits are the clock, the last ones random.
+    let random = Uuid::now_v7().simple().to_string();
+    let marker = format!("zz-tenant-{label}-{random}");
+    let tag = format!("zz{label}{}", &random[24..]);
+    let id = insert_tenant(pool, label, &marker).await;
+
+    let mut role_ids = BTreeMap::new();
+    let mut tx = probe::begin(pool, Some(&id.to_string())).await;
+    for code in DEFAULT_ROLES {
+        let role: Uuid = sqlx::query_scalar(
+            "INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system) VALUES ($1, $2, 'دور', $3, true) RETURNING id",
+        )
+        .bind(id)
+        .bind(code)
+        .bind(format!("{code} {marker}"))
+        .fetch_one(&mut *tx)
+        .await
+        .expect("default role");
+        role_ids.insert(code, role);
+    }
+    let only_role_code = format!("only_{tag}");
+    sqlx::query("INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, $2, 'دور', $3)")
+        .bind(id)
+        .bind(&only_role_code)
+        .bind(&marker)
+        .execute(&mut *tx)
+        .await
+        .expect("tenant-only role");
+    let legal_entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', $2) RETURNING id",
+    )
+    .bind(id)
+    .bind(&marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("legal entity");
+    tx.commit().await.expect("commit roles");
+
+    let mut tenant = Tenant {
+        id,
+        marker,
+        tag,
+        owner_user: Uuid::nil(),
+        owner_membership: Uuid::nil(),
+        bare_membership: Uuid::nil(),
+        role_ids,
+        only_role_code,
+        legal_entity,
+        only_user: Uuid::nil(),
+    };
+    for code in DEFAULT_ROLES {
+        let user = insert_user(pool, &format!("{code}.{}", tenant.tag)).await;
+        let membership = insert_membership(pool, &tenant, user, Some(code)).await;
+        if code == "owner" {
+            tenant.owner_user = user;
+            tenant.owner_membership = membership;
+            tenant.only_user = user;
+        }
+    }
+    let bare = insert_user(pool, &format!("bare.{}", tenant.tag)).await;
+    tenant.bare_membership = insert_membership(pool, &tenant, bare, None).await;
+    tenant
+}
+
+async fn insert_tenant(pool: &PgPool, label: &str, marker: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO tenants (id, name_ar, name_en) VALUES ($1, $2, $3)")
+        .bind(id)
+        .bind(format!("شركة {label}"))
+        .bind(marker)
+        .execute(pool)
+        .await
+        .expect("tenant");
+    id
+}
+
+async fn insert_user(pool: &PgPool, local_part: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO users (id, email, password_hash) VALUES ($1, $2, 'argon2-synthetic-hash')",
+    )
+    .bind(id)
+    .bind(format!("{local_part}@example.test"))
+    .execute(pool)
+    .await
+    .expect("user");
+    id
+}
+
+async fn insert_membership(pool: &PgPool, tenant: &Tenant, user: Uuid, role: Option<&str>) -> Uuid {
+    let id = Uuid::now_v7();
+    let mut tx = probe::begin(pool, Some(&tenant.id.to_string())).await;
+    sqlx::query("INSERT INTO user_memberships (id, tenant_id, user_id) VALUES ($1, $2, $3)")
+        .bind(id)
+        .bind(tenant.id)
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .expect("membership");
+    if let Some(code) = role {
+        let scope = if code == "owner" { "ALL" } else { "SELF" };
+        sqlx::query(
+            "INSERT INTO membership_roles (id, tenant_id, membership_id, role_code, role_id, scope) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant.id)
+        .bind(id)
+        .bind(code)
+        .bind(tenant.role_ids[code])
+        .bind(scope)
+        .execute(&mut *tx)
+        .await
+        .expect("membership role");
+    }
+    tx.commit().await.expect("commit membership");
+    id
+}
