@@ -226,7 +226,7 @@ export function AuditPage() {
       ) : null}
       {list.status === 'ready' && list.items.length > 0 ? (
         <div className="flex flex-col gap-4">
-          <div className="overflow-x-auto rounded-card border border-border" role="region" aria-label={t('audit.caption')} tabIndex={0}>
+          <div className="relative overflow-x-auto rounded-card border border-border" role="region" aria-label={t('audit.caption')} tabIndex={0}>
             <table className="w-full text-sm">
               <caption className="sr-only">{t('audit.caption')}</caption>
               <thead className="bg-muted text-muted-foreground">

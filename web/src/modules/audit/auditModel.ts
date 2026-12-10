@@ -92,7 +92,9 @@ export interface ChangeRow {
 }
 
 /** `before`/`after` hold only the changed fields; list each field once, in first-seen order. */
-export function changeRows(event: Pick<AuditEvent, 'before' | 'after'>): ChangeRow[] {
+// The contract's `before`/`after` are free-form objects (generated as `Record<string, never>`), so they
+// are read as unknown values here.
+export function changeRows(event: { before: unknown; after: unknown }): ChangeRow[] {
   const before = (event.before ?? {}) as Record<string, unknown>;
   const after = (event.after ?? {}) as Record<string, unknown>;
   const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])];

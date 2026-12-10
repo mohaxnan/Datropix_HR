@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { legalEntity } from '@/test/adminFixtures';
+import { emptyValues, serverFieldErrors, toInput, validate, valuesFromEntity } from './legalEntityForm';
+
+describe('legal entity form', () => {
+  it('round-trips an entity and sends null for empty optional fields', () => {
+    const input = toInput(valuesFromEntity(legalEntity()));
+    expect(input).toMatchObject({ name_en: 'Demo Trading Co.', unified_number: '7000000001', address_city: null });
+    expect(Object.values(input)).not.toContain('');
+  });
+
+  it('requires both names', () => {
+    expect(validate(emptyValues())).toMatchObject({ name_ar: 'admin:common.required', name_en: 'admin:common.required' });
+  });
+
+  it.each([
+    ['unified_number', '7123', 'admin:entities.error.unified_number'],
+    ['unified_number', '6000000000', 'admin:entities.error.unified_number'],
+    ['cr_number', '10a', 'admin:entities.error.digits'],
+    ['address_postal_code', '1234', 'admin:entities.error.postal'],
+    ['address_short', 'abcd1234', 'admin:entities.error.short'],
+    ['payroll_bank_sarie_id', 'rjhi', 'admin:entities.error.sarie'],
+    ['cr_confirmed_on', '2026-1-1', 'admin:common.invalidFormat'],
+  ] as const)('%s = %s is rejected', (field, value, message) => {
+    const values = { ...valuesFromEntity(legalEntity()), [field]: value };
+    expect(validate(values)[field]).toBe(message);
+  });
+
+  it('accepts valid contract values', () => {
+    const values = {
+      ...valuesFromEntity(legalEntity()),
+      address_short: 'ABCD1234',
+      address_postal_code: '12345',
+      address_building_no: '1234',
+      payroll_bank_sarie_id: 'RJHI',
+      cr_confirmed_on: '2026-11-30',
+      mhrsd_office_code: '12',
+      mhrsd_sequence: '345',
+    };
+    expect(validate(values)).toEqual({});
+  });
+
+  it('MHRSD office code and sequence go together', () => {
+    const values = { ...valuesFromEntity(legalEntity()), mhrsd_sequence: '1' };
+    expect(validate(values)).toEqual({ mhrsd_office_code: 'admin:entities.error.both_or_none' });
+  });
+
+  it('maps server details to fields and ignores unknown fields', () => {
+    expect(
+      serverFieldErrors([
+        { field: 'unified_number', code: 'DUPLICATE' },
+        { field: 'name_ar', code: 'EMPTY' },
+        { field: 'address_city', code: 'INVALID_VALUE' },
+        { field: 'payroll_iban', code: 'INVALID_VALUE' },
+      ]),
+    ).toEqual({
+      unified_number: 'admin:entities.error.duplicate',
+      name_ar: 'admin:common.required',
+      address_city: 'admin:common.invalidFormat',
+    });
+  });
+});

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-09 21:45
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-12 22:00
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -46,7 +46,12 @@
   `C:\dev\Datropix_HR-wt\claude-web-t0060`. Card file lives only in orch PR #67 → referenced, not created.
 - 2026-12-09, second-owner sign-off on PR #85 (T-0064, /health `version` = git SHA, `pattern` added): SIGNED OFF
   @ 8bc782a. Type stays `string`, web only reads `status`/`database`; `version` deliberately not shown in UI.
-- Known gaps: no router (pages are lazy() in App.tsx); no dark toggle UI; T-0026 not yet run against a real API.
+- 2026-12-12, T-0096 PART A IN REVIEW (card stays ACTIVE for part B): /admin/company (profile + legal entities drawer),
+  /admin/settings (grouped, per-group PATCH, security confirm), /admin/audit (filters, cursor, detail dialog). Branch
+  `task/T-0096-admin-screens-a` stacked on #180 (T-0092), worktree `.claude/worktrees/web-t0096`. New shared: mini
+  router `app/router.tsx`, `lib/apiResult.ts` (callApi/useApiLoad), `lib/permissions.tsx`, `ui/dialog.tsx` (Drawer at
+  inline-end), `ui/field.tsx`, i18n namespace `admin`, test helper `src/test/fakeApi.tsx` (real client, fake routes).
+- Known gaps: router is home-made (ADR for a library later); no dark toggle UI; permissions unknown until T-0093.
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - CONSTRAINTS §4 locked stack: React + Vite + TS, Tailwind + shadcn/ui + Motion, full Arabic RTL. New framework-level dep = ADR.
@@ -73,6 +78,11 @@
 - Commits start with the task ID; end with the Co-Authored-By line.
 
 ## 5. Lessons learned (mistakes not to repeat, traps found)
+- `sr-only` (position:absolute) inside an overflow-x-auto box escapes the clip unless the box is `relative` → page
+  overflows at 375 px. Always `relative overflow-x-auto` for table scroll boxes. Only a real browser showed it.
+- i18next keys must not contain dots (API codes like `general.timezone`): store as `general_timezone`; test guards it.
+- openapi-typescript types a bare `type: object` as `Record<string, never>` → read as unknown, cast in fixtures.
+- Plural suffix keys differ per language (ar has _two/_few/_many) → the ar/en key-parity test fails; avoid or adapt test.
 - A big `npm install -D` with ~20 packages failed with an opaque exit code (4/107); splitting into 3 groups worked.
 - Radix in jsdom needs stubs (pointer capture, scrollIntoView, ResizeObserver, matchMedia) — see `web/src/test/setup.ts`.
 - The hex-color lint regex can't tell "#123" (ticket number) from a color; UI text lives in i18n so this is acceptable.
@@ -111,6 +121,7 @@
 - T-0012 (Hijri dates) can start after T-0011 is merged. T-0013 (CI) needs root scripts that call workspace scripts.
 
 ## 7. Next steps (ordered)
+0. T-0096: after #180 merges rebase part A onto main; fix QA/UX review; part B after T-0093/T-0094 (card TODO list).
 1. Address review findings on T-0012 / T-0027 / T-0038 / T-0033 (PRs stacked; fix in the right branch, merge up).
    T-0026 round 3 done 2026-12-08 (f68f11f: main merged, all claude-ux items + degraded copy), waiting on
    claude-ux / claude-qa re-check. #23 (T-0033) updated from #22.

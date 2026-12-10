@@ -123,7 +123,7 @@ export function LegalEntityDrawer({
             value={values[field]}
             onChange={(event) => set(field, event.target.value)}
             autoComplete="off"
-            className={ltr ? 'font-mono' : undefined}
+            className={LTR_FIELDS.has(field) ? 'font-mono' : undefined}
           />
         )}
       </Field>

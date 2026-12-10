@@ -123,7 +123,7 @@ export function LegalEntitiesPanel() {
       {list.items.length === 0 ? (
         <EmptyState icon={Building2Icon} title={t('entities.caption')} description={t('entities.empty')} action={addButton} />
       ) : (
-        <div className="overflow-x-auto rounded-card border border-border" role="region" aria-labelledby="entities-heading" tabIndex={0}>
+        <div className="relative overflow-x-auto rounded-card border border-border" role="region" aria-labelledby="entities-heading" tabIndex={0}>
           <table className="w-full text-sm">
             <caption className="sr-only">{t('entities.caption')}</caption>
             <thead className="bg-muted text-muted-foreground">
@@ -171,8 +171,8 @@ export function LegalEntitiesPanel() {
                     {mayEdit ? (
                       <td className="px-4 py-3 text-end">
                         <Button variant="ghost" size="sm" onClick={() => setDrawer({ mode: 'edit', entity })}>
-                          {t('common.edit')}
-                          <span className="sr-only"> {name}</span>
+                          {t('common.edit')}{' '}
+                          <span className="sr-only">{name}</span>
                         </Button>
                       </td>
                     ) : null}
