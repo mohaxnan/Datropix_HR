@@ -98,7 +98,19 @@ and by the bootstrap-migrate image acceptance test, section 8; no live RDS was u
   the run fails (fail closed); the fix needs AWS support / a superuser.
 - **`postgres` database**: roles.sql revokes PUBLIC CONNECT/TEMPORARY only if the admin owns it (or is a
   superuser); otherwise it raises a WARNING and leaves it. It always fails if the admin itself could not CONNECT
-  to `postgres` afterwards — the bootstrap task logs in there on every run.
+  to `postgres` afterwards — the bootstrap task logs in there on every run. The server WARNING is invisible
+  to bootstrap-migrate (no notice handler), so its step `roles` then runs `bootstrap/maintenance_check.sql`
+  (read-only, one boolean) and prints the fixed line
+  `roles: warning (database postgres is open to PUBLIC; its owner must revoke CONNECT, TEMPORARY)` after
+  `roles: ok` (T-0080). The run continues; the owner of `postgres` must run the REVOKE once.
+- **Memberships** (T-0080): roles.sql sets `createrole_self_grant = ''` for its session (with `inherit` a
+  non-superuser admin would inherit every role it creates), then FAILS (SQLSTATE `0LP01`, role names only)
+  on any membership other than: app_migrator in app_definer (SET, no INHERIT, no ADMIN), and a
+  non-inheriting membership of another role (the admin) in an app role. So no app role sits in
+  `rds_superuser` / `pg_*` / another app role, and no admin silently inherits app_migrator's rights.
+- **Accepted risk** (security N4 on PR #123): the master keeps ADMIN on all four roles (PG16+ implicit grant
+  to the creator) and can therefore always grant itself SET on them. That is the RDS admin model; it is
+  limited to the master's secret (Secrets Manager, bootstrap task only), not removable without a superuser.
 - **app database**: RDS creates it owned by the master. `app_database.sql` (bootstrap-migrate step `database`)
   hands it to `app_migrator`: the master grants itself SET on `app_migrator` (it holds ADMIN), runs
   `ALTER DATABASE … OWNER TO app_migrator`, revokes the SET — all in ONE DO block, so a crash leaves nothing; a
@@ -113,9 +125,17 @@ SELECT rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls FROM p
                                        -- expect f, t, t, f, f (any t in super/replication/bypassrls is fine too)
 SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname IN ('postgres', '<app db>');
                                        -- app db: the master (first run) or app_migrator (later runs).
-                                       -- postgres: if NOT the master, expect the roles.sql WARNING; PUBLIC CONNECT stays.
+                                       -- postgres: if NOT the master, expect the roles: warning line; PUBLIC CONNECT stays.
 SHOW rds.restrict_password_commands;   -- expect off; if on, the master needs rds_password (passwords step)
 SHOW password_encryption;              -- expect scram-sha-256
+SHOW createrole_self_grant;            -- expect empty (roles.sql sets it '' for its own session anyway)
+SELECT roleid::regrole, inherit_option FROM pg_auth_members WHERE member = current_user::regrole;
+                                       -- note the master's own memberships (rds_superuser, …); none may be an
+                                       -- app role WITH inherit_option = t (roles.sql would fail, 0LP01)
+```
+After the first apply (read-only, as the master, on `postgres`):
+```sql
+SELECT has_database_privilege('public', 'postgres', 'CONNECT');   -- expect f (else the roles: warning line)
 ```
 
 ## Run the tests

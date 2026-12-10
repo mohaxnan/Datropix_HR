@@ -81,6 +81,32 @@ async fn no_app_role_is_privileged_and_only_the_migrator_and_definer_own_objects
         "runtime role memberships: {memberships:?}"
     );
 
+    // T-0080 (security N3): app_migrator is a member of app_definer only (SET, no INHERIT, no ADMIN);
+    // app_definer is a member of nothing — no rds_superuser / pg_* high-privilege role.
+    let owner_memberships: Vec<(String, String, bool, bool, bool)> = sqlx::query_as(
+        "SELECT member::regrole::text, roleid::regrole::text, admin_option, inherit_option, set_option
+         FROM pg_auth_members
+         WHERE member IN ('app_migrator'::regrole, 'app_definer'::regrole)
+         ORDER BY 1, 2",
+    )
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    assert!(!owner_memberships.is_empty(), "app_migrator → app_definer");
+    for membership in &owner_memberships {
+        assert_eq!(
+            membership,
+            &(
+                "app_migrator".to_owned(),
+                "app_definer".to_owned(),
+                false,
+                false,
+                true
+            ),
+            "unexpected owner-role membership"
+        );
+    }
+
     admin.close().await;
     db.drop_database().await;
 }

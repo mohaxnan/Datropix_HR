@@ -13,10 +13,20 @@ use sqlx::PgConnection;
 
 const ROLES_SQL: &str = include_str!("../bootstrap/roles.sql");
 const APP_DATABASE_SQL: &str = include_str!("../bootstrap/app_database.sql");
+const MAINTENANCE_CHECK_SQL: &str = include_str!("../bootstrap/maintenance_check.sql");
 
 /// Fixed synthetic names (static SQL only); removed at the start and at the end. One statement each:
 /// DROP DATABASE cannot run inside the implicit transaction of a multi-statement query.
-const CLEANUP: [&str; 5] = [
+const CLEANUP: [&str; 6] = [
+    // T-0080 mutations (a REVOKE of a membership that does not exist is only a WARNING).
+    "REVOKE pg_read_all_data FROM app_migrator;
+     REVOKE pg_write_all_data FROM app_definer;
+     REVOKE pg_signal_backend FROM app_user;
+     REVOKE app_migrator FROM app_worker;
+     GRANT app_definer TO app_migrator WITH INHERIT FALSE, SET TRUE;
+     REVOKE ADMIN OPTION FOR app_definer FROM app_migrator;
+     REVOKE CONNECT, TEMPORARY ON DATABASE postgres FROM PUBLIC;
+     RESET createrole_self_grant",
     "DO $c$ BEGIN
         IF EXISTS (SELECT 1 FROM pg_database WHERE datname = 't0074_template_db') THEN
             ALTER DATABASE t0074_template_db IS_TEMPLATE false;
@@ -73,6 +83,16 @@ async fn app_database_as_master(conn: &mut PgConnection, database: &str) -> Resu
         .await
         .unwrap();
     as_master(conn, APP_DATABASE_SQL).await
+}
+
+/// `bootstrap/maintenance_check.sql` as the master, as a prepared query (how bootstrap-migrate runs it).
+async fn postgres_open_as_master(conn: &mut PgConnection) -> bool {
+    exec(conn, "SET ROLE t0074_rds_master").await.unwrap();
+    let open = sqlx::query_scalar(MAINTENANCE_CHECK_SQL)
+        .fetch_one(&mut *conn)
+        .await;
+    exec(conn, "RESET ROLE").await.unwrap();
+    open.unwrap()
 }
 
 async fn owner(conn: &mut PgConnection, database: &str) -> String {
@@ -200,6 +220,98 @@ async fn a_createrole_createdb_master_runs_the_bootstrap_sql_and_every_failure_i
     .await
     .unwrap();
     assert_eq!(wrong, 0, "role attributes after the master's run");
+
+    // 4b. Memberships (T-0080, security N3): an app role in a high-privilege role or in another app role,
+    //     an INHERIT membership of the admin in an app role, or a widened app_migrator → app_definer grant
+    //     fails the run (0LP01) for the master (and a superuser, see below); after the restore it passes.
+    for (wrong, restore) in [
+        (
+            "GRANT pg_read_all_data TO app_migrator",
+            "REVOKE pg_read_all_data FROM app_migrator",
+        ),
+        (
+            "GRANT pg_write_all_data TO app_definer",
+            "REVOKE pg_write_all_data FROM app_definer",
+        ),
+        (
+            "GRANT pg_signal_backend TO app_user",
+            "REVOKE pg_signal_backend FROM app_user",
+        ),
+        (
+            "GRANT app_migrator TO app_worker",
+            "REVOKE app_migrator FROM app_worker",
+        ),
+        (
+            "GRANT app_definer TO app_migrator WITH INHERIT TRUE",
+            "GRANT app_definer TO app_migrator WITH INHERIT FALSE",
+        ),
+        (
+            "GRANT app_definer TO app_migrator WITH ADMIN TRUE",
+            "REVOKE ADMIN OPTION FOR app_definer FROM app_migrator",
+        ),
+        (
+            "GRANT app_migrator TO t0074_rds_master WITH INHERIT TRUE",
+            "GRANT app_migrator TO t0074_rds_master WITH INHERIT FALSE",
+        ),
+    ] {
+        exec(&mut conn, wrong).await.unwrap();
+        assert_eq!(
+            as_master(&mut conn, ROLES_SQL).await,
+            Err("0LP01".into()),
+            "`{wrong}` must make roles.sql fail for the master"
+        );
+        // A superuser's own `GRANT app_definer TO app_migrator WITH INHERIT FALSE` re-sets the INHERIT
+        // option of the grant it holds (grantor = bootstrap superuser), so that one case heals itself.
+        let expected = if wrong.ends_with("WITH INHERIT TRUE") && wrong.contains("app_definer") {
+            Ok(())
+        } else {
+            Err("0LP01".to_owned())
+        };
+        assert_eq!(
+            exec(&mut conn, ROLES_SQL).await,
+            expected,
+            "roles.sql as a superuser after `{wrong}`"
+        );
+        exec(&mut conn, restore).await.unwrap();
+        as_master(&mut conn, ROLES_SQL).await.unwrap();
+    }
+
+    // 4c. roles.sql switches createrole_self_grant off for its session (security N2): with `inherit` a
+    //     non-superuser admin would inherit every role it creates.
+    exec(&mut conn, "SET createrole_self_grant = 'set, inherit'")
+        .await
+        .unwrap();
+    as_master(&mut conn, ROLES_SQL).await.unwrap();
+    let self_grant: String = sqlx::query_scalar("SELECT current_setting('createrole_self_grant')")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(self_grant, "", "roles.sql must reset createrole_self_grant");
+    exec(&mut conn, "RESET createrole_self_grant")
+        .await
+        .unwrap();
+
+    // 4d. The post-check bootstrap-migrate prints as `roles: warning (...)` (security N1). The master does
+    //     not own `postgres`: roles.sql cannot close it and only raises a WARNING; the check sees it.
+    assert!(!postgres_open_as_master(&mut conn).await, "closed");
+    for open in [
+        "GRANT CONNECT ON DATABASE postgres TO PUBLIC",
+        "GRANT TEMPORARY ON DATABASE postgres TO PUBLIC",
+    ] {
+        exec(&mut conn, open).await.unwrap();
+        as_master(&mut conn, ROLES_SQL).await.unwrap();
+        assert!(
+            postgres_open_as_master(&mut conn).await,
+            "`{open}` not reported"
+        );
+        exec(
+            &mut conn,
+            "REVOKE CONNECT, TEMPORARY ON DATABASE postgres FROM PUBLIC",
+        )
+        .await
+        .unwrap();
+        assert!(!postgres_open_as_master(&mut conn).await, "closed again");
+    }
 
     // 5. App database created "by the instance", owned by the master → app_migrator owns it; the
     //    temporary SET membership is gone, the ADMIN grant stays. A re-run is a no-op.

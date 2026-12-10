@@ -20,7 +20,8 @@ every table, grant and definer function follows ADR-0002.
 | `roles::{MIGRATOR, USER, WORKER, DEFINER}` | `src/lib.rs` | role names |
 | `migrate` binary | `src/bin/migrate.rs` | refuses any role but `app_migrator` |
 | `testing::TestDb` (feature `test-util`, dev only) | `src/testing.rs` | throwaway migrated DB per test, real role logins, local hosts only |
-| `bootstrap/roles.sql` | admin runs once per server | 4 roles, runtime timeouts, closes the `postgres` DB to PUBLIC; works for a non-superuser (RDS) master |
+| `bootstrap/roles.sql` | admin runs once per server | 4 roles, runtime timeouts, closes the `postgres` DB to PUBLIC, asserts attributes + memberships (T-0080); works for a non-superuser (RDS) master |
+| `bootstrap/maintenance_check.sql` | bootstrap-migrate step `roles`, after roles.sql | read-only: is `postgres` still open to PUBLIC → `roles: warning (...)` line |
 | `bootstrap/app_database.sql` | admin, after roles.sql (bootstrap-migrate step `database`) | app database owner = app_migrator; one atomic DO block |
 | Definer functions `auth_*`, `jobs_*` | SQL in `backend/migrations/` | listed in `SYSTEM_FUNCTIONS.md` |
 
@@ -49,6 +50,7 @@ every table, grant and definer function follows ADR-0002.
 | 19 | Config/errors never echo URLs or SQL values | `src/config.rs::tests::debug_never_prints_the_url`, `…::url_is_required_and_validated_without_echo`, `src/error.rs::tests::display_is_fixed_text` |
 | 20 | `/health` probe fails fast when the DB is down | `tests/transactions.rs::ping_reports_up_and_down` |
 | 20a | The bootstrap SQL runs as a CREATEROLE/CREATEDB non-superuser (RDS master): never names SUPERUSER/REPLICATION/BYPASSRLS unless wrong, fails closed on any wrong attribute or missing ADMIN, keeps the admin's CONNECT on `postgres`; the app-database owner change leaves no self-granted membership (atomic + leftover revoke) | `tests/bootstrap_master.rs::a_createrole_createdb_master_runs_the_bootstrap_sql_and_every_failure_is_closed`; image level `bins/bootstrap-migrate/tests/acceptance.sh` section 8 |
+| 20b | No app role is a member of any role but app_migrator → app_definer (SET, no INHERIT/ADMIN); no other role INHERITs an app role; roles.sql fails closed (0LP01) otherwise and resets `createrole_self_grant`; a `postgres` DB left open to PUBLIC is reported by `maintenance_check.sql` | `tests/bootstrap_master.rs` steps 4b–4d (7 membership mutations), `tests/roles.rs::no_app_role_is_privileged_and_only_the_migrator_and_definer_own_objects` |
 | 21 | `test-util` (raw connections, TestDb) never in release builds | manual check: `test-util` appears only under `[dev-dependencies]` of the crates that use it |
 
 ## 4. How to change X safely

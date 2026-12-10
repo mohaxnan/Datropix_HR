@@ -53,6 +53,9 @@
   ADMIN check, `postgres` REVOKE only as owner else WARNING, fails if admin loses CONNECT on postgres); new
   `bootstrap/app_database.sql` (atomic owner step, leftover self-grant revoke) embedded by bootstrap-migrate
   `own_database`; `tests/bootstrap_master.rs`; acceptance section 8 (30/30); drill PASS. Reviewers qa+security+backend.
+- 2026-12-10 (T-0080, REVIEW, branch `db/T-0080-bootstrap-role-checks`, worktree `claude-db-t0080`): roles.sql
+  resets `createrole_self_grant`, asserts memberships (allow-list, 0LP01); new `bootstrap/maintenance_check.sql`
+  read by bootstrap-migrate step `roles` → fixed `roles: warning (...)` line; tests steps 4b–4d; drill PASS.
 - Known limits: stale `running` job claims never recovered (Phase 2); `TestDb::url_as` doesn't percent-encode the password;
   roles.sql not yet tried on a LIVE RDS master (staging checks in db README "RDS master"); `membership_roles.role_code` free text until Phase 2 roles catalog.
 
@@ -140,6 +143,12 @@
   <scratch>/x.yml run --rm` with image docker:cli + socket mount (acceptance.sh) or the postgres image (drill.sh).
 - Disk can fill up (C: ~3.7 GB free on 2026-12-10, `cargo test --workspace` failed to link, os error 112): test only
   touched packages, or `cargo clean` an old worktree of mine.
+- PG17 (T-0080, probed): re-GRANT of a role with options UPDATES the existing grant of the same grantor (INHERIT
+  TRUE → FALSE); grants by different grantors are separate rows → a membership assert must check every row.
+  REVOKE of a missing membership = WARNING only. `has_database_privilege('public', db, priv)` works for PUBLIC.
+- A server WARNING/NOTICE is invisible to bootstrap-migrate (no notice handler): anything a human must see needs a
+  read-only check query + a fixed step line, not RAISE WARNING.
+- CI does not run bootstrap-migrate `tests/acceptance.sh`; ask claude-qa when a change could affect its output.
 - Release policy (T-0069 sign-off, `backend/migrations/README.md`): forward only, expand/contract (N-1 code runs on
   schema N), never delete/edit a merged migration even in a revert; app rollback = roll forward.
 
@@ -174,3 +183,5 @@
 - 2026-12-11: T-0074 fix round: security R1 (refuse reserved DBs in app_database.sql) → done, back to REVIEW.
   Lesson: a script that hands over ownership by name must deny-list reserved/template/connected DBs FIRST.
   Test DB on default :55432 (testing.rs DEFAULT_ADMIN_URL) avoids env-var prefixes the sandbox blocks.
+- 2026-12-10: T-0080 (security notes #123 N1–N4 + #120); worktree claude-db-t0080; minimal lib.rs change OK, avoid
+  target.rs (T-0076); push once; no BOARD edit; no merge; no AWS. Done → REVIEW.
