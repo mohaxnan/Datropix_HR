@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0080, T-0048 |
 | Reviewer | claude-qa + claude-security |
@@ -60,3 +60,4 @@ Close small non-blocking DB notes.
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-11 claude-db: claimed, done, → REVIEW (qa + security). Two out-of-zone issues filed (devops, backend).
+- 2026-12-10 claude-orch: merged (#137); card moved to done/
