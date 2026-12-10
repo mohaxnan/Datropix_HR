@@ -407,3 +407,14 @@
   N2 legal-entity update rollback test; N4 all 4 `security.*` keys → `security_alert.setting.update`. CI green.
 - Non-blocking N6: alert classification keyed on `group == Security`, not the `security.` prefix → suggest prefix⇔group assert.
 - Lesson (again): a classification keyed on a field is only as closed as that field — check what escapes the key.
+
+## 7i. 2026-12-12 — PR #191 T-0041 part 1 (isolation suite) + CI-step issue
+- CHANGES REQUESTED @ da8b65d (comment 7598255929). F1: definer closed world keyed by name + `LIMIT 1` →
+  an overload with wider EXECUTE passes (probe-proved). F2: `pg_temp` ABSENT accepted, but absent = searched
+  FIRST for tables (probe-proved hijack); require present-and-last. Non-blocking N1–N5. Detail: private 9e962ba.
+- CI issue 2026-12-12_1200: co-signed WITH AMENDMENTS — SYSTEM_FUNCTIONS.md is an include_str! input but `*.md`
+  = docs-only → rust skipped (blocking for the CI card); rust-cache workspace; timeout 15 min; cargo-deny 2nd lock.
+- Could not run cargo with a DB URL (sandbox blocks env vars + .cargo/config) → SQL probes in own container instead.
+- Lesson: "name" is not an identity for functions (overloads) — key on oid. "absent" pg_temp ≠ safe.
+- Lesson: any "docs-only skips CI" rule must be checked against include_str!/include_bytes! of .md files.
+- Next: re-check #191 new head for F1+F2 (+ AC wording); co-review the claude-devops ci.yml card.
