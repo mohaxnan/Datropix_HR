@@ -9,6 +9,8 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 (later): #217 T-0105 delta re-check **APPROVE @ 3c90bda** (findings 1–6 + security N1/N2 closed) →
+  merged (no-ff, noreply), card → done/ in the merge commit. Security APPROVE @ 1ff081b stands (docs delta = notes only).
 - 2026-12-11 (system date): #217 T-0105 (orch docs, spec §14 + User row, ADR-0017) **CHANGES REQUESTED @ 1ff081b**.
   Major: §14 makes new-person OTP conditional, ADR D4.5 always sets "configure OTP". Minors: verified-email drops the
   brokered `verified_domains` branch; partial D5 list vs §13 argon2 values; `mfa_enabled` "read-only" → event-feed
@@ -580,6 +582,8 @@
    (55498) if still running.
 
 ## 8. Messages from orch
+- 2026-12-11 (later): delta re-check #217 @ fix round 2; security approval @ 1ff081b stands for a docs delta that only
+  applies qa + security notes; merge if APPROVE + green. Result: APPROVE @ 3c90bda, merged, card done.
 - 2026-12-11: review #217 (T-0105) vs ADR-0017 + card ACs; merge only with security APPROVE on same head + green
   ci-gate; records PR. Result: CHANGES REQUESTED, no merge.
 - 2026-12-10 (later): review #155 (T-0086) @ c40968d (security + db signed) → merge if APPROVE + green; merge records PRs
