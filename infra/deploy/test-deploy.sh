@@ -229,7 +229,7 @@ if [ "$1 $2" = "image inspect" ]; then
   case "$*" in
     *Architecture*) echo amd64 ;; *Os*) echo linux ;; *Config.User*) echo "${STUB_IMG_USER:-65532:65532}" ;;
     *Config.Env*) echo "PATH=/usr/bin" ;;
-    *dxhr/bootstrap-migrate:*Config.Labels*) echo "${STUB_BOOT_MIG-${STUB_IMG_MIG-}}" ;; # T-0072 seeded mismatch
+    *dxhr/bootstrap-migrate:*Config.Labels*) echo "${STUB_BOOT_MIG-${STUB_IMG_MIG-}}" ;; # T-0072 planted mismatch
     *Config.Labels*) echo "${STUB_IMG_MIG-}" ;;
   esac; exit 0
 fi
@@ -298,7 +298,7 @@ check "build: default = api, worker AND bootstrap-migrate targets; all three car
   grep -q "all images (api worker bootstrap-migrate) carry org.datropix.migrations.sha256=$MIG_FIX" <<<"$out"'
 
 run_build "$SHA" STUB_BOOT_MIG="$MIG_B"
-check "build: seeded label mismatch on the bootstrap-migrate image only → exit 1 (T-0072)" '
+check "build: planted label mismatch on the bootstrap-migrate image only → exit 1 (T-0072)" '
   [ "$code" -ne 0 ] && grep -q "dxhr/bootstrap-migrate:$SHA label org.datropix.migrations.sha256" <<<"$out" &&
   grep -q "2 different org.datropix.migrations.sha256 values" <<<"$out"'
 
