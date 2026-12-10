@@ -33,7 +33,10 @@ use std::pin::Pin;
 use db::{DbError, TenantTx};
 use kernel::{AppError, ErrorCode, FieldError, TenantContext, UserId};
 
-pub use change_log::{AccessAction, AccessChange, ChangeLog, RecordFuture};
+pub use change_log::{
+    AccessAction, AccessChange, AccessDenial, ChangeLog, DENIAL_ALERT_CODE, DenialReason,
+    RecordFuture,
+};
 pub use check::RoleAccess;
 pub use registry::{DefaultRole, PermissionDef, Registry};
 pub use scope::{DataScope, Grants, ScopeKind, Subject, Target};

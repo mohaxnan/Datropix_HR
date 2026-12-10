@@ -9,7 +9,17 @@
 //!   and removed only by an OWNER at scope ALL;
 //! - the last OWNER (scope ALL) assignment of an active membership cannot be removed (the company
 //!   would be locked out);
-//! - every change writes its audit row AND a security alert in the same transaction.
+//! - every change writes its audit row AND a security alert in the same transaction;
+//! - every REFUSED change (403 for a missing permission / owner-only / escalation, 409 LAST_OWNER)
+//!   writes a `security_alert.role_assignment.denied` row (reason code, outcome `denied`) in its
+//!   own transaction, which commits although the request fails (T-0107). Validation errors (400)
+//!   and unknown targets (404) are not security events and are not recorded.
+//!
+//! "Grant ≤ own" is checked when a role is handed out. When a role's permission set GROWS later
+//! (T-0107 / review S4 of #196), existing holders gain the new codes without a new check. Today
+//! only [`sync_system_roles`] changes a role's permissions (a release, not a user). The custom-role
+//! editor (later card) must apply the same rule to the edit itself: the editor holds every added
+//! code at scope ALL, and the edit is audited with a security alert like an assignment.
 //!
 //! Default roles are rows like any other (`is_system = true`); [`sync_system_roles`] creates them
 //! for a tenant and aligns their permissions with the [`Registry`].
@@ -26,8 +36,9 @@ use uuid::Uuid;
 
 use crate::check::{held_scopes, holds_role_company_wide, read_scope};
 use crate::{
-    AccessAction, AccessChange, AccessDenied, Caller, ChangeLog, DataScope, DefaultRole, Principal,
-    ROLE_ASSIGN, ROLE_READ, Registry, ScopeKind, field_error, query_failed,
+    AccessAction, AccessChange, AccessDenial, AccessDenied, Caller, ChangeLog, DataScope,
+    DefaultRole, DenialReason, Principal, ROLE_ASSIGN, ROLE_READ, Registry, ScopeKind, field_error,
+    query_failed,
 };
 
 /// One entry of the permission catalog.
@@ -181,7 +192,21 @@ pub async fn assign_role(
     input: &RoleAssignmentInput,
 ) -> Result<RoleAssignment, AppError> {
     let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
-    caller.require(&mut tx, ROLE_ASSIGN).await?;
+    let denial = |reason, scope| AccessDenial {
+        attempted: AccessAction::AssignmentCreate,
+        reason,
+        membership_id,
+        target: denial_target(&input.role_code, scope),
+    };
+    if let Err(error) = caller.require(&mut tx, ROLE_ASSIGN).await {
+        if error.code != ErrorCode::Forbidden {
+            return Err(error);
+        }
+        drop(tx);
+        let scope = DataScope::from_parts(input.scope, input.legal_entity_id, input.org_unit_id);
+        let denial = denial(DenialReason::MissingPermission, scope);
+        return Err(refuse(database, caller, log, denial, error).await);
+    }
     let scope = validate_assignment(input)?;
     if !membership_exists(&mut tx, membership_id).await? {
         return Err(AppError::not_found());
@@ -189,7 +214,11 @@ pub async fn assign_role(
     let role = find_role(&mut tx, &input.role_code)
         .await?
         .ok_or_else(|| AppError::validation(vec![field_error("role_code", "UNKNOWN_ROLE")]))?;
-    ensure_can_grant(&mut tx, &caller.principal, &role, scope).await?;
+    if let Some(reason) = grant_denial(&mut tx, &caller.principal, &role, scope).await? {
+        drop(tx);
+        let denial = denial(reason, Some(scope));
+        return Err(refuse(database, caller, log, denial, AccessDenied.into()).await);
+    }
     let row = sqlx::query(
         "INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id, scope, \
          scope_legal_entity_id, scope_org_unit_id) VALUES ($1, $2, $3, $4, $5, $6, $7) \
@@ -230,7 +259,20 @@ pub async fn unassign_role(
     role_code: &str,
 ) -> Result<(), AppError> {
     let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
-    caller.require(&mut tx, ROLE_ASSIGN).await?;
+    let denial = |reason, scope| AccessDenial {
+        attempted: AccessAction::AssignmentDelete,
+        reason,
+        membership_id,
+        target: denial_target(role_code, scope),
+    };
+    if let Err(error) = caller.require(&mut tx, ROLE_ASSIGN).await {
+        if error.code != ErrorCode::Forbidden {
+            return Err(error);
+        }
+        drop(tx);
+        let denial = denial(DenialReason::MissingPermission, None);
+        return Err(refuse(database, caller, log, denial, error).await);
+    }
     if !is_role_code(role_code) {
         return Err(AppError::not_found());
     }
@@ -259,17 +301,24 @@ pub async fn unassign_role(
         tracing::error!("role assignment names a missing role");
         AppError::internal()
     })?;
-    ensure_can_grant(&mut tx, &caller.principal, &role, scope).await?;
+    if let Some(reason) = grant_denial(&mut tx, &caller.principal, &role, scope).await? {
+        drop(tx);
+        let denial = denial(reason, Some(scope));
+        return Err(refuse(database, caller, log, denial, AccessDenied.into()).await);
+    }
     // Only a company-wide owner counts; removing a (legacy) narrower owner row never locks out.
     if role_code == owner
         && assignment.scope == ScopeKind::All
         && active_owners_except(&mut tx, assignment.id).await? == 0
     {
-        return Err(AppError {
+        drop(tx);
+        let error = AppError {
             code: ErrorCode::Conflict,
             message: "The company must keep at least one active owner.".to_owned(),
             details: vec![field_error("role_code", "LAST_OWNER")],
-        });
+        };
+        let denial = denial(DenialReason::LastOwner, Some(scope));
+        return Err(refuse(database, caller, log, denial, error).await);
     }
     let deleted = sqlx::query("DELETE FROM membership_roles WHERE tenant_id = $1 AND id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -343,11 +392,24 @@ pub async fn ensure_can_grant(
     role: &RoleRef,
     scope: DataScope,
 ) -> Result<(), AppError> {
+    match grant_denial(tx, principal, role, scope).await? {
+        None => Ok(()),
+        Some(_) => Err(AccessDenied.into()),
+    }
+}
+
+/// [`ensure_can_grant`] with the reason of a refusal (`None` = allowed).
+async fn grant_denial(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    role: &RoleRef,
+    scope: DataScope,
+) -> Result<Option<DenialReason>, AppError> {
     if role.code == DefaultRole::Owner.code()
         && !holds_role_company_wide(tx, principal, DefaultRole::Owner.code()).await?
     {
         tracing::info!("access denied: only an owner grants the owner role");
-        return Err(AccessDenied.into());
+        return Ok(Some(DenialReason::OwnerOnly));
     }
     let needed: Vec<String> = sqlx::query_scalar(
         "SELECT permission_code FROM role_permissions WHERE tenant_id = $1 AND role_id = $2",
@@ -365,9 +427,48 @@ pub async fn ensure_can_grant(
     });
     if missing {
         tracing::info!("access denied: the role grants more than the caller holds");
-        return Err(AccessDenied.into());
+        return Ok(Some(DenialReason::ExceedsHeld));
     }
-    Ok(())
+    Ok(None)
+}
+
+/// Records a refused role assignment change in a fresh transaction (the request's transaction is
+/// already rolled back) and returns `error`, the answer of the request. A failed alert write is
+/// logged and does not change the answer: the change stays refused.
+async fn refuse(
+    database: &Database,
+    caller: &Caller<'_>,
+    log: &dyn ChangeLog,
+    denial: AccessDenial,
+    error: AppError,
+) -> AppError {
+    let reason = denial.reason.code();
+    let written = async {
+        let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
+        log.record_denial(&mut tx, denial).await?;
+        tx.commit().await?;
+        Ok::<(), AppError>(())
+    }
+    .await;
+    if written.is_err() {
+        tracing::error!(reason, "could not record a refused role change");
+    }
+    error
+}
+
+/// The audited target of a refused change: ids and codes only. `role_code` is kept only when it is
+/// a well-formed code (it may come straight from the request).
+fn denial_target(role_code: &str, scope: Option<DataScope>) -> serde_json::Value {
+    let mut target = serde_json::Map::new();
+    if is_role_code(role_code) {
+        target.insert("role_code".to_owned(), json!(role_code));
+    }
+    if let Some(scope) = scope {
+        target.insert("scope".to_owned(), json!(scope.kind().db_value()));
+        target.insert("legal_entity_id".to_owned(), json!(scope.legal_entity_id()));
+        target.insert("org_unit_id".to_owned(), json!(scope.org_unit_id()));
+    }
+    serde_json::Value::Object(target)
 }
 
 /// Looks up a role of the transaction's tenant by code.

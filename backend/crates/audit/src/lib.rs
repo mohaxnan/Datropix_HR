@@ -11,6 +11,7 @@
 //! [`SECURITY_ALERT`] category until the alerts module (wave 2) exists.
 
 mod access_log;
+pub mod denial_limit;
 mod query;
 pub mod redact;
 
@@ -24,6 +25,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub use access_log::AccessChangeLog;
+pub use denial_limit::DenialLimiter;
 pub use query::{
     AUDIT_READ, ActorKind, AuditEventPage, AuditEventView, AuditFilter, PERMISSIONS, list,
 };
