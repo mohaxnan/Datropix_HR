@@ -14,11 +14,19 @@ FROM generate_series(1, 60) AS g
 WHERE ((g - 1) % 3) + 1 = :n
    OR (g % 5 = 0 AND (g % 3) + 1 = :n);
 
--- Roles: everyone is an employee; every 4th member also hr.admin.
+-- The five default roles first: membership_roles.role_code is a composite FK to roles (0009).
+INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system)
+VALUES (:'tenant'::uuid, 'owner', 'المالك', 'Owner', true),
+       (:'tenant'::uuid, 'hr_admin', 'مدير الموارد البشرية', 'HR admin', true),
+       (:'tenant'::uuid, 'hr_officer', 'أخصائي الموارد البشرية', 'HR officer', true),
+       (:'tenant'::uuid, 'manager', 'مدير مباشر', 'Manager', true),
+       (:'tenant'::uuid, 'employee', 'موظف', 'Employee', true);
+
+-- Assignments by role_code only: everyone is an employee; every 4th member also hr_admin.
 INSERT INTO membership_roles (tenant_id, membership_id, role_code)
 SELECT m.tenant_id, m.id, r.code
 FROM user_memberships AS m
-CROSS JOIN (VALUES ('employee'), ('hr.admin')) AS r(code)
+CROSS JOIN (VALUES ('employee'), ('hr_admin')) AS r(code)
 WHERE r.code = 'employee'
    OR right(m.user_id::text, 2)::int % 4 = 0;
 
@@ -27,6 +35,46 @@ INSERT INTO demo_notes (tenant_id, author_membership_id, body)
 SELECT m.tenant_id, m.id, 'Synthetic note ' || :n || '-' || i || ' by ' || right(m.user_id::text, 3)
 FROM user_memberships AS m
 CROSS JOIN generate_series(1, 40) AS i;
+
+-- Phase 2 schema A (T-0090): one legal entity, a few settings and flags, the synthetic permission
+-- codes on the default roles (seeded above), role ids + scopes on the assignments, and audit events.
+INSERT INTO legal_entities (tenant_id, name_ar, name_en, unified_number, mhrsd_office_code, mhrsd_sequence,
+                            address_city, address_postal_code)
+VALUES (:'tenant'::uuid, 'منشأة تجريبية ' || :n, 'Synthetic establishment ' || :n,
+        '700000000' || :n, '1', lpad(:'n', 6, '0'), 'Riyadh', '1234' || :n);
+
+INSERT INTO tenant_settings (tenant_id, key, value_type, value)
+VALUES (:'tenant'::uuid, 'locale.default_language', 'string', '"ar"'),
+       (:'tenant'::uuid, 'session.idle_minutes', 'integer', '30'),
+       (:'tenant'::uuid, 'calendar.weekend', 'string_list', '["fri", "sat"]');
+
+INSERT INTO feature_flags (tenant_id, key, enabled, source)
+VALUES (:'tenant'::uuid, 'synthetic.feature_a', true, 'PLAN'),
+       (:'tenant'::uuid, 'synthetic.feature_b', :n = 2, 'TENANT');
+
+INSERT INTO role_permissions (tenant_id, role_id, permission_code)
+SELECT r.tenant_id, r.id, p.code
+FROM roles AS r
+CROSS JOIN (VALUES ('synthetic.record.read'), ('synthetic.record.write')) AS p(code)
+WHERE p.code = 'synthetic.record.read' OR r.code IN ('owner', 'hr_admin');
+
+-- Every 3rd member also manages within the legal entity: role id + LEGAL_ENTITY scope. The
+-- assignments above (role_code only, scope SELF by default) stay as release N-1 writes them.
+INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id, scope, scope_legal_entity_id)
+SELECT m.tenant_id, m.id, r.code, r.id, 'LEGAL_ENTITY', l.id
+FROM user_memberships AS m
+JOIN roles AS r ON r.code = 'manager'
+CROSS JOIN legal_entities AS l
+WHERE right(m.user_id::text, 2)::int % 3 = 0;
+
+INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type,
+                          entity_id, after_data, request_id)
+SELECT m.tenant_id, 'USER', m.user_id, m.id, 'tenancy.setting.update', 'tenant_setting', s.id,
+       jsonb_build_object('key', s.key, 'seq', i),
+       ('00000000-0000-4000-d000-' || lpad((i + 100 * :n)::text, 12, '0'))::uuid
+FROM user_memberships AS m
+JOIN tenant_settings AS s ON s.key = 'session.idle_minutes'
+CROSS JOIN generate_series(1, 3) AS i;
 
 -- Jobs: the AFTER INSERT trigger (definer) writes one job_claims row per job.
 -- run_at is FIXED and far in the future (year 2999): the seed stays deterministic (same

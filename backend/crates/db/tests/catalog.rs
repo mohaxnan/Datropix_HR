@@ -20,9 +20,10 @@ use sqlx::PgPool;
 /// Adding a global table needs an ADR; then add it here.
 /// Every relation name in this guard is schema-qualified (`schema.table`), built from the catalog,
 /// so the result never depends on the inspecting session's search_path (security I7).
-const GLOBAL_TABLES: [&str; 5] = [
+const GLOBAL_TABLES: [&str; 6] = [
     "public._sqlx_migrations",
     "public.job_claims",
+    "public.permissions",
     "public.sessions",
     "public.tenants",
     "public.users",

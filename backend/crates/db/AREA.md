@@ -51,6 +51,7 @@ every table, grant and definer function follows ADR-0002.
 | 20 | `/health` probe fails fast when the DB is down | `tests/transactions.rs::ping_reports_up_and_down` |
 | 20a | The bootstrap SQL runs as a CREATEROLE/CREATEDB non-superuser (RDS master): never names SUPERUSER/REPLICATION/BYPASSRLS unless wrong, fails closed on any wrong attribute or missing ADMIN, keeps the admin's CONNECT on `postgres`; the app-database owner change leaves no self-granted membership (atomic + leftover revoke) | `tests/bootstrap_master.rs::a_createrole_createdb_master_runs_the_bootstrap_sql_and_every_failure_is_closed`; image level `bins/bootstrap-migrate/tests/acceptance.sh` section 8 |
 | 20b | No app role is a member of any role but app_migrator → app_definer (SET, no INHERIT/ADMIN); no other role INHERITs an app role; roles.sql fails closed (0LP01) otherwise and resets `createrole_self_grant`; a `postgres` DB left open to PUBLIC is reported by `maintenance_check.sql` | `tests/bootstrap_master.rs` steps 4b–4d (7 membership mutations), `tests/roles.rs::no_app_role_is_privileged_and_only_the_migrator_and_definer_own_objects` |
+| 20c | Phase 2 schema A (T-0090): `audit_events` append-only for every role incl. the owner (only a PII crypto-shred may UPDATE); timestamps set by the DB; typed settings; legal-entity formats + IBAN enc/bidx all-or-none; role assignments: `role_id` agrees with `role_code`, scope reference present exactly for LEGAL_ENTITY / ORG_UNIT, default SELF; composite FKs on the new references | `tests/platform_schema.rs` (7 tests) |
 | 21 | `test-util` (raw connections, TestDb) never in release builds | manual check: `test-util` appears only under `[dev-dependencies]` of the crates that use it |
 
 ## 4. How to change X safely
@@ -66,7 +67,8 @@ still owns it → `SELECT migration_assign_definer('fn(args)', ARRAY['app_user']
 `SET LOCAL ROLE app_definer`, `CREATE OR REPLACE` (same signature + search_path), `RESET ROLE`, revoke (see 0007).
 
 **Add a global table.** Needs an ADR (A1.1). Then add `public.<name>` to `GLOBAL_TABLES` in `tests/catalog.rs`;
-no grants to runtime roles; access only through a definer function.
+no grants to runtime roles; access only through a definer function (or, for a pure catalog like `permissions`,
+only through a FK from a tenant table: RI checks need no privilege of the runtime role).
 
 **Add an extra RLS policy.** Needs an ADR-0002 amendment + claude-security; add the `(public.table, policy)` pair to
 `DEFINER_READ_POLICIES`.
@@ -80,7 +82,7 @@ no grants to runtime roles; access only through a definer function.
 `src/transaction.rs`; run `tests/transactions.rs` and `tests/isolation.rs`.
 
 ## 5. Guarding tests (all in `cargo test -p db`, need Postgres 17 + `TEST_DATABASE_ADMIN_URL`)
-`tests/catalog.rs` (10) · `tests/isolation.rs` (6) · `tests/roles.rs` (4) · `tests/bootstrap_master.rs` (1) · `tests/transactions.rs` (5) ·
+`tests/catalog.rs` (10) · `tests/isolation.rs` (6) · `tests/platform_schema.rs` (7) · `tests/roles.rs` (4) · `tests/bootstrap_master.rs` (1) · `tests/transactions.rs` (5) ·
 `tests/auth_functions.rs` (5) · `tests/jobs.rs` (13) · `tests/migrate_bin.rs` (2) · `tests/sql_text_scan.rs` (7, no DB) ·
 unit tests in `src/` (7). CI runs them in the `rust` job (`cargo test --workspace`) plus a named catalog step.
 
