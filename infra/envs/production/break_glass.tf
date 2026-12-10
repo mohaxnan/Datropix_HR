@@ -255,7 +255,7 @@ locals {
 resource "aws_cloudwatch_event_rule" "secret_read_by_human" {
   name          = "${local.name}-secret-read-by-human"
   state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description   = "GetSecretValue by an assumed role other than the ECS / bootstrap execution roles (incl. the break-glass task start)"
+  description   = "GetSecretValue / BatchGetSecretValue by an assumed role other than the ECS / bootstrap execution roles (incl. the break-glass task start)"
   event_pattern = templatefile("${path.module}/event-patterns/secret_read_by_human.json.tftpl", local.event_pattern_vars)
 }
 
@@ -283,11 +283,14 @@ resource "aws_cloudwatch_event_rule" "bootstrap_definition_changed" {
 # it), a human role, root or an IAM user — mails the Owner. Silent on a normal deploy. Matches the secret by name
 # (CloudTrail requestParameters.secretId holds the ARN or the name the caller used).
 # T-0071 (security #91 N1): the same rule covers <name>/db/role-passwords (it holds the app_migrator password too).
+# T-0086 (F2): AWS logs a per-secret GetSecretValue entry for each secret a BatchGetSecretValue call returns, but
+# its requestParameters are not documented; so every BatchGetSecretValue alerts here too (nothing of ours batch-reads:
+# the ECS agent and bootstrap-migrate use GetSecretValue), and the two rules above match it by caller.
 # Rule name kept (guardrail G13 + existing runbook references); the description says what it covers.
 resource "aws_cloudwatch_event_rule" "migrator_url_read" {
   name          = "${local.name}-migrator-url-read"
   state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description   = "GetSecretValue of the app_migrator URL or the app role passwords by anyone except the bootstrap execution role"
+  description   = "GetSecretValue of the app_migrator URL or the app role passwords by anyone except the bootstrap execution role, or any BatchGetSecretValue"
   event_pattern = templatefile("${path.module}/event-patterns/migrator_url_read.json.tftpl", local.event_pattern_vars)
 }
 
@@ -296,7 +299,7 @@ resource "aws_cloudwatch_event_rule" "migrator_url_read" {
 resource "aws_cloudwatch_event_rule" "secret_read_by_root_or_user" {
   name          = "${local.name}-secret-read-by-root-or-user"
   state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description   = "GetSecretValue by the root user or an IAM user (should never happen)"
+  description   = "GetSecretValue / BatchGetSecretValue by the root user or an IAM user (should never happen)"
   event_pattern = templatefile("${path.module}/event-patterns/secret_read_by_root_or_user.json.tftpl", local.event_pattern_vars)
 }
 

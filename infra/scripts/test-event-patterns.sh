@@ -138,6 +138,17 @@ cases() {
   check migrator_url_read 1 "human role reads the role passwords by full ARN" "$(ev aws.secretsmanager GetSecretValue "$(role $N-admin)" "{\"secretId\":\"$SEC:$N/db/role-passwords-XyZ789\"}")"
   check migrator_url_read 1 "IAM user reads the role passwords" "$(ev aws.secretsmanager GetSecretValue "$IAMU" "{\"secretId\":\"$N/db/role-passwords\"}")"
   check migrator_url_read 0 "bootstrap execution role reads the role passwords (normal deploy)" "$(ev aws.secretsmanager GetSecretValue "$(role $N-bootstrap-exec)" "{\"secretId\":\"$N/db/role-passwords\"}")"
+  # T-0086 F2: batch reads. AWS documents a per-secret GetSecretValue entry for each secret a BatchGetSecretValue
+  # call returns; the batch event itself is matched too (its requestParameters carry a list or filters, not a
+  # secretId), so a batch read alerts even if the per-secret entry lacks the secretId. Nothing of ours batch-reads.
+  check migrator_url_read 1 "deploy role batch-reads the migrator URL by list" "$(ev aws.secretsmanager BatchGetSecretValue "$(role $N-github-deploy)" "{\"secretIdList\":[\"$N/app/migrator-database-url\"]}")"
+  check migrator_url_read 1 "human role batch-reads by name filter" "$(ev aws.secretsmanager BatchGetSecretValue "$(role $N-admin)" "{\"filters\":[{\"key\":\"name\",\"values\":[\"$N/db\"]}]}")"
+  check migrator_url_read 1 "bootstrap execution role batch-reads (never on a normal deploy)" "$(ev aws.secretsmanager BatchGetSecretValue "$(role $N-bootstrap-exec)" "{\"secretIdList\":[\"$N/db/role-passwords\"]}")"
+  check migrator_url_read 0 "other read-only call (DescribeSecret) on the migrator URL" "$(ev aws.secretsmanager DescribeSecret "$(role $N-admin)" "{\"secretId\":\"$N/app/migrator-database-url\"}")"
+  check secret_read_by_human 1 "BatchGetSecretValue by a human admin role" "$(ev aws.secretsmanager BatchGetSecretValue "$(role $N-admin)" "{\"secretIdList\":[\"$N/db/master\"]}")"
+  check secret_read_by_human 0 "BatchGetSecretValue by an execution role (not a human)" "$(ev aws.secretsmanager BatchGetSecretValue "$(role $N-api-ecs-exec)" "{\"secretIdList\":[\"$N/app/database-url\"]}")"
+  check secret_read_by_root_or_user 1 "BatchGetSecretValue by root" "$(ev aws.secretsmanager BatchGetSecretValue "$ROOT" "{\"filters\":[{\"key\":\"all\",\"values\":[\"x\"]}]}")"
+  check secret_read_by_root_or_user 1 "BatchGetSecretValue by an IAM user" "$(ev aws.secretsmanager BatchGetSecretValue "$IAMU" "{\"secretIdList\":[\"$N/db/master\"]}")"
 }
 
 # 1. Every rule in break_glass.tf is a template here, and every template is used.
@@ -182,6 +193,8 @@ mutant "role-passwords secret dropped from the migrator rule (T-0071)" "s|, { \"
 mutant "role-passwords matched by exact name only (ARN form missed, T-0071)" "s|\"wildcard\": \"\*$N/db/role-passwords\*\"|\"wildcard\": \"$N/db/role-passwords\"|"
 mutant "root/IAM-user branch dropped from the migrator rule" 's|"type": \["Root", "IAMUser"\]|"type": ["Nobody"]|'
 mutant "break-glass assumed rule watches another source" 's|"aws.sts"|"aws.iam"|'
+mutant "batch-read branch dropped from the migrator rule (T-0086)" 's|"eventName": \["BatchGetSecretValue"\]|"eventName": ["NoSuchCall"]|'
+mutant "batch reads dropped from the human / root rules (T-0086)" 's|"GetSecretValue", "BatchGetSecretValue"|"GetSecretValue"|'
 
 echo "event pattern tests: $pass passed, $failn failed"
 [ "$failn" -eq 0 ]

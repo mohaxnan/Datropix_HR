@@ -1,8 +1,20 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0071 + T-0073)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0086)
 
-## 0q. Quick state (2026-12-11, T-0071 + T-0073 — newest)
+## 0r. Quick state (2026-12-11, T-0086 — newest)
+- Worktree `C:\dev\Datropix_HR\.claude\worktrees\devops-t0086`, branch `task/T-0086-g13h-alert-hash-followups`
+  (from origin/main 57e812a). `C:/dev/Datropix_HR-wt` is blocked for file reads → use `.claude/worktrees/`.
+- F1 G13(h): any secret-version ref outside bootstrap.tf; outputs.tf exemption only for the top-level `value =` of an
+  output block; module.platform outputs resolved from modules/platform/outputs.tf; wildcard secret ARNs matched
+  against the two bootstrap-only names (prefix = any). 7 seeds + 1 neutral in test-guardrails.sh.
+- F2: AWS docs: batch read logs a per-secret GetSecretValue entry (requestParameters undocumented) → widened anyway:
+  human/root rules + BatchGetSecretValue; migrator rule alerts on ANY BatchGetSecretValue. 8 cases + 2 mutants.
+- F3: migrations-hash.sh exit 2 on any symlink directly in either SQL dir (sqlx follows symlinks). 2 tests.
+- bash/awk execution NOT approved this session (even `awk -f`) → CI only. Card → review/. Not merged.
+- Lesson: an IAM `*` also matches `/`; when matching ARN wildcards treat the env prefix as "any", never a literal.
+
+## 0q. Quick state (2026-12-11, T-0071 + T-0073)
 - Worktree `C:\dev\Datropix_HR\.claude\worktrees\claude-devops-t0071` (`C:/dev/Datropix_HR-wt` blocked for Bash).
   Two INDEPENDENT branches (no shared file): `task/T-0071-exec-role-deploy-followups` (off dafc710) and
   `task/T-0073-t0069-followups` (off 9935cbc). One PR each, cards in review/, not merged, nothing applied.
@@ -488,6 +500,8 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 (T-0086) — security follow-ups F1-F3 (G13 h wrap forms, batch secret reads in the prod alerts, symlinks
+  in the migration hash). 17 new test cases + 2 mutants; CI-only verification. One PR, → review/.
 - 2026-12-11 (T-0085) — private-content.sha256 regenerated (97 → 99 hashes, private head 97e70f7); canonical copies
   now pass a strict char gate (no BOM/CR/non-ASCII, no comment exception) inside checkCanonical/checkDockerignore,
   +8 tests (58); CI.md test counts + bootstrap path. deploy-staging.yml already had the bootstrap path. Lesson: the

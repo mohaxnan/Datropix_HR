@@ -839,27 +839,63 @@ fi
 # G13 (h), T-0071 (security #91 N2, claude-qa 91-m1): the checks above read the literal secret name, so an Allow
 # that reaches a bootstrap-only secret through an indirection (a local, a variable key, a whole-map reference, a
 # module output) passed. Positive form instead: outside bootstrap.tf a bootstrap-only secret — literal name,
-# resource reference or module output — may appear ONLY (1) inside a Deny statement, (2) in an outputs.tf `value =`
-# line, (3) as the key line in modules/platform/secrets.tf, (4) as a *_secret_name line of the production
-# event_pattern_vars; and every aws_secretsmanager_secret.app reference outside bootstrap.tf uses a literal key or
-# exactly [local.service_db_secret[each.key]] (the map the tftests pin). Residual: a name assembled from fragments
-# (format/join) is not seen here — the IAM Deny statements and the production alert are the controls for that.
-bsec='app/migrator-database-url|aws_secretsmanager_secret\.db_role_passwords|/db/role-passwords|module\.platform\.(app_secret_arns|db_role_passwords_secret_[a-z_]+|migrator_url_secret_name)'
-for f in $(tf_files); do
-  [ "${f##*/}" = bootstrap.tf ] && continue
-  rel="${f#"$root"/}"
-  hcl_strip "$f" | BSEC="$bsec" awk -v file="$f" -v rel="$rel" '
-    BEGIN { bsec = ENVIRON["BSEC"] } # ENVIRON: -v would eat the regex backslashes
+# resource or secret-version reference, module output, or a wildcard secret ARN that covers it — may appear ONLY
+# (1) inside a Deny statement, (2) as the top-level `value =` line of an `output` block in an outputs.tf, (3) as the
+# key line in modules/platform/secrets.tf, (4) as a *_secret_name line of the production event_pattern_vars; and
+# every aws_secretsmanager_secret.app reference outside bootstrap.tf uses a literal key or exactly
+# [local.service_db_secret[each.key]] (the map the tftests pin).
+# T-0086 (security follow-up F1): any secret-version reference counts; the outputs.tf exemption holds only inside an
+# output block; module.platform outputs are resolved from modules/platform/outputs.tf (every output whose value
+# reaches such a secret, on top of the fixed names) instead of a fixed list; a secret ARN with an IAM wildcard
+# (* or ?) is tested against the two bootstrap-only names.
+# Residual: a name assembled from fragments (format/join) or a fully variable ARN is not seen here — the IAM Deny
+# statements and the production alert are the controls for that.
+g13h_fns='
     function hit(s,   t) {
       if (s ~ bsec) return 1
+      if (arnhit(s)) return 1
       t = s
       gsub(/aws_secretsmanager_secret\.app\[local\.service_db_secret\[each\.key\]\]/, "", t)
       gsub(/aws_secretsmanager_secret\.app\["[^"]*"\]/, "", t)
       return (t ~ /aws_secretsmanager_secret\.app([^_A-Za-z0-9]|$)/)
     }
+    function arnhit(s,   t, p) { # a secret ARN literal whose wildcard covers a bootstrap-only secret name
+      t = s
+      while (match(t, /secret:[^"]*/)) {
+        p = substr(t, RSTART + 7, RLENGTH - 7); t = substr(t, RSTART + RLENGTH)
+        if (p !~ /[*?]/) continue
+        if (p !~ /\//) return 1        # secret:* / secret:dxhr-* — IAM * also matches "/", so it covers every path
+        sub(/^[^\/]*\//, "*/", p)      # the name prefix (any env, literal or ${...}) is not what we test
+        gsub(/[$][{][^}]*[}]/, "@", p); gsub(/[.]/, "[.]", p); gsub(/[+]/, "[+]", p)
+        gsub(/[?]/, "#", p); gsub(/[*@]/, "~", p); gsub(/~/, ".*", p); gsub(/#/, ".", p)
+        if ("n/db/role-passwords-AbC123" ~ ("^" p "$") || "n/app/migrator-database-url-AbC123" ~ ("^" p "$")) return 1
+      }
+      return 0
+    }'
+# every aws_secretsmanager_secret_version lives in bootstrap.tf (they carry the bootstrap-only values), so any
+# reference to one elsewhere counts — its .arn / .secret_id is the secret's ARN.
+bsec_base='app/migrator-database-url|aws_secretsmanager_secret\.db_role_passwords|aws_secretsmanager_secret_version\.|/db/role-passwords'
+mod_outs='app_secret_arns|db_role_passwords_secret_[a-z_]+|migrator_url_secret_name'
+if [ -f "$root/modules/platform/outputs.tf" ]; then
+  extra=$(hcl_strip "$root/modules/platform/outputs.tf" | BSEC="$bsec_base" awk 'BEGIN { bsec = ENVIRON["BSEC"] }'"$g13h_fns"'
+    /^output "[^"]*"/ { split($0, q, "\""); name = q[2]; d = 0; ino = 1 }
+    ino { d += gsub(/[{]/, "{") - gsub(/[}]/, "}"); if (hit($0)) print name; if (d <= 0) ino = 0 }' | sort -u | paste -sd'|' -)
+  [ -z "$extra" ] || mod_outs="$mod_outs|$extra"
+fi
+bsec="$bsec_base|module\\.platform\\.($mod_outs)([^_A-Za-z0-9]|\$)"
+for f in $(tf_files); do
+  [ "${f##*/}" = bootstrap.tf ] && continue
+  rel="${f#"$root"/}"
+  hcl_strip "$f" | BSEC="$bsec" awk -v file="$f" -v rel="$rel" '
+    BEGIN { bsec = ENVIRON["BSEC"] } # ENVIRON: -v would eat the regex backslashes
+    '"$g13h_fns"'
+    # output-block tracking for the outputs.tf exemption: ino = inside `output "x" { }`, odb = depth before the line
+    { odb = od; ino = outb
+      if (!outb && $0 ~ /^output "[^"]*"[ \t]*[{]/) { outb = 1; ino = 1; od = 0; odb = 0 }
+      if (outb) { od += gsub(/[{]/, "{") - gsub(/[}]/, "}"); if (od <= 0) outb = 0 } }
     function allowed(s, base) {
       base = file; sub(/.*\//, "", base)
-      if (base == "outputs.tf" && s ~ /^[ \t]*value[ \t]*=/) return 1
+      if (base == "outputs.tf" && ino && odb == 1 && s ~ /^[ \t]*value[ \t]*=/) return 1
       if (rel == "modules/platform/secrets.tf" && s ~ /^[ \t]*"app\/migrator-database-url"[ \t]*=[ \t]*"/) return 1
       if (rel == "envs/production/break_glass.tf" && s ~ /^[ \t]*(migrator_url|role_passwords)_secret_name[ \t]*=[ \t]*module\.platform\.(migrator_url_secret_name|db_role_passwords_secret_name)[ \t]*$/) return 1
       return 0

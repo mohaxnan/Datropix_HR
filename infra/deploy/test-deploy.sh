@@ -380,6 +380,24 @@ check "hash: missing bootstrap directory → exit 2" '[ "$code" -eq 2 ]'
 hash_of "$mfix/m" "$mfix/empty"
 check "hash: bootstrap directory without .sql → exit 2" '[ "$code" -eq 2 ]'
 
+# T-0086 F3: sqlx (migrate! / include_str!) follows symlinks, `find -type f` does not → a symlink directly in
+# either set must fail closed (exit 2), not be silently left out of the hash. Needs real symlinks: Git Bash on
+# Windows without symlink rights copies instead, so the check is skipped there only (CI runs on Linux).
+mkdir -p "$mfix/elsewhere"; printf 'create table z();\n' > "$mfix/elsewhere/z.sql"
+cp -R "$mfix/m" "$mfix/lnk-m"; ln -s "$mfix/elsewhere/z.sql" "$mfix/lnk-m/0003_z.sql" 2>/dev/null || true
+cp -R "$mfix/b" "$mfix/lnk-b"; ln -s "$mfix/elsewhere/z.sql" "$mfix/lnk-b/app_database.sql" 2>/dev/null || true
+if [ -L "$mfix/lnk-m/0003_z.sql" ] && [ -L "$mfix/lnk-b/app_database.sql" ]; then
+  hash_of "$mfix/lnk-m"
+  check "hash: a symlinked migration → exit 2 (sqlx would embed it, the hash would skip it)" '[ "$code" -eq 2 ] && grep -q symlink <<<"$out"'
+  hash_of "$mfix/m" "$mfix/lnk-b"
+  check "hash: a symlinked bootstrap .sql → exit 2" '[ "$code" -eq 2 ] && grep -q symlink <<<"$out"'
+else
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) echo "skip hash symlink cases: this shell cannot create symlinks" ;;
+    *) check "hash: symlink fixtures could be created" 'false' ;;
+  esac
+fi
+
 # run_build <tag> [VAR=value ...] → sets $out, $code, $log, $sdir
 run_build() {
   local tg="$1"; shift

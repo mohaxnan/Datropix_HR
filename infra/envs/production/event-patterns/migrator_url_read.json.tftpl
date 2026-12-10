@@ -2,11 +2,10 @@
   "source": ["aws.secretsmanager"],
   "detail-type": ["AWS API Call via CloudTrail"],
   "detail": {
-    "eventName": ["GetSecretValue"],
-    "requestParameters": { "secretId": [{ "wildcard": "*${migrator_url_secret_name}*" }, { "wildcard": "*${role_passwords_secret_name}*" }] },
     "$or": [
-      { "userIdentity": { "sessionContext": { "sessionIssuer": { "userName": [{ "anything-but": "${bootstrap_exec_role}" }] } } } },
-      { "userIdentity": { "type": ["Root", "IAMUser"] } }
+      { "eventName": ["GetSecretValue"], "requestParameters": { "secretId": [{ "wildcard": "*${migrator_url_secret_name}*" }, { "wildcard": "*${role_passwords_secret_name}*" }] }, "userIdentity": { "sessionContext": { "sessionIssuer": { "userName": [{ "anything-but": "${bootstrap_exec_role}" }] } } } },
+      { "eventName": ["GetSecretValue"], "requestParameters": { "secretId": [{ "wildcard": "*${migrator_url_secret_name}*" }, { "wildcard": "*${role_passwords_secret_name}*" }] }, "userIdentity": { "type": ["Root", "IAMUser"] } },
+      { "eventName": ["BatchGetSecretValue"] }
     ]
   }
 }
