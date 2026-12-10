@@ -239,6 +239,13 @@
   G5 NOT RUNNABLE · G6 PASS local (CI real-schema drill) · G7 PASS · G8 APPROVED for runnable part. 11 of 15 stage-2 findings
   closed; F6(c) AWS; F1/F2/F5/F7 Owner. New N1/N2 Minor → orch. Card stays in review/. Next T-0016 step = after first apply.
 
+- 2026-12-10: **PR #195** (orch batch 21, supersedes #184) APPROVED @ 3fd4e70 and MERGED to main as 3b0e7a6 (temp
+  worktree, owner identity, --no-ff). CONSTRAINTS §4 v1.7 = ADR-0017 D9 word for word. STATUS #31 OK. BOARD next ID is
+  T-0106; the T-0102 spike no longer collides with T-0101. T-0091/93/95/99 sections and new T-0103/04/05 cards match the
+  ADR "Cards" table. My #184 notes are fixed. Non-blocking for orch: (1) older ADR status lines deferred to T-0105 AC3;
+  (2) T-0101 card still in review/ while BOARD shows ✅; (3) T-0096 "Changed" + T-0092 check-only not yet on the cards.
+  **Mine:** add KC-4 + KC-11 to T-0041 (ADR-0017 Cards row). Review 2026-12-10_2345_claude-qa_PR195.md.
+
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
