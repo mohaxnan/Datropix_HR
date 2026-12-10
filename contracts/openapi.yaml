@@ -73,6 +73,8 @@ tags:
     description: Company profile, legal entities, settings and feature flags.
   - name: audit
     description: The append-only audit log.
+  - name: access
+    description: Roles, permissions, role assignments and the company's users.
 paths:
   /health:
     get:
@@ -439,6 +441,151 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuditEventPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/permissions:
+    get:
+      tags: [access]
+      operationId: listPermissions
+      summary: Every permission code the API checks (the rows of the roles matrix).
+      description: "Permission: `platform.role.read`."
+      responses:
+        "200":
+          description: The permission catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PermissionListResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/roles:
+    get:
+      tags: [access]
+      operationId: listRoles
+      summary: The company's roles with the permission codes each grants.
+      description: "Permission: `platform.role.read`."
+      responses:
+        "200":
+          description: The company's roles with their permissions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleListResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/users:
+    get:
+      tags: [access]
+      operationId: listUsers
+      summary: The company's users (memberships) with their roles, oldest first.
+      description: |
+        Permission: `platform.user.read`. Ids, status and roles only; names and e-mail addresses come
+        from the identity endpoints (T-0096).
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1–200 (default 50).
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          required: false
+          description: The previous page's `page.next_cursor`; omit for the first page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of the company's users (memberships) with their roles, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/users/{membership_id}/roles:
+    post:
+      tags: [access]
+      operationId: assignRole
+      summary: Give a user a role with a data scope.
+      description: |
+        Permission: `platform.role.assign` (scope ALL). The caller must hold every permission of the
+        role under a scope covering the requested one, and only an owner (scope ALL) assigns `owner`;
+        otherwise 403. 404 when the membership is not one of the company's; 400 names invalid fields
+        (`role_code` UNKNOWN_ROLE, `legal_entity_id` REQUIRED / NOT_ALLOWED / UNKNOWN, `scope`
+        NOT_AVAILABLE for ORG_UNIT, `scope` OWNER_REQUIRES_ALL when `owner` is given any scope but
+        ALL); 409 CONFLICT `role_code` ALREADY_ASSIGNED. Audited
+        (`access.role_assignment.create`) with a security alert (`security_alert.role_assignment.create`).
+      parameters:
+        - name: membership_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleAssignmentInput"
+      responses:
+        "201":
+          description: The new role assignment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleAssignment"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/users/{membership_id}/roles/{role_code}:
+    delete:
+      tags: [access]
+      operationId: unassignRole
+      summary: Remove a role from a user.
+      description: |
+        Same permission and rules as assigning. 404 when the user does not hold the role; 409
+        CONFLICT `role_code` LAST_OWNER when it is the company's last active owner (scope ALL). Audited
+        (`access.role_assignment.delete`) with a security alert (`security_alert.role_assignment.delete`).
+      parameters:
+        - name: membership_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: role_code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9_.]{0,62}$"
+      responses:
+        "204":
+          description: The role was removed.
         default:
           description: Any error, in the standard error format.
           content:
@@ -894,5 +1041,144 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AuditEventView"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+
+    # --- access (T-0094) ---------------------------------------------------------------------
+    PermissionView:
+      type: object
+      description: One entry of the permission catalog.
+      required: [code, module, description]
+      properties:
+        code:
+          type: string
+          description: "`module.resource.action`."
+        module:
+          type: string
+        description:
+          type: string
+          description: English description; the UI shows a translated label by code.
+    PermissionListResponse:
+      type: object
+      required: [permissions]
+      properties:
+        permissions:
+          type: array
+          description: Sorted by code.
+          items:
+            $ref: "#/components/schemas/PermissionView"
+    RoleView:
+      type: object
+      description: A role of the company with the permission codes it grants.
+      required: [id, code, name_ar, name_en, is_system, permissions]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          description: Stable code, e.g. `owner`, `hr_admin`.
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        is_system:
+          type: boolean
+          description: A default role (cannot be deleted or renamed).
+        permissions:
+          type: array
+          description: Sorted permission codes.
+          items:
+            type: string
+    RoleListResponse:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          description: Default roles first (owner, hr_admin, hr_officer, manager, employee), then others by code.
+          items:
+            $ref: "#/components/schemas/RoleView"
+    ScopeKind:
+      type: string
+      description: |
+        The data a role assignment applies to: ALL = the whole company · LEGAL_ENTITY = one legal
+        entity and its people · ORG_UNIT = one org unit and the units below · TEAM = the holder's
+        reports (manager chain) · SELF = the holder's own data.
+      enum: [ALL, LEGAL_ENTITY, ORG_UNIT, TEAM, SELF]
+    RoleAssignmentInput:
+      type: object
+      additionalProperties: false
+      required: [role_code, scope]
+      properties:
+        role_code:
+          type: string
+          description: Code of one of the company's roles.
+          pattern: "^[a-z][a-z0-9_.]{0,62}$"
+        scope:
+          $ref: "#/components/schemas/ScopeKind"
+        legal_entity_id:
+          type: [string, "null"]
+          format: uuid
+          description: Required when `scope` is LEGAL_ENTITY, otherwise omitted or null.
+        org_unit_id:
+          type: [string, "null"]
+          format: uuid
+          description: Required when `scope` is ORG_UNIT, otherwise omitted or null.
+    RoleAssignment:
+      type: object
+      description: One role held by a membership.
+      required: [id, membership_id, role_code, scope, legal_entity_id, org_unit_id, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        membership_id:
+          type: string
+          format: uuid
+        role_code:
+          type: string
+        scope:
+          $ref: "#/components/schemas/ScopeKind"
+        legal_entity_id:
+          type: [string, "null"]
+          format: uuid
+        org_unit_id:
+          type: [string, "null"]
+          format: uuid
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    MembershipStatus:
+      type: string
+      description: Status of a membership in this company.
+      enum: [ACTIVE, SUSPENDED]
+    Member:
+      type: object
+      description: One user of the company.
+      required: [membership_id, user_id, status, created_at, roles]
+      properties:
+        membership_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/MembershipStatus"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        roles:
+          type: array
+          description: Roles held, sorted by role code.
+          items:
+            $ref: "#/components/schemas/RoleAssignment"
+    MemberPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
         page:
           $ref: "#/components/schemas/PageInfo"

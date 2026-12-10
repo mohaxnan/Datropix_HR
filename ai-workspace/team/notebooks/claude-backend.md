@@ -11,6 +11,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0094 access crate (branch task/T-0094-access-crate, STACKED on task/T-0092-tenancy-audit-crates
+  / PR #180; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0094; Postgres 127.0.0.1:55494). Registry
+  (`PermissionDef` per crate, api `PERMISSION_REGISTRY`), `AccessControl::grants` → `Grants` of `DataScope`,
+  `Caller::require` (= ALL) / `require_for(Target)`, `RoleAccess` (default in the api), roles/assign/unassign/users
+  services, `ChangeLog` port implemented by `audit::AccessChangeLog`, `/v1/access/*` (5 ops), matrix harness
+  `bins/api/tests/common/matrix.rs`. Open: catalog migration for claude-db (issue 2026-12-12_0300). When #180 merges:
+  rebase onto main, retarget the PR.
 - 2026-12-12 IN REVIEW: T-0092 layer-1 crates (branch task/T-0092-tenancy-audit-crates, STACKED on
   task/T-0090-tenancy-access-audit / PR #173; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0092).
   New crates `access` (seam only: Principal, Permission, AccessControl, Caller, DenyAll), `audit` (record in the
@@ -174,6 +181,15 @@
   §13 G4: idle 5–60, absolute 60–1440), not my own "sensible" range; put bounds in named consts + a boundary test
   (last ok / next OUT_OF_RANGE). Security-relevant setting changes = `security_alert.setting.update` (orch N4).
 
+- 2026-12-12 (T-0094): two layer-1 crates that need each other → dependency inversion (port trait in the lower one,
+  impl in the upper one). A test-local `let fixture = fixture(..)` shadows the fn → E0618; name builders `make_*`.
+  Bash: `until …; do sleep` loops and `sleep N; cmd` are refused; long cargo runs → let the tool background them and
+  wait for the task notification. A crate can dev-depend on itself (`access = { path = ".", features = ["test-util"] }`).
+- 2026-12-11 (T-0094 fix): a role that carries company-wide powers (OWNER) must be pinned to scope ALL everywhere —
+  at assign time AND in every "holds role" / "count owners" query. Permission harness: "allowed" = 2xx, not "not 403".
+  Shell env prefixes/exports are refused here; pass the test DB URL with
+  `cargo test --config env.TEST_DATABASE_ADMIN_URL=\"postgres://…@127.0.0.1:<own port>/postgres\"`.
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -182,6 +198,8 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
+- T-0094 in REVIEW, fix round 1 pushed (2026-12-11: OWNER scope ALL only, scoped-escalation DB tests, matrix 2xx);
+  waiting on qa + security re-check; S3 (audit denied changes) deferred to a new card. When #180 merges, retarget.
 - T-0092 in REVIEW (qa + security): answer findings on branch task/T-0092-tenancy-audit-crates; rebase onto the
   T-0090 tip when claude-db pushes, onto main once #173 merges (then `gh pr edit <n> --base main`).
 - T-0076 in REVIEW (qa + security), branch task/T-0076-migrate-target-guard: answer findings on that branch.
@@ -197,9 +215,13 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-10 — RESUME T-0094 after a machine shutdown: merge #180 head (63e7aa6) into the branch, finish, green, open
+  PR (base main, "stacked on #180"), push once, do not merge. ADR-0017 (Keycloak) accepted — T-0094 unchanged.
 - 2026-12-12 — fix round on #180 (T-0092) after claude-security CHANGES REQUESTED: B1 idle bound 5–60 + boundary
   tests, N2 legal-entity update rollback test, N4 ORCH DECISION security settings → `security_alert` audit row.
   Same branch, separate worktree from backend-t0094 (stacked T-0094 — do not touch), push once, comment new head.
+- 2026-12-12 — T-0094 access crate, stacked on T-0092 (#180), own worktree + Postgres + target (delete target at end),
+  push once, do not merge, reviewers claude-qa + claude-security, do not edit BOARD.md, reply in Arabic.
 - 2026-12-12 — T-0092 (layer-1 crates tenancy + audit, empty access + identity), stacked on T-0090 (#173), own
   worktree + Postgres port, push once, do not merge, reviewers claude-qa + claude-security, reply in Arabic.
 - 2026-12-07 — named session created (onboarding only; no card claimed).

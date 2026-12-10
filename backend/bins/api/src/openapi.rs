@@ -40,7 +40,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
     tags(
         (name = "ops", description = "Operational endpoints (health, API description)."),
         (name = "tenancy", description = "Company profile, legal entities, settings and feature flags."),
-        (name = "audit", description = "The append-only audit log.")
+        (name = "audit", description = "The append-only audit log."),
+        (name = "access", description = "Roles, permissions, role assignments and the company's users.")
     )
 )]
 pub struct ApiDoc;

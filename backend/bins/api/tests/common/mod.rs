@@ -3,6 +3,8 @@
 #![allow(dead_code)] // Each test file uses a different subset of these helpers.
 #![allow(clippy::expect_used)] // Test-only helpers: a failed expectation is a test failure.
 
+pub mod matrix;
+
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, Response};

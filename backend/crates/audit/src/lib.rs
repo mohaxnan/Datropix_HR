@@ -10,6 +10,7 @@
 //! (security note N1, PR #173). Security alerts (spec §9) are audit rows whose action is in the
 //! [`SECURITY_ALERT`] category until the alerts module (wave 2) exists.
 
+mod access_log;
 mod query;
 pub mod redact;
 
@@ -22,7 +23,10 @@ use kernel::{AppError, UserId};
 use serde_json::Value;
 use uuid::Uuid;
 
-pub use query::{AUDIT_READ, ActorKind, AuditEventPage, AuditEventView, AuditFilter, list};
+pub use access_log::AccessChangeLog;
+pub use query::{
+    AUDIT_READ, ActorKind, AuditEventPage, AuditEventView, AuditFilter, PERMISSIONS, list,
+};
 
 /// Action category of a security alert: `security_alert.<resource>.<verb>` (card T-0092).
 pub const SECURITY_ALERT: &str = "security_alert";

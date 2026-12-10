@@ -19,7 +19,7 @@ pub mod legal_entities;
 pub mod profile;
 pub mod settings;
 
-use access::Permission;
+use access::{DefaultRole, Permission, PermissionDef};
 use db::DbError;
 use kernel::{AppError, FieldError};
 
@@ -35,9 +35,31 @@ pub const SETTINGS_READ: Permission = Permission::new("platform.settings.read");
 /// Change company settings.
 pub const SETTINGS_UPDATE: Permission = Permission::new("platform.settings.update");
 
-/// Every permission this crate checks (T-0094 seeds them into the catalog and default roles).
-pub const PERMISSIONS: [Permission; 4] =
-    [COMPANY_READ, COMPANY_UPDATE, SETTINGS_READ, SETTINGS_UPDATE];
+/// Every permission this crate checks, with its default roles (OWNER holds every permission).
+/// Company settings include security policy (MFA, sessions, passwords), so only OWNER changes them
+/// (spec §2: OWNER "incl. integrations, roles, settings").
+pub const PERMISSIONS: &[PermissionDef] = &[
+    PermissionDef {
+        permission: COMPANY_READ,
+        description: "View the company profile and legal entities",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: COMPANY_UPDATE,
+        description: "Edit the company profile and create or edit legal entities",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: SETTINGS_READ,
+        description: "View company settings and feature flags",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: SETTINGS_UPDATE,
+        description: "Change company settings",
+        roles: &[],
+    },
+];
 
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.
 pub(crate) fn query_failed(what: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
