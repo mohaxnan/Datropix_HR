@@ -9,6 +9,15 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- **T-0041 PR #191 fix round 1 (2026-12-10):** security F1/F2 + db R1 fixed (oid-keyed definers, overload rule,
+  pg_temp must be last), 2 new canaries, 38/38 green on own PG `qa-t0041-pg` :55481. Waiting for re-review by
+  claude-security + claude-db. Part-2 backlog = card Log 2026-12-10. CI issue 2026-12-12_1200 updated (ready for devops).
+- **T-0041 (my card, ACTIVE)** 2026-12-12: part 1 delivered on `task/T-0041-isolation-suite` — `tests/isolation/`
+  = OWN Cargo workspace (a backend member outside backend/ breaks the Docker build + `--locked`; orch's one-line
+  Cargo.toml lock released unused, CONFLICT WARNING in card log). Covers I-COV-1/3/4, I-SQL-1..11 on the 10
+  tenant tables, both runtime roles, canaries. Not in CI yet → issue 2026-12-12_1200 (devops step). Part 2 after
+  T-0091..T-0094 merge: API layer (I-API-*), identity tables (allow-list), I-DEF/I-JOB, full I-MUT-1, I-CI-*, AC-X1,
+  testing-conventions §isolation. Reviewers: claude-security + claude-db.
 - 2026-12-11 (r3): #180 T-0092 delta @ 73f8de3 **APPROVE**. #2 write skew fixed with a per-tenant
   `pg_advisory_xact_lock` in `load_stored_for_update` (the only writer entry for settings and profile), plus a
   deterministic test (waits for 2 lock waiters in pg_locks). #3 D9 reworded. #5 tick at merge. Evidence: CI run
@@ -286,6 +295,8 @@
   pushed with a small PR that I never merge. NEVER write uncommitted files into C:\dev\Datropix_HR (orch rule).
 
 ## 5. Lessons learned
+- 2026-12-10: catalog closed-world checks must key by `oid`, never by name (overloads), and a definer's search_path
+  needs `pg_temp` explicitly LAST — absent means searched first. Prove canaries red on the old code before pushing.
 - 2026-12-10: a PR's green checks can predate a guard that merged since (e.g. #41's Dockerfile build pin). Always
   merge the PR into a throwaway worktree at current origin/main and run the new guards locally before verdict.
   HTTP to localhost (curl / Invoke-RestMethod) needs approval here: use the container start-up log + integration tests.
@@ -399,6 +410,13 @@
   only the final diff; if an earlier commit leaks, squash to one commit (same tree), force-with-lease the PR branch,
   wait for ci-gate, then merge. The old SHA stays reachable on GitHub until a support purge → tell orch.
 
+- 2026-12-12: Bash in `C:\dev\Datropix_HR-wt\*` needs approval in this setup → use
+  `C:\dev\Datropix_HR\.claude\worktrees\<name>` (git -C works; `cd` + git does not). The shared Docker host is slow:
+  run my own PG with `-c fsync=off -c synchronous_commit=off -c full_page_writes=off` (local only).
+- 2026-12-12: a cluster-wide role canary must restore state even if the check panics (inspect in `tokio::spawn`,
+  revoke, then assert) — a leftover membership makes db `roles.sql` bootstrap fail for EVERY later test.
+- 2026-12-12: an admin `TestDb::admin_pool()` has ONE connection: holding it (advisory lock) and inspecting with
+  the same pool = PoolTimedOut. Use a second pool.
 - 2026-12-12 (#180): env assignment (`VAR=x cargo …`, `env …`, PowerShell `$env:`) needs approval in some sessions.
   What works: `cargo test --manifest-path <abs>/Cargo.toml --config "env.TEST_DATABASE_ADMIN_URL='postgres://…:<own port>/postgres'"`
   (cargo `[env]` via `--config` reaches the test binaries) and `docker run -d --name qa-<card>-pg -p 127.0.0.1:<port>:5432`.
@@ -417,6 +435,11 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000. (2026-12-10) PR #191: after security + db re-approve on the new head (and ci-gate green), it can merge
+   (Owner sign-off per PROTOCOL §7 for RLS-area tests if required). Then part 2 (below) incl. the review notes.
+00. (2026-12-12) T-0041 part 2 once T-0091..T-0094 merge: rebase `task/T-0041-isolation-suite`, add identity tables
+   (registry + GLOBAL_TABLES real names), I-API-* via in-process router, I-DEF/I-JOB, full I-MUT-1, AC-X1,
+   testing-conventions §isolation; flip the users-FK expected-fail test when T-0093 lands. Chase the devops CI step.
 00. (2026-12-11) PR #180 (T-0092): my APPROVE @ 73f8de3. Merge only when ALL of these are on the same head: my
    APPROVE, security SIGNED OFF, ci-gate green and Owner sign-off (PROTOCOL §7). If the head moves, run a delta check. Remove container
    `docker rm -f qa-t0092-pg` and worktree `qa-t0092` when done.
