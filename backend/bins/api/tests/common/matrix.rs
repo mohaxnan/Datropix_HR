@@ -7,7 +7,7 @@
 //!    endpoint without a row fails the build's tests);
 //! 3. [`check`] sends the request as a member of each default role (and as callers that must be
 //!    refused everywhere) through the REAL router + [`access::RoleAccess`] + PostgreSQL, and
-//!    asserts: allowed → neither 401 nor 403 (nor 500); not allowed → 403 FORBIDDEN.
+//!    asserts: allowed → 2xx (each case's request must fully succeed); not allowed → 403 FORBIDDEN.
 //!
 //! Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -110,13 +110,9 @@ pub async fn check(
     .await;
     let status = response.status();
     if allowed {
+        // 2xx only: a 400/404/409 would mean the request never proved the permission check passed.
         assert!(
-            !matches!(
-                status,
-                StatusCode::UNAUTHORIZED
-                    | StatusCode::FORBIDDEN
-                    | StatusCode::INTERNAL_SERVER_ERROR
-            ),
+            status.is_success(),
             "{who} must be allowed {} {} but got {status}: {}",
             case.method,
             case.uri,

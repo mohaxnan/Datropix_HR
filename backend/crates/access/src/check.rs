@@ -72,8 +72,9 @@ pub(crate) async fn held_scopes(
         .map_err(query_failed("decode grant"))
 }
 
-/// Whether the principal's ACTIVE membership holds the role `role_code` (any scope).
-pub(crate) async fn holds_role(
+/// Whether the principal's ACTIVE membership holds the role `role_code` over the whole company
+/// (scope ALL). A narrower assignment does not count: OWNER powers are company-wide only.
+pub(crate) async fn holds_role_company_wide(
     tx: &mut TenantTx,
     principal: &Principal,
     role_code: &str,
@@ -82,7 +83,7 @@ pub(crate) async fn holds_role(
         "SELECT EXISTS (SELECT 1 FROM membership_roles mr \
          JOIN user_memberships m ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
          WHERE mr.tenant_id = $1 AND mr.membership_id = $2 AND m.user_id = $3 \
-           AND m.status = 'active' AND mr.role_code = $4)",
+           AND m.status = 'active' AND mr.role_code = $4 AND mr.scope = 'ALL')",
     )
     .bind(principal.tenant.tenant_id.as_uuid())
     .bind(principal.membership_id)

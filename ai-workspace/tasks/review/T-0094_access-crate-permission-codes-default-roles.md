@@ -19,6 +19,9 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 
 ## Acceptance criteria
 - [ ] Permission registry in code (each crate declares its codes); default roles OWNER, HR_ADMIN, HR_OFFICER, MANAGER, EMPLOYEE seeded per new tenant
+  — **stays unticked (QA #196 item 6):** registry + `sync_system_roles` are done and tested, but real seeding per new
+  tenant needs (a) the claude-db `permissions` catalog migration (issue `reports/issues/2026-12-12_0300_T-0094-permission-catalog-migration.md`)
+  and (b) T-0099 (tenant creation calls `sync_system_roles`).
 - [ ] `require(permission, scope)` with scopes ALL / LEGAL_ENTITY / ORG_UNIT / TEAM / SELF; deny by default
 - [ ] Role/permission/assignment changes audited (via `audit`) and raise a security alert event for new admin/role change
 - [ ] A permission-matrix test harness other crates reuse: every role × every registered endpoint (expected allow/deny table)
@@ -38,6 +41,16 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   returns every scope the caller holds P under (lookup error = 500, never a silent deny); coverage logic lives in one
   place (`scope.rs`). Target kinds: Tenant / LegalEntity / Subject (membership, legal entity, org-unit path, manager
   chain — filled by the module owning the data, Phase 4).
+- D10 (fix round 1, security S1 / QA 1) **OWNER is company-wide only.** Assigning `owner` with any scope but ALL →
+  400 `scope` OWNER_REQUIRES_ALL. "Only an owner grants OWNER" and the last-owner count consider OWNER rows at scope ALL
+  only; removing a (legacy, directly inserted) narrower OWNER row is never blocked by LAST_OWNER.
+- D11 (fix round 1, QA 4) `platform.role.assign` stays a company-wide right (D5): a "legal-entity role admin" = holds
+  role.assign at ALL + the granted role's codes at LEGAL_ENTITY(A); it can grant/remove at A only. DB-tested.
+- D12 (fix round 1, security S3) **Denied role changes are not yet audited — deferred.** Not trivial: the denial must be
+  written in its own transaction (the change's transaction rolls back), needs a new audit action + rate limit so a
+  caller cannot flood the audit log. Follow-up card proposed to claude-orch (with T-0093, which adds re-auth for role
+  changes). Today a denial logs `tracing::info` (no PII). S4 (alerts on role permission growth, custom-role editor
+  rules) and S5 (`user_id` in GET /v1/access/users) left to the custom-role card and T-0096 as security allowed.
 - D3 **Registry.** Each crate exports `PERMISSIONS: &[PermissionDef]` (code, English description, default roles;
   OWNER implicit = every code). The api's `PERMISSION_REGISTRY` lists the modules (access, tenancy, audit). The
   `permissions` catalog rows need a claude-db migration → issue `reports/issues/2026-12-12_0300_T-0094-permission-catalog-migration.md`

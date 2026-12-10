@@ -529,10 +529,11 @@ paths:
       summary: Give a user a role with a data scope.
       description: |
         Permission: `platform.role.assign` (scope ALL). The caller must hold every permission of the
-        role under a scope covering the requested one, and only an owner assigns `owner`; otherwise
-        403. 404 when the membership is not one of the company's; 400 names invalid fields
+        role under a scope covering the requested one, and only an owner (scope ALL) assigns `owner`;
+        otherwise 403. 404 when the membership is not one of the company's; 400 names invalid fields
         (`role_code` UNKNOWN_ROLE, `legal_entity_id` REQUIRED / NOT_ALLOWED / UNKNOWN, `scope`
-        NOT_AVAILABLE for ORG_UNIT); 409 CONFLICT `role_code` ALREADY_ASSIGNED. Audited
+        NOT_AVAILABLE for ORG_UNIT, `scope` OWNER_REQUIRES_ALL when `owner` is given any scope but
+        ALL); 409 CONFLICT `role_code` ALREADY_ASSIGNED. Audited
         (`access.role_assignment.create`) with a security alert (`security_alert.role_assignment.create`).
       parameters:
         - name: membership_id
@@ -567,7 +568,7 @@ paths:
       summary: Remove a role from a user.
       description: |
         Same permission and rules as assigning. 404 when the user does not hold the role; 409
-        CONFLICT `role_code` LAST_OWNER when it is the company's last active owner. Audited
+        CONFLICT `role_code` LAST_OWNER when it is the company's last active owner (scope ALL). Audited
         (`access.role_assignment.delete`) with a security alert (`security_alert.role_assignment.delete`).
       parameters:
         - name: membership_id
@@ -581,6 +582,7 @@ paths:
           required: true
           schema:
             type: string
+            pattern: "^[a-z][a-z0-9_.]{0,62}$"
       responses:
         "204":
           description: The role was removed.

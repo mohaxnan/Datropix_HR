@@ -529,6 +529,176 @@ async fn the_last_owner_cannot_be_removed() {
     db.drop_database().await;
 }
 
+#[tokio::test]
+async fn the_owner_role_is_company_wide_only() {
+    // Security S1 / QA 1: OWNER exists only at scope ALL; a narrower OWNER row (none can be created
+    // through the service any more, but one may be inserted directly) counts as an owner nowhere.
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let app = db.app_user();
+    let owner = member_with_role(db.migrator(), app, tenant, DefaultRole::Owner).await;
+    let entity = legal_entity(app, tenant).await;
+    let target = member(db.migrator(), app, tenant, &[]).await;
+    let log = CollectingLog::default();
+
+    // 1. Assigning OWNER with any scope but ALL → 400, nothing written.
+    for (scope, entity_id) in [
+        (ScopeKind::LegalEntity, Some(entity)),
+        (ScopeKind::Team, None),
+        (ScopeKind::OwnSelf, None),
+    ] {
+        let error = roles::assign_role(
+            app,
+            &caller(owner),
+            &log,
+            target.membership_id,
+            &input("owner", scope, entity_id),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::ValidationFailed, "{scope:?}");
+        assert_eq!(detail(&error), "scope:OWNER_REQUIRES_ALL", "{scope:?}");
+    }
+    assert!(log.changes().is_empty());
+
+    // 2. holds_role(owner) counts scope ALL only: a caller with every owner code at ALL (custom
+    //    role) plus OWNER at one legal entity may not hand out OWNER.
+    custom_role(
+        app,
+        tenant,
+        "co_admin",
+        &[
+            "platform.role.assign",
+            "platform.role.read",
+            "platform.user.read",
+        ],
+    )
+    .await;
+    let narrow_owner = member(
+        db.migrator(),
+        app,
+        tenant,
+        &[
+            ("co_admin", DataScope::All),
+            ("owner", DataScope::LegalEntity(entity)),
+        ],
+    )
+    .await;
+    let error = roles::assign_role(
+        app,
+        &caller(narrow_owner),
+        &log,
+        target.membership_id,
+        &input("owner", ScopeKind::All, None),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    assert!(log.changes().is_empty());
+
+    // 3. active_owners_except counts scope ALL only: the narrower owner does not keep the company
+    //    owned, so the only company-wide owner cannot step down...
+    let error = roles::unassign_role(app, &caller(owner), &log, owner.membership_id, "owner")
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(detail(&error), "role_code:LAST_OWNER");
+    // ...while the narrower owner row itself can be cleaned up by the real owner.
+    roles::unassign_role(
+        app,
+        &caller(owner),
+        &log,
+        narrow_owner.membership_id,
+        "owner",
+    )
+    .await
+    .unwrap();
+    assert_eq!(log.changes().len(), 1);
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn scoped_escalation_stays_inside_the_held_scope() {
+    // QA 4 / T-0040 AC-I1 with scopes. `platform.role.assign` itself is a company-wide right
+    // (D5), so the delegated administrator holds it at ALL; the role it hands out (`viewer`) it
+    // holds at legal entity A only.
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let app = db.app_user();
+    let owner = member_with_role(db.migrator(), app, tenant, DefaultRole::Owner).await;
+    custom_role(app, tenant, "assigner", &["platform.role.assign"]).await;
+    custom_role(app, tenant, "viewer", &["platform.role.read"]).await;
+    let entity_a = legal_entity(app, tenant).await;
+    let entity_b = legal_entity(app, tenant).await;
+    let admin_a = member(
+        db.migrator(),
+        app,
+        tenant,
+        &[
+            ("assigner", DataScope::All),
+            ("viewer", DataScope::LegalEntity(entity_a)),
+        ],
+    )
+    .await;
+    let log = CollectingLog::default();
+
+    // Grant at A: allowed.
+    let target = member(db.migrator(), app, tenant, &[]).await;
+    roles::assign_role(
+        app,
+        &caller(admin_a),
+        &log,
+        target.membership_id,
+        &input("viewer", ScopeKind::LegalEntity, Some(entity_a)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(log.changes().len(), 1);
+
+    // Grant at B, ALL, TEAM, SELF: 403, nothing written.
+    for (scope, entity_id) in [
+        (ScopeKind::LegalEntity, Some(entity_b)),
+        (ScopeKind::All, None),
+        (ScopeKind::Team, None),
+        (ScopeKind::OwnSelf, None),
+    ] {
+        let other = member(db.migrator(), app, tenant, &[]).await;
+        let error = roles::assign_role(
+            app,
+            &caller(admin_a),
+            &log,
+            other.membership_id,
+            &input("viewer", scope, entity_id),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden, "{scope:?}");
+    }
+    assert_eq!(log.changes().len(), 1);
+
+    // Removing a role it does not fully hold (viewer at ALL, given by the owner): 403.
+    let wide = member(db.migrator(), app, tenant, &[]).await;
+    roles::assign_role(
+        app,
+        &caller(owner),
+        &log,
+        wide.membership_id,
+        &input("viewer", ScopeKind::All, None),
+    )
+    .await
+    .unwrap();
+    let error = roles::unassign_role(app, &caller(admin_a), &log, wide.membership_id, "viewer")
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    // Removing the one it granted at A: allowed.
+    roles::unassign_role(app, &caller(admin_a), &log, target.membership_id, "viewer")
+        .await
+        .unwrap();
+    assert_eq!(log.changes().len(), 3);
+    db.drop_database().await;
+}
+
 /// A log whose write fails, as an audit insert failure would.
 struct FailingLog;
 

@@ -5,9 +5,10 @@
 //! - the caller needs `platform.role.assign` over the whole company (scope ALL);
 //! - nobody grants (or removes) more than they hold: every permission of the role must be held by
 //!   the caller under a scope that covers the assignment's scope ([`DataScope::covers_grant`]);
-//! - the OWNER role is assigned and removed only by an OWNER;
-//! - the last OWNER assignment of an active membership cannot be removed (the company would be
-//!   locked out);
+//! - the OWNER role exists only at scope ALL (400 `OWNER_REQUIRES_ALL` otherwise) and is assigned
+//!   and removed only by an OWNER at scope ALL;
+//! - the last OWNER (scope ALL) assignment of an active membership cannot be removed (the company
+//!   would be locked out);
 //! - every change writes its audit row AND a security alert in the same transaction.
 //!
 //! Default roles are rows like any other (`is_system = true`); [`sync_system_roles`] creates them
@@ -23,7 +24,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::check::{held_scopes, holds_role, read_scope};
+use crate::check::{held_scopes, holds_role_company_wide, read_scope};
 use crate::{
     AccessAction, AccessChange, AccessDenied, Caller, ChangeLog, DataScope, DefaultRole, Principal,
     ROLE_ASSIGN, ROLE_READ, Registry, ScopeKind, field_error, query_failed,
@@ -259,7 +260,11 @@ pub async fn unassign_role(
         AppError::internal()
     })?;
     ensure_can_grant(&mut tx, &caller.principal, &role, scope).await?;
-    if role_code == owner && active_owners_except(&mut tx, assignment.id).await? == 0 {
+    // Only a company-wide owner counts; removing a (legacy) narrower owner row never locks out.
+    if role_code == owner
+        && assignment.scope == ScopeKind::All
+        && active_owners_except(&mut tx, assignment.id).await? == 0
+    {
         return Err(AppError {
             code: ErrorCode::Conflict,
             message: "The company must keep at least one active owner.".to_owned(),
@@ -304,13 +309,14 @@ pub async fn lock_owner_set(tx: &mut TenantTx) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Active memberships holding the owner role, not counting assignment `except` (fresh snapshot:
-/// call after [`lock_owner_set`]).
+/// Active memberships holding the owner role over the whole company (scope ALL), not counting
+/// assignment `except` (fresh snapshot: call after [`lock_owner_set`]).
 async fn active_owners_except(tx: &mut TenantTx, except: Uuid) -> Result<i64, AppError> {
     sqlx::query_scalar(
         "SELECT count(*) FROM membership_roles mr \
          JOIN user_memberships m ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
-         WHERE mr.tenant_id = $1 AND mr.role_code = $2 AND m.status = 'active' AND mr.id <> $3",
+         WHERE mr.tenant_id = $1 AND mr.role_code = $2 AND mr.scope = 'ALL' \
+           AND m.status = 'active' AND mr.id <> $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(DefaultRole::Owner.code())
@@ -338,7 +344,7 @@ pub async fn ensure_can_grant(
     scope: DataScope,
 ) -> Result<(), AppError> {
     if role.code == DefaultRole::Owner.code()
-        && !holds_role(tx, principal, DefaultRole::Owner.code()).await?
+        && !holds_role_company_wide(tx, principal, DefaultRole::Owner.code()).await?
     {
         tracing::info!("access denied: only an owner grants the owner role");
         return Err(AccessDenied.into());
@@ -506,6 +512,11 @@ fn validate_assignment(input: &RoleAssignmentInput) -> Result<DataScope, AppErro
         }
         _ => {}
     }
+    // OWNER powers (role changes, security settings) are company-wide: a narrower OWNER would
+    // count as an owner nowhere and could leave the company without one.
+    if input.role_code == DefaultRole::Owner.code() && input.scope != ScopeKind::All {
+        errors.push(field_error("scope", "OWNER_REQUIRES_ALL"));
+    }
     if input.scope != ScopeKind::LegalEntity && input.legal_entity_id.is_some() {
         errors.push(field_error("legal_entity_id", "NOT_ALLOWED"));
     }
@@ -609,6 +620,18 @@ mod tests {
         let mut bad = input(ScopeKind::All, None);
         bad.role_code = "Owner".to_owned();
         assert_eq!(codes(bad), ["role_code:INVALID_VALUE"]);
+        let mut owner = input(ScopeKind::All, None);
+        owner.role_code = "owner".to_owned();
+        assert_eq!(validate_assignment(&owner).unwrap(), DataScope::All);
+        for (scope, entity) in [
+            (ScopeKind::LegalEntity, Some(id)),
+            (ScopeKind::Team, None),
+            (ScopeKind::OwnSelf, None),
+        ] {
+            let mut owner = input(scope, entity);
+            owner.role_code = "owner".to_owned();
+            assert_eq!(codes(owner), ["scope:OWNER_REQUIRES_ALL"]);
+        }
     }
 
     #[test]

@@ -51,6 +51,7 @@ pub struct MembershipPath {
 #[into_params(parameter_in = Path)]
 pub struct MembershipRolePath {
     pub membership_id: Uuid,
+    #[param(pattern = r"^[a-z][a-z0-9_.]{0,62}$")]
     pub role_code: String,
 }
 
