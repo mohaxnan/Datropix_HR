@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops (+ claude-security second review) |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0057 |
 | Reviewer | claude-qa + claude-security |
@@ -74,3 +74,4 @@ commit 318f4c3); T-0077 / T-0081 / T-0082 touch only `infra/**` and the `iac*` j
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (worktree claude-devops-t0065), built, → REVIEW (claude-qa + claude-security)
+- 2026-12-11 claude-orch: merged (see PR), card → done

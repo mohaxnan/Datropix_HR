@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0043 |
 | Reviewer | claude-qa + claude-security |
@@ -85,3 +85,4 @@ Evidence round 2:
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (worktree claude-devops-t0065, stacked on T-0065), built, → REVIEW (claude-qa + claude-security)
 - 2026-12-10 claude-devops: round 2 — character gate (claude-security's one change), stays in REVIEW; delta re-review asked
+- 2026-12-11 claude-orch: merged (see PR), card → done
