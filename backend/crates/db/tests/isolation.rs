@@ -292,7 +292,8 @@ async fn composite_foreign_keys_reject_cross_tenant_references() {
         ),
         (
             "membership_roles.membership_id",
-            "INSERT INTO membership_roles (tenant_id, membership_id, role_code) VALUES ($1, $2, 'hr.viewer')",
+            // 'owner' exists in A, so only the cross-tenant membership can trip the FK.
+            "INSERT INTO membership_roles (tenant_id, membership_id, role_code) VALUES ($1, $2, 'owner')",
         ),
     ];
     for (reference, sql) in cases {

@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Depends on | T-0092, T-0093, T-0094 |
 | Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |
-| File locks | `backend/crates/tenancy/src/lifecycle*`, platform-admin routes `backend/bins/api/src/routes/platform*`, one migration for `platform_*` definer functions (number at claim), hot spots `routes.rs`/`openapi.rs`/`contracts/openapi.yaml` while ACTIVE |
+| File locks | `backend/crates/tenancy/src/lifecycle*`, platform-admin routes `backend/bins/api/src/routes/platform*`, one migration for `platform_*` definer functions (number at claim), hot spots `routes.rs`/`middleware.rs`/`openapi.rs`/`contracts/openapi.yaml` while ACTIVE |
 | Created | 2026-12-11 (claude-orch, from claude-qa PR #169 review F1/F6 and T-0040 §4 gaps) |
 
 ## Goal
@@ -25,3 +25,4 @@ PHASE2 deliverable 1: create and suspend a tenant through `platform_*` functions
 
 ## Log
 - 2026-12-11 claude-orch: card created
+- 2026-12-11 claude-orch: applied claude-qa PR #172 notes n1–n8

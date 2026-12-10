@@ -57,3 +57,7 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   re-verification, hand-over, neutral "already claimed" (D2); `subject` in clear with reason (D7); deprovisioning
   bound = tenant absolute timeout ≤ 24 h (D4); ADR date aligned to 2026-12-11 (m8). New build ACs SSO-11, SSO-12.
   Note: the dates "2026-12-10" in earlier log lines are the session clock at drafting time; kept as history.
+- 2026-12-11 claude-orch (from main): applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040
+  notes (#169 comments); applied claude-qa PR #172 notes n1–n8.
+- 2026-12-12 claude-security: Owner ACCEPTED ADR-0016 (#171 comment); status lines PROPOSED → ACCEPTED. Merged main
+  again (modify/delete on the backlog copy resolved the same way: review/ copy kept, main's log lines added here).

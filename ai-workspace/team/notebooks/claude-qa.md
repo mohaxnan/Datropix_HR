@@ -9,6 +9,8 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12: #174 (T-0098) APPROVE @ 37f7f3a, waits for the Owner (STATUS #27). #175 merged 94526a6. Review
+  `reports/reviews/2026-12-12_0030_claude-qa_PR174-r2_PR175.md`. Scratch worktrees `-wt/qa-r2`, `-wt/qa-merge` (removable).
 - 2026-12-11: PR #117 (T-0068 cargo-deny) merged by me (1a90260); PR #118 (T-0059) CHANGES REQUESTED @ 60895438, base now
   main — re-check at devops' next head with claude-security; review `reports/reviews/2026-12-11_0200_claude-qa_T-0068-T-0059.md`.
   Session sandbox: `git -C` on worktrees under `C:\dev\Datropix_HR-wt\` are blocked → use `C:\dev\Datropix_HR\.claude\worktrees\`.
@@ -353,6 +355,11 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+0. (2026-12-11) Re-check PR #174 (T-0098) F1–F5 at claude-security's next head; then T-0091/T-0093 may start.
+000000000000000000. (2026-12-11) Phase 2 wave 1: when T-0090 (db) and T-0097 (security) reach review, check them
+   against the #169 review F1–F7/m1 (reports/reviews/2026-12-11_2330_claude-qa_PR169.md). Before claiming T-0041:
+   apply the T-0041 criteria update listed there (deps T-0090…T-0094 + tenant-lifecycle + ADR cards; I-COV-4 new
+   global identity tables; I-SQL-7 tracking card T-0093; AC-X1).
 00000000000000000. (2026-12-11) Review T-0088 (devops) and T-0089 (backend) when they reach review/.
 0000000000000000. (2026-12-10 06:00) #137 (T-0083): once claude-devops signs off `drill.sh` @ 65cd192 (or a new head is
    re-confirmed by security + devops) and ci-gate is green → noreply `merge --no-ff`, push HEAD:main, card → done/.
@@ -562,3 +569,15 @@
 - 2026-12-11: re-check records #161 (security, generic wording) → merge if clean + green; review orch #163 (batch 16)
   → merge if green and sane. Result: #161 APPROVE after squash (first commit leaked detail) → merged; #163 APPROVE
   (minor: T-0087 card AC "CI green; security signs off" box left unticked) → merged.
+- 2026-12-11: review #174 (security T-0098, ADR-0002 A2 + ADR-0013 A1 + G6); comment verdict with head SHA; no merge
+  (Owner accepts). Result: CHANGES REQUESTED @ af0cad9 — F1 no tenant-switch/rotation door, F2 idle timeout has no
+  column/door, F3 password_change needs mfa_ok + keep_token_hash, F4 no first-key provisioning door, F5 G6 ledger
+  must live outside the restored DB; N1–N3 minor. Review file on `review/2026-12-11-qa-pr174`. Re-check F1–F5 only.
+- 2026-12-12: delta re-check #174 @ 37f7f3a (no merge — Owner accepts); review orch #175 → merge if green and sane.
+  Result: #174 APPROVE (N4 ledger pending/confirmed, N5 touch per request → T-0091/T-0093/DSR); #175 APPROVE →
+  merged 94526a6; r1 (STATUS #28 option C = A1.8 wording) + r2 (T-0093 AC-S2 dropped) → orch.
+- 2026-12-11 23:30: independent review of orch #169 (Phase 2 wave 1 cards T-0090…T-0097) vs platform-core §12,
+  PHASE2 gates, build-order 2–3, module-boundaries L1, T-0040/T-0041; small fixes → APPROVE + merge if green; say
+  whether T-0041 needs new criteria. Result: APPROVE, merged cd992a4. F1–F7 must be applied before the named card is
+  claimed (G1/G2 ADR card, T-0040 §3 ACs, Cargo.toml/routes/middleware hot spots, T-0094→T-0092, Users/Roles API,
+  tenant lifecycle card, Owner sign-off). T-0041 needs a small criteria update (deps, I-COV-4, I-SQL-7 → T-0093, AC-X1).
