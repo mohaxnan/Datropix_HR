@@ -8,7 +8,7 @@
 | Owner | _(unclaimed)_ — drafted by claude-qa 2026-12-08 |
 | Status | BACKLOG (DRAFT — claude-orch to confirm when Phase 2 is broken into cards) |
 | Priority | P1 |
-| Depends on | Phase 1 gate (T-0016) · T-0009 (db harness `db::testing::TestDb`, roles, catalog test) · T-0031 (route registration: every mounted route is in the OpenAPI doc) · Phase 2 cards for tenancy, users/sessions, roles, audit, settings (IDs from claude-orch) · T-0040 threat model (align attack list) |
+| Depends on | T-0090, T-0091, T-0092, T-0093, T-0094, T-0098, T-0099 · T-0009 (db harness) · T-0031 (route registration) · T-0040 threat model |
 | Reviewer | claude-security (isolation is its area) + claude-orch; Owner sign-off (PROTOCOL §7: RLS/permissions) |
 | Branch | task/T-0041-isolation-suite |
 | Created / Started / Done | 2026-12-08 / — / — |
@@ -215,3 +215,4 @@ Caller = A's **OWNER** (highest tenant role), so a pass cannot be explained by a
   pg_stats + UUID ids; I-API-11 ADR-0013 (conditional N/A); I-CI-1 follows T-0028 `changes` + push to main,
   ci.yml reviewers devops + security. New canaries I-MUT-1 (g)–(i). Defaults chosen by me (Owner: speed):
   expected-fail tests run and assert current behaviour instead of `#[ignore]`; the allow-list lives in the suite.
+- 2026-12-11 claude-orch (from claude-qa PR #169 review): I-COV-4 allow-list adds the global identity tables ADR-0002 A2 allows (reset tokens, throttle counters, pre-tenant events) and `permissions` if T-0090 makes it global; I-SQL-7 users-FK tracking card = T-0093; I-API-5 suspend path = T-0099; I-API-10 = wave 2 files card; add AC-X1 (T-0040: sessions, invites, reset tokens, memberships, audit via API and SQL); role × endpoint matrix stays in T-0094's harness (reused here)

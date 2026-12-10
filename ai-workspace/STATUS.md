@@ -52,15 +52,17 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | 23 | Interviews for the domain model and module specs | T-0019, T-0021 | — |
 | 24 | Legal review before any external customer | T-0003 | private repo |
 | 25 | Ask GitHub Support to purge an orphaned commit that still opens by its SHA (security detail; low risk — runtime controls cover it). Same request as the old PR #16 comment revision | — | private repo |
+| ~~26~~ | DECIDED 2026-12-11 (Owner) — exception to CONSTRAINTS #29: build and test Phase 2 locally while the Phase 1 gate waits only on AWS + Owner actions; no Phase 2 deploy before that gate closes | Phase 2 | PHASE2_PLATFORM_CORE.md |
 
 ## Ready to start now (no blockers)
 
 | Card | Role |
 |------|------|
 | T-0090 Phase 2 schema A (tenancy, access, audit) | claude-db |
-| T-0097 SSO ADR + identity design check | claude-security |
+| T-0097 SSO ADR (PR #171) | claude-security |
+| T-0098 ADR-0002 A2 + ADR-0013 amendment | claude-security + claude-db |
 
-Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 2 starts after the Phase 1 gate.
+Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 2 is built locally now; its deploy waits for the Phase 1 gate.
 
 ## Active work
 
