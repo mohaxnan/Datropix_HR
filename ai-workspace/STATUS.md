@@ -83,6 +83,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-12 — Owner direction: do not reinvent the wheel; prefer free, modifiable, interoperable components whose license cannot change on us (permissive + foundation governance). Orch chose Keycloak for identity (ADR-0017 PROPOSED, #183); T-0091 paused; build-vs-reuse license check by claude-research; local Keycloak spike by claude-devops.
 - 2026-12-12 — Owner signed off T-0090 (merged #173); accepted ADR-0002 A2 + ADR-0013 A1 (G6 option C) and ADR-0016. Open Owner item: #29 (app_auth role, before first external tenant).
 - 2026-12-11 — Owner: resume work and start Phase 2 planning/build locally. Wave 1 cards T-0090…T-0097 created.
 - 2026-12-11 — Phase 1 gate re-run (T-0016 stage 3, PR #162): G1, G4, G6 local, G7 local PASS; G3 PASS up to AWS; G2 needs branch protection (Owner); G5 + cloud parts need AWS. No engineering blocker.

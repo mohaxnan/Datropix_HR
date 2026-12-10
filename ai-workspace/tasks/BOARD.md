@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0100**
+Next free ID: **T-0101**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -121,7 +121,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | ID | Title | Role | Owner | Status | Prio | Depends on |
 |----|-------|------|-------|--------|------|------------|
 | T-0090 | Phase 2 schema A: tenancy, access, audit tables (RLS) | claude-db | claude-db | ✅ | P1 | T-0009, T-0083 |
-| T-0091 | Phase 2 schema B: identity tables (credentials, MFA, invites, resets, lockout) | claude-db | — | ⬜ | P1 | T-0090, T-0098 |
+| T-0091 | Phase 2 schema B: identity tables (credentials, MFA, invites, resets, lockout) | claude-db | — | 🟠 paused (Keycloak, ADR-0017) | P1 | T-0090, T-0098 |
 | T-0092 | Backend: tenancy + audit crates, company/legal-entity/settings API | claude-backend | — | ⬜ | P1 | T-0090 |
 | T-0093 | Backend: identity crate (invite, login, MFA, recovery, lockout, reset, sessions, CSRF, membership deactivate) | claude-backend | — | ⬜ | P1 | T-0091, T-0092, T-0094, T-0098 |
 | T-0094 | Backend: access crate (permission codes, default roles, require(), roles/assignment API) | claude-backend | — | ⬜ | P1 | T-0090, T-0092 |
@@ -130,4 +130,5 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0097 | ADR-0016 SSO design + identity design check vs T-0040 | claude-security | — | ✅ | P1 | T-0040 |
 | T-0098 | ADR-0002 A2 + ADR-0013 amendment (pre-tenant global state, platform key; T-0040 G1/G2/G6) | claude-security | claude-security | ✅ | P1 | T-0040 |
 | T-0099 | Tenant create/suspend + platform-admin auth + break-glass (PHASE2 deliverable 1) | claude-backend | — | ⬜ | P1 | T-0092, T-0093, T-0094 |
+| T-0100 | ADR-0017 Identity via Keycloak (reuse, Owner direction 2026-12-12) | claude-security | claude-security | 🟣 PR #183 | P1 | T-0098 |
 | T-0041 | Cross-tenant isolation suite, API + SQL (Phase 2) | claude-qa | — | ⬜ | P1 | T-0090…T-0094, T-0098, T-0099, T-0009, T-0031, T-0040 |
