@@ -451,6 +451,19 @@ if [ -f "$root/deploy/deploy.sh" ]; then
   grep -Eq '^image_only="bootstrap-migrate"$' "$root/deploy/deploy.sh" \
     || bad G14 "deploy/deploy.sh must push bootstrap-migrate as an image-only release image (image_only=\"bootstrap-migrate\")"
 fi
+# PR #124 B1: the deploy role can push to the bootstrap-migrate repository, so bootstrap_migrate_image is pinned by
+# digest only (no tag alternative) in the module and in every root that declares it.
+for f in "$root/modules/platform/variables.tf" "$staging/variables.tf" "$production/variables.tf"; do
+  [ -f "$f" ] || continue
+  awk '/^[[:space:]]*#/ { next }
+       /^variable "bootstrap_migrate_image"/ { inb=1; seen=1 }
+       inb && /^[[:space:]]*condition[[:space:]]*=/ {
+         dig = index($0, "[a-z0-9._/-]+@sha256:[0-9a-f]{64}$\"") > 0
+         tag = ($0 ~ /\|@sha256/) || ($0 ~ /:\[A-Za-z0-9/)
+         ok = dig && !tag; exit }
+       END { exit (seen && ok) ? 0 : 1 }' "$f" \
+    || bad G14 "$f: bootstrap_migrate_image validation must accept only registry/repo@sha256:<64 hex> (no tag pin)"
+done
 
 if [ "$fail" -eq 0 ]; then say "guardrails: all checks passed ($root)"; fi
 exit "$fail"

@@ -77,11 +77,14 @@ malformed or unreadable → `exit 1`, nothing changed.
    before it was saved. It is pushed **image-only**: no task definition, no service — only the state machine runs
    it, and only once Terraform pins it. The deploy log prints the pin line to fill in.
 2. Reviewed Terraform PR: `bootstrap_migrate_image = <registry>/<prefix>/bootstrap-migrate@sha256:<digest>`
-   (staging may use the immutable tag `…/bootstrap-migrate:<sha>`; production: digest only). Digest:
+   (digest only, every environment: the deploy role can push to this repository, so a tag is not a pin; the
+   variable validation rejects any tag). Digest:
    `aws ecr describe-images --repository-name <prefix>/bootstrap-migrate --image-ids imageTag=<sha>
    --query 'imageDetails[0].imageDigest' --output text` → apply (Owner / reviewed apply path, never the deploy
    role). The repository exists from the first apply (`ecs.tf` `local.ecr_repos`, guardrail G14: immutable tags,
-   scan on push, KMS, same 30-image lifecycle as api/worker).
+   scan on push, KMS, same 30-image lifecycle as api/worker). If the pinned digest has expired from the repository
+   (lifecycle), the guard pull and the state machine fail closed: rebuild the release, push, and re-pin the new
+   digest through the same reviewed Terraform PR.
 3. Re-run the deploy for the same commit (`workflow_dispatch` live from `main`, or the next merge): the guard now
    passes, the state machine migrates, then the services roll.
 Releases without a migration change need no Terraform step.

@@ -89,6 +89,24 @@ run "rejects_latest_bootstrap_image" {
   expect_failures = [var.bootstrap_migrate_image]
 }
 
+# PR #124 B1: the deploy role can push to the bootstrap-migrate repository, so a tag pin (even an immutable
+# commit-sha tag) is rejected; only a digest pins the reviewed image.
+run "rejects_tag_pinned_bootstrap_image" {
+  command = plan
+  variables {
+    bootstrap_migrate_image = "000000000000.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/bootstrap-migrate:0123456789abcdef0123456789abcdef01234567"
+  }
+  expect_failures = [var.bootstrap_migrate_image]
+}
+
+run "rejects_tag_plus_digest_bootstrap_image" {
+  command = plan
+  variables {
+    bootstrap_migrate_image = "000000000000.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/bootstrap-migrate:v1@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  }
+  expect_failures = [var.bootstrap_migrate_image]
+}
+
 # T-0075: the bootstrap image has its own repository from the first apply (deploy.sh pushes it with every release,
 # before any image is pinned), but it is never an ECS service, never gets a service execution role.
 run "bootstrap_image_repository_but_no_service" {

@@ -226,6 +226,12 @@ expect 1 "G14 bootstrap-migrate declared as an ECS service" "$d"; rm -rf "$d"
 d=$(fresh); sed -i 's/^image_only="bootstrap-migrate"$/image_only=""/' "$d/deploy/deploy.sh"
 expect 1 "G14 deploy.sh stops pushing the bootstrap image" "$d"; rm -rf "$d"
 
+# PR #124 B1: bootstrap_migrate_image digest-only in the module and both roots.
+for v in modules/platform/variables.tf envs/staging/variables.tf envs/production/variables.tf; do
+  d=$(fresh); sed -i 's#\[a-z0-9._/-\]+@sha256:\[0-9a-f\]{64}\$"#[a-z0-9._/-]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$"#' "$d/$v"
+  expect 1 "G14 bootstrap_migrate_image accepts a tag pin ($v)" "$d"; rm -rf "$d"
+done
+
 d=$(fresh); printf '\naws ecs run-task --cluster c --task-definition dxhr-staging-bootstrap-migrate --overrides file://o.json\n' >> "$d/deploy/README.md"
 expect 1 "G11 run-task with overrides in a runbook" "$d"; rm -rf "$d"
 
