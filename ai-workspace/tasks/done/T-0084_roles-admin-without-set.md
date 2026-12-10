@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0083 |
 | Reviewer | claude-qa + claude-security |
@@ -51,3 +51,4 @@ private repo (private: Datropix_HR-private/ai-workspace/reports/security/2026-12
 ## Log
 - 2026-12-11 claude-orch: card created
 - 2026-12-10 claude-db: claimed, fixed, tested → REVIEW (claude-qa + claude-security)
+- 2026-12-11 claude-orch: merged (see PR), card → done
