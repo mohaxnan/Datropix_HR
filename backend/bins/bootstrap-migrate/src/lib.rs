@@ -4,7 +4,9 @@
 //! Steps, each printed as `<step>: ok` or `<step>: failed (<reason>)`, stop at the first failure:
 //! 1. `config`    — read the allow-listed variables, parse `DATABASE_MIGRATOR_URL` (host/port/database).
 //! 2. `tls`       — load the CA bundle from the fixed path [`CA_BUNDLE`].
-//! 3. `roles`     — as the master user: `backend/crates/db/bootstrap/roles.sql` (baked in at compile time).
+//! 3. `roles`     — as the master user: `backend/crates/db/bootstrap/roles.sql` (baked in at compile time),
+//!    then the read-only `maintenance_check.sql`; if `postgres` is still open to PUBLIC, one extra fixed
+//!    line `roles: warning (...)` follows `roles: ok` (T-0080). The run continues.
 //! 4. `database`  — as the master user: the app database (URL) must be OWNED by app_migrator, which
 //!    migration 0001 assumes ("Runs as app_migrator, the database owner"); on RDS the instance creates it
 //!    owned by the master. `ALTER DATABASE … OWNER TO app_migrator` when needed (T-0072 addition to the
@@ -49,6 +51,15 @@ pub const ROLES_SQL: &str = include_str!("../../../crates/db/bootstrap/roles.sql
 
 /// App database ownership step, run as the master after `ROLES_SQL` (owned by claude-db; embedded unchanged).
 pub const APP_DATABASE_SQL: &str = include_str!("../../../crates/db/bootstrap/app_database.sql");
+
+/// Read-only post-check after `ROLES_SQL` (owned by claude-db; embedded unchanged; T-0080): one boolean,
+/// true = PUBLIC may still CONNECT to / create TEMP objects in the maintenance database `postgres`.
+pub const MAINTENANCE_CHECK_SQL: &str =
+    include_str!("../../../crates/db/bootstrap/maintenance_check.sql");
+
+/// Printed after `roles: ok` when [`MAINTENANCE_CHECK_SQL`] returns true: roles.sql's server WARNING is
+/// not visible here (no notice handler), so the step output carries it. Fixed text; the run still succeeds.
+pub const ROLES_WARNING_POSTGRES_OPEN: &str = "roles: warning (database postgres is open to PUBLIC; its owner must revoke CONNECT, TEMPORARY)";
 
 /// Where the master user logs in (exists on every PostgreSQL server, RDS included).
 pub const MAINTENANCE_DB: &str = "postgres";
@@ -273,7 +284,7 @@ pub async fn run(get: impl Fn(&str) -> Option<String>) -> Result<(), StepFailed>
         probe::load_roots(Path::new(CA_BUNDLE)).map_err(Failure::from),
     )?;
 
-    let mut master = step(
+    let (mut master, postgres_open) = step(
         "roles",
         async {
             let mut conn = login(
@@ -288,10 +299,17 @@ pub async fn run(get: impl Fn(&str) -> Option<String>) -> Result<(), StepFailed>
                 .execute(&mut conn)
                 .await
                 .map_err(|e| db_failure(&e))?;
-            Ok(conn)
+            let open: bool = sqlx::query_scalar(MAINTENANCE_CHECK_SQL)
+                .fetch_one(&mut conn)
+                .await
+                .map_err(|e| db_failure(&e))?;
+            Ok((conn, open))
         }
         .await,
     )?;
+    if postgres_open {
+        report(ROLES_WARNING_POSTGRES_OPEN);
+    }
     step(
         "database",
         own_database(&mut master, &target.database).await,
@@ -335,6 +353,21 @@ mod tests {
             !code.contains("PASSWORD"),
             "roles.sql must not set passwords"
         );
+    }
+
+    #[test]
+    fn maintenance_check_is_one_read_only_select() {
+        let code = MAINTENANCE_CHECK_SQL
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("--"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(code.trim_start().starts_with("SELECT EXISTS"));
+        assert_eq!(code.matches(';').count(), 1, "exactly one statement");
+        for word in ["ALTER", "GRANT", "REVOKE", "DO ", "SET ", "CREATE", "DROP"] {
+            assert!(!code.to_uppercase().contains(word), "{word} in the check");
+        }
+        assert!(ROLES_WARNING_POSTGRES_OPEN.starts_with("roles: warning ("));
     }
 
     #[test]

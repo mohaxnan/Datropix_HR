@@ -20,6 +20,13 @@
 --   app_worker    LOGIN    runtime worker; like app_user + EXECUTE on jobs_claim / jobs_finish
 --   app_definer   NOLOGIN  owns the SECURITY DEFINER functions (the only cross-tenant doors)
 -- None of them is SUPERUSER, BYPASSRLS, CREATEDB, CREATEROLE or REPLICATION.
+-- Memberships (asserted at the end, T-0080): app_migrator is a member of app_definer (SET only, no INHERIT,
+-- no ADMIN) and nothing else; the other three are members of nothing. Any other role (the admin) may hold
+-- a membership IN them only without INHERIT, so it never silently gains their rights.
+
+-- PG16+: a non-superuser CREATE ROLE grants the new role back to its creator with these options. With
+-- `inherit` the admin would inherit app_migrator's rights; keep the creator's grant ADMIN-only (T-0080).
+SET createrole_self_grant = '';
 
 DO $bootstrap$
 DECLARE
@@ -77,6 +84,34 @@ $bootstrap$;
 -- app_migrator may hand functions over to app_definer (ALTER FUNCTION ... OWNER TO app_definer needs
 -- SET on the new owner) but does NOT inherit app_definer's privileges.
 GRANT app_definer TO app_migrator WITH INHERIT FALSE, SET TRUE;
+
+-- The membership assertion (T-0080, security N2/N3): no app role may gain rights through a role
+-- membership — not of a high-privilege role (rds_superuser, pg_read_all_data, pg_write_all_data, …), not of
+-- another app role — and no other role may INHERIT an app role. Allowed: the grant above (every grantor's
+-- copy of it), and non-inheriting memberships of other roles in the app roles (the admin's ADMIN grant,
+-- the temporary SET grant of app_database.sql). Fails closed; the message names roles only.
+DO $memberships$
+DECLARE
+    wrong text;
+BEGIN
+    SELECT pg_catalog.string_agg(
+               pg_catalog.format('%s in %s', m.member::regrole, m.roleid::regrole), ', '
+               ORDER BY m.member::regrole::text, m.roleid::regrole::text)
+      INTO wrong
+    FROM pg_catalog.pg_auth_members m
+    WHERE (m.member::regrole::text IN ('app_migrator', 'app_user', 'app_worker', 'app_definer')
+           OR m.roleid::regrole::text IN ('app_migrator', 'app_user', 'app_worker', 'app_definer'))
+      AND NOT (m.member = 'app_migrator'::regrole AND m.roleid = 'app_definer'::regrole
+               AND m.set_option AND NOT m.inherit_option AND NOT m.admin_option)
+      AND NOT (m.member::regrole::text NOT IN ('app_migrator', 'app_user', 'app_worker', 'app_definer')
+               AND NOT m.inherit_option);
+    IF wrong IS NOT NULL THEN
+        RAISE EXCEPTION 'roles.sql: unexpected role membership(s): %', wrong
+            USING ERRCODE = 'invalid_grant_operation',
+                  HINT = 'Revoke them (an INHERIT membership of the admin: re-grant it WITH INHERIT FALSE).';
+    END IF;
+END
+$memberships$;
 
 -- Timeouts for the runtime roles (T-0036, security I6): a request or job cannot hold a transaction
 -- (and its snapshot / row locks / transaction-start now()) open for long. Defaults only: code that
