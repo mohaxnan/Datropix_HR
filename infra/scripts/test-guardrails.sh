@@ -344,8 +344,44 @@ d=$(fresh); printf '\nresource "aws_iam_role_policy" "probe" {\n  role   = "dxhr
 expect 1 "G15 deploy role named by a string outside deploy_role.tf" "$d"; rm -rf "$d"
 
 g15_att() { # g15_att <policy_arn value>: a managed-policy attachment appended to modules/platform/ecs.tf
-  printf '\nresource "aws_iam_role_policy_attachment" "probe" {\n  role       = "x"\n  policy_arn = %s\n}\n' "$1" >> "$d/modules/platform/ecs.tf"
+  printf '\nresource "aws_iam_role_policy_attachment" "probe" {\n  role       = aws_iam_role.probe.name\n  policy_arn = %s\n}\n' "$1" >> "$d/modules/platform/ecs.tf"
 }
+# PR #132 B1 (positive form): an IAM attachment names its role only as a literal aws_iam_role.<x>[…].name|id. Each
+# seed below passed the guard at #132 head 75c7a28 (computed deploy-role name not recognised there).
+g15_role() { # g15_role <resource type> <attribute> <value>: appended to modules/platform/ecs.tf
+  printf '\nresource "%s" "probe" {\n  %s = %s\n  policy = data.aws_iam_policy_document.probe.json\n}\n' "$1" "$2" "$3" >> "$d/modules/platform/ecs.tf"
+}
+d=$(fresh); g15_role aws_iam_role_policy role 'join("-", [var.name, "github", "deploy"])'
+expect 1 "G15 role name built by a function call" "$d"; rm -rf "$d"
+
+d=$(fresh); g15_role aws_iam_role_policy_attachment role '"${var.name}-github-${"deploy"}"'
+expect 1 "G15 role name by split interpolation" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_role" "d" {\n  name = format("%%s-github-%%s", "dxhr-staging", "deploy")\n}\nresource "aws_iam_role_policy" "probe2" {\n  role   = data.aws_iam_role.d.name\n  policy = data.aws_iam_policy_document.probe.json\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G15 role from a data aws_iam_role lookup" "$d"; rm -rf "$d"
+
+d=$(fresh); g15_role aws_iam_role_policy role 'var.role_name'
+expect 1 "G15 role name from a variable" "$d"; rm -rf "$d"
+
+d=$(fresh); g15_role aws_iam_role_policies_exclusive role_name 'local.rn'
+expect 1 "G15 role_name from a local" "$d"; rm -rf "$d"
+
+d=$(fresh); g15_role aws_iam_role_policy role '"${aws_iam_role.task["api"].name}"'
+expect 1 "G15 role reference wrapped in an interpolated string" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_policy_attachment" "probe" {\n  name       = "x"\n  policy_arn = aws_iam_policy.probe.arn\n  roles = [\n    aws_iam_role.task["api"].name,\n    lower(var.name),\n  ]\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G15 computed entry on a later line of a roles list" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_instance_profile" "probe" {\n  name = "x"\n  role = trimspace(local.deploy_name)\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G15 instance profile role computed" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_role_policy" "probe" {\n  role   = aws_iam_role.task["api"].name_prefix\n  policy = data.aws_iam_policy_document.probe.json\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G15 role attribute other than .name/.id" "$d"; rm -rf "$d"
+
+# Neutral (must PASS): indexed and plain references, a multi-line roles list of references.
+d=$(fresh); printf '\nresource "aws_iam_role_policy" "t77r1" {\n  role   = aws_iam_role.task["api"].id\n  policy = data.aws_iam_policy_document.t77r1.json\n}\nresource "aws_iam_policy_attachment" "t77r2" {\n  name       = "x"\n  policy_arn = aws_iam_policy.t77r2.arn\n  roles = [\n    aws_iam_role.execution["api"].name,\n    aws_iam_role.task[each.key].name,\n  ]\n}\nresource "aws_iam_instance_profile" "t77r3" {\n  name = "x"\n  role = aws_iam_role.flow.name\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 0 "G15 neutral (B1): literal aws_iam_role.<x>[…].name|id references" "$d"; rm -rf "$d"
+
 d=$(fresh); g15_att '"arn:aws:iam::aws:policy/AdministratorAccess"'
 expect 1 "G15 AWS managed policy not on the allow-list" "$d"; rm -rf "$d"
 
@@ -375,7 +411,7 @@ expect 1 "G15 backup managed-policy map entry from a variable" "$d"; rm -rf "$d"
 
 # Neutral (must PASS): customer-managed aws_iam_policy.<x>.arn, allow-listed literal with the aws partition, an
 # allow-listed multi-line managed_policy_arns, a re-exported deploy_role_arn output.
-d=$(fresh); printf '\nresource "aws_iam_role_policy_attachment" "t77n1" {\n  role       = "x"\n  policy_arn = aws_iam_policy.t77n1.arn\n}\nresource "aws_iam_role_policy_attachment" "t77n2" {\n  role       = "x"\n  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"\n}\nresource "aws_iam_role" "t77n3" {\n  name               = "x"\n  assume_role_policy = data.aws_iam_policy_document.t77n3.json\n  managed_policy_arns = [\n    "arn:${local.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",\n  ]\n}\n' >> "$d/modules/platform/ecs.tf"
+d=$(fresh); printf '\nresource "aws_iam_role_policy_attachment" "t77n1" {\n  role       = aws_iam_role.flow.name\n  policy_arn = aws_iam_policy.t77n1.arn\n}\nresource "aws_iam_role_policy_attachment" "t77n2" {\n  role       = aws_iam_role.flow.name\n  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"\n}\nresource "aws_iam_role" "t77n3" {\n  name               = "x"\n  assume_role_policy = data.aws_iam_policy_document.t77n3.json\n  managed_policy_arns = [\n    "arn:${local.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",\n  ]\n}\n' >> "$d/modules/platform/ecs.tf"
 printf '\noutput "t77n4" {\n  value = module.platform.deploy_role_arn\n}\n' >> "$d/envs/staging/outputs.tf"
 expect 0 "G15 neutral: aws_iam_policy ARN, allow-listed literals, deploy_role_arn re-export" "$d"; rm -rf "$d"
 

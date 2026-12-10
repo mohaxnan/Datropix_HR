@@ -861,7 +861,12 @@ done
 #       by a resource or local (an ARN can be split back into the role name and attached to);
 #     - no string outside deploy_role.tf names the role (…github-deploy);
 #     - deploy_role.tf has no aws_iam_role_policy_attachment / aws_iam_policy_attachment /
-#       aws_iam_role_policy_attachments_exclusive resource and no managed_policy_arns.
+#       aws_iam_role_policy_attachments_exclusive resource and no managed_policy_arns;
+#     - positive form (fail-closed, PR #132 B1): in aws_iam_role_policy, aws_iam_role_policy_attachment,
+#       aws_iam_role_policy_attachments_exclusive, aws_iam_role_policies_exclusive, aws_iam_policy_attachment and
+#       aws_iam_instance_profile the role / role_name / roles value is only literal aws_iam_role.<x>[…].name|id
+#       references (a list of them is fine). A string, function, interpolation, variable, local or data lookup
+#       fails, and no data "aws_iam_role" exists anywhere — so the deploy role cannot be targeted by a computed name.
 # (b) AWS managed policies (arn:<partition>:iam::aws:policy/…) only from the allow-list below, as literal ARNs
 #     (<partition> = aws, ${local.partition} or ${data.aws_partition.<x>.partition}; no other interpolation).
 #     Every policy_arn / policy_arns / managed_policy_arns value is only such literals, aws_iam_policy.<x>.arn
@@ -883,6 +888,11 @@ for f in $(tf_files); do
       gsub(/local[.][A-Za-z0-9_]+_managed_policy_arns[[]each[.](value|key)[]]/, "", r)
       gsub(/[][,[:space:]]/, "", r)
       if (r != "" || !ok) { print "FAIL G15: " file ":" start ": managed policy attached by something other than an allow-listed AWS ARN literal, aws_iam_policy.<x>.arn or local.<x>_managed_policy_arns[each.value]"; bad=1 } }
+    function chkr(   r) {   # value of a role / role_name / roles attribute of an IAM attachment resource
+      r=rval
+      gsub(/aws_iam_role[.][A-Za-z0-9_-]+([[][^]]*[]])?[.](name|id)([^A-Za-z0-9_.[]|$)/, " ", r)
+      gsub(/[],[:space:]]/, "", r); sub(/^[[]/, "", r)
+      if (r != "") { print "FAIL G15: " file ":" rstart ": IAM attachment role is not a literal aws_iam_role.<x>[…].name|id reference (computed role names are not allowed)"; bad=1 } }
     BEGIN { okarn = "^arn:(aws|[$][{]local[.]partition[}]|[$][{]data[.]aws_partition[.][A-Za-z0-9_]+[.]partition[}]):iam::aws:policy/(" allow ")$" }
     {
       line=$0
@@ -896,6 +906,14 @@ for f in $(tf_files); do
         no("deploy_role_arn used for anything but an output re-export")
       if (!isdep && tolower(line) ~ /"[^"]*github-deploy/) no("the deploy role named by a string outside deploy_role.tf")
       if (isdep && line ~ /^[[:space:]]*managed_policy_arns[[:space:]]*=/) no("the deploy role must not have managed_policy_arns")
+      # (a) positive form: the role an IAM attachment targets is only a literal aws_iam_role.<x>[…].name|id
+      #     reference (no string, function, interpolation, variable, local or data lookup can hide the deploy role)
+      if (line ~ /^data "aws_iam_role"/) no("data \"aws_iam_role\" lookup (a role is referenced only as aws_iam_role.<x>)")
+      if (racc) { rval=rval " " line; rbal+=gsub(/[[(]/,"&",line)-gsub(/[])]/,"&",line); if (rbal<=0) { racc=0; chkr() } next }
+      if (rtype ~ /^aws_iam_(role_policy|role_policy_attachment|role_policy_attachments_exclusive|role_policies_exclusive|policy_attachment|instance_profile)$/ \
+          && line ~ /^[[:space:]]*(role|role_name|roles)[[:space:]]*=/) {
+        rval=line; sub(/^[^=]*=/, "", rval); rstart=NR; rbal=gsub(/[[(]/,"&",rval)-gsub(/[])]/,"&",rval)
+        if (rbal>0) racc=1; else chkr() }
       # (b) every AWS managed policy ARN literal is on the allow-list
       k=strs(line, a)
       for (i=1; i<=k; i++) if (a[i] ~ /:iam::aws:policy\// && a[i] !~ okarn) no("AWS managed policy not on the G15 allow-list (or not a literal ARN): " a[i])

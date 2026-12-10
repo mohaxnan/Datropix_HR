@@ -2,7 +2,14 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0075; T-0059 rework; T-0062 round 5)
 
-## 0l. Quick state (2026-12-10, T-0075 round 2 — newest)
+## 0n. Quick state (2026-12-11, T-0077 round 2 — newest)
+- claude-security B1 on #132: G15 (a) only knew 3 spellings of the deploy role → computed role names escaped.
+  Fixed with a POSITIVE form: IAM attachment `role`/`role_name`/`roles` = only `aws_iam_role.<x>[…].name|id`;
+  no `data "aws_iam_role"`. 9 seeds + 1 neutral. Then merged #132 head into #133 (T-0077c chores branch).
+- Lesson: deny-lists on spellings lose to computed names — guard the positive form of the value instead.
+- This session could not execute scripts/containers (approval prompts) → evidence = CI `iac` on the pushed head.
+
+## 0l. Quick state (2026-12-10, T-0075 round 2)
 - claude-security B1 on #124: tag pin into a repo the deploy role can push is not a pin → `bootstrap_migrate_image`
   is **digest-only everywhere** (module + staging + production validation). New staging tftest runs (tag, tag+digest);
   G14 extended (condition text digest-only in 3 files, +3 seeded tests → expect 93 guardrail tests, staging tftest 12).
