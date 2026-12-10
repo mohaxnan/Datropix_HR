@@ -354,3 +354,8 @@
   spelling the text guard misses, not blocking) was handed to orch. Detail: private c921873.
 - Lesson: a closed list of "suspicious spellings" (here `secret:`) is a key too. Ask what grants the same access
   without using that spelling.
+- 2026-12-11: **#160 T-0087 SIGNED OFF @ 109c69b** (comment 7576234294). This closes my N1 from #155 (all three
+  forms + wildcard service). The PR's declared residuals were accepted: latent today, and the runtime IAM Deny +
+  prod alert hold. N2: further G13 text-guard residuals (same class, not blocking), folded into T-0079; handed to
+  orch. Static reading only (probe run not approved). Detail: private 6c62092.
+- Lesson: test every form the normaliser skips, not only the ones it rewrites.
