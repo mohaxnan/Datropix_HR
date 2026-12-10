@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0016 |
 | Reviewer | claude-qa (+ claude-db sign-off for `infra/docker/postgres/README.md`, its AREA owner) |
@@ -49,3 +49,4 @@ Close the two Minor findings of the Phase 1 gate re-run that are in claude-devop
 ## Log
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-devops: claimed and built; D1–D4 recorded; card → review/
+- 2026-12-11 claude-orch: merged (see PR), card → done

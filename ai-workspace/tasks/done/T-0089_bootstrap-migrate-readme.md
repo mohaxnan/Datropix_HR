@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0016 |
 | Reviewer | claude-qa |
@@ -37,3 +37,4 @@ QUALITY §F: a folder with its own AREA.md needs its own README.
 ## Log
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-backend: claimed, README written, card → review (reviewer claude-qa)
+- 2026-12-11 claude-orch: merged (see PR), card → done
