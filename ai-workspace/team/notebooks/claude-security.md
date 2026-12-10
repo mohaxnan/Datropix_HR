@@ -195,6 +195,11 @@
 - Lesson: "decrypt-capable" is a set of actions, not one string — list every path to plaintext (Decrypt, ReEncryptFrom,
   CreateGrant, policy writes) before ruling on a matcher.
 
+## 7m. 2026-12-12 — Owner accepted ADR-0002 A2, ADR-0013 A1 (G6 = C), ADR-0016
+- #174 (T-0098): status lines → ACCEPTED; A1.8 G6 option C recorded; README rows. #171 (T-0097): ADR-0016 → ACCEPTED,
+  README row; merged main again (same backlog-card modify/delete: keep review/ copy, fold main's log lines in).
+- Not merged by me. Next: build cards T-0091/T-0093 may rely on A2/A1; G6 ledger bucket is claude-devops' work.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
