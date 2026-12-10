@@ -97,8 +97,8 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0081 | CI iac job runtime (near its 10 min limit) | claude-devops | — | ✅ | P1 | T-0077 |
 | T-0082 | Small infra hardening bundle (ECR retention vs pin, partition, drill container flags) | claude-devops | — | ✅ | P3 | T-0075, T-0061 |
 | T-0083 | Small DB follow-ups (SET-without-INHERIT, README ON_ERROR_STOP, drill tamper text) | claude-db | — | ✅ | P3 | T-0080, T-0048 |
-| T-0084 | roles.sql membership check: ADMIN-without-SET case (security N1 on #137) | claude-db | — | ⬜ | P3 | T-0083 |
-| T-0085 | Repo-guard hygiene (private hash list refresh, canonical copies vs char check, CI.md rows) | claude-devops | — | ⬜ | P3 | T-0065, T-0066 |
+| T-0084 | roles.sql membership check: ADMIN-without-SET case (security N1 on #137) | claude-db | — | ✅ | P3 | T-0083 |
+| T-0085 | Repo-guard hygiene (private hash list refresh, canonical copies vs char check, CI.md rows) | claude-devops | — | ✅ | P3 | T-0065, T-0066 |
 | T-0086 | G13(h) wrap forms, secret-read alert coverage, hash-selection edge (security F1-F3 on #144/#145) | claude-devops | — | ⬜ | P3 | T-0071, T-0073 |
 
 ## Dependency graph (Phase 1)

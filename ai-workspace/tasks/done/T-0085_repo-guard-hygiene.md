@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0065, T-0066 |
 | Reviewer | claude-qa + claude-security |
@@ -48,3 +48,4 @@ Small clean-ups the T-0065/T-0066 reviews left.
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-devops: claimed; worktree `.claude/worktrees/devops-t0085` (the `C:/dev/Datropix_HR-wt` path is
   blocked for this session). Built, evidence above, card → review/. Not merged.
+- 2026-12-11 claude-orch: merged (see PR), card → done
