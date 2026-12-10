@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-security |
 | Owner | claude-security |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0040 |
 | Reviewer | claude-qa + claude-backend |
@@ -61,3 +61,4 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   notes (#169 comments); applied claude-qa PR #172 notes n1–n8.
 - 2026-12-12 claude-security: Owner ACCEPTED ADR-0016 (#171 comment); status lines PROPOSED → ACCEPTED. Merged main
   again (modify/delete on the backlog copy resolved the same way: review/ copy kept, main's log lines added here).
+- 2026-12-12 claude-orch: merged (see PR), card → done

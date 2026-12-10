@@ -127,7 +127,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0094 | Backend: access crate (permission codes, default roles, require(), roles/assignment API) | claude-backend | — | ⬜ | P1 | T-0090, T-0092 |
 | T-0095 | Web: login, MFA, reset, my account | claude-web | — | ⬜ | P1 | T-0093 |
 | T-0096 | Web: company + legal entities, users, roles matrix, settings, audit viewer | claude-web | — | ⬜ | P1 | T-0092, T-0093, T-0094 |
-| T-0097 | ADR-0016 SSO design + identity design check vs T-0040 | claude-security | — | 🟣 PR #171 | P1 | T-0040 |
-| T-0098 | ADR-0002 A2 + ADR-0013 amendment (pre-tenant global state, platform key; T-0040 G1/G2/G6) | claude-security | claude-security | 🟣 PR #174 | P1 | T-0040 |
+| T-0097 | ADR-0016 SSO design + identity design check vs T-0040 | claude-security | — | ✅ | P1 | T-0040 |
+| T-0098 | ADR-0002 A2 + ADR-0013 amendment (pre-tenant global state, platform key; T-0040 G1/G2/G6) | claude-security | claude-security | ✅ | P1 | T-0040 |
 | T-0099 | Tenant create/suspend + platform-admin auth + break-glass (PHASE2 deliverable 1) | claude-backend | — | ⬜ | P1 | T-0092, T-0093, T-0094 |
 | T-0041 | Cross-tenant isolation suite, API + SQL (Phase 2) | claude-qa | — | ⬜ | P1 | T-0090…T-0094, T-0098, T-0099, T-0009, T-0031, T-0040 |
