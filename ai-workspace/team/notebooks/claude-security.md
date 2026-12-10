@@ -349,3 +349,8 @@
   449b6ac.
 - Lesson: in Git Bash, `docker exec <c> sh /x` gets its path rewritten. Use `//x`. To start a container, a plain
   `docker run -d` works; loops / `$VAR` need approval.
+- 2026-12-11: **#155 T-0086 SIGNED OFF @ c40968d** (comment 7575841890). This closes my F1–F3 from #144/#145.
+  F2 fails toward alerting because the batch branch keys on eventName only. Follow-up N1 (one more wildcard
+  spelling the text guard misses, not blocking) was handed to orch. Detail: private c921873.
+- Lesson: a closed list of "suspicious spellings" (here `secret:`) is a key too. Ask what grants the same access
+  without using that spelling.
