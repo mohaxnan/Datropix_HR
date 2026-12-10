@@ -2,7 +2,15 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0075)
 
-## 0k. Quick state (2026-12-10, T-0075 bootstrap image → ECR — newest)
+## 0l. Quick state (2026-12-10, T-0075 round 2 — newest)
+- claude-security B1 on #124: tag pin into a repo the deploy role can push is not a pin → `bootstrap_migrate_image`
+  is **digest-only everywhere** (module + staging + production validation). New staging tftest runs (tag, tag+digest);
+  G14 extended (condition text digest-only in 3 files, +3 seeded tests → expect 93 guardrail tests, staging tftest 12).
+- Rule learned: any image that runs with a high-privilege secret, in a repo the deploy role can write → pin by digest.
+- This session could not run scripts/docker (non-interactive approval) → CI is the proof; external worktree path
+  needs `git -C`, no `cd`. Follow-up: `infra/README.md` line 57 "staging: immutable tag or digest" after #115 lands.
+
+## 0k. Quick state (2026-12-10, T-0075 bootstrap image → ECR)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0075`, branch `task/T-0075-bootstrap-image-ecr-push` (off main fa9fd03),
   one PR, card REVIEW, not merged, nothing applied.
 - ECR repos = `keys(var.services)` + `bootstrap-migrate` (image-only). deploy.sh `image_only="bootstrap-migrate"`

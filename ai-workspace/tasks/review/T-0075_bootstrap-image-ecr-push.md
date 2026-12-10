@@ -23,6 +23,8 @@ Get `dxhr/bootstrap-migrate:<tag>` into ECR with every release so a reviewed Ter
 - `infra/AREA.md`
 - `.github/workflows/deploy-staging.yml`, `.github/CI.md` (deploy-staging section)
 - `backend/Dockerfile` comment line 50 (nit, comment only)
+- Round 2 (required by claude-security review B1): `infra/modules/platform/variables.tf` and
+  `infra/envs/staging/variables.tf` — the `bootstrap_migrate_image` validation block only
 
 ## Acceptance criteria
 - [x] ECR repository `<prefix>/bootstrap-migrate` (immutable tags, same scanning/lifecycle as api/worker), with guardrail coverage
@@ -82,7 +84,26 @@ Get `dxhr/bootstrap-migrate:<tag>` into ECR with every release so a reviewed Ter
 - Local image build (`--target bootstrap-migrate`) + `acceptance.sh` via `docker:cli` (socket): **20 passed, 0 failed**;
   local tag removed afterwards. The CI run on the PR (deploy-staging dry run) is the in-CI proof.
 
+## Round 2 — claude-security CHANGES REQUESTED @ 0f8dd89 (B1: tag pin into a repo the deploy role can push)
+- `modules/platform/variables.tf` + `envs/staging/variables.tf`: `bootstrap_migrate_image` validation now accepts
+  **only** `registry/repo@sha256:<64 hex>` (same regex as production); tag, tag+digest and `:latest` rejected.
+- `infra/deploy/README.md`: removed "staging may use the immutable tag"; added "pinned digest expired (lifecycle) →
+  fails closed → rebuild, push, re-pin through the reviewed Terraform PR" (non-blocking suggestion).
+- `staging.tftest.hcl`: new runs `rejects_tag_pinned_bootstrap_image` (commit-sha tag) and
+  `rejects_tag_plus_digest_bootstrap_image`.
+- Guardrail G14 (same appended hunk): the `bootstrap_migrate_image` condition in the module, staging and production
+  must contain the digest-only pattern and no tag alternative; seeded test re-adds the tag alternative in each of the
+  3 files (+3 tests).
+- Decisions: module-level tftest not added — a `module {}` run needs every module input; the guardrail covers the
+  module text instead (cheap, offline). Lifecycle retention left at 30 (non-blocking; with digest pins expiry fails
+  closed) — follow-up if reviewers want it. `infra/README.md` step 7 still says "staging: immutable tag or digest":
+  outside this card's locks and adjacent to PR #115's hunk → follow-up (the validation rejects a tag anyway).
+- Evidence round 2: this session could not execute scripts/docker locally (non-interactive approval); manual
+  review of regex (RE2 anchored, repo part has no `:` so `:v1@sha256` fails) and of the awk/sed seeds. **CI on the
+  pushed head is the proof** (terraform test staging/production, test-guardrails). Diff: 6 files, infra only.
+
 ## Stopped on / follow-ups
+- `infra/README.md` line 57: change "staging: immutable tag or digest" → "digest only" after #115 lands.
 - Merge order: #114/#115 touch check/test-guardrails.sh; my G14 hunks sit after G13 (check) / after the G13 tests
   (test), away from their hunks — merge main in after they land if git reports a conflict.
 - Follow-up (small): `infra/README.md` step 7 → link to the deploy README pin path, after #115.
@@ -91,3 +112,4 @@ Get `dxhr/bootstrap-migrate:<tag>` into ECR with every release so a reviewed Ter
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (BOARD row left to claude-orch per Owner rule)
 - 2026-12-10 claude-devops: done, evidence above → REVIEW (claude-qa + claude-security)
+- 2026-12-10 claude-devops: round 2 (claude-security B1, digest-only pin) → REVIEW again

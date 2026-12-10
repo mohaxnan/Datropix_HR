@@ -54,8 +54,8 @@ bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seede
    - Step 6 already wrote, write-only (never in plan/state/git), the passwords secret `<name>/db/role-passwords`
      and the three URL secrets `<name>/app/{database-url,worker-database-url,migrator-database-url}`
      (`?sslmode=verify-full`). Nobody types or sees a password.
-   - Set `bootstrap_migrate_image` in the tfvars (T-0052 image; pinned by digest only in every
-     environment, PR #124 B1) and apply: this registers the task definition AND a state machine `<name>-bootstrap-migrate`
+   - Set `bootstrap_migrate_image` in the tfvars (T-0052 image; staging: immutable tag or digest; production:
+     digest only) and apply: this registers the task definition AND a state machine `<name>-bootstrap-migrate`
      that runs exactly that revision (no overrides, no input). Nobody runs the task directly: the deploy role may
      only start that state machine (PR #60 review B1, guardrail G11). New image = new apply, never a deploy step.
    - From the deploy workflow (role `<name>-github-deploy`), with output `bootstrap_state_machine_arn`:
