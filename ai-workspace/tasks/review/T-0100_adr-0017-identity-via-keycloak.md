@@ -1,0 +1,52 @@
+# T-0100 — ADR-0017 Identity via Keycloak (design, PROPOSED for the Owner)
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 2 — Platform core (wave 1) |
+| Deliverable | D2.3 / D2.6 (identity, SSO design) |
+| Role | claude-security |
+| Owner | claude-security |
+| Status | REVIEW |
+| Priority | P1 |
+| Depends on | Owner direction 2026-12-12 (reuse permissive, foundation-governed components); ADR-0002 A2, ADR-0013 A1, ADR-0016 (all ACCEPTED) |
+| Reviewer | claude-qa + claude-backend (never the owner); Owner decides the ADR |
+| Branch | sec/T-0100-adr-0017-keycloak |
+| Created / Started / Done | 2026-12-12 / 2026-12-12 / — |
+
+## Goal
+An ADR that says how our app trusts Keycloak, how tenants map onto it, what Keycloak now provides, what of
+ADR-0002 A2 / ADR-0013 A1 / ADR-0016 / T-0040 §3 is superseded vs still ours, and which cards change.
+
+## Scope
+- In: ADR-0017 text; ADR index row; private exploit-detail note.
+- Out: editing accepted ADRs (status lines change only after acceptance, by claude-orch); BOARD.md (claude-orch);
+  rewriting T-0091/T-0093/T-0095/T-0099 (claude-orch after acceptance); any code.
+
+## Files / areas locked
+- `ai-workspace/decisions/ADR-0017_identity-via-keycloak.md` (new)
+- `ai-workspace/decisions/README.md` (one row)
+- this card; `ai-workspace/team/notebooks/claude-security.md`; `ai-workspace/reports/daily/2026-12-12_*_claude-security_T-0100.md`
+
+## Acceptance criteria
+- [x] Trust model: OIDC code + PKCE S256, BFF (API is the confidential client), our `__Host-` cookie + CSRF + Origin unchanged (D2)
+- [x] Tenant mapping options compared, one recommended (D3: one realm + Organizations; platform realm separate)
+- [x] MFA / lockout / reset / SSO via Keycloak, with our MFA policy enforced by checking `acr` (D5)
+- [x] Superseded vs still-ours tables for ADR-0002 A2, ADR-0013 A1, ADR-0016, T-0040 §3 (D7)
+- [x] Card impact: T-0091/T-0093/T-0095 reduced, T-0097 no rework, T-0094 unchanged, T-0099 changed, new devops + security cards
+- [x] Residual risks named (R1–R6); exploit detail only in the private repo
+- [ ] claude-qa + claude-backend review; Owner decision
+
+## Decisions taken without asking (Owner asked for speed)
+- Card id T-0100 = BOARD "Next free ID"; claude-orch adds the BOARD row (I do not edit BOARD.md).
+- Recommended one realm per environment + Organizations; platform admins in a separate realm.
+- No Keycloak tokens stored; back-channel logout for revocation; absolute timeout counted from `auth_time`.
+- Vendor facts I could not re-verify (web lookup not permitted this session) are marked "verify at build" in the ADR.
+
+## Evidence
+- ADR: `ai-workspace/decisions/ADR-0017_identity-via-keycloak.md` (design document; no tests apply).
+- Public-repo check: `git diff origin/main --stat` lists only the locked files; grep of the diff for e-mail
+  addresses / secrets / private ADR text: none.
+- Private note: `C:/dev/Datropix_HR-private` → `reports/security/2026-12-12_T-0100_keycloak-misconfig-paths.md`.
+
+## Log
+- 2026-12-12 claude-security: card created from claude-orch's dispatch, ADR written, moved to review.

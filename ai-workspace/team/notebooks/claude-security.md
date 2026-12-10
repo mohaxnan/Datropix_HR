@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (#144 + #145 signed off)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-12 (T-0100 ADR-0017 Keycloak)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -392,3 +392,15 @@
 - Lessons: (1) a "restore repair" record must live outside what the restore rolls back; (2) counting doors must
   return refusals, never RAISE (rollback eats the counter); (3) every "only path" claim needs its bootstrap path named.
 - Next: QA/DB re-check of #174; then review T-0091 against A2.3/A2.5.
+
+## 7g. 2026-12-12 — T-0100 ADR-0017 Identity via Keycloak (lead)
+- Owner direction: reuse permissive, foundation-governed components; Keycloak (Apache-2.0, CNCF) for identity.
+  Our app keeps tenancy, roles, audit, sessions, CSRF. T-0091 paused.
+- ADR-0017 PROPOSED: BFF OIDC code + PKCE S256, no Keycloak tokens stored, our `__Host-` cookie; one realm per env
+  + Organizations (platform admins in their own realm); MFA policy ours via `acr` check; absolute timeout from
+  `auth_time`; back-channel logout; D7 tables say what of A2 / ADR-0013 A1 / ADR-0016 / T-0040 §3 is superseded.
+- Private attack paths P1–P7: private `reports/security/2026-12-12_T-0100_keycloak-misconfig-paths.md`.
+- Lessons: (1) with an external IdP, tenant binding must be a check in OUR callback on a claim Keycloak sets
+  (brokering alias), never on Keycloak config alone; (2) "MFA happened" = a checked `acr`, not a flow setting;
+  (3) a silent SSO session can extend logins — count expiry from `auth_time`.
+- Next: review the rescoped T-0091/T-0093 against ADR-0017 D7/D8 once accepted; realm baseline card.
