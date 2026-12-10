@@ -56,7 +56,7 @@ run "no_bootstrap_task_without_image" {
 run "bootstrap_task_with_pinned_image" {
   command = plan
   variables {
-    bootstrap_migrate_image = "000000000000.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/api:bootstrap-1"
+    bootstrap_migrate_image = "000000000000.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/bootstrap-migrate@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   }
   assert {
     condition     = module.platform.bootstrap_task_family == "dxhr-staging-bootstrap-migrate"
@@ -84,9 +84,23 @@ run "no_bootstrap_state_machine_without_image" {
 run "rejects_latest_bootstrap_image" {
   command = plan
   variables {
-    bootstrap_migrate_image = "000000000000.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/api:latest"
+    bootstrap_migrate_image = "000000000000.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/bootstrap-migrate:latest"
   }
   expect_failures = [var.bootstrap_migrate_image]
+}
+
+# T-0075: the bootstrap image has its own repository from the first apply (deploy.sh pushes it with every release,
+# before any image is pinned), but it is never an ECS service, never gets a service execution role.
+run "bootstrap_image_repository_but_no_service" {
+  command = plan
+  assert {
+    condition     = toset(keys(module.platform.ecr_repository_urls)) == toset(["api", "worker", "browser-runner", "bootstrap-migrate"])
+    error_message = "ECR repositories must be the services plus bootstrap-migrate"
+  }
+  assert {
+    condition     = !contains(module.platform.ecs_service_names, "bootstrap-migrate") && !contains(keys(module.platform.ecs_execution_role_names), "bootstrap-migrate")
+    error_message = "bootstrap-migrate must never be an ECS service or get a service execution role"
+  }
 }
 
 run "plans_in_uae_by_default" {

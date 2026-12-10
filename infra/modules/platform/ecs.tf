@@ -5,7 +5,11 @@
 
 locals {
   enabled_services = { for k, v in var.services : k => v if v.enabled }
-  ecr_repos        = toset(keys(var.services))
+  # T-0075: bootstrap-migrate has a repository (deploy.sh pushes its image with every release, so a reviewed
+  # Terraform PR can pin <prefix>/bootstrap-migrate@sha256:<digest>) but is NEVER an ECS service: it is not in
+  # var.services, and only the bootstrap state machine runs it (bootstrap.tf). Same settings as api/worker
+  # (immutable tags, scan on push, KMS, lifecycle) — guardrail G14.
+  ecr_repos = toset(concat(keys(var.services), ["bootstrap-migrate"]))
 
   common_env = [
     { name = "APP_ENV", value = var.environment },

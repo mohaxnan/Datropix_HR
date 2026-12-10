@@ -193,7 +193,7 @@ run "rejects_empty_ksa_list" {
 run "bootstrap_task_with_digest_image" {
   command = plan
   variables {
-    bootstrap_migrate_image = "000000000000.dkr.ecr.xx-ksa-1.amazonaws.com/dxhr-production/api@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    bootstrap_migrate_image = "000000000000.dkr.ecr.xx-ksa-1.amazonaws.com/dxhr-production/bootstrap-migrate@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   }
   assert {
     condition     = module.platform.bootstrap_task_family == "dxhr-production-bootstrap-migrate"
@@ -208,7 +208,20 @@ run "bootstrap_task_with_digest_image" {
 run "rejects_bootstrap_image_by_tag" {
   command = plan
   variables {
-    bootstrap_migrate_image = "000000000000.dkr.ecr.xx-ksa-1.amazonaws.com/dxhr-production/api:v1"
+    bootstrap_migrate_image = "000000000000.dkr.ecr.xx-ksa-1.amazonaws.com/dxhr-production/bootstrap-migrate:v1"
   }
   expect_failures = [var.bootstrap_migrate_image]
+}
+
+# T-0075: the bootstrap image repository exists from the first apply; it is never an ECS service.
+run "bootstrap_image_repository_but_no_service" {
+  command = plan
+  assert {
+    condition     = alltrue([for r in ["api", "worker", "bootstrap-migrate"] : contains(keys(module.platform.ecr_repository_urls), r)])
+    error_message = "ECR repositories must include api, worker and bootstrap-migrate"
+  }
+  assert {
+    condition     = !contains(module.platform.ecs_service_names, "bootstrap-migrate") && !contains(keys(module.platform.ecs_execution_role_names), "bootstrap-migrate")
+    error_message = "bootstrap-migrate must never be an ECS service or get a service execution role"
+  }
 }

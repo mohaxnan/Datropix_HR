@@ -198,6 +198,34 @@ if [ -d "$infra/envs/production" ]; then
   expect 1 "G13 production migrator-URL alert has no target" "$d"; rm -rf "$d"
 fi
 
+# T-0075 G14: ECR repositories (immutable, scanned, KMS, lifecycle) incl. bootstrap-migrate, which is never a service.
+d=$(fresh); sed -i 's/image_tag_mutability = "IMMUTABLE"/image_tag_mutability = "MUTABLE"/' "$d/modules/platform/ecs.tf"
+expect 1 "G14 ECR repository with mutable tags" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/scan_on_push = true/scan_on_push = false/' "$d/modules/platform/ecs.tf"
+expect 1 "G14 ECR repository without scan on push" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/encryption_type = "KMS"/encryption_type = "AES256"/' "$d/modules/platform/ecs.tf"
+expect 1 "G14 ECR repository without KMS" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_ecr_repository" "extra" {\n  name = "x"\n}\n' >> "$d/modules/platform/storage.tf"
+expect 1 "G14 second ECR repository without the settings" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/  ecr_repos = toset(concat(keys(var.services), \["bootstrap-migrate"\]))/  ecr_repos = toset(keys(var.services))/' "$d/modules/platform/ecs.tf"
+expect 1 "G14 no repository for the bootstrap-migrate image" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/  for_each   = aws_ecr_repository.this/  for_each   = { for k, r in aws_ecr_repository.this : k => r if k != "bootstrap-migrate" }/' "$d/modules/platform/ecs.tf"
+expect 1 "G14 lifecycle policy skips a repository" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/for s in \["api", "worker"\] : s if/for s in ["api", "worker", "bootstrap-migrate"] : s if/' "$d/modules/platform/ecs.tf"
+expect 1 "G14 bootstrap-migrate rolled as a deploy service" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/^    worker = {$/    bootstrap-migrate = {\n      enabled = true\n    }\n    worker = {/' "$d/envs/staging/main.tf"
+expect 1 "G14 bootstrap-migrate declared as an ECS service" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's/^image_only="bootstrap-migrate"$/image_only=""/' "$d/deploy/deploy.sh"
+expect 1 "G14 deploy.sh stops pushing the bootstrap image" "$d"; rm -rf "$d"
+
 d=$(fresh); printf '\naws ecs run-task --cluster c --task-definition dxhr-staging-bootstrap-migrate --overrides file://o.json\n' >> "$d/deploy/README.md"
 expect 1 "G11 run-task with overrides in a runbook" "$d"; rm -rf "$d"
 

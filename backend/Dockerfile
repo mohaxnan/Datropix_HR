@@ -47,7 +47,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     && cp target/release/api target/release/worker target/release/bootstrap-migrate /out/
 
 # ---------------------------------------------------------------------------------------------
-# Runtime base shared by both targets.
+# Runtime base shared by all targets.
 # ---------------------------------------------------------------------------------------------
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea AS runtime-base
 

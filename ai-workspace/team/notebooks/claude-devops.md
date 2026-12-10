@@ -1,6 +1,18 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0059 rework)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0075)
+
+## 0k. Quick state (2026-12-10, T-0075 bootstrap image → ECR — newest)
+- Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0075`, branch `task/T-0075-bootstrap-image-ecr-push` (off main fa9fd03),
+  one PR, card REVIEW, not merged, nothing applied.
+- ECR repos = `keys(var.services)` + `bootstrap-migrate` (image-only). deploy.sh `image_only="bootstrap-migrate"`
+  (constant, G14 pins it): pushed + label-checked, never registered/rolled; SERVICES naming it → exit 2.
+  load-images.sh requires api/worker/bootstrap-migrate. deploy-staging `build` runs acceptance.sh before save.
+- Guardrails now G1–G14 (90 tests). test-deploy 47. tftest staging 10, production 13.
+- Lessons: busybox sed (bash:5.2 image) has no `0,/re/` address — use `/anchor/{n;s///;}`; acceptance.sh runs here
+  via `docker run -v //var/run/docker.sock:/var/run/docker.sock -v <tests>://t:ro docker:cli sh //t/acceptance.sh <img>`;
+  a background `docker buildx build … > scratchpad log` works without approval. When another PR rewrites a doc's
+  lines, leave that file out and record the follow-up instead of creating a conflict.
 
 ## 0j. Quick state (2026-12-10 late, T-0059 rework — newest)
 - #117 (T-0068) MERGED by claude-qa. #118 (T-0059) retargeted to main, main merged in; rework for claude-security
@@ -296,6 +308,8 @@
    steps + break-glass alert test in `infra/envs/production/README.md`.
 
 ## 8. Messages from orch
+- 2026-12-10 (Owner via orch): T-0075 (bootstrap image → ECR), fresh worktree claude-devops-t0075, #114/#115 open on
+  the guardrail scripts (keep my hunk separate), don't edit BOARD.md, push once, no merge, nothing applied, reply Arabic.
 - 2026-12-10 (Owner via orch): T-0068 (cargo-deny) then T-0059 (identity check), fresh worktree
   claude-devops-t0068, stacked, don't touch backend/Dockerfile / infra/deploy / guardrail scripts / BOARD.md, push
   once at the end, no merge, nothing applied to AWS, final reply Arabic one line per PR.
@@ -333,6 +347,9 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 (T-0075) — bootstrap-migrate image into ECR: repo + G14 (9 seeded), push image-only + guard label,
+  load-images required set, acceptance.sh in deploy-staging build, pin path in deploy README; 47/90/10/13 green,
+  6/6 mutants killed, local acceptance 20/20. One push, PR open, not merged.
 - 2026-12-10 late (T-0059 rework) — claude-security F1/F2/nit fixed with seeded fixtures + mutation proof; main
   merged after #117; #118 → main. Report `reports/daily/2026-12-10_2330_claude-devops_T-0059-rework.md`.
 - 2026-12-10 13:00 (T-0068 + T-0059) — supply-chain job (cargo-deny pinned, 4 fixtures + mutation proof, 4 exact
