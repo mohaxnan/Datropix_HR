@@ -127,7 +127,7 @@ echo "-- pin candidate for a migration change: bootstrap_migrate_image = $ECR_RE
 mig_label="org.datropix.migrations.sha256"
 stop_mig() {
   echo "::error::migration guard: $1 — the state machine was NOT started and no service was changed (images of $tag are in ECR)." >&2
-  echo "::error::A release whose backend/migrations differ from the pinned bootstrap image needs a reviewed Terraform apply that sets bootstrap_migrate_image to an image of this commit first, then a re-run of this deploy (infra/deploy/README.md § New-release migrations)." >&2
+  echo "::error::A release whose backend/migrations or backend/crates/db/bootstrap SQL differ from the pinned bootstrap image needs a reviewed Terraform apply that sets bootstrap_migrate_image to an image of this commit first, then a re-run of this deploy (infra/deploy/README.md § New-release migrations)." >&2
   exit 1
 }
 label_of() { docker image inspect "$1" --format "{{ index .Config.Labels \"$mig_label\" }}" 2>/dev/null || true; }
