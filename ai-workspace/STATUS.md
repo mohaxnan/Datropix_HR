@@ -57,6 +57,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | ~~28~~ | DECIDED 2026-12-12 (Owner) — G6 backup deletion: option C chosen (Owner 2026-12-12): a deletion ledger (ids only, no PII) in an append-only, Object-Lock KSA bucket outside the DB and its backups, retained ≥ longest backup retention + 30 days (today 395 d), replayed after every restore before traffic. | Privacy center / DSR (wave 2) | decisions/ADR-0013 A1.8 |
 | 29 | O1 — separate `app_auth` login role for identity writes (recommended before the first external tenant) | none for v1 | decisions/ADR-0002 A2.6 |
 | ~~30~~ | DECIDED 2026-12-12 (Owner) ACCEPTED — Accept ADR-0016 SSO design (T-0097, PR #171; design only) | SSO build (later) | decisions/ADR-0016 |
+| ~~31~~ | DECIDED 2026-12-10 (Owner) ACCEPTED — ADR-0017 identity via Keycloak + CONSTRAINTS §4 amendment (Keycloak = non-Rust server #2, self-hosted KSA, pinned ≥ 26.8.2) (O-K4; O-K1–O-K3 and residuals R1–R8 accepted with the ADR) | identity build (T-0091/93/95/99 reduced; T-0102–T-0105) | decisions/ADR-0017 |
 
 ## Ready to start now (no blockers)
 
@@ -83,7 +84,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
-- 2026-12-12 — Owner direction: do not reinvent the wheel; prefer free, modifiable, interoperable components whose license cannot change on us (permissive + foundation governance). Orch chose Keycloak for identity (ADR-0017 PROPOSED, #183); T-0091 paused; build-vs-reuse license check by claude-research; local Keycloak spike by claude-devops.
+- 2026-12-12 — Owner direction: do not reinvent the wheel; prefer free, modifiable, interoperable components whose license cannot change on us (permissive + foundation governance). Orch chose Keycloak for identity (ADR-0017 ACCEPTED by the Owner 2026-12-10 with CONSTRAINTS §4 v1.7, #183 merged); T-0091 paused; build-vs-reuse license check by claude-research; local Keycloak spike by claude-devops.
 - 2026-12-12 — Owner signed off T-0090 (merged #173); accepted ADR-0002 A2 + ADR-0013 A1 (G6 option C) and ADR-0016. Open Owner item: #29 (app_auth role, before first external tenant).
 - 2026-12-11 — Owner: resume work and start Phase 2 planning/build locally. Wave 1 cards T-0090…T-0097 created.
 - 2026-12-11 — Phase 1 gate re-run (T-0016 stage 3, PR #162): G1, G4, G6 local, G7 local PASS; G3 PASS up to AWS; G2 needs branch protection (Owner); G5 + cloud parts need AWS. No engineering blocker.
