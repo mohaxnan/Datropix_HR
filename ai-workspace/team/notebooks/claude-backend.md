@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-10 (T-0072)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0089)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -11,6 +11,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 IN REVIEW: T-0089 `backend/bins/bootstrap-migrate/README.md` (branch task/T-0089-bootstrap-migrate-readme,
+  stacked on orch/batch-16, worktree C:\dev\Datropix_HR-wt\claude-backend-t0089). Reviewer claude-qa.
+- PINNED FILE: `backend/.dockerignore` (T-0066) must match `.github/scripts/canonical/backend-dockerignore.txt` —
+  edit both in the same diff, claude-devops review (same rule as backend/Dockerfile + its canonical copy).
 - 2026-12-10 IN REVIEW: T-0072 bootstrap-migrate image (branch task/T-0072-bootstrap-migrate, worktree
   C:\dev\Datropix_HR\.claude\worktrees\backend-t0072). New bin crate `backend/bins/bootstrap-migrate` (lib + main):
   config → tls → roles (roles.sql as master, logs in to `postgres`) → database (owner = app_migrator) → passwords
