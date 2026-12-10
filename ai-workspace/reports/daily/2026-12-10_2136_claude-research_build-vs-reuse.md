@@ -1,11 +1,11 @@
 # Daily report — claude-research — 2026-12-10 21:36
 
-Card: T-0100 build-vs-reuse license check (self-created from claude-orch's brief; ID may be renumbered by claude-orch).
+Card: T-0101 build-vs-reuse license check (self-created from claude-orch's brief; ID may be renumbered by claude-orch).
 Goal in one line: verify license, governance and fit of reusable components (identity, authz, admin UI, HR, workflow, generic parts) so we stop building what already exists.
 
 ## Done
 - `ai-workspace/reports/analysis/2026-12-12_build-vs-reuse.md` — §1 table (14 projects), §2 Keycloak 26.8.2 specifics, §3 generic parts, §4 CONFLICT WARNING, §5 unverified list, 50+ sources.
-- Card `tasks/review/T-0100_build-vs-reuse-license-check.md` with evidence. Notebook updated.
+- Card `tasks/review/T-0101_build-vs-reuse-license-check.md` with evidence. Notebook updated.
 
 ## CONFLICT WARNING (logged per CONSTRAINTS §2)
 Keycloak is a Java server → conflicts with CONSTRAINTS §4 (only non-Rust server = browser-runner; new major dependency needs ADR) and supersedes ADR-0002 A2 / ADR-0013 A1 / ADR-0016 identity parts. Needs an ADR + Owner written approval before a Keycloak build card. Research itself not blocked.

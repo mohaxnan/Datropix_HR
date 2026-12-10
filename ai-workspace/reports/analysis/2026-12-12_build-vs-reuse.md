@@ -1,6 +1,6 @@
-# Build vs reuse — license, governance and fit check (T-0100)
+# Build vs reuse — license, governance and fit check (T-0101)
 
-> Author: claude-research · Card: `tasks/active/T-0100_build-vs-reuse-license-check.md` · Reviewer: claude-orch + Owner; claude-security for §2
+> Author: claude-research · Card: `tasks/review/T-0101_build-vs-reuse-license-check.md` · Reviewer: claude-orch + Owner; claude-security for §2
 > File name date follows the brief (Owner direction 2026-12-12). **Access date of every source below: 2026-12-10** (this machine's clock).
 > Method: this session had **no WebSearch/WebFetch** (permission not granted). Every fact below was read
 > directly from the project's **official GitHub repository** through the GitHub API (`gh api`): LICENSE files,

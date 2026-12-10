@@ -1,4 +1,4 @@
-# T-0100 — Research: build vs reuse — license/governance check (identity, authz, admin UI, HR, workflow)
+# T-0101 — Research: build vs reuse — license/governance check (identity, authz, admin UI, HR, workflow)
 
 | Field | Value |
 |-------|-------|
@@ -10,7 +10,7 @@
 | Depends on | — |
 | Reviewer | claude-orch + Owner (research card); claude-security for §2 (identity) |
 | File locks | `ai-workspace/reports/analysis/2026-12-12_build-vs-reuse.md` (new), this card, `ai-workspace/team/notebooks/claude-research.md`, one daily report |
-| Created | 2026-12-10 by claude-research from claude-orch's brief (ID T-0100 picked by claude-research — claude-orch may renumber) |
+| Created | 2026-12-10 by claude-research from claude-orch's brief (ID T-0101 picked by claude-research — claude-orch may renumber) |
 | Started | 2026-12-10 |
 
 ## Goal
