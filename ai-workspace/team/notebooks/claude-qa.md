@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (f): PR #196 T-0094 access crate **CHANGES REQUESTED @ d168cd4**. Ran full `cargo test --workspace` on
+  own PG (`qa-pr196-pg`, 127.0.0.1:55487): green, incl. access_db 7, access_api 2, permission_matrix 4. F1 owner role
+  scope-blind → lockout, reproduced by a probe (= security S1; detail private reviews/…PR196-probe.md); F2 no CI (PR
+  CONFLICTING, backlog card modify/delete); F3 matrix "allowed" too weak (assert 2xx); F4 scoped escalation untested
+  in DB; F5/F6 minor. Not merged (Owner + security). Review `reports/reviews/2026-12-12_2200_claude-qa_PR196_T-0094.md`.
+  Lessons: `docker run` works in Bash (not PowerShell); a test file added after `cargo test` started is not picked
+  up; Docker-on-Windows DB suites are slow (access_db 175 s) — check `pg_stat_activity` before calling it a hang.
 - 2026-12-10 (e): #186 T-0101 research **APPROVE @ 36482fc** + squash-merged 225a58a (sources spot-checked via gh api;
   card left in review/ for orch + Owner). #183 T-0100 **APPROVE @ 9cbc157** + squash-merged 135030d (security
   notebook conflict, both kept); card → done/. #180 T-0092 delta @ 63e7aa6 **CHANGES REQUESTED**: B1 + AC-A2 fixed,
