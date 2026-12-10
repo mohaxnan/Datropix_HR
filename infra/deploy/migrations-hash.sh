@@ -10,7 +10,10 @@
 #
 # Usage: infra/deploy/migrations-hash.sh [migrations_dir] [bootstrap_dir]
 #        (defaults backend/migrations and backend/crates/db/bootstrap, relative to the current dir)
-# Exit 2 when a directory is missing or holds no .sql file (fail closed: an empty set never "matches").
+# Exit 2 when a directory is missing or holds no .sql file (fail closed: an empty set never "matches"), and when
+# either directory holds a symlink directly (T-0086 F3): sqlx's migrate! and include_str! FOLLOW symlinks, `find
+# -type f` does not, so a symlinked migration would be embedded but not hashed. We refuse them instead of hashing
+# their targets (no symlink is committed there; one appearing is a mistake to look at, not to accept).
 #
 # Used by build-images.sh (label org.datropix.migrations.sha256 on every image it builds) — deploy.sh compares
 # that label of the release images with the label of the Terraform-pinned bootstrap image.
@@ -21,8 +24,10 @@ boot_dir="${2:-backend/crates/db/bootstrap}"
 
 # part <dir> <name>: "<sha256>  <name>/<file>" for each *.sql directly in <dir>, byte order
 part() {
-  local dir="$1" name="$2" list
+  local dir="$1" name="$2" list links
   [ -d "$dir" ] || { echo "migrations-hash: no directory $dir" >&2; exit 2; }
+  links=$(cd "$dir" && find . -mindepth 1 -maxdepth 1 -type l -print)
+  [ -z "$links" ] || { printf 'migrations-hash: symlink(s) directly in %s (sqlx follows them, the hash would not):\n%s\n' "$dir" "$links" >&2; exit 2; }
   list=$(cd "$dir" && find . -mindepth 1 -maxdepth 1 -type f -name '*.sql' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
   [ -n "$list" ] || { echo "migrations-hash: no .sql file directly in $dir" >&2; exit 2; }
   sed "s|  \./|  $name/|" <<<"$list"

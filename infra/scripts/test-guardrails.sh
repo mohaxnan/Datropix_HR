@@ -834,6 +834,39 @@ expect 1 "G13 h role-passwords ARN in a local" "$d"; rm -rf "$d"
 d=$(fresh); printf '\noutput "app_secret_arns_copy" {\n  value = module.platform.app_secret_arns\n}\n' >> "$d/envs/staging/outputs.tf"
 expect 0 "G13 h neutral: another outputs.tf value line" "$d"; rm -rf "$d"
 
+# T-0086 F1: more same-class indirections. Each (p*) seed passes the T-0071 G13 h.
+# (p1) the secret-version resource (its .arn is the secret ARN)
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "ver" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = [aws_secretsmanager_secret_version.db_role_passwords.arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h Allow on the role-passwords secret version" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nlocals {\n  dbu = aws_secretsmanager_secret_version.app_database_url.arn\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h another bootstrap secret version in a local" "$d"; rm -rf "$d"
+
+# (p2) a `value =` line in an outputs.tf that is NOT inside an output block
+d=$(fresh); printf '\nlocals {\n  value = module.platform.db_role_passwords_secret_arn\n}\n' >> "$d/envs/staging/outputs.tf"
+expect 1 "G13 h outputs.tf value line outside an output block" "$d"; rm -rf "$d"
+
+# (p3) a new module output (name not in the fixed list) used by an env policy
+d=$(fresh); printf '\noutput "rp_arn2" {\n  value = aws_secretsmanager_secret.db_role_passwords.arn\n}\n' >> "$d/modules/platform/outputs.tf"
+printf '\ndata "aws_iam_policy_document" "newout" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = [module.platform.rp_arn2]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G13 h env policy over a new module output of the role passwords" "$d"; rm -rf "$d"
+
+# (p4) a wildcard secret ARN that covers <name>/db/role-passwords, with an interpolated or a literal env prefix
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "wdb" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = ["arn:${local.partition}:secretsmanager:*:*:secret:${local.name}/db/*"]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h wildcard secret ARN over db/*" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "wenv" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = ["arn:aws:secretsmanager:me-central-1:000000000000:secret:dxhr-staging-*"]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G13 h wildcard secret ARN over every env secret" "$d"; rm -rf "$d"
+
+# (p5) the secret version's secret_id
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "sid" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = [aws_secretsmanager_secret_version.db_role_passwords.secret_id]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h Allow on the role-passwords secret version secret_id" "$d"; rm -rf "$d"
+
+# neutral: a wildcard secret ARN that cannot cover a bootstrap-only name, and a new harmless module output
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "wok" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = ["arn:${local.partition}:secretsmanager:*:*:secret:${local.name}/connectors/jisr-*"]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+printf '\noutput "files_bucket_copy" {\n  value = aws_s3_bucket.files.id\n}\n' >> "$d/modules/platform/outputs.tf"
+expect 0 "G13 h neutral: connectors wildcard ARN and a harmless new module output" "$d"; rm -rf "$d"
+
 # T-0075 G14: ECR repositories (immutable, scanned, KMS, lifecycle) incl. bootstrap-migrate, which is never a service.
 d=$(fresh); sed -i 's/image_tag_mutability = "IMMUTABLE"/image_tag_mutability = "MUTABLE"/' "$d/modules/platform/ecs.tf"
 expect 1 "G14 ECR repository with mutable tags" "$d"; rm -rf "$d"
