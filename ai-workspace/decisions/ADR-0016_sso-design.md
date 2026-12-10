@@ -1,6 +1,6 @@
 # ADR-0016 — SSO design: Microsoft Entra ID and Google Workspace (design now, build later)
 
-**Date:** 2026-12-10
+**Date:** 2026-12-11 (aligned with the card's creation date; first drafted under a session clock reading 2026-12-10)
 **Status:** PROPOSED
 **Proposed by:** claude-security (card T-0097)   **Decided by:** Owner
 **Reviewers:** claude-qa + claude-backend
@@ -25,7 +25,11 @@
 1. **OpenID Connect only**, Authorization Code flow with **PKCE (S256)**, confidential client. No implicit or hybrid
    flow, no ROPC, no SAML in the first SSO build (SAML = later ADR if a customer needs it).
 2. Providers in scope: **Microsoft Entra ID** (v2.0 endpoints) and **Google Workspace** (Google OIDC). Consumer
-   accounts (personal Microsoft accounts, `@gmail.com`) are **not accepted** for SSO.
+   accounts (personal Microsoft accounts, `@gmail.com`) are **not accepted** for SSO. How they are recognised is
+   provider-specific (D6.5): Google consumer and Workspace tokens share the **same issuer**, so a Google consumer token
+   is rejected because its `hd` claim is **missing** (or differs from `idp_tenant`), not by issuer; a personal
+   Microsoft account is rejected because its `tid` is the consumer directory, which can never equal a connection's
+   `idp_tenant`.
 3. **Platform-owned app registrations**: one Datropix app per provider (Entra: multi-tenant app the customer's admin
    consents to; Google: one OAuth client). The customer does not create or hand us a client secret, so no customer
    secret is stored for SSO (rules 17/25 stay trivially satisfied). Our client credential lives in the secret store;
@@ -53,6 +57,14 @@ Rules:
   pattern). Every change is audited and raises the spec §9 security alert ("integration secret change" class).
 - A domain may be **verified for discovery by at most one tenant** at a time. A verified domain is evidence for
   discovery and JIT only — it never authorises linking by itself (D3).
+- **Domain re-verification:** the DNS TXT record is re-checked periodically (default every 30 days) and again when JIT
+  is turned on. A failed re-check starts a short grace period (default 7 days, OWNER alerted); if it still fails the
+  domain becomes unverified (discovery and JIT stop for it; existing links are untouched).
+- **Domain changing hands:** a second tenant can claim a domain only after the first claim has become unverified
+  (failed re-check) or been released; there is no "take over" path. Disputes go to the platform admin (audited).
+- **"Already claimed" answer:** a tenant trying to verify a domain another tenant holds gets a generic "this domain
+  cannot be verified for your company — contact support" answer that **never names or hints at the other tenant**
+  (no tenant enumeration, T-0040 TM-27).
 - IdP endpoints (authorize, token, JWKS) come from a **built-in allow-list per provider**. No tenant-supplied URL is
   ever fetched (no SSRF surface).
 
@@ -71,13 +83,22 @@ Rules:
    entering B uses B's own login method. Consequence: tenant B's IdP admin can never reach tenant A.
 4. The global `User` record (password, MFA, e-mail, global status) is **never changed** by an SSO login, a link or an
    unlink (keeps T-0040 AC-U1 / G3). IdP-side e-mail changes are logged as a mismatch, not copied.
+5. **"Verified e-mail" — per provider.** Wherever this ADR says *verified* e-mail (L2, D4), it means:
+   - **Google:** `email_verified = true` **and** `hd = idp_tenant` **and** the e-mail's domain is in the connection's
+     `verified_domains`.
+   - **Entra:** the `email` claim is admin-set and **not** verified by default, so the claim alone never counts. It
+     counts as verified only if its domain is in the connection's `verified_domains` (DNS-proven by this tenant, D2).
+     A provider-side domain-verified signal (e.g. an Entra optional claim) may be added as an extra condition once
+     confirmed against current Microsoft docs at build time — never as a replacement for `verified_domains`.
+   - Outside these conditions the e-mail is a display hint only: L2 via SSO is refused (the invitee accepts by
+     password first, then uses L1), and JIT does not run.
 
 **Linking paths (exhaustive):**
 
 | Path | Who | Requirements |
 |------|-----|-------------|
-| L1 Self-link | the member, from *My account* in tenant T | logged into T + fresh re-auth (password + MFA, ≤ 5 min); then IdP round trip through T's connection; link created on success |
-| L2 Invite acceptance | invitee of tenant T where T has an active connection | invite valid (T-0040 AC-I2); IdP round trip through T's connection; IdP returns a **verified** e-mail equal to the invite e-mail. If a global user with that e-mail **already exists**, acceptance additionally requires that account's own login + MFA once (T-0040 AC-I3 / TM-32) — the invite never attaches an existing identity on e-mail match alone |
+| L1 Self-link | the member, from *My account* in tenant T | logged into T + fresh re-auth (D5 re-auth rule: password + MFA, or for an SSO-only user a fresh IdP round trip + TOTP; ≤ 5 min); then IdP round trip through T's connection; link created on success |
+| L2 Invite acceptance | invitee of tenant T where T has an active connection | invite valid (T-0040 AC-I2); IdP round trip through T's connection; IdP returns a **verified** e-mail (per-provider rule, D3.5) equal to the invite e-mail. If a global user with that e-mail **already exists**, acceptance additionally requires that account's own login + MFA once (T-0040 AC-I3 / TM-32) — the invite never attaches an existing identity on e-mail match alone |
 | L3 JIT | see D4 | only when no global user has that e-mail |
 
 **Unlink:** by the member (re-auth) or by the tenant OWNER/HR_ADMIN of **that tenant** (it is a membership attribute,
@@ -99,7 +120,8 @@ revokes that member's sessions in that tenant.
   - every JIT membership is audited and listed for the OWNER (daily digest; immediate alert if > N per hour, N a
     setting with a platform cap).
 - **Deprovisioning** (no SCIM in the first build): an IdP-disabled person cannot start a new session; an existing
-  session lives at most to its absolute timeout (≤ 12 h default, T-0040 AC-S6 bounds). The OWNER deactivates the
+  session lives at most to **the tenant's absolute session timeout** (12 h default, at most 24 h — the platform bound
+  of T-0040 AC-S6). The OWNER deactivates the
   membership for an immediate stop. SCIM = later ADR.
 
 ### D5. MFA when SSO is used
@@ -111,6 +133,18 @@ revokes that member's sessions in that tenant.
   claim, exact mechanism to be verified against current Microsoft docs at build time). If the signal is absent the
   login falls back to our TOTP — never to "no MFA". Google Workspace does not provide a dependable per-login MFA
   claim → our TOTP is always required for Google SSO users under an MFA policy.
+- **Users without a password (SSO-only, e.g. created by JIT):**
+  - *Re-auth* (wherever this ADR or T-0040 AC-M5 says "re-auth (password + MFA)"): for an SSO-only user it is a **fresh
+    IdP round trip through the same connection** (forced re-authentication at the IdP; `auth_time` ≤ 5 min checked)
+    **plus our TOTP**. Never the IdP round trip alone.
+  - *First-login TOTP enrolment* under an MFA policy happens right after the SSO callback; this means the customer's
+    IdP admin effectively decides who enrols our second factor for that membership. **Accepted only because JIT gives
+    EMPLOYEE (scope SELF) and nothing else.** The enrolment is marked `idp_bootstrapped`. Before such a membership is
+    given any role above EMPLOYEE, the person must prove mailbox ownership through the global password-set/reset flow
+    (sets a global password) **and re-enrol TOTP**; the role change is refused until then.
+  - *Setting a global password later:* allowed, only through the normal global forgot/reset flow (mailbox proof,
+    T-0040 rules). The password then becomes a normal global credential, e.g. for entering other tenants by their own
+    login methods; reset never clears MFA and never touches the SSO link.
 - Recovery codes and break-glass rules from T-0040 (AC-M3, AC-R5, AC-B1) apply unchanged. Password reset never clears
   MFA and never removes an SSO link.
 
@@ -120,7 +154,9 @@ revokes that member's sessions in that tenant.
    unknown domain simply continues to the password form.
 2. API creates a server-side **SSO login state** (pre-tenant store from T-0040 G1): random `state` (≥ 128 bits) and
    `nonce`, PKCE verifier, connection id, created_at; **single use, TTL ≤ 10 min**, bound to the browser's pre-session
-   cookie.
+   cookie. Storage: `state` is stored only as a **hash** (SHA-256) and the row is looked up by that hash; the PKCE
+   verifier and `nonce` are stored **in clear** (the API must read them for the code exchange and nonce check) for at
+   most the 10-min TTL; the row is **deleted on use** (success or failure) and expired rows are swept.
 3. Redirect to the allow-listed authorize endpoint. `redirect_uri` is an exact, pre-registered value built from the
    **configured base URL** (T-0040 AC-I5), never from the request `Host`.
 4. The IdP returns to a **web route** (not an API route). The SPA immediately removes `code`/`state` from the URL
@@ -131,7 +167,8 @@ revokes that member's sessions in that tenant.
    `kid`, fetched only from the allow-listed host); `alg` allow-list (asymmetric only, never `none`/HS*); `iss` equals
    the connection's expected issuer (for the multi-tenant Entra app the issuer is checked per `tid`, not accepted
    because the signature verifies); `aud` = our client id (and `azp` if present); `exp`/`iat`/`nbf` with ≤ 5 min skew;
-   `nonce` matches; Entra `tid` = `idp_tenant`, Google `hd` = `idp_tenant`; consumer-account issuers rejected.
+   `nonce` matches; Entra `tid` = `idp_tenant`, Google `hd` present and = `idp_tenant`; consumer accounts rejected
+   (Google: missing `hd`, not by issuer; Microsoft: consumer `tid` — see D1.2).
 6. Lookup (issuer, subject) through a **narrow definer function** (new A1.3 door, minimal columns) → membership.
    No link → invite/JIT rules (D3/D4) or a neutral failure.
 7. Session creation follows the existing rules unchanged: tenant taken from the membership row (AC-T1), new token on
@@ -154,7 +191,11 @@ revokes that member's sessions in that tenant.
   is PII and follows the logging rule of T-0040 AC-A7.
 - PDPL: we receive from the customer's IdP only subject id, e-mail, display name. We store subject + issuer (link) and
   keep e-mail only on the global user as today. The IdP is the customer's own system, not our sub-processor; the
-  data map gains `membership_external_identity` (PII: subject id). The authorize/token exchange runs against Microsoft
+  data map gains `membership_external_identity` (PII: subject id).
+- **Classification of `membership_external_identity.subject`:** PII (pseudonymous identifier), stored **in clear**,
+  not field-encrypted under ADR-0013. Reason: it is the lookup key (encryption would need a blind index on every
+  login) and it is an opaque per-directory id that identifies a person only together with the customer's own IdP.
+  Protected by RLS and storage encryption at rest; never logged. Listed in the PDPL data map. The authorize/token exchange runs against Microsoft
   and Google global endpoints — flagged for the PDPL checklist (cross-border transfer review) before the first build.
 
 ### D8. Prerequisites before any SSO build card starts
@@ -170,18 +211,23 @@ revokes that member's sessions in that tenant.
 - **SSO-2** An assertion from connection B never yields a session in tenant A (test with one global user in A and B,
   two connections).
 - **SSO-3** Every ID-token check in D6.5 has a negative test (wrong iss, wrong aud, wrong tid/hd, expired, bad nonce,
-  reused state, missing PKCE, unknown kid, `alg` not allowed, consumer issuer).
+  reused state, missing PKCE, unknown kid, `alg` not allowed, **Google token without `hd`**, Entra consumer `tid`).
 - **SSO-4** Invite to an existing global e-mail cannot be accepted via SSO without that account's login + MFA.
 - **SSO-5** JIT off by default; when on, creates EMPLOYEE only, never attaches an existing global user.
 - **SSO-6** Under an MFA policy the SSO callback returns only a pending-MFA ticket; Google SSO always requires our TOTP;
   Entra "trust IdP MFA" falls back to TOTP when the MFA claim is missing.
 - **SSO-7** `REQUIRED` mode refuses password login into that tenant except break-glass OWNER accounts; other tenants
   of the same user are unaffected.
-- **SSO-8** No IdP token, code, verifier, state or nonce appears in DB (beyond the hashed/short-lived state row), logs
-  or audit (pattern scan, as AC-A7).
+- **SSO-8** No IdP token, code, verifier, state or nonce appears in DB, logs or audit (pattern scan, as AC-A7) —
+  except the SSO login-state row: `state` stored only as a hash and looked up by hash, verifier + nonce in clear for
+  ≤ 10 min, row deleted on use and swept on expiry (test: row gone after callback; expired row unusable and removed).
 - **SSO-9** Connection/mode/JIT changes need OWNER + re-auth and raise an alert; tenant admins cannot alter global
   identity fields through any SSO path.
 - **SSO-10** Isolation suite (T-0041) covers `sso_connection` and `membership_external_identity` via API and SQL.
+- **SSO-11** SSO-only user: re-auth = fresh IdP round trip (`auth_time` ≤ 5 min) + TOTP; an `idp_bootstrapped`
+  membership cannot get a role above EMPLOYEE until a mailbox-proved password set + TOTP re-enrolment.
+- **SSO-12** Entra `email` without a verified domain never counts as verified (L2 refused, no JIT); verifying an
+  already-claimed domain returns the generic answer naming no tenant; a failed DNS re-check unverifies after grace.
 
 ## Alternatives considered
 - **Link on the global user (user ↔ external identity)** — rejected: the IdP belongs to one customer; a global link

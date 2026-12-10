@@ -8,8 +8,8 @@
 | Status | BACKLOG |
 | Priority | P1 |
 | Depends on | T-0090 |
-| Reviewer | claude-qa + claude-security |
-| File locks | `backend/crates/tenancy/**`, `backend/crates/audit/**` (new), `backend/bins/api/src/routes/{tenancy,audit}*` (new), `backend/Cargo.toml` (members lines only), `backend/bins/api/src/openapi.rs` + contract file (new paths only) |
+| Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |
+| File locks | `backend/crates/tenancy/**`, `backend/crates/audit/**` (new); creates EMPTY member crates `access` and `identity` too, so later cards need no `backend/Cargo.toml` lock; `backend/Cargo.toml` (members), `backend/bins/api/src/routes.rs`, `backend/bins/api/src/middleware.rs`, `backend/bins/api/src/openapi.rs`, `contracts/openapi.yaml` — hot spots, held by this card while ACTIVE |
 | Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
 
 ## Goal
@@ -23,8 +23,12 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - [ ] Audit log read API with filters actor/entity/date, paginated
 - [ ] Permission checks call the `access` interface (stub trait until T-0094 lands; no UI-only security)
 - [ ] OpenAPI updated; contract check green; unit + DB integration tests; clippy -D warnings
+- [ ] All T-0040 threat model `ai-workspace/reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md` §3 ACs under D2.5 apply (AC-A1–A7; AC-A2: a forced audit failure rolls back the mutation)
+- [ ] Permission checks call the `access` trait behind a deny-all default; the trait itself is defined by T-0094 (serial: T-0094 starts after this card merges)
+- [ ] Until wave 2 alerts/outbox exist, a security alert = an audit row with category `security_alert`
 - [ ] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md
 - [ ] Synthetic data only; nothing applied to AWS
 
 ## Log
 - 2026-12-11 claude-orch: card created
+- 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)

@@ -7,9 +7,9 @@
 | Owner | claude-db |
 | Status | BACKLOG |
 | Priority | P1 |
-| Depends on | T-0090 |
-| Reviewer | claude-qa + claude-security |
-| File locks | `backend/migrations/0011_*.sql` … `0012_*.sql` (new), `backend/crates/db/tests/**` (new files only), `backend/migrations/README.md` (rows) |
+| Depends on | T-0090, T-0098 (ADR-0002 A2 + ADR-0013 amendment) |
+| Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |
+| File locks | `backend/migrations/0011_*.sql` … `0012_*.sql` (new), `backend/crates/db/tests/**` (new files only), `backend/migrations/README.md` + `AREA.md` (rows), `backend/crates/db/SYSTEM_FUNCTIONS.md` (rows) |
 | Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
 
 ## Goal
@@ -23,8 +23,14 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - [ ] Pre-login lookups only through SECURITY DEFINER functions owned by app_definer (pattern of 0004); no raw table grant to app_user for pre-tenant reads
 - [ ] Reset/role-change can revoke all sessions of a user in one call
 - [ ] SQL tests: tokens single-use, expired tokens refused, no plaintext secret column
+- [ ] All T-0040 threat model `ai-workspace/reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md` §3 ACs under D2.3 (login, MFA/recovery, invite, reset) that concern the schema apply: AC-L1/L2, AC-M1 (pending-MFA ticket state), AC-M2 (TOTP replay), AC-S3 (hashed session token), AC-R1–R3, AC-A6 (pre-tenant security events)
+- [ ] Reset token TTL 30 min; invite token bound to (tenant, email, role)
+- [ ] Global-state WRITES only through definer functions (failed-login counter, lockout, password set, token consume); runtime roles have no write on global tables
+- [ ] Throttle/lockout keyed per account AND per source, not per user only
+- [ ] One definer call revokes a user's sessions in ALL tenants (reset, credential change)
 - [ ] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md
 - [ ] Synthetic data only; nothing applied to AWS
 
 ## Log
 - 2026-12-11 claude-orch: card created
+- 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)

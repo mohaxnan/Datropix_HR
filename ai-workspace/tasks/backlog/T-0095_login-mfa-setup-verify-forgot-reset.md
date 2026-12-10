@@ -22,8 +22,11 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - [ ] Recovery codes shown once with copy/download and a clear warning
 - [ ] No credential stored in localStorage/sessionStorage; cookie session only; CSRF token sent on mutations
 - [ ] Unit tests + E2E happy path and lockout path in tests/e2e against the local stack
+- [ ] All T-0040 threat model `ai-workspace/reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md` §3 ACs under D2.7 apply, incl. AC-C3 (Origin check + pre-session CSRF on login) and AC-C4 (security headers)
+- [ ] E2E files under `tests/e2e/**` need claude-qa sign-off (OWNERSHIP `tests/**`)
 - [ ] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md
 - [ ] Synthetic data only; nothing applied to AWS
 
 ## Log
 - 2026-12-11 claude-orch: card created
+- 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)

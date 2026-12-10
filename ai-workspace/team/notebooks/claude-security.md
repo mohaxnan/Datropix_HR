@@ -18,6 +18,11 @@
   connection trusts that issuer. Review notes `reports/security/2026-12-10_2030_T-0097_identity-cards-vs-T-0040.md`;
   PR #169 comment 7593509520 lists T-0040 ACs missing from T-0091/T-0093/T-0094. G1–G7 still open — chase with orch.
   Unowned: AC-T4 platform-admin principal, AC-B1 break-glass runbook.
+  2026-12-11: claude-qa APPROVED @ fbeec0f with minors m1–m8 → all applied (SSO-only re-auth, `idp_bootstrapped` TOTP,
+  per-provider verified e-mail, Google consumer = missing `hd`, state row storage, domain re-verify, subject in clear,
+  ≤ 24 h deprovisioning); main merged (card conflict). Worktree now `.claude/worktrees/sec-t0097` (the `-wt` path is
+  blocked for git/diff in this session type). Still needs claude-backend sign-off; Owner ACCEPT later.
+  Lesson: "verified e-mail" means different things per IdP — always write it per provider.
 - T-0009 security review done (2026-12-07) + re-review (2026-12-08, PR #1 @ 40cfad0): **APPROVED**.
   S1/S4/S5/S6 verified fixed; S2/S3/S7/S8 open in T-0036; new INFO I6–I8 → issue 2026-12-08_1300_t0036-add-i6-i8.
   Full report + repro: PRIVATE repo `ai-workspace/reports/security/2026-12-07_T-0009_security-review.md`.

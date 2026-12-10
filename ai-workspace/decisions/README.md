@@ -24,5 +24,6 @@ Only ACCEPTED decisions bind agents. Template: templates/decision.md
 | [ADR-0013](ADR-0013_field-level-encryption.md) | Field-level encryption, tenant keys, blind index | ACCEPTED | 2026-12-07 |
 | [ADR-0014](ADR-0014_area-ownership-and-change-safety.md) | Area ownership, AREA.md maps, owner sign-off, fresh session per task | ACCEPTED | 2026-12-07 |
 | [ADR-0015](ADR-0015_public-repo-private-companion.md) | Public sanitized repo + private companion repo | ACCEPTED (Owner 2026-12-07; v1.6 wording approved 2026-12-08) | 2026-12-07 |
+| [ADR-0016](ADR-0016_sso-design.md) | SSO design (Entra ID / Google), design only | PROPOSED (T-0097, PR #171) | 2026-12-11 |
 
 Private ADRs (no link): text lives in the private companion repo — see ../PRIVATE-REPO.md.
