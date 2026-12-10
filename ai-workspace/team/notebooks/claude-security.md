@@ -359,3 +359,11 @@
   prod alert hold. N2: further G13 text-guard residuals (same class, not blocking), folded into T-0079; handed to
   orch. Static reading only (probe run not approved). Detail: private 6c62092.
 - Lesson: test every form the normaliser skips, not only the ones it rewrites.
+- 2026-12-11: **#173 T-0090 (schema A 0008–0010) CHANGES REQUESTED @ b2d8362** (comment 7593962975). R1: role_code
+  not FK-checked when role_id NULL (MATCH SIMPLE) → dangling/re-attaching role assignments; add
+  `(tenant_id, role_code) → roles`. R2: PR card behind main's card (company-profile decision + D2.4/D2.5 mapping).
+  RLS, audit append-only (user+worker+definer, owner trigger), grants, oracles all hold. N1–N7 for later cards.
+  Static + CI only (docker run not approved). Report: reports/security/2026-12-11_2359_pr173-t0090-schema-a.md.
+- Lesson: a composite FK that includes a nullable column checks nothing when that column is NULL (MATCH SIMPLE).
+  "role_id must agree with role_code" ≠ "role_code must exist". Always ask what the FK enforces for the NULL case.
+- Lesson: compare the PR's card with the card on main — orch may have added ACs after the branch was cut.
