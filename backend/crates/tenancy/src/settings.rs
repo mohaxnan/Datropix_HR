@@ -418,8 +418,21 @@ pub(crate) async fn load_stored(tx: &mut TenantTx) -> Result<Stored, AppError> {
     to_stored(rows)
 }
 
-/// Same as [`load_stored`], locking the stored rows until the transaction ends (writers).
+/// Class key (first half) of the per-tenant advisory lock that serializes settings writers. The
+/// second half is `hashtext(tenant_id::text)`; a hash collision only serializes two tenants.
+pub const SETTINGS_WRITE_LOCK_CLASS: i32 = 0x5e77_0001;
+
+/// Same as [`load_stored`] for writers: first takes the tenant's settings write lock (held until
+/// the transaction ends), so concurrent writers run one after the other and each validates the
+/// cross-setting rules (e.g. week start is not a weekend day) against the latest committed values.
+/// `FOR UPDATE` alone is not enough: a key still at its default has no row to lock.
 pub(crate) async fn load_stored_for_update(tx: &mut TenantTx) -> Result<Stored, AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::uuid::text))")
+        .bind(SETTINGS_WRITE_LOCK_CLASS)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("lock settings"))?;
     let rows =
         sqlx::query("SELECT key, value FROM tenant_settings WHERE tenant_id = $1 FOR UPDATE")
             .bind(tx.tenant().tenant_id.as_uuid())

@@ -286,6 +286,83 @@ async fn settings_have_defaults_and_updates_are_typed_validated_and_audited() {
 }
 
 #[tokio::test]
+async fn concurrent_settings_writers_cannot_break_cross_setting_rules() {
+    // PR #180 QA #2: each change alone is valid against the defaults (week start 7, weekend
+    // [5, 6]); together they make week start a weekend day. The per-tenant write lock makes
+    // the second writer re-validate against the first one's commit.
+    let db = TestDb::create().await;
+    let owner = tenant(&db, "Synthetic Race").await;
+    let allow = AllowAll;
+    let (first, second) = (caller(owner, &allow), caller(owner, &allow));
+
+    // Hold the tenant's settings write lock so both writers queue up behind it.
+    let mut blocker = db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::uuid::text))")
+        .bind(settings::SETTINGS_WRITE_LOCK_CLASS)
+        .bind(owner.tenant.tenant_id.as_uuid())
+        .execute(&mut *blocker)
+        .await
+        .unwrap();
+
+    let weekend_meta = meta();
+    let week_start_meta = meta();
+    let weekend_change = [change(settings::WEEKEND_DAYS, Some(json!([5, 6, 1])))];
+    let week_start_change = [change(settings::WEEK_START, Some(json!(1)))];
+    let (a, b, queued) = tokio::join!(
+        settings::update_settings(db.app_user(), &first, &weekend_meta, &weekend_change),
+        settings::update_settings(db.app_user(), &second, &week_start_meta, &week_start_change),
+        async {
+            // Release only once both writers wait on the lock (without the lock they never do;
+            // the race itself is then timing-dependent, so this is the deterministic check).
+            let mut queued = false;
+            for _ in 0..250 {
+                let waiting: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
+                     AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+                     AND classid::bigint = $1",
+                )
+                .bind(i64::from(settings::SETTINGS_WRITE_LOCK_CLASS))
+                .fetch_one(db.migrator())
+                .await
+                .unwrap();
+                if waiting == 2 {
+                    queued = true;
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            blocker.commit().await.unwrap();
+            queued
+        }
+    );
+
+    assert!(
+        queued,
+        "both writers must wait on the tenant's settings write lock"
+    );
+    let outcomes = [a.is_ok(), b.is_ok()];
+    assert_eq!(
+        outcomes.iter().filter(|ok| **ok).count(),
+        1,
+        "exactly one writer wins: {outcomes:?}"
+    );
+    let error = a.err().or(b.err()).unwrap();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+
+    let mut tx = db.app_user().begin_tenant(&owner.tenant).await.unwrap();
+    let typed = tenancy::current_settings(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        !typed.weekend_days.contains(&typed.week_start),
+        "week start {} is a weekend day {:?}",
+        typed.week_start,
+        typed.weekend_days
+    );
+    assert_eq!(audit_rows(&db, &owner).await.len(), 1);
+    db.drop_database().await;
+}
+
+#[tokio::test]
 async fn a_failed_audit_insert_rolls_the_mutation_back() {
     // T-0040 AC-A2: the change and its audit row commit together or not at all.
     let db = TestDb::create().await;

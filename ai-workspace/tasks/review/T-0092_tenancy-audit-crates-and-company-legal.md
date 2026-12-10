@@ -67,7 +67,14 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   (one row per changed key, same tx, same before/after) — `settings::audit_action`. Every change counts, not only
   weakening ones (simple, no judgement in code). No other mutation of this card is a spec §9 alert.
 - D9 **Permission codes** (seeded by T-0094, issue F8): `platform.company.read/update`, `platform.settings.read/update`,
-  `platform.audit.read`. Permission is checked FIRST (before validation) so a denied caller learns nothing.
+  `platform.audit.read`. Permission is checked before any stored data is read or written, so a denied caller learns
+  nothing about the company's data. (Parsing of the request itself — e.g. a list cursor/filter — may run before the
+  check; it only echoes the caller's own input. QA #180 #3.)
+- D11 **Settings writers are serialized per tenant** (QA #180 #2): every settings/profile write takes
+  `pg_advisory_xact_lock(SETTINGS_WRITE_LOCK_CLASS, hashtext(tenant_id))` before loading the stored values, then
+  validates the cross-setting rules (week start not a weekend day, idle ≤ absolute) against the latest committed
+  state. `FOR UPDATE` alone missed keys still at their default (no row). Transaction-scoped: released at
+  commit/rollback, no leak; a hash collision only serializes two tenants' settings writes.
 - D10 **Lock additions** (new files only, no overlap): `backend/crates/access/**`, `backend/crates/identity/**`,
   `backend/bins/api/src/{auth.rs,lib.rs,routes/tenancy.rs,routes/audit.rs}`, `backend/bins/api/{Cargo.toml,AREA.md}`,
   `backend/bins/api/tests/tenancy_api.rs`, `backend/Cargo.lock`, `backend/README.md`, `packages/api-client/src/*`
@@ -114,6 +121,15 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
    check`: "Contract check OK … client up to date". Full `--workspace` run not repeated (only tenancy/contract text
    changed); CI covers it.
 
+6. Fix round 2 (2026-12-10, QA #180 #2 settings race; Postgres 17 container `backend-t0092fix-pg` on
+   127.0.0.1:55432): new `tenancy_db.rs::concurrent_settings_writers_cannot_break_cross_setting_rules` — a third
+   connection holds the tenant lock, two writers (`weekend_days` [5,6,1] ‖ `week_start` 1, each valid alone) are
+   started together; the test asserts both queue on the lock (pg_locks), exactly one succeeds, the other gets
+   VALIDATION_FAILED/INCONSISTENT, the final state keeps week start off the weekend, one audit row. Negative check:
+   with the lock statement removed the test FAILS ("both writers must wait…"). `cargo test --workspace`: all green,
+   0 failed (tenancy_db 8/8). `cargo clippy --workspace --all-targets --all-features -D warnings` clean;
+   `cargo fmt --all` clean. No contract change.
+
 Not verified locally: CI run on the PR head (after push). New dependencies: none (utoipa feature `uuid` enabled).
 
 ## Log
@@ -125,3 +141,5 @@ Not verified locally: CI run on the PR head (after push). New dependencies: none
   (unit `session_bounds_follow_spec_g4`, DB 61/1441 refused, 60/1440 accepted); N2 legal-entity update added to the
   AC-A2 rollback test; N4 orch decision → `security.*` changes audited as `security_alert.setting.update` (D8).
   N1/N3/N5 not in scope (N3/N5 → T-0093). Stays REVIEW.
+- 2026-12-10 claude-backend: fix round 2 (claude-qa #180 @ 63e7aa6): #2 per-tenant settings write lock (D11) +
+  concurrency test; #3 D9 reworded. #5 (tick CI/sign-offs) left for after sign-offs. Stays REVIEW.
