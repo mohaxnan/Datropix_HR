@@ -53,6 +53,18 @@ fn valid_host(host: &str) -> bool {
         && !host.starts_with(['.', '-'])
 }
 
+/// Databases the bootstrap must never touch (T-0076): the maintenance db, the two templates (a role or
+/// schema created in `template1` is copied into every later database) and the RDS admin db.
+/// Case-insensitive on purpose: a quoted `"Postgres"` is a different database, but no real target looks
+/// like that, so a near-miss is treated as a mis-set URL.
+const SYSTEM_DATABASES: [&str; 4] = ["postgres", "template0", "template1", "rdsadmin"];
+
+fn is_system_database(name: &str) -> bool {
+    SYSTEM_DATABASES
+        .iter()
+        .any(|system| name.eq_ignore_ascii_case(system))
+}
+
 pub fn parse(raw: &str) -> Result<Target, Failure> {
     let url = Url::parse(raw.trim()).map_err(|_| bad("is not a valid URL"))?;
     if !matches!(url.scheme(), "postgres" | "postgresql") {
@@ -70,6 +82,9 @@ pub fn parse(raw: &str) -> Result<Target, Failure> {
     let database = decode(url.path().trim_start_matches('/'))?;
     if database.is_empty() || database.contains('/') {
         return Err(bad("must name the database"));
+    }
+    if is_system_database(&database) {
+        return Err(bad("must not name a system database"));
     }
     if decode(url.username())? != db::roles::MIGRATOR {
         return Err(bad("must log in as app_migrator"));
@@ -150,6 +165,38 @@ mod tests {
         err("postgres://app_migrator:p@h1,h2/d");
         err("postgres://app_migrator:p@h/d#x");
         err("not a url");
+    }
+
+    #[test]
+    fn refuses_system_databases() {
+        for name in [
+            "postgres",
+            "template0",
+            "template1",
+            "rdsadmin",
+            "POSTGRES",
+            "Template0",
+            "TEMPLATE1",
+            "RdsAdmin",
+            // Percent-encoded spelling decodes to the same name.
+            "%70ostgres",
+        ] {
+            let e = err(&OK.replace("/datropix?", &format!("/{name}?")));
+            assert_eq!(
+                e, "DATABASE_MIGRATOR_URL must not name a system database",
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn allows_names_that_only_resemble_system_databases() {
+        for name in ["datropix", "postgres_app", "template2", "my-rdsadmin"] {
+            let t = parse(&OK.replace("/datropix?", &format!("/{name}?")))
+                .map_err(|f| f.to_string())
+                .unwrap();
+            assert_eq!(t.database, name);
+        }
     }
 
     #[test]
