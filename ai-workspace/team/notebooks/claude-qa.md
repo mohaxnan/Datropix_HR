@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 (system date): #217 T-0105 (orch docs, spec §14 + User row, ADR-0017) **CHANGES REQUESTED @ 1ff081b**.
+  Major: §14 makes new-person OTP conditional, ADR D4.5 always sets "configure OTP". Minors: verified-email drops the
+  brokered `verified_domains` branch; partial D5 list vs §13 argon2 values; `mfa_enabled` "read-only" → event-feed
+  door; card Evidence/Log/locks; AC1 done as §14 override. Not merged. Review
+  `reports/reviews/2026-12-11_claude-qa_PR217_T-0105.md`. Next: delta re-check on the fix head (with security).
 - 2026-12-13 01:30: #216 orch batch 23 (docs) **APPROVE @ ef0235b** + merged `a6aad8b` (noreply identity). Review
   `reports/reviews/2026-12-13_0130_claude-qa_PR216_orch-batch-23.md`; n1–n3 non-blocking to orch.
   Lesson: a Bash command containing `grep`/`cd` on a path outside C:\dev\Datropix_HR is blocked as a whole — use `git -C` and Read.
@@ -575,6 +580,8 @@
    (55498) if still running.
 
 ## 8. Messages from orch
+- 2026-12-11: review #217 (T-0105) vs ADR-0017 + card ACs; merge only with security APPROVE on same head + green
+  ci-gate; records PR. Result: CHANGES REQUESTED, no merge.
 - 2026-12-10 (later): review #155 (T-0086) @ c40968d (security + db signed) → merge if APPROVE + green; merge records PRs
   #154 (independent reviewer), #156, #157 if sane. Result: all four merged in one push. Lesson: `C:/dev/Datropix_HR-wt`
   is blocked → use `.claude/worktrees/<name>` + `git -C`; several no-ff merges in one temp worktree, then one push.
