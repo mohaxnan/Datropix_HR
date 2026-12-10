@@ -66,7 +66,10 @@ Close the text-guard gaps left after T-0062/T-0067 that do not need a Terraform 
 - `terraform test` envs/production (terraform 1.13.5, mock providers): **13 passed, 0 failed** (new asserts in
   plans_in_ksa_region). `terraform validate` monitoring: valid. `terraform fmt -check -recursive`: clean.
 - Real infra: check-guardrails passes (only the BackupServiceDataKey NOTE), with both `//infra` and `infra` roots.
-- OLD_GUARD_PROOF
+- Old-guard proof: this test file run with origin/main 4e99a48's check-guardrails.sh mounted over the new one →
+  all 15 G15 seeds and both tftest G0 seeds report "want exit 1, got 0" (passed before). The two root-path seeds
+  (":" / newline) were already caught by the old `case` test; they pin the LC_ALL=C rewrite (item 7 is the
+  locale, not a known bypass). All neutrals pass on both guards.
 - Nothing applied to AWS.
 
 ## Log
