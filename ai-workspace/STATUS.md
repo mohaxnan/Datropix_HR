@@ -16,7 +16,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 
 [NOW]   Phase 0  Groundwork & decisions        — blueprint APPROVED · research in REVIEW · legal/expert questions open (no Phase 1 blocker)
 [NOW]   Phase 1  Engineering foundation        ← OPEN: blueprint APPROVED by Owner 2026-12-07
-[WAIT]  Phase 2  Platform core
+[NOW]   Phase 2  Platform core               ← local build started 2026-12-11 (Owner); deploy waits for Phase 1 gate
 [WAIT]  Phase 3  Connectors & unified view
 [WAIT]  Phase 4  Core HR in shadow mode + comparison reports
 [WAIT]  Phase 5  Mobile app
@@ -52,14 +52,17 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | 23 | Interviews for the domain model and module specs | T-0019, T-0021 | — |
 | 24 | Legal review before any external customer | T-0003 | private repo |
 | 25 | Ask GitHub Support to purge an orphaned commit that still opens by its SHA (security detail; low risk — runtime controls cover it). Same request as the old PR #16 comment revision | — | private repo |
+| ~~26~~ | DECIDED 2026-12-11 (Owner) — exception to CONSTRAINTS #29: build and test Phase 2 locally while the Phase 1 gate waits only on AWS + Owner actions; no Phase 2 deploy before that gate closes | Phase 2 | PHASE2_PLATFORM_CORE.md |
 
 ## Ready to start now (no blockers)
 
 | Card | Role |
 |------|------|
-| — | All Phase 1 work that needs neither AWS nor the Owner is merged |
+| T-0090 Phase 2 schema A (tenancy, access, audit) | claude-db |
+| T-0097 SSO ADR (PR #171) | claude-security |
+| T-0098 ADR-0002 A2 + ADR-0013 amendment | claude-security + claude-db |
 
-Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 2 starts after the Phase 1 gate.
+Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 2 is built locally now; its deploy waits for the Phase 1 gate.
 
 ## Active work
 
@@ -76,6 +79,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-11 — Owner: resume work and start Phase 2 planning/build locally. Wave 1 cards T-0090…T-0097 created.
 - 2026-12-11 — Phase 1 gate re-run (T-0016 stage 3, PR #162): G1, G4, G6 local, G7 local PASS; G3 PASS up to AWS; G2 needs branch protection (Owner); G5 + cloud parts need AWS. No engineering blocker.
 - 2026-12-11 — Phase 1 hardening merged (T-0059…T-0086: CI gates, IaC guardrails G0–G15, restore drill in CI, cargo-deny, commit identity, private-content guard, bootstrap-migrate image + ECR, migration-set hash guard). Phase 1 gate re-run (T-0016 stage 3) started. Owner decisions #17–#24 added.
 - 2026-12-07 — ADR-0014 merged (PR #15): area ownership (team/OWNERSHIP.md), AREA.md maps, owner sign-off, fresh session per card. Owner direction given to claude-orch in the coordination chat the same day. T-0010 and T-0013 done. T-0009 in fix round after security + QA reviews.
