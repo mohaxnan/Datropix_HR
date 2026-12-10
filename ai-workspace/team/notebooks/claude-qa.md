@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (b): Owner ACCEPTED ADR-0002 A2 + ADR-0013 A1 (G6 = C) and ADR-0016. Delta-checked #174 (0cf550f,
+  status-only) and #171 (68cc3fa, status + main merge + card log lines) → merged; reviewed orch #177 (5e7341e)
+  APPROVE with 3 non-blocking notes → merged. main = b3c6bff. Review
+  `reports/reviews/2026-12-12_1200_claude-qa_PR171-174-177.md`. Open for orch: T-0090 card still in review/.
 - 2026-12-12: #174 (T-0098) APPROVE @ 37f7f3a, waits for the Owner (STATUS #27). #175 merged 94526a6. Review
   `reports/reviews/2026-12-12_0030_claude-qa_PR174-r2_PR175.md`. Scratch worktrees `-wt/qa-r2`, `-wt/qa-merge` (removable).
 - 2026-12-11: PR #117 (T-0068 cargo-deny) merged by me (1a90260); PR #118 (T-0059) CHANGES REQUESTED @ 60895438, base now
