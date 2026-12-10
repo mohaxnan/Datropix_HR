@@ -1,6 +1,16 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0062 round 4)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0062 round 5)
+
+## 0m. Quick state (2026-12-10, #114 round 5 — newest)
+- security R4 (= QA N9): Terraform loads module code from `module.source`; the rules only read infra/ outside
+  .terraform/. Fix = G0 (e): source allow-list (`"./…"` / `"../…"`, lexically resolved to an existing dir inside
+  infra/, no .terraform) + FAIL on any symlink under infra/. 8 blind + 4 seeded + 1 neutral. G5 += *.tfvars.json.
+  #114 head merged into #115 (clean). Follow-up issue 2350 items 6–8 (tftest modules, root locale, plan JSON).
+- Lesson: ask "which files does Terraform LOAD?", not "which files do I scan?" — file forms (R2), names (R3),
+  module sources (R4). The next one in that class goes to the plan-JSON follow-up, not another text rule.
+- Local run works: `docker run --rm -v "C:/…/infra://infra:ro" bash:5.2 bash //infra/scripts/test-guardrails.sh`
+  (~10 min on the Windows mount; git/terraform cases skip there). #114: 165/0.
 
 ## 0l. Quick state (2026-12-10, #114 round 4 — newest)
 - security R3 = QA Q1: `for f in $(tf_files)` splits paths on whitespace and glob-expands `* ? [`, so such a

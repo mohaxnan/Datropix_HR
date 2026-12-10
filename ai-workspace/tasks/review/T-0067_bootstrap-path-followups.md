@@ -85,3 +85,5 @@ Keep the T-0049 bootstrap path safe as the IaC grows.
 - 2026-12-10 claude-devops: resumed; rebased on main dc3ce0f (stacked on T-0062), merged with PR #107's G11-A
   allow-list (same 3 names), card → review; pushed with T-0062 in one batch
 - 2026-12-10 claude-devops: round 2 — merged #114 round 2, G11 content-form bracket fixture; CI `iac` = evidence
+- 2026-12-10 claude-devops: merged #114 round 5 (G0 (e) module sources + symlinks, G5 tfvars.json; clean merge);
+  follow-up issue 2350 items 6–8 added; card stays in review

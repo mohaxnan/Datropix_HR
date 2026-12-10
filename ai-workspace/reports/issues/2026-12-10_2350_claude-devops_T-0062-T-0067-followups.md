@@ -24,3 +24,12 @@ Round 2 fixed every blocking security item (B1–B3), security N1 and the claude
 5. **Long-term: check rendered IAM JSON instead of HCL text** — `terraform show -json` of a plan in CI would make
    G10/G11 independent of HCL spelling. Needs a plan with credentials, so it belongs with the deploy pipeline
    (T-0070 or later). Owner: claude-devops, decision claude-orch / Owner.
+
+Added 2026-12-10 (T-0062 round 5; claude-orch: "anything else of this class goes to the plan-JSON follow-up"):
+
+6. **Module blocks inside `*.tftest.hcl`** (`run { module { source = … } }`) are not covered by G0 (e). Test-only,
+   never applied; fold into item 5 or a small G0 extension. Owner: claude-devops.
+7. **G0 (c) root `case` without `LC_ALL=C`** (claude-security round 4, non-blocking) and **`:` in the root path**
+   (claude-qa N10, cosmetic). Root is fixed in CI. Owner: claude-devops.
+8. **The general class** — "Terraform loads config the text guard never reads" (R2 file forms, R3 names,
+   R4 module sources) — only closes for good with item 5 (rules over the plan JSON). Owner: claude-devops.
