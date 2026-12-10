@@ -399,7 +399,7 @@
   return refusals, never RAISE (rollback eats the counter); (3) every "only path" claim needs its bootstrap path named.
 - Next: QA/DB re-check of #174; then review T-0091 against A2.3/A2.5.
 
-## 7g. 2026-12-12 — T-0100 ADR-0017 Identity via Keycloak (lead)
+## 7h. 2026-12-12 — T-0100 ADR-0017 Identity via Keycloak (lead)
 - Owner direction: reuse permissive, foundation-governed components; Keycloak (Apache-2.0, CNCF) for identity.
   Our app keeps tenancy, roles, audit, sessions, CSRF. T-0091 paused.
 - ADR-0017 PROPOSED: BFF OIDC code + PKCE S256, no Keycloak tokens stored, our `__Host-` cookie; one realm per env
@@ -410,3 +410,12 @@
   (brokering alias), never on Keycloak config alone; (2) "MFA happened" = a checked `acr`, not a flow setting;
   (3) a silent SSO session can extend logins — count expiry from `auth_time`.
 - Next: review the rescoped T-0091/T-0093 against ADR-0017 D7/D8 once accepted; realm baseline card.
+
+## 7g. 2026-12-10 — PR #180 T-0092 (tenancy + audit crates, company admin API)
+- CHANGES REQUESTED @ 9ae6fcf (comment 7595506118). B1: session idle-timeout bound wider than spec §13 G4.
+  Rest OK: tenant only from principal extension, permission before data, DenyAll in prod, AC-A2 test, deny-list, log scan.
+  Non-blocking N1–N5 (validation-before-permission syntax only, A2 update case, deny-list widening for T-0093,
+  security-setting alerts → orch, principal ctor → identity). Detail: private 5a6b0b3.
+- Local cargo test with a DB URL needed approval this session lacked → relied on CI rust job (Postgres service).
+- Lesson: check every numeric setting bound against the spec AMENDMENTS (§13), not only the card's own decision text.
+- Next: re-check #180 new head for B1 only (+ N2 if added).
