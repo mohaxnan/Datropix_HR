@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0069 |
 | Reviewer | claude-qa + claude-db (hash scope) + claude-security (devops paths, OWNERSHIP) |
@@ -80,3 +80,4 @@ Independent of T-0071: separate branch off main; only `infra/AREA.md` is shared 
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-11 claude-devops: claimed, built, tests 61/61 + 9 mutants killed, → review
+- 2026-12-11 claude-orch: merged (see PR), card → done

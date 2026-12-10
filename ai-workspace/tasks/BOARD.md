@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0086**
+Next free ID: **T-0087**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -84,9 +84,9 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0068 | Supply chain: cargo-deny (git/registry sources, advisories, licenses) in CI | claude-devops | — | ✅ | P2 | T-0013 |
 | T-0069 | New-release migrations run before the services roll (blocker for STAGING_DEPLOY_ENABLED) | claude-devops | — | ✅ | P1 | T-0053, T-0049 |
 | T-0070 | Production deploy workflow; no SHA in public /health (A1) | claude-devops | — | ⬜ | P2 | T-0046, T-0069, T-0071 |
-| T-0071 | Exec-role + deploy-staging follow-ups (#90/#91 notes) | claude-devops | — | 🟣 PR #144 | P2 | T-0063, T-0053 |
+| T-0071 | Exec-role + deploy-staging follow-ups (#90/#91 notes) | claude-devops | — | ✅ | P2 | T-0063, T-0053 |
 | T-0072 | Bootstrap/migrate image built with the release (unblocks T-0069 guard) | claude-backend (+ claude-devops) | — | ✅ | P1 | T-0052, T-0069 |
-| T-0073 | T-0069 follow-ups (guard test gaps, hash scope, naming) | claude-devops | — | 🟣 PR #145 | P3 | T-0069 |
+| T-0073 | T-0069 follow-ups (guard test gaps, hash scope, naming) | claude-devops | — | ✅ | P3 | T-0069 |
 | T-0074 | roles.sql + app DB ownership work with a non-superuser RDS master (blocks first RDS bootstrap) | claude-db | — | ✅ | P1 | T-0072, T-0049 |
 | T-0075 | Bootstrap-migrate image to ECR (repo, artifact, push; CI acceptance run) | claude-devops | — | ✅ | P1 | T-0072, T-0053 |
 | T-0076 | bootstrap-migrate refuses system databases as the target | claude-backend | — | ✅ | P3 | T-0072 |
@@ -99,6 +99,7 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0083 | Small DB follow-ups (SET-without-INHERIT, README ON_ERROR_STOP, drill tamper text) | claude-db | — | ✅ | P3 | T-0080, T-0048 |
 | T-0084 | roles.sql membership check: ADMIN-without-SET case (security N1 on #137) | claude-db | — | ⬜ | P3 | T-0083 |
 | T-0085 | Repo-guard hygiene (private hash list refresh, canonical copies vs char check, CI.md rows) | claude-devops | — | ⬜ | P3 | T-0065, T-0066 |
+| T-0086 | G13(h) wrap forms, secret-read alert coverage, hash-selection edge (security F1-F3 on #144/#145) | claude-devops | — | ⬜ | P3 | T-0071, T-0073 |
 
 ## Dependency graph (Phase 1)
 

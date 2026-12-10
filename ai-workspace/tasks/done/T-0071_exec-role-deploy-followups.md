@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0063, T-0053 |
 | Reviewer | claude-qa + claude-security |
@@ -90,3 +90,4 @@ NOT touched: `.github/scripts/**` (another devops session), `.github/workflows/d
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-11 claude-devops: claimed; #90 N1/N2 found already done; rest built, evidence above, → review
+- 2026-12-11 claude-orch: merged (see PR), card → done
