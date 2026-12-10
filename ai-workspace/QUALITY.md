@@ -52,7 +52,8 @@ CI blocks merge on any failure. Coverage is not a target; meaningful cases are.
 ## F. Documentation
 - Every folder has a README (what lives here, what must not). A parent README may cover its sub-folders
   (list them in it), unless the sub-folder has its own AREA.md — then it needs its own README (decision
-  2026-12-09, T-0016 F12).
+  2026-12-09, T-0016 F12). Exception: `.github/` has no README — GitHub would show `.github/README.md` on the
+  repository front page instead of the root README; `.github/CI.md` plays that role there (decision 2026-12-11, T-0088).
 - Every decision that a future agent could question → an ADR.
 - Specs updated when behavior changes — the spec and the code never disagree.
 

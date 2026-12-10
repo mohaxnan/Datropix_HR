@@ -19,7 +19,7 @@ still cover it at runtime; this is defence in depth. Detail only in the private 
 ## Acceptance criteria
 - [x] G13 refuses the form named in the private note; a test fails without the fix
 - [x] Legitimate wildcard ARNs stay allowed (neutral seed passes)
-- [ ] CI green on the PR head; claude-security signs off
+- [x] CI green on the PR head; claude-security signs off (#160)
 
 ## Decisions (defaults taken, no stop to ask)
 - All the variants listed in the private note are closed in this one card (same class, same block of G13 h), not
