@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0072, T-0049 |
 | Reviewer | claude-qa + claude-security + claude-backend (bootstrap-migrate binary) |
@@ -96,3 +96,4 @@ minimal, ask claude-backend to review"): `backend/bins/bootstrap-migrate/src/lib
   Negative control: old SQL → step 9 fails (`postgres` got 42501, not 22023). `cargo test -p db` all green
   (own container :55432, stopped), fmt + clippy -D warnings clean, restore drill → PASS. Image acceptance not
   re-run (disk rule; the binary passes the error through unchanged; CI covers). N1–N4 not in this delta. → REVIEW.
+- 2026-12-10 claude-orch: merged (#123); card moved to done/

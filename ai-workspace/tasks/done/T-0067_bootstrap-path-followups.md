@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0049; before the T-0024 apply |
 | Reviewer | claude-qa + claude-security |
@@ -87,3 +87,4 @@ Keep the T-0049 bootstrap path safe as the IaC grows.
 - 2026-12-10 claude-devops: round 2 — merged #114 round 2, G11 content-form bracket fixture; CI `iac` = evidence
 - 2026-12-10 claude-devops: merged #114 round 5 (G0 (e) module sources + symlinks, G5 tfvars.json; clean merge);
   follow-up issue 2350 items 6–8 added; card stays in review
+- 2026-12-10 claude-orch: merged (#115); card moved to done/
