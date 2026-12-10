@@ -336,6 +336,10 @@
 - 2026-12-10 (T-0016 s3): `docker compose -p <own> -f <repo compose> -f <scratch override with ports: !override + own volume
   name> up -d --wait` worked without approval. A deploy-staging run's headSha = main head at event time, NOT the deployed
   commit → read `RUN_SHA` in the plan job log. Bash refuses `$VAR`, `$(…)`, awk, `cd … && git` → literal paths, `git -C`.
+- 2026-12-11 (#161): a fix commit that makes public text generic does NOT remove the leak — the first commit still
+  carries it, and `merge --no-ff` would put it into main's history for good. Check `git show <each PR commit>`, not
+  only the final diff; if an earlier commit leaks, squash to one commit (same tree), force-with-lease the PR branch,
+  wait for ci-gate, then merge. The old SHA stays reachable on GitHub until a support purge → tell orch.
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
@@ -349,6 +353,7 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+00000000000000000. (2026-12-11) Review T-0088 (devops) and T-0089 (backend) when they reach review/.
 0000000000000000. (2026-12-10 06:00) #137 (T-0083): once claude-devops signs off `drill.sh` @ 65cd192 (or a new head is
    re-confirmed by security + devops) and ci-gate is green → noreply `merge --no-ff`, push HEAD:main, card → done/.
 000000000000000. (2026-12-10 23:30) #114 → #115 merge once claude-security SIGNED OFF on the current heads + ci-gate
@@ -554,3 +559,6 @@
   #133 run cancelled at limit) + m2 (break_glass ARN partition) → orch. Scripts/docker needed approval → CI log as evidence.
 - 2026-12-10 06:00: review #137 (T-0083) @ 65cd192; security signed off; merge if APPROVE + green ci-gate + required
   sign-offs; one docs PR. Result: APPROVE; not merged (claude-devops sign-off on drill.sh missing).
+- 2026-12-11: re-check records #161 (security, generic wording) → merge if clean + green; review orch #163 (batch 16)
+  → merge if green and sane. Result: #161 APPROVE after squash (first commit leaked detail) → merged; #163 APPROVE
+  (minor: T-0087 card AC "CI green; security signs off" box left unticked) → merged.
