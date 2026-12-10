@@ -2,6 +2,8 @@ import { Tabs } from 'radix-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/common/PageHeader';
+import { focusRingClasses } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
 import { CompanyProfilePanel } from './CompanyProfilePanel';
 import { LegalEntitiesPanel } from './LegalEntitiesPanel';
 
@@ -27,10 +29,10 @@ export function CompanyPage() {
             {t('company.tab.entities')}
           </Tabs.Trigger>
         </Tabs.List>
-        <Tabs.Content value="profile" className="outline-none">
+        <Tabs.Content value="profile" className={cn('rounded-card', focusRingClasses)}>
           <CompanyProfilePanel />
         </Tabs.Content>
-        <Tabs.Content value="entities" className="outline-none">
+        <Tabs.Content value="entities" className={cn('rounded-card', focusRingClasses)}>
           <LegalEntitiesPanel />
         </Tabs.Content>
       </Tabs.Root>

@@ -84,14 +84,37 @@ export const CHOICES: Readonly<Record<string, { i18n: string; values: readonly s
 /** Number limits per integer key (client hint only; the server is the authority). */
 export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   'work.weekly_hours': { min: 1, max: 48 },
-  'security.session_idle_minutes': { min: 5, max: 240 },
+  // Same bounds as the server (tenancy settings, platform-core §13 G4).
+  'security.session_idle_minutes': { min: 5, max: 60 },
   'security.session_absolute_minutes': { min: 60, max: 1440 },
   'security.password_min_length': { min: 12, max: 128 },
 };
 
-/** IANA time zones the browser knows (falls back to the Saudi zone only). */
+/**
+ * Zones customers pick most, listed first and named by city (`settings.tz.<Area_City>`). Every other
+ * IANA zone follows, shown as its code.
+ */
+export const PREFERRED_TIME_ZONES = [
+  'Asia/Riyadh',
+  'Asia/Dubai',
+  'Asia/Kuwait',
+  'Asia/Bahrain',
+  'Asia/Qatar',
+  'Asia/Muscat',
+  'Asia/Amman',
+  'Africa/Cairo',
+  'Europe/London',
+  'UTC',
+] as const;
+
+/** i18n key of a zone's city name: `Asia/Riyadh` → `Asia_Riyadh`. */
+export function timeZoneKey(zone: string): string {
+  return zone.replaceAll('/', '_');
+}
+
+/** IANA time zones the browser knows, preferred ones first (falls back to the Saudi zone only). */
 export function timeZones(current: string): string[] {
   const intl = Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] };
-  const zones = intl.supportedValuesOf ? intl.supportedValuesOf('timeZone') : ['Asia/Riyadh'];
-  return zones.includes(current) ? zones : [current, ...zones];
+  const known = intl.supportedValuesOf ? intl.supportedValuesOf('timeZone') : ['Asia/Riyadh'];
+  return [...new Set<string>([current, ...PREFERRED_TIME_ZONES, ...known])].filter(Boolean);
 }

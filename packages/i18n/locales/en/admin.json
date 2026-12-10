@@ -13,13 +13,13 @@
     "saving": "Saving…",
     "saved": "Saved",
     "saveFailed": "Not saved. Nothing was changed — check the fields and try again.",
-    "required": "Required",
+    "required": "This field is required.",
     "notSet": "Not set",
     "loadMore": "Load more",
     "loadingMore": "Loading more…",
     "endOfList": "That's everything.",
     "invalidFormat": "This value isn't in the expected format.",
-    "tooLong": "This is too long.",
+    "tooLong": "This is too long (up to {{max}} characters).",
     "sessionEnded": "Your session has ended. Sign in again, then retry — your changes are still here.",
     "notAllowed": "You don't have permission to make this change. Ask the account owner."
   },
@@ -49,7 +49,7 @@
     "caption": "Legal entities",
     "add": "Add legal entity",
     "edit": "Edit legal entity",
-    "empty": "No legal entities yet. Add the first one (commercial registration) so employees can be linked to it later.",
+    "empty": "Add the first one (commercial registration) so employees can be linked to it later.",
     "actions": "Edit {{name}}",
     "col": {
       "name": "Name",
@@ -115,7 +115,8 @@
       "duplicate": "Another legal entity of the company already has this unified number."
     },
     "created": "Legal entity added.",
-    "updated": "Legal entity saved."
+    "updated": "Legal entity saved.",
+    "empty_title": "No legal entities yet"
   },
   "settings": {
     "title": "Settings",
@@ -174,7 +175,7 @@
       },
       "security_session_idle_minutes": {
         "label": "Inactivity timeout (minutes)",
-        "desc": "Users are signed out automatically after this long without activity (5–240)."
+        "desc": "Users are signed out automatically after this long without activity (5–60)."
       },
       "security_session_absolute_minutes": {
         "label": "Maximum session length (minutes)",
@@ -200,8 +201,8 @@
         "BOTH": "Both"
       },
       "digits": {
-        "WESTERN": "Western (0123)",
-        "ARABIC_INDIC": "Arabic-Indic (٠١٢٣)"
+        "WESTERN": "0123",
+        "ARABIC_INDIC": "٠١٢٣"
       },
       "mfa": {
         "ADMINS": "Account owners and HR admins",
@@ -232,7 +233,19 @@
       "generic": "This value wasn't accepted."
     },
     "other_value": "Current value: {{value}}",
-    "list_separator": ", "
+    "list_separator": ", ",
+    "tz": {
+      "Asia_Riyadh": "Riyadh",
+      "Asia_Dubai": "Dubai",
+      "Asia_Kuwait": "Kuwait",
+      "Asia_Bahrain": "Bahrain",
+      "Asia_Qatar": "Doha",
+      "Asia_Muscat": "Muscat",
+      "Asia_Amman": "Amman",
+      "Africa_Cairo": "Cairo",
+      "Europe_London": "London",
+      "UTC": "Coordinated Universal Time"
+    }
   },
   "audit": {
     "title": "Audit log",
@@ -263,7 +276,7 @@
       "PLATFORM": "Platform support",
       "USER": "User"
     },
-    "open": "— open details: {{action}}",
+    "open": "Open details: {{action}}",
     "empty": "No activity in this period. Try a wider date range.",
     "empty_filtered": "No activity matches these filters.",
     "load_more": "Load more",
@@ -302,6 +315,7 @@
       "company_profile": "Company details",
       "legal_entity": "Legal entity",
       "tenant_setting": "Setting"
-    }
+    },
+    "empty_title": "No activity found"
   }
 }

@@ -4,10 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select } from '@/components/ui/field';
+import { Field, Input, Select, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
+import { cn } from '@/lib/utils';
 import { AuditEventDialog, actionLabel, actorLabel, recordLabel } from './AuditEventDialog';
 import {
   type AuditEvent,
@@ -213,7 +214,7 @@ export function AuditPage() {
       {list.status === 'ready' && list.items.length === 0 ? (
         <EmptyState
           icon={ScrollTextIcon}
-          title={t('audit.title')}
+          title={t('audit.empty_title')}
           description={filtered ? t('audit.empty_filtered') : t('audit.empty')}
           action={
             filtered ? (
@@ -226,7 +227,12 @@ export function AuditPage() {
       ) : null}
       {list.status === 'ready' && list.items.length > 0 ? (
         <div className="flex flex-col gap-4">
-          <div className="relative overflow-x-auto rounded-card border border-border" role="region" aria-label={t('audit.caption')} tabIndex={0}>
+          <div
+            className={cn('relative overflow-x-auto rounded-card border border-border', focusRingClasses)}
+            role="region"
+            aria-label={t('audit.caption')}
+            tabIndex={0}
+          >
             <table className="w-full text-sm">
               <caption className="sr-only">{t('audit.caption')}</caption>
               <thead className="bg-muted text-muted-foreground">

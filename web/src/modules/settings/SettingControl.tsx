@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
-import { CHOICES, RANGES, type SettingView, i18nKeyOf, timeZones, weekdaysFrom } from './settingsModel';
+import { CHOICES, RANGES, type SettingView, i18nKeyOf, timeZoneKey, timeZones, weekdaysFrom } from './settingsModel';
 
 type Translate = TFunction<'admin'>;
 
@@ -47,7 +47,7 @@ export function SettingControl({
   onChange,
   onRestoreDefault,
 }: SettingControlProps) {
-  const { t } = useTranslation('admin');
+  const { t, i18n } = useTranslation('admin');
   const id = useId();
   const descId = `${id}-desc`;
   const metaId = `${id}-meta`;
@@ -158,16 +158,19 @@ export function SettingControl({
       return (
         <Select
           {...common}
-          dir="ltr"
           value={String(value)}
           onChange={(event) => onChange(event.target.value)}
           className="max-w-sm"
         >
-          {timeZones(String(value)).map((zone) => (
-            <option key={zone} value={zone}>
-              {zone}
-            </option>
-          ))}
+          {timeZones(String(value)).map((zone) => {
+            const key = `settings.tz.${timeZoneKey(zone)}`;
+            const city = i18n.exists(key, { ns: 'admin' }) ? t(key as never) : null;
+            return (
+              <option key={zone} value={zone} dir={city ? undefined : 'ltr'}>
+                {city ? `${city} (${zone})` : zone}
+              </option>
+            );
+          })}
         </Select>
       );
     }

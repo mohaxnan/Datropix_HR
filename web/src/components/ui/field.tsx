@@ -3,6 +3,14 @@
 import { type ComponentProps, type ReactNode, useId } from 'react';
 import { cn } from '@/lib/utils';
 
+/** Visible keyboard focus for focusable containers (tab panels, scroll regions) — WCAG 2.4.7. */
+export const focusRingClasses =
+  'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+
+/** Visible focus for a table row moved to by script (box-shadow rings don't paint on `<tr>`). */
+export const rowFocusClasses =
+  'outline-none focus-visible:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2';
+
 export const controlClasses =
   'h-(--control-height) w-full rounded-input border border-input bg-card px-3 text-sm text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60 aria-invalid:border-danger-border aria-invalid:ring-danger-border';
 
@@ -18,6 +26,8 @@ export interface FieldControlProps {
   id: string;
   'aria-describedby'?: string;
   'aria-invalid'?: true;
+  /** Announces "required" (the visual `*` is hidden from screen readers). */
+  'aria-required'?: true;
 }
 
 interface FieldProps {
@@ -48,7 +58,12 @@ export function Field({ label, hint, error, required, children, className }: Fie
           </span>
         ) : null}
       </label>
-      {children({ id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined })}
+      {children({
+        id,
+        'aria-describedby': describedBy,
+        'aria-invalid': error ? true : undefined,
+        'aria-required': required ? true : undefined,
+      })}
       {hint ? (
         <p id={hintId} className="text-xs text-muted-foreground">
           {hint}

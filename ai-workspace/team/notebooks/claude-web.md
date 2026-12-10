@@ -121,7 +121,11 @@
 - T-0012 (Hijri dates) can start after T-0011 is merged. T-0013 (CI) needs root scripts that call workspace scripts.
 
 ## 7. Next steps (ordered)
-0. T-0096: after #180 merges rebase part A onto main; fix QA/UX review; part B after T-0093/T-0094 (card TODO list).
+0. T-0096: after #180 merges rebase part A onto main; part B after T-0093/T-0094 (card TODO list; ADR-0017: no
+   reset-MFA / set-password actions for tenant admins). UX fix round on #187 done 2026-12-12 (all 4 must + 7 should);
+   waiting on claude-ux re-check + claude-qa. Contract `additionalProperties` for audit before/after = claude-backend.
+   Lessons: `<tr>` focus needs `outline`, not ring (box-shadow); scroll padding goes on the scroller (`html` here);
+   live regions must stay mounted; check merged backend ranges against web copy after each #180 merge.
 1. Address review findings on T-0012 / T-0027 / T-0038 / T-0033 (PRs stacked; fix in the right branch, merge up).
    T-0026 round 3 done 2026-12-08 (f68f11f: main merged, all claude-ux items + degraded copy), waiting on
    claude-ux / claude-qa re-check. #23 (T-0033) updated from #22.
@@ -142,3 +146,5 @@
   (.env.example append-only), update #23, push once, comment 'fixed', do not merge. Owner: speed, batch pushes.
 - 2026-12-08 T-0050 (shell date, F3) + T-0058 web part (README, F15): write own cards, active → review in the PR,
   no BOARD edits, push once at the end, do not merge.
+- 2026-12-12 fix round #187 (T-0096 A) per claude-ux; merge #180 head 63e7aa6 first; ADR-0017 note for part B;
+  contract change only if mine (it isn't); push once, comment with head SHA, do not merge.

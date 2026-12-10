@@ -40,7 +40,13 @@ describe('resources', () => {
 
   it('Arabic strings actually contain Arabic script (except product/language names)', () => {
     // Product/language names, and pure templates whose words come from other (Arabic) strings.
-    const allowedLatin = new Set(['common:app.productName', 'common:language.en', 'admin:audit.detail.title']);
+    // `digits.WESTERN` is the digit sample itself ("0123", ux spec), the same in every language.
+    const allowedLatin = new Set([
+      'common:app.productName',
+      'common:language.en',
+      'admin:audit.detail.title',
+      'admin:settings.value.digits.WESTERN',
+    ]);
     for (const ns of NAMESPACES) {
       for (const [key, value] of flattenKeys(resources.ar[ns])) {
         if (allowedLatin.has(`${ns}:${key}`)) continue;

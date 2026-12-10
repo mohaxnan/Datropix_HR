@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { InlineMessage } from '@/components/ui/field';
+import { InlineMessage, focusRingClasses, rowFocusClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { cn } from '@/lib/utils';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { LegalEntityDrawer } from './LegalEntityDrawer';
 import type { LegalEntity } from './legalEntityForm';
@@ -121,9 +122,14 @@ export function LegalEntitiesPanel() {
       {!mayEdit ? <InlineMessage>{t('company.readonly')}</InlineMessage> : null}
 
       {list.items.length === 0 ? (
-        <EmptyState icon={Building2Icon} title={t('entities.caption')} description={t('entities.empty')} action={addButton} />
+        <EmptyState icon={Building2Icon} title={t('entities.empty_title')} description={t('entities.empty')} action={addButton} />
       ) : (
-        <div className="relative overflow-x-auto rounded-card border border-border" role="region" aria-labelledby="entities-heading" tabIndex={0}>
+        <div
+          className={cn('relative overflow-x-auto rounded-card border border-border', focusRingClasses)}
+          role="region"
+          aria-labelledby="entities-heading"
+          tabIndex={0}
+        >
           <table className="w-full text-sm">
             <caption className="sr-only">{t('entities.caption')}</caption>
             <thead className="bg-muted text-muted-foreground">
@@ -155,7 +161,7 @@ export function LegalEntitiesPanel() {
                 const name = locale === 'ar' ? entity.name_ar : entity.name_en;
                 const other = locale === 'ar' ? entity.name_en : entity.name_ar;
                 return (
-                  <tr key={entity.id} tabIndex={-1} className="border-t border-border outline-none focus-visible:bg-accent">
+                  <tr key={entity.id} tabIndex={-1} className={cn('border-t border-border', rowFocusClasses)}>
                     <th scope="row" className="px-4 py-3 text-start font-medium">
                       <span className="block">{name}</span>
                       <bdi className="block text-xs font-normal text-muted-foreground" lang={locale === 'ar' ? 'en' : 'ar'}>

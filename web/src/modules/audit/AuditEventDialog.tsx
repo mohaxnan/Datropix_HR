@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
-import { type AuditEvent, changeRows, i18nKeyOf } from './auditModel';
+import { type AuditEvent, changeRows, fieldLabelKey, i18nKeyOf } from './auditModel';
 
 type Translate = TFunction<'admin'>;
 
@@ -54,14 +54,19 @@ export function AuditEventDialog({ event, onClose }: { event: AuditEvent | null;
     <Dialog open={event !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
       {event ? (
         <DialogContent closeLabel={t('common.close')} className="max-w-2xl">
-          <EventDetail event={event} time={formatters.instant(event.occurred_at)} />
+          <EventDetail
+            event={event}
+            time={formatters.instant(event.occurred_at)}
+            preciseTime={formatters.instantPrecise(event.occurred_at)}
+          />
         </DialogContent>
       ) : null}
     </Dialog>
   );
 }
 
-function EventDetail({ event, time }: { event: AuditEvent; time: string }) {
+/** `time` (to the minute) heads the dialog; the detail row shows seconds. Both in company time. */
+function EventDetail({ event, time, preciseTime }: { event: AuditEvent; time: string; preciseTime: string }) {
   const { t } = useTranslation('admin');
   const rows = changeRows(event);
   const action = actionLabel(t, event.action);
@@ -71,10 +76,7 @@ function EventDetail({ event, time }: { event: AuditEvent; time: string }) {
       <DialogDescription className="sr-only">{t('audit.subtitle')}</DialogDescription>
       <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
         <DetailItem label={t('audit.detail.time')}>
-          <time dateTime={event.occurred_at}>{time}</time>{' '}
-          <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">
-            {event.occurred_at}
-          </bdi>
+          <time dateTime={event.occurred_at}>{preciseTime}</time>
         </DetailItem>
         <DetailItem label={t('audit.detail.actor')}>
           {event.actor_kind === 'USER' && event.actor_user_id ? (
@@ -135,9 +137,7 @@ function EventDetail({ event, time }: { event: AuditEvent; time: string }) {
                 {rows.map((row) => (
                   <tr key={row.field} className="border-t border-border align-top">
                     <th scope="row" className="px-3 py-2 text-start font-normal">
-                      <bdi dir="ltr" className="font-mono text-xs">
-                        {row.field}
-                      </bdi>
+                      <FieldName entityType={event.entity_type} field={row.field} />
                     </th>
                     <td className="px-3 py-2">
                       <ValueText value={row.before} present={row.hasBefore} />
@@ -153,6 +153,24 @@ function EventDetail({ event, time }: { event: AuditEvent; time: string }) {
         )}
       </section>
     </>
+  );
+}
+
+/** A changed field: its on-screen label, with the stored code small underneath (support / exports). */
+function FieldName({ entityType, field }: { entityType: string; field: string }) {
+  const { t, i18n } = useTranslation('admin');
+  const key = fieldLabelKey(entityType, field);
+  const code = (
+    <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">
+      {field}
+    </bdi>
+  );
+  if (!key || !i18n.exists(key, { ns: 'admin' })) return code;
+  return (
+    <span className="flex flex-col gap-0.5">
+      <span>{t(key as never)}</span>
+      {code}
+    </span>
   );
 }
 

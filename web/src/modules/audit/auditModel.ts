@@ -107,6 +107,27 @@ export function changeRows(event: { before: unknown; after: unknown }): ChangeRo
   }));
 }
 
+/** Company-name fields, as the profile event (`display_name_*`) and the settings store (`company.*`) name them. */
+const COMPANY_NAME_FIELDS: Record<string, string> = {
+  display_name_ar: 'company.field.name_ar',
+  display_name_en: 'company.field.name_en',
+  'company.display_name_ar': 'company.field.name_ar',
+  'company.display_name_en': 'company.field.name_en',
+};
+
+/**
+ * The `admin` i18n key that labels a changed field, or null when there is none (the screen then shows
+ * the code). Field names follow the screens that edit them: legal-entity fields, company names,
+ * setting keys.
+ */
+export function fieldLabelKey(entityType: string, field: string): string | null {
+  const companyName = COMPANY_NAME_FIELDS[field];
+  if (companyName) return companyName;
+  if (entityType === 'legal_entity') return `entities.field.${field}`;
+  if (entityType === 'tenant_setting') return `settings.key.${i18nKeyOf(field)}.label`;
+  return null;
+}
+
 /** i18n keys cannot contain dots: `tenancy.setting.update` → `tenancy_setting_update`. */
 export function i18nKeyOf(code: string): string {
   return code.replaceAll('.', '_');

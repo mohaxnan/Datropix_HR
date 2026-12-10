@@ -5,10 +5,11 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
-import { InlineMessage } from '@/components/ui/field';
+import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 import { SettingControl } from './SettingControl';
 import {
   type Drafts,
@@ -150,7 +151,7 @@ export function SettingsPage() {
         </Tabs.List>
 
         {groups.map((g) => (
-          <Tabs.Content key={g} value={g} className="min-w-0 flex-1 outline-none">
+          <Tabs.Content key={g} value={g} className={cn('min-w-0 flex-1 rounded-card', focusRingClasses)}>
             <form
               noValidate
               aria-labelledby={`settings-group-${g}`}
@@ -159,7 +160,7 @@ export function SettingsPage() {
                 event.preventDefault();
                 requestSave();
               }}
-              className="flex flex-col gap-6 scroll-pb-24"
+              className="flex flex-col gap-6"
             >
               <h2 id={`settings-group-${g}`} className="text-lg font-semibold">
                 {t(`settings.group.${g}`)}
@@ -182,7 +183,7 @@ export function SettingsPage() {
               ))}
               {failure && g === group ? <SaveFailureMessage failure={failure} /> : null}
               {!readOnly && g === group && pending.length > 0 ? (
-                <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-border bg-background py-4">
+                <div data-sticky-actions className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-border bg-background py-4">
                   <p className="text-sm text-muted-foreground">{t('settings.unsaved')}</p>
                   <div className="flex flex-wrap gap-2 ms-auto">
                     <Button type="submit" disabled={saving}>

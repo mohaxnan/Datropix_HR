@@ -87,7 +87,8 @@ const PATTERNS: Partial<Record<OptionalField, { pattern: RegExp; message: string
   address_short: { pattern: /^[A-Z]{4}[0-9]{4}$/, message: 'short' },
 };
 
-const MAX_LENGTH: Partial<Record<FormField, number>> = {
+/** Longest allowed text per field (the `tooLong` message states it). */
+export const MAX_LENGTH: Partial<Record<FormField, number>> = {
   name_ar: 200,
   name_en: 200,
   address_street: 200,

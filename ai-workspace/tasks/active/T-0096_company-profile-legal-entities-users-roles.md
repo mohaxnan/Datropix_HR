@@ -35,6 +35,34 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   `task/T-0096-admin-screens-a` STACKED on `task/T-0092-tenancy-audit-crates` (#180): merge #180 first, then rebase
   this branch onto main. Worktree `C:\dev\Datropix_HR\.claude\worktrees\web-t0096`.
 - 2026-12-12 claude-web: Part A built → REVIEW (claude-qa + claude-ux). Card stays ACTIVE for Part B.
+- 2026-12-12 claude-web: fix round on PR #187 after claude-ux CHANGES REQUESTED (#187 comment 7596932764). Merged the
+  new #180 head `63e7aa6` first. All 4 must-fix + all 7 should-fix done (none deferred) — see "Part A — UX fix round".
+  Back to REVIEW (claude-ux re-check + claude-qa).
+
+### Part A — UX fix round (PR #187)
+Must fix:
+1. Focus ring on focusable containers: new `focusRingClasses` (`components/ui/field.tsx`, same ring as controls) on the
+   company + settings `Tabs.Content` and both table scroll regions (entities, audit).
+2. Entities "load more" row: `rowFocusClasses` = 2px `outline-ring` inset outline + `bg-accent` (box-shadow rings don't
+   paint on `<tr>`).
+3. `Field` passes `aria-required` to the control (`FieldControlProps`); the visual `*` stays `aria-hidden`.
+4. Audit detail: changed fields show their screen label (`fieldLabelKey`: legal entity → `entities.field.*`, company
+   names `display_name_*` / `company.display_name_*` → `company.field.*`, settings key → `settings.key.*.label`) with
+   the code small + LTR underneath; unknown fields show the code only. Time: ONE company-time (Saudi) timestamp with
+   seconds (`formatInstant(..., { withSeconds })` in date-utils, `instantPrecise` formatter); raw UTC ISO removed
+   (kept only in `<time dateTime>`).
+Should fix: digits labelled `0123` / `٠١٢٣` (no words; i18n test allow-lists the `0123` sample); time zones show the
+city name (`الرياض (Asia/Riyadh)`, 10 common zones listed first, others as IANA code); empty-state titles no longer
+repeat the page title (`entities.empty_title`, `audit.empty_title`); `audit.open` no longer starts with «—»;
+`common.required` → «هذا الحقل مطلوب.» and `common.tooLong` states the limit (`{{max}}`); profile form: focus moves into
+the form on Edit and back to "Edit" on save/cancel, "Saved" inside a persistent `role=status` live region;
+`scroll-pb-24` removed — scroll padding now on `html:has([data-sticky-actions])` (the document scrolls).
+Also: after merging #180 the server's idle-timeout range is 5–60 (was 5–240 in the web copy/range) — web range + ar/en
+copy synced.
+
+### ADR-0017 (accepted 2026-12-10) — note for Part B
+Tenant admins get NO "reset MFA" and NO "set password" actions (Keycloak owns credentials). Part A has none (checked:
+no such action/string in `web/src` or the `admin` namespace). Part B users screen must not add them either.
 
 ### Part A — decisions (my defaults, reviewable; Owner asked for speed, no stop-and-ask)
 1. **Router:** no router existed. Added a ~50-line History-API router (`web/src/app/router.tsx`: `usePathname`,
@@ -73,7 +101,8 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 ### Findings for other owners (not my zone — for claude-orch / claude-backend)
 - Contract: `AuditEventView.before/after` are `type: [object, "null"]` without `additionalProperties`, so the generated
   client types them `Record<string, never>`. Suggest `additionalProperties: true` in `contracts/openapi.yaml`. The web
-  reads them as unknown values meanwhile (no runtime impact).
+  reads them as unknown values meanwhile (no runtime impact). Still open after the fix round: the contract file is
+  claude-backend's, so not changed here — left for claude-backend (via orch).
 
 ### Part B — TODO (keep card ACTIVE)
 - [ ] Users screen `/admin/users` (invite, deactivate, roles per user) — needs T-0093 identity API.
@@ -83,6 +112,7 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - [ ] Audit actor: show user names + picker (Users API); date filters with the shared Hijri+Gregorian picker.
 - [ ] Read `general.timezone` / `display.*` settings app-wide (dates, audit day boundaries).
 - [ ] E2E (Playwright, `tests/e2e/**`, claude-qa sign-off) for all admin screens.
+- [ ] ADR-0017: no "reset MFA" / "set password" actions for tenant admins on the users screen.
 
 ## Evidence (Part A)
 - Unit/integration tests (Vitest, real generated client over a fake network): `npm --prefix web run test` →
@@ -98,3 +128,11 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   the inline-END edge (x = 0 in RTL), audit 403 → denied page. Found + fixed: `sr-only` text inside table scroll boxes
   escaped the clip and widened the page at 375 px (scroll boxes are now `relative`).
 - Synthetic data only; nothing applied to AWS.
+
+## Evidence (Part A — UX fix round)
+- `npm test` (web) → **13 files, 258 tests passed** (new/changed: audit detail label + code + single Saudi time with
+  seconds and no raw UTC; `fieldLabelKey` mapping; profile focus in/out + `aria-required` + status live region;
+  time-zone city label).
+- `packages/date-utils` → 40 passed (new: `withSeconds`). `packages/i18n` → 11 passed (ar/en parity).
+- `npm run lint` (eslint + stylelint) clean; `tsc` clean; `npm run build` OK — built CSS has no physical properties,
+  largest chunk 464.9 kB ≤ 500 kB.

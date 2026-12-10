@@ -29,6 +29,8 @@ export interface DateDisplayOptions {
 export interface InstantDisplayOptions extends DateDisplayOptions {
   /** IANA zone the instant is shown in (Saudi Arabia by default). */
   readonly timeZone?: string;
+  /** Adds seconds to the time (audit detail, where order within a minute matters). */
+  readonly withSeconds?: boolean;
 }
 
 /** Contract `RecordedDate`: a civil date from a document, with the Hijri value as written. */
@@ -120,6 +122,7 @@ export function formatInstant(instant: string | Date, options: InstantDisplayOpt
     timeZone,
     hour: '2-digit',
     minute: '2-digit',
+    ...(options.withSeconds ? { second: '2-digit' as const } : {}),
   }).format(date);
   const separator = options.locale === 'ar' ? '، ' : ', ';
   return `${formatCivilDate(civilDate, options)}${separator}${time}`;

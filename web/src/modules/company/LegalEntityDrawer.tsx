@@ -11,6 +11,7 @@ import {
   type FormValues,
   type LegalEntity,
   LTR_FIELDS,
+  MAX_LENGTH,
   type OptionalField,
   SECTIONS,
   emptyValues,
@@ -110,7 +111,7 @@ export function LegalEntityDrawer({
         key={field}
         label={t(`entities.field.${field}`)}
         hint={hintKey ? t(`entities.hint.${hintKey}`) : undefined}
-        error={errorKey ? t(errorKey) : undefined}
+        error={errorKey ? t(errorKey, { max: MAX_LENGTH[field] }) : undefined}
         required={options.required}
       >
         {(control) => (

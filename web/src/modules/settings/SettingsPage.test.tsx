@@ -156,8 +156,9 @@ describe('Settings screen', () => {
     const { client } = api();
     renderScreen(<SettingsPage />, { client });
     expect(await screen.findByRole('heading', { level: 1, name: 'الإعدادات' })).toBeInTheDocument();
-    expect(screen.getByLabelText('المنطقة الزمنية')).toHaveAttribute('dir', 'ltr');
-    expect(document.documentElement).toHaveAttribute('dir', 'rtl');
+    // Time zones read as Arabic city names, with the IANA code alongside.
+    const zone = screen.getByLabelText('المنطقة الزمنية');
+    expect(within(zone).getByRole('option', { name: 'الرياض (Asia/Riyadh)' })).toBeInTheDocument();    expect(document.documentElement).toHaveAttribute('dir', 'rtl');
   });
 });
 

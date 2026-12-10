@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditEvent, fields, page } from '@/test/adminFixtures';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
 import { AuditPage } from './AuditPage';
-import { changeRows, defaultFilters, startOfDayInstant, toQuery, validateFilters } from './auditModel';
+import {
+  changeRows,
+  defaultFilters,
+  fieldLabelKey,
+  startOfDayInstant,
+  toQuery,
+  validateFilters,
+} from './auditModel';
 
 // "Today" is fixed so the default 7-day range is predictable (Saudi time).
 beforeEach(() => {
@@ -36,7 +43,7 @@ describe('Audit log screen', () => {
     expect(within(row).getByText('Legal entity changed')).toBeInTheDocument();
     expect(within(row).getByText('Legal entity')).toBeInTheDocument();
     expect(within(row).getByText('33333333')).toHaveAttribute('dir', 'ltr');
-    expect(within(row).getByRole('button', { name: /open details: Legal entity changed/ })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: /Open details: Legal entity changed/ })).toBeInTheDocument();
   });
 
   it('applies filters as API query parameters', async () => {
@@ -86,7 +93,7 @@ describe('Audit log screen', () => {
     });
     const { client } = api({ 'GET /v1/audit/events': () => jsonResponse(200, page([event])) });
     const { user } = renderScreen(<AuditPage />, { client, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: /open details/ }));
+    await user.click(await screen.findByRole('button', { name: /Open details/ }));
     const dialog = await screen.findByRole('dialog', { name: /Legal entity changed/ });
     const secretRow = within(dialog).getByRole('row', { name: /secret/ });
     expect(within(secretRow).getByText('Hidden')).toBeInTheDocument();
@@ -94,6 +101,32 @@ describe('Audit log screen', () => {
     expect(within(dialog).getByRole('row', { name: /name_en/ })).toHaveTextContent('Demo TradingDemo Trading Co.');
     expect(within(dialog).getByText(/protected personal values/)).toBeInTheDocument();
     expect(within(dialog).getByText('44444444-4444-4444-8444-444444444444')).toHaveAttribute('dir', 'ltr');
+  });
+
+  it('detail names fields by their screen label (code underneath) and shows one company-time timestamp', async () => {
+    const event = auditEvent({
+      action: 'tenancy.setting.update',
+      entity_type: 'tenant_setting',
+      before: fields({ 'general.timezone': 'Asia/Riyadh' }),
+      after: fields({ 'general.timezone': 'Asia/Dubai' }),
+    });
+    const { client } = api({ 'GET /v1/audit/events': () => jsonResponse(200, page([event])) });
+    const { user } = renderScreen(<AuditPage />, { client, locale: 'ar' });
+    await user.click(await screen.findByRole('button', { name: /عرض تفاصيل/ }));
+    const dialog = await screen.findByRole('dialog');
+    const row = within(dialog).getByRole('row', { name: /المنطقة الزمنية/ });
+    expect(within(row).getByText('general.timezone')).toHaveAttribute('dir', 'ltr');
+    // 06:14:05 UTC = 09:14:05 Saudi time; the raw UTC string is not printed.
+    expect(within(dialog).getAllByText(/09:14:05/).length).toBeGreaterThan(0);
+    expect(within(dialog).queryByText(/2026-12-09T06:14:05/)).not.toBeInTheDocument();
+  });
+
+  it('maps company-name and legal-entity field codes to their labels', () => {
+    expect(fieldLabelKey('company_profile', 'display_name_ar')).toBe('company.field.name_ar');
+    expect(fieldLabelKey('tenant_setting', 'company.display_name_en')).toBe('company.field.name_en');
+    expect(fieldLabelKey('legal_entity', 'cr_number')).toBe('entities.field.cr_number');
+    expect(fieldLabelKey('tenant_setting', 'security.mfa_policy')).toBe('settings.key.security_mfa_policy.label');
+    expect(fieldLabelKey('something_new', 'x')).toBeNull();
   });
 
   it('shows an unknown action as its code, not an error', async () => {
@@ -116,7 +149,7 @@ describe('Audit log screen', () => {
     });
     const { user } = renderScreen(<AuditPage />, { client, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Load more' }));
-    const newButton = await screen.findByRole('button', { name: /open details: Setting changed/ });
+    const newButton = await screen.findByRole('button', { name: /Open details: Setting changed/ });
     await waitFor(() => expect(newButton).toHaveFocus());
     expect(requests[1]!.query.get('from')).toBe(requests[0]!.query.get('from'));
     expect(screen.getByText("That's everything.")).toBeInTheDocument();

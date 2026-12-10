@@ -1,5 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from '@/app/router';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
@@ -27,6 +27,20 @@ export function CompanyProfilePanel() {
   const { state, reload, setData } = useApiLoad(() => client.GET('/v1/tenancy/company-profile'), [client]);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
+  // Leaving the form (save or cancel) puts focus back on "Edit", so keyboard users are not dropped to <body>.
+  const editButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!editing && returnFocus.current) {
+      editButton.current?.focus();
+      returnFocus.current = false;
+    }
+  }, [editing]);
+
+  function closeForm() {
+    returnFocus.current = true;
+    setEditing(false);
+  }
 
   if (state.status === 'loading') return <LoadingState lines={4} />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} />;
@@ -42,6 +56,7 @@ export function CompanyProfilePanel() {
         </h2>
         {mayEdit && !editing ? (
           <Button
+            ref={editButton}
             variant="outline"
             onClick={() => {
               setSaved(false);
@@ -53,21 +68,20 @@ export function CompanyProfilePanel() {
         ) : null}
       </div>
 
-      {saved ? (
-        <InlineMessage tone="success" role="status">
-          {t('common.saved')}
-        </InlineMessage>
-      ) : null}
+      {/* Live region stays mounted so the "saved" message is announced when it appears. */}
+      <div role="status" aria-live="polite">
+        {saved ? <InlineMessage tone="success">{t('common.saved')}</InlineMessage> : null}
+      </div>
       {!mayEdit ? <InlineMessage>{t('company.readonly')}</InlineMessage> : null}
 
       {editing ? (
         <ProfileForm
           profile={profile}
-          onCancel={() => setEditing(false)}
+          onCancel={closeForm}
           onSaved={(next) => {
             setData(next);
-            setEditing(false);
             setSaved(true);
+            closeForm();
           }}
         />
       ) : (
@@ -159,7 +173,7 @@ function ProfileForm({
     <form noValidate onSubmit={submit} className="flex flex-col gap-4" aria-busy={saving}>
       {failure ? <SaveFailureMessage failure={failure} /> : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        {(['display_name_ar', 'display_name_en'] as const).map((field) => (
+        {(['display_name_ar', 'display_name_en'] as const).map((field, index) => (
           <Field
             key={field}
             label={t(field === 'display_name_ar' ? 'company.field.name_ar' : 'company.field.name_en')}
@@ -169,6 +183,9 @@ function ProfileForm({
             {(control) => (
               <Input
                 {...control}
+                // Opening the form moves focus into it (it replaces the values the user was on);
+                // focus follows the user's own "Edit" action, so it is not a surprise jump.
+                autoFocus={index === 0}
                 dir={field === 'display_name_ar' ? 'rtl' : 'ltr'}
                 lang={field === 'display_name_ar' ? 'ar' : 'en'}
                 maxLength={NAME_MAX + 50}

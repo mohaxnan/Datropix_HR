@@ -51,7 +51,9 @@ describe('Company profile tab', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('New Demo Co.')).toBeInTheDocument();
-    expect(screen.getByText('Saved')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Saved');
+    // Focus goes back to "Edit", not to <body>.
+    expect(screen.getByRole('button', { name: 'Edit company details' })).toHaveFocus();
     const put = requests.find((r) => r.method === 'PUT');
     expect(put?.body).toEqual({ display_name_ar: 'شركة تجريبية', display_name_en: 'New Demo Co.' });
   });
@@ -61,6 +63,9 @@ describe('Company profile tab', () => {
     const { user } = renderScreen(<CompanyPage />, { client, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Edit company details' }));
     const arabic = screen.getByLabelText(/Company name \(Arabic\)/);
+    // Opening the form moves focus into it; required fields are announced as required.
+    expect(arabic).toHaveFocus();
+    expect(arabic).toHaveAttribute('aria-required', 'true');
     await user.clear(arabic);
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(arabic).toHaveAttribute('aria-invalid', 'true');
