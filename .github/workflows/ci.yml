@@ -46,9 +46,12 @@ defaults:
     shell: bash
 
 jobs:
-  # Decides whether the heavy jobs (rust, node, contract) are needed. On a pull request whose every changed
-  # path is under ai-workspace/ or ends in .md they are NOT needed: no build input is markdown (checked
-  # 2026-12-08: no include_str!/include_bytes!/readme of a .md file in backend, web, packages, contracts).
+  # Decides whether the heavy jobs (rust, node, contract, isolation) are needed. On a pull request whose every
+  # changed path is under ai-workspace/ or ends in .md they are NOT needed — EXCEPT markdown that is a build/test
+  # input (T-0106, claude-security amendment 1 on PR #191): every .md file read by include_str!/include_bytes! in a
+  # tracked *.rs file (today backend/crates/db/SYSTEM_FUNCTIONS.md, the definer closed world) counts as non-docs.
+  # The list is computed from the tree by .github/scripts/md-build-inputs.mjs, never hand-kept; an include it
+  # cannot resolve makes every .md count as non-docs (fail closed).
   # Pushes to main and manual runs always run everything. ci-gate reports "not needed" explicitly.
   changes:
     name: changes
@@ -67,7 +70,11 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Docs-only change? (decides whether rust / node / contract run) · infra touched? (decides iac)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Docs-only change? (decides whether rust / node / contract / isolation run) · infra touched? (decides iac)
         id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -77,13 +84,29 @@ jobs:
             echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac + e2e + restore-drill + supply-chain (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          # T-0106: markdown that is compiled in (include_str!/include_bytes!) is NOT docs. Fails the job on error.
+          node .github/scripts/md-build-inputs.mjs --repo . > "$RUNNER_TEMP/md-inputs.json"
+          mapfile -t md_inputs < <(jq -r '.inputs[]' "$RUNNER_TEMP/md-inputs.json")
+          md_unresolved=$(jq -r '.unresolved | length' "$RUNNER_TEMP/md-inputs.json")
+          is_md_input() { local p; for p in "${md_inputs[@]}"; do [ "$p" = "$1" ] && return 0; done; return 1; }
+          echo "markdown build inputs (${#md_inputs[@]}): ${md_inputs[*]}"
+          if [ "$md_unresolved" -gt 0 ]; then
+            echo "::warning title=markdown build inputs unresolved::$(jq -r '.unresolved | join(", ")' "$RUNNER_TEMP/md-inputs.json") — an include_str!/include_bytes! argument is not one plain path literal, so EVERY .md counts as non-docs on this PR (fail closed)."
+          fi
           git diff -z --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.z"
-          docs=0; other=0; infra=0; e2e=0; drill=0; deps=0
+          docs=0; other=0; infra=0; e2e=0; drill=0; deps=0; mdin=0
           while IFS= read -r -d '' path; do
             case "$path" in
               *$'\n'*) other=$((other + 1)) ;;               # odd names never count as docs
-              ai-workspace/*|*.md) docs=$((docs + 1)) ;;
-              *) other=$((other + 1)) ;;
+              *)
+                if is_md_input "$path" || { [ "$md_unresolved" -gt 0 ] && [[ "$path" == *.md ]]; }; then
+                  other=$((other + 1)); mdin=$((mdin + 1))   # markdown build input (T-0106)
+                else
+                  case "$path" in
+                    ai-workspace/*|*.md) docs=$((docs + 1)) ;;
+                    *) other=$((other + 1)) ;;
+                  esac
+                fi ;;
             esac
             # iac (T-0042) runs when infra/ changes (any file, docs included: the guardrails read every file)
             # or when this workflow changes (the job itself may have been edited), or the deploy workflow /
@@ -107,10 +130,14 @@ jobs:
             # replacement, [patch]), the toolchain, the cargo-deny policy / fixtures / runner, or this workflow.
             case "$path" in
               *.md) ;;
-              backend/Cargo.lock|backend/*Cargo.toml|backend/.cargo/*|.cargo/*|rust-toolchain.toml|.github/cargo-deny/*|.github/scripts/cargo-deny-fixtures.sh|.github/workflows/ci.yml) deps=$((deps + 1)) ;;
+              # T-0106: + the isolation suite's own workspace (a second dependency graph, own Cargo.lock).
+              backend/Cargo.lock|backend/*Cargo.toml|backend/.cargo/*|.cargo/*|rust-toolchain.toml|.github/cargo-deny/*|.github/scripts/cargo-deny-fixtures.sh|.github/workflows/ci.yml|tests/isolation/Cargo.toml|tests/isolation/Cargo.lock|tests/isolation/.cargo/*) deps=$((deps + 1)) ;;
             esac
           done < "$RUNNER_TEMP/changed.z"
-          echo "changed paths: docs=$docs other=$other infra=$infra e2e=$e2e drill=$drill deps=$deps"
+          echo "changed paths: docs=$docs other=$other (markdown build inputs: $mdin) infra=$infra e2e=$e2e drill=$drill deps=$deps"
+          if [ "$mdin" -gt 0 ]; then
+            echo "### Change scope: $mdin markdown build input(s) changed (include_str!/include_bytes!, e.g. SYSTEM_FUNCTIONS.md) → counted as non-docs" >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ "$infra" -gt 0 ]; then
             echo "infra=true" >> "$GITHUB_OUTPUT"
             echo "### Change scope: $infra path(s) under infra/ or ci.yml → iac runs" >> "$GITHUB_STEP_SUMMARY"
@@ -121,8 +148,8 @@ jobs:
           fi
           if [ "$other" -eq 0 ] && [ "$docs" -gt 0 ]; then
             echo "heavy=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=rust / node / contract NOT NEEDED::all $docs changed path(s) are under ai-workspace/ or *.md. ci-gate lists them as NOT NEEDED (not as passed)."
-            echo "### Change scope: docs-only ($docs path(s) under ai-workspace/ or *.md) → rust, node, contract NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=rust / isolation / node / contract NOT NEEDED::all $docs changed path(s) are under ai-workspace/ or *.md (and none is a markdown build input). ci-gate lists them as NOT NEEDED (not as passed)."
+            echo "### Change scope: docs-only ($docs path(s) under ai-workspace/ or *.md) → rust, isolation, node, contract NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
             e2e=0     # docs-only PRs skip e2e like the other heavy jobs
             drill=0   # … and the restore drill
             deps=0    # … and the supply-chain check
@@ -148,7 +175,7 @@ jobs:
           fi
           if [ "$deps" -gt 0 ]; then
             echo "deps=true" >> "$GITHUB_OUTPUT"
-            echo "### Change scope: $deps path(s) among backend Cargo.toml/Cargo.lock, cargo config, rust-toolchain.toml, .github/cargo-deny/ or ci.yml → supply-chain runs" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Change scope: $deps path(s) among backend or tests/isolation Cargo.toml/Cargo.lock, cargo config, rust-toolchain.toml, .github/cargo-deny/ or ci.yml → supply-chain runs" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "deps=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=supply-chain NOT NEEDED::no Cargo.toml / Cargo.lock / cargo config / toolchain / cargo-deny policy / ci.yml changed, or docs-only. ci-gate lists supply-chain as NOT NEEDED (not as passed). Every push to main runs it."
@@ -325,6 +352,91 @@ jobs:
           ' "$log" >/dev/null \
             || { echo "::error::log does not show a SIGTERM-triggered graceful stop"; exit 1; }
           echo "api stopped gracefully on SIGTERM (exit 0)"
+
+  # Cross-tenant isolation suite (T-0041, owner claude-qa; wired by T-0106). tests/isolation is a Cargo workspace of
+  # its own (backend/Dockerfile builds from backend/ alone, so it cannot be a backend member): `cargo test
+  # --workspace` in the rust job never runs it. Own job, in parallel with rust (claude-security amendment 3: a
+  # second cold workspace would push rust past half of its 15-minute timeout). Same Postgres service + env as
+  # rust; the db harness (db::testing::TestDb) applies roles.sql + every migration to one throwaway database per
+  # test and logs in as the real app_user / app_worker. Same trigger as rust: every non-docs PR (tests/** and
+  # backend/** are never docs; SYSTEM_FUNCTIONS.md is a markdown build input, see changes) and every push to main.
+  isolation:
+    name: isolation
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      # Same image + digest as the rust job (the restore-drill image check requires ONE distinct Postgres image).
+      postgres:
+        image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-throwaway
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      TEST_DATABASE_ADMIN_URL: postgres://postgres:ci-throwaway@localhost:5432/postgres
+      TEST_DATABASE_ROLE_PASSWORD: ci-throwaway-roles
+      EXPECTED_POSTGRES_VERSION: "17.6"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: PostgreSQL service is up, reachable and the pinned version
+        run: |
+          version=$(psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -Atc "SHOW server_version")
+          super=$(psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -Atc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+          echo "server_version=$version superuser=$super"
+          case "$version" in
+            "$EXPECTED_POSTGRES_VERSION"|"$EXPECTED_POSTGRES_VERSION "*) ;;
+            *) echo "::error::PostgreSQL service is $version, expected $EXPECTED_POSTGRES_VERSION"; exit 1 ;;
+          esac
+          [ "$super" = "t" ] || { echo "::error::the admin URL is not a superuser (the db test harness needs one)"; exit 1; }
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      # Own cache (amendment 2): the suite's target dir, keyed on its own Cargo.lock.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tests/isolation -> target
+
+      - name: Isolation suite — format
+        run: cargo fmt --manifest-path tests/isolation/Cargo.toml --all --check
+
+      - name: Isolation suite — clippy (warnings are errors)
+        run: cargo clippy --manifest-path tests/isolation/Cargo.toml --all-targets --locked -- -D warnings
+
+      # --no-fail-fast: every test binary runs, so one red run lists every broken isolation property.
+      - name: Isolation suite — tests (coverage, SQL layer, pool leak, catalog hardening, role canary, static scan)
+        run: |
+          cargo test --manifest-path tests/isolation/Cargo.toml --locked --no-run
+          start=$(date +%s)
+          set +e
+          cargo test --manifest-path tests/isolation/Cargo.toml --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/isolation.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          secs=$(( $(date +%s) - start ))
+          {
+            echo "### isolation suite (T-0041): exit $code, ${secs}s of tests"
+            echo '```'
+            sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/isolation.log" | grep -E '^( +Running |test result: )' | sed 's/^ *//' || echo "(no test result line)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=isolation suite failed::a cross-tenant isolation property is broken (failing tests listed above)"
+          fi
+          exit "$code"
 
   node:
     name: node
@@ -759,6 +871,23 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
+      # T-0106 (claude-security amendment 4): the isolation suite is a second dependency graph with its own
+      # Cargo.lock (it path-depends on backend/crates/db + kernel). Same policy, same binary.
+      - name: cargo-deny — tests/isolation (sources, advisories, licenses)
+        run: |
+          set +e
+          cargo-deny --color always --manifest-path tests/isolation/Cargo.toml --locked --config .github/cargo-deny/deny.toml \
+            check --show-stats advisories licenses sources 2>&1 | tee "$RUNNER_TEMP/deny-isolation.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "### supply-chain: cargo-deny ${CARGO_DENY_VERSION} on tests/isolation/Cargo.lock (exit $code)"
+            echo '```'
+            sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/deny-isolation.log" | grep -E '^ *(advisories|licenses|sources) (ok|FAILED)' || echo "(no summary line)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
       - name: Seeded fixtures — every policy rule must bite (git source, unknown registry, GPL, RustSec)
         run: |
           set +e
@@ -802,6 +931,11 @@ jobs:
 
       - name: Guard script tests (npm scope guard)
         run: node --test .github/scripts/npm-scope-guard.test.mjs
+
+      # T-0106: the markdown-build-input finder the changes job relies on (fixtures + "SYSTEM_FUNCTIONS.md is found
+      # on this tree, nothing unresolved").
+      - name: Guard script tests (markdown build inputs)
+        run: node --test .github/scripts/md-build-inputs.test.mjs
 
       # T-0044 (dependency confusion, claude-security issue 2026-12-08_2300): every @datropix/* entry in every
       # tracked package-lock.json must be a workspace link to a folder of this repo, never a registry tarball.
@@ -1037,12 +1171,12 @@ jobs:
           fi
 
   # The single check to mark as "required" in branch protection. Every job must succeed, except that
-  # rust / node / contract may be SKIPPED when — and only when — the changes job succeeded and said they are
+  # rust / isolation / node / contract may be SKIPPED when — and only when — the changes job succeeded and said they are
   # not needed (docs-only PR). Those are printed as NOT NEEDED, never as PASS. Anything else fails the gate.
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, node, e2e, contract, iac, iac-guardrails, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
+    needs: [changes, rust, isolation, node, e2e, contract, iac, iac-guardrails, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1059,7 +1193,7 @@ jobs:
             | to_entries[]
             | .key as $job | .value.result as $result
             | if $result == "success" then "\($job)\tPASS"
-              elif $result == "skipped" and $docs_only and ($job | IN("rust", "node", "contract"))
+              elif $result == "skipped" and $docs_only and ($job | IN("rust", "isolation", "node", "contract"))
                 then "\($job)\tNOT NEEDED (docs-only change: ai-workspace/ or *.md)"
               elif $result == "skipped" and $no_infra and ($job | IN("iac", "iac-guardrails"))
                 then "\($job)\tNOT NEEDED (infra/ untouched)"

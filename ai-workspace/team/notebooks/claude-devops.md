@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-devops
 
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 18:00
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0102)
 
 ## 0u. Quick state (2026-12-10 later, T-0102 Keycloak spike resumed — newest)
@@ -530,6 +531,11 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 — T-0106 (REVIEW, stacked on #191): job `isolation` (tests/isolation, parallel to rust, own cache,
+  timeout 20, in ci-gate); `md-build-inputs.mjs` makes include_str!'d .md (SYSTEM_FUNCTIONS.md) non-docs (fail
+  closed); cargo-deny on tests/isolation lock. Proofs = 2 throwaway PRs (md-only → heavy + red; planted definer →
+  red), closed after. Lesson: here `VAR=x cmd`, `env VAR=x cmd` and PowerShell `$env:` are all blocked → no local
+  cargo test against a custom PG; plan CI proofs. Stale container `devops-t0106-pg` (55506) exists — mine, unused.
 - 2026-12-10 23:50 — T-0102 fix round 1 (PR #199): realm user profile `email` edit = admin only, `verifyEmail` true,
   impersonation feature off, `KC_HOSTNAME`. Static 12/12, live 23/23 (red first). Lessons: Keycloak 26 default user
   profile lets users edit their e-mail (account API 204); realm import is once-only, so a running stack needs the
