@@ -40,6 +40,17 @@ describe('legal entity form', () => {
     expect(validate(values)).toEqual({});
   });
 
+  it('converts Arabic-Indic and Eastern Arabic-Indic digits in code fields, not in names', () => {
+    const values = {
+      ...valuesFromEntity(legalEntity()),
+      unified_number: '٧٠٠٠٠٠٠٠٠٣',
+      address_postal_code: '۱۲۳۴۵',
+      name_en: 'Branch ٣',
+    };
+    expect(validate(values)).toEqual({});
+    expect(toInput(values)).toMatchObject({ unified_number: '7000000003', address_postal_code: '12345', name_en: 'Branch ٣' });
+  });
+
   it('MHRSD office code and sequence go together', () => {
     const values = { ...valuesFromEntity(legalEntity()), mhrsd_sequence: '1' };
     expect(validate(values)).toEqual({ mhrsd_office_code: 'admin:entities.error.both_or_none' });

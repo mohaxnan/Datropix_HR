@@ -229,6 +229,50 @@ describe('Legal entities tab', () => {
     ]);
   });
 
+  it('an entity added while "load more" is pending stays, and shows once when the page also has it (QA #187 F1/F4)', async () => {
+    const created = legalEntity({ id: '55555555-5555-4555-8555-555555555555', name_ar: 'فرع تجريبي', name_en: 'Demo Branch', unified_number: '7000000002' });
+    const second = legalEntity({ id: '66666666-6666-4666-8666-666666666666', name_en: 'Second Demo', name_ar: 'كيان ثانٍ' });
+    let releaseMore: () => void = () => undefined;
+    const moreArrived = new Promise<void>((resolve) => (releaseMore = resolve));
+    const { client } = api({
+      'GET /v1/tenancy/legal-entities': async (request) => {
+        if (request.query.get('cursor') !== 'c2') return jsonResponse(200, page([legalEntity()], 'c2'));
+        await moreArrived;
+        return jsonResponse(200, page([second, created]));
+      },
+      'POST /v1/tenancy/legal-entities': () => jsonResponse(201, created),
+    });
+    const { user } = renderScreen(<CompanyPage />, { client, locale: 'en' });
+    await openEntitiesTab(user);
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+
+    await user.click(screen.getByRole('button', { name: 'Add legal entity' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Add legal entity' });
+    await user.type(within(drawer).getByLabelText(/Name \(Arabic\)/), 'فرع تجريبي');
+    await user.type(within(drawer).getByLabelText(/Name \(English\)/), 'Demo Branch');
+    await user.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    releaseMore();
+    expect(await screen.findByRole('row', { name: /Second Demo/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('row', { name: /Demo Branch/ })).toHaveLength(1);
+    expect(screen.getByRole('row', { name: /Demo Trading Co\./ })).toBeInTheDocument();
+  });
+
+  it('converts Arabic-Indic digits in identifier fields instead of rejecting them (QA #187 F5)', async () => {
+    const { client, requests } = api({ 'POST /v1/tenancy/legal-entities': () => jsonResponse(201, legalEntity()) });
+    const { user } = renderScreen(<CompanyPage />, { client, locale: 'en' });
+    await openEntitiesTab(user);
+    await user.click(await screen.findByRole('button', { name: 'Add legal entity' }));
+    const drawer = await screen.findByRole('dialog');
+    await user.type(within(drawer).getByLabelText(/Name \(Arabic\)/), 'فرع');
+    await user.type(within(drawer).getByLabelText(/Name \(English\)/), 'Branch');
+    await user.type(within(drawer).getByLabelText(/Unified establishment number/), '٧٠٠٠٠٠٠٠٠٢');
+    await user.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(requests.some((r) => r.method === 'POST')).toBe(true));
+    expect(requests.find((r) => r.method === 'POST')?.body).toMatchObject({ unified_number: '7000000002' });
+  });
+
   it('read-only: no add or edit buttons', async () => {
     const { client } = api();
     const { user } = renderScreen(<CompanyPage />, {

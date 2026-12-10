@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses, rowFocusClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { appendUnique } from '@/lib/appendUnique';
 import { cn } from '@/lib/utils';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { LegalEntityDrawer } from './LegalEntityDrawer';
@@ -37,10 +38,16 @@ export function LegalEntitiesPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   const firstNewRow = useRef<number | null>(null);
   const tableRef = useRef<HTMLTableSectionElement>(null);
+  // Bumped on every first-page load (retry, unmount); a "load more" answer from an older generation is
+  // dropped so it cannot overwrite the reloaded list (QA #187 F1).
+  const generation = useRef(0);
 
   useEffect(() => {
     let active = true;
+    generation.current += 1;
     setList({ status: 'loading' });
+    setLoadingMore(false);
+    setMoreFailure(null);
     void callApi(() => client.GET('/v1/tenancy/legal-entities', { params: { query: { limit: PAGE_SIZE } } })).then(
       (outcome) => {
         if (!active) return;
@@ -53,6 +60,7 @@ export function LegalEntitiesPanel() {
     );
     return () => {
       active = false;
+      generation.current += 1;
     };
   }, [client, attempt]);
 
@@ -66,22 +74,25 @@ export function LegalEntitiesPanel() {
 
   const loadMore = useCallback(async () => {
     if (list.status !== 'ready' || !list.nextCursor) return;
+    const requestGeneration = generation.current;
     setLoadingMore(true);
     setMoreFailure(null);
     const cursor = list.nextCursor;
     const outcome = await callApi(() =>
       client.GET('/v1/tenancy/legal-entities', { params: { query: { limit: PAGE_SIZE, cursor } } }),
     );
+    if (requestGeneration !== generation.current) return; // stale: the list was reloaded meanwhile
     setLoadingMore(false);
     if (!outcome.ok) {
       setMoreFailure(outcome.failure);
       return;
     }
-    firstNewRow.current = list.items.length;
-    setList({
-      status: 'ready',
-      items: [...list.items, ...outcome.data.items],
-      nextCursor: outcome.data.page.next_cursor,
+    // Functional update: keeps an edit/create saved while the page was loading; a locally added entity
+    // that also arrives in this page is not shown twice (QA #187 F4).
+    setList((prev) => {
+      if (prev.status !== 'ready') return prev;
+      firstNewRow.current = prev.items.length;
+      return { status: 'ready', items: appendUnique(prev.items, outcome.data.items), nextCursor: outcome.data.page.next_cursor };
     });
   }, [client, list]);
 

@@ -1,4 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
+import { toLatinDigits } from '@/lib/digits';
 
 export type LegalEntity = Schemas['LegalEntity'];
 export type LegalEntityInput = Schemas['LegalEntityInput'];
@@ -110,6 +111,12 @@ export function valuesFromEntity(entity: LegalEntity): FormValues {
   return values;
 }
 
+/** A field's value as sent: trimmed; code/number fields get Arabic-Indic digits converted to 0–9. */
+export function normalized(field: FormField, value: string): string {
+  const trimmed = value.trim();
+  return LTR_FIELDS.has(field) ? toLatinDigits(trimmed) : trimmed;
+}
+
 /** The request body: trimmed text, and an empty optional field becomes `null` (the contract rejects ""). */
 export function toInput(values: FormValues): LegalEntityInput {
   const input: LegalEntityInput = {
@@ -118,7 +125,7 @@ export function toInput(values: FormValues): LegalEntityInput {
     status: values.status as LegalEntityStatus,
   };
   for (const field of OPTIONAL_FIELDS) {
-    const value = values[field].trim();
+    const value = normalized(field, values[field]);
     input[field] = value === '' ? null : value;
   }
   return input;
@@ -136,7 +143,7 @@ export function validate(values: FormValues): Partial<Record<FormField, string>>
     else if (value.length > (MAX_LENGTH[field] ?? Infinity)) errors[field] = 'admin:common.tooLong';
   }
   for (const field of OPTIONAL_FIELDS) {
-    const value = values[field].trim();
+    const value = normalized(field, values[field]);
     if (value === '') continue;
     const rule = PATTERNS[field];
     if (rule && !rule.pattern.test(value)) errors[field] = `admin:entities.error.${rule.message}`;

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { allSettings } from '@/test/adminFixtures';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
+import { integerInput } from './SettingControl';
 import { SettingsPage } from './SettingsPage';
 import { changesFor, errorsByKey, weekdaysFrom } from './settingsModel';
 
@@ -45,12 +46,12 @@ describe('Settings screen', () => {
     const { user } = renderScreen(<SettingsPage />, { client, locale: 'en' });
     await user.click(await screen.findByRole('tab', { name: 'Working days' }));
     const hours = screen.getByLabelText('Weekly working hours');
-    expect(hours).toHaveValue(40);
+    expect(hours).toHaveValue('40'); // text + numeric keyboard (Arabic-Indic digits converted)
     expect(hours).toHaveAccessibleDescription(/Default: 48/);
     expect(screen.getByText('Changed')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Restore default: Weekly working hours' }));
-    expect(hours).toHaveValue(48);
+    expect(hours).toHaveValue('48');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Settings saved.');
     expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({
@@ -117,7 +118,7 @@ describe('Settings screen', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(hours).toHaveAttribute('aria-invalid', 'true'));
     expect(hours).toHaveAccessibleDescription(/outside the allowed range/);
-    expect(hours).toHaveValue(60);
+    expect(hours).toHaveValue('60');
     expect(screen.getByRole('alert')).toHaveTextContent('Not saved');
   });
 
@@ -159,6 +160,16 @@ describe('Settings screen', () => {
     // Time zones read as Arabic city names, with the IANA code alongside.
     const zone = screen.getByLabelText('المنطقة الزمنية');
     expect(within(zone).getByRole('option', { name: 'الرياض (Asia/Riyadh)' })).toBeInTheDocument();    expect(document.documentElement).toHaveAttribute('dir', 'rtl');
+  });
+});
+
+describe('integer setting input', () => {
+  it('converts Arabic-Indic digits to a number; other text is kept for the server to reject (QA #187 F5)', () => {
+    expect(integerInput('٤٠')).toBe(40);
+    expect(integerInput(' ۴۵ ')).toBe(45);
+    expect(integerInput('40')).toBe(40);
+    expect(integerInput('')).toBe('');
+    expect(integerInput('4.5')).toBe('4.5');
   });
 });
 

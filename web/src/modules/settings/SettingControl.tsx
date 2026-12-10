@@ -4,7 +4,14 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
-import { CHOICES, RANGES, type SettingView, i18nKeyOf, timeZoneKey, timeZones, weekdaysFrom } from './settingsModel';
+import { toLatinDigits } from '@/lib/digits';
+import { CHOICES, type SettingView, i18nKeyOf, timeZoneKey, timeZones, weekdaysFrom } from './settingsModel';
+
+/** Integer field text → number when it is a whole number (Arabic-Indic digits converted), else the text. */
+export function integerInput(text: string): number | string {
+  const value = toLatinDigits(text).trim();
+  return /^-?[0-9]+$/.test(value) ? Number(value) : value;
+}
 
 type Translate = TFunction<'admin'>;
 
@@ -223,18 +230,17 @@ export function SettingControl({
       );
     }
     if (setting.value_type === 'INTEGER') {
-      const range = RANGES[setting.key];
       return (
         <Input
           {...common}
-          type="number"
+          // Text + numeric keyboard, not type="number": a number input empties itself on Arabic-Indic
+          // digits; here they are converted to 0–9. A non-integer stays text and the server rejects it.
+          type="text"
           inputMode="numeric"
           dir="ltr"
-          min={range?.min}
-          max={range?.max}
-          step={1}
+          autoComplete="off"
           value={value === null || value === undefined ? '' : String(value)}
-          onChange={(event) => onChange(event.target.value === '' ? '' : Number(event.target.value))}
+          onChange={(event) => onChange(integerInput(event.target.value))}
           className="max-w-40 tabular-nums"
         />
       );

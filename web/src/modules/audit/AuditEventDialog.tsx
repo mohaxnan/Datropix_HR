@@ -43,7 +43,9 @@ function ValueText({ value, present }: { value: unknown; present: boolean }) {
   if (value === '[REDACTED]') return <span className="italic">{t('audit.value.redacted')}</span>;
   if (value === '[CHANGED]') return <span className="italic">{t('audit.value.changed')}</span>;
   const text = typeof value === 'string' ? value : JSON.stringify(value);
-  return <bdi className="break-all">{text}</bdi>;
+  // overflow-wrap: break-word wraps at spaces and keeps a token whole in the column's min width (the
+  // table scrolls sideways if needed); `break-all` split values mid-token at 375 px (QA #187 F6).
+  return <bdi className="wrap-break-word">{text}</bdi>;
 }
 
 /** Detail of one audit event (ux/02 §5): action, time, actor, record, IP, reference, before/after. */
@@ -82,7 +84,7 @@ function EventDetail({ event, time, preciseTime }: { event: AuditEvent; time: st
           {event.actor_kind === 'USER' && event.actor_user_id ? (
             <>
               {t('audit.actor.USER')}{' '}
-              <bdi dir="ltr" className="font-mono text-xs break-all">
+              <bdi dir="ltr" className="font-mono text-xs wrap-anywhere">
                 {event.actor_user_id}
               </bdi>
             </>
@@ -187,7 +189,7 @@ function Mono({ value }: { value: string | null }) {
   const { t } = useTranslation('admin');
   if (!value) return <span className="text-muted-foreground">{t('audit.detail.unknown')}</span>;
   return (
-    <bdi dir="ltr" className="font-mono text-xs break-all">
+    <bdi dir="ltr" className="font-mono text-xs wrap-anywhere">
       {value}
     </bdi>
   );

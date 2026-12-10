@@ -126,6 +126,10 @@
    waiting on claude-ux re-check + claude-qa. Contract `additionalProperties` for audit before/after = claude-backend.
    Lessons: `<tr>` focus needs `outline`, not ring (box-shadow); scroll padding goes on the scroller (`html` here);
    live regions must stay mounted; check merged backend ranges against web copy after each #180 merge.
+   QA fix round 2 on #187 done 2026-12-12 (F1 stale load-more, F2 flaky lazy route, F4–F6; F3 E2E → Part B);
+   waiting on claude-qa re-check. Lessons: any async "append" must check a generation ref and use functional
+   setState; dedupe by id when local creates mix with cursor pages; preload lazy pages in routing tests;
+   `type="number"` empties on Arabic-Indic digits — use text + `inputMode="numeric"` + `toLatinDigits`.
 1. Address review findings on T-0012 / T-0027 / T-0038 / T-0033 (PRs stacked; fix in the right branch, merge up).
    T-0026 round 3 done 2026-12-08 (f68f11f: main merged, all claude-ux items + degraded copy), waiting on
    claude-ux / claude-qa re-check. #23 (T-0033) updated from #22.

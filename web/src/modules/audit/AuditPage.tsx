@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Field, Input, Select, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { appendUnique } from '@/lib/appendUnique';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { AuditEventDialog, actionLabel, actorLabel, recordLabel } from './AuditEventDialog';
@@ -48,10 +49,15 @@ export function AuditPage() {
   const [open, setOpen] = useState<AuditEvent | null>(null);
   const firstNewRow = useRef<number | null>(null);
   const bodyRef = useRef<HTMLTableSectionElement>(null);
+  // Bumped on every first-page load (filter change, clear, retry, unmount). A "load more" response that
+  // comes back under an older generation belongs to a list that is gone and is dropped (QA #187 F1).
+  const generation = useRef(0);
 
   useEffect(() => {
     let active = true;
+    generation.current += 1;
     setList({ status: 'loading' });
+    setLoadingMore(false);
     setMoreFailure(null);
     void callApi(() =>
       client.GET('/v1/audit/events', { params: { query: { ...toQuery(applied), limit: PAGE_SIZE } } }),
@@ -65,6 +71,7 @@ export function AuditPage() {
     });
     return () => {
       active = false;
+      generation.current += 1;
     };
   }, [client, applied, attempt]);
 
@@ -78,18 +85,23 @@ export function AuditPage() {
   const loadMore = useCallback(async () => {
     if (list.status !== 'ready' || !list.nextCursor) return;
     const cursor = list.nextCursor;
+    const requestGeneration = generation.current;
     setLoadingMore(true);
     setMoreFailure(null);
     const outcome = await callApi(() =>
       client.GET('/v1/audit/events', { params: { query: { ...toQuery(applied), limit: PAGE_SIZE, cursor } } }),
     );
+    if (requestGeneration !== generation.current) return; // stale: the list was reloaded meanwhile
     setLoadingMore(false);
     if (!outcome.ok) {
       setMoreFailure(outcome.failure);
       return;
     }
-    firstNewRow.current = list.items.length;
-    setList({ status: 'ready', items: [...list.items, ...outcome.data.items], nextCursor: outcome.data.page.next_cursor });
+    setList((prev) => {
+      if (prev.status !== 'ready') return prev;
+      firstNewRow.current = prev.items.length;
+      return { status: 'ready', items: appendUnique(prev.items, outcome.data.items), nextCursor: outcome.data.page.next_cursor };
+    });
   }, [client, applied, list]);
 
   function apply(event: FormEvent) {

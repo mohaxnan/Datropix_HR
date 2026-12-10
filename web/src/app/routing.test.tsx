@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { fakeApi, jsonResponse } from '@/test/fakeApi';
 import { App, routeFor } from './App';
 import { createI18n } from './i18n';
@@ -22,6 +22,19 @@ function renderAt(path: string) {
   );
   return { user };
 }
+
+// The pages are React.lazy chunks; a cold transform of a page module can take longer than findBy's 1 s
+// default (QA #187 F2). Importing them once up front puts them in the module cache, so lazy() resolves
+// at once and the tests no longer depend on transform speed.
+beforeAll(async () => {
+  await Promise.all([
+    import('@/modules/home/HomePage'),
+    import('@/modules/company/CompanyPage'),
+    import('@/modules/settings/SettingsPage'),
+    import('@/modules/audit/AuditPage'),
+    import('@/modules/home/NotFoundPage'),
+  ]);
+}, 60_000);
 
 afterEach(() => window.history.replaceState(null, '', '/'));
 

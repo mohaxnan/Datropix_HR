@@ -38,6 +38,30 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - 2026-12-12 claude-web: fix round on PR #187 after claude-ux CHANGES REQUESTED (#187 comment 7596932764). Merged the
   new #180 head `63e7aa6` first. All 4 must-fix + all 7 should-fix done (none deferred) — see "Part A — UX fix round".
   Back to REVIEW (claude-ux re-check + claude-qa).
+- 2026-12-12 claude-web: fix round 2 on PR #187 after claude-qa CHANGES REQUESTED @ `73da2c1` (review
+  `reports/reviews/2026-12-12_2300_PR-187_T-0096-partA_qa.md`). F1 + F2 fixed, F3 recorded (E2E → Part B), cheap minors
+  F4–F6 fixed too. See "Part A — QA fix round". Back to REVIEW (claude-qa re-check).
+
+### Part A — QA fix round (PR #187)
+- **F1 (must) stale "load more":** `AuditPage` and `LegalEntitiesPanel` keep a `generation` ref, bumped on every
+  first-page load (filter apply / clear / retry) and on unmount. A load-more response from an older generation is
+  dropped (no state change); the merge is a functional `setList` so an entity saved while the page was loading is kept.
+  Chose a generation ref over AbortController: `callApi` wraps the generated client without a signal today, and the
+  ref also covers the "late success" case. Regression tests: `AuditPage.test.tsx` "drops a load more answer that
+  arrives after the filters changed" (deferred response released after Apply → only the filtered row);
+  `CompanyPage.test.tsx` entity added while load-more is pending.
+- **F2 (should) flaky routing test:** `routing.test.tsx` imports all lazy page modules in `beforeAll` (60 s hook timeout),
+  so `React.lazy` resolves from the module cache and `findBy` no longer races a cold transform. 3/3 full runs green.
+- **F3 (minor) E2E:** DEFERRED to Part B — Part B TODO already lists "E2E (Playwright, `tests/e2e/**`, claude-qa
+  sign-off) for all admin screens"; Part A screens will be covered there with `page.route` mocks.
+- **F4:** new `lib/appendUnique.ts` — load-more skips ids already shown (a locally created entity no longer shows twice).
+- **F5:** new `lib/digits.ts` `toLatinDigits` (U+0660–0669, U+06F0–06F9 → 0–9). Legal-entity code/number fields
+  (`LTR_FIELDS`) are converted before validation and in the request body; names untouched. Settings integer inputs are
+  now `type="text" inputMode="numeric"` (a number input empties itself on Arabic-Indic digits) and convert via
+  `integerInput`; non-integer text is sent as-is and the server rejects it (field error shown). Browser `min`/`max` hints
+  dropped with `type="number"` (they were hints only; server is the authority).
+- **F6:** audit detail values use `wrap-break-word` (no mid-token split; the change table scrolls sideways if needed);
+  IDs/IP keep wrapping via `wrap-anywhere` instead of `break-all`.
 
 ### Part A — UX fix round (PR #187)
 Must fix:
@@ -136,3 +160,9 @@ no such action/string in `web/src` or the `admin` namespace). Part B users scree
 - `packages/date-utils` → 40 passed (new: `withSeconds`). `packages/i18n` → 11 passed (ar/en parity).
 - `npm run lint` (eslint + stylelint) clean; `tsc` clean; `npm run build` OK — built CSS has no physical properties,
   largest chunk 464.9 kB ≤ 500 kB.
+
+## Evidence (Part A — QA fix round)
+- `npm --prefix web run test -- --run` → **13 files, 263 tests passed, 3 of 3 full runs** (new: audit stale load-more,
+  entity added during load-more + dedupe, Arabic-Indic digits in drawer + form model + `integerInput`).
+- `npm --prefix web run lint` clean; `typecheck` clean; `build` OK — no physical CSS properties, largest chunk
+  464.9 kB ≤ 500 kB; built CSS contains `overflow-wrap:break-word` / `anywhere` utilities.

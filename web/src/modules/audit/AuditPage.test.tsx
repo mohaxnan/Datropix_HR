@@ -155,6 +155,41 @@ describe('Audit log screen', () => {
     expect(screen.getByText("That's everything.")).toBeInTheDocument();
   });
 
+  it('drops a "load more" answer that arrives after the filters changed (QA #187 F1)', async () => {
+    const first = auditEvent();
+    const stale = auditEvent({ id: '77777777-7777-4777-8777-777777777777', action: 'tenancy.company_profile.update', entity_type: 'company_profile' });
+    const filtered = auditEvent({ id: '88888888-8888-4888-8888-888888888888', action: 'tenancy.setting.update', entity_type: 'tenant_setting' });
+    let releaseMore: () => void = () => undefined;
+    const moreArrived = new Promise<void>((resolve) => (releaseMore = resolve));
+    const { client } = api({
+      'GET /v1/audit/events': async (request) => {
+        if (request.query.get('cursor') === 'next') {
+          await moreArrived;
+          return jsonResponse(200, page([stale]));
+        }
+        return request.query.get('action')
+          ? jsonResponse(200, page([filtered]))
+          : jsonResponse(200, page([first], 'next'));
+      },
+    });
+    const { user } = renderScreen(<AuditPage />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(screen.getByRole('button', { name: 'Loading more…' })).toBeDisabled();
+
+    await user.selectOptions(screen.getByLabelText('Action'), 'tenancy.setting.update');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByRole('button', { name: /Open details: Setting changed/ })).toBeInTheDocument();
+
+    releaseMore();
+    await moreArrived;
+    // Let the stale response settle; it must not touch the new list.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getAllByRole('row')).toHaveLength(2); // header + the filtered event only
+    expect(screen.queryByRole('button', { name: /Open details: Legal entity changed/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Company details changed/ })).not.toBeInTheDocument();
+    expect(screen.getByText("That's everything.")).toBeInTheDocument();
+  });
+
   it('403 → denied page without filters or data', async () => {
     const { client } = api({ 'GET /v1/audit/events': () => errorResponse(403, 'FORBIDDEN') });
     renderScreen(<AuditPage />, { client });
