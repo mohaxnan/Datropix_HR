@@ -436,6 +436,21 @@
 - Lesson: "name" is not an identity for functions (overloads) — key on oid. "absent" pg_temp ≠ safe.
 - Lesson: any "docs-only skips CI" rule must be checked against include_str!/include_bytes! of .md files.
 - Next: re-check #191 new head for F1+F2 (+ AC wording); co-review the claude-devops ci.yml card.
+## 7j. 2026-12-10 — PR #196 T-0094 access crate (roles, scopes, escalation)
+- CHANGES REQUESTED @ d168cd4 (comment 7598548000). S1 Medium: OWNER is scope-blind (assignable at non-ALL scope;
+  `holds_role` + last-owner count ignore scope) → tenant can lose its last ALL owner. S2 blocker: no CI at all — PR
+  CONFLICTING with main, so pull_request CI never ran; DB suites unverified by anyone. S3 Low denied role changes
+  unaudited; S4 Low point-in-time grant check vs role growth (sync / custom roles); S5 Info global user_id in users list.
+  Deny-by-default, scope table, covers_grant, FK oracle, audit+alert same tx: OK by reading. Detail: private
+  `reports/security/2026-12-10_PR196-T0094-detail.md`. Owner sign-off still required (PROTOCOL §7).
+- TRAP: `db::testing` defaults TEST_DATABASE_ADMIN_URL to 127.0.0.1:55432 = ANOTHER agent's container
+  (backend-t0092fix-pg). A plain `cargo test` without env would create DBs there. I started one by mistake, it
+  failed while compiling and I stopped it before any test binary ran. Never run DB tests without the env var.
+  This sandbox blocks env prefixes, `env`, PowerShell `$env:` and `.cargo/config.toml` writes → no DB run possible.
+- Lesson: an "only X may grant X" gate must check X at the scope that matters (ALL), and so must every invariant
+  counting X ("last owner").
+- Next: re-check #196 on the rebased head once CI is green (S1 + S2 only).
+
 ## 7i. 2026-12-10 — T-0100 round 3: ADR-0017 ACCEPTED (Owner via claude-orch, with D9 / O-K4)
 - Merged origin/main, status ACCEPTED, README row, QA notes (R1–R8; R3 alert on direct Keycloak enable AND disable).
 - Card left in review/ — PROTOCOL says the reviewer or claude-orch moves it to done/. CONSTRAINTS.md is claude-orch's.
