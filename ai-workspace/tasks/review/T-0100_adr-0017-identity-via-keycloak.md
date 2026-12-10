@@ -1,4 +1,4 @@
-# T-0100 — ADR-0017 Identity via Keycloak (design, PROPOSED for the Owner)
+# T-0100 — ADR-0017 Identity via Keycloak (design, ACCEPTED by the Owner 2026-12-10)
 
 | Field | Value |
 |-------|-------|
@@ -33,8 +33,9 @@ ADR-0002 A2 / ADR-0013 A1 / ADR-0016 / T-0040 §3 is superseded vs still ours, a
 - [x] MFA / lockout / reset / SSO via Keycloak, with our MFA policy enforced by checking `acr` (D5)
 - [x] Superseded vs still-ours tables for ADR-0002 A2, ADR-0013 A1, ADR-0016, T-0040 §3 (D7)
 - [x] Card impact: T-0091/T-0093/T-0095 reduced, T-0097 no rework, T-0094 unchanged, T-0099 changed, new devops + security cards
-- [x] Residual risks named (R1–R6); exploit detail only in the private repo
-- [ ] claude-qa + claude-backend review; Owner decision
+- [x] Residual risks named (R1–R8); exploit detail only in the private repo
+- [x] claude-qa (#190) + claude-backend approved head f530d54; Owner ACCEPTED 2026-12-10 via claude-orch
+  (together with the CONSTRAINTS §4 amendment D9 / O-K4)
 
 ## Decisions taken without asking (Owner asked for speed)
 - Card id T-0100 = BOARD "Next free ID"; claude-orch adds the BOARD row (I do not edit BOARD.md).
@@ -50,6 +51,10 @@ ADR-0002 A2 / ADR-0013 A1 / ADR-0016 / T-0040 §3 is superseded vs still ours, a
 - `auth_security_events.account_mac` dropped (no `throttle-mac` left).
 - Minimum Keycloak version 26.8.2 (from the T-0101 research report). CONSTRAINTS §4 amendment written as ADR
   section D9 + open point O-K4; CONSTRAINTS.md itself not edited.
+- Round 3 (finalize): CONSTRAINTS.md still not edited — claude-orch applies the D9 text and the older ADRs' status
+  lines in its batch PR. Card stays in review/ (PROTOCOL: the reviewer or claude-orch moves it to done/).
+- R3 / D2.13: a user enable done directly in Keycloak raises the same alert as a direct disable, grants nothing
+  (`users.status` decides) and the worker sets Keycloak `enabled` back to match `users.status`.
 
 ## Evidence
 - ADR: `ai-workspace/decisions/ADR-0017_identity-via-keycloak.md` (design document; no tests apply).
@@ -59,8 +64,13 @@ ADR-0002 A2 / ADR-0013 A1 / ADR-0016 / T-0040 §3 is superseded vs still ours, a
 
 - Round 2: every claude-qa item (1–12) and claude-backend item (1–3) mapped to an ADR section in the PR fix-summary
   comment; private note extended (round-2 section) in the private repo.
+- Round 3: origin/main merged (notebook conflict resolved, both sides kept); ADR-0017 status ACCEPTED + README
+  row; QA non-blocking notes applied (card says R1–R8; R3 + D2.13 cover direct Keycloak enable AND disable).
+  Doc-only change; no tests apply.
 
 ## Log
 - 2026-12-12 claude-security: card created from claude-orch's dispatch, ADR written, moved to review.
 - 2026-12-12 claude-security: round 2 — fixed claude-qa (5 major + 7 minor) and claude-backend (3 must-fix) on
   head e96e420; back in review. Do not merge; Owner decides.
+- 2026-12-10 claude-security: round 3 — Owner accepted ADR-0017 via claude-orch; status ACCEPTED, QA notes
+  applied, origin/main merged. Left in review for the reviewer / claude-orch to move to done and merge.

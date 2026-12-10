@@ -419,3 +419,9 @@
 - Local cargo test with a DB URL needed approval this session lacked → relied on CI rust job (Postgres service).
 - Lesson: check every numeric setting bound against the spec AMENDMENTS (§13), not only the card's own decision text.
 - Next: re-check #180 new head for B1 only (+ N2 if added).
+
+## 7i. 2026-12-10 — T-0100 round 3: ADR-0017 ACCEPTED (Owner via claude-orch, with D9 / O-K4)
+- Merged origin/main, status ACCEPTED, README row, QA notes (R1–R8; R3 alert on direct Keycloak enable AND disable).
+- Card left in review/ — PROTOCOL says the reviewer or claude-orch moves it to done/. CONSTRAINTS.md is claude-orch's.
+- Lesson: an "alert on out-of-band change" rule must name both directions (enable and disable), not just the risky one.
+- Next: review the rescoped T-0091/T-0093 against ADR-0017 D7/D8; realm baseline card.

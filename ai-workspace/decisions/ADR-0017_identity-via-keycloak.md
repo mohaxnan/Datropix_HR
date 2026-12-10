@@ -1,7 +1,8 @@
 # ADR-0017 — Identity via Keycloak (login, MFA, lockout, reset, SSO brokering)
 
 **Date:** 2026-12-12 (round 2: review fixes, same day)
-**Status:** PROPOSED (waiting for the Owner)
+**Status:** ACCEPTED 2026-12-10 — accepted by Owner via claude-orch, together with the CONSTRAINTS §4 amendment
+in D9 (O-K4). claude-orch applies the D9 text to CONSTRAINTS.md and the older ADRs' status lines in its batch PR.
 **Proposed by:** claude-security (card T-0100)   **Decided by:** Owner
 **Reviewers:** claude-qa + claude-backend
 **Scope:** design. Nothing is built by this ADR. It changes the scope of T-0091 / T-0093 / T-0095 / T-0099 (section "Cards").
@@ -128,7 +129,9 @@ after the KC-7/KC-8 config tests pass on staging (D6).
     Keycloak `enabled = false` through the Admin API in the same operation (retried by the worker until it
     succeeds). A disable done directly in Keycloak (platform-realm admin) is picked up by D2.12: it revokes our
     sessions and raises an alert, and Keycloak then refuses new logins; it does **not** write `users.status`
-    (A2.4 rule 1: no runtime role writes `status`). Re-enabling is only through the T-0099 platform door.
+    (A2.4 rule 1: no runtime role writes `status`). Re-enabling is only through the T-0099 platform door. An
+    enable done directly in Keycloak also raises the alert (R3) and grants nothing: our API still refuses a user
+    whose `users.status` is not active, and the worker sets Keycloak `enabled` back to match `users.status`.
 
 ### D3. Tenant mapping — recommendation: **one realm per environment + Keycloak Organizations**
 | Option | For | Against |
@@ -137,7 +140,7 @@ after the KC-7/KC-8 config tests pass on staging (D6).
 | **B — one realm, Organizations (recommended)** | Matches the global-identity model. Keycloak docs (26.8.2): the Organization feature "enables multi-tenancy within a realm", is supported and on by default, and supports onboarding via identity brokering. An Organization per tenant holds that tenant's linked customer IdP and its e-mail domains, which is exactly ADR-0016's per-tenant SSO connection. One password policy and one hardened config to review | Realm-wide settings apply to all tenants (password policy, lockout): accepted, these were platform defaults in our spec anyway. Federated-identity links in Keycloak are per user (global), so tenant binding must be enforced by our app (D4.3). Docs list only "core" Organization capabilities (no per-organization roles/themes) — we need none of them |
 | C — one realm, groups per tenant | Simple | Re-creates authorisation inside Keycloak, which D1 forbids; no per-tenant IdP brokering |
 
-**Decision (proposed): B.** One realm `datropix` per environment for tenant users. One Keycloak Organization per
+**Decision: B.** One realm `datropix` per environment for tenant users. One Keycloak Organization per
 tenant **only when** the tenant has an SSO connection (ADR-0016). The Organization id is stored on our side
 (`sso_connection`); Organization membership is **not** an access source (D1). Identity providers shared across
 organizations (new in 26.8) are **not** used: each customer IdP belongs to exactly one Organization.
@@ -426,7 +429,10 @@ Open point **O-K4** below.
   idle/absolute timeout.
 - **R3** The provisioning client can create accounts, send action e-mails and end sessions, and Keycloak may only
   let us scope it realm-wide → least privilege + fine-grained permissions where available, secret store, every call
-  audited, and the event feed alerts on any admin event in the realm that our audit did not originate.
+  audited, and the event feed alerts on any admin event in the realm that our audit did not originate. This
+  explicitly includes a user **enable and a disable** done directly in Keycloak (admin console or Admin API outside
+  our doors): both raise the alert. A direct disable also revokes our sessions (D2.13); a direct enable changes
+  nothing on our side (`users.status` still decides, AC-S5) and is reverted to match `users.status` by the worker.
 - **R4** Per-account lockout can be triggered by anyone who knows the e-mail (DoS) → temporary lockout + edge rate
   limit per source.
 - **R5** OTP secrets and password hashes sit in the Keycloak DB without application-level encryption → dedicated
