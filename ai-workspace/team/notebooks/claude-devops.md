@@ -1,13 +1,28 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0075; T-0059 rework; T-0062 round 5)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 late (T-0078 guard, T-0077, chores)
 
-## 0n. Quick state (2026-12-11, T-0077 round 2 — newest)
+## 0o. Quick state (2026-12-11, T-0077 round 2 — newest)
 - claude-security B1 on #132: G15 (a) only knew 3 spellings of the deploy role → computed role names escaped.
   Fixed with a POSITIVE form: IAM attachment `role`/`role_name`/`roles` = only `aws_iam_role.<x>[…].name|id`;
   no `data "aws_iam_role"`. 9 seeds + 1 neutral. Then merged #132 head into #133 (T-0077c chores branch).
 - Lesson: deny-lists on spellings lose to computed names — guard the positive form of the value instead.
 - This session could not execute scripts/containers (approval prompts) → evidence = CI `iac` on the pushed head.
+
+## 0n. Quick state (2026-12-10 late, T-0078 guard + T-0077 + chores)
+- Three stacked branches, one PR each, NOT merged, nothing applied:
+  `task/T-0078-g10-createGrant-reencrypt` (wt `claude-devops-t0077`) → `task/T-0077-iac-guard-followups`
+  (wt `…-t0077b`) → `task/chores-t0075-readme-deploy-paths` (wt `…-t0077c`). Merge in that order.
+- G10 now: decrypt-capable = matches kms:Decrypt OR kms:ReEncryptFrom; kms:CreateGrant counts unless
+  ViaService / ForAllValues:StringEquals GrantOperations without Decrypt/ReEncryptFrom / GrantIsForAWSResource
+  true. Grants: ReEncryptFrom fails; ops list read across lines. Multi-line condition values now read.
+- New G15 (IAM attachments): deploy role only in deploy_role.tf, managed-policy ARN allow-list (5 policies).
+  G0 (f): no module block / *.tftest.json in tests; root check `LC_ALL=C tr` + "x" sentinel.
+- Tests now: guardrails ~241, event patterns 42 (+7 placeholder pins), production tftest 13.
+- Lessons: `[ -z "$(… | tr -d …)" ]` hides a leftover newline (command substitution strips it) — append a
+  sentinel. Old-guard proof without a bypass switch: mount the origin/main check-guardrails.sh over the new one
+  (`-v old.sh://infra/scripts/check-guardrails.sh:ro`) and run the NEW test file: every new seed must report
+  "want exit 1, got 0". terraform 1.13.5 image runs `terraform test` locally (cp the ro mount to /w first).
 
 ## 0l. Quick state (2026-12-10, T-0075 round 2)
 - claude-security B1 on #124: tag pin into a repo the deploy role can push is not a pin → `bootstrap_migrate_image`
