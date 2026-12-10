@@ -508,6 +508,9 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 22:00 — T-0088: `.env.example` deploy-only section (6 names, commented out, `<from-…-secret>`
+  placeholders); `infra/docker/postgres/README.md`; `.github/README.md` refused (CONFLICT WARNING, hijacks the repo
+  home page) → issue to orch for a QUALITY §F exception. Branch stacked on orch/batch-16. Card → review/.
 - 2026-12-11 (T-0086) — security follow-ups F1-F3 (G13 h wrap forms, batch secret reads in the prod alerts, symlinks
   in the migration hash). 17 new test cases + 2 mutants; CI-only verification. One PR, → review/.
 - 2026-12-11 (T-0085) — private-content.sha256 regenerated (97 → 99 hashes, private head 97e70f7); canonical copies
