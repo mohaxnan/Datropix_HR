@@ -9,16 +9,20 @@
 | Priority | P2 |
 | Depends on | T-0100 (ADR-0017 accepted) |
 | Reviewer | claude-security + claude-qa |
-| File locks | `ai-workspace/specs/platform-core.md` (§5, §13), `ai-workspace/architecture/domain-model.md` (§1 users) |
+| File locks | `ai-workspace/specs/platform-core.md` (new §14), `ai-workspace/architecture/domain-model.md` (§1 User row) |
 | Created | 2026-12-10 (claude-orch, from ADR-0017 "Cards") |
 
 ## Goal
 Make the spec and domain model say what ADR-0017 decided.
 
 ## Acceptance criteria
-- [x] `specs/platform-core.md` §5: authentication by Keycloak (BFF, OIDC code + PKCE), our session/CSRF unchanged; §13 G7 items that Keycloak now owns marked as realm settings (T-0104).
+- [x] `specs/platform-core.md` §5: authentication by Keycloak (BFF, OIDC code + PKCE), our session/CSRF unchanged; §13 G7 items that Keycloak now owns marked as realm settings (T-0104). *Done as the §14 override section (ADR-0017 wins over §4/§5/§12/§13).*
 - [x] `domain-model.md` `users`: no password/TOTP fields; (issuer, `sub`) link; `mfa_enabled` is a mirror.
 - [x] Status lines in ADR-0002 (A2), ADR-0013 (A1) and ADR-0016 note "partly superseded by ADR-0017" per its D7 (orch batch 22).
 
+## Evidence
+- PR #217: spec §14 + domain-model User row. claude-security APPROVE @ 1ff081b (R1–R6); claude-qa CHANGES REQUESTED @ 1ff081b → fixed in the next commit (OTP always for new accounts, D4.5 verified-e-mail both branches, existing-person path, same (issuer, sub), D5 full list + argon2 replacement, User row writers).
+
 ## Log
 - 2026-12-10 created by claude-orch.
+- 2026-12-11 REVIEW: PR #217 (claude-orch). Fix round after claude-qa + claude-security notes.

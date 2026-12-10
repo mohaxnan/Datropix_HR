@@ -99,17 +99,26 @@ applies, and nothing here weakens ADR-0017, ADR-0016 or T-0040.
   and revokes our sessions in all tenants for **every** event listed in D2.12 (≤ 2 min lag). If the feed is more than
   5 min behind an alert fires; more than **15 min** behind, the API refuses sensitive actions until it catches up.
   `users.status` stays ours and is the only status the API checks (D2.13).
-- **Invite (ADR-0017 D4.5):** inviting creates only the invitation. The `users` row (first use) and the
-  **membership are created only at acceptance**, by our accept door, after a callback whose verified e-mail (mailbox
-  proof per D4.5; an IdP-asserted `email_verified` is never trusted) equals the invite e-mail. A new person also sets
-  up OTP when the inviting tenant's MFA rule requires it. The 48 h expiry stays.
+- **Invite (ADR-0017 D4.5):** inviting creates only the invitation (`user_invites`, ours). The `users` row (first
+  use) and the **membership are created only at acceptance**, by our accept door, when the e-mail is **verified by
+  the D4.5 rule** — non-brokered login with a Keycloak-verified mailbox, **or** brokered login whose domain is in that
+  tenant connection's `verified_domains` (an IdP-asserted `email_verified` is never trusted) — and equals the invite
+  e-mail.
+  - *New person:* the provisioning client creates the account with the required actions **verify e-mail, set
+    password and configure OTP — always** — and e-mails the action link to the invited address; acceptance needs a
+    callback from **that same account** (same issuer and `sub`).
+  - *Existing person:* signs in with their own login and the MFA level the inviting tenant requires; no credential
+    is set or changed (AC-I3).
+  - Answers to the inviter are the same for new and existing e-mails. The 48 h expiry stays.
 - **MFA rule (ADR-0017 D5, ADR-0002 A2.3):** MFA is required when **the user has MFA, or** the tenant requires it,
   **or** the user holds a privileged role (OWNER/HR_ADMIN) in that tenant. The API requests the level with
   `acr_values` and **verifies the returned `acr`**; a session needing MFA is never issued without it. A user who
   enrolled OTP is always asked for it.
-- **Password, lockout, reset, TOTP, recovery codes:** Keycloak realm settings (ADR-0017 D5, card T-0104): password
-  ≥ 12 characters, Argon2, temporary lockout 5 failures / 15 min, reset revokes sessions and never removes OTP,
-  reusable OTP code off. Where Keycloak cannot express a §13 G7 value, ADR-0017's compensating controls apply;
+- **Password, lockout, reset, TOTP, recovery codes:** Keycloak realm settings — **full list in ADR-0017 D5**
+  (card T-0104), including: password ≥ 12 characters and ≤ 256 bytes, blacklist, not equal to e-mail/username;
+  Argon2 at or above the OWASP floor (**replaces §13's argon2id m = 64 MiB**); temporary lockout 5 failures / 15 min
+  plus a per-source rate limit at the ingress; reset action token ≤ 30 min, reset revokes sessions and never removes
+  OTP; reusable OTP code off. Where Keycloak cannot express a §13 G7 value, ADR-0017's compensating controls apply;
   **any gap outside residuals R1–R8 goes to the Owner** — a card does not accept new risk.
 - **Identity link (ADR-0017 D4, ADR-0016):** a person is linked by (issuer, subject) only — **never by e-mail**.
 - **Platform admin (G5):** separate `datropix-platform` realm (T-0099).
