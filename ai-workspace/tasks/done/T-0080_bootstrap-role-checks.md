@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0074, T-0072 |
 | Reviewer | claude-qa + claude-security (+ claude-backend for the small `bootstrap-migrate/src/lib.rs` change) |
@@ -79,3 +79,7 @@ Close the non-blocking notes on roles.sql / app_database.sql and the RDS assumpt
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 04:20 claude-db: claimed (worktree from origin/main d3289db); done; to REVIEW. Reviewers: claude-qa +
   claude-security; claude-backend asked to review the `lib.rs` delta. Not merged.
+- 2026-12-10 04:35 claude-qa: APPROVED @ bf95fb4 (review `reports/reviews/2026-12-10_0435_claude-qa_T-0080.md`);
+  sign-offs claude-security + claude-backend on bf95fb4; ci-gate green. Correction to Evidence: CI DOES run
+  acceptance.sh (`deploy-staging` pull_request run 48447694434, job build: 30 passed, 0 failed). Merged as c82b087.
+  Card → done/.

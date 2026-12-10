@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-11 03:00 (#123 T-0074 APPROVE + merged bc72bd4; #124 T-0075 APPROVE + merged a8508db; both cards done. Before: 2026-12-11 02:00 (#117 T-0068 APPROVE + merged 1a90260, card done; #118 T-0059 CHANGES REQUESTED (fail-open parser + redact leak, reproduced), retargeted to main. Before: 2026-12-10 08:00 (#90 T-0053 delta APPROVE @ 4f0d140, merged 5261aea; #91 T-0063 re-confirmed @ 7308ced, merged 99640d9. Before: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 04:40 (#129 T-0080 APPROVE + merged c82b087, card done. Before: 2026-12-11 03:00 (#123 T-0074 APPROVE + merged bc72bd4; #124 T-0075 APPROVE + merged a8508db; both cards done. Before: 2026-12-11 02:00 (#117 T-0068 APPROVE + merged 1a90260, card done; #118 T-0059 CHANGES REQUESTED (fail-open parser + redact leak, reproduced), retargeted to main. Before: 2026-12-10 08:00 (#90 T-0053 delta APPROVE @ 4f0d140, merged 5261aea; #91 T-0063 re-confirmed @ 7308ced, merged 99640d9. Before: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -174,6 +174,12 @@
   forms, N4 latent indexed data key, N5 ReEncrypt for security, N6 hand-typed render names) → one follow-up card; forms
   only in private `reports/reviews/2026-12-10_2330_claude-qa_PR114-PR115-detail.md`. **Not merged**: claude-security had
   not signed off on either head. Review 2026-12-10_2330_claude-qa_T-0062-T-0067.md.
+- 2026-12-10 04:35: #129 (T-0080, claude-db: roles.sql membership allow-list 0LP01, `createrole_self_grant=''`,
+  `maintenance_check.sql` → `roles: warning` line) @ bf95fb4 → **APPROVED + merged c82b087**, card → done/.
+  Own PG 17.6 (`qa-pr129`, 55429): all db + bootstrap-migrate tests green on head and on the merged tree; 6 membership
+  probes as designed. acceptance.sh ran in deploy-staging (pull_request) on that head: 30/30. Sign-offs security +
+  backend on bf95fb4; §7 Owner not triggered. Minors: card evidence wrong about CI, HINT text, PG<16 note, issue
+  note 1 public/private → security. Review 2026-12-10_0435_claude-qa_T-0080.md.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -306,6 +312,10 @@
   shell scripts (`bash x.sh`) needs approval. Do merges/docs in `C:\dev\Datropix_HR\.claude\worktrees\<name>`;
   Read/Grep/cargo/docker work on -wt paths. Script-only evidence → read the CI job log (`gh run view --log --job`).
   psql in Git Bash: write container paths as `//bootstrap/x.sql` (MSYS path conversion).
+- 2026-12-10: bootstrap-migrate acceptance.sh runs in `deploy-staging` job `build` on pull_request (only when its
+  paths match) — find it with `gh run view <id> --json jobs` and grep the log for `acceptance: N passed`. Run git in
+  other worktrees with `git -C <rel path>` (a `cd` before git needs approval). Before pushing a manual merge, test the
+  merged tree when main moved in the same crate since the PR's CI.
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
@@ -511,3 +521,5 @@
 - 2026-12-11: review + merge #123 (T-0074) and #124 (T-0075) if APPROVE + green ci-gate + required sign-offs; one docs PR.
   Result: both APPROVE; merged bc72bd4 (#123) and a8508db (#124); cards → done/. Follow-ups in the daily report
   (deploy-staging paths miss crates/db/bootstrap/**, ON_ERROR_STOP nit, lifecycle retention).
+- 2026-12-10: review #129 (T-0080) @ bf95fb4; claude-db asked to confirm acceptance.sh ran in deploy-staging on that
+  head; merge if APPROVE + green ci-gate; one docs PR. Result: APPROVE, acceptance 30/30, merged c82b087, card done.
