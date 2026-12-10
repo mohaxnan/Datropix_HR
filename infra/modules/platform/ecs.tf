@@ -118,7 +118,7 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
 # of THAT service only. api → app/database-url (app_user), worker → app/worker-database-url (app_worker), any
 # other service → no secret. The migrator URL (app/migrator-database-url, role app_migrator = schema owner) is
 # readable ONLY by <name>-bootstrap-exec (bootstrap.tf); every service execution role also carries an explicit
-# Deny on it. Before T-0063 one shared role read every app/* secret, so a deploy-role-registered api revision
+# Deny on it, and on <name>/db/role-passwords (T-0071). Before T-0063 one shared role read every app/* secret, so a deploy-role-registered api revision
 # could have mapped the migrator URL into a service (issue 2026-12-10_0030). Guardrail G13 keeps it closed.
 locals {
   service_db_secret = {
@@ -158,6 +158,14 @@ data "aws_iam_policy_document" "execution_secrets" {
     effect    = "Deny"
     actions   = ["secretsmanager:*"]
     resources = [aws_secretsmanager_secret.app["app/migrator-database-url"].arn]
+  }
+  # T-0071 (security #91 N1): same for the role-passwords secret (passwords of app_user / app_worker /
+  # app_migrator — the migrator password is as strong as the migrator URL). Only bootstrap.tf reads it.
+  statement {
+    sid       = "NeverTheRolePasswords"
+    effect    = "Deny"
+    actions   = ["secretsmanager:*"]
+    resources = [aws_secretsmanager_secret.db_role_passwords.arn]
   }
   # The data key also protects RDS snapshots and the files bucket: Decrypt only when Secrets Manager
   # (task secrets) or ECR (image layers) call KMS for this role, never a direct kms:Decrypt.

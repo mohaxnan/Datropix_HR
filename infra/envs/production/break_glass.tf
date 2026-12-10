@@ -248,6 +248,7 @@ locals {
     bootstrap_sfn_role           = local.bootstrap_sfn_role
     bootstrap_exec_role          = local.bootstrap_exec_role
     migrator_url_secret_name     = module.platform.migrator_url_secret_name
+    role_passwords_secret_name   = module.platform.db_role_passwords_secret_name
   }
 }
 
@@ -281,10 +282,12 @@ resource "aws_cloudwatch_event_rule" "bootstrap_definition_changed" {
 # bootstrap execution role. Any other reader — a service execution role (a deploy-registered revision that maps
 # it), a human role, root or an IAM user — mails the Owner. Silent on a normal deploy. Matches the secret by name
 # (CloudTrail requestParameters.secretId holds the ARN or the name the caller used).
+# T-0071 (security #91 N1): the same rule covers <name>/db/role-passwords (it holds the app_migrator password too).
+# Rule name kept (guardrail G13 + existing runbook references); the description says what it covers.
 resource "aws_cloudwatch_event_rule" "migrator_url_read" {
   name          = "${local.name}-migrator-url-read"
   state         = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
-  description   = "GetSecretValue of the app_migrator URL by anyone except the bootstrap execution role"
+  description   = "GetSecretValue of the app_migrator URL or the app role passwords by anyone except the bootstrap execution role"
   event_pattern = templatefile("${path.module}/event-patterns/migrator_url_read.json.tftpl", local.event_pattern_vars)
 }
 

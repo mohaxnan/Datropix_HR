@@ -1,6 +1,25 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0065 + T-0066)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0071 + T-0073)
+
+## 0q. Quick state (2026-12-11, T-0071 + T-0073 — newest)
+- Worktree `C:\dev\Datropix_HR\.claude\worktrees\claude-devops-t0071` (`C:/dev/Datropix_HR-wt` blocked for Bash).
+  Two INDEPENDENT branches (no shared file): `task/T-0071-exec-role-deploy-followups` (off dafc710) and
+  `task/T-0073-t0069-followups` (off 9935cbc). One PR each, cards in review/, not merged, nothing applied.
+- T-0071: Deny `NeverTheRolePasswords` on service exec roles; production `migrator_url_read` also matches
+  `<name>/db/role-passwords` (placeholder `role_passwords_secret_name`); **G13 (h) positive form** (bootstrap-only
+  secret refs only in Deny / outputs `value` / secrets.tf key / event_pattern_vars; `.app[...]` only literal or
+  `[local.service_db_secret[each.key]]`); output `execution_db_secret_keys` pinned by tftests. Staging alert NOT
+  added (reason in card). 91-m3 accepted. #90 N1/N2 were already done by the T-0053 rework.
+- T-0073: hash = migrations + `backend/crates/db/bootstrap/*.sql`, both `-maxdepth 1`, per-set prefix (claude-db
+  rules on the scope in review); 7 guard-branch tests; "step 1b" everywhere. Deploy tests 61.
+- Counts now: guardrail tests 252, event patterns 49, tftest staging 14 / production 14, deploy tests 61 (T-0073 branch).
+- This session COULD run: `docker run … alpine:3.22 sh -c "apk add -q bash jq coreutils findutils sed grep gawk git tar …"`
+  and `hashicorp/terraform:1.13.5` with `--entrypoint sh`; NOT `bash script.sh` on the host, NOT `cd X && git …`
+  (use `git -C` or the worktree as cwd). Guardrail suite in ~2 min with 4 background shards in one container.
+- Lesson: awk `-v var=regex` eats backslashes (escape processing) → pass regexes via ENVIRON.
+- Lesson: `aws_iam_policy_document` is mocked in the tftests → rendered IAM JSON cannot be asserted offline; pin
+  the INPUT (a module output of the local map) and guard that the map is the only input.
 
 ## 0q. Quick state (2026-12-10, T-0065 + T-0066 — newest)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0065`: `task/T-0065-private-paths-guard-v2` (off main 9935cbc) →
