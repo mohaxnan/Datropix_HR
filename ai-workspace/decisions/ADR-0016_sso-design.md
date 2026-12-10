@@ -1,7 +1,7 @@
 # ADR-0016 — SSO design: Microsoft Entra ID and Google Workspace (design now, build later)
 
 **Date:** 2026-12-11 (aligned with the card's creation date; first drafted under a session clock reading 2026-12-10)
-**Status:** ACCEPTED (Owner 2026-12-12, PR #171)
+**Status:** ACCEPTED (Owner 2026-12-12, PR #171) · **Partly superseded by ADR-0017** (accepted 2026-12-10, identity via Keycloak) — see ADR-0017 D7 for which parts.
 **Proposed by:** claude-security (card T-0097)   **Decided by:** Owner
 **Reviewers:** claude-qa + claude-backend
 **Scope:** design only. No table, crate, route or IdP app registration is built by this ADR (spec §11: "SSO build" is out of scope for Phase 2).
