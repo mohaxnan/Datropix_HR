@@ -1,0 +1,101 @@
+# Keycloak identity spike (T-0102, ADR-0017). LOCAL DEVELOPMENT ONLY: synthetic tenant, generated throwaway passwords.
+# Never used for staging/production (those get their own card under ADR-0017 D6).
+#
+#   bash infra/docker/keycloak/up.sh                                   # generates .env (once) + starts + waits healthy
+#   open http://localhost:58080/realms/datropix-demo/account          # tenant login page (Arabic, RTL)
+#   docker compose -f infra/docker/keycloak/docker-compose.yml down     # stop, keep data (TOTP set-up survives)
+#   docker compose -f infra/docker/keycloak/docker-compose.yml down -v  # stop + wipe (realm re-imported next start)
+#
+# Own compose project + own port (AREA I6): never collides with datropix-local (Postgres 55432).
+# Compose reads infra/docker/keycloak/.env automatically (gitignored by the root `.env` rule). No default password
+# anywhere: every password is `${VAR:?}`, so a missing one stops `up` before any container starts.
+
+name: datropix-keycloak-local
+
+services:
+  postgres:
+    # Keycloak's OWN database (ADR-0017 D6 "own database"): own container, own volume, own credentials; never the
+    # app database (datropix-local) and never published to the host. Same major/minor as the app's local Postgres.
+    # Pinned by index digest (multi-arch). Upgrade = new card: bump tag AND digest together.
+    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KC_DB_PASSWORD:?run infra/docker/keycloak/up.sh (generates infra/docker/keycloak/.env)}
+      POSTGRES_DB: keycloak
+    volumes:
+      - keycloak-pgdata:/var/lib/postgresql/data
+    networks:
+      - kc-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U keycloak -d keycloak"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
+
+  keycloak:
+    # Pinned by index digest (multi-arch). Keycloak 26.8.2 = ADR-0017 D1 minimum, latest stable on 2026-12-10.
+    # Upgrade = new card: bump tag AND digest together (docker buildx imagetools inspect <tag>).
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+    # start-dev: plain HTTP, no caching cluster, theme caching off. NOT a production mode (ADR-0017 D6 = production
+    # mode + TLS behind our load balancer). --import-realm imports realm/*.json once (skipped if the realm exists).
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?run infra/docker/keycloak/up.sh (generates infra/docker/keycloak/.env)}
+      # Temporary master-realm admin (admin console only, loopback only).
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-local-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?run infra/docker/keycloak/up.sh}
+      # Substituted into realm/datropix-demo-realm.json at import (Keycloak ${ENV} placeholders).
+      KC_DEMO_ADMIN_PASSWORD: ${KC_DEMO_ADMIN_PASSWORD:?run infra/docker/keycloak/up.sh}
+      KC_DEMO_EMPLOYEE_PASSWORD: ${KC_DEMO_EMPLOYEE_PASSWORD:?run infra/docker/keycloak/up.sh}
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_PORT: "8080"
+    ports:
+      # Loopback only: the login pages AND the admin console (/admin) are reachable from this machine only
+      # (ADR-0017 D6 "admin console never on the internet"; locally = localhost). Management port 9000 not published.
+      - "127.0.0.1:58080:8080"
+    volumes:
+      - ./realm:/opt/keycloak/data/import:ro
+    networks:
+      - kc-db
+      - kc-front
+    healthcheck:
+      # The image has no curl/wget: plain bash TCP to the management port, expect the ready probe to answer UP.
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      # First boot builds Keycloak's config (start-dev augmentation): seconds on a fast machine, 10+ min on a busy
+      # laptop. Failures inside start_period do not count; the first success marks it healthy at once.
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 900s
+      start_interval: 5s
+    # Without a limit the JVM sizes its heap from the WHOLE Docker VM (70 %) and gets OOM-killed on a laptop that
+    # also runs other containers. With a limit, the image's MaxRAMPercentage=70 gives ~1 GB heap: plenty for dev.
+    mem_limit: 1536m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+networks:
+  # Database network: internal (no route out, nothing published). Only Keycloak talks to its Postgres.
+  kc-db:
+    internal: true
+  # Front network: only Keycloak, for the loopback-published port.
+  kc-front: {}
+
+volumes:
+  keycloak-pgdata:
