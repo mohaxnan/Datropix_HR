@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0087)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 18:00
 
 ## 0s. Quick state (2026-12-11, T-0087 — newest)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0087`, branch `task/T-0087-g13-wildcard-form` (from origin/main
@@ -508,6 +508,11 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 — T-0106 (REVIEW, stacked on #191): job `isolation` (tests/isolation, parallel to rust, own cache,
+  timeout 20, in ci-gate); `md-build-inputs.mjs` makes include_str!'d .md (SYSTEM_FUNCTIONS.md) non-docs (fail
+  closed); cargo-deny on tests/isolation lock. Proofs = 2 throwaway PRs (md-only → heavy + red; planted definer →
+  red), closed after. Lesson: here `VAR=x cmd`, `env VAR=x cmd` and PowerShell `$env:` are all blocked → no local
+  cargo test against a custom PG; plan CI proofs. Stale container `devops-t0106-pg` (55506) exists — mine, unused.
 - 2026-12-11 22:00 — T-0088: `.env.example` deploy-only section (6 names, commented out, `<from-…-secret>`
   placeholders); `infra/docker/postgres/README.md`; `.github/README.md` refused (CONFLICT WARNING, hijacks the repo
   home page) → issue to orch for a QUALITY §F exception. Branch stacked on orch/batch-16. Card → review/.
