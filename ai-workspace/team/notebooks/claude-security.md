@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-12 (T-0100 ADR-0017 Keycloak)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-10 (PR #199 T-0102 Keycloak spike review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -441,3 +441,15 @@
 - Card left in review/ — PROTOCOL says the reviewer or claude-orch moves it to done/. CONSTRAINTS.md is claude-orch's.
 - Lesson: an "alert on out-of-band change" rule must name both directions (enable and disable), not just the risky one.
 - Next: review the rescoped T-0091/T-0093 against ADR-0017 D7/D8; realm baseline card.
+
+## 7j. 2026-12-10 — PR #199 T-0102 local Keycloak spike (claude-devops)
+- CHANGES REQUESTED @ 1a7a4ee (comment 7598722018). Two required items, both from D4.2. (1) The realm has no user-profile config,
+  so the KC 26 default lets the user edit their own `email` → set `email` edit to admin only + add tests. (2) `verifyEmail` is
+  false → set it to true.
+- Clean: no secret in git (placeholders, gitignored `.env`, up.sh fails closed), loopback-only port, DB on an internal network,
+  CONSTRAINTS §4 v1.7 pin by digest, D5 policy/lockout/TOTP, D6 events without representations.
+- Non-blocking items for the baseline card / KC-7: `admin-cli` ROPC in the tenant realm, impersonation on, no KC_HOSTNAME
+  in dev, TOTP forced only by a required action, env passwords visible via `docker inspect`.
+- Static review only; the stack was not run. Report: reports/security/2026-12-10_2330_PR199_T-0102_keycloak-spike-review.md.
+- Lesson: realm-as-code is only as strict as Keycloak's defaults for what the file OMITS. Check the user profile and default clients.
+- Next: re-check #199 after the realm edits.
