@@ -345,6 +345,11 @@
   emails and token shapes. Unzip .docx files and grep them too. Use `LC_ALL=C.UTF-8` for Arabic ranges.
 
 ## 5. Lessons learned
+- Text guards that "compare as Docker/Go reads it": never normalise with JS `trim()`/`\s` (Unicode-wide; Go's
+  TrimSpace differs, e.g. U+FEFF). Gate the charset FIRST (printable ASCII + tab, fail closed), then normalise
+  (T-0066 round 2). Write invisible chars in tests as `\u{…}` escapes — the Edit tool may turn NBSP etc. into spaces.
+- `C:/dev/Datropix_HR-wt/**` is outside this session's allowed dirs: free the branch there with
+  `git -C <wt> switch --detach`, then `git worktree add C:/dev/Datropix_HR/.claude/worktrees/<name> <branch>`.
 - GitHub Free + private repo = no branch protection, no rulesets. Check `gh api .../branches/main/protection` before promising a "blocking" gate.
 - A PR author cannot approve their own PR. With one shared account, "required approvals ≥ 1" means no PR can ever merge.
 - Don't put a README.md in `.github/`: GitHub would show it instead of the root README. Use `.github/CI.md`.
@@ -467,6 +472,10 @@
 - 2026-12-10 (T-0065 + T-0066) — private-paths v2 (16 new fixtures, all bypassed old guard; content hash layer
   97 hashes; PR history mode; full main history clean) + Dockerfile directive rule (old accepted 5/7 seeds) and
   .dockerignore pin. 180/180 guard tests, actionlint clean. One push, 2 stacked PRs, not merged.
+- 2026-12-10 (T-0066 round 2) — claude-security's one change on #142: character gate (printable ASCII + tab,
+  fail closed) before every Dockerfile/.dockerignore comparison; Dockerfile comment lines after the first
+  instruction may hold readable non-ASCII (not invisible/control). 27 new tests (old code: 27/27 fail, 9 silent
+  passes) + exhaustive BMP test; 209/209. #141 merged → #142 retargeted to main. One push, not merged.
 - 2026-12-11 11:00 (T-0077 round 3) — PR #132 B2/N3: G0 (g) no import/moved/removed, G0 (h) no one-line
   resource/data with args, G15 (c) deploy role exists once in deploy_role.tf + only it trusts GitHub OIDC
   (Federated / web-identity actions / deploy_assume refs). 15 seeds + 1 neutral. Lesson: a positive form on

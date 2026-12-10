@@ -9,7 +9,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkCanonical, checkDockerignore, dockerignoreLines, parserDirectives } from './dockerfile-build-pin.mjs';
+import {
+  charsetErrors, checkCanonical, checkDockerignore, dockerfileCharsetErrors, dockerignoreLines, parserDirectives,
+} from './dockerfile-build-pin.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..');
@@ -55,8 +57,8 @@ for (const [name, insert] of DIRECTIVE_SEEDS) {
 }
 
 test('directives: a UTF-8 BOM before # syntax= is normalised (Docker drops it on line 1)', () => {
-  assert.deepEqual(checkCanonical(`﻿${real}`, canon), []);
-  assert.deepEqual(parserDirectives(`﻿${real}`).directives, [FIRST]);
+  assert.deepEqual(checkCanonical(`\u{FEFF}${real}`, canon), []);
+  assert.deepEqual(parserDirectives(`\u{FEFF}${real}`).directives, [FIRST]);
 });
 
 test('directives: a directive spelled differently is a different shape (compared verbatim)', () => {
@@ -91,7 +93,7 @@ test('.dockerignore: the real file equals its canonical copy; --print-ignore rep
 });
 
 test('.dockerignore: cosmetic changes Docker ignores are accepted (comments at column 1, blanks, CRLF, BOM, spaces)', () => {
-  const cosmetic = '﻿# header\n\n' + realIgnore.split('\n').map((l) => (l.startsWith('#') || l === '' ? l : `  ${l}  `))
+  const cosmetic = '\u{FEFF}# header\n\n' + realIgnore.split('\n').map((l) => (l.startsWith('#') || l === '' ? l : `  ${l}  `))
     .join('\r\n') + '\r\n# trailer\n\n';
   assert.deepEqual(checkDockerignore(cosmetic, canonIgnore), []);
 });
@@ -113,6 +115,108 @@ for (const [name, edit] of IGNORE_SEEDS) {
     assert.match(errors[0], /differs from its canonical copy/);
   });
 }
+
+// --- Round 2 (claude-security on #142): character gate, fail closed -------------------------------------------------
+// JS trim() strips U+FEFF, Go strings.TrimSpace (Docker's .dockerignore reader) does not: `U+FEFF*` compared equal
+// to `*` here while Docker read a pattern that matches nothing. Every seed below must now be REFUSED with a
+// character error — never reach the (normalising) comparison.
+const CHAR_ERR = /character U\+[0-9A-F]{4,} is not allowed/;
+const IGNORE_CHAR_SEEDS = [
+  ['C1 U+FEFF before the deny-all *', (t) => t.replace(/^\*$/m, '\u{FEFF}*')],
+  ['C2 U+FEFF before **/.env', (t) => t.replace('**/.env\n', '\u{FEFF}**/.env\n')],
+  ['C3 U+200B zero-width space after a pattern', (t) => t.replace('**/.env\n', '**/.env\u{200B}\n')],
+  ['C4 U+200D / U+2060 joiners inside a pattern', (t) => t.replace('**/.env.*', '**/.e\u{200D}n\u{2060}v.*')],
+  ['C5 U+00A0 no-break space (both trims strip it)', (t) => t.replace(/^\*$/m, '\u00A0*')],
+  ['C6 U+0085 next-line (Go trims, JS keeps)', (t) => t.replace(/^\*$/m, '*\u0085')],
+  ['C7 U+2028 line separator', (t) => t.replace(/^\*$/m, '*\u2028')],
+  ['C8 U+202E bidi override', (t) => t.replace('**/target/', '\u{202E}**/target/')],
+  ['C9 vertical tab / form feed', (t) => t.replace(/^\*$/m, '\v*\f')],
+  ['C10 NUL and DEL', (t) => t.replace('**/target/', '**/target/\0\x7f')],
+  ['C11 lone CR inside a line', (t) => t.replace(/^\*$/m, '*\r!secrets/')],
+  ['C12 non-ASCII letter in a pattern (Arabic)', (t) => t.replace('**/.env.*', '**/.env.\u{639}')],
+  ['C13 non-ASCII in a column-1 comment (no comment exception in .dockerignore)', (t) => `# \u{645}\u{644}\u{627}\u{62D}\u{638}\u{629}\n${t}`],
+  ['C14 a second BOM (only one at byte 0 is Docker-stripped)', (t) => `\u{FEFF}\u{FEFF}${t}`],
+];
+for (const [name, edit] of IGNORE_CHAR_SEEDS) {
+  test(`.dockerignore: refused (character gate) — ${name}`, () => {
+    const text = edit(realIgnore);
+    assert.notEqual(text, realIgnore, 'seed did not change the file');
+    const errors = checkDockerignore(text, canonIgnore);
+    assert.ok(errors.length > 0, 'accepted');
+    assert.match(errors.join('\n'), CHAR_ERR);
+  });
+}
+
+test('.dockerignore: every BMP character that JS trim() strips, or that is outside printable ASCII + tab, is refused', () => {
+  let checked = 0;
+  for (let cp = 0; cp <= 0xffff; cp++) {
+    if (cp === 0x0a || cp === 0x09 || (cp >= 0x20 && cp <= 0x7e)) continue;
+    if (cp >= 0xd800 && cp <= 0xdfff) continue; // lone surrogates: not valid UTF-8 input
+    const ch = String.fromCodePoint(cp);
+    const text = realIgnore.replace(/^\*$/m, `${ch}*`);
+    assert.match(checkDockerignore(text, canonIgnore).join('\n'), CHAR_ERR, cpName(cp));
+    checked++;
+  }
+  assert.ok(checked > 60000);
+  // Astral planes too (tag characters, variation selectors supplement).
+  for (const cp of [0xe0001, 0xe0020, 0xe0100, 0x1f600]) {
+    assert.match(checkDockerignore(realIgnore.replace(/^\*$/m, `*${String.fromCodePoint(cp)}`), canonIgnore).join('\n'), CHAR_ERR);
+  }
+});
+const cpName = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+
+const DOCKERFILE_CHAR_SEEDS = [
+  ['F1 U+FEFF before an instruction', (t) => t.replace('WORKDIR /build', '\u{FEFF}WORKDIR /build')],
+  ['F2 U+200B inside the cargo build arguments', (t) => t.replace('--release', '--release\u{200B}')],
+  ['F3 U+00A0 between instruction tokens', (t) => t.replace('WORKDIR /build', 'WORKDIR\u00A0/build')],
+  ['F4 zero-width char in the # syntax= directive', (t) => t.replace(FIRST, `${FIRST}\u{200B}`)],
+  ['F5 non-ASCII letter in a directive key', (t) => t.replace(FIRST, FIRST.replace('syntax', 's\u{443}ntax'))],
+  ['F6 vertical tab in an instruction', (t) => t.replace('WORKDIR /build', 'WORKDIR\v/build')],
+  ['F7 lone CR inside an instruction', (t) => t.replace('WORKDIR /build', 'WORKDIR /build\rRUN true')],
+  ['F8 U+2028 in an instruction', (t) => t.replace('WORKDIR /build', 'WORKDIR /build\u2028')],
+  ['F9 zero-width char in a comment line (comments allow text, not invisible chars)', (t) => t.replace('WORKDIR /build', '# note\u{200B}\nWORKDIR /build')],
+  ['F10 bidi override in a comment line', (t) => t.replace('WORKDIR /build', '# \u{202E} note\nWORKDIR /build')],
+  ['F11 NBSP before # (not a comment to this check: strict rule applies)', (t) => t.replace('WORKDIR /build', '\u00A0# note\nWORKDIR /build')],
+  ['F12 non-ASCII text in a comment BEFORE the first instruction (directive area stays strict)',
+    (t) => t.replace(`${FIRST}\n`, `${FIRST}\n# \u{645}\u{644}\u{627}\u{62D}\u{638}\u{629}\n`)],
+];
+for (const [name, edit] of DOCKERFILE_CHAR_SEEDS) {
+  test(`Dockerfile: refused (character gate) — ${name}`, () => {
+    const text = edit(real);
+    assert.notEqual(text, real, 'seed did not change the file');
+    const errors = checkCanonical(text, canon);
+    assert.ok(errors.length > 0, 'accepted');
+    assert.match(errors.join('\n'), CHAR_ERR);
+  });
+}
+
+test('Dockerfile: readable non-ASCII text in an ordinary comment line stays cosmetic (Docker discards the line)', () => {
+  assert.match(real, /[^\x00-\x7f]/, 'precondition: the real Dockerfile has non-ASCII in comments');
+  assert.deepEqual(checkCanonical(real.replace('WORKDIR /build', '# \u{645}\u{644}\u{627}\u{62D}\u{638}\u{629} — \u{628}\u{646}\u{627}\u{621}\nWORKDIR /build'), canon), []);
+  assert.deepEqual(dockerfileCharsetErrors(real), []);
+  assert.deepEqual(charsetErrors(realIgnore, '.dockerignore'), []);
+});
+
+test('character gate CLI: --check / --check-ignore exit 1, --print / --print-ignore refuse (exit 1, nothing printed)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dockerchars-'));
+  const df = join(dir, 'Dockerfile');
+  writeFileSync(df, real.replace('WORKDIR /build', '\u{FEFF}WORKDIR /build'));
+  const c = run(['--check', df, '--canonical', CANON]);
+  assert.equal(c.status, 1, c.stdout + c.stderr);
+  assert.match(c.stdout, CHAR_ERR);
+  const p = run(['--print', df]);
+  assert.equal(p.status, 1);
+  assert.equal(p.stdout, '');
+  const ig = join(dir, '.dockerignore');
+  writeFileSync(ig, realIgnore.replace(/^\*$/m, '\u{FEFF}*'));
+  writeFileSync(df, real);
+  const ci = run(['--check-ignore', ig, '--canonical', CANON_IGNORE, '--dockerfile', df]);
+  assert.equal(ci.status, 1, ci.stdout);
+  assert.match(ci.stdout, CHAR_ERR);
+  const pi = run(['--print-ignore', ig]);
+  assert.equal(pi.status, 1);
+  assert.equal(pi.stdout, '');
+});
 
 test('.dockerignore CLI: exit 0 on the real file; 1 on a changed pattern; 1 when <Dockerfile>.dockerignore exists; 2 on bad usage', () => {
   const ok = run(['--check-ignore', IGNORE, '--canonical', CANON_IGNORE, '--dockerfile', DOCKERFILE]);

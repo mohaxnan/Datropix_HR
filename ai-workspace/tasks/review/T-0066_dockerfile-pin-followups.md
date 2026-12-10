@@ -59,6 +59,29 @@ canonical copy; no `.dockerignore` pin existed. T-0077/T-0081 are infra-only. No
 - Real files: `--check backend/Dockerfile` OK; `--check-ignore backend/.dockerignore` OK (10 patterns).
 - actionlint 1.7.7 on ci.yml: clean. CI: on the pushed PR head (see PR).
 
+## Round 2 — claude-security CHANGES REQUESTED @ d6d768e (one item)
+Finding: `dockerignoreLines` used JS `trim()`, which strips more than Docker's reader (Go `strings.TrimSpace`),
+so an invisible character could make the guard see the canonical pattern while Docker reads another (detail:
+private repo, security report 2026-12-10 PR141-142).
+Fix (fail closed, no mirroring of Go's tables): new **character gate** `charsetErrors` runs BEFORE any comparison
+(`checkCanonical`, `checkDockerignore`, `--print`, `--print-ignore`). Allowed: printable ASCII 0x20–0x7E + tab,
+one UTF-8 BOM at byte 0, LF/CRLF line ends. Everything else (non-ASCII, C0/C1 controls, DEL, lone CR, zero-width,
+bidi, NBSP, U+0085, U+2028, a 2nd BOM, astral tags) → error, no comparison. After the gate every normaliser in the
+script can only strip space/tab — the same set Docker strips.
+Decisions: (a) **Dockerfile comment exception**: an ordinary comment line AFTER the first instruction may carry
+readable non-ASCII text (Docker discards the whole line; the real `backend/Dockerfile` — claude-backend's file —
+has → and — in comments, lines 33/79) but no control/invisible/bidi character. Lines before the first instruction
+(directive area) and every instruction/continuation line stay strict. (b) `.dockerignore`: no exception at all.
+(c) Test seeds use `\u{…}` escapes, never literal invisible characters.
+Evidence round 2:
+- Seeds C1–C14 (.dockerignore) + F1–F12 (Dockerfile) + CLI test: all refused with a character error; exhaustive
+  test over every BMP code point outside printable ASCII + tab (+ 4 astral) → all refused.
+  **Same 27 new tests against the old code (d6d768e): 27/27 fail, 9 seeds passed the old check outright.**
+- `node --test` dockerfile-build-pin + clippy-forcewarn-check + clippy-allow-guard + private-paths: **209/209**.
+- Real files: `--check backend/Dockerfile` OK; `--check-ignore backend/.dockerignore` OK (10 patterns).
+- #141 merged (b99e063) → #142 retargeted to main; branch merges cleanly with origin/main.
+
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (worktree claude-devops-t0065, stacked on T-0065), built, → REVIEW (claude-qa + claude-security)
+- 2026-12-10 claude-devops: round 2 — character gate (claude-security's one change), stays in REVIEW; delta re-review asked
