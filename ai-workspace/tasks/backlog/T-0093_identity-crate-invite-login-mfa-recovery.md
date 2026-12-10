@@ -24,13 +24,14 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - [ ] CSRF token + Origin check on every state-changing request; tests prove a missing/foreign token is refused
 - [ ] Password reset invalidates all sessions; invite link expires 48 h
 - [ ] No password, token, TOTP secret or recovery code in logs (Pii<T>/redaction test)
-- [ ] All T-0040 threat model `ai-workspace/reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md` §3 ACs under D2.3 apply (AC-L1/L2 no email enumeration + throttling, AC-M1 pending-MFA state, AC-M2 TOTP replay, AC-S3 `__Host-` cookie, AC-S3, AC-S5, AC-S7 logout + list/revoke own sessions, AC-T1–T3, AC-I2–I6, AC-R1–R3, AC-U1/U2, AC-C1/C2)
+- [ ] All T-0040 threat model `ai-workspace/reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md` §3 ACs under D2.3 apply (AC-L1/L2 no email enumeration + throttling, AC-M1 pending-MFA state, AC-M2 TOTP replay, AC-S3 `__Host-` cookie, AC-S2 (hashed session token), AC-S5, AC-S7 logout + list/revoke own sessions, AC-T1–T3, AC-I2–I6, AC-R1–R3, AC-U1/U2, AC-C1/C2)
 - [ ] Membership deactivate (spec §4); tenant admins manage memberships only — never the global credentials/MFA of a user who also belongs to another tenant (T-0040 G3)
 - [ ] Password reset / credential change revokes the user's sessions in ALL tenants
 - [ ] Session timeout settings bounded: idle 5–60 min, absolute 1–24 h (T-0040 G4)
 - [ ] Security alert events go to an audit row with category `security_alert` until wave 2 alerts exist
 - [ ] AC-A7 (auth-suite log scan, incl. e-mail addresses) and AC-C3 (server-side Origin check + pre-session CSRF on login)
 - [ ] Does NOT merge until ADR-0002 A2 + the ADR-0013 amendment (T-0098) are ACCEPTED by the Owner
+- [ ] Idle timeout is extended on each authenticated request (claude-qa N5 on #174)
 - [ ] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md
 - [ ] Synthetic data only; nothing applied to AWS
 
@@ -38,3 +39,4 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
 - 2026-12-11 claude-orch: applied claude-qa PR #172 notes n1–n8
+- 2026-12-12 claude-orch: QA r2 (AC-S2 restored) + N5 idle-touch on #174/#175
