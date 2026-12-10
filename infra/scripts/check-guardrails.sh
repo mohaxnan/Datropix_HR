@@ -30,7 +30,8 @@
 #       anything but a named non-data key, and every non-root decrypt in the data key's policy (incl. every
 #       document merged into it, and not_principals), has a positive kms:ViaService condition ("root" = this
 #       account only); IAM policy text only from aws_iam_policy_document; no kms grant with Decrypt
-#       (T-0047, T-0062)
+#       (T-0047, T-0062). T-0078: kms:ReEncryptFrom counts as Decrypt everywhere (statements and grants);
+#       kms:CreateGrant counts too unless limited by kms:GrantOperations / kms:GrantIsForAWSResource
 #   G11 bootstrap-migrate task: every credential via secrets.valueFrom (never a plain env value), no task role,
 #       entryPoint set, no PG*/SSL/log-level env; it runs ONLY through its Terraform state machine (pinned
 #       task-definition revision, no Overrides, no input paths); the deploy role has no ecs:RunTask, no PassRole
@@ -456,6 +457,14 @@ done
 #      data.aws_iam_policy_document.<x>[…].json references (no jsonencode, heredoc, file(), string, variable),
 #      so (a)/(b) see every statement. aws_ecr_lifecycle_policy.policy is not IAM and is skipped.
 #  (d) no aws_kms_grant that allows Decrypt (a grant has no kms:ViaService).
+#  T-0078 (claude-security ruling + claude-orch decision on issue 2026-12-10_2359 item 1): "decrypt-capable" in
+#      (a)/(b)/(d) also means kms:ReEncryptFrom (ReEncrypt moves data-key ciphertext to a key the caller can
+#      decrypt; kms:ReEncryptTo alone is Encrypt-like and out of scope). kms:CreateGrant in (a)/(b) is
+#      decrypt-capable too (the caller grants itself Decrypt) unless the statement has kms:ViaService, or a
+#      condition { test = ForAllValues:StringEquals, variable = kms:GrantOperations, literal values without
+#      Decrypt / ReEncryptFrom } or { test = Bool, variable = kms:GrantIsForAWSResource, values = ["true"] }.
+#      A GrantOperations limit never exempts Decrypt / ReEncryptFrom in the same statement (ForAllValues is
+#      true when the key is absent, as it is on a Decrypt request). Key-policy writes (kms:PutKeyPolicy) → T-0079.
 # Known exception (reviewed, own follow-up): the AWS Backup service role statement "BackupServiceDataKey"
 # in <infra>/monitoring/backup.tf exactly — AWS Backup calls KMS through several services; a wrong ViaService
 # list would silently break backups. It is the ONLY allowed exception and is printed on every run.
@@ -490,29 +499,44 @@ for f in $(tf_files); do
       for (i=1; i<=k; i++) { x=tolower(a[i])
         if (x !~ /^[a-z0-9:*?_-]+$/) { dec=1; continue }
         p=x; gsub(/[*]/, ".*", p); gsub(/[?]/, ".", p)
-        if ("kms:decrypt" ~ ("^" p "$")) dec=1 } }
+        if ("kms:decrypt" ~ ("^" p "$") || "kms:reencryptfrom" ~ ("^" p "$")) dec=1   # T-0078: ReEncryptFrom = Decrypt
+        if ("kms:creategrant" ~ ("^" p "$")) cg=1 } }                                  # T-0078 orch item 1
+    # T-0078: a condition that limits kms:CreateGrant to grants that cannot reveal plaintext
+    function grantlimit(   v, k, i, a, rest, x) {
+      v=tolower(cvar)
+      if (v ~ /"kms:grantisforawsresource"/) return (ctest ~ /=[[:space:]]*"Bool"[[:space:]]*$/ && tolower(cval) ~ /^[[:space:]]*values[[:space:]]*=[[:space:]]*[[][[:space:]]*"true"[[:space:]]*,?[[:space:]]*[]][[:space:]]*$/)
+      if (v !~ /"kms:grantoperations"/ || ctest !~ /=[[:space:]]*"ForAllValues:StringEquals"[[:space:]]*$/) return 0
+      rest=cval; sub(/^[[:space:]]*values[[:space:]]*=/, "", rest); gsub(/"[^"]*"/, "", rest); gsub(/[][,[:space:]]/, "", rest)
+      if (rest != "") return 0                    # not a literal list
+      k=strs(cval, a); if (k == 0) return 0
+      for (i=1; i<=k; i++) { x=tolower(a[i])
+        if (x !~ /^[a-z]+$/ || x == "decrypt" || x == "reencryptfrom") return 0 }
+      return 1 }
     function finish(   r) {
-      if (deny || !dec || via) return
+      if (deny || (!dec && !cg) || via) return
+      if (!dec && glim) return                    # only CreateGrant, limited to non-decrypt grants / AWS resources
       if (sid == "BackupServiceDataKey" && file == exc && !prin) {
         print "NOTE G10: " file ":" start ": exception BackupServiceDataKey (AWS Backup role, follow-up open)"; return }
       if (prin) {
         if (index(dkdocs, " " doc " ") && !(proot && !pother)) {
-          print "FAIL G10: " file ":" start ": data-key policy lets a non-root principal decrypt without kms:ViaService"; bad=1 }
+          print "FAIL G10: " file ":" start ": data-key policy lets a non-root principal decrypt (kms:Decrypt / ReEncryptFrom / unlimited CreateGrant) without kms:ViaService"; bad=1 }
         return }
       r=res
       if (r !~ /aws_kms_key[.]data([.]|[[])/ && r ~ /^[[:space:]]*resources[[:space:]]*=/) {   # incl. data[0] (QA N4)
         sub(/^[[:space:]]*resources[[:space:]]*=/, "", r)
         gsub(/aws_kms_key[.][A-Za-z0-9_-]+([[][^]]*[]])?[.]arn/, "", r); gsub(/[][,[:space:]]/, "", r)
         if (r == "") return }
-      print "FAIL G10: " file ":" start ": kms:Decrypt without kms:ViaService (identity policy; only a named non-data key aws_kms_key.<x>.arn is exempt)"; bad=1 }
+      if (dec) print "FAIL G10: " file ":" start ": kms:Decrypt / kms:ReEncryptFrom without kms:ViaService (identity policy; only a named non-data key aws_kms_key.<x>.arn is exempt)"
+      else print "FAIL G10: " file ":" start ": kms:CreateGrant without kms:ViaService, a kms:GrantOperations limit (ForAllValues:StringEquals, no Decrypt / ReEncryptFrom) or kms:GrantIsForAWSResource = true (identity policy)"
+      bad=1 }
     /^data "aws_iam_policy_document" "/ { doc=$0; sub(/^data "aws_iam_policy_document" "/, "", doc); sub(/".*/, "", doc) }
     /(^|[^A-Za-z_])statement[[:space:]]*[{]/ || /content[[:space:]]*[{]/ {
-      if (!inst) { inst=1; depth=0; dec=0; via=0; deny=0; prin=0; proot=0; pother=0; sid=""; res=""; start=NR; mode=""; sub_d=0 } }
+      if (!inst) { inst=1; depth=0; dec=0; cg=0; glim=0; via=0; deny=0; prin=0; proot=0; pother=0; sid=""; res=""; start=NR; mode=""; sub_d=0 } }
     inst {
       line=$0; n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); before=depth; depth+=n-m
-      # continuation of a multi-line actions / resources / identifiers list
+      # continuation of a multi-line actions / resources / identifiers / condition values list
       if (mode != "") {
-        if (mode=="act") actions(line); else if (mode=="res") res=res " " line; else if (mode=="ids") ids=ids " " line
+        if (mode=="act") actions(line); else if (mode=="res") res=res " " line; else if (mode=="ids") ids=ids " " line; else if (mode=="cval") cval=cval " " line
         bal+=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (bal<=0) mode=""
       } else if (line ~ /^[[:space:]]*(not_)?actions[[:space:]]*=/) {
         if (line ~ /not_actions/) dec=1; actions(line)
@@ -526,14 +550,15 @@ for f in $(tf_files); do
       else if (inp && line ~ /^[[:space:]]*identifiers[[:space:]]*=/) { ids=line; bal=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (bal>0) mode="ids" }
       else if (inc && line ~ /^[[:space:]]*test[[:space:]]*=/) ctest=line
       else if (inc && line ~ /^[[:space:]]*variable[[:space:]]*=/) cvar=line
-      else if (inc && line ~ /^[[:space:]]*values[[:space:]]*=/) cval=line
+      else if (inc && line ~ /^[[:space:]]*values[[:space:]]*=/) { cval=line; bal=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (bal>0) mode="cval" }
       if (inp && mode=="" && depth<pd) { inp=0
         r=ids; sub(/^[[:space:]]*identifiers[[:space:]]*=/, "", r); k=strs(r, a); rest=r; gsub(/"[^"]*"/, "", rest); gsub(/[][,[:space:]]/, "", rest)
         if (rest != "" || k == 0 || notp) pother=1   # not_principals = everyone else: never exempt (QA N1)
         # only THIS account root counts as root: the account id from caller identity / the env variable (QA N2)
         for (i=1; i<=k; i++) { if (a[i] ~ /^arn:(aws|[$][{]local[.]partition[}]|[$][{]data[.]aws_partition[.][A-Za-z0-9_]+[.]partition[}]):iam::[$][{](local[.]account_id|var[.]aws_account_id|data[.]aws_caller_identity[.][A-Za-z0-9_]+[.]account_id)[}]:root$/) proot=1; else pother=1 } }
       if (inc && depth<cd) { inc=0
-        if (tolower(cvar) ~ /"kms:viaservice"/ && ctest ~ /=[[:space:]]*"String(Equals|Like)"[[:space:]]*$/ && cval ~ /"/ && cval !~ /[*]/) via=1 }
+        if (tolower(cvar) ~ /"kms:viaservice"/ && ctest ~ /=[[:space:]]*"String(Equals|Like)"[[:space:]]*$/ && cval ~ /"/ && cval !~ /[*]/) via=1
+        if (grantlimit()) glim=1 }
       if (depth<=0 && (n>0||m>0)) { finish(); inst=0 } }
     END { exit bad }' || fail=1
   # (c) IAM policy text only from aws_iam_policy_document
@@ -549,11 +574,19 @@ for f in $(tf_files); do
       r=val; gsub(/data[.]aws_iam_policy_document[.][A-Za-z0-9_-]+([[][^]]*[]])?[.]json/, "", r); gsub(/[][,[:space:]]/, "", r)
       if (r != "") { print "FAIL G10: " file ":" start ": IAM policy text must come only from data.aws_iam_policy_document.<x>.json (no jsonencode / heredoc / file / string / variable)"; bad=1 } }
     END { exit bad }' || fail=1
-  # (d) KMS grants cannot carry kms:ViaService
+  # (d) KMS grants cannot carry kms:ViaService. T-0078: ReEncryptFrom counts as Decrypt (ReEncryptTo alone does
+  #     not); the operations value must be a literal list of plain names (multi-line lists are read to the end).
   hcl_strip "$f" | awk -v file="$f" '
-    /^resource "aws_kms_grant" "/ { inb=1; d=0; dec=0; start=NR }
-    inb { n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); d+=n-m; if (tolower($0) ~ /"decrypt"|operations[[:space:]]*=[[:space:]]*[^[ ]/) dec=1
-          if (d<=0 && (n>0||m>0)) { if (dec) { print "FAIL G10: " file ":" start ": aws_kms_grant allows Decrypt (a grant has no kms:ViaService; use an IAM statement with the condition)"; bad=1 } inb=0 } }
+    function ops(s,   rest) {
+      rest=s; gsub(/"[^"]*"/, "", rest); sub(/^[[:space:]]*operations[[:space:]]*=/, "", rest); gsub(/[][,[:space:]]/, "", rest)
+      if (rest != "") dec=1 }                     # not a literal list: cannot prove it does not decrypt
+    /^resource "aws_kms_grant" "/ { inb=1; d=0; dec=0; om=0; start=NR }
+    inb { line=$0; n=gsub(/[{]/,"{"); m=gsub(/[}]/,"}"); d+=n-m
+          if (tolower(line) ~ /"(decrypt|reencryptfrom)"/) dec=1
+          if (om) { ov=ov " " line; ob+=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (ob<=0) { om=0; ops(ov) } }
+          else if (line ~ /^[[:space:]]*operations[[:space:]]*=/) { ov=line; ob=gsub(/[[]/,"[",line)-gsub(/[]]/,"]",line); if (ob>0) om=1; else ops(ov) }
+          if (d<=0 && (n>0||m>0)) { if (om) dec=1
+            if (dec) { print "FAIL G10: " file ":" start ": aws_kms_grant allows Decrypt / ReEncryptFrom (a grant has no kms:ViaService; use an IAM statement with the condition)"; bad=1 } inb=0 } }
     END { exit bad }' || fail=1
 done
 
