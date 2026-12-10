@@ -72,6 +72,25 @@ Close the text-guard gaps left after T-0062/T-0067 that do not need a Terraform 
   locale, not a known bypass). All neutrals pass on both guards.
 - Nothing applied to AWS.
 
+### Round 2 — claude-security B1 (PR #132 @ 75c7a28: computed deploy-role name escapes G15 (a))
+- Fix (fail-closed, positive form): in `aws_iam_role_policy`, `aws_iam_role_policy_attachment`,
+  `aws_iam_role_policy_attachments_exclusive`, `aws_iam_role_policies_exclusive`, `aws_iam_policy_attachment`
+  and `aws_iam_instance_profile`, `role` / `role_name` / `roles` must be only literal
+  `aws_iam_role.<x>[…].name|id` references (multi-line lists accumulated); `data "aws_iam_role"` fails anywhere.
+  `github-deploy` string check and the `aws_iam_role.deploy`-only-in-deploy_role.tf rule kept (defence in depth).
+  Real tree already conforms (grep: 13 role attributes, all `aws_iam_role.<x>[…].name|id`) → no infra change.
+- Fixtures: 9 new seeded FAIL (function call `join`, split interpolation, `data "aws_iam_role"` + `format`,
+  variable, local in `role_name`, reference wrapped in `"${…}"`, computed entry on a later line of `roles`,
+  instance profile `trimspace(local…)`, `.name_prefix`) + 1 neutral PASS (indexed `.id`, multi-line `roles` list,
+  instance profile). Existing G15 (b) seeds/neutral now use `aws_iam_role.flow.name` instead of `"x"` so they keep
+  testing (b) only.
+- Old-guard proof (static, decided default): none of the 9 seeds contains `aws_iam_role.deploy`,
+  `.deploy_role_arn` or a quoted `…github-deploy` string, the only three spellings G15 (a) matched at 75c7a28,
+  and no seed touches G10/G11 inputs → each passed there (same reasoning as the reviewer's probes).
+- Run: this session could not execute scripts or containers (approval prompt in a non-interactive session); the
+  suite runs in CI job `iac` on the pushed head — see PR delta comment for the result.
+
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed (stacked on T-0078's guard branch), built, card → review
+- 2026-12-11 claude-devops: claude-security B1 fixed (G15 role positive form + 9 seeds), card stays in review

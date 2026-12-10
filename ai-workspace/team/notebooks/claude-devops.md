@@ -2,7 +2,14 @@
 
 > Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 late (T-0078 guard, T-0077, chores)
 
-## 0n. Quick state (2026-12-10 late, T-0078 guard + T-0077 + chores — newest)
+## 0o. Quick state (2026-12-11, T-0077 round 2 — newest)
+- claude-security B1 on #132: G15 (a) only knew 3 spellings of the deploy role → computed role names escaped.
+  Fixed with a POSITIVE form: IAM attachment `role`/`role_name`/`roles` = only `aws_iam_role.<x>[…].name|id`;
+  no `data "aws_iam_role"`. 9 seeds + 1 neutral. Then merged #132 head into #133 (T-0077c chores branch).
+- Lesson: deny-lists on spellings lose to computed names — guard the positive form of the value instead.
+- This session could not execute scripts/containers (approval prompts) → evidence = CI `iac` on the pushed head.
+
+## 0n. Quick state (2026-12-10 late, T-0078 guard + T-0077 + chores)
 - Three stacked branches, one PR each, NOT merged, nothing applied:
   `task/T-0078-g10-createGrant-reencrypt` (wt `claude-devops-t0077`) → `task/T-0077-iac-guard-followups`
   (wt `…-t0077b`) → `task/chores-t0075-readme-deploy-paths` (wt `…-t0077c`). Merge in that order.
