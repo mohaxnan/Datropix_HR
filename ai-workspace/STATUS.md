@@ -53,6 +53,10 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | 24 | Legal review before any external customer | T-0003 | private repo |
 | 25 | Ask GitHub Support to purge an orphaned commit that still opens by its SHA (security detail; low risk — runtime controls cover it). Same request as the old PR #16 comment revision | — | private repo |
 | ~~26~~ | DECIDED 2026-12-11 (Owner) — exception to CONSTRAINTS #29: build and test Phase 2 locally while the Phase 1 gate waits only on AWS + Owner actions; no Phase 2 deploy before that gate closes | Phase 2 | PHASE2_PLATFORM_CORE.md |
+| 27 | Accept ADR-0002 A2 + ADR-0013 amendment A1 (PROPOSED, T-0098 PR #174): pre-tenant global identity tables behind definer functions; 3 platform keys for identity secrets | T-0091, T-0093 merge | decisions/ADR-0002, ADR-0013 |
+| 28 | G6 — deleting one person's data from backups: A expiry window (365 days today) · B per-person keys · **C hybrid: expiry window + deletion ledger replayed after any restore; shorten monthly retention if the lawyer's Q7 answer needs it (recommended)** | Privacy center / DSR (wave 2) | decisions/ADR-0013 A1.8 |
+| 29 | O1 — separate `app_auth` login role for identity writes (recommended before the first external tenant) | none for v1 | decisions/ADR-0002 A2.6 |
+| 30 | Accept ADR-0016 SSO design (PROPOSED, T-0097 PR #171; design only) | SSO build (later) | decisions/ADR-0016 |
 
 ## Ready to start now (no blockers)
 
