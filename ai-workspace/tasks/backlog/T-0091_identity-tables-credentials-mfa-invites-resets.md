@@ -12,6 +12,9 @@
 | File locks | `backend/migrations/0011_*.sql` … `0012_*.sql` (new), `backend/crates/db/tests/**` (new files only), `backend/migrations/README.md` + `AREA.md` (rows), `backend/crates/db/SYSTEM_FUNCTIONS.md` (rows) |
 | Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
 
+## ADR-0017 change (claude-orch, 2026-12-10)
+**Reduced by ADR-0017 (accepted 2026-12-10).** Scope is now only: OIDC login-state table, event-feed high-water mark, `jti` replay cache, `users` linked by (issuer, `sub`) with `password_hash` dropped, `mfa_enabled` as a mirror of Keycloak, the changed/new doors and column grants in ADR-0017 D7, and the A2.5 tests that still apply. Everything ADR-0017 D7 marks superseded is out of scope. Paused work in worktree `backend`/`db-t0091` is reused only where it matches this list.
+
 ## Goal
 Tables and SECURITY DEFINER helpers the `identity` crate needs (spec §5).
 
