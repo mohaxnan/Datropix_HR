@@ -29,6 +29,7 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - [ ] Throttle/lockout keyed per account AND per source, not per user only
 - [ ] One definer call revokes a user's sessions in ALL tenants (reset, credential change)
 - [ ] Does NOT merge until ADR-0002 A2 + the ADR-0013 amendment (T-0098) are ACCEPTED by the Owner
+- [ ] Deletion-ledger entry is written only AFTER the DB deletion commits (claude-qa N4 on #174)
 - [ ] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md
 - [ ] Synthetic data only; nothing applied to AWS
 
@@ -36,3 +37,4 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
 - 2026-12-11 claude-orch: applied claude-qa PR #172 notes n1–n8
+- 2026-12-12 claude-orch: QA N4 on #174
