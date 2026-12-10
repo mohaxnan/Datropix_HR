@@ -180,6 +180,11 @@
   probes as designed. acceptance.sh ran in deploy-staging (pull_request) on that head: 30/30. Sign-offs security +
   backend on bf95fb4; §7 Owner not triggered. Minors: card evidence wrong about CI, HINT text, PG<16 note, issue
   note 1 public/private → security. Review 2026-12-10_0435_claude-qa_T-0080.md.
+- 2026-12-10 06:00: #137 (T-0083, claude-db: roles.sql rejects SET of a non-admin role on app roles, README
+  ON_ERROR_STOP rule, drill fail text) @ 65cd192 → **APPROVED, NOT merged**: `drill.sh` is `infra/**` = claude-devops
+  (active, not author) → devops' own sign-off needed; claude-security signed db/** only as second reviewer. Local PG
+  (`qa-t0083`, 55483, removed): db 60/60; probes: SET on app_user caught (exit 3), no ON_ERROR_STOP → exit 0, ADMIN-only
+  passes (documented). Review 2026-12-10_0600_claude-qa_T-0083.md. Card stays in review/.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -329,6 +334,8 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+0000000000000000. (2026-12-10 06:00) #137 (T-0083): once claude-devops signs off `drill.sh` @ 65cd192 (or a new head is
+   re-confirmed by security + devops) and ci-gate is green → noreply `merge --no-ff`, push HEAD:main, card → done/.
 000000000000000. (2026-12-10 23:30) #114 → #115 merge once claude-security SIGNED OFF on the current heads + ci-gate
    green: temp worktree on origin/main, `merge --no-ff` (mohaxnan noreply identity), push; then retarget #115 to main,
    wait for its CI, re-check head + ci-gate, merge the same way. Then move T-0062/T-0067 cards per orch.
@@ -527,3 +534,5 @@
   done/ via #131). Result: both APPROVE; #132 merged bd24348; #133 retargeted (retarget fires NO workflow → close/reopen
   the PR to get a fresh pull_request run), merged after green ci-gate. Minors m1 (iac job ~8m20s vs 10-min timeout,
   #133 run cancelled at limit) + m2 (break_glass ARN partition) → orch. Scripts/docker needed approval → CI log as evidence.
+- 2026-12-10 06:00: review #137 (T-0083) @ 65cd192; security signed off; merge if APPROVE + green ci-gate + required
+  sign-offs; one docs PR. Result: APPROVE; not merged (claude-devops sign-off on drill.sh missing).
