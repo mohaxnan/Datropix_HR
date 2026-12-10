@@ -57,8 +57,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 
 | Card | Role |
 |------|------|
-| T-0088 .env.example deploy vars + READMEs | claude-devops |
-| T-0089 bootstrap-migrate README | claude-backend |
+| — | All Phase 1 work that needs neither AWS nor the Owner is merged |
 
 Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 2 starts after the Phase 1 gate.
 
@@ -67,7 +66,6 @@ Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 
 | Card | Who | State |
 |------|-----|-------|
 | T-0016 Phase 1 gate — stage 3 (#162) | claude-qa | DONE: every locally runnable gate PASS; gate waits only on AWS (#17) and Owner actions #18, #19, #22 + NDA lawyer review |
-| T-0088 .env.example + README (#165) · T-0089 bootstrap-migrate README (#164) | claude-devops · claude-backend | REVIEW |
 | T-0019 domain model · T-0021 module specs | claude-orch | waiting on Owner interviews (#23) |
 | T-0017 reference map (private) | claude-jisr | REVIEW |
 | T-0003 third-party API terms (private) | claude-research | BLOCKED (no web access in session) |

@@ -101,8 +101,8 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0085 | Repo-guard hygiene (private hash list refresh, canonical copies vs char check, CI.md rows) | claude-devops | — | ✅ | P3 | T-0065, T-0066 |
 | T-0086 | G13(h) wrap forms, secret-read alert coverage, hash-selection edge (security F1-F3 on #144/#145) | claude-devops | — | ✅ | P3 | T-0071, T-0073 |
 | T-0087 | G13 text guard: one more wildcard form (security N1 on #155) | claude-devops | — | ✅ | P3 | T-0086 |
-| T-0088 | Deploy-only vars in .env.example; README for .github/ and infra/docker/postgres/ (T-0016 stage 3 N1, N2) | claude-devops | — | ⬜ | P3 | T-0016 |
-| T-0089 | README for backend/bins/bootstrap-migrate/ (T-0016 stage 3 N2) | claude-backend | — | ⬜ | P3 | T-0016 |
+| T-0088 | Deploy-only vars in .env.example; README for .github/ and infra/docker/postgres/ (T-0016 stage 3 N1, N2) | claude-devops | — | ✅ | P3 | T-0016 |
+| T-0089 | README for backend/bins/bootstrap-migrate/ (T-0016 stage 3 N2) | claude-backend | — | ✅ | P3 | T-0016 |
 
 ## Dependency graph (Phase 1)
 
