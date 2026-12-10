@@ -97,11 +97,12 @@ run "plans_in_ksa_region" {
     ])
     error_message = "a new bootstrap revision / changed state machine must alert"
   }
-  # T-0067: the patterns are JSON templates; the rendered text must be valid JSON (break_glass_assumed holds the
-  # role ARN, unknown at plan; its template is checked by infra/scripts/test-event-patterns.sh).
+  # T-0067: the patterns are JSON templates; the rendered text must be valid JSON (T-0077: break_glass_assumed's
+  # role ARN is now known at plan, so it is checked here too).
   assert {
     condition = alltrue([for p in [
       aws_cloudwatch_event_rule.break_glass_used.event_pattern,
+      aws_cloudwatch_event_rule.break_glass_assumed.event_pattern,
       aws_cloudwatch_event_rule.secret_read_by_human.event_pattern,
       aws_cloudwatch_event_rule.secret_read_by_root_or_user.event_pattern,
       aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.event_pattern,
@@ -112,7 +113,41 @@ run "plans_in_ksa_region" {
   }
   assert {
     condition     = jsondecode(aws_cloudwatch_event_rule.secret_read_by_human.event_pattern).detail.userIdentity.sessionContext.sessionIssuer.userName[0]["anything-but"] == ["dxhr-production-api-ecs-exec", "dxhr-production-browser-runner-ecs-exec", "dxhr-production-worker-ecs-exec", "dxhr-production-bootstrap-exec"]
-    error_message = "secret_read_by_human anything-but list must be exactly the per-service execution roles + bootstrap-exec (keep test-event-patterns.sh in step)"
+    error_message = "placeholder expected_secret_readers_json: secret_read_by_human anything-but list must be exactly the per-service execution roles + bootstrap-exec (keep test-event-patterns.sh in step)"
+  }
+  # T-0077 item 3 (claude-qa N6): one assert per template placeholder, pinning the value that
+  # infra/scripts/test-event-patterns.sh render() substitutes. That script fails if a placeholder has no
+  # "placeholder <name>" assert here, so the offline render cannot drift from what Terraform renders.
+  assert {
+    condition     = jsondecode(aws_cloudwatch_event_rule.break_glass_used.event_pattern).detail.userIdentity.sessionContext.sessionIssuer.userName == ["dxhr-production-break-glass"]
+    error_message = "placeholder break_glass_role_name: break_glass_used must match the break-glass role name"
+  }
+  assert {
+    condition     = jsondecode(aws_cloudwatch_event_rule.break_glass_assumed.event_pattern).detail.requestParameters.roleArn == ["arn:aws:iam::000000000000:role/dxhr-production-break-glass"]
+    error_message = "placeholder break_glass_role_arn: break_glass_assumed must match the break-glass role ARN"
+  }
+  assert {
+    condition = alltrue([
+      jsondecode(aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.event_pattern).detail.requestParameters.taskDefinition[0].wildcard == "*dxhr-production-bootstrap-migrate*",
+      jsondecode(aws_cloudwatch_event_rule.bootstrap_definition_changed.event_pattern).detail["$or"][0].requestParameters.family == ["dxhr-production-bootstrap-migrate"],
+      jsondecode(aws_cloudwatch_event_rule.bootstrap_definition_changed.event_pattern).detail["$or"][2].requestParameters.stateMachineArn[0].wildcard == "*:stateMachine:dxhr-production-bootstrap-migrate",
+    ])
+    error_message = "placeholder bootstrap_family: bootstrap rules must name the bootstrap-migrate family / state machine"
+  }
+  assert {
+    condition     = jsondecode(aws_cloudwatch_event_rule.bootstrap_run_outside_state_machine.event_pattern).detail["$or"][0].userIdentity.sessionContext.sessionIssuer.userName[0]["anything-but"] == "dxhr-production-bootstrap-sfn"
+    error_message = "placeholder bootstrap_sfn_role: only the bootstrap state machine role may run the task silently"
+  }
+  assert {
+    condition = alltrue([
+      jsondecode(aws_cloudwatch_event_rule.migrator_url_read.event_pattern).detail["$or"][0].userIdentity.sessionContext.sessionIssuer.userName[0]["anything-but"] == "dxhr-production-bootstrap-exec",
+      jsondecode(aws_cloudwatch_event_rule.bootstrap_definition_changed.event_pattern).detail["$or"][1].requestParameters.executionRoleArn[0].wildcard == "*:role/dxhr-production-bootstrap-exec",
+    ])
+    error_message = "placeholder bootstrap_exec_role: migrator / definition rules must name the bootstrap execution role"
+  }
+  assert {
+    condition     = jsondecode(aws_cloudwatch_event_rule.migrator_url_read.event_pattern).detail.requestParameters.secretId[0].wildcard == "*dxhr-production/app/migrator-database-url*"
+    error_message = "placeholder migrator_url_secret_name: migrator_url_read must match the migrator URL secret name"
   }
   # The break-glass container definition is only known after apply (module outputs inside it);
   # its "no log driver / valueFrom only" rules are enforced offline by guardrail G9 instead.
