@@ -207,3 +207,8 @@
   Lesson: a deliberately-failing test run leaves cluster roles behind → drop them before the full suite.
   Lesson: Bash `cd <wt> && git ...` and PowerShell paths outside C:\dev\Datropix_HR are blocked; use `git -C`,
   `cargo --manifest-path`, `docker run` (compose up needs approval) instead.
+- 2026-12-10: owner sign-off on PR #155 (T-0086, F3 only) → SIGNED OFF @ c40968d
+  (https://github.com/mohaxnan/Datropix_HR/pull/155#issuecomment-7575810331).
+  Ruling: a symlink directly in `backend/migrations/` or `backend/crates/db/bootstrap/` → hash exits 2. We refuse it;
+  we do not follow it (sqlx follows symlinks, `find -type f` does not, and a target may be outside the build context).
+  RULE for me: never commit a symlink in either SQL dir (none exist; all mode 100644).
