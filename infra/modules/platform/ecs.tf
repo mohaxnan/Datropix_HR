@@ -31,10 +31,22 @@ resource "aws_ecr_repository" "this" {
   }
 }
 
+# T-0082: api/worker/browser-runner keep the last 30 images. bootstrap-migrate is different: Terraform pins ONE
+# digest of it (var.bootstrap_migrate_image) and every release pushes a new one, so a count rule would expire the
+# pin after 30 releases. Its rule expires UNTAGGED images only; every pushed release image is tagged (deploy.sh
+# tags it with the commit sha, the repository is IMMUTABLE and the deploy role has no ecr:BatchDeleteImage), so
+# the pinned digest can never be expired by ECR. Cost: one small image per release is kept.
 resource "aws_ecr_lifecycle_policy" "this" {
   for_each   = aws_ecr_repository.this
   repository = each.value.name
-  policy = jsonencode({
+  policy = each.key == "bootstrap-migrate" ? jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "pinned image repo: expire untagged images only (never a tagged, pinnable release)"
+      selection    = { tagStatus = "untagged", countType = "sinceImagePushed", countUnit = "days", countNumber = 14 }
+      action       = { type = "expire" }
+    }]
+    }) : jsonencode({
     rules = [{
       rulePriority = 1
       description  = "keep the last 30 images"

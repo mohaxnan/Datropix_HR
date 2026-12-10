@@ -277,3 +277,12 @@ run "bootstrap_image_repository_but_no_service" {
     error_message = "bootstrap-migrate must never be an ECS service or get a service execution role"
   }
 }
+
+# T-0082: the pinned bootstrap-migrate digest can never be expired by ECR (only untagged images expire there).
+run "ecr_lifecycle_never_expires_the_pinned_image" {
+  command = plan
+  assert {
+    condition     = alltrue([for r in jsondecode(module.platform.ecr_lifecycle_policies["bootstrap-migrate"]).rules : r.selection.tagStatus == "untagged" && r.action.type == "expire"])
+    error_message = "bootstrap-migrate lifecycle may expire untagged images only (a tagged rule could expire the pinned digest)"
+  }
+}

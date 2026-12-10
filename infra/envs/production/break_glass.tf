@@ -18,7 +18,7 @@ data "aws_iam_policy_document" "break_glass_assume" {
     actions = ["sts:AssumeRole", "sts:TagSession"]
     principals {
       type        = "AWS"
-      identifiers = length(var.break_glass_principal_arns) > 0 ? var.break_glass_principal_arns : ["arn:aws:iam::${var.aws_account_id}:root"]
+      identifiers = length(var.break_glass_principal_arns) > 0 ? var.break_glass_principal_arns : ["arn:${local.partition}:iam::${var.aws_account_id}:root"]
     }
     condition {
       test     = "Bool"
@@ -50,7 +50,7 @@ resource "aws_iam_role" "break_glass" {
 }
 
 locals {
-  ecs_cluster_arn       = "arn:aws:ecs:${var.aws_region}:${var.aws_account_id}:cluster/${module.platform.ecs_cluster_name}"
+  ecs_cluster_arn       = "arn:${local.partition}:ecs:${var.aws_region}:${var.aws_account_id}:cluster/${module.platform.ecs_cluster_name}"
   break_glass_family    = "${local.name}-break-glass-psql"
   break_glass_container = "psql"
 }
@@ -66,7 +66,7 @@ data "aws_iam_policy_document" "break_glass" {
   statement {
     sid       = "RunBreakGlassTaskOnly"
     actions   = ["ecs:RunTask"]
-    resources = ["arn:aws:ecs:${var.aws_region}:${var.aws_account_id}:task-definition/${local.break_glass_family}:*"]
+    resources = ["arn:${local.partition}:ecs:${var.aws_region}:${var.aws_account_id}:task-definition/${local.break_glass_family}:*"]
     condition {
       test     = "ArnEquals"
       variable = "ecs:cluster"
@@ -86,7 +86,7 @@ data "aws_iam_policy_document" "break_glass" {
   statement {
     sid       = "ExecIntoPsqlContainerOnly"
     actions   = ["ecs:ExecuteCommand"]
-    resources = [local.ecs_cluster_arn, "arn:aws:ecs:${var.aws_region}:${var.aws_account_id}:task/${module.platform.ecs_cluster_name}/*"]
+    resources = [local.ecs_cluster_arn, "arn:${local.partition}:ecs:${var.aws_region}:${var.aws_account_id}:task/${module.platform.ecs_cluster_name}/*"]
     condition {
       test     = "StringEquals"
       variable = "ecs:container-name"
@@ -242,7 +242,7 @@ locals {
   # returns), so it is known at plan; tests/production.tftest.hcl pins every placeholder's rendered value.
   event_pattern_vars = {
     break_glass_role_name        = aws_iam_role.break_glass.name
-    break_glass_role_arn         = "arn:aws:iam::${var.aws_account_id}:role/${aws_iam_role.break_glass.name}"
+    break_glass_role_arn         = "arn:${local.partition}:iam::${var.aws_account_id}:role/${aws_iam_role.break_glass.name}"
     expected_secret_readers_json = jsonencode(concat(values(module.platform.ecs_execution_role_names), [local.bootstrap_exec_role]))
     bootstrap_family             = local.bootstrap_family
     bootstrap_sfn_role           = local.bootstrap_sfn_role

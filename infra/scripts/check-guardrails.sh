@@ -48,6 +48,8 @@
 #       secret at once (for-loop / values() / splat / wildcard ARN); no container outside bootstrap.tf maps it;
 #       execution roles are per service and the deploy role passes only local.deploy_services roles; production
 #       alerts on any other read (T-0063)
+#   G14 ECR repositories (T-0075) · G15 IAM attachments (T-0077) — described at their sections below
+#   G16 no literal partition in an ARN (arn:aws:…): use ${local.partition} (T-0082)
 set -uo pipefail
 
 root="${1:-infra}"
@@ -1025,6 +1027,15 @@ for f in $(tf_files); do
         if (p !~ /^[a-z0-9:*?_-]+$/) { print "FAIL G15: " file ":" astart ": action \"" a[i] "\" is not a plain service:action literal"; bad=1; continue }
         gsub(/[*]/, ".*", p); gsub(/[?]/, ".", p)
         if ("sts:assumerolewithwebidentity" ~ ("^" p "$")) { print "FAIL G15: " file ":" astart ": action " a[i] " covers sts:AssumeRoleWithWebIdentity outside deploy_role.tf deploy_assume"; bad=1 } } }
+    END { exit bad }' || fail=1
+done
+
+# --- G16 --- (T-0082) no literal partition in an ARN: every ARN built in Terraform uses ${local.partition} or
+# ${data.aws_partition.<x>.partition} (modules/platform, monitoring and the production root all define it), so the
+# same code plans in any partition and one spelling is reviewed. Read on the comment-free text.
+for f in $(tf_files); do
+  hcl_strip "$f" | awk -v file="$f" '
+    /arn:aws(-[a-z]+)*:/ { print "FAIL G16: " file ":" NR ": literal partition in an ARN (use arn:${local.partition}:…)"; bad=1 }
     END { exit bad }' || fail=1
 done
 

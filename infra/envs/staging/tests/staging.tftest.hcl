@@ -121,6 +121,20 @@ run "bootstrap_image_repository_but_no_service" {
   }
 }
 
+# T-0082: the pinned bootstrap-migrate digest can never be expired by ECR (only untagged images expire there);
+# the service repositories keep the 30-image rule.
+run "ecr_lifecycle_never_expires_the_pinned_image" {
+  command = plan
+  assert {
+    condition     = alltrue([for r in jsondecode(module.platform.ecr_lifecycle_policies["bootstrap-migrate"]).rules : r.selection.tagStatus == "untagged" && r.action.type == "expire"])
+    error_message = "bootstrap-migrate lifecycle may expire untagged images only (a tagged rule could expire the pinned digest)"
+  }
+  assert {
+    condition     = alltrue([for s in ["api", "worker", "browser-runner"] : jsondecode(module.platform.ecr_lifecycle_policies[s]).rules[0].selection.countNumber == 30])
+    error_message = "service repositories keep the last 30 images"
+  }
+}
+
 run "plans_in_uae_by_default" {
   command = plan
   assert {

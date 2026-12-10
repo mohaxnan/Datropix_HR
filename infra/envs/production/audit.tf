@@ -22,7 +22,7 @@ data "aws_iam_policy_document" "audit_key" {
     resources = ["*"]
     principals {
       type        = "AWS"
-      identifiers = ["arn:aws:iam::${var.aws_account_id}:root"]
+      identifiers = ["arn:${local.partition}:iam::${var.aws_account_id}:root"]
     }
   }
   statement {
@@ -36,7 +36,7 @@ data "aws_iam_policy_document" "audit_key" {
     condition {
       test     = "StringLike"
       variable = "kms:EncryptionContext:aws:cloudtrail:arn"
-      values   = ["arn:aws:cloudtrail:*:${var.aws_account_id}:trail/*"]
+      values   = ["arn:${local.partition}:cloudtrail:*:${var.aws_account_id}:trail/*"]
     }
     condition {
       test     = "StringEquals"
@@ -101,7 +101,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "audit" {
 
 locals {
   # Built by hand (not aws_cloudtrail.audit.arn): the trail depends on this bucket policy.
-  audit_trail_arn = "arn:aws:cloudtrail:${var.aws_region}:${var.aws_account_id}:trail/${local.name}-audit"
+  audit_trail_arn = "arn:${local.partition}:cloudtrail:${var.aws_region}:${var.aws_account_id}:trail/${local.name}-audit"
 }
 
 data "aws_iam_policy_document" "audit_bucket" {
