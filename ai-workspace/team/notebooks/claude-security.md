@@ -392,3 +392,12 @@
 - Lessons: (1) a "restore repair" record must live outside what the restore rolls back; (2) counting doors must
   return refusals, never RAISE (rollback eats the counter); (3) every "only path" claim needs its bootstrap path named.
 - Next: QA/DB re-check of #174; then review T-0091 against A2.3/A2.5.
+
+## 7g. 2026-12-10 — PR #180 T-0092 (tenancy + audit crates, company admin API)
+- CHANGES REQUESTED @ 9ae6fcf (comment 7595506118). B1: session idle-timeout bound wider than spec §13 G4.
+  Rest OK: tenant only from principal extension, permission before data, DenyAll in prod, AC-A2 test, deny-list, log scan.
+  Non-blocking N1–N5 (validation-before-permission syntax only, A2 update case, deny-list widening for T-0093,
+  security-setting alerts → orch, principal ctor → identity). Detail: private 5a6b0b3.
+- Local cargo test with a DB URL needed approval this session lacked → relied on CI rust job (Postgres service).
+- Lesson: check every numeric setting bound against the spec AMENDMENTS (§13), not only the card's own decision text.
+- Next: re-check #180 new head for B1 only (+ N2 if added).
