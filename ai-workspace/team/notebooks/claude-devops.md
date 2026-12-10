@@ -1,6 +1,14 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0086)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0087)
+
+## 0s. Quick state (2026-12-11, T-0087 — newest)
+- Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0087`, branch `task/T-0087-g13-wildcard-form` (from origin/main
+  e883ab0). Write/Read/Grep work there; bash, awk, docker execution NOT approved → CI only.
+- G13 h: non-`secret:` wildcard ARNs matched as IAM globs (partition/region/account = any); Allow statement with a
+  secret-value read on every resource (incl. not_resources / not_actions) fails. 7 seeds + 1 neutral.
+- Lesson: a neutral seed must not trip other gates (kms:Decrypt in an identity statement → G10).
+- Card → review/. One PR, not merged, nothing applied.
 
 ## 0r. Quick state (2026-12-11, T-0086 — newest)
 - Worktree `C:\dev\Datropix_HR\.claude\worktrees\devops-t0086`, branch `task/T-0086-g13h-alert-hash-followups`
