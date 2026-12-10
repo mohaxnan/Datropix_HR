@@ -44,6 +44,9 @@ still cover it at runtime; this is defence in depth. Detail only in the private 
   ARN reaches secretsmanager; the neutral avoids kms:Decrypt (G10).
 - Local run NOT possible: bash / awk / docker execution not approved in this non-interactive session → CI on
   the PR head is the run evidence.
+- CI round 1 (41a9b7a): every q-seed failed with FAIL G13 as wanted; only the neutral seed went red — from G16
+  (literal `arn:aws` partition), not G13. Seeds now use `${local.partition}` so each seed is G13-only. Round 2 =
+  the PR head.
 - Nothing applied to AWS. Public text generic; detail only in the private repo.
 
 ## Log
