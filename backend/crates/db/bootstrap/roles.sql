@@ -88,8 +88,11 @@ GRANT app_definer TO app_migrator WITH INHERIT FALSE, SET TRUE;
 -- The membership assertion (T-0080, security N2/N3): no app role may gain rights through a role
 -- membership — not of a high-privilege role (rds_superuser, pg_read_all_data, pg_write_all_data, …), not of
 -- another app role — and no other role may INHERIT an app role. Allowed: the grant above (every grantor's
--- copy of it), and non-inheriting memberships of other roles in the app roles (the admin's ADMIN grant,
--- the temporary SET grant of app_database.sql). Fails closed; the message names roles only.
+-- copy of it), and non-inheriting memberships of other roles in the app roles (the admin's ADMIN grant).
+-- SET on an app role (T-0083, security S1 on #129) is allowed only for the admin running this file (the
+-- temporary SET grant of app_database.sql, or one an older run left behind): any other role with SET could
+-- `SET ROLE app_definer` / `app_migrator` and replace definer functions or policies, whatever INHERIT says.
+-- Fails closed; the message names roles only.
 DO $memberships$
 DECLARE
     wrong text;
@@ -104,11 +107,13 @@ BEGIN
       AND NOT (m.member = 'app_migrator'::regrole AND m.roleid = 'app_definer'::regrole
                AND m.set_option AND NOT m.inherit_option AND NOT m.admin_option)
       AND NOT (m.member::regrole::text NOT IN ('app_migrator', 'app_user', 'app_worker', 'app_definer')
-               AND NOT m.inherit_option);
+               AND NOT m.inherit_option
+               AND (NOT m.set_option OR m.member = current_user::regrole));
     IF wrong IS NOT NULL THEN
         RAISE EXCEPTION 'roles.sql: unexpected role membership(s): %', wrong
             USING ERRCODE = 'invalid_grant_operation',
-                  HINT = 'Revoke them (an INHERIT membership of the admin: re-grant it WITH INHERIT FALSE).';
+                  HINT = 'Revoke them (an INHERIT membership of the admin: re-grant it WITH INHERIT FALSE; '
+                         'a SET membership of another role: REVOKE it, or re-grant it WITH SET FALSE).';
     END IF;
 END
 $memberships$;
