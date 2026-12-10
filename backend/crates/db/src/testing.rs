@@ -26,8 +26,9 @@ pub const DEFAULT_ADMIN_URL: &str =
     "postgres://postgres:local-dev-password@127.0.0.1:55432/postgres";
 pub const DEFAULT_ROLE_PASSWORD: &str = "local-dev-password";
 
-/// Arbitrary constant key for `pg_advisory_lock` around the role bootstrap.
-const BOOTSTRAP_LOCK_KEY: i64 = 0x0D47_0009;
+/// Arbitrary constant key for `pg_advisory_lock` around the role bootstrap. Tests that change
+/// cluster-wide roles hold it too.
+pub const BOOTSTRAP_LOCK_KEY: i64 = 0x0D47_0009;
 const ALLOWED_HOSTS: [&str; 4] = ["127.0.0.1", "localhost", "::1", "postgres"];
 
 /// Test databases older than this are considered leftovers of a crashed run.

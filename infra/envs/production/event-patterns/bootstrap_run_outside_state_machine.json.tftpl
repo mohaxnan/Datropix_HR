@@ -1,0 +1,12 @@
+{
+  "source": ["aws.ecs"],
+  "detail-type": ["AWS API Call via CloudTrail"],
+  "detail": {
+    "eventName": ["RunTask", "StartTask"],
+    "requestParameters": { "taskDefinition": [{ "wildcard": "*${bootstrap_family}*" }] },
+    "$or": [
+      { "userIdentity": { "sessionContext": { "sessionIssuer": { "userName": [{ "anything-but": "${bootstrap_sfn_role}" }] } } } },
+      { "userIdentity": { "type": ["Root", "IAMUser"] } }
+    ]
+  }
+}

@@ -4,7 +4,12 @@
 -- the superuser of the local Docker / CI container, or the master user of the managed database.
 -- Run it AGAIN on every existing server after any change to this file (deploy step, see
 -- backend/crates/db/README.md "Re-run roles.sql"); e.g. the T-0036 timeouts reach old servers only that way.
--- Idempotent: safe to run again; it re-asserts the role attributes every time.
+-- Idempotent: safe to run again; it re-asserts the role attributes every time and FAILS if one is wrong.
+--
+-- The admin need NOT be a SUPERUSER (T-0074): a CREATEROLE + CREATEDB login is enough (the RDS master,
+-- member of rds_superuser). PostgreSQL 16+ lets only a holder of SUPERUSER / REPLICATION / BYPASSRLS name
+-- that attribute in ALTER ROLE (even to switch it OFF), so an attribute is named only when it is wrong.
+-- A non-superuser must hold ADMIN on each role: it has it for roles it created itself (PG16+ implicit grant).
 --
 -- It sets NO passwords. The operator sets them from the secret store:
 --   ALTER ROLE app_migrator PASSWORD '...';  (same for app_user, app_worker)
@@ -19,6 +24,9 @@
 DO $bootstrap$
 DECLARE
     role_spec record;
+    actual record;
+    changes text;
+    wrong text;
 BEGIN
     FOR role_spec IN
         SELECT * FROM (VALUES
@@ -29,14 +37,40 @@ BEGIN
         ) AS spec(role_name, can_login)
     LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = role_spec.role_name) THEN
-            EXECUTE format('CREATE ROLE %I', role_spec.role_name);
+            -- CREATE ROLE defaults: NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOLOGIN.
+            EXECUTE pg_catalog.format('CREATE ROLE %I', role_spec.role_name);
+        ELSIF NOT pg_catalog.pg_has_role(current_user, role_spec.role_name, 'USAGE WITH ADMIN OPTION') THEN
+            RAISE EXCEPTION 'roles.sql: % has no ADMIN option on role % (it was created by another admin)',
+                current_user, role_spec.role_name
+                USING ERRCODE = 'insufficient_privilege',
+                      HINT = 'Run roles.sql as the admin that created the roles, or as a superuser.';
         END IF;
-        EXECUTE format(
-            'ALTER ROLE %I %s NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',
-            role_spec.role_name,
-            CASE WHEN role_spec.can_login THEN 'LOGIN' ELSE 'NOLOGIN' END
-        );
+
+        SELECT * INTO actual FROM pg_catalog.pg_roles WHERE rolname = role_spec.role_name;
+        changes := pg_catalog.concat_ws(' ',
+            CASE WHEN actual.rolcanlogin <> role_spec.can_login
+                 THEN CASE WHEN role_spec.can_login THEN 'LOGIN' ELSE 'NOLOGIN' END END,
+            CASE WHEN actual.rolsuper       THEN 'NOSUPERUSER'   END,
+            CASE WHEN actual.rolcreatedb    THEN 'NOCREATEDB'    END,
+            CASE WHEN actual.rolcreaterole  THEN 'NOCREATEROLE'  END,
+            CASE WHEN actual.rolreplication THEN 'NOREPLICATION' END,
+            CASE WHEN actual.rolbypassrls   THEN 'NOBYPASSRLS'   END);
+        IF changes <> '' THEN
+            -- Fails (42501) if the caller may not change that attribute: never silently left wrong.
+            EXECUTE pg_catalog.format('ALTER ROLE %I %s', role_spec.role_name, changes);
+        END IF;
     END LOOP;
+
+    -- The assertion itself: read the attributes back.
+    SELECT pg_catalog.string_agg(r.rolname, ', ') INTO wrong
+    FROM pg_catalog.pg_roles r
+    JOIN (VALUES ('app_migrator', true), ('app_user', true), ('app_worker', true), ('app_definer', false))
+        AS spec(role_name, can_login) ON spec.role_name = r.rolname
+    WHERE r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls
+       OR r.rolcanlogin <> spec.can_login;
+    IF wrong IS NOT NULL THEN
+        RAISE EXCEPTION 'roles.sql: wrong attributes on role(s) %', wrong;
+    END IF;
 END
 $bootstrap$;
 
@@ -56,10 +90,27 @@ ALTER ROLE app_worker SET idle_in_transaction_session_timeout = '60s';
 -- The maintenance database `postgres` (T-0036, security S8): by default PUBLIC may CONNECT and create
 -- TEMP objects there. Only the admin needs it; the app database gets its own grants in migration 0001.
 -- On a managed server whose admin database has another name, repeat this for that database.
+-- Only the owner (or a superuser) can revoke; a REVOKE by anyone else is a silent no-op, so a non-owner
+-- admin gets a WARNING instead (T-0074; on RDS the master owns `postgres`, see db README "RDS master").
+-- Afterwards the admin itself must still be able to CONNECT, or the next run could not log in.
 DO $maintenance$
+DECLARE
+    owner_oid oid;
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'postgres') THEN
+    SELECT datdba INTO owner_oid FROM pg_catalog.pg_database WHERE datname = 'postgres';
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+    IF pg_catalog.pg_has_role(current_user, owner_oid, 'USAGE') THEN
         REVOKE CONNECT, TEMPORARY ON DATABASE postgres FROM PUBLIC;
+    ELSE
+        RAISE WARNING 'roles.sql: % does not own database postgres; PUBLIC CONNECT/TEMPORARY left unchanged',
+            current_user
+            USING HINT = 'Its owner must run: REVOKE CONNECT, TEMPORARY ON DATABASE postgres FROM PUBLIC';
+    END IF;
+    IF NOT pg_catalog.has_database_privilege(current_user, 'postgres', 'CONNECT') THEN
+        RAISE EXCEPTION 'roles.sql: % could not CONNECT to database postgres on the next run', current_user
+            USING ERRCODE = 'insufficient_privilege';
     END IF;
 END
 $maintenance$;

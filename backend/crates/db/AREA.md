@@ -20,7 +20,8 @@ every table, grant and definer function follows ADR-0002.
 | `roles::{MIGRATOR, USER, WORKER, DEFINER}` | `src/lib.rs` | role names |
 | `migrate` binary | `src/bin/migrate.rs` | refuses any role but `app_migrator` |
 | `testing::TestDb` (feature `test-util`, dev only) | `src/testing.rs` | throwaway migrated DB per test, real role logins, local hosts only |
-| `bootstrap/roles.sql` | admin runs once per server | 4 roles, runtime timeouts, closes the `postgres` DB to PUBLIC |
+| `bootstrap/roles.sql` | admin runs once per server | 4 roles, runtime timeouts, closes the `postgres` DB to PUBLIC; works for a non-superuser (RDS) master |
+| `bootstrap/app_database.sql` | admin, after roles.sql (bootstrap-migrate step `database`) | app database owner = app_migrator; one atomic DO block |
 | Definer functions `auth_*`, `jobs_*` | SQL in `backend/migrations/` | listed in `SYSTEM_FUNCTIONS.md` |
 
 ## 3. Invariants (what must never break)
@@ -47,6 +48,7 @@ every table, grant and definer function follows ADR-0002.
 | 18 | `migrate` runs only as app_migrator, idempotent; versions gapless from 1 | `tests/migrate_bin.rs` (2 tests), `src/migrations.rs::tests::versions_are_a_gapless_sequence_from_one` |
 | 19 | Config/errors never echo URLs or SQL values | `src/config.rs::tests::debug_never_prints_the_url`, `…::url_is_required_and_validated_without_echo`, `src/error.rs::tests::display_is_fixed_text` |
 | 20 | `/health` probe fails fast when the DB is down | `tests/transactions.rs::ping_reports_up_and_down` |
+| 20a | The bootstrap SQL runs as a CREATEROLE/CREATEDB non-superuser (RDS master): never names SUPERUSER/REPLICATION/BYPASSRLS unless wrong, fails closed on any wrong attribute or missing ADMIN, keeps the admin's CONNECT on `postgres`; the app-database owner change leaves no self-granted membership (atomic + leftover revoke) | `tests/bootstrap_master.rs::a_createrole_createdb_master_runs_the_bootstrap_sql_and_every_failure_is_closed`; image level `bins/bootstrap-migrate/tests/acceptance.sh` section 8 |
 | 21 | `test-util` (raw connections, TestDb) never in release builds | manual check: `test-util` appears only under `[dev-dependencies]` of the crates that use it |
 
 ## 4. How to change X safely
@@ -67,7 +69,8 @@ no grants to runtime roles; access only through a definer function.
 **Add an extra RLS policy.** Needs an ADR-0002 amendment + claude-security; add the `(public.table, policy)` pair to
 `DEFINER_READ_POLICIES`.
 
-**Change a role attribute / timeout.** Edit `bootstrap/roles.sql` (idempotent) + adjust `tests/roles.rs`. Never add
+**Change a role attribute / timeout.** Edit `bootstrap/roles.sql` (idempotent) + adjust `tests/roles.rs` and
+`tests/bootstrap_master.rs` (it must still run as a non-superuser master: README.md "RDS master"). Never add
 `app.*` or `search_path` defaults. Existing servers get the change only when an operator re-runs it: say so in the PR
 (deploy step, README.md "Re-run roles.sql").
 
@@ -75,7 +78,7 @@ no grants to runtime roles; access only through a definer function.
 `src/transaction.rs`; run `tests/transactions.rs` and `tests/isolation.rs`.
 
 ## 5. Guarding tests (all in `cargo test -p db`, need Postgres 17 + `TEST_DATABASE_ADMIN_URL`)
-`tests/catalog.rs` (10) · `tests/isolation.rs` (6) · `tests/roles.rs` (4) · `tests/transactions.rs` (5) ·
+`tests/catalog.rs` (10) · `tests/isolation.rs` (6) · `tests/roles.rs` (4) · `tests/bootstrap_master.rs` (1) · `tests/transactions.rs` (5) ·
 `tests/auth_functions.rs` (5) · `tests/jobs.rs` (13) · `tests/migrate_bin.rs` (2) · `tests/sql_text_scan.rs` (7, no DB) ·
 unit tests in `src/` (7). CI runs them in the `rust` job (`cargo test --workspace`) plus a named catalog step.
 
@@ -85,3 +88,4 @@ unit tests in `src/` (7). CI runs them in the `rust` job (`cargo test --workspac
 - Every Phase 2+ module crate (employees, payroll, …): tables follow the checklist; ids come back via `RETURNING id`.
 - CI (`.github/workflows/ci.yml`, claude-devops): Postgres service + catalog step depend on the harness env vars.
 - `infra/docker/` local DB mounts `bootstrap/roles.sql` (init map: `infra/docker/postgres/AREA.md`).
+- `bins/bootstrap-migrate` embeds `bootstrap/roles.sql` and `bootstrap/app_database.sql` unchanged (`include_str!`).
