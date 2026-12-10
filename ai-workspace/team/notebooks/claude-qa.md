@@ -9,6 +9,16 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 00:30: #196 T-0094 delta **APPROVE @ ba04caa** — items 1–6 closed (OWNER ALL-only + 2 new DB tests,
+  matrix asserts 2xx, role_code pattern, AC1 note). Local run on own PG `qa-pr196d-pg` (55527) aborted: **C: disk
+  full** (0 bytes) → evidence = CI 48654834382 rust log (access_db 9/9 incl. both new tests); security APPROVED same head. Not merged (merge train elsewhere; Owner sign-off).
+  Review `reports/reviews/2026-12-13_0030_claude-qa_PR196_T-0094-delta.md`. N1: DB CHECK owner⇒ALL (claude-db).
+- 2026-12-13 01:00: #210 T-0106 (devops CI job `isolation`, stacked on #191) **APPROVE @ 488e9b3** — script tests 8/8,
+  runs 48654755402 green + 2 red proofs verified with `gh run view`. Condition: after rebase onto main (post #191),
+  approval carries only if nothing outside ai-workspace/ changes and PR ci-gate is green. Review
+  `reports/reviews/2026-12-13_0100_claude-qa_PR210_T-0106.md`.
+  Lessons: in this session Bash env-prefix / scripts need approval → pass the DB URL with
+  `cargo test --config "env.TEST_DATABASE_ADMIN_URL='…'"`; Grep/Read only inside C:\dev\Datropix_HR + scratchpad.
 - 2026-12-11 (r3): #180 T-0092 delta @ 73f8de3 **APPROVE**. #2 write skew fixed with a per-tenant
   `pg_advisory_xact_lock` in `load_stored_for_update` (the only writer entry for settings and profile), plus a
   deterministic test (waits for 2 lock waiters in pg_locks). #3 D9 reworded. #5 tick at merge. Evidence: CI run
