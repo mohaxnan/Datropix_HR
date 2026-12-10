@@ -28,7 +28,7 @@ current official sources.
 - [x] (3) Mature permissive components for approvals engine, admin screens, notifications, file storage, PDF — report §3
 - [x] Every fact has a source URL + access date (2026-12-10); unsure = UNVERIFIED (report §5 lists them)
 - [x] Rule conflicts flagged (CONSTRAINTS §4 locked stack) — CONFLICT WARNING in report §4
-- [ ] One PR (records); not merged by me — PR link in Log
+- [x] One PR (records); not merged by me — https://github.com/mohaxnan/Datropix_HR/pull/186
 
 ## Evidence
 - Report: `ai-workspace/reports/analysis/2026-12-12_build-vs-reuse.md`.
