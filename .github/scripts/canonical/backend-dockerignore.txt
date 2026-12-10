@@ -1,0 +1,10 @@
+*
+!Cargo.toml
+!Cargo.lock
+!clippy.toml
+!crates/
+!bins/
+!migrations/
+**/target/
+**/.env
+**/.env.*

@@ -35,9 +35,12 @@ case "$1 $2" in
   "ecs describe-task-definition")
     fam=""; while [ $# -gt 0 ]; do [ "$1" = "--task-definition" ] && fam="$2"; shift; done
     if [[ $fam == *bootstrap-migrate* ]]; then # the pinned bootstrap revision (T-0069 migration guard)
-      jq -n --arg arn "$fam" --arg img "$STUB_PIN_IMAGE" '{taskDefinitionArn: $arn,
+      # T-0073 m1 knobs: STUB_PIN_TD_ANSWER = the taskDefinitionArn answered (default: the one asked for);
+      # STUB_PIN_CONTAINERS = the containerDefinitions JSON (default: one container "bootstrap-migrate").
+      jq -n --arg arn "${STUB_PIN_TD_ANSWER:-$fam}" --arg img "$STUB_PIN_IMAGE" \
+        --argjson cds "${STUB_PIN_CONTAINERS:-null}" '{taskDefinitionArn: $arn,
         family: "dxhr-staging-bootstrap-migrate", revision: 3,
-        containerDefinitions: [{name: "bootstrap-migrate", image: $img, user: "65532:65532"}]}'
+        containerDefinitions: ($cds // [{name: "bootstrap-migrate", image: $img, user: "65532:65532"}])}'
       exit 0
     fi
     svc="${fam##*-}"
@@ -216,6 +219,45 @@ run_deploy "$stubs" staging "$SHA" STUB_PULL_EXIT=1
 check "guard: pinned image cannot be pulled → exit 1, nothing changed" '
   [ "$code" -ne 0 ] && '"$nothing_changed"' && grep -q "cannot pull" <<<"$out"'
 
+# T-0073 m1: one test per guard branch that the cases above leave unlocked (claude-qa #107 m1). Each one passes
+# the other checks, so removing the named check turns it green → red test.
+# (a) ARN prefix part: a staging deploy whose state machine pins the PRODUCTION bootstrap family
+run_deploy "$stubs" staging "$SHA" STUB_PIN_TD="arn:aws:ecs:me-central-1:000000000000:task-definition/dxhr-production-bootstrap-migrate:3"
+check "guard m1(a): staging state machine pins dxhr-production-bootstrap-migrate → exit 1, never read, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && ! grep -q "describe-task-definition" "$log" &&
+  grep -q "pinned dxhr-staging-bootstrap-migrate revision" <<<"$out"'
+
+# (b) ARN region part: same family, another region
+run_deploy "$stubs" staging "$SHA" STUB_PIN_TD="arn:aws:ecs:eu-west-1:000000000000:task-definition/dxhr-staging-bootstrap-migrate:3"
+check "guard m1(b): pinned revision in another region → exit 1, never read, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && ! grep -q "describe-task-definition" "$log" &&
+  grep -q "pinned dxhr-staging-bootstrap-migrate revision" <<<"$out"'
+
+# (c) taskDefinitionArn filter: ECS answers another revision than the one pinned
+run_deploy "$stubs" staging "$SHA" STUB_PIN_TD_ANSWER="${PIN_TD%:3}:4"
+check "guard m1(c): describe-task-definition answers another revision → exit 1, never pulled, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && ! grep -q "docker pull" "$log" && grep -q "not in $REG" <<<"$out"'
+
+# (d) container name filter: the only container has another name
+run_deploy "$stubs" staging "$SHA" STUB_PIN_CONTAINERS="[{\"name\":\"other\",\"image\":\"$PIN_IMAGE\"}]"
+check "guard m1(d): pinned revision has no container named bootstrap-migrate → exit 1, never pulled, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && ! grep -q "docker pull" "$log" && grep -q "not in $REG" <<<"$out"'
+
+# (e) container count: two containers named bootstrap-migrate (which image runs is ambiguous)
+run_deploy "$stubs" staging "$SHA" STUB_PIN_CONTAINERS="[{\"name\":\"bootstrap-migrate\",\"image\":\"$PIN_IMAGE\"},{\"name\":\"bootstrap-migrate\",\"image\":\"$PIN_IMAGE\"}]"
+check "guard m1(e): two bootstrap-migrate containers → exit 1, never pulled, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && ! grep -q "docker pull" "$log" && grep -q "not in $REG" <<<"$out"'
+
+# (f) registry part: a look-alike host that only STARTS with the registry name
+run_deploy "$stubs" staging "$SHA" STUB_PIN_IMAGE="$REG.evil.example/dxhr-staging/bootstrap-migrate@sha256:$(printf 'c%.0s' {1..64})"
+check "guard m1(f): pinned image on a look-alike registry host → exit 1, never pulled, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && ! grep -q "docker pull" "$log" && grep -q "not in $REG" <<<"$out"'
+
+# (g) reference format: right registry, malformed reference (space in the tag)
+run_deploy "$stubs" staging "$SHA" STUB_PIN_IMAGE="$REG/dxhr-staging/api:bad tag"
+check "guard m1(g): malformed pinned image reference → exit 1, never pulled, nothing changed" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && ! grep -q "docker pull" "$log" && grep -q "reference is malformed" <<<"$out"'
+
 # 4. /health answers another version (old task still serving / wrong image)
 run_deploy "$stubs" staging "$SHA" STUB_HEALTH_VERSION=0.1.0
 check "/health version mismatch → exit 1" '[ "$code" -ne 0 ] && grep -q "expected .$SHA." <<<"$out"'
@@ -276,9 +318,11 @@ hasher="$here/migrations-hash.sh"
 mfix="$(mktemp -d)"
 mkdir -p "$mfix/m"; printf 'create table a();\n' > "$mfix/m/0001_a.sql"; printf 'create table b();\n' > "$mfix/m/0002_b.sql"
 printf '# notes\n' > "$mfix/m/README.md"
-MIG_FIX=$(bash "$hasher" "$mfix/m")
-# hash_of <dir> → sets $out, $code (no log/sdir: reuse check with a dummy sdir)
-hash_of() { sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"; out=$(bash "$hasher" "$1" 2>&1); code=$?; }
+# T-0073 m2: the bootstrap SQL (roles.sql …) is part of the set; fixture bootstrap dir $mfix/b.
+mkdir -p "$mfix/b"; printf 'create role app_user;\n' > "$mfix/b/roles.sql"; printf 'select 1;\n' > "$mfix/b/maintenance_check.sql"
+MIG_FIX=$(bash "$hasher" "$mfix/m" "$mfix/b")
+# hash_of <migrations dir> [bootstrap dir, default $mfix/b] → sets $out, $code (no log/sdir: reuse check with a dummy sdir)
+hash_of() { sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"; out=$(bash "$hasher" "$1" "${2:-$mfix/b}" 2>&1); code=$?; }
 
 hash_of "$mfix/m"
 check "hash: 64 hex, same files → same hash (deterministic)" '[ "$code" -eq 0 ] && [[ $out =~ ^[0-9a-f]{64}$ ]] && [ "$out" = "$MIG_FIX" ]'
@@ -306,11 +350,41 @@ check "hash: no .sql file → exit 2 (an empty set never matches)" '[ "$code" -e
 hash_of "$mfix/missing"
 check "hash: missing directory → exit 2" '[ "$code" -eq 2 ]'
 
+# T-0073 (claude-db #107): sqlx discovers migrations NON-recursively → a .sql in a sub-directory is not a migration.
+cp -R "$mfix/m" "$mfix/sub"; mkdir -p "$mfix/sub/archive"; printf 'drop table a;\n' > "$mfix/sub/archive/0003_x.sql"
+hash_of "$mfix/sub"
+check "hash: a .sql in a sub-directory of migrations does not count (sqlx reads the folder non-recursively)" '
+  [ "$code" -eq 0 ] && [ "$out" = "$MIG_FIX" ]'
+
+# T-0073 m2: bootstrap SQL is in the set
+cp -R "$mfix/b" "$mfix/b-edit"; printf 'create role app_user; grant x;\n' > "$mfix/b-edit/roles.sql"
+hash_of "$mfix/m" "$mfix/b-edit"
+check "hash: an edited bootstrap roles.sql → another hash (claude-qa #107 m2)" '[ "$code" -eq 0 ] && [ "$out" != "$MIG_FIX" ]'
+
+cp -R "$mfix/b" "$mfix/b-add"; printf 'select 2;\n' > "$mfix/b-add/app_database.sql"
+hash_of "$mfix/m" "$mfix/b-add"
+check "hash: a new bootstrap .sql file → another hash" '[ "$code" -eq 0 ] && [ "$out" != "$MIG_FIX" ]'
+
+# a file moved from migrations to bootstrap (same name, same bytes) must change the hash
+mkdir -p "$mfix/mv-m" "$mfix/mv-b"; cp "$mfix/m/0001_a.sql" "$mfix/mv-m/"; cp "$mfix/m/0002_b.sql" "$mfix/b/"* "$mfix/mv-b/"
+hash_of "$mfix/mv-m" "$mfix/mv-b"
+check "hash: a file moved between the migrations and bootstrap sets → another hash" '[ "$code" -eq 0 ] && [ "$out" != "$MIG_FIX" ]'
+
+cp -R "$mfix/b" "$mfix/b-doc"; printf '# x\n' > "$mfix/b-doc/README.md"
+hash_of "$mfix/m" "$mfix/b-doc"
+check "hash: non-.sql files in the bootstrap dir do not count" '[ "$code" -eq 0 ] && [ "$out" = "$MIG_FIX" ]'
+
+hash_of "$mfix/m" "$mfix/missing-b"
+check "hash: missing bootstrap directory → exit 2" '[ "$code" -eq 2 ]'
+
+hash_of "$mfix/m" "$mfix/empty"
+check "hash: bootstrap directory without .sql → exit 2" '[ "$code" -eq 2 ]'
+
 # run_build <tag> [VAR=value ...] → sets $out, $code, $log, $sdir
 run_build() {
   local tg="$1"; shift
   sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"
-  out=$(env PATH="$bstubs:$PATH" STUB_LOG="$log" MIGRATIONS_DIR="$mfix/m" STUB_IMG_MIG="$MIG_FIX" "$@" bash "$build" "$tg" 2>&1)
+  out=$(env PATH="$bstubs:$PATH" STUB_LOG="$log" MIGRATIONS_DIR="$mfix/m" BOOTSTRAP_SQL_DIR="$mfix/b" STUB_IMG_MIG="$MIG_FIX" "$@" bash "$build" "$tg" 2>&1)
   code=$?
 }
 

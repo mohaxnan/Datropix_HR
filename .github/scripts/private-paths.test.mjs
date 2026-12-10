@@ -4,10 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findPrivate, RULES } from './private-paths.mjs';
+import { findPrivate, historyEntries, RULES } from './private-paths.mjs';
+import { DEFAULT_LIST, MIN_BYTES, contentHash, findPrivateContent, generate, readList } from './private-content.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..');
@@ -85,7 +87,11 @@ test('public look-alikes are NOT flagged', () => {
     'ai-workspace/reports/daily/2026-12-07_1800_claude-orch_blueprint-drafts.md',
     'ai-workspace/reports/reviews/2026-12-07_T-0009_review.md', 'ai-workspace/tasks/done/T-0009_database-migrations.md',
     'ai-workspace/tasks/done/T-0030_x.md', 'ai-workspace/tasks/backlog/T-00031_x.md', 'ai-workspace/tasks/done/T-0018_architecture-blueprint.md',
-    'backend/crates/connectors/jisr/src/lib.rs', 'docs/conversations.md',
+    'backend/crates/connectors/jisr/src/lib.rs', 'web/src/conversation.ts', 'packages/ui/src/Conversations.tsx',
+    'browser-runner/src/jisr/login.ts', 'tests/e2e/specs/jisr-sync.spec.ts', 'infra/x/conversation.tf',
+    'ai-workspace/tasks/done/test-3.md', 'ai-workspace/tasks/done/part-17_x.md', 'docs/adr-0016.md',
+    'ai-workspace/reports/reviews/2026-12-10_T-0090_review-security.md',
+    'ai-workspace/reports/daily/2026-12-08_1100_claude-research_t0001-t0003-blocked.md',
     'web/src/documents.ts', '.github/scripts/fixtures/private-paths-bypass.txt',
     '.github/scripts/fixtures/private-paths-variants.txt', 'ai-workspace/tasks/BOARD.md',
     'ai-workspace/decisions/ADR-0016_x.md', 'ai-workspace/decisions/ADR-0090_x.md', 'ai-workspace/tasks/done/T-0036_x.md',
@@ -123,4 +129,146 @@ test('CLI exits 1 and names every bypass fixture when they are fed in as tracked
 test('CLI refuses an empty path list (exit 2), never a silent pass', () => {
   const run = spawnSync(process.execPath, [script], { cwd: repoRoot, input: '', encoding: 'utf8' });
   assert.equal(run.status, 2);
+});
+
+// --- T-0065: scope outside ai-workspace/, content layer, PR history ---------------------------------------------
+
+test('T-0065 residual gap 2: document roots outside ai-workspace/ are in scope (code roots are not)', () => {
+  for (const path of ['docs/conversations/x.md', 'knowledge/jisr/x.md', 'docs/jisr/x.md', 'docs/conversations.md',
+    'notes/ADR-0006.md', 'docs/tasks/T-0003.md', 'reports/blueprint-review.md', 'T-0009_security-review.md']) {
+    assert.ok(flagged(path), `${path} is not flagged`);
+  }
+  for (const path of ['backend/docs/conversations.md', 'web/jisr.md', '.github/x/T-0003.md']) {
+    assert.equal(flagged(path), false, `${path}: code roots are out of the name rules' scope (content layer covers them)`);
+  }
+});
+
+const git = (cwd, ...args) => {
+  const r = spawnSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid',
+    '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8' });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+// Synthetic "private" text (no real content), long enough to be listed.
+const SECRET_TEXT = '# Fixture document\n' + 'synthetic line for the content-layer fixture, nothing real here.\n'.repeat(8);
+const tmp = () => mkdtempSync(join(tmpdir(), 'private-paths-'));
+function listFor(...texts) {
+  const dir = tmp();
+  const file = join(dir, 'list.sha256');
+  writeFileSync(file, '# test list\n' + texts.map((t) => contentHash(Buffer.from(t))).join('\n') + '\n');
+  return file;
+}
+
+test('content layer: a renamed copy of a private file is caught (CRLF, BOM, trailing blanks normalised)', () => {
+  const list = readList(listFor(SECRET_TEXT));
+  const pub = tmp();
+  mkdirSync(join(pub, 'docs'), { recursive: true });
+  writeFileSync(join(pub, 'docs', 'hr-system-notes.md'), '﻿' + SECRET_TEXT.replace(/\n/g, '  \r\n') + '\r\n\r\n');
+  writeFileSync(join(pub, 'docs', 'other.md'), SECRET_TEXT + 'one edited line\n');
+  writeFileSync(join(pub, 'short.md'), 'short');
+  const hits = findPrivateContent(pub, ['docs/hr-system-notes.md', 'docs/other.md', 'short.md', 'missing.md'], list);
+  assert.deepEqual(hits.map((h) => h.path), ['docs/hr-system-notes.md']);
+});
+
+test('content layer: files under MIN_BYTES are never listed (a short text could be guessed from its hash)', () => {
+  assert.equal(contentHash(Buffer.from('x'.repeat(MIN_BYTES - 1))), null);
+  assert.match(contentHash(Buffer.from('x'.repeat(MIN_BYTES))), /^[0-9a-f]{64}$/);
+});
+
+test('content layer: CLI on a tree with a renamed private copy exits 1 and names it', () => {
+  const pub = tmp();
+  git(pub, 'init', '-q');
+  writeFileSync(join(pub, 'renamed.md'), SECRET_TEXT);
+  writeFileSync(join(pub, 'README.md'), 'public\n');
+  const run = spawnSync(process.execPath, [script, '--hashes', listFor(SECRET_TEXT)],
+    { cwd: pub, input: 'renamed.md\0README.md\0', encoding: 'utf8' });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.ok(run.stdout.includes('"renamed.md"'));
+  assert.ok(!run.stdout.includes('"README.md"'));
+});
+
+test('content layer fails closed: missing, empty or malformed hash list → exit 2', () => {
+  const dir = tmp();
+  writeFileSync(join(dir, 'empty'), '# only a comment\n');
+  writeFileSync(join(dir, 'bad'), 'not-a-hash\n');
+  for (const list of [join(dir, 'nope'), join(dir, 'empty'), join(dir, 'bad')]) {
+    const run = spawnSync(process.execPath, [script, '--hashes', list], { cwd: repoRoot, input: 'README.md\0', encoding: 'utf8' });
+    assert.equal(run.status, 2, `${list}: ${run.stdout}${run.stderr}`);
+  }
+});
+
+test('the committed hash list is well formed: opaque sha256 lines only, sorted, unique, non-trivial', () => {
+  const text = readFileSync(DEFAULT_LIST, 'utf8');
+  const data = text.split('\n').filter((l) => l && !l.startsWith('#'));
+  assert.ok(data.length >= 50, `only ${data.length} hashes`);
+  for (const l of data) assert.match(l, /^[0-9a-f]{64}$/);
+  assert.deepEqual(data, [...new Set(data)].sort());
+  assert.equal(readList(DEFAULT_LIST).size, data.length);
+});
+
+test('generator: lists private files, drops content already in public history (any version) and short files', () => {
+  const priv = tmp();
+  const pub = tmp();
+  git(priv, 'init', '-q');
+  git(pub, 'init', '-q');
+  writeFileSync(join(priv, 'a.md'), SECRET_TEXT);
+  writeFileSync(join(priv, 'shared.md'), 'public text\n'.repeat(30));
+  writeFileSync(join(priv, 'old-public.md'), 'old public version\n'.repeat(30));
+  writeFileSync(join(priv, 'tiny.md'), 'tiny');
+  git(priv, 'add', '-A');
+  writeFileSync(join(pub, 'shared.md'), 'public text\n'.repeat(30));
+  writeFileSync(join(pub, 'file.md'), 'old public version\n'.repeat(30));
+  git(pub, 'add', '-A');
+  git(pub, 'commit', '-q', '-m', 'v1');
+  writeFileSync(join(pub, 'file.md'), 'new public version\n'.repeat(30));
+  git(pub, 'commit', '-q', '-am', 'v2');
+  const res = generate(priv, pub);
+  assert.equal(res.listed, 1);
+  assert.equal(res.dropped, 2);
+  assert.ok(res.text.includes(contentHash(Buffer.from(SECRET_TEXT))));
+});
+
+test('history: a private path or private content added and then deleted inside the range is still caught', () => {
+  const repo = tmp();
+  git(repo, 'init', '-q', '-b', 'main');
+  writeFileSync(join(repo, 'README.md'), 'base\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'base');
+  const base = git(repo, 'rev-parse', 'HEAD');
+  mkdirSync(join(repo, 'ai-workspace', 'conversations'), { recursive: true });
+  writeFileSync(join(repo, 'ai-workspace', 'conversations', 'x.md'), 'fixture\n');
+  writeFileSync(join(repo, 'notes.md'), SECRET_TEXT);
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'add');
+  git(repo, 'rm', '-q', '-r', 'ai-workspace', 'notes.md');
+  git(repo, 'commit', '-q', '-m', 'delete again');
+  // The final tree is clean ...
+  assert.deepEqual(git(repo, 'ls-files').split('\n'), ['README.md']);
+  // ... but the history check over the range finds both.
+  const run = spawnSync(process.execPath, [script, '--hashes', listFor(SECRET_TEXT), '--history', `${base}..HEAD`],
+    { cwd: repo, encoding: 'utf8' });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.ok(run.stdout.includes('"ai-workspace/conversations/x.md"'));
+  assert.ok(run.stdout.includes('"notes.md"'));
+  // A clean range passes, and a merge commit's changes are read too.
+  git(repo, 'checkout', '-q', '-b', 'side', base);
+  writeFileSync(join(repo, 'ok.md'), 'ok\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'ok');
+  const clean = spawnSync(process.execPath, [script, '--hashes', listFor(SECRET_TEXT), '--history', `${base}..HEAD`],
+    { cwd: repo, encoding: 'utf8' });
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  git(repo, 'merge', '-q', '--no-ff', '--no-commit', 'main');
+  writeFileSync(join(repo, 'evil-merge.md'), SECRET_TEXT);
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'merge');
+  const merged = historyEntries(`${git(repo, 'rev-parse', 'side~1')}..HEAD`, repo);
+  assert.ok(merged.paths.has('evil-merge.md'), 'a file added in a merge commit is read');
+});
+
+test('history: a bad range is an error (exit ≠ 0), never a pass', () => {
+  const run = spawnSync(process.execPath, [script, '--history', 'no-such-rev..HEAD'], { cwd: repoRoot, encoding: 'utf8' });
+  assert.notEqual(run.status, 0);
+  const none = spawnSync(process.execPath, [script, '--history'], { cwd: repoRoot, encoding: 'utf8' });
+  assert.equal(none.status, 2);
 });

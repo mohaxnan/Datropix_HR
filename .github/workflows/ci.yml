@@ -782,13 +782,19 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Guard script tests (clippy allow guard, text + force-warn layers)
-        run: node --test .github/scripts/clippy-allow-guard.test.mjs .github/scripts/clippy-forcewarn-check.test.mjs
+      - name: Guard script tests (clippy allow guard, text + force-warn layers, Dockerfile / .dockerignore pin)
+        run: node --test .github/scripts/clippy-allow-guard.test.mjs .github/scripts/clippy-forcewarn-check.test.mjs .github/scripts/dockerfile-build-pin.test.mjs
 
       # T-0043 round 6: the image build may compile only what the production clippy pass lints. Allow-list: the
       # Dockerfile equals its committed canonical copy (owner claude-devops, second reviewer claude-security).
+      # T-0066: parser directives are read exactly as Docker reads them (a directive Docker ignores is refused).
       - name: Dockerfile build pin — backend/Dockerfile equals its canonical copy
         run: node .github/scripts/dockerfile-build-pin.mjs --check backend/Dockerfile --canonical .github/scripts/canonical/backend-Dockerfile.txt
+
+      # T-0066: what enters the image build context is pinned the same way (and no backend/Dockerfile.dockerignore,
+      # which BuildKit would read instead).
+      - name: .dockerignore pin — backend/.dockerignore equals its canonical copy
+        run: node .github/scripts/dockerfile-build-pin.mjs --check-ignore backend/.dockerignore --canonical .github/scripts/canonical/backend-dockerignore.txt --dockerfile backend/Dockerfile
 
       # T-0043 text layer; allow-list = workflow-level env CLIPPY_ALLOW_LIST (top of this file).
       - name: No new allow(clippy::disallowed_*) in backend/ (text layer)
@@ -811,24 +817,32 @@ jobs:
   # claude-qa's T-0037 m2). Do not weaken the list; remove the file instead. Tests (every m2 bypass candidate is
   # a fixture, plus "no hit on the current tree"): .github/scripts/private-paths.test.mjs.
   # The T-0009 security report may be published only after T-0036 is DONE and claude-security agrees.
+  # T-0065: + content layer (a renamed copy of a private file fails: opaque hash list
+  # .github/scripts/private-content.sha256) + every commit of a PR (a file added then deleted still lands in history).
   private-paths:
     name: private-paths
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history so HEAD^1..HEAD^2 (= every commit of the PR) is available.
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
-      - name: Guard tests (bypass fixtures caught, look-alikes not)
+      - name: Guard tests (bypass fixtures caught, look-alikes not, content + history layers)
         run: node --test .github/scripts/private-paths.test.mjs
 
-      - name: No private file is tracked in the public tree
+      - name: No private file is tracked in the public tree (names + content)
         run: git ls-files -z | node .github/scripts/private-paths.mjs
+
+      - name: No private path or content in any commit of the pull request
+        if: github.event_name == 'pull_request'
+        run: node .github/scripts/private-paths.mjs --history HEAD^1..HEAD^2
 
   # Secret scan (T-0056): gitleaks, the official release binary pinned by version AND sha256 (no third-party action).
   # 1) self-test: the seeded FAKE fixture must be found by the default rules, and found again when copied outside

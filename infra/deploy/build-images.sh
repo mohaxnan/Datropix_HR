@@ -8,13 +8,13 @@
 #   (T-0064, `option_env!`, builder-stage ARG only) and serves it on GET /health, which deploy.sh compares
 #   with the tag after the roll. Without it the binary says "dev" and every live deploy fails its check.
 #   Every image also gets the label org.datropix.migrations.sha256 = migrations-hash.sh of backend/migrations
-#   (the .sql set the db crate embeds at compile time). deploy.sh compares it with the same label on the
+#   + backend/crates/db/bootstrap (the .sql sets embedded at compile time; T-0073 added the bootstrap SQL). deploy.sh compares it with the same label on the
 #   Terraform-pinned bootstrap image and refuses to roll on any difference (T-0069). An image for the
 #   bootstrap task must be built by this script too, or it has no label and every deploy stops: target
 #   `bootstrap-migrate` (T-0072) → dxhr/bootstrap-migrate:<tag>, same APP_VERSION and same label. After the
 #   per-image checks, every built image must carry the SAME label value (one migration set per release).
 #   Optional env: SERVICES (default "api worker bootstrap-migrate"), MIGRATIONS_DIR (default
-#   backend/migrations; tests only).
+#   backend/migrations) and BOOTSTRAP_SQL_DIR (default backend/crates/db/bootstrap) — tests only.
 #
 # Checks (fail = exit 1): architecture amd64, OS linux, USER 65532:65532 (= the task-definition user in
 # infra/modules/platform/ecs.tf), no secret-looking build arg / env in the image config, migrations label
@@ -31,7 +31,8 @@ services="${SERVICES:-api worker bootstrap-migrate}"
 want_user="65532:65532"
 revision="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 mig_label="org.datropix.migrations.sha256"
-migrations="$(bash "$(dirname "$0")/migrations-hash.sh" "${MIGRATIONS_DIR:-backend/migrations}")" || {
+migrations="$(bash "$(dirname "$0")/migrations-hash.sh" "${MIGRATIONS_DIR:-backend/migrations}" \
+  "${BOOTSTRAP_SQL_DIR:-backend/crates/db/bootstrap}")" || {
   echo "::error::cannot hash the migration set (migrations-hash.sh)" >&2; exit 1; }
 echo "migration set: $migrations"
 

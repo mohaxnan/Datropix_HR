@@ -4,9 +4,9 @@
 |------|--------------|
 | `build-images.sh <tag>` | builds `backend/Dockerfile` targets `api` + `worker` (T-0052) + `bootstrap-migrate` (T-0072, image-only) for **linux/amd64** as `dxhr/<svc>:<tag>` with `--build-arg APP_VERSION=<tag>` (compiled into the api's `/health`, T-0064) and checks them: OS linux, arch amd64, USER `65532:65532` (= the task definitions, guardrail G12), no credential-like variable baked in. Tag: 1–64 of `[A-Za-z0-9._-]` (the api's rule) |
 | `load-images.sh <dir> <tag> "<svc>=<id> …"` | deploy side: `docker load` the build job's artifact and require each image id = the id the build job recorded, amd64, USER `65532:65532`; `api`, `worker` and `bootstrap-migrate` must each be listed exactly once (T-0075) |
-| `migrations-hash.sh [dir]` | one sha256 over every `*.sql` under `backend/migrations` (path + bytes, byte order); exit 2 on no `.sql` file. Non-`.sql` files (README, AREA) do not count (T-0069) |
+| `migrations-hash.sh [migrations_dir] [bootstrap_dir]` | one sha256 over every `*.sql` file **directly** in `backend/migrations` (sqlx reads that folder non-recursively) **and** directly in `backend/crates/db/bootstrap` (`roles.sql` …, embedded in the bootstrap image — T-0073), as `<sha256>  migrations/<name>` / `bootstrap/<name>` lines in byte order; exit 2 when either set is missing or empty. Non-`.sql` files (README, AREA) do not count (T-0069, T-0073) |
 | `deploy.sh <staging\|production> <tag>` | push images (api, worker + the image-only `bootstrap-migrate`, never rolled — T-0075) → **migration guard** (T-0069, below; stops before anything runs or rolls) → **bootstrap + migrations** (start the T-0049 state machine, no input, wait for `SUCCEEDED`) → new task-definition revision per service (image + informational `APP_VERSION=<tag>` env; refuses a container user other than `65532:65532`) → roll → wait stable → `GET <API_BASE_URL>/health` must answer `version` = `<tag>` → web bundle + CloudFront invalidation |
-| `test-deploy.sh` | 47 offline tests of `deploy.sh` (incl. 11 migration-guard cases and the T-0075 bootstrap push-but-never-roll cases), `migrations-hash.sh`, `build-images.sh` (incl. the `APP_VERSION` build arg and the migrations label) and `load-images.sh` against stub `aws` / `docker` / `curl` (bash + jq only). CI job `iac` and the deploy workflow's `build` job run it |
+| `test-deploy.sh` | 61 offline tests of `deploy.sh` (incl. 18 migration-guard cases — one per guard branch, T-0073 — and the T-0075 bootstrap push-but-never-roll cases), `migrations-hash.sh`, `build-images.sh` (incl. the `APP_VERSION` build arg and the migrations label) and `load-images.sh` against stub `aws` / `docker` / `curl` (bash + jq only). CI job `iac` and the deploy workflow's `build` job run it |
 
 It never holds a key: it runs with the short-lived credentials of the GitHub OIDC deploy role (`deploy_role_arn` output).
 
@@ -53,20 +53,21 @@ without that GitHub environment cannot assume the role.
 
 ### New-release migrations (T-0069)
 Migrations run from the **Terraform-pinned** bootstrap image, never from an image the deploy picks (PR #60 B1: the
-deploy role must not choose what runs with the master / migrator secret). So `deploy.sh`, right after pushing the
+deploy role must not choose what runs with the master / migrator secret). So `deploy.sh` **step 1b (migration
+guard)**, right after pushing the
 images (immutable tags; nothing runs them yet, and a stopped release must be in ECR for the Terraform PR to pin),
 proves that the pinned image carries exactly this release's migrations, and stops otherwise — **before** the state
 machine is started, any task definition is registered or a service is rolled:
 
 | Side | Where the migration set is read |
 |---|---|
-| release | label `org.datropix.migrations.sha256` of every `dxhr/<svc>:<tag>` (all must be equal; set by `build-images.sh` from `migrations-hash.sh backend/migrations`; the images are the ones `load-images.sh` proved by id) |
+| release | label `org.datropix.migrations.sha256` of every `dxhr/<svc>:<tag>` (all must be equal; set by `build-images.sh` from `migrations-hash.sh backend/migrations backend/crates/db/bootstrap`; the images are the ones `load-images.sh` proved by id) |
 | pinned | `states:DescribeStateMachine` → `.States.RunBootstrapMigrate.Parameters.TaskDefinition` (must be `<prefix>-bootstrap-migrate:<revision>` in this region) → `ecs:DescribeTaskDefinition` of that exact revision → its one container `bootstrap-migrate` → image (must be in `ECR_REGISTRY`) → `docker pull` → the same label |
 
 Equal → the state machine then applies exactly the release's migrations before any roll. Different, missing,
 malformed or unreadable → `exit 1`, nothing changed.
 
-**Release flow when `backend/migrations/*.sql` changes** (the guard stops the auto-deploy of that merge):
+**Release flow when `backend/migrations/*.sql` or `backend/crates/db/bootstrap/*.sql` changes** (the guard stops the auto-deploy of that merge):
 1. The stopped deploy already pushed the release's images to ECR (`<registry>/<prefix>/<svc>:<sha>`), the
    bootstrap image included: **`<registry>/<prefix>/bootstrap-migrate:<sha>`** (staging:
    `<acct>.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/bootstrap-migrate:<sha>`; T-0075). It is
@@ -94,8 +95,9 @@ state machine; `ecr:GetDownloadUrlForLayer` on the environment's own repositorie
 PassRole on the bootstrap execution role (guardrail G11).
 
 Known limits (recorded in card T-0069): a **rollback** to an older release whose migration set differs is also
-stopped (fail closed; schema rollback is a claude-db decision); the guard compares the set, not whether the pinned
-image's `roles.sql` is current; a Terraform apply between the guard and `StartExecution` (seconds) is not
+stopped (fail closed; schema rollback is a claude-db decision; per-migration rollback marker = planning note in
+card T-0070); since T-0073 the set includes the bootstrap SQL (`roles.sql`, `app_database.sql`,
+`maintenance_check.sql`), so a role/grant change also needs the Terraform re-pin; a Terraform apply between the guard and `StartExecution` (seconds) is not
 re-checked. T-0082 (replaces the T-0075 30-image limit): the bootstrap repository expires untagged images only,
 so an old pin is no longer expired by ECR; cost = one bootstrap image kept per release (prune by a reviewed manual
 step if storage ever matters, never the pinned digest). A missing digest still fails closed (the guard's

@@ -320,3 +320,10 @@
   other PR may already be in, and the green CI is then stale.
 - Sandbox 2026-12-10: worktrees under `C:\dev\Datropix_HR-wt\` work with file tools + `git -C`; `cargo test
   --manifest-path <wt>` works (no env prefix); `APP_VERSION=… cargo` and `bash <script>` still need approval.
+- 2026-12-10: #142 T-0066 delta **SIGNED OFF @ 5ac6667**. My .dockerignore trim-set finding is closed by a
+  fail-closed character gate (ASCII + tab only). 450-probe matrix: the only passes were a trailing CR (= CRLF,
+  which Docker reads the same way). Tests 50/50. Detail: private 1998fa0.
+- Lesson: when a fix is "allow only a small character set", probe CR at the end of a line separately. It looks
+  like a miss, but it is a line ending, so judge it the way Docker's reader does.
+- Sandbox: `$?`, `${…}` and heredocs with quotes in Bash get blocked. Write probe scripts with the Write tool into
+  the scratchpad and run them with node.
