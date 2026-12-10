@@ -3,7 +3,7 @@
 // Layer 1 (round 6, ALLOW-LIST): the whole Dockerfile must equal one committed canonical copy,
 //   .github/scripts/canonical/backend-Dockerfile.txt
 // compared line by line after dropping only what Docker itself ignores (comment lines, blank lines, trailing
-// spaces/tabs). Parser directives (# syntax= / # escape= / # check= in the leading comment block) are kept, and
+// spaces/tabs). Parser directives (# syntax= / # escape= / # check=, only where Docker reads them — T-0066) are kept, and
 // every other byte of every instruction line is compared verbatim (no whitespace folding, no token parsing), so
 // two files with the same canonical form build the same thing. ANY other change to the Dockerfile fails CI until
 // the canonical copy is updated in the same diff; that file lives under .github/ (owner claude-devops, second
@@ -37,7 +37,7 @@ const BUILD_AFFECTING = [
 export function dockerInstructions(text) {
   const out = [];
   let cur = null;
-  for (const raw of text.split(/\r?\n/)) {
+  for (const raw of (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).split(/\r?\n/)) {
     if (/^\s*#/.test(raw)) continue; // comment (also between continuation lines)
     if (cur === null && raw.trim() === '') continue;
     const cont = /\\\s*$/.test(raw);
@@ -102,38 +102,176 @@ export function dockerBuildPin(text) {
 // ---------------------------------------------------------------------------------------------------------------
 // Layer 1: allow-list (canonical copy).
 
-const DIRECTIVE = /^[ \t]*#[ \t]*(syntax|escape|check)[ \t]*=/i;
+// Parser directives exactly as BuildKit reads them (T-0066, claude-qa N1 / claude-security N6-1 on #41): a UTF-8 BOM
+// on the first line is dropped; then directives are read ONLY from the run of lines at the very top that each look
+// like `# key=value` (leading whitespace allowed) with a known key. The first line that is anything else — a blank
+// line, an ordinary comment, an unknown `# key=value`, an instruction — ends the run, and from then on a line
+// that looks like a directive is just a comment to Docker. The old check kept directive-looking lines anywhere in
+// the leading comment/blank block, so it could disagree with Docker in both directions.
+const DIRECTIVE_LINE = /^[ \t]*#[ \t]*([a-zA-Z][a-zA-Z0-9]*)[ \t]*=[ \t]*(.+?)[ \t]*$/;
+const KNOWN_DIRECTIVES = new Set(['syntax', 'escape', 'check']);
+const stripBom = (text) => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+
+// Character gate (T-0066 round 2, claude-security on #142). Every normaliser in this file (JS trim(), \s, the
+// comment/blank rules) may strip or fold characters that Docker's own reader keeps (example: JS trim() removes
+// U+FEFF, Go strings.TrimSpace does not), so a pattern or instruction could compare equal here while Docker reads
+// a different one. Fail closed instead of mirroring Go's tables: before any comparison, a pinned file may contain
+// only printable ASCII (0x20-0x7E) and tab, plus a UTF-8 BOM at the very start and LF / CRLF line ends. Then the
+// only characters any normaliser here can strip are space and tab, which Docker strips too.
+// One exception, Dockerfile only: an ordinary comment line (`[ \t]*#` after the first instruction) is
+// discarded whole by Docker, so it may carry readable non-ASCII text (the real file has → and — in comments) — but
+// still no control or invisible formatting character. .dockerignore gets no exception.
+const STRICT_OK = (cp) => cp === 0x09 || (cp >= 0x20 && cp <= 0x7e);
+const INVISIBLE = (cp) =>
+  cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f) || cp === 0xa0 || cp === 0xad || cp === 0x034f || cp === 0x061c ||
+  cp === 0x115f || cp === 0x1160 || cp === 0x1680 || cp === 0x180e || (cp >= 0x2000 && cp <= 0x200f) ||
+  (cp >= 0x2028 && cp <= 0x202f) || (cp >= 0x205f && cp <= 0x206f) || cp === 0x3000 || cp === 0x3164 ||
+  (cp >= 0xfe00 && cp <= 0xfe0f) || cp === 0xfeff || cp === 0xffa0 || (cp >= 0xfff0 && cp <= 0xfffb) ||
+  (cp >= 0xe0000 && cp <= 0xe0fff) || (cp >= 0xd800 && cp <= 0xdfff);
+const COMMENT_OK = (cp) => cp === 0x09 || !INVISIBLE(cp);
+const cpName = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
 
 /**
- * Canonical lines of a Dockerfile: every line verbatim except (a) trailing spaces/tabs are cut, (b) blank lines and
- * comment lines are dropped — but a parser directive in the leading comment/blank block is KEPT (it can change the
- * frontend or the escape character). Nothing else is normalised.
+ * Character errors of a pinned file. `commentLine(i)` (optional) says whether line i (0-based, BOM dropped, split
+ * on LF, one trailing CR dropped) is a comment Docker discards whole; such lines use the comment rule.
+ */
+export function charsetErrors(text, what, commentLine = () => false) {
+  const errors = [];
+  stripBom(text).split('\n').forEach((raw, i) => {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    const ok = commentLine(i) ? COMMENT_OK : STRICT_OK;
+    let col = 0;
+    for (const ch of line) {
+      col++;
+      const cp = ch.codePointAt(0);
+      if (!ok(cp)) {
+        errors.push(`${what} line ${i + 1} col ${col}: character ${cpName(cp)} is not allowed (only printable ASCII ` +
+          'and tab; Docker may read the line differently from this check — fail closed)');
+        return;
+      }
+    }
+  });
+  return errors;
+}
+
+/**
+ * Dockerfile character gate: only comment lines AFTER the first instruction use the comment rule. Lines before it
+ * (the directive area — where a look-alike such as `# sуntax=` with a Cyrillic у could pass for a directive to a
+ * reader while Docker reads a plain comment) stay strict.
+ */
+export function dockerfileCharsetErrors(text) {
+  const lines = stripBom(text).split('\n');
+  const isComment = (l) => /^[ \t]*#/.test(l);
+  const firstInstr = lines.findIndex((l) => !isComment(l) && l.replace(/\r$/, '').trim() !== '');
+  return charsetErrors(text, 'Dockerfile', (i) => firstInstr >= 0 && i > firstInstr && isComment(lines[i]));
+}
+
+/**
+ * Splits a Dockerfile into { directives, rest, errors }: `directives` = the effective directive lines (verbatim,
+ * trailing whitespace cut), `rest` = the remaining lines. errors: a known directive that Docker IGNORES (after the
+ * leading run: the text would mislead a reader and the check) or one given twice (Docker refuses the file).
+ */
+export function parserDirectives(text) {
+  const lines = stripBom(text).split(/\r?\n/).map((l) => l.replace(/[ \t]+$/, ''));
+  const directives = [];
+  const seen = new Set();
+  const errors = [];
+  let i = 0;
+  for (; i < lines.length; i++) {
+    const m = DIRECTIVE_LINE.exec(lines[i]);
+    if (!m || !KNOWN_DIRECTIVES.has(m[1].toLowerCase())) break;
+    const key = m[1].toLowerCase();
+    if (seen.has(key)) errors.push(`parser directive "${key}" is given twice (Docker refuses the file): ${JSON.stringify(lines[i])}`);
+    seen.add(key);
+    directives.push(lines[i]);
+  }
+  const rest = lines.slice(i);
+  for (const l of rest) {
+    const m = DIRECTIVE_LINE.exec(l);
+    if (m && KNOWN_DIRECTIVES.has(m[1].toLowerCase())) {
+      errors.push(`${JSON.stringify(l)} looks like a parser directive but Docker ignores it (directives must be the ` +
+        'first lines, before any blank line, comment or instruction); move it to the top or remove it');
+    }
+  }
+  return { directives, rest, errors };
+}
+
+/**
+ * Canonical lines of a Dockerfile: the effective parser directives (they can change the frontend or the escape
+ * character), then every other line verbatim except (a) trailing spaces/tabs are cut, (b) blank lines and comment
+ * lines are dropped. Nothing else is normalised.
  */
 export function canonicalLines(text) {
-  const out = [];
-  let header = true;
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.replace(/[ \t]+$/, '');
-    const blank = line === '';
-    const comment = /^[ \t]*#/.test(line);
-    if (header && comment && DIRECTIVE.test(line)) {
-      out.push(line);
-      continue;
-    }
-    if (blank || comment) continue;
-    header = false;
-    out.push(line);
-  }
-  return out;
+  const { directives, rest } = parserDirectives(text);
+  return [...directives, ...rest.filter((line) => line !== '' && !/^[ \t]*#/.test(line))];
 }
 
 export const canonicalText = (text) => `${canonicalLines(text).join('\n')}\n`;
 
+// ---------------------------------------------------------------------------------------------------------------
+// .dockerignore pin (T-0066): the build context of backend/Dockerfile is backend/, and backend/.dockerignore decides
+// what enters it (secrets, local env files). Same allow-list idea: it must equal a committed canonical copy, compared
+// as Docker reads it (moby patternmatcher/ignorefile): BOM dropped on line 1, a line whose FIRST character is `#` is
+// a comment, every other line is whitespace-trimmed and dropped when empty. Patterns are compared verbatim after
+// that (no path cleaning: stricter than Docker, never looser). The character gate above runs first, so trim() can
+// only remove space/tab here — the same set Go's strings.TrimSpace removes from printable ASCII.
+
+/** Patterns of a .dockerignore exactly as Docker reads them (in order). */
+export function dockerignoreLines(text) {
+  const out = [];
+  for (const raw of stripBom(text).split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    if (line.startsWith('#')) continue;
+    const t = line.trim();
+    if (t !== '') out.push(t);
+  }
+  return out;
+}
+
+export const dockerignoreText = (text) => `${dockerignoreLines(text).join('\n')}\n`;
+
+/**
+ * Compare a .dockerignore with its canonical copy. BuildKit prefers `<Dockerfile>.dockerignore` (next to the
+ * Dockerfile) over `<context>/.dockerignore`, so such a file would silently replace the pinned one: `perDockerfile`
+ * = whether it exists → error.
+ */
+export function checkDockerignore(ignoreText, canonicalFileText, perDockerfile = null) {
+  const errors = [];
+  if (perDockerfile) {
+    errors.push(`${perDockerfile} exists: BuildKit reads it INSTEAD of the pinned .dockerignore; remove it`);
+  }
+  const charErrors = charsetErrors(ignoreText, '.dockerignore');
+  if (charErrors.length) return [...errors, ...charErrors]; // fail closed: never compare normalised text
+  const got = dockerignoreLines(ignoreText);
+  const want = fileLines(canonicalFileText);
+  const n = Math.max(got.length, want.length);
+  for (let i = 0; i < n; i++) {
+    if (got[i] !== want[i]) {
+      errors.push(
+        `.dockerignore differs from its canonical copy at pattern ${i + 1}:\n` +
+          `  canonical: ${want[i] === undefined ? '(end of file)' : JSON.stringify(want[i])}\n` +
+          `  file:      ${got[i] === undefined ? '(end of file)' : JSON.stringify(got[i])}\n` +
+          'A change to what enters the build context must update .github/scripts/canonical/backend-dockerignore.txt ' +
+          'in the same diff (claude-devops + claude-security review).',
+      );
+      break;
+    }
+  }
+  return errors;
+}
+
 /** Lines of a committed canonical file (as written by --print). */
 const fileLines = (text) => text.split(/\r?\n/).filter((l, i, a) => !(l === '' && i === a.length - 1));
 
-/** Compare a Dockerfile with its canonical copy. Returns [] when equal, else one error naming the first difference. */
+/**
+ * Compare a Dockerfile with its canonical copy. Returns [] when equal, else the directive errors (if any) and one
+ * error naming the first difference.
+ */
 export function checkCanonical(dockerfileText, canonicalFileText) {
+  const charErrors = dockerfileCharsetErrors(dockerfileText);
+  if (charErrors.length) return charErrors; // fail closed: never compare normalised text
+  const directiveErrors = parserDirectives(dockerfileText).errors;
+  if (directiveErrors.length) return directiveErrors;
   const got = canonicalLines(dockerfileText);
   const want = fileLines(canonicalFileText);
   const n = Math.max(got.length, want.length);
@@ -155,16 +293,38 @@ export function checkCanonical(dockerfileText, canonicalFileText) {
 // CLI:
 //   node dockerfile-build-pin.mjs --print <Dockerfile>                     canonical form to stdout
 //   node dockerfile-build-pin.mjs --check <Dockerfile> --canonical <file>  exit 0 = same shape (and layer 2 ok)
+//   node dockerfile-build-pin.mjs --print-ignore <.dockerignore>           canonical patterns to stdout
+//   node dockerfile-build-pin.mjs --check-ignore <.dockerignore> --canonical <file> --dockerfile <Dockerfile>
+//                                                                          exit 0 = same patterns, no per-Dockerfile
+//                                                                          ignore file (<Dockerfile>.dockerignore)
 const isMain = process.argv[1] && import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]).href;
 if (isMain) {
-  const { readFileSync } = await import('node:fs');
+  const { existsSync, readFileSync } = await import('node:fs');
   const argv = process.argv.slice(2);
   const opt = (name) => {
     const i = argv.indexOf(name);
     return i >= 0 ? argv[i + 1] : undefined;
   };
   if (opt('--print')) {
-    process.stdout.write(canonicalText(readFileSync(opt('--print'), 'utf8')));
+    const text = readFileSync(opt('--print'), 'utf8');
+    const errors = [...dockerfileCharsetErrors(text), ...parserDirectives(text).errors];
+    for (const e of errors) console.error(`error: ${e}`);
+    if (errors.length) process.exit(1);
+    process.stdout.write(canonicalText(text));
+  } else if (opt('--print-ignore')) {
+    const text = readFileSync(opt('--print-ignore'), 'utf8');
+    const errors = charsetErrors(text, '.dockerignore');
+    for (const e of errors) console.error(`error: ${e}`);
+    if (errors.length) process.exit(1);
+    process.stdout.write(dockerignoreText(text));
+  } else if (opt('--check-ignore') && opt('--canonical') && opt('--dockerfile')) {
+    const file = opt('--check-ignore');
+    const perDockerfile = `${opt('--dockerfile')}.dockerignore`;
+    const errors = checkDockerignore(readFileSync(file, 'utf8'), readFileSync(opt('--canonical'), 'utf8'),
+      existsSync(perDockerfile) ? perDockerfile : null);
+    for (const e of errors) console.log(`::error file=${file},title=.dockerignore pin::${e.replace(/\n/g, '%0A')}`);
+    if (errors.length) process.exit(1);
+    console.log(`${file}: equals its canonical copy (${dockerignoreLines(readFileSync(file, 'utf8')).length} patterns); no ${perDockerfile}`);
   } else if (opt('--check') && opt('--canonical')) {
     const file = opt('--check');
     const text = readFileSync(file, 'utf8');
@@ -173,7 +333,8 @@ if (isMain) {
     if (errors.length) process.exit(1);
     console.log(`${file}: equals its canonical copy; build arguments: ${dockerBuildPin(text).args.join(' ')}`);
   } else {
-    console.error('usage: --print <Dockerfile> | --check <Dockerfile> --canonical <file>');
+    console.error('usage: --print <Dockerfile> | --check <Dockerfile> --canonical <file> | --print-ignore <file> | ' +
+      '--check-ignore <file> --canonical <file> --dockerfile <Dockerfile>');
     process.exit(2);
   }
 }

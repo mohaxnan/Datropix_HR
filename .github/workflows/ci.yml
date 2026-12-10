@@ -782,13 +782,19 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Guard script tests (clippy allow guard, text + force-warn layers)
-        run: node --test .github/scripts/clippy-allow-guard.test.mjs .github/scripts/clippy-forcewarn-check.test.mjs
+      - name: Guard script tests (clippy allow guard, text + force-warn layers, Dockerfile / .dockerignore pin)
+        run: node --test .github/scripts/clippy-allow-guard.test.mjs .github/scripts/clippy-forcewarn-check.test.mjs .github/scripts/dockerfile-build-pin.test.mjs
 
       # T-0043 round 6: the image build may compile only what the production clippy pass lints. Allow-list: the
       # Dockerfile equals its committed canonical copy (owner claude-devops, second reviewer claude-security).
+      # T-0066: parser directives are read exactly as Docker reads them (a directive Docker ignores is refused).
       - name: Dockerfile build pin — backend/Dockerfile equals its canonical copy
         run: node .github/scripts/dockerfile-build-pin.mjs --check backend/Dockerfile --canonical .github/scripts/canonical/backend-Dockerfile.txt
+
+      # T-0066: what enters the image build context is pinned the same way (and no backend/Dockerfile.dockerignore,
+      # which BuildKit would read instead).
+      - name: .dockerignore pin — backend/.dockerignore equals its canonical copy
+        run: node .github/scripts/dockerfile-build-pin.mjs --check-ignore backend/.dockerignore --canonical .github/scripts/canonical/backend-dockerignore.txt --dockerfile backend/Dockerfile
 
       # T-0043 text layer; allow-list = workflow-level env CLIPPY_ALLOW_LIST (top of this file).
       - name: No new allow(clippy::disallowed_*) in backend/ (text layer)

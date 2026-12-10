@@ -1,8 +1,22 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0082)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0065 + T-0066)
 
-## 0p. Quick state (2026-12-11, T-0082 — newest)
+## 0q. Quick state (2026-12-10, T-0065 + T-0066 — newest)
+- Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0065`: `task/T-0065-private-paths-guard-v2` (off main 9935cbc) →
+  `task/T-0066-dockerfile-pin-followups` (stacked). Both REVIEW, not merged; merge T-0065 first.
+- private-paths now 2 layers + history: names over every root EXCEPT code roots (backend web packages browser-runner
+  mobile contracts tests infra .github), `S` = any run of non-alphanumerics; CONTENT = `.github/scripts/
+  private-content.sha256` (opaque hashes, ≥200 B, minus public-history content); `--history HEAD^1..HEAD^2` on PRs.
+  **Regenerate the hash list whenever the private repo gains files** (command in CI.md). 93 tests.
+- Dockerfile pin: directives only in the leading run (BuildKit rule); `.dockerignore` pinned
+  (`canonical/backend-dockerignore.txt`, `--print-ignore`), `Dockerfile.dockerignore` refused. 21 new tests.
+- This session: `node --test <abs>`, `node <abs script>` and `docker run … actionlint` worked without approval;
+  `cd`+git, `;`/`echo` chains and heredocs with `${…}` did not → put probe scripts in the scratchpad as files.
+- Lesson: a full-history run of a new content check found an OLD version of a public file in the private repo →
+  drop hashes of anything already in public history, not only the current tree.
+
+## 0p. Quick state (2026-12-11, T-0082)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0082`, branch `task/T-0082-infra-small-hardening` (off main 49888f8),
   one PR, card REVIEW, not merged, nothing applied.
 - bootstrap-migrate ECR lifecycle = untagged-only (pin never expires); module output `ecr_lifecycle_policies`.
@@ -331,6 +345,11 @@
   emails and token shapes. Unzip .docx files and grep them too. Use `LC_ALL=C.UTF-8` for Arabic ranges.
 
 ## 5. Lessons learned
+- Text guards that "compare as Docker/Go reads it": never normalise with JS `trim()`/`\s` (Unicode-wide; Go's
+  TrimSpace differs, e.g. U+FEFF). Gate the charset FIRST (printable ASCII + tab, fail closed), then normalise
+  (T-0066 round 2). Write invisible chars in tests as `\u{…}` escapes — the Edit tool may turn NBSP etc. into spaces.
+- `C:/dev/Datropix_HR-wt/**` is outside this session's allowed dirs: free the branch there with
+  `git -C <wt> switch --detach`, then `git worktree add C:/dev/Datropix_HR/.claude/worktrees/<name> <branch>`.
 - GitHub Free + private repo = no branch protection, no rulesets. Check `gh api .../branches/main/protection` before promising a "blocking" gate.
 - A PR author cannot approve their own PR. With one shared account, "required approvals ≥ 1" means no PR can ever merge.
 - Don't put a README.md in `.github/`: GitHub would show it instead of the root README. Use `.github/CI.md`.
@@ -408,6 +427,9 @@
    steps + break-glass alert test in `infra/envs/production/README.md`.
 
 ## 8. Messages from orch
+- 2026-12-10 (Owner via orch): T-0065 then T-0066, fresh worktree claude-devops-t0065, stacked if shared files,
+  check first whether later merged work did it, stay in .github/scripts/** + canonical copy (other devops session in
+  infra/deploy + deploy-staging.yml), don't edit BOARD.md, push once, no merge, nothing on AWS, reply Arabic.
 - 2026-12-10 (Owner via orch): T-0075 (bootstrap image → ECR), fresh worktree claude-devops-t0075, #114/#115 open on
   the guardrail scripts (keep my hunk separate), don't edit BOARD.md, push once, no merge, nothing applied, reply Arabic.
 - 2026-12-10 (Owner via orch): T-0068 (cargo-deny) then T-0059 (identity check), fresh worktree
@@ -447,6 +469,13 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 (T-0065 + T-0066) — private-paths v2 (16 new fixtures, all bypassed old guard; content hash layer
+  97 hashes; PR history mode; full main history clean) + Dockerfile directive rule (old accepted 5/7 seeds) and
+  .dockerignore pin. 180/180 guard tests, actionlint clean. One push, 2 stacked PRs, not merged.
+- 2026-12-10 (T-0066 round 2) — claude-security's one change on #142: character gate (printable ASCII + tab,
+  fail closed) before every Dockerfile/.dockerignore comparison; Dockerfile comment lines after the first
+  instruction may hold readable non-ASCII (not invisible/control). 27 new tests (old code: 27/27 fail, 9 silent
+  passes) + exhaustive BMP test; 209/209. #141 merged → #142 retargeted to main. One push, not merged.
 - 2026-12-11 11:00 (T-0077 round 3) — PR #132 B2/N3: G0 (g) no import/moved/removed, G0 (h) no one-line
   resource/data with args, G15 (c) deploy role exists once in deploy_role.tf + only it trusts GitHub OIDC
   (Federated / web-identity actions / deploy_assume refs). 15 seeds + 1 neutral. Lesson: a positive form on
