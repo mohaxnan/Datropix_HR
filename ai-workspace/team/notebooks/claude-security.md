@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (#144 + #145 signed off)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-12 (T-0100 ADR-0017 Keycloak)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -12,6 +12,12 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-12 T-0100 round 2 in REVIEW** (PR #183, branch `sec/T-0100-adr-0017-keycloak`, worktree
+  `C:\dev\Datropix_HR-wt\claude-security-t0100`): fixed claude-qa 1–12 + claude-backend 1–3. Key additions: event-feed
+  revocation (60 s poll, ≤ 2 min lag), Admin-API logout, back-channel endpoint contract, `max_age`/auth_time bound,
+  conditional OTP + `mfa_enabled` mirror, D3.5 kept (trust-e-mail off), self-service e-mail off, D9 CONSTRAINTS §4
+  amendment text (O-K4), min Keycloak 26.8.2, R7 outage / R8 theme. Lesson: an IdP session is shorter than ours →
+  never rely on back-channel logout alone; always name a revocation path that works with the IdP session gone.
 - **2026-12-10 T-0097 in REVIEW** (claude-qa + claude-backend): ADR-0016 SSO design (PROPOSED), branch
   `sec/T-0097-sso-adr` (stacked on `orch/phase2-wave1` / PR #169), worktree `C:\dev\Datropix_HR-wt\claude-security-t0097`.
   Key rule: SSO link is per **membership**, keyed issuer + stable subject; an assertion reaches only the tenant whose
@@ -393,6 +399,18 @@
   return refusals, never RAISE (rollback eats the counter); (3) every "only path" claim needs its bootstrap path named.
 - Next: QA/DB re-check of #174; then review T-0091 against A2.3/A2.5.
 
+## 7h. 2026-12-12 — T-0100 ADR-0017 Identity via Keycloak (lead)
+- Owner direction: reuse permissive, foundation-governed components; Keycloak (Apache-2.0, CNCF) for identity.
+  Our app keeps tenancy, roles, audit, sessions, CSRF. T-0091 paused.
+- ADR-0017 PROPOSED: BFF OIDC code + PKCE S256, no Keycloak tokens stored, our `__Host-` cookie; one realm per env
+  + Organizations (platform admins in their own realm); MFA policy ours via `acr` check; absolute timeout from
+  `auth_time`; back-channel logout; D7 tables say what of A2 / ADR-0013 A1 / ADR-0016 / T-0040 §3 is superseded.
+- Private attack paths P1–P7: private `reports/security/2026-12-12_T-0100_keycloak-misconfig-paths.md`.
+- Lessons: (1) with an external IdP, tenant binding must be a check in OUR callback on a claim Keycloak sets
+  (brokering alias), never on Keycloak config alone; (2) "MFA happened" = a checked `acr`, not a flow setting;
+  (3) a silent SSO session can extend logins — count expiry from `auth_time`.
+- Next: review the rescoped T-0091/T-0093 against ADR-0017 D7/D8 once accepted; realm baseline card.
+
 ## 7g. 2026-12-10 — PR #180 T-0092 (tenancy + audit crates, company admin API)
 - CHANGES REQUESTED @ 9ae6fcf (comment 7595506118). B1: session idle-timeout bound wider than spec §13 G4.
   Rest OK: tenant only from principal extension, permission before data, DenyAll in prod, AC-A2 test, deny-list, log scan.
@@ -407,3 +425,9 @@
   N2 legal-entity update rollback test; N4 all 4 `security.*` keys → `security_alert.setting.update`. CI green.
 - Non-blocking N6: alert classification keyed on `group == Security`, not the `security.` prefix → suggest prefix⇔group assert.
 - Lesson (again): a classification keyed on a field is only as closed as that field — check what escapes the key.
+
+## 7i. 2026-12-10 — T-0100 round 3: ADR-0017 ACCEPTED (Owner via claude-orch, with D9 / O-K4)
+- Merged origin/main, status ACCEPTED, README row, QA notes (R1–R8; R3 alert on direct Keycloak enable AND disable).
+- Card left in review/ — PROTOCOL says the reviewer or claude-orch moves it to done/. CONSTRAINTS.md is claude-orch's.
+- Lesson: an "alert on out-of-band change" rule must name both directions (enable and disable), not just the risky one.
+- Next: review the rescoped T-0091/T-0093 against ADR-0017 D7/D8; realm baseline card.
