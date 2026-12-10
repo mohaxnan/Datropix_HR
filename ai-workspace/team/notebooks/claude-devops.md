@@ -1,6 +1,15 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0062 round 3)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0062 round 4)
+
+## 0l. Quick state (2026-12-10, #114 round 4 — newest)
+- security R3 = QA Q1: `for f in $(tf_files)` splits paths on whitespace and glob-expands `* ? [`, so such a
+  file is silently never read. Fix = G0 (c) allow-list `[A-Za-z0-9._-]` per path component (LC_ALL=C find
+  -name, catches newline) + infra dir arg; G0 (d) UTF-8 BOM in *.tf (security N-BOM).
+- "Prove it is missed" without local runs and without a bypass switch: `blind()` in test-guardrails.sh = FAIL G0
+  and NO other gate reports the seed (the same grant in a plain path fails G10). 5 blind + 1 neutral.
+- Not done → follow-up: symlinks under infra/, local module sources outside infra/ (N-src).
+- Lesson: the file-list reader is attack surface too; iterate with find -exec / -print0, or allow-list names.
 
 ## 0k. Quick state (2026-12-11, #114 round 3 — newest)
 - security R1 (headers canon() cannot parse) + R2 (*.tf.json / override / .tofu never read), QA N7 = R1.
