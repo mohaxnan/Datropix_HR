@@ -17,6 +17,7 @@ compile-time `query!` macros can be adopted later with committed `.sqlx` offline
 | `src/bin/migrate.rs` | `cargo run -p db --bin migrate` — refuses any role but `app_migrator` |
 | `src/testing.rs` | feature `test-util`: `TestDb` = throwaway migrated database per test, real role logins |
 | `bootstrap/roles.sql` | cluster-level role creation, run once per server by an admin BEFORE migrations |
+| `bootstrap/app_database.sql` | makes `app_migrator` the owner of the app database (admin, after roles.sql; bootstrap-migrate step `database`) |
 | `SYSTEM_FUNCTIONS.md` | every SECURITY DEFINER function; CI compares it with the database |
 | `tests/` | isolation, catalog (CI guard), roles, auth functions, job queue, transactions, migrate binary, SQL-text source scan |
 
@@ -85,6 +86,35 @@ psql "<admin URL>" -tAc "SELECT rolname, rolconfig FROM pg_roles WHERE rolname I
 Local Docker: `docker compose -f infra/docker/docker-compose.yml exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /bootstrap/roles.sql`
 (or wipe with `down -v`). Staging/production: the one-off bootstrap task (issue `2026-12-09_0100`) runs it; the
 infra runbooks (claude-devops) link here.
+
+## RDS master (non-superuser admin, T-0074)
+On RDS the admin is the master user: `LOGIN CREATEROLE CREATEDB`, member of `rds_superuser`, but NOT a
+SUPERUSER. Both bootstrap files work for such an admin (proven on Postgres 17.6 by `tests/bootstrap_master.rs`
+and by the bootstrap-migrate image acceptance test, section 8; no live RDS was used):
+- **roles.sql** names an attribute in `ALTER ROLE` only when it is wrong (PG16+ lets only a holder of
+  SUPERUSER / REPLICATION / BYPASSRLS name it, even to switch it off), then reads every role back and FAILS if
+  one is wrong. The admin needs ADMIN on each role — it has it for roles it created; roles created by another
+  admin → clear error (42501). If a role ever got SUPERUSER/REPLICATION/BYPASSRLS, the master cannot fix it:
+  the run fails (fail closed); the fix needs AWS support / a superuser.
+- **`postgres` database**: roles.sql revokes PUBLIC CONNECT/TEMPORARY only if the admin owns it (or is a
+  superuser); otherwise it raises a WARNING and leaves it. It always fails if the admin itself could not CONNECT
+  to `postgres` afterwards — the bootstrap task logs in there on every run.
+- **app database**: RDS creates it owned by the master. `app_database.sql` (bootstrap-migrate step `database`)
+  hands it to `app_migrator`: the master grants itself SET on `app_migrator` (it holds ADMIN), runs
+  `ALTER DATABASE … OWNER TO app_migrator`, revokes the SET — all in ONE DO block, so a crash leaves nothing; a
+  self-granted membership left by an older run is revoked on every run. After migration 0001 only
+  app_migrator/app_user/app_worker may CONNECT to the app database; the master need not (it only uses `postgres`).
+
+Assumptions to check on staging BEFORE the first apply (read-only queries, as the master, on `postgres`):
+```sql
+SELECT rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls FROM pg_roles WHERE rolname = current_user;
+                                       -- expect f, t, t, f, f (any t in super/replication/bypassrls is fine too)
+SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname IN ('postgres', '<app db>');
+                                       -- app db: the master (first run) or app_migrator (later runs).
+                                       -- postgres: if NOT the master, expect the roles.sql WARNING; PUBLIC CONNECT stays.
+SHOW rds.restrict_password_commands;   -- expect off; if on, the master needs rds_password (passwords step)
+SHOW password_encryption;              -- expect scram-sha-256
+```
 
 ## Run the tests
 ```sh

@@ -47,6 +47,9 @@ pub const CA_BUNDLE: &str = "/etc/ssl/certs/rds-global-bundle.pem";
 /// Cluster role bootstrap, run as the master user (owned by claude-db; embedded unchanged).
 pub const ROLES_SQL: &str = include_str!("../../../crates/db/bootstrap/roles.sql");
 
+/// App database ownership step, run as the master after `ROLES_SQL` (owned by claude-db; embedded unchanged).
+pub const APP_DATABASE_SQL: &str = include_str!("../../../crates/db/bootstrap/app_database.sql");
+
 /// Where the master user logs in (exists on every PostgreSQL server, RDS included).
 pub const MAINTENANCE_DB: &str = "postgres";
 
@@ -213,53 +216,25 @@ async fn set_passwords(conn: &mut PgConnection, inputs: &Inputs) -> Result<(), F
 }
 
 /// Makes app_migrator the owner of `database` (idempotent: nothing happens if it already is).
-/// A non-superuser master (RDS) needs SET on app_migrator for `ALTER DATABASE … OWNER TO`; it holds ADMIN
-/// on the role (it created it in roles.sql), grants itself SET for the one statement and revokes it after.
+/// The logic is claude-db's `APP_DATABASE_SQL` (T-0074): one DO block, so the temporary self-GRANT of SET
+/// on app_migrator (non-superuser RDS master), the owner change and the REVOKE commit together or not at all.
 async fn own_database(conn: &mut PgConnection, database: &str) -> Result<(), Failure> {
-    let row: Option<(String, bool, bool)> = sqlx::query_as(
-        "SELECT pg_catalog.pg_get_userbyid(d.datdba)::text, r.rolsuper, \
-                pg_catalog.pg_has_role(current_user, 'app_migrator', 'SET') \
-         FROM pg_catalog.pg_database d, pg_catalog.pg_roles r \
-         WHERE d.datname = $1 AND r.rolname = current_user",
-    )
-    .bind(database)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(|e| db_failure(&e))?;
-    let Some((owner, superuser, can_set)) = row else {
-        return Err(Failure::Db("the URL database does not exist", None));
-    };
-    if owner == db::roles::MIGRATOR {
-        return Ok(());
-    }
     // Static SQL: the name goes in as a bind parameter (session setting), quoted server-side (%I).
     sqlx::query("SELECT pg_catalog.set_config('bootstrap_migrate.database', $1, false)")
         .bind(database)
         .execute(&mut *conn)
         .await
         .map_err(|e| db_failure(&e))?;
-    let self_grant = !superuser && !can_set;
-    if self_grant {
-        sqlx::raw_sql("GRANT app_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE")
-            .execute(&mut *conn)
-            .await
-            .map_err(|e| db_failure(&e))?;
-    }
-    let result = sqlx::raw_sql(
-        "DO $own$ BEGIN EXECUTE pg_catalog.format('ALTER DATABASE %I OWNER TO app_migrator', \
-         pg_catalog.current_setting('bootstrap_migrate.database')); END $own$",
-    )
-    .execute(&mut *conn)
-    .await
-    .map(|_| ())
-    .map_err(|e| db_failure(&e));
-    if self_grant {
-        sqlx::raw_sql("REVOKE app_migrator FROM CURRENT_USER")
-            .execute(&mut *conn)
-            .await
-            .map_err(|e| db_failure(&e))?;
-    }
-    result
+    sqlx::raw_sql(APP_DATABASE_SQL)
+        .execute(&mut *conn)
+        .await
+        .map(|_| ())
+        .map_err(|e| match db_failure(&e) {
+            Failure::Db(_, Some(code)) if code == "3D000" => {
+                Failure::Db("the URL database does not exist", None)
+            }
+            other => other,
+        })
 }
 
 async fn migrate(conn: &mut PgConnection) -> Result<(), Failure> {

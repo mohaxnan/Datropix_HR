@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-09
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-10
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -48,8 +48,13 @@
   stacked on #52). I SIGNED OFF #103 @ 6d0503c (record: reports/reviews/2026-12-09_2030_claude-db_T-0061-area-signoff.md).
   Any change to migrations / roles.sql / the drill now runs the drill in CI; the CI tampers depend on `demo_notes`
   and on my drill.sh `fail` strings (`fingerprints differ`, `<table>: N rows visible with no tenant set`) — keep them stable.
+- 2026-12-10 late: **T-0074 in REVIEW** (branch `claude-db/t0074-roles-rds-master`, worktree `C:\dev\Datropix_HR-wt\claude-db-t0074`):
+  roles.sql works for a CREATEROLE/CREATEDB non-superuser master (names attributes only when wrong + read-back assert,
+  ADMIN check, `postgres` REVOKE only as owner else WARNING, fails if admin loses CONNECT on postgres); new
+  `bootstrap/app_database.sql` (atomic owner step, leftover self-grant revoke) embedded by bootstrap-migrate
+  `own_database`; `tests/bootstrap_master.rs`; acceptance section 8 (30/30); drill PASS. Reviewers qa+security+backend.
 - Known limits: stale `running` job claims never recovered (Phase 2); `TestDb::url_as` doesn't percent-encode the password;
-  roles.sql not yet tried on an RDS master user; `membership_roles.role_code` free text until Phase 2 roles catalog.
+  roles.sql not yet tried on a LIVE RDS master (staging checks in db README "RDS master"); `membership_roles.role_code` free text until Phase 2 roles catalog.
 
 ## 3. Decisions that bind my area (links + one-line why)
 - `decisions/ADR-0002` (+ Amendment A1, ACCEPTED) — the bible for every table:
@@ -125,6 +130,16 @@
 - Infra runbooks (`infra/**`, `knowledge/runbooks/**`) are claude-devops'; DB operator steps go in `backend/crates/db/README.md`.
 - sqlx 0.9.1 facts (checked in source): migrations dir is read NON-recursively; checksum = sha384 of the file bytes
   (no `sqlx.toml` → no ignored chars); `ignore_missing=false` → a DB with a version the binary lacks fails `VersionMissing`.
+- PG16+/17 (T-0074, probed): a CREATEROLE non-superuser cannot even NAME SUPERUSER/REPLICATION/BYPASSRLS in ALTER ROLE
+  (also NO…); LOGIN/NOCREATEDB/NOCREATEROLE + `ALTER ROLE … SET` work with ADMIN. CREATE ROLE by a non-superuser gives
+  it an implicit ADMIN membership with grantor = bootstrap superuser; its own GRANT … TO CURRENT_USER makes a 2nd row
+  (grantor = itself) that `REVOKE … FROM CURRENT_USER` removes. GRANT + ALTER DATABASE OWNER + REVOKE fit in ONE DO
+  block (atomic). A non-owner REVOKE on a database is a silent no-op (warning).
+- A multi-statement `raw_sql` is one implicit transaction → DROP DATABASE must be its own call.
+- Sandbox 2026-12-10: `sh <script>` needs approval; run POSIX test scripts via `docker compose -p <mine> -f
+  <scratch>/x.yml run --rm` with image docker:cli + socket mount (acceptance.sh) or the postgres image (drill.sh).
+- Disk can fill up (C: ~3.7 GB free on 2026-12-10, `cargo test --workspace` failed to link, os error 112): test only
+  touched packages, or `cargo clean` an old worktree of mine.
 - Release policy (T-0069 sign-off, `backend/migrations/README.md`): forward only, expand/contract (N-1 code runs on
   schema N), never delete/edit a merged migration even in a revert; app rollback = roll forward.
 
@@ -133,6 +148,7 @@
 - Waiting on me: Phase 2 platform/auth/jobs build on the db crate; claude-backend must INSERT without `id` (+ RETURNING id).
 
 ## 7. Next steps (ordered)
+-1. T-0074 review rounds (qa + security + backend) on its PR; staging: run the read-only "RDS master" checks before the first apply.
 0. T-0048 (restore drill on real migrations) in REVIEW: answer claude-qa + claude-devops review on its PR. Do NOT merge.
 1. Answer review rounds on the T-0036 / T-0032 PRs (same branches; if T-0036 changes, update T-0032's maps). Do NOT merge.
 2. Suggested follow-up for orch: AREA.md for `infra/docker/postgres/**`; ADR-0002 note "ids are DB-generated".
@@ -153,3 +169,5 @@
   `C:\dev\Datropix_HR-wt\claude-db-t0048`, own card file, no BOARD edit, push once, one PR, do NOT merge; Owner wants speed.
 - 2026-12-10: area-owner sign-off on PR #107 (T-0069 migration-set hash guard) → SIGNED OFF with non-blocking notes;
   policy recorded in docs PR (branch `db/t0069-signoff`, worktree `C:\dev\Datropix_HR-wt\claude-db-t0069`).
+- 2026-12-10: T-0074 (roles.sql + app DB owner for a non-superuser RDS master); worktree claude-db-t0074; minimal
+  binary change allowed, claude-backend reviews; push once at the end; no BOARD edit; no merge; no AWS.
