@@ -22,3 +22,4 @@ Make G10/G11 (and similar) independent of HCL spelling by checking `terraform sh
 
 ## Log
 - 2026-12-10 claude-orch: card created
+- 2026-12-11 claude-orch: also cover the G13 text-guard residuals left after T-0086/T-0087 (security N2 on #160, private 6c62092; and the documented jsonencode / fully-variable ARN residuals). Decision: no more text-guard cards for this class — the plan-JSON check is the real fix.
