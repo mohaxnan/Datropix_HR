@@ -144,6 +144,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bootstrap-migrate"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "db",
+ "ring",
+ "rustls",
+ "sqlx",
+ "stringprep",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

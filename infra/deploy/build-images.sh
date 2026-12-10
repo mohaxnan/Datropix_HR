@@ -10,8 +10,11 @@
 #   Every image also gets the label org.datropix.migrations.sha256 = migrations-hash.sh of backend/migrations
 #   (the .sql set the db crate embeds at compile time). deploy.sh compares it with the same label on the
 #   Terraform-pinned bootstrap image and refuses to roll on any difference (T-0069). An image for the
-#   bootstrap task must be built by this script too, or it has no label and every deploy stops.
-#   Optional env: SERVICES (default "api worker"), MIGRATIONS_DIR (default backend/migrations; tests only).
+#   bootstrap task must be built by this script too, or it has no label and every deploy stops: target
+#   `bootstrap-migrate` (T-0072) → dxhr/bootstrap-migrate:<tag>, same APP_VERSION and same label. After the
+#   per-image checks, every built image must carry the SAME label value (one migration set per release).
+#   Optional env: SERVICES (default "api worker bootstrap-migrate"), MIGRATIONS_DIR (default
+#   backend/migrations; tests only).
 #
 # Checks (fail = exit 1): architecture amd64, OS linux, USER 65532:65532 (= the task-definition user in
 # infra/modules/platform/ecs.tf), no secret-looking build arg / env in the image config, migrations label
@@ -24,7 +27,7 @@ tag="${1:?usage: build-images.sh <image-tag>}"
 # Same rule as the api's APP_VERSION const check (T-0064): 1–64 of [0-9A-Za-z._-]. [[ =~ ]] tests the whole
 # string (grep would pass a value with an embedded newline line by line).
 [[ $tag =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "invalid image tag: $tag" >&2; exit 2; }
-services="${SERVICES:-api worker}"
+services="${SERVICES:-api worker bootstrap-migrate}"
 want_user="65532:65532"
 revision="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 mig_label="org.datropix.migrations.sha256"
@@ -45,6 +48,7 @@ for svc in $services; do
 done
 
 fail=0
+labels=""
 for svc in $services; do
   img="dxhr/$svc:$tag"
   arch=$(docker image inspect "$img" --format '{{.Architecture}}')
@@ -53,6 +57,7 @@ for svc in $services; do
   envs=$(docker image inspect "$img" --format '{{range .Config.Env}}{{println .}}{{end}}')
   mig=$(docker image inspect "$img" --format "{{ index .Config.Labels \"$mig_label\" }}")
   echo "$img: os=$os arch=$arch user=$user migrations=$mig"
+  labels+="$mig"$'\n'
   [ "$mig" = "$migrations" ] || { echo "::error::$img label $mig_label is '$mig', expected $migrations"; fail=1; }
   [ "$arch" = "amd64" ] || { echo "::error::$img is $arch, ECS task definitions run X86_64 (amd64)"; fail=1; }
   [ "$os" = "linux" ] || { echo "::error::$img OS is $os"; fail=1; }
@@ -61,4 +66,11 @@ for svc in $services; do
     echo "::error::$img bakes a credential-like variable into the image config"; fail=1
   fi
 done
+# One release = one migration set: api, worker and bootstrap-migrate must agree with each other (T-0072).
+distinct=$(printf '%s' "$labels" | sort -u | grep -c . || true)
+if [ "$distinct" -ne 1 ]; then
+  echo "::error::the images carry $distinct different $mig_label values; all must be equal"; fail=1
+else
+  echo "all images ($services) carry $mig_label=$migrations"
+fi
 exit "$fail"

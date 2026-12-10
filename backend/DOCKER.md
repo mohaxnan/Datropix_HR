@@ -1,6 +1,6 @@
 # backend container images (T-0052)
 
-`backend/Dockerfile` builds the two backend processes as separate images from one builder stage.
+`backend/Dockerfile` builds the backend processes as separate images from one builder stage (three targets).
 No CI needed: everything below runs on a developer machine with Docker (BuildKit is the default builder).
 Synthetic data only; no secret is ever passed at build time.
 
@@ -8,9 +8,17 @@ Synthetic data only; no secret is ever passed at build time.
 |--------|--------|------|-------------------|
 | `api` | `/usr/local/bin/api` | 8080 (`API_BIND_ADDR=0.0.0.0:8080` set in the image) | `DATABASE_URL` (role `app_user`) — exits without it |
 | `worker` | `/usr/local/bin/worker` | none | nothing yet (skeleton) |
+| `bootstrap-migrate` | `/usr/local/bin/bootstrap-migrate` | none | `DB_MASTER_USER`/`_PASSWORD`, `APP_USER/WORKER/MIGRATOR_PASSWORD`, `DATABASE_MIGRATOR_URL` (T-0072) |
 
-Migrations are NOT run by these images: they stay a separate, explicit step (`cargo run -p db --bin migrate`
-as `app_migrator`). A migrate image is a follow-up for the deploy-staging card if the deploy needs one.
+The api and worker images never run migrations. The `bootstrap-migrate` image (T-0072) is the one-shot deploy
+step of the ECS task `<name>-bootstrap-migrate`: roles.sql as the master user, database owner = app_migrator,
+client-side SCRAM verifiers for the three login roles, then the migrations as app_migrator. It takes no arguments,
+runs only with its allow-listed variables (it re-executes itself with a clean environment, so `PG*`, `*SSL*`,
+`RUST_LOG`, `LOG_LEVEL` have no effect), connects with TLS `verify-full` against the public RDS CA bundle baked in
+at `/etc/ssl/certs/rds-global-bundle.pem` (Dockerfile `ADD --checksum`, pinned sha256), and refuses any server that does not
+ask for SCRAM-SHA-256. Output = step lines only. Full proof against a TLS Postgres:
+`backend/bins/bootstrap-migrate/tests/acceptance.sh <image>` (docker only). Locally without the image:
+`cargo run -p db --bin migrate` as before.
 
 ## Design rules
 - **Pinned bases, by digest.** Builder `rust:1.100.1-slim-trixie@sha256:…` (= `rust-toolchain.toml`);
@@ -39,6 +47,7 @@ as `app_migrator`). A migrate image is a follow-up for the deploy-staging card i
 ```sh
 docker build -f backend/Dockerfile --target api    -t datropix-api:local    backend
 docker build -f backend/Dockerfile --target worker -t datropix-worker:local backend
+docker build -f backend/Dockerfile --target bootstrap-migrate -t datropix-bootstrap-migrate:local backend
 
 # 1. non-root user, entrypoint
 docker image inspect datropix-api:local --format '{{.Config.User}} {{.Config.Entrypoint}}'   # 65532:65532 [/usr/local/bin/api]

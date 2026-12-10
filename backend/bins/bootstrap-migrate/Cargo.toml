@@ -1,0 +1,32 @@
+[package]
+name = "bootstrap-migrate"
+description = "One-shot deploy step (T-0072): roles.sql as the master user, client-side SCRAM passwords for the app roles, then migrations as app_migrator. Contract: issue 2026-12-09_0300."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bootstrap-migrate"
+path = "src/main.rs"
+
+[dependencies]
+db = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+url = "2.5.9"
+# Already in the tree through sqlx (tls-rustls-ring-webpki); used directly for the SCRAM-only pre-check
+# (rustls, own trust store = the baked RDS bundle only) and the client-side SCRAM verifier (ring: PBKDF2,
+# HMAC, SHA-256, system RNG).
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+ring = "0.17.14"
+base64 = "0.22.1"
+stringprep = "0.1.5"
+
+[dev-dependencies]
+db = { workspace = true, features = ["test-util"] }
+uuid = { workspace = true }
+
+[lints]
+workspace = true
