@@ -12,6 +12,12 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-10 T-0097 in REVIEW** (claude-qa + claude-backend): ADR-0016 SSO design (PROPOSED), branch
+  `sec/T-0097-sso-adr` (stacked on `orch/phase2-wave1` / PR #169), worktree `C:\dev\Datropix_HR-wt\claude-security-t0097`.
+  Key rule: SSO link is per **membership**, keyed issuer + stable subject; an assertion reaches only the tenant whose
+  connection trusts that issuer. Review notes `reports/security/2026-12-10_2030_T-0097_identity-cards-vs-T-0040.md`;
+  PR #169 comment 7593509520 lists T-0040 ACs missing from T-0091/T-0093/T-0094. G1–G7 still open — chase with orch.
+  Unowned: AC-T4 platform-admin principal, AC-B1 break-glass runbook.
 - T-0009 security review done (2026-12-07) + re-review (2026-12-08, PR #1 @ 40cfad0): **APPROVED**.
   S1/S4/S5/S6 verified fixed; S2/S3/S7/S8 open in T-0036; new INFO I6–I8 → issue 2026-12-08_1300_t0036-add-i6-i8.
   Full report + repro: PRIVATE repo `ai-workspace/reports/security/2026-12-07_T-0009_security-review.md`.
