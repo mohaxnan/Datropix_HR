@@ -1,0 +1,90 @@
+import type { Schemas } from '@datropix/api-client';
+
+// Synthetic data only (CONSTRAINTS rule 21): invented names and numbers.
+
+export function legalEntity(overrides: Partial<Schemas['LegalEntity']> = {}): Schemas['LegalEntity'] {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    name_ar: 'شركة تجريبية للتجارة',
+    name_en: 'Demo Trading Co.',
+    status: 'ACTIVE',
+    unified_number: '7000000001',
+    cr_number: '1010000001',
+    cr_confirmed_on: null,
+    mhrsd_office_code: null,
+    mhrsd_sequence: null,
+    mhrsd_establishment_no: null,
+    gosi_registration_no: '500000001',
+    muqeem_establishment_no: null,
+    payroll_bank_sarie_id: null,
+    payroll_iban_last4: null,
+    address_building_no: null,
+    address_street: null,
+    address_district: null,
+    address_city: null,
+    address_postal_code: null,
+    address_additional_no: null,
+    address_short: null,
+    created_at: '2026-12-01T09:00:00.000Z',
+    updated_at: '2026-12-01T09:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export function page<T>(items: T[], nextCursor: string | null = null) {
+  return { items, page: { has_more: nextCursor !== null, next_cursor: nextCursor } };
+}
+
+export function setting(
+  key: string,
+  group: Schemas['SettingGroup'],
+  value_type: Schemas['ValueType'],
+  value: unknown,
+  default_value: unknown = value,
+): Schemas['SettingView'] {
+  return { key, group, value_type, value, default_value, is_default: JSON.stringify(value) === JSON.stringify(default_value) };
+}
+
+/** Every key of contract `updateCompanySettings` with its documented default. */
+export function allSettings(): Schemas['SettingView'][] {
+  return [
+    setting('general.timezone', 'GENERAL', 'STRING', 'Asia/Riyadh'),
+    setting('general.currency', 'GENERAL', 'STRING', 'SAR'),
+    setting('general.default_language', 'GENERAL', 'STRING', 'ar'),
+    setting('display.calendar', 'DATES', 'STRING', 'BOTH', 'BOTH'),
+    setting('display.digits', 'DATES', 'STRING', 'WESTERN'),
+    setting('work.week_start', 'WORK_DAYS', 'INTEGER', 7),
+    setting('work.weekend_days', 'WORK_DAYS', 'INTEGER_LIST', [5, 6]),
+    setting('work.weekly_hours', 'WORK_DAYS', 'INTEGER', 40, 48),
+    setting('security.session_idle_minutes', 'SECURITY', 'INTEGER', 30),
+    setting('security.session_absolute_minutes', 'SECURITY', 'INTEGER', 720),
+    setting('security.mfa_policy', 'SECURITY', 'STRING', 'ADMINS'),
+    setting('security.password_min_length', 'SECURITY', 'INTEGER', 12),
+  ];
+}
+
+/**
+ * An audit `before`/`after` object. The contract declares them as plain `object`, which the generator
+ * types as `Record<string, never>`; the server sends any JSON values there.
+ */
+export function fields(values: Record<string, unknown>): Schemas['AuditEventView']['before'] {
+  return values as unknown as Schemas['AuditEventView']['before'];
+}
+
+export function auditEvent(overrides: Partial<Schemas['AuditEventView']> = {}): Schemas['AuditEventView'] {
+  return {
+    id: '22222222-2222-4222-8222-222222222222',
+    occurred_at: '2026-12-09T06:14:05.000Z',
+    actor_kind: 'USER',
+    actor_user_id: '33333333-3333-4333-8333-333333333333',
+    action: 'tenancy.legal_entity.update',
+    entity_type: 'legal_entity',
+    entity_id: '11111111-1111-4111-8111-111111111111',
+    before: fields({ name_en: 'Demo Trading' }),
+    after: fields({ name_en: 'Demo Trading Co.' }),
+    has_encrypted_values: false,
+    request_id: '44444444-4444-4444-8444-444444444444',
+    ip: null,
+    ...overrides,
+  };
+}

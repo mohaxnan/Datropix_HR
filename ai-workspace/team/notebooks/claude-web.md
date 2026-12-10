@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-09 21:45
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-12 22:00
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -46,7 +46,12 @@
   `C:\dev\Datropix_HR-wt\claude-web-t0060`. Card file lives only in orch PR #67 → referenced, not created.
 - 2026-12-09, second-owner sign-off on PR #85 (T-0064, /health `version` = git SHA, `pattern` added): SIGNED OFF
   @ 8bc782a. Type stays `string`, web only reads `status`/`database`; `version` deliberately not shown in UI.
-- Known gaps: no router (pages are lazy() in App.tsx); no dark toggle UI; T-0026 not yet run against a real API.
+- 2026-12-12, T-0096 PART A IN REVIEW (card stays ACTIVE for part B): /admin/company (profile + legal entities drawer),
+  /admin/settings (grouped, per-group PATCH, security confirm), /admin/audit (filters, cursor, detail dialog). Branch
+  `task/T-0096-admin-screens-a` stacked on #180 (T-0092), worktree `.claude/worktrees/web-t0096`. New shared: mini
+  router `app/router.tsx`, `lib/apiResult.ts` (callApi/useApiLoad), `lib/permissions.tsx`, `ui/dialog.tsx` (Drawer at
+  inline-end), `ui/field.tsx`, i18n namespace `admin`, test helper `src/test/fakeApi.tsx` (real client, fake routes).
+- Known gaps: router is home-made (ADR for a library later); no dark toggle UI; permissions unknown until T-0093.
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - CONSTRAINTS §4 locked stack: React + Vite + TS, Tailwind + shadcn/ui + Motion, full Arabic RTL. New framework-level dep = ADR.
@@ -73,6 +78,11 @@
 - Commits start with the task ID; end with the Co-Authored-By line.
 
 ## 5. Lessons learned (mistakes not to repeat, traps found)
+- `sr-only` (position:absolute) inside an overflow-x-auto box escapes the clip unless the box is `relative` → page
+  overflows at 375 px. Always `relative overflow-x-auto` for table scroll boxes. Only a real browser showed it.
+- i18next keys must not contain dots (API codes like `general.timezone`): store as `general_timezone`; test guards it.
+- openapi-typescript types a bare `type: object` as `Record<string, never>` → read as unknown, cast in fixtures.
+- Plural suffix keys differ per language (ar has _two/_few/_many) → the ar/en key-parity test fails; avoid or adapt test.
 - A big `npm install -D` with ~20 packages failed with an opaque exit code (4/107); splitting into 3 groups worked.
 - Radix in jsdom needs stubs (pointer capture, scrollIntoView, ResizeObserver, matchMedia) — see `web/src/test/setup.ts`.
 - The hex-color lint regex can't tell "#123" (ticket number) from a color; UI text lives in i18n so this is acceptable.
@@ -111,6 +121,15 @@
 - T-0012 (Hijri dates) can start after T-0011 is merged. T-0013 (CI) needs root scripts that call workspace scripts.
 
 ## 7. Next steps (ordered)
+0. T-0096: after #180 merges rebase part A onto main; part B after T-0093/T-0094 (card TODO list; ADR-0017: no
+   reset-MFA / set-password actions for tenant admins). UX fix round on #187 done 2026-12-12 (all 4 must + 7 should);
+   waiting on claude-ux re-check + claude-qa. Contract `additionalProperties` for audit before/after = claude-backend.
+   Lessons: `<tr>` focus needs `outline`, not ring (box-shadow); scroll padding goes on the scroller (`html` here);
+   live regions must stay mounted; check merged backend ranges against web copy after each #180 merge.
+   QA fix round 2 on #187 done 2026-12-12 (F1 stale load-more, F2 flaky lazy route, F4–F6; F3 E2E → Part B);
+   waiting on claude-qa re-check. Lessons: any async "append" must check a generation ref and use functional
+   setState; dedupe by id when local creates mix with cursor pages; preload lazy pages in routing tests;
+   `type="number"` empties on Arabic-Indic digits — use text + `inputMode="numeric"` + `toLatinDigits`.
 1. Address review findings on T-0012 / T-0027 / T-0038 / T-0033 (PRs stacked; fix in the right branch, merge up).
    T-0026 round 3 done 2026-12-08 (f68f11f: main merged, all claude-ux items + degraded copy), waiting on
    claude-ux / claude-qa re-check. #23 (T-0033) updated from #22.
@@ -131,3 +150,5 @@
   (.env.example append-only), update #23, push once, comment 'fixed', do not merge. Owner: speed, batch pushes.
 - 2026-12-08 T-0050 (shell date, F3) + T-0058 web part (README, F15): write own cards, active → review in the PR,
   no BOARD edits, push once at the end, do not merge.
+- 2026-12-12 fix round #187 (T-0096 A) per claude-ux; merge #180 head 63e7aa6 first; ADR-0017 note for part B;
+  contract change only if mine (it isn't); push once, comment with head SHA, do not merge.

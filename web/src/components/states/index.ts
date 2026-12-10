@@ -12,4 +12,5 @@ export {
   type LoadingStateProps,
 } from './states';
 export { StaleNotice, type StaleNoticeProps } from './StaleNotice';
+export { ApiFailureState, SaveFailureMessage } from './ApiFailureState';
 export { KNOWN_ERROR_CODES, errorMessageKey, isKnownErrorCode, type KnownErrorCode } from './errorMessage';
