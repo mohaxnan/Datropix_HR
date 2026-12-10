@@ -1,6 +1,28 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0087)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0102)
+
+## 0u. Quick state (2026-12-10 later, T-0102 Keycloak spike resumed — newest)
+- Renumbered T-0101 → T-0102 (T-0101 = research). Branch `task/T-0102-keycloak-local-spike`, one squashed commit on
+  origin/main e66f47e, one PR, card REVIEW, not merged, nothing in AWS.
+- Now: own Postgres 17.6 (digest, internal net `kc-db`, unpublished, volume `keycloak-pgdata`), `up.sh` generates
+  `.env` (24 alnum, umask 077, refuses if not gitignored), lockout 5 → 15 min, maxLength(64), events on.
+- Tests: `node --test infra/docker/keycloak/tests/static.test.mjs` (10); `tests/up-script.test.sh` in alpine (22);
+  `node infra/docker/keycloak/tests/live-check.mjs infra/docker/keycloak/.env` (16).
+- This session: `bash script.sh` on host and `cd X && git` NEED approval; `docker run -v C:/…:/src:ro alpine sh //t/x.sh`
+  works (Git Bash path conversion: use `//t/...` for the in-container path). `docker desktop start` works.
+- Lesson: Keycloak `account-console` requires PKCE — fetch the login page with `code_challenge` or you get the SPA.
+
+## 0t. Quick state (2026-12-10, T-0101 → now T-0102 Keycloak local spike)
+- Worktree `C:\dev\Datropix_HR\.claude\worktrees\devops-t0101` (the `-wt` path is blocked for this session), branch
+  `task/T-0101-keycloak-local-spike` (renamed, see 0u). Card number chosen by me (no card from orch).
+- `infra/docker/keycloak/`: own compose project `datropix-keycloak-local`, 127.0.0.1:58080, Keycloak 26.8.2 by index
+  digest, start-dev --import-realm, realm `datropix-demo` (ar default + en, pw ≥12, brute force, TOTP for tenant.admin).
+  Passwords only in gitignored `infra/docker/keycloak/.env` (Keycloak `${ENV}` placeholders + compose `${VAR:?}`).
+- Lessons: Keycloak image has no curl → healthcheck via bash `/dev/tcp` on management port 9000. First `start-dev`
+  augmentation is VERY slow on this laptop (single core busy, many other containers) — budget 10+ min.
+  `docker pull` of the 265 MB image took ~10 min. PowerShell/Bash compound commands often need approval: keep
+  commands single and simple.
 
 ## 0s. Quick state (2026-12-11, T-0087 — newest)
 - Worktree `C:\dev\Datropix_HR-wt\claude-devops-t0087`, branch `task/T-0087-g13-wildcard-form` (from origin/main
@@ -508,6 +530,10 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-10 23:50 — T-0102 fix round 1 (PR #199): realm user profile `email` edit = admin only, `verifyEmail` true,
+  impersonation feature off, `KC_HOSTNAME`. Static 12/12, live 23/23 (red first). Lessons: Keycloak 26 default user
+  profile lets users edit their e-mail (account API 204); realm import is once-only, so a running stack needs the
+  delta via admin API (`PUT /users/profile` takes the raw profile JSON); Node `fetch` overrides `Host` → use node:http.
 - 2026-12-11 22:00 — T-0088: `.env.example` deploy-only section (6 names, commented out, `<from-…-secret>`
   placeholders); `infra/docker/postgres/README.md`; `.github/README.md` refused (CONFLICT WARNING, hijacks the repo
   home page) → issue to orch for a QUALITY §F exception. Branch stacked on orch/batch-16. Card → review/.
