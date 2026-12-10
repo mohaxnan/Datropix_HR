@@ -31,7 +31,7 @@ erDiagram
 |--------|-----------|-------|
 | Tenant | name_ar, name_en, status, plan, timezone, currency, week_start, weekend_days | One customer company (the pilot = tenant #1) |
 | LegalEntity | tenant, cr_number (السجل التجاري), unified_number (700), mhrsd_file_no, gosi_establishment_no, name_ar/en | A tenant may have several. Every employee belongs to exactly ONE (Jisr lesson: two disagreeing entity fields). Full field list §7 #1–7 |
-| User | email, phone, password_hash (argon2), mfa, locale, status | Global identity; can belong to several tenants (platform staff, consultants) |
+| User | email, phone, idp_issuer + idp_subject (link to Keycloak, unique pair), mfa_enabled (mirror of Keycloak, read-only here), locale, status | Global identity; can belong to several tenants (platform staff, consultants). **No password or TOTP fields** — credentials live in Keycloak only (ADR-0017); linked by (issuer, subject), never by e-mail alone (ADR-0016). `status` here decides access; Keycloak enable/disable alone grants nothing |
 | UserMembership | user, tenant, employee (optional link), status | The user's presence in one tenant |
 | Role / Permission | code, name_ar/en; permission codes like `people.employee.read` | Roles are per tenant (defaults seeded); data scope per assignment: ALL / ORG_UNIT / TEAM / SELF |
 | TenantSetting | key, typed value, schema version | All company-specific behavior |

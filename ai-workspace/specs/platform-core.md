@@ -82,3 +82,24 @@ SSO build, custom role builder UI (late Phase 2 if time), platform-admin console
   login, reset and invite answers never reveal whether an e-mail exists; login has a pre-session CSRF token + Origin
   check; tokens ≥ 256 bits, recovery codes ≥ 64 bits; argon2id m = 64 MiB, t = 3, p = 1; passwords at least 12 characters and at most 256 bytes (UTF-8; Arabic letters are 2 bytes).
 - These are security clarifications inside the approved scope; the Owner reviews them with the Phase 2 sign-off (PROTOCOL §7).
+
+## 14. Amendment 2026-12-11 — identity by Keycloak (ADR-0017, accepted 2026-12-10; card T-0105)
+ADR-0017 is the source of truth; where §4, §5, §12 or §13 above say otherwise, this section wins.
+- **§4 screens:** Login, MFA setup/verify, Forgot/reset password and the credential parts of My account (password,
+  MFA, recovery codes) are the **Keycloak login/account theme** (Arabic/English, RTL, theme as code — T-0095).
+  Our React app keeps: login redirect, callback, tenant select, signed-out page, My account (language, links to
+  Keycloak account pages) and every admin screen.
+- **§5 workflows:** our API is the only OIDC client of Keycloak (BFF, authorization code + PKCE, confidential client).
+  After the callback our API issues **its own** session (`__Host-` cookie, CSRF token, Origin check, one tenant per
+  session) exactly as §5 says; no Keycloak token is stored in the browser. Absolute timeout counts from `auth_time`;
+  `max_age` is always sent. Logout ends our session and the Keycloak session (Admin API). Back-channel logout and an
+  event feed (≤ 2 min lag) revoke our sessions after a password change, MFA removal or disable in Keycloak.
+- **Invite:** we create the membership and the Keycloak account (provisioning client); Keycloak sends the
+  set-password / verify-email action. The 48 h expiry stays.
+- **Password, lockout, reset, TOTP, recovery codes:** Keycloak realm settings (T-0104), values as §13 G7 where
+  Keycloak supports them (password ≥ 12, Argon2, temporary lockout 5 attempts / 15 min, reset invalidates sessions,
+  OTP always asked once enrolled). §13 G7 items Keycloak cannot express are listed in T-0104 as accepted residuals.
+- **MFA policy per company** (OWNER/HR_ADMIN mandatory) stays ours: our API requires `acr` for MFA on those roles.
+- **Platform admin (G5):** separate `datropix-platform` realm (T-0099).
+- **§12 acceptance:** "lockout works; reset kills sessions; recovery codes work once each" are proven by the
+  KC-* config/integration tests (T-0104, T-0093) instead of our own code.
