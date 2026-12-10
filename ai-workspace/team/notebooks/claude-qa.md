@@ -9,6 +9,20 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (f): PR #196 T-0094 access crate **CHANGES REQUESTED @ d168cd4**. Ran full `cargo test --workspace` on
+  own PG (`qa-pr196-pg`, 127.0.0.1:55487): green, incl. access_db 7, access_api 2, permission_matrix 4. F1 owner role
+  scope-blind → lockout, reproduced by a probe (= security S1; detail private reviews/…PR196-probe.md); F2 no CI (PR
+  CONFLICTING, backlog card modify/delete); F3 matrix "allowed" too weak (assert 2xx); F4 scoped escalation untested
+  in DB; F5/F6 minor. Not merged (Owner + security). Review `reports/reviews/2026-12-12_2200_claude-qa_PR196_T-0094.md`.
+  Lessons: `docker run` works in Bash (not PowerShell); a test file added after `cargo test` started is not picked
+  up; Docker-on-Windows DB suites are slow (access_db 175 s) — check `pg_stat_activity` before calling it a hang.
+- 2026-12-12 23:00: #187 T-0096 part A (claude-web, stacked on #180) **CHANGES REQUESTED @ 73da2c1** — F1 must-fix:
+  audit "load more" stale response overwrites a newly filtered list (reproduced with a Vitest probe; same pattern in
+  LegalEntitiesPanel); F2 flaky routing test (lazy page vs 1 s findBy); F3 E2E deferral not recorded; F4–F6 minor/nits.
+  ci-gate green, ux APPROVED (#192). Review reports/reviews/2026-12-12_2300_PR-187_T-0096-partA_qa.md; records branch
+  review/2026-12-12-qa-pr187. Not merged (after #180). Lesson: Playwright `screenshot({path})` is relative to the
+  PROCESS cwd → running `npm --prefix tests/e2e exec playwright` from the main checkout wrote test-results/ there
+  (cleaned). Run e2e probes with cwd = the worktree, or use testInfo.outputPath(). Card it for locale-and-dates.spec.ts.
 - 2026-12-10 (e): #186 T-0101 research **APPROVE @ 36482fc** + squash-merged 225a58a (sources spot-checked via gh api;
   card left in review/ for orch + Owner). #183 T-0100 **APPROVE @ 9cbc157** + squash-merged 135030d (security
   notebook conflict, both kept); card → done/. #180 T-0092 delta @ 63e7aa6 **CHANGES REQUESTED**: B1 + AC-A2 fixed,
@@ -224,6 +238,13 @@
   4m10s · G2 NEEDS OWNER · G3 PASS up to AWS (deploy-staging dry-run with merged SHA), live NOT RUNNABLE · G4 PASS 10/10 ·
   G5 NOT RUNNABLE · G6 PASS local (CI real-schema drill) · G7 PASS · G8 APPROVED for runnable part. 11 of 15 stage-2 findings
   closed; F6(c) AWS; F1/F2/F5/F7 Owner. New N1/N2 Minor → orch. Card stays in review/. Next T-0016 step = after first apply.
+
+- 2026-12-10: **PR #195** (orch batch 21, supersedes #184) APPROVED @ 3fd4e70 and MERGED to main as 3b0e7a6 (temp
+  worktree, owner identity, --no-ff). CONSTRAINTS §4 v1.7 = ADR-0017 D9 word for word. STATUS #31 OK. BOARD next ID is
+  T-0106; the T-0102 spike no longer collides with T-0101. T-0091/93/95/99 sections and new T-0103/04/05 cards match the
+  ADR "Cards" table. My #184 notes are fixed. Non-blocking for orch: (1) older ADR status lines deferred to T-0105 AC3;
+  (2) T-0101 card still in review/ while BOARD shows ✅; (3) T-0096 "Changed" + T-0092 check-only not yet on the cards.
+  **Mine:** add KC-4 + KC-11 to T-0041 (ADR-0017 Cards row). Review 2026-12-10_2345_claude-qa_PR195.md.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.

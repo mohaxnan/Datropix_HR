@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0100**
+Next free ID: **T-0106**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -121,13 +121,19 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | ID | Title | Role | Owner | Status | Prio | Depends on |
 |----|-------|------|-------|--------|------|------------|
 | T-0090 | Phase 2 schema A: tenancy, access, audit tables (RLS) | claude-db | claude-db | ✅ | P1 | T-0009, T-0083 |
-| T-0091 | Phase 2 schema B: identity tables (credentials, MFA, invites, resets, lockout) | claude-db | — | ⬜ | P1 | T-0090, T-0098 |
-| T-0092 | Backend: tenancy + audit crates, company/legal-entity/settings API | claude-backend | — | ⬜ | P1 | T-0090 |
-| T-0093 | Backend: identity crate (invite, login, MFA, recovery, lockout, reset, sessions, CSRF, membership deactivate) | claude-backend | — | ⬜ | P1 | T-0091, T-0092, T-0094, T-0098 |
-| T-0094 | Backend: access crate (permission codes, default roles, require(), roles/assignment API) | claude-backend | — | ⬜ | P1 | T-0090, T-0092 |
-| T-0095 | Web: login, MFA, reset, my account | claude-web | — | ⬜ | P1 | T-0093 |
-| T-0096 | Web: company + legal entities, users, roles matrix, settings, audit viewer | claude-web | — | ⬜ | P1 | T-0092, T-0093, T-0094 |
+| T-0091 | Phase 2 schema B: identity tables (credentials, MFA, invites, resets, lockout) | claude-db | — | ⬜ reduced by ADR-0017 | P1 | T-0090, T-0098, T-0100 |
+| T-0092 | Backend: tenancy + audit crates, company/legal-entity/settings API | claude-backend | claude-backend | 🟣 PR #180 | P1 | T-0090 |
+| T-0093 | Backend: identity crate — OIDC BFF client to Keycloak, sessions, CSRF, logout, event feed, invites, membership deactivate (reduced by ADR-0017) | claude-backend | — | ⬜ | P1 | T-0091, T-0092, T-0094, T-0098, T-0103, T-0104 |
+| T-0094 | Backend: access crate (permission codes, default roles, require(), roles/assignment API) | claude-backend | claude-backend | 🔵 active | P1 | T-0090, T-0092 |
+| T-0095 | Web: login redirect/callback, tenant select, signed-out + Keycloak Arabic RTL theme (reduced by ADR-0017) | claude-web | — | ⬜ | P1 | T-0093 |
+| T-0096 | Web: company + legal entities, users, roles matrix, settings, audit viewer | claude-web | claude-web | 🔵 part A PR #187 | P1 | T-0092, T-0093, T-0094 |
 | T-0097 | ADR-0016 SSO design + identity design check vs T-0040 | claude-security | — | ✅ | P1 | T-0040 |
 | T-0098 | ADR-0002 A2 + ADR-0013 amendment (pre-tenant global state, platform key; T-0040 G1/G2/G6) | claude-security | claude-security | ✅ | P1 | T-0040 |
 | T-0099 | Tenant create/suspend + platform-admin auth + break-glass (PHASE2 deliverable 1) | claude-backend | — | ⬜ | P1 | T-0092, T-0093, T-0094 |
-| T-0041 | Cross-tenant isolation suite, API + SQL (Phase 2) | claude-qa | — | ⬜ | P1 | T-0090…T-0094, T-0098, T-0099, T-0009, T-0031, T-0040 |
+| T-0100 | ADR-0017 Identity via Keycloak (reuse, Owner direction 2026-12-12) | claude-security | claude-security | ✅ | P1 | T-0098 |
+| T-0101 | Research: build vs reuse — license/governance check | claude-research | claude-research | ✅ (#186) | P2 | — |
+| T-0102 | DevOps: local Keycloak spike (Arabic RTL login, TOTP, lockout) | claude-devops | claude-devops | 🔵 active | P1 | T-0100 |
+| T-0103 | DevOps: Keycloak runtime — local compose + KSA IaC | claude-devops | — | ⬜ | P1 | T-0100, T-0102 |
+| T-0104 | Security: Keycloak realm baseline as code + config tests | claude-security | — | ⬜ | P1 | T-0100, T-0102 |
+| T-0105 | Docs: spec + domain model update for identity by Keycloak | claude-orch | — | ⬜ | P2 | T-0100 |
+| T-0041 | Cross-tenant isolation suite, API + SQL (Phase 2) | claude-qa | claude-qa | 🔵 part 1 PR #191 | P1 | T-0090…T-0094, T-0098, T-0099, T-0009, T-0031, T-0040 |
