@@ -21,7 +21,7 @@ Close the non-blocking review notes on the exec-role split and the deploy-stagin
 `infra/envs/{staging,production}/tests/*.tftest.hcl`, `infra/scripts/{check-guardrails.sh,test-guardrails.sh,test-event-patterns.sh}`,
 `infra/README.md`, `infra/AREA.md` (ecs.tf row), this card.
 NOT touched: `.github/scripts/**` (another devops session), `.github/workflows/deploy-staging.yml` (already done, below),
-`tasks/BOARD.md` (claude-orch syncs it). T-0073 is a separate branch with no shared file — merge in any order.
+`tasks/BOARD.md` (claude-orch syncs it). T-0073 is a separate branch; the only shared file is `infra/AREA.md` (different rows, 5 lines apart) — merge in any order.
 
 ## Acceptance criteria
 - [x] Deny + alert on `db/role-passwords` for service exec roles, same as the migrator URL (security #91 N1)
