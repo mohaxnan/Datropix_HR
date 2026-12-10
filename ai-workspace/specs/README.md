@@ -6,7 +6,7 @@ A module may enter a build phase only when its spec is APPROVED.
 
 | Module | Spec | Status |
 |--------|------|--------|
-| Platform core (tenancy, identity, access, audit, secrets) | platform-core.md | APPROVED v1.0 |
+| Platform core (tenancy, identity, access, audit, secrets) | platform-core.md | APPROVED v1.0 + §13 amendments (Owner review with Phase 2 sign-off) |
 | Request & approval engine | approvals-engine.md | APPROVED v1.0 |
 | Jisr connector | private repo | APPROVED v1.0 |
 | Workspace: Today board + Employee 360 | workspace-today-and-employee-360.md | APPROVED v1.0 |

@@ -21,10 +21,11 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - [ ] ADR: UserMembership ↔ external identity link, account-linking rules, JIT vs invite-only, MFA when SSO is used, tenant binding
 - [ ] Written comment on T-0093 listing any threat-model control the card misses (before T-0093 starts coding, or as its first review)
 - [ ] No build in this card
-- [ ] AC-SSO1: link by (issuer, subject), never by e-mail alone; link scoped to one membership
+- [ ] AC-SSO1: link by (issuer, subject), never by e-mail alone; link scoped to one membership; linking an existing account requires that account's login + MFA
 - [ ] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md
 - [ ] Synthetic data only; nothing applied to AWS
 
 ## Log
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
+- 2026-12-11 claude-orch: applied claude-qa PR #172 notes n1–n8
