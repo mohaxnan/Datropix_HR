@@ -93,6 +93,324 @@ expect 1 "G10 kms:* on the data key variable in monitoring" "$d"; rm -rf "$d"
 d=$(fresh); printf '\ndata "aws_iam_policy_document" "leak" {\n  statement {\n    sid       = "BackupServiceDataKey"\n    actions   = ["kms:Decrypt*"]\n    resources = [module.platform.kms_data_key_arn]\n  }\n}\n' >> "$d/envs/staging/main.tf"
 expect 1 "G10 backup exception sid reused outside monitoring/backup.tf" "$d"; rm -rf "$d"
 
+# T-0062 G6: comments in every HCL form, expressions after `true`, null keys (claude-qa P6, claude-security R1-R3).
+d=$(fresh); printf '\nresource "aws_db_instance" "c1" {\n  identifier = "x" # storage_encrypted = true\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted only in a trailing # comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_db_instance" "c2" {\n  identifier = "x"\n  // storage_encrypted = true\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted only in a // comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_rds_cluster" "c3" {\n  cluster_identifier = "x"\n  /*\n  storage_encrypted = true\n  */\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted only inside a /* */ comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_db_instance" "c4" {\n  identifier        = "x"\n  storage_encrypted = true ? false : false\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted = true followed by a conditional" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_db_instance" "c5" {\n  identifier        = "x"\n  storage_encrypted = true && var.x\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 storage_encrypted = true && expression" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "c6" {\n  name       = "x"\n  kms_key_id = null\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group kms_key_id = null" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "c7" {\n  name       = "x"\n  kms_key_id = var.encrypt ? aws_kms_key.logs.arn : null\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group kms_key_id conditional with null" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "c8" {\n  name = "x" # kms_key_id = aws_kms_key.logs.arn\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group kms_key_id only in a trailing comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "c9" {\n  name = "x"\n  /* kms_key_id = aws_kms_key.logs.arn */\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group kms_key_id only in a /* */ comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_s3_bucket" "c10" {\n  bucket = "x"\n}\nresource "aws_s3_bucket_server_side_encryption_configuration" "c10" {\n  // bucket = aws_s3_bucket.c10.id\n  bucket = aws_s3_bucket.files.id\n}\n' >> "$d/modules/platform/storage.tf"
+expect 1 "G6 SSE config references the bucket only in a // comment" "$d"; rm -rf "$d"
+
+# Neutral: comments next to real values, strings that look like comments, and a ViaService-scoped "*" are fine.
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "n1" {\n  name       = "a#b//c" # a comment\n  kms_key_id = aws_kms_key.logs.arn // why\n}\nresource "aws_db_instance" "n2" {\n  identifier        = "x" /* note */\n  storage_encrypted = true # literal\n  kms_key_id        = aws_kms_key.data.arn\n}\ndata "aws_iam_policy_document" "n3" {\n  statement {\n    actions   = ["kms:Decrypt"]\n    resources = ["*"]\n    condition {\n      test     = "StringEquals"\n      variable = "kms:ViaService"\n      values   = ["s3.${local.region}.amazonaws.com"]\n    }\n  }\n  statement {\n    actions   = ["kms:Decrypt"]\n    resources = [aws_kms_key.logs.arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 0 "G6/G10 neutral comments, strings, ViaService on * and a non-data key" "$d"; rm -rf "$d"
+
+# T-0062 G10: every decrypt-capable action spelling (claude-qa P1/P2), "*" resource (P3, R4), data key via a
+# local (P4, R4), jsonencode/heredoc policies (P5, R4), kms grants (R4), exception path (R5), key policy, condition.
+g10_stmt() { # g10_stmt <actions> <resources> [extra lines] -> a policy document appended to envs/staging/main.tf
+  printf '\ndata "aws_iam_policy_document" "probe" {\n  statement {\n    actions   = %b\n    resources = %b\n%b  }\n}\n' "$1" "$2" "${3:-}" >> "$d/envs/staging/main.tf"
+}
+d=$(fresh); g10_stmt '["kms:decrypt"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 lower-case kms:decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["KMS:Decrypt"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 upper-case KMS:Decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:De*"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 wildcard kms:De*" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:*crypt"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 wildcard kms:*crypt" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["*"]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 bare * action" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '[\n      "s3:GetObject",\n      "kms:Decrypt",\n    ]' '[module.platform.kms_data_key_arn]'
+expect 1 "G10 kms:Decrypt on a later line of a multi-line actions list" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Decrypt"]' '["*"]'
+expect 1 "G10 kms:Decrypt on resource * (data key policy delegates to IAM)" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Decrypt"]' '["arn:aws:kms:me-central-1:000000000000:key/*"]'
+expect 1 "G10 kms:Decrypt on a key/* ARN" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nlocals { dk = module.platform.kms_data_key_arn }\n' >> "$d/envs/staging/main.tf"; g10_stmt '["kms:Decrypt"]' '[local.dk]'
+expect 1 "G10 data key through a local alias" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Decrypt"]' '[module.platform.kms_data_key_arn]' '    condition {\n      test     = "StringNotEquals"\n      variable = "kms:ViaService"\n      values   = ["s3.me-central-1.amazonaws.com"]\n    }\n'
+expect 1 "G10 kms:ViaService under a negated test" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Decrypt"]' '[module.platform.kms_data_key_arn]' '    condition {\n      test     = "StringLike"\n      variable = "kms:ViaService"\n      values   = ["*"]\n    }\n'
+expect 1 "G10 kms:ViaService = *" "$d"; rm -rf "$d"
+
+d=$(fresh); g10_stmt '["kms:Decrypt"]' '[module.platform.kms_data_key_arn]' '    # condition { variable = "kms:ViaService" }\n'
+expect 1 "G10 kms:ViaService only in a comment" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "probe" {\n  statement {\n    not_actions = ["s3:*"]\n    resources   = [module.platform.kms_data_key_arn]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 not_actions (covers kms:Decrypt)" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_role_policy" "probe" {\n  role = "x"\n  policy = jsonencode({\n    Version   = "2012-10-17"\n    Statement = [{ Effect = "Allow", Action = "kms:Decrypt", Resource = module.platform.kms_data_key_arn }]\n  })\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 jsonencode inline role policy" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_policy" "probe" {\n  name   = "x"\n  policy = <<EOF\n{"Statement":[{"Effect":"Allow","Action":"kms:Decrypt","Resource":"*"}]}\nEOF\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 heredoc IAM policy" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "probe" {\n  source_policy_documents = [jsonencode({ Statement = [] })]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 jsonencode merged into a policy document" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_kms_grant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 kms grant with Decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|      identifiers = \["arn:${local.partition}:iam::${local.account_id}:root"\]|      identifiers = ["arn:${local.partition}:iam::${local.account_id}:root", "arn:${local.partition}:iam::${local.account_id}:role/x"]|' "$d/modules/platform/kms.tf"
+expect 1 "G10 data-key policy lets a non-root principal decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); mkdir -p "$d/modules/x/monitoring"
+printf 'data "aws_iam_policy_document" "probe" {\n  statement {\n    sid       = "BackupServiceDataKey"\n    actions   = ["kms:Decrypt"]\n    resources = [var.kms_data_key_arn]\n  }\n}\n' > "$d/modules/x/monitoring/backup.tf"
+expect 1 "G10 backup exception sid in another monitoring/backup.tf" "$d"; rm -rf "$d"
+
+# T-0062 round 2 (claude-security #114 B1-B3 + N1, claude-qa N1/N2/N4): brackets inside string values, identifier
+# block labels, documents merged into the key policy, not_principals, a foreign account root, an indexed data key,
+# a nullable log-group key. Each passed the guard at 20c4528.
+ins_after() { # ins_after <file> <sed address regex> <text with \n>: insert text after the matching line
+  local t; t="$(mktemp)"; printf '%b\n' "$3" > "$t"; sed -i "/$2/r $t" "$1"; rm -f "$t"
+}
+dk_hdr='^data "aws_iam_policy_document" "data_key" {$'
+dk_stmt() { # dk_stmt <principals block lines> [sid]: a decrypt statement for the data key policy, no ViaService
+  printf '  statement {\n    sid       = "%s"\n    actions   = ["kms:Decrypt"]\n    resources = ["*"]\n%s  }\n' "${2:-Probe}" "$1"
+}
+role_prin='    principals {\n      type        = "AWS"\n      identifiers = ["arn:aws:iam::000000000000:role/x"]\n    }\n'
+
+# B1: a bracket inside a string value must not end / merge a block
+d=$(fresh); printf '\nresource "aws_db_instance" "b1" {\n  identifier = "x"\n  tags = {\n    note              = "}"\n    storage_encrypted = true\n  }\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 required attribute only inside a map after a string with a bracket" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "probe" {\n  statement {\n    resources = [module.platform.kms_data_key_arn]\n    condition {\n      test     = "StringEquals"\n      variable = "aws:PrincipalTag/team"\n      values   = ["}"]\n    }\n    actions = ["kms:Decrypt"]\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 identity decrypt after a condition value with a bracket" "$d"; rm -rf "$d"
+
+d=$(fresh); ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt "$role_prin" 'A{')"'\n  statement {\n    sid       = "B"\n    actions   = ["kms:Encrypt"]\n    resources = ["*"]\n    principals {\n      type        = "AWS"\n      identifiers = ["arn:aws:iam::000000000000:role/x"]\n    }\n    condition {\n      test     = "StringEquals"\n      variable = "kms:ViaService"\n      values   = ["s3.me-central-1.amazonaws.com"]\n    }\n  }\n'
+expect 1 "G10 key-policy statement with a bracket in its sid followed by a ViaService statement" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|      sid       = "WatchBootstrapExecution"|      sid       = "WatchBootstrapExecution"\n      condition {\n        test     = "StringEquals"\n        variable = "aws:PrincipalTag/team"\n        values   = ["}"]\n      }|; s|      actions   = \["states:DescribeExecution"\]|      actions   = ["states:DescribeExecution", "states:UpdateStateMachine"]|' "$d/modules/platform/deploy_role.tf"
+expect 1 "G11 deploy role write action after a condition value with a bracket (dynamic content form)" "$d"; rm -rf "$d"
+
+# B2: identifier (unquoted) block labels
+d=$(fresh); printf '\nresource aws_kms_grant probe {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G10 kms grant with Decrypt, identifier labels" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|^resource "aws_kms_key" "data" {$|resource aws_kms_key data {|' "$d/modules/platform/kms.tf"
+ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt "$role_prin")"
+expect 1 "G10 data key declared with identifier labels, non-root decrypt in its policy" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource aws_db_instance b2 {\n  identifier = "x"\n}\n' >> "$d/modules/platform/database.tf"
+expect 1 "G6 database with identifier labels, unencrypted" "$d"; rm -rf "$d"
+
+# B3: documents merged into the key policy (two levels: source -> override)
+d=$(fresh); ins_after "$d/modules/platform/kms.tf" "$dk_hdr" '  source_policy_documents = [data.aws_iam_policy_document.data_key_l1.json]\n'
+printf '\ndata "aws_iam_policy_document" "data_key_l1" {\n  override_policy_documents = [data.aws_iam_policy_document.data_key_l2.json]\n}\ndata "aws_iam_policy_document" "data_key_l2" {\n%b}\n' "$(dk_stmt "$role_prin")" >> "$d/modules/platform/kms.tf"
+expect 1 "G10 non-root decrypt in a document merged into the key policy (two levels)" "$d"; rm -rf "$d"
+
+# claude-qa N1 / N2 / N4
+d=$(fresh); ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt '    not_principals {\n      type        = "AWS"\n      identifiers = ["arn:${local.partition}:iam::${local.account_id}:root"]\n    }\n')"
+expect 1 "G10 key policy not_principals root (= everyone else) may decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt '    principals {\n      type        = "AWS"\n      identifiers = ["arn:aws:iam::111122223333:root"]\n    }\n')"
+expect 1 "G10 key policy lets another account root decrypt" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "probe" {\n  statement {\n    actions   = ["kms:Decrypt"]\n    resources = [aws_kms_key.data[0].arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G10 indexed data key reference" "$d"; rm -rf "$d"
+
+# claude-security N1: a log-group key that can be null
+d=$(fresh); printf '\nresource "aws_cloudwatch_log_group" "n1l" {\n  name       = "x"\n  kms_key_id = local.logs_key\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G6 log group key from a local" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i '/  nullable    = false # guardrail G6: a log group key can never be null/d' "$d/modules/network/variables.tf"
+expect 1 "G6 log group key from a nullable variable" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nvariable "probe_key" {\n  type     = string\n  nullable = false\n  default  = null\n}\nresource "aws_cloudwatch_log_group" "n1v" {\n  name       = "x"\n  kms_key_id = var.probe_key\n}\n' >> "$d/modules/network/main.tf"
+expect 1 "G6 log group key from a variable with a default" "$d"; rm -rf "$d"
+
+# Neutral: brackets and escapes in strings, identifier labels on compliant blocks, a non-null key variable.
+d=$(fresh); printf '\nresource "aws_db_instance" "n4" {\n  identifier        = "x(1)"\n  storage_encrypted = true\n  tags = {\n    note = "a}b{c]["\n    tpl  = "$${literal}"\n  }\n}\nresource aws_cloudwatch_log_group n5 {\n  name       = "x[1]"\n  kms_key_id = aws_kms_key.logs.arn\n}\ndata aws_iam_policy_document n6 {\n  statement {\n    sid       = "Brackets{}"\n    actions   = ["kms:Decrypt"]\n    resources = ["*"]\n    condition {\n      test     = "StringEquals"\n      variable = "kms:ViaService"\n      values   = ["s3.${local.region}.amazonaws.com"]\n    }\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 0 "G6/G10 neutral: brackets in strings, identifier labels, ViaService statement" "$d"; rm -rf "$d"
+
+# T-0062 round 3 (claude-security #114 R1/R2, claude-qa N7): fail closed (G0) on text the rules cannot read.
+# R1: block headers canon() cannot parse (escape in a quoted label, non-ASCII identifier label)
+d=$(fresh); printf '\nresource "aws_kms\\u005fgrant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G0 kms grant with an escaped type label" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|^resource "aws_kms_key" "data" {$|resource "aws_kms_key" "d\\u0061ta" {|' "$d/modules/platform/kms.tf"
+ins_after "$d/modules/platform/kms.tf" "$dk_hdr" "$(dk_stmt "$role_prin")"
+expect 1 "G0 data key with an escaped name label, non-root decrypt in its policy" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource aws_kms_grant prob\303\251 {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G0 kms grant with a non-ASCII identifier label" "$d"; rm -rf "$d"
+
+# R2: Terraform file forms the rules never read (JSON syntax, override files merged into other files' blocks)
+d=$(fresh); printf '{"resource": {"aws_kms_grant": {"probe": {"key_id": "x", "grantee_principal": "x", "operations": ["Decrypt"]}}}}\n' > "$d/envs/staging/probe.tf.json"
+expect 1 "G0 kms grant in a .tf.json file" "$d"; rm -rf "$d"
+
+d=$(fresh); printf 'resource "aws_ecs_task_definition" "bootstrap_migrate" {\n  task_role_arn = "x"\n}\n' > "$d/modules/platform/bootstrap_override.tf"
+expect 1 "G0 bootstrap task role added by a *_override.tf file" "$d"; rm -rf "$d"
+
+d=$(fresh); printf 'data "aws_iam_policy_document" "deploy" {\n  statement {\n    actions   = ["ecs:RunTask"]\n    resources = ["*"]\n  }\n}\n' > "$d/modules/platform/override.tf"
+expect 1 "G0 deploy policy replaced by an override.tf file" "$d"; rm -rf "$d"
+
+d=$(fresh); printf 'resource "aws_db_instance" "tofu" {\n  identifier = "x"\n}\n' > "$d/modules/platform/probe.tofu"
+expect 1 "G0 OpenTofu-only .tofu file" "$d"; rm -rf "$d"
+
+# Neutral: header spellings canon() turns into the canonical form, and lines that start with a block keyword
+# but are not headers (attributes, list items).
+d=$(fresh); printf '\nresource"aws_db_instance""n8"{\n  identifier        = "x"\n  storage_encrypted = true\n}\ndata   aws_iam_policy_document   n9 {\n  source_policy_documents = [\n    data.aws_iam_policy_document.n10.json,\n  ]\n}\ndata "aws_iam_policy_document" "n10" {\n  dynamic   statement {\n    for_each = []\n    content {\n      actions   = ["s3:GetObject"]\n      resources = ["*"]\n      condition {\n        test     = "StringEquals"\n        variable = "aws:PrincipalTag/team"\n        values   = ["x"]\n      }\n    }\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 0 "G0 neutral: unspaced / identifier headers, keyword-led attributes and list items" "$d"; rm -rf "$d"
+
+# T-0062 round 4 (claude-security R3 = claude-qa Q1, security N-BOM): paths the `for f in $(tf_files)` loops split
+# or glob-expand, and a leading BOM. Each seed is the G10 (d) Decrypt grant (control: "G10 kms grant with Decrypt"
+# above fails G10). blind() requires FAIL G0 AND no FAIL from any other gate: that is the proof the pre-fix guard
+# (no G0 (c)/(d)) passed the seed, because no other rule saw the grant.
+grant='resource "aws_kms_grant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n'
+blind() { # blind <name> <dir>
+  expect 1 "$1" "$2"
+  if grep -qE '^FAIL G([1-9]|1[0-9]):' <<<"$out"; then failn=$((failn+1)); echo "FAIL $1: another gate saw the seed, so it does not prove the pre-fix miss"; echo "$out" | sed 's/^/     /'
+  else pass=$((pass+1)); echo "ok   $1: no rule but G0 saw it (pre-fix guard passed it)"; fi
+}
+d=$(fresh); printf "$grant" > "$d/envs/staging/a b.tf"
+blind "G0 kms grant in a file whose name has a space" "$d"; rm -rf "$d"
+
+d=$(fresh); mkdir -p "$d/envs/staging/x y"; printf "$grant" > "$d/envs/staging/x y/main.tf"
+printf '\nmodule "probe" {\n  source = "./x y"\n}\n' >> "$d/envs/staging/main.tf"
+blind "G0 kms grant in a module directory whose name has a space" "$d"; rm -rf "$d"
+
+# glob character: `mai[n].tf` expands to the existing main.tf, so the seeded file itself is never read
+d=$(fresh); printf "$grant" > "$d/envs/staging/mai[n].tf"
+blind "G0 kms grant in a file whose name has a glob character" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\xef\xbb\xbf'"$grant" > "$d/envs/staging/probe.tf"
+blind "G0 kms grant behind a UTF-8 BOM" "$d"; rm -rf "$d"
+
+d=$(fresh); mv "$d" "$d a"; expect 1 "G0 infra dir path has a space" "$d a"; rm -rf "$d a"
+
+# Neutral: names with every allowed punctuation (. _ -) in file and directory, compliant content.
+d=$(fresh); mkdir -p "$d/modules/platform/sub-dir_v2.x"
+printf 'resource "aws_db_instance" "n11" {\n  identifier        = "x"\n  storage_encrypted = true\n}\n' > "$d/modules/platform/probe-1_v2.x.tf"
+printf 'variable "n12" {\n  type = string\n}\n' > "$d/modules/platform/sub-dir_v2.x/main.tf"
+expect 0 "G0 neutral: . _ - in file and directory names" "$d"; rm -rf "$d"
+
+# T-0062 round 5 (claude-security R4, claude-qa N9): a module source that loads code from outside the files the
+# rules read. Each form is seeded with blind() (FAIL G0, no other gate): the pre-fix guard passed it. Where the
+# form can hold local code, that code is the same Decrypt grant as above.
+modcall() { # modcall <source> [file]: append a module call to envs/staging/main.tf (or the given file)
+  printf '\nmodule "probe" {\n  source = "%s"\n}\n' "$1" >> "${2:-$d/envs/staging/main.tf}"
+}
+d=$(fresh); mkdir -p "$d/envs/staging/.terraform/m"; printf "$grant" > "$d/envs/staging/.terraform/m/main.tf"
+modcall "./.terraform/m"
+blind "G0 kms grant in a module under a force-added .terraform directory" "$d"; rm -rf "$d"
+
+d=$(fresh); o="$d-outside"; mkdir -p "$o"; printf "$grant" > "$o/main.tf"
+modcall "../../../$(basename "$o")"   # envs/staging -> ../../ = the infra dir, one more = its parent
+blind "G0 kms grant in a module outside the infra dir (escaping ../ path)" "$d"; rm -rf "$d" "$o"
+
+d=$(fresh); o="$d-abs"; mkdir -p "$o"; printf "$grant" > "$o/main.tf"
+modcall "$o"
+blind "G0 kms grant in a module at an absolute path" "$d"; rm -rf "$d" "$o"
+
+d=$(fresh); printf '\nmodule "probe" {\n  source  = "terraform-aws-modules/kms/aws"\n  version = "3.1.0"\n}\n' >> "$d/envs/staging/main.tf"
+blind "G0 registry module source" "$d"; rm -rf "$d"
+
+d=$(fresh); modcall "git::https://example.com/probe.git?ref=v1"
+blind "G0 git module source" "$d"; rm -rf "$d"
+
+d=$(fresh); modcall "https://example.com/probe.zip"
+blind "G0 http(s) module source" "$d"; rm -rf "$d"
+
+d=$(fresh); modcall "s3::https://s3.amazonaws.com/probe/m.zip"
+blind "G0 s3 module source" "$d"; rm -rf "$d"
+
+# symlinked directory: the source path itself is a clean ./ path inside infra/, only the link escapes
+d=$(fresh); o="$d-linked"; mkdir -p "$o"; printf "$grant" > "$o/main.tf"; ln -s "$o" "$d/envs/staging/linked"
+modcall "./linked"
+blind "G0 kms grant in a module reached through a symlinked directory" "$d"; rm -rf "$d" "$o"
+
+d=$(fresh); o="$d-linkf"; mkdir -p "$o"; printf 'variable "n" {\n  type = string\n}\n' > "$o/v.tf"; ln -s "$o/v.tf" "$d/envs/staging/v.tf"
+expect 1 "G0 symlinked file under infra" "$d"; rm -rf "$d" "$o"
+
+d=$(fresh); printf '\nmodule "probe" { source = "../../modules/network" }\n' >> "$d/envs/staging/main.tf"
+expect 1 "G0 one-line module block" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nmodule "probe" {\n  version = "1.0.0"\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G0 module block without a source" "$d"; rm -rf "$d"
+
+d=$(fresh); modcall "../../modules/does-not-exist"
+expect 1 "G0 module source to a directory that does not exist" "$d"; rm -rf "$d"
+
+# Neutral: ./ and ../ sources (with . and .. components) to directories inside infra/, a module argument map.
+d=$(fresh); mkdir -p "$d/envs/staging/sub" "$d/modules/probe-mod_v2"
+printf 'variable "n13" {\n  type    = string\n  default = "x"\n}\n' > "$d/envs/staging/sub/main.tf"
+cp "$d/envs/staging/sub/main.tf" "$d/modules/probe-mod_v2/main.tf"
+printf '\nmodule "n13a" {\n  source = "./sub"\n}\nmodule "n13b" {\n  source = "../../modules/./platform/../probe-mod_v2"\n  n13    = "y"\n  providers = {\n    aws = aws\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 0 "G0 neutral: ./ and ../ module sources inside the infra dir" "$d"; rm -rf "$d"
+
+# G5 (security round 4, non-blocking): an auto-loaded *.tfvars.json tracked by git. Needs git (CI iac has it).
+if command -v git >/dev/null 2>&1; then
+  d=$(fresh); printf '{"aws_region": "us-east-1"}\n' > "$d/envs/staging/terraform.tfvars.json"
+  git -C "$d" init -q && git -C "$d" add -f envs/staging/terraform.tfvars.json
+  here_pwd="$PWD"; cd "$d" || exit 1
+  expect 1 "G5 tracked terraform.tfvars.json" "$d"
+  cd "$here_pwd" || exit 1; rm -rf "$d"
+else
+  echo "skip G5 tracked terraform.tfvars.json (git not installed here)"
+fi
+
+# R1/R2 proof that the G0 forms are real Terraform (review: "confirm with terraform validate"): same label and
+# file shapes on the built-in terraform_data resource (no provider download, no credentials). Runs where
+# terraform is installed (CI job iac); skipped elsewhere.
+hcl_proof() { # hcl_proof <name> <0|1 expected validate exit> <grep ERE that must be in the output, or ""> <dir>
+  local out got
+  out=$(terraform -chdir="$4" init -backend=false -no-color >/dev/null 2>&1 && terraform -chdir="$4" validate -no-color 2>&1); got=$?
+  [ "$got" -ne 0 ] && got=1
+  if [ "$got" = "$2" ] && { [ -z "$3" ] || grep -Eq "$3" <<<"$out"; }; then pass=$((pass+1)); echo "ok   terraform: $1"
+  else failn=$((failn+1)); echo "FAIL terraform: $1 (want validate exit $2, got $got)"; echo "$out" | sed 's/^/     /'; fi
+}
+if command -v terraform >/dev/null 2>&1; then
+  # R1: escaped labels are decoded (the references below only resolve if they are), non-ASCII identifiers and
+  # unspaced headers are accepted.
+  d=$(mktemp -d); printf 'resource "terraform_d\\u0061ta" "esc_type" {}\nresource "terraform_data" "pro\\u0062e" {}\nresource terraform_data prob\303\251 {}\nresource"terraform_data""tight"{}\noutput "o" {\n  value = [terraform_data.esc_type.id, terraform_data.probe.id, terraform_data.prob\303\251.id, terraform_data.tight.id]\n}\n' > "$d/main.tf"
+  hcl_proof "escaped / non-ASCII / unspaced block labels are valid and decoded" 0 "" "$d"; rm -rf "$d"
+  # R2: a .tf.json file and override files are loaded (their undeclared reference breaks validate).
+  for form in extra.tf.json x_override.tf override.tf; do
+    d=$(mktemp -d); printf 'resource "terraform_data" "x" {\n  input = "a"\n}\n' > "$d/main.tf"
+    case "$form" in
+      *.json) printf '{"output": {"j": {"value": "${var.r2_probe}"}}}\n' > "$d/$form" ;;
+      *) printf 'resource "terraform_data" "x" {\n  input = var.r2_probe\n}\n' > "$d/$form" ;;
+    esac
+    hcl_proof "$form is loaded by Terraform" 1 'r2_probe' "$d"; rm -rf "$d"
+  done
+else
+  echo "SKIP terraform proofs of the G0 forms: terraform not installed here (CI job iac runs them)"
+fi
+
 # T-0049 G11 bootstrap-migrate task.
 d=$(fresh); sed -i 's|{ name = "DB_MASTER_PASSWORD", valueFrom = .*|{ name = "DB_MASTER_PASSWORD", value = "x" },|' "$d/modules/platform/bootstrap.tf"
 expect 1 "G11 bootstrap master password as plain env" "$d"; rm -rf "$d"
