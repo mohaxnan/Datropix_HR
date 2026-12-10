@@ -7,7 +7,11 @@ Full map, error format and logging conventions: `ai-workspace/context/code-struc
 |------|-----------------|
 | `crates/kernel/` | Layer 0 pure shared types: money, IDs, dates, context, errors, clock, PII marker |
 | `crates/runtime/` | Layer 0 process runtime for bins only: env config, JSON logging + PII redaction, shutdown |
-| `bins/api/` | Axum HTTP server (`/health`, `/openapi.json`; business routes come later under `/v1/<module>`) |
+| `crates/access/` | Layer 1 permissions: today only the seam (`Principal`, `AccessControl`, deny-all default); roles come with T-0094 |
+| `crates/audit/` | Layer 1 append-only audit log: `record` in the caller's transaction, filtered reads (T-0092) |
+| `crates/identity/` | Layer 1 users, sessions, MFA (empty until T-0093) |
+| `crates/tenancy/` | Layer 1 company profile, legal entities, typed settings, feature flags (T-0092) |
+| `bins/api/` | Axum HTTP server (`/health`, `/openapi.json`, `/v1/tenancy/*`, `/v1/audit/events`) |
 | `bins/worker/` | Background job runner (skeleton; job loop arrives with the `jobs` crate) |
 | `crates/db/` | Layer 0 infra (claude-db, T-0009): pool, tenant transactions (RLS), migrate binary, test DB harness — see its README |
 | `migrations/` | Ordered SQL migrations `NNNN_<module>_<what>.sql`, embedded by `crates/db`; never edit a merged file |
