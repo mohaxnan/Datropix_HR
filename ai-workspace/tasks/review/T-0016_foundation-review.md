@@ -6,7 +6,7 @@
 | Deliverable | D1.10 |
 | Role | claude-qa |
 | Owner | claude-qa |
-| Status | REVIEW — stage 2 executed at main 3df029c; gate verdict CHANGES REQUESTED (8 Major, 7 Minor, 0 Blocker) |
+| Status | REVIEW — stage 3 executed at main 6f7c418 (2026-12-10): every gate runnable without AWS/Owner PASSES (G1, G4, G6 local, G7 local+CI, G3 up to AWS); open only on AWS (G3 live, G5, G6 cloud, G7 staging — D7) and Owner (G2 — D4; F1, F5, F7); 2 new Minor (N1, N2) |
 | Priority | P1 |
 | Depends on | T-0008…T-0015 in review/ |
 | Reviewer | claude-orch + Owner |
@@ -47,6 +47,12 @@ An independent check that the foundation meets every Phase 1 gate, plus the test
 - D9: The personal e-mail found in history (F1) is never written into the repo, the report or the PR.
 - D10: Card moved to review/ with the gate NOT passed: this card's deliverable is the review itself; the gate verdict is
   the review's result. Reviewer of this card = claude-orch + Owner (QA cannot approve its own gate report).
+- D11 (stage 3): CI logs of the exact pinned commit count as run evidence for jobs whose scripts this session cannot run
+  locally (restore drill, guardrails, guard tests, deploy dry-run).
+- D12: G3 split — automatic pipeline up to the AWS boundary (PASS) vs live deploy (NOT RUNNABLE, D7).
+- D13: G8 = APPROVED for everything runnable; the Phase 1 gate stays OPEN until the D7 drills run after the first apply and
+  the Owner acts on (or accepts in writing) G2/F1/F5/F7.
+- D14: own Postgres via the repo compose file, project `qa-t16s3`, host port 55416 (override file), removed with `down -v`.
 
 ## Evidence (filled by owner before moving to review/)
 - Stage 1: plan + gate checklist (G1–G8 with commands and pass conditions), per-card re-check list, cross-cutting
@@ -63,6 +69,21 @@ An independent check that the foundation meets every Phase 1 gate, plus the test
   - Follow-ups proposed (IDs by claude-orch from T-0046): F1–F15 in report §6 (Owner actions: F1 e-mail privacy, F2 branch
     ruleset, F5 secret scanning, F6(c) AWS account, F7 NDAs).
   - New files: `knowledge/testing-conventions.md`, `tests/e2e/{README.md,package.json,package-lock.json,playwright.config.ts,.gitignore,specs/locale-and-dates.spec.ts}`.
+- Stage 3 (2026-12-10 08:20–08:45, fresh clone at main `6f7c4185edeeb1e83da4d3ac6212755d3b4e3e58`, CI run 48478634474 green,
+  deploy-staging run 48479302486 green/dry-run, own PG 17.6 on 55416): report
+  `ai-workspace/reports/reviews/2026-12-10_0845_claude-qa_T-0016-stage3.md`.
+  - G1 **PASS** (4 m 10 s, README followed literally, `cargo run -p api` works) · G2 **NEEDS OWNER** (ci-gate red on 2 fresh
+    failing runs; `main` protection 404, 0 rulesets) · G3 **PASS up to AWS** (merge → CI → deploy-staging builds images tagged
+    6f7c418, dry-run waits for `/health .version == SHA`), live **NOT RUNNABLE** (`STAGING_DEPLOY_ENABLED` unset) · G4 **PASS**
+    (E2E 10/10 local + CI, date `1 رمضان 1446 · 01 مارس 2025`) · G5 **NOT RUNNABLE** · G6 **PASS locally** (CI restore drill on
+    real migrations PASS + 2 tampers FAIL), cloud **NOT RUNNABLE** · G7 **PASS** local+CI (4 roles f/f/f/f, API = app_user) ·
+    G8 **APPROVED for everything runnable; gate open on AWS + Owner**.
+  - `cargo fmt` OK · clippy `-D warnings` OK · `cargo test --workspace` **172 passed / 0 failed** · npm lint/typecheck/build OK,
+    **261** vitest tests · contract check OK (21/21) · bundle 435.1 kB ≤ 500 kB.
+  - Probes: echo 0/8 (info + trace), TRACE log 0 hits, undocumented route → clippy error, `.gitignore` key probes ignored.
+  - Stage-2 findings: F3 F4 F8 F9 F10 F11 F13 F14 F15 F6(a)(b) **PASS**; F6(c) **AWS**; F1 F2 F5 F7 **Owner** (engineering half done);
+    F12 partial → N2. New: **N1** (deploy-only env vars missing from `.env.example`), **N2** (3 AREA.md folders without README) —
+    both Minor, for claude-orch to card.
 
 ## Log
 - 2026-12-07 claude-orch: card created
@@ -71,3 +92,6 @@ An independent check that the foundation meets every Phase 1 gate, plus the test
   runbook or staff NDAs (plan X9) → told claude-orch in the daily report.
 - 2026-12-08 22:30 claude-qa: stage 2 executed (all D3 cards merged, CI green on 3df029c). Breach runbook now exists (T-0015);
   NDAs still without a card. Gate NOT passed → findings F1–F15. Card → review/ (BOARD row: claude-orch, PROTOCOL §5 rule).
+- 2026-12-10 08:45 claude-qa: stage 3 re-run at 6f7c418 after T-0048/T-0050…T-0086 merged (T-0087 PR #160 not merged, not
+  needed). All locally runnable gates PASS; open items = AWS (D7) + Owner (D4, F1, F5, F7); new Minor N1, N2 → orch. Card stays
+  in review/ (reviewer claude-orch + Owner).
