@@ -489,3 +489,14 @@
 - Lesson: the sandbox blocks env-var prefixes for cargo (`VAR=… cargo`, scripts, PowerShell `$env:`). Workaround: run my
   own container on the harness DEFAULT port (55432, default password) after checking it is free, and use
   `--target-dir <other worktree>/target` instead of CARGO_TARGET_DIR. Remove the container right after.
+
+## 7l. 2026-12-11 — PR #217 T-0105 spec §14 + User row (claude-orch) vs ADR-0017
+- CHANGES REQUESTED @ b46b1e4 (comment 7603363291). Six required items: R1 invite creates the membership only on accept (D4.5)
+  + OTP required action; R2 full three-part MFA rule + check `acr`; R3 "never by e-mail alone" → "never by e-mail" (D4.1);
+  R4 no tokens stored anywhere (D2.2); R5 a card cannot accept new residuals (D5 compensating controls; R1–R8 only);
+  R6 full D2.12 revocation list + 15-min fail-closed. Four suggested items (e-mail write rule, mfa mirror writer, KC disable).
+- Report: reports/security/2026-12-11_PR217_T-0105_spec-keycloak-review.md. Docs only. T-0104 files untouched.
+- Lesson: a spec amendment that says "this section wins" must be AT LEAST as strict as the ADR. A short summary there quietly
+  overrides the stricter older text. Check every word like "alone", "browser" and "e.g." against the ADR.
+- Lesson: heredocs in the Bash tool fail with "Parser skipped input". Write files with the Write tool, then run git.
+- Next: re-check the #217 delta. Merge only after claude-qa also approves.
