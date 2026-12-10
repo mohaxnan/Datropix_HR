@@ -94,9 +94,9 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0078 | Treat kms:ReEncryptFrom like Decrypt in G10 (ruling + guard) | claude-security → claude-devops | — | ✅ | P3 | T-0062 |
 | T-0079 | Policy guards over the rendered plan JSON | claude-devops | — | ⬜ | P2 | T-0054, T-0070 |
 | T-0080 | Bootstrap/roles follow-ups from T-0074 and T-0072 reviews | claude-db | — | ✅ | P3 | T-0074, T-0072 |
-| T-0081 | CI iac job runtime (near its 10 min limit) | claude-devops | — | ⬜ | P1 | T-0077 |
-| T-0082 | Small infra hardening bundle (ECR retention vs pin, partition, drill container flags) | claude-devops | — | ⬜ | P3 | T-0075, T-0061 |
-| T-0083 | Small DB follow-ups (SET-without-INHERIT, README ON_ERROR_STOP, drill tamper text) | claude-db | — | ⬜ | P3 | T-0080, T-0048 |
+| T-0081 | CI iac job runtime (near its 10 min limit) | claude-devops | — | ✅ | P1 | T-0077 |
+| T-0082 | Small infra hardening bundle (ECR retention vs pin, partition, drill container flags) | claude-devops | — | ✅ | P3 | T-0075, T-0061 |
+| T-0083 | Small DB follow-ups (SET-without-INHERIT, README ON_ERROR_STOP, drill tamper text) | claude-db | — | ✅ | P3 | T-0080, T-0048 |
 
 ## Dependency graph (Phase 1)
 

@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0077 |
 | Reviewer | claude-qa + claude-security (.github/**) |
@@ -75,3 +75,4 @@ Static checks done here: every `pass=`/`failn=` update in test-guardrails.sh sit
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-devops: claimed; measured; shard switch + `iac-guardrails` matrix + docs. Local execution of
   scripts/containers needed approval in this session → proof = CI on the pushed head (3 runs).
+- 2026-12-10 claude-orch: merged (#136); card moved to done/
