@@ -17,7 +17,9 @@ const MAINTENANCE_CHECK_SQL: &str = include_str!("../bootstrap/maintenance_check
 
 /// Fixed synthetic names (static SQL only); removed at the start and at the end. One statement each:
 /// DROP DATABASE cannot run inside the implicit transaction of a multi-statement query.
-const CLEANUP: [&str; 6] = [
+const CLEANUP: [&str; 7] = [
+    // T-0083: the third role of step 4b' (DROP ROLE also drops its memberships).
+    "DROP ROLE IF EXISTS t0083_ops",
     // T-0080 mutations (a REVOKE of a membership that does not exist is only a WARNING).
     "REVOKE pg_read_all_data FROM app_migrator;
      REVOKE pg_write_all_data FROM app_definer;
@@ -275,6 +277,79 @@ async fn a_createrole_createdb_master_runs_the_bootstrap_sql_and_every_failure_i
         exec(&mut conn, restore).await.unwrap();
         as_master(&mut conn, ROLES_SQL).await.unwrap();
     }
+
+    // 4b'. (T-0083, security S1 on #129) SET without INHERIT on app_definer / app_migrator held by ANOTHER
+    //      role lets it `SET ROLE` and act as the owner (replace definer functions, change policies): fails
+    //      the run for the master and for a superuser. A membership with neither SET nor INHERIT stays
+    //      allowed (positive control); SET held by the admin running the file itself is allowed (the
+    //      temporary grant of app_database.sql), but not when someone else runs it.
+    exec(&mut conn, "CREATE ROLE t0083_ops NOLOGIN")
+        .await
+        .unwrap();
+    for (wrong, restore) in [
+        (
+            "GRANT app_definer TO t0083_ops WITH INHERIT FALSE, SET TRUE",
+            "REVOKE app_definer FROM t0083_ops",
+        ),
+        (
+            "GRANT app_migrator TO t0083_ops WITH INHERIT FALSE, SET TRUE",
+            "REVOKE app_migrator FROM t0083_ops",
+        ),
+        (
+            "GRANT app_definer TO t0083_ops WITH ADMIN TRUE, INHERIT FALSE, SET TRUE",
+            "REVOKE app_definer FROM t0083_ops",
+        ),
+    ] {
+        exec(&mut conn, wrong).await.unwrap();
+        assert_eq!(
+            as_master(&mut conn, ROLES_SQL).await,
+            Err("0LP01".into()),
+            "`{wrong}` must make roles.sql fail for the master"
+        );
+        assert_eq!(
+            exec(&mut conn, ROLES_SQL).await,
+            Err("0LP01".into()),
+            "`{wrong}` must make roles.sql fail for a superuser"
+        );
+        exec(&mut conn, restore).await.unwrap();
+        as_master(&mut conn, ROLES_SQL).await.unwrap();
+        exec(&mut conn, ROLES_SQL).await.unwrap();
+    }
+    // Positive control: the same third role WITHOUT SET (and without INHERIT) passes for both.
+    exec(
+        &mut conn,
+        "GRANT app_definer, app_migrator TO t0083_ops WITH INHERIT FALSE, SET FALSE",
+    )
+    .await
+    .unwrap();
+    as_master(&mut conn, ROLES_SQL).await.unwrap();
+    exec(&mut conn, ROLES_SQL).await.unwrap();
+    exec(&mut conn, "REVOKE app_definer, app_migrator FROM t0083_ops")
+        .await
+        .unwrap();
+    // The admin's own SET (e.g. left behind by an older app_database.sql run): fine for that admin,
+    // refused for anyone else running the file.
+    exec(
+        &mut conn,
+        "GRANT app_migrator TO t0074_rds_master WITH INHERIT FALSE, SET TRUE GRANTED BY t0074_rds_master",
+    )
+    .await
+    .unwrap();
+    as_master(&mut conn, ROLES_SQL).await.unwrap();
+    assert_eq!(
+        exec(&mut conn, ROLES_SQL).await,
+        Err("0LP01".into()),
+        "the master's SET membership must make roles.sql fail for a superuser"
+    );
+    exec(
+        &mut conn,
+        "REVOKE app_migrator FROM t0074_rds_master GRANTED BY t0074_rds_master",
+    )
+    .await
+    .unwrap();
+    assert_eq!(master_in_migrator(&mut conn).await, ADMIN_ONLY);
+    as_master(&mut conn, ROLES_SQL).await.unwrap();
+    exec(&mut conn, ROLES_SQL).await.unwrap();
 
     // 4c. roles.sql switches createrole_self_grant off for its session (security N2): with `inherit` a
     //     non-superuser admin would inherit every role it creates.

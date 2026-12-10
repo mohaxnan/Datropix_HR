@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-10
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-11
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -47,7 +47,7 @@
 - 2026-12-09 evening: T-0048 restore drill (PR #52) is run in CI by claude-devops' job `restore-drill` (T-0061, PR #103,
   stacked on #52). I SIGNED OFF #103 @ 6d0503c (record: reports/reviews/2026-12-09_2030_claude-db_T-0061-area-signoff.md).
   Any change to migrations / roles.sql / the drill now runs the drill in CI; the CI tampers depend on `demo_notes`
-  and on my drill.sh `fail` strings (`fingerprints differ`, `<table>: N rows visible with no tenant set`) — keep them stable.
+  and on my drill.sh `fail` strings (`fingerprints differ`, `<table>: rows visible with no tenant set (N)` since T-0083) — keep them stable.
 - 2026-12-10 late: **T-0074 in REVIEW** (branch `claude-db/t0074-roles-rds-master`, worktree `C:\dev\Datropix_HR-wt\claude-db-t0074`):
   roles.sql works for a CREATEROLE/CREATEDB non-superuser master (names attributes only when wrong + read-back assert,
   ADMIN check, `postgres` REVOKE only as owner else WARNING, fails if admin loses CONNECT on postgres); new
@@ -56,6 +56,10 @@
 - 2026-12-10 (T-0080, REVIEW, branch `db/T-0080-bootstrap-role-checks`, worktree `claude-db-t0080`): roles.sql
   resets `createrole_self_grant`, asserts memberships (allow-list, 0LP01); new `bootstrap/maintenance_check.sql`
   read by bootstrap-migrate step `roles` → fixed `roles: warning (...)` line; tests steps 4b–4d; drill PASS.
+- 2026-12-11 (T-0083, REVIEW, branch `feat/t0083-db-small-followups`, worktree `claude-db-t0083`): roles.sql
+  membership assert also rejects SET (any INHERIT) of a non-app role in an app role unless member = current_user
+  (security S1 #129); test step 4b' + mutation proof; db README ON_ERROR_STOP rule; drill.sh fail text now
+  `<table>: rows visible with no tenant set (N)`. Issues → devops (ci.yml narrow tamper text), backend (README flag).
 - Known limits: stale `running` job claims never recovered (Phase 2); `TestDb::url_as` doesn't percent-encode the password;
   roles.sql not yet tried on a LIVE RDS master (staging checks in db README "RDS master"); `membership_roles.role_code` free text until Phase 2 roles catalog.
 
@@ -149,6 +153,12 @@
 - A server WARNING/NOTICE is invisible to bootstrap-migrate (no notice handler): anything a human must see needs a
   read-only check query + a fixed step line, not RAISE WARNING.
 - CI does not run bootstrap-migrate `tests/acceptance.sh`; ask claude-qa when a change could affect its output.
+- SET without INHERIT is still full power: `SET ROLE` follows set_option whatever inherit says (T-0083). A
+  membership assert must look at set_option too, not only inherit_option.
+- A failed bootstrap_master run leaves its synthetic roles behind → the harness's superuser roles.sql then
+  fails 0LP01 for every test; drop them (`DROP ROLE t0083_ops`) before re-running.
+- Sandbox 2026-12-11: drill runs via `docker compose -p <mine> -f <scratch>/drill.yml run --rm drill` (postgres
+  image, entrypoint `sh /drill/drill.sh`, tamper env in the yml); `$?`, `${…}` and redirections are blocked.
 - Release policy (T-0069 sign-off, `backend/migrations/README.md`): forward only, expand/contract (N-1 code runs on
   schema N), never delete/edit a merged migration even in a revert; app rollback = roll forward.
 
@@ -185,3 +195,5 @@
   Test DB on default :55432 (testing.rs DEFAULT_ADMIN_URL) avoids env-var prefixes the sandbox blocks.
 - 2026-12-10: T-0080 (security notes #123 N1–N4 + #120); worktree claude-db-t0080; minimal lib.rs change OK, avoid
   target.rs (T-0076); push once; no BOARD edit; no merge; no AWS. Done → REVIEW.
+- 2026-12-11: T-0083 (S1 SET membership, README ON_ERROR_STOP, drill tamper text); worktree claude-db-t0083; don't
+  touch run.sh (T-0082); push once; no merge. Done → REVIEW (qa + security).

@@ -84,7 +84,9 @@ psql "<admin URL, from the secret store>" -v ON_ERROR_STOP=1 -f backend/crates/d
 psql "<admin URL>" -tAc "SELECT rolname, rolconfig FROM pg_roles WHERE rolname IN ('app_user','app_worker') ORDER BY 1"
 ```
 Local Docker: `docker compose -f infra/docker/docker-compose.yml exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /bootstrap/roles.sql`
-(or wipe with `down -v`). Staging/production: the one-off bootstrap task (issue `2026-12-09_0100`) runs it; the
+(or wipe with `down -v`). **Always pass `-v ON_ERROR_STOP=1`** when psql runs a bootstrap file: without it psql
+goes on after a failed check (e.g. the 42501 / 0LP01 `RAISE`), runs the later statements, and exits 0 — a
+failed run would look like a success. (bootstrap-migrate stops at the first error by itself.) Staging/production: the one-off bootstrap task (issue `2026-12-09_0100`) runs it; the
 infra runbooks (claude-devops) link here.
 
 ## RDS master (non-superuser admin, T-0074)
@@ -108,6 +110,9 @@ and by the bootstrap-migrate image acceptance test, section 8; no live RDS was u
   on any membership other than: app_migrator in app_definer (SET, no INHERIT, no ADMIN), and a
   non-inheriting membership of another role (the admin) in an app role. So no app role sits in
   `rds_superuser` / `pg_*` / another app role, and no admin silently inherits app_migrator's rights.
+  SET on an app role (T-0083) is allowed only for the admin that runs the file: another role holding
+  `SET TRUE` (even `INHERIT FALSE`) could `SET ROLE app_definer` and replace every definer function, so
+  it fails the run too. Its fix: `REVOKE app_definer FROM <role>` (or re-grant `WITH SET FALSE`).
 - **Accepted risk** (security N4 on PR #123): the master keeps ADMIN on all four roles (PG16+ implicit grant
   to the creator) and can therefore always grant itself SET on them. That is the RDS admin model; it is
   limited to the master's secret (Secrets Manager, bootstrap task only), not removable without a superuser.
