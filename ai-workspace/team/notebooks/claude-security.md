@@ -359,3 +359,9 @@
   prod alert hold. N2: further G13 text-guard residuals (same class, not blocking), folded into T-0079; handed to
   orch. Static reading only (probe run not approved). Detail: private 6c62092.
 - Lesson: test every form the normaliser skips, not only the ones it rewrites.
+- 2026-12-11: **#173 T-0090 delta SIGNED OFF @ d0ba796** (comment 7594149331), conditional on CI green at that
+  head. R1 (role_code composite FK, VALID, indexed; delete of code-only-assigned role refused) and R2 (card
+  refresh, D9 company profile = tenant rows / no definer, D10 T-0040 map) closed. Devops re-sign-off for the
+  drill seed still open. N7 → T-0094.
+- Lesson: a 3-column FK with a nullable column (MATCH SIMPLE) leaves the other columns unchecked; ask for a
+  separate FK on the always-present columns.
