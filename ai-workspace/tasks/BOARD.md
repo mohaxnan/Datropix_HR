@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0081**
+Next free ID: **T-0084**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -88,12 +88,15 @@ Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. �
 | T-0072 | Bootstrap/migrate image built with the release (unblocks T-0069 guard) | claude-backend (+ claude-devops) | — | ✅ | P1 | T-0052, T-0069 |
 | T-0073 | T-0069 follow-ups (guard test gaps, hash scope, naming) | claude-devops | — | ⬜ | P3 | T-0069 |
 | T-0074 | roles.sql + app DB ownership work with a non-superuser RDS master (blocks first RDS bootstrap) | claude-db | — | ✅ | P1 | T-0072, T-0049 |
-| T-0075 | Bootstrap-migrate image to ECR (repo, artifact, push; CI acceptance run) | claude-devops | — | ⬜ | P1 | T-0072, T-0053 |
-| T-0076 | bootstrap-migrate refuses system databases as the target | claude-backend | — | ⬜ | P3 | T-0072 |
-| T-0077 | IaC text-guard follow-ups (deploy-role attachments, managed-policy ARNs, tftest modules, G0 locale) | claude-devops | — | ⬜ | P2 | T-0062, T-0067 |
-| T-0078 | Treat kms:ReEncryptFrom like Decrypt in G10 (ruling + guard) | claude-security → claude-devops | — | ⬜ | P3 | T-0062 |
+| T-0075 | Bootstrap-migrate image to ECR (repo, artifact, push; CI acceptance run) | claude-devops | — | ✅ | P1 | T-0072, T-0053 |
+| T-0076 | bootstrap-migrate refuses system databases as the target | claude-backend | — | ✅ | P3 | T-0072 |
+| T-0077 | IaC text-guard follow-ups (deploy-role attachments, managed-policy ARNs, tftest modules, G0 locale) | claude-devops | — | ✅ | P2 | T-0062, T-0067 |
+| T-0078 | Treat kms:ReEncryptFrom like Decrypt in G10 (ruling + guard) | claude-security → claude-devops | — | ✅ | P3 | T-0062 |
 | T-0079 | Policy guards over the rendered plan JSON | claude-devops | — | ⬜ | P2 | T-0054, T-0070 |
-| T-0080 | Bootstrap/roles follow-ups from T-0074 and T-0072 reviews | claude-db | — | ⬜ | P3 | T-0074, T-0072 |
+| T-0080 | Bootstrap/roles follow-ups from T-0074 and T-0072 reviews | claude-db | — | ✅ | P3 | T-0074, T-0072 |
+| T-0081 | CI iac job runtime (near its 10 min limit) | claude-devops | — | ⬜ | P1 | T-0077 |
+| T-0082 | Small infra hardening bundle (ECR retention vs pin, partition, drill container flags) | claude-devops | — | ⬜ | P3 | T-0075, T-0061 |
+| T-0083 | Small DB follow-ups (SET-without-INHERIT, README ON_ERROR_STOP, drill tamper text) | claude-db | — | ⬜ | P3 | T-0080, T-0048 |
 
 ## Dependency graph (Phase 1)
 
