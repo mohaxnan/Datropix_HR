@@ -9,6 +9,8 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12: #174 (T-0098) APPROVE @ 37f7f3a, waits for the Owner (STATUS #27). #175 merged 94526a6. Review
+  `reports/reviews/2026-12-12_0030_claude-qa_PR174-r2_PR175.md`. Scratch worktrees `-wt/qa-r2`, `-wt/qa-merge` (removable).
 - 2026-12-11: PR #117 (T-0068 cargo-deny) merged by me (1a90260); PR #118 (T-0059) CHANGES REQUESTED @ 60895438, base now
   main — re-check at devops' next head with claude-security; review `reports/reviews/2026-12-11_0200_claude-qa_T-0068-T-0059.md`.
   Session sandbox: `git -C` on worktrees under `C:\dev\Datropix_HR-wt\` are blocked → use `C:\dev\Datropix_HR\.claude\worktrees\`.
@@ -567,3 +569,6 @@
   (Owner accepts). Result: CHANGES REQUESTED @ af0cad9 — F1 no tenant-switch/rotation door, F2 idle timeout has no
   column/door, F3 password_change needs mfa_ok + keep_token_hash, F4 no first-key provisioning door, F5 G6 ledger
   must live outside the restored DB; N1–N3 minor. Review file on `review/2026-12-11-qa-pr174`. Re-check F1–F5 only.
+- 2026-12-12: delta re-check #174 @ 37f7f3a (no merge — Owner accepts); review orch #175 → merge if green and sane.
+  Result: #174 APPROVE (N4 ledger pending/confirmed, N5 touch per request → T-0091/T-0093/DSR); #175 APPROVE →
+  merged 94526a6; r1 (STATUS #28 option C = A1.8 wording) + r2 (T-0093 AC-S2 dropped) → orch.
