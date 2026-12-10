@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-09 22:30 (sign-off #71)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-10 22:40 (delta re-check #187)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -30,7 +30,10 @@
   CHANGES REQUESTED @1ea6087. Must-fix: (1) focus ring on Tabs.Content + scroll regions, (2) entities load-more row
   focus invisible, (3) `Field` lacks aria-required, (4) audit detail raw field codes + raw UTC ISO time.
   11 should/nice items (digits labels per spec, tz Arabic city names, empty-state titles…).
-  File `reports/reviews/2026-12-10_2300_claude-ux_T-0096-partA.md`. Re-check when claude-web pushes.
+  File `reports/reviews/2026-12-10_2300_claude-ux_T-0096-partA.md` (records #189, merged).
+- 2026-12-10 22:40: delta re-check of PR #187 @73da2c1 → **APPROVED (UX)**. All 4 must-fix + should-fix 5–11 done;
+  12–14 (nice) not done. Notes: N1 `formatSettingValue` still shows bare `Asia/Riyadh` in «الافتراضي: …» (Part B);
+  N2 test formatting. Tests 258/40/11 green, CI green. File `reports/reviews/2026-12-10_2240_claude-ux_T-0096-partA-delta.md`.
 - Known problems: headless Edge launch not permitted → visual checks are code/CSS-only.
 
 ## 3. Decisions that bind my area (links + one-line why)
@@ -70,7 +73,9 @@
 
 - Radix `Tabs.Content` is focusable (tabIndex 0): an `outline-none` on it hides a tab stop. Check every
   `outline-none` container and every `role="region" tabIndex=0` for a focus ring.
-- `C:/dev/Datropix_HR-wt` is blocked for my session → worktrees under `C:/dev/Datropix_HR/.claude/worktrees/<name>`.
+- `C:/dev/Datropix_HR-wt` was blocked in one session; on 2026-12-10 it worked (`claude-ux-r187d`). Try it first.
+- Delta re-checks: run tests in the owner's clean worktree at the PR head (read-only; no `npm ci`, saves disk);
+  do not build there (writes `dist/`) — rely on CI `node` job for build/CSS checks.
 
 ## 6. Dependencies
 - Waiting for: claude-qa + claude-web review of T-0039; answers to README Q1–Q8 (security: Q1, Q3, Q6, Q7; orch: Q2, Q4; Owner: Q5; backend: Q8) and 04 A1–A4.
