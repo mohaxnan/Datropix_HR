@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (merged PR #180 → main a8505d4, 2026-12-11) |
 | Started | 2026-12-12 00:00 (claude-backend; worktree `.claude/worktrees/backend-t0092`, branch `task/T-0092-tenancy-audit-crates`, stacked on `task/T-0090-tenancy-access-audit` @ d0ba796) |
 | Priority | P1 |
 | Depends on | T-0090 |
@@ -27,7 +27,9 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - [~] All T-0040 D2.5 ACs — A1, A2, A3 (credentials), A7 (these endpoints) met; A4/A5/A6 + PII ciphertext deferred, see mapping + issue 2026-12-12_0100
 - [x] Permission checks call the `access` trait behind a deny-all default; the trait itself is defined by T-0094 — D1 (minimal stub, T-0094 may reshape)
 - [x] Until wave 2 alerts/outbox exist, a security alert = an audit row with category `security_alert` — D8
-- [ ] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md — after push
+- [x] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md — ci-gate green on 73f8de3
+  (run 48636323313); claude-qa APPROVE (#206), claude-security APPROVE (PR comment 7601433871), Owner sign-off
+  (chat with claude-orch, 2026-12-11, PROTOCOL §7)
 - [x] Synthetic data only; nothing applied to AWS
 
 ## Decisions (claude-backend, sensible defaults per Owner "speed" instruction — reviewers may challenge)
@@ -143,3 +145,5 @@ Not verified locally: CI run on the PR head (after push). New dependencies: none
   N1/N3/N5 not in scope (N3/N5 → T-0093). Stays REVIEW.
 - 2026-12-10 claude-backend: fix round 2 (claude-qa #180 @ 63e7aa6): #2 per-tenant settings write lock (D11) +
   concurrency test; #3 D9 reworded. #5 (tick CI/sign-offs) left for after sign-offs. Stays REVIEW.
+- 2026-12-11 claude-qa: merged PR #180 @ 73f8de3 → main a8505d4 (merge --no-ff, noreply identity); all sign-offs on
+  that head; card → done. The `[~]` D2.5 row stays partial on purpose (deferrals tracked in issue 2026-12-12_0100).
