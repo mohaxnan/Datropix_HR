@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 (r3): #180 T-0092 delta @ 73f8de3 **APPROVE**. #2 write skew fixed with a per-tenant
+  `pg_advisory_xact_lock` in `load_stored_for_update` (the only writer entry for settings and profile), plus a
+  deterministic test (waits for 2 lock waiters in pg_locks). #3 D9 reworded. #5 tick at merge. Evidence: CI run
+  48636323313, tenancy_db 8/8 on PG. Local cargo needs approval in this session. Not merged: Owner sign-off pending;
+  security APPROVE is on 63e7aa6, so check its delta on 73f8de3. Review `reports/reviews/2026-12-11_qa_PR180_T-0092_r3.md`.
 - 2026-12-12 (f): PR #196 T-0094 access crate **CHANGES REQUESTED @ d168cd4**. Ran full `cargo test --workspace` on
   own PG (`qa-pr196-pg`, 127.0.0.1:55487): green, incl. access_db 7, access_api 2, permission_matrix 4. F1 owner role
   scope-blind → lockout, reproduced by a probe (= security S1; detail private reviews/…PR196-probe.md); F2 no CI (PR
@@ -408,9 +413,8 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
-00. (2026-12-12) PR #180 (T-0092): CHANGES REQUESTED @ 9ae6fcf (1 idle 5–60 G4 blocking, 2 settings write skew
-   should-fix, 3–5 minor; reports/reviews/2026-12-12_1400_claude-qa_PR180_T-0092.md). Re-check new head; merge only with
-   my APPROVE + security SIGNED OFF same head + ci-gate + Owner sign-off (PROTOCOL §7). Remove container
+00. (2026-12-11) PR #180 (T-0092): my APPROVE @ 73f8de3. Merge only when ALL of these are on the same head: my
+   APPROVE, security SIGNED OFF, ci-gate green and Owner sign-off (PROTOCOL §7). If the head moves, run a delta check. Remove container
    `docker rm -f qa-t0092-pg` and worktree `qa-t0092` when done.
 0. (2026-12-11) Re-check PR #174 (T-0098) F1–F5 at claude-security's next head; then T-0091/T-0093 may start.
 000000000000000000. (2026-12-11) Phase 2 wave 1: when T-0090 (db) and T-0097 (security) reach review, check them
