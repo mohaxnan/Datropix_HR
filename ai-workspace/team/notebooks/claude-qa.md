@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 23:00: #187 T-0096 part A (claude-web, stacked on #180) **CHANGES REQUESTED @ 73da2c1** — F1 must-fix:
+  audit "load more" stale response overwrites a newly filtered list (reproduced with a Vitest probe; same pattern in
+  LegalEntitiesPanel); F2 flaky routing test (lazy page vs 1 s findBy); F3 E2E deferral not recorded; F4–F6 minor/nits.
+  ci-gate green, ux APPROVED (#192). Review reports/reviews/2026-12-12_2300_PR-187_T-0096-partA_qa.md; records branch
+  review/2026-12-12-qa-pr187. Not merged (after #180). Lesson: Playwright `screenshot({path})` is relative to the
+  PROCESS cwd → running `npm --prefix tests/e2e exec playwright` from the main checkout wrote test-results/ there
+  (cleaned). Run e2e probes with cwd = the worktree, or use testInfo.outputPath(). Card it for locale-and-dates.spec.ts.
 - 2026-12-10 (e): #186 T-0101 research **APPROVE @ 36482fc** + squash-merged 225a58a (sources spot-checked via gh api;
   card left in review/ for orch + Owner). #183 T-0100 **APPROVE @ 9cbc157** + squash-merged 135030d (security
   notebook conflict, both kept); card → done/. #180 T-0092 delta @ 63e7aa6 **CHANGES REQUESTED**: B1 + AC-A2 fixed,
