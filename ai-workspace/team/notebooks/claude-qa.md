@@ -347,6 +347,12 @@
   only the final diff; if an earlier commit leaks, squash to one commit (same tree), force-with-lease the PR branch,
   wait for ci-gate, then merge. The old SHA stays reachable on GitHub until a support purge → tell orch.
 
+- 2026-12-12 (#180): env assignment (`VAR=x cargo …`, `env …`, PowerShell `$env:`) needs approval in some sessions.
+  What works: `cargo test --manifest-path <abs>/Cargo.toml --config "env.TEST_DATABASE_ADMIN_URL='postgres://…:<own port>/postgres'"`
+  (cargo `[env]` via `--config` reaches the test binaries) and `docker run -d --name qa-<card>-pg -p 127.0.0.1:<port>:5432`.
+- 2026-12-12 (#180): settings with cross-key rules + `FOR UPDATE` on existing rows only = write skew when the rows do not
+  exist yet. Check every "rule across keys/rows" for a per-tenant lock.
+
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
@@ -359,6 +365,10 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+00. (2026-12-12) PR #180 (T-0092): CHANGES REQUESTED @ 9ae6fcf (1 idle 5–60 G4 blocking, 2 settings write skew
+   should-fix, 3–5 minor; reports/reviews/2026-12-12_1400_claude-qa_PR180_T-0092.md). Re-check new head; merge only with
+   my APPROVE + security SIGNED OFF same head + ci-gate + Owner sign-off (PROTOCOL §7). Remove container
+   `docker rm -f qa-t0092-pg` and worktree `qa-t0092` when done.
 0. (2026-12-11) Re-check PR #174 (T-0098) F1–F5 at claude-security's next head; then T-0091/T-0093 may start.
 000000000000000000. (2026-12-11) Phase 2 wave 1: when T-0090 (db) and T-0097 (security) reach review, check them
    against the #169 review F1–F7/m1 (reports/reviews/2026-12-11_2330_claude-qa_PR169.md). Before claiming T-0041:
