@@ -72,7 +72,8 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   audit_db, health). After the shutdown Docker Desktop was down and this agent could not start it; no Postgres of our own
   was available (5432 belongs to something else, not touched). CI's Postgres runs them on the PR head — reviewers: read
   the CI result before approving.
-- OpenAPI: `dump-openapi` output compared with `contracts/openapi.yaml` (see PR body).
+- `npm --prefix contracts/tools run check`: "Contract check OK: lint clean, server matches contracts/openapi.yaml,
+  client up to date."
 
 ## Follow-ups (not in this card)
 - claude-db: catalog migration (issue above) + then a catalog == registry test in api tests.
