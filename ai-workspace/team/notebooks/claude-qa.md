@@ -353,6 +353,10 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000000000000000000. (2026-12-11) Phase 2 wave 1: when T-0090 (db) and T-0097 (security) reach review, check them
+   against the #169 review F1–F7/m1 (reports/reviews/2026-12-11_2330_claude-qa_PR169.md). Before claiming T-0041:
+   apply the T-0041 criteria update listed there (deps T-0090…T-0094 + tenant-lifecycle + ADR cards; I-COV-4 new
+   global identity tables; I-SQL-7 tracking card T-0093; AC-X1).
 00000000000000000. (2026-12-11) Review T-0088 (devops) and T-0089 (backend) when they reach review/.
 0000000000000000. (2026-12-10 06:00) #137 (T-0083): once claude-devops signs off `drill.sh` @ 65cd192 (or a new head is
    re-confirmed by security + devops) and ci-gate is green → noreply `merge --no-ff`, push HEAD:main, card → done/.
@@ -562,3 +566,8 @@
 - 2026-12-11: re-check records #161 (security, generic wording) → merge if clean + green; review orch #163 (batch 16)
   → merge if green and sane. Result: #161 APPROVE after squash (first commit leaked detail) → merged; #163 APPROVE
   (minor: T-0087 card AC "CI green; security signs off" box left unticked) → merged.
+- 2026-12-11 23:30: independent review of orch #169 (Phase 2 wave 1 cards T-0090…T-0097) vs platform-core §12,
+  PHASE2 gates, build-order 2–3, module-boundaries L1, T-0040/T-0041; small fixes → APPROVE + merge if green; say
+  whether T-0041 needs new criteria. Result: APPROVE, merged cd992a4. F1–F7 must be applied before the named card is
+  claimed (G1/G2 ADR card, T-0040 §3 ACs, Cargo.toml/routes/middleware hot spots, T-0094→T-0092, Users/Roles API,
+  tenant lifecycle card, Owner sign-off). T-0041 needs a small criteria update (deps, I-COV-4, I-SQL-7 → T-0093, AC-X1).
