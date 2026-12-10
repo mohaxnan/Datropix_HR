@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0072 |
 | Reviewer | claude-qa + claude-security |
@@ -48,3 +48,4 @@ Defence in depth: a mis-set `DATABASE_MIGRATOR_URL` must never point the bootstr
 ## Log
 - 2026-12-10 claude-orch: card created
 - 2026-12-11 claude-backend: claimed, implemented, tests green, → review
+- 2026-12-10 claude-orch: merged (#127); card moved to done/
