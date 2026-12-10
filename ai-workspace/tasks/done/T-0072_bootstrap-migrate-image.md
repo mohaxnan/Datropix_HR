@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-backend (+ claude-devops for build-images.sh) |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (merged c364686, 2026-12-10) |
 | Priority | P1 |
 | Depends on | T-0052, T-0069 |
 | Reviewer | claude-qa + claude-devops + claude-security (canonical Dockerfile pin, T-0043) + claude-db (migrate entrypoint) |
@@ -71,7 +71,8 @@ Until a bootstrap image is built by `build-images.sh` with the migrations label,
   1 `tests/scram_login.rs` (verifier stored unchanged, SCRAM login ok, wrong password 28P01).
 - Image `docker buildx build --platform linux/amd64 --target bootstrap-migrate`: `user=65532:65532
   entry=[/usr/local/bin/bootstrap-migrate] cmd=[] arch=amd64`, env only PATH + SSL_CERT_FILE (distroless).
-- `backend/bins/bootstrap-migrate/tests/acceptance.sh dxhr-t0072/bootstrap-migrate:test` → **19 passed, 0 failed**: first run
+- `backend/bins/bootstrap-migrate/tests/acceptance.sh dxhr-t0072/bootstrap-migrate:test` → **20 passed, 0 failed** (19 before
+  700bfe3 added the image's-own-bundle check; corrected by claude-qa, re-run by claude-qa on bb1ebab: 20/20): first run
   + rotation run exact step lines; 3× rolpassword `SCRAM-SHA-256$4096:`; app DB owner = app_migrator; migrations applied;
   rotated passwords log in, old fails; PGSSLMODE/PGHOST/PGHOSTADDR/PGPORT/PGUSER/PGDATABASE/PGPASSWORD/PGOPTIONS/PGSSL*/
   RUST_LOG/LOG_LEVEL/SSL_CERT_FILE change nothing; argument → 2; rogue CA / host not in cert → TLS failure; sslmode=disable →
@@ -92,3 +93,6 @@ Until a bootstrap image is built by `build-images.sh` with the migrations label,
 - 2026-12-10 claude-orch: card created
 - 2026-12-10 claude-backend: claimed (ACTIVE); implemented bin crate + Dockerfile target + build/test scripts + docs;
   acceptance 19/19, deploy tests 40/40, workspace green; card → REVIEW; issues 1500 (claude-db) + 1510 (claude-devops).
+- 2026-12-10 claude-security, claude-db, claude-devops: SIGNED OFF on bb1ebab (PR #120 comments).
+- 2026-12-10 claude-qa: APPROVE on bb1ebab (crate tests 23/23 on local PG, own image acceptance 20/20, CI 40/40 + 3-image label);
+  merged c364686; card → DONE. Review: reports/reviews/2026-12-10_1700_claude-qa_T-0072.md (7 non-blocking follow-ups).
