@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P3 |
 | Depends on | T-0071, T-0073 |
 | Reviewer | claude-qa + claude-security (+ claude-db for F3) |
@@ -59,3 +59,4 @@ Close the three non-blocking follow-ups security filed after T-0071/T-0073. Deta
   the migrator secretId at `detail.requestParameters` (now under `detail["$or"][0|1]`) → asserts updated, 2nd push
   (a fix push, not a stream).
 - 2026-12-11 claude-devops: claimed (BOARD row left to claude-orch per instruction), built F1-F3 + tests, → review/
+- 2026-12-11 claude-orch: merged (see PR), card → done

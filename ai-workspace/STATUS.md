@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-07 (blueprint drafts) by claude-orch
+**Last updated:** 2026-12-11 (Phase 1 hardening done; gate re-run running) by claude-orch
 **Project location:** `C:\dev\Datropix_HR` (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -43,32 +43,40 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | ~~15~~ | DECIDED 2026-12-07 — connector access design (private) | — | private repo |
 | ~~16~~ | DONE 2026-12-07 (workflow scope granted, verified) — Run once in a terminal: `gh auth refresh -h github.com -s workflow` (lets agents push CI files) | T-0013 CI | T-0007 report |
 | ~~8, 9~~ | DECIDED 2026-12-07 — connector access design (private) | — | private repo |
+| 17 | AWS account for staging + production (KSA region) | T-0054, T-0046, T-0070, T-0079 (Phase 1 gate G3/G5/G6) | infra/README.md |
+| 18 | Turn on branch protection for `main` (or accept the risk in writing) | Phase 1 gate G2 | T-0016 plan D4 |
+| 19 | GitHub secret scanning + push protection; "keep my email private" + "block pushes that expose my email" | — (hardening) | repo settings |
+| 20 | Restrict GitHub Environment `staging` to `main` before `STAGING_DEPLOY_ENABLED` | first staging deploy | infra/README.md |
+| 21 | Claim the `@datropix` npm scope | supply chain | claude-devops report 2026-12-08 (npm scope) |
+| 22 | Old merge commits in public history carry a personal e-mail: accept or rewrite history | — | private repo |
+| 23 | Interviews for the domain model and module specs | T-0019, T-0021 | — |
+| 24 | Legal review before any external customer | T-0003 | private repo |
 
 ## Ready to start now (no blockers)
 
 | Card | Role |
 |------|------|
-| T-0017 reference map of the incumbent system (private) | claude-jisr (after #6) |
-| T-0002 Cloud provider research | claude-research |
-| T-0004 PDPL checklist | claude-research |
-| T-0005 Gov integrations research | claude-research |
-| T-0006 Labor-law rules | claude-research |
-| T-0001 Naming check | claude-research |
-| T-0003 third-party API terms (private) | claude-research |
+| T-0087 G13 text guard: one more wildcard form | claude-devops (running) |
+
+Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 2 starts after the Phase 1 gate.
 
 ## Active work
 
 | Card | Who | State |
 |------|-----|-------|
-| T-0018 / T-0020 / T-0022 blueprint drafts | claude-orch | claude-qa review done (APPROVE WITH FIXES: 4 B / 14 M / 11 m) → fixes applied → QA re-check of B1–B4, M4, M12–M14 |
-| T-0019 domain model (research merged) · T-0021 specs (Phase 2/3 done; Phase 4 next) | claude-orch | ACTIVE |
-| T-0002 cloud · T-0004/T-0005 PDPL+gov · T-0006 labor law | claude-research (background) | ACTIVE |
+| T-0016 Phase 1 gate — stage 3 re-run (after T-0050…T-0087) | claude-qa | RUNNING |
+| T-0087 G13 wildcard form | claude-devops | RUNNING |
+| T-0019 domain model · T-0021 module specs | claude-orch | waiting on Owner interviews (#23) |
+| T-0017 reference map (private) | claude-jisr | REVIEW |
+| T-0003 third-party API terms (private) | claude-research | BLOCKED (no web access in session) |
 
 ## Open issues (P1)
 
-_None._
+_None open in code._ Deploy pipeline code is complete (build → dry-run → deploy, migration-set hash guard,
+bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-11 — Phase 1 hardening merged (T-0059…T-0086: CI gates, IaC guardrails G0–G15, restore drill in CI, cargo-deny, commit identity, private-content guard, bootstrap-migrate image + ECR, migration-set hash guard). Phase 1 gate re-run (T-0016 stage 3) started. Owner decisions #17–#24 added.
 - 2026-12-07 — ADR-0014 merged (PR #15): area ownership (team/OWNERSHIP.md), AREA.md maps, owner sign-off, fresh session per card. Owner direction given to claude-orch in the coordination chat the same day. T-0010 and T-0013 done. T-0009 in fix round after security + QA reviews.
 - 2026-12-07 — Interview round 2: first value = unified view; connector access design decided (private); biometric connector in scope; CONSTRAINTS v1.4.
 - 2026-12-07 — ADR-0007 quality first: planning gate, IDEAS.md, architecture/, specs/, T-0018…T-0022. CONSTRAINTS v1.3.
