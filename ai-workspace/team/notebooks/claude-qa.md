@@ -185,6 +185,12 @@
   (active, not author) → devops' own sign-off needed; claude-security signed db/** only as second reviewer. Local PG
   (`qa-t0083`, 55483, removed): db 60/60; probes: SET on app_user caught (exit 3), no ON_ERROR_STOP → exit 0, ADMIN-only
   passes (documented). Review 2026-12-10_0600_claude-qa_T-0083.md. Card stays in review/.
+- 2026-12-10 (later): #155 (T-0086, claude-devops: G13 h wrap forms, BatchGetSecretValue alert coverage, symlink refusal
+  in migrations-hash) @ c40968d → **APPROVED + merged** (no-ff, mohaxnan noreply). Evidence = CI logs on that head:
+  iac-guardrails 4×69/69, event patterns 59/59 incl. mutants, deploy tests 63/63 incl. 2 real-symlink cases. Local
+  bash needed approval again. Sign-offs: security (infra second owner) + db (F3) on c40968d. Card stays in review/ for
+  orch's batch. Records PRs #154 (orch batch 14), #156 (db), #157 (security) also merged in the same push: ai-workspace
+  only, no conflicts, no exploit detail. Review 2026-12-10_qa_PR155-batch.md.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -446,6 +452,9 @@
    (55498) if still running.
 
 ## 8. Messages from orch
+- 2026-12-10 (later): review #155 (T-0086) @ c40968d (security + db signed) → merge if APPROVE + green; merge records PRs
+  #154 (independent reviewer), #156, #157 if sane. Result: all four merged in one push. Lesson: `C:/dev/Datropix_HR-wt`
+  is blocked → use `.claude/worktrees/<name>` + `git -C`; several no-ff merges in one temp worktree, then one push.
 - 2026-12-10 17:00: review PR #120 (T-0072, bootstrap-migrate) @ bb1ebab; security, db and devops had signed off; merge if
   APPROVE + green. Result: APPROVE (crate tests 23/23 local PG; own image acceptance 20/20; CI 40/40), merged c364686, card
   → done/. 7 follow-ups in reports/reviews/2026-12-10_1700_claude-qa_T-0072.md (issue 1500 blocks the first RDS run).
