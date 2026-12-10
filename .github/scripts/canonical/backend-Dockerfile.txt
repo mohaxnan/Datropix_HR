@@ -9,10 +9,10 @@ ARG APP_VERSION=dev
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/build/target,sharing=locked \
-    cargo build --release --locked -p api --bin api -p worker --bin worker \
+    cargo build --release --locked -p api --bin api -p worker --bin worker -p bootstrap-migrate --bin bootstrap-migrate \
         --config profile.release.strip=true \
     && mkdir -p /out \
-    && cp target/release/api target/release/worker /out/
+    && cp target/release/api target/release/worker target/release/bootstrap-migrate /out/
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea AS runtime-base
 USER 65532:65532
 FROM runtime-base AS api
@@ -23,3 +23,7 @@ ENTRYPOINT ["/usr/local/bin/api"]
 FROM runtime-base AS worker
 COPY --from=builder --chown=0:0 --chmod=0555 /out/worker /usr/local/bin/worker
 ENTRYPOINT ["/usr/local/bin/worker"]
+FROM runtime-base AS bootstrap-migrate
+ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b --chown=0:0 --chmod=0444 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
+COPY --from=builder --chown=0:0 --chmod=0555 /out/bootstrap-migrate /usr/local/bin/bootstrap-migrate
+ENTRYPOINT ["/usr/local/bin/bootstrap-migrate"]

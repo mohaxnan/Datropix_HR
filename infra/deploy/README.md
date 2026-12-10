@@ -68,9 +68,12 @@ malformed or unreadable → `exit 1`, nothing changed.
 
 **Release flow when `backend/migrations/*.sql` changes** (the guard stops the auto-deploy of that merge):
 1. The stopped deploy already pushed the release's images to ECR (`<registry>/<prefix>/<svc>:<sha>`). The
-   bootstrap image must come from `build-images.sh` of the same commit (so it carries the label). Which image
-   holds the `migrate` entrypoint is the T-0052 contract (issue 2026-12-09_0300, claude-backend); until a
-   bootstrap target exists, no image passes the guard and every live deploy stops (fail closed).
+   bootstrap image is **`dxhr/bootstrap-migrate:<sha>`**: `backend/Dockerfile` target `bootstrap-migrate`
+   (T-0072; entrypoint `/usr/local/bin/bootstrap-migrate`, contract issue 2026-12-09_0300), built by
+   `build-images.sh` of the same commit together with api and worker (same `APP_VERSION`, same migrations
+   label — the script fails if the three labels differ). Getting it into ECR (repository + push +
+   deploy-staging.yml artifact) is a claude-devops follow-up (`ai-workspace/reports/issues/2026-12-10_1510_bootstrap-image-ecr-push.md`);
+   until then no pinned image passes the guard and every live deploy stops (fail closed).
 2. Reviewed Terraform PR: `bootstrap_migrate_image = <registry>/<repo>@sha256:<digest>` (staging may use the
    immutable tag) → apply (Owner / reviewed apply path, never the deploy role).
 3. Re-run the deploy for the same commit (`workflow_dispatch` live from `main`, or the next merge): the guard now

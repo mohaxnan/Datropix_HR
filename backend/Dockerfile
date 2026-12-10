@@ -1,12 +1,13 @@
 # syntax=docker/dockerfile:1
 #
-# Container images for the two backend processes (T-0052). One file, two final targets:
+# Container images for the backend (T-0052, T-0072). One file, three final targets:
 #
-#   docker build -f backend/Dockerfile --target api    -t datropix-api:local    backend
-#   docker build -f backend/Dockerfile --target worker -t datropix-worker:local backend
+#   docker build -f backend/Dockerfile --target api               -t datropix-api:local               backend
+#   docker build -f backend/Dockerfile --target worker            -t datropix-worker:local            backend
+#   docker build -f backend/Dockerfile --target bootstrap-migrate -t datropix-bootstrap-migrate:local backend
 #
-# Build context = backend/ (see backend/.dockerignore). Both targets share one builder stage, so
-# building the second image reuses the compiled workspace.
+# Build context = backend/ (see backend/.dockerignore). All targets share one builder stage, so
+# building the next image reuses the compiled workspace.
 #
 # Rules this file keeps (backend/DOCKER.md explains each):
 # - Base images pinned by digest. Builder = the exact toolchain of rust-toolchain.toml (1.100.1).
@@ -16,7 +17,7 @@
 # - `--locked`: the image builds exactly Cargo.lock.
 
 # ---------------------------------------------------------------------------------------------
-# Builder: compiles api + worker in release mode.
+# Builder: compiles api + worker + bootstrap-migrate in release mode.
 # ---------------------------------------------------------------------------------------------
 FROM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS builder
 
@@ -40,10 +41,10 @@ ARG APP_VERSION=dev
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/build/target,sharing=locked \
-    cargo build --release --locked -p api --bin api -p worker --bin worker \
+    cargo build --release --locked -p api --bin api -p worker --bin worker -p bootstrap-migrate --bin bootstrap-migrate \
         --config profile.release.strip=true \
     && mkdir -p /out \
-    && cp target/release/api target/release/worker /out/
+    && cp target/release/api target/release/worker target/release/bootstrap-migrate /out/
 
 # ---------------------------------------------------------------------------------------------
 # Runtime base shared by both targets.
@@ -71,3 +72,18 @@ ENTRYPOINT ["/usr/local/bin/api"]
 FROM runtime-base AS worker
 COPY --from=builder --chown=0:0 --chmod=0555 /out/worker /usr/local/bin/worker
 ENTRYPOINT ["/usr/local/bin/worker"]
+
+# ---------------------------------------------------------------------------------------------
+# bootstrap-migrate (T-0072, contract: issue 2026-12-09_0300): one-shot deploy task. roles.sql as
+# the RDS master user, client-side SCRAM verifiers for app_user/app_worker/app_migrator, then the
+# migrations as app_migrator. No arguments (any argument → exit 2). TLS verify-full against the
+# public RDS CA bundle at the FIXED path below (compiled into the binary; never from the env).
+# The bundle (public CA certificates, all regions incl. me-central-1, 114 certs, fetched 2026-12-10)
+# is pinned by sha256: if AWS changes it the build fails closed. Refresh = new checksum in the same
+# commit (+ canonical copy), claude-security review. Root-owned and read-only, like the binary.
+# Run with a read-only root filesystem (ECS task).
+# ---------------------------------------------------------------------------------------------
+FROM runtime-base AS bootstrap-migrate
+ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b --chown=0:0 --chmod=0444 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
+COPY --from=builder --chown=0:0 --chmod=0555 /out/bootstrap-migrate /usr/local/bin/bootstrap-migrate
+ENTRYPOINT ["/usr/local/bin/bootstrap-migrate"]
