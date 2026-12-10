@@ -25,6 +25,10 @@
 - 2026-12-10: co-author review of **PR #174** (T-0098, ADR-0002 A2 + ADR-0013 A1) → **CHANGES REQUESTED** on af0cad92
   (B1 MFA-policy column has no home · B2 caller-chosen user_id vs 0007 S3 · B3 revoke runtime INSERT on user_memberships
   (0007 S2-rest) · B4 counter doors must return "refused", not RAISE). N1–N8 = defaults I apply in T-0091.
+- 2026-12-10 (late): DB review of **PR #191** (T-0041 part 1, claude-qa isolation suite) → **CHANGES REQUESTED (R1 only)** on da8b65d
+  (36/36 pass locally). R1 = definer closed world keyed by name → an overload slips (proven: cov3 → []); key by
+  regprocedure. S1–S5, N1–N4 non-blocking. https://github.com/mohaxnan/Datropix_HR/pull/191#issuecomment-7598554991 Lesson: a
+  closed-world check over functions must key by signature (oid), never by name; `pg_temp` absent ≠ safe (searched first).
 - 2026-12-08: repo moved — public home is now **mohaxnan/Datropix_HR**, my PR is **#1** (old #14 in the archive repo is history).
 - 2026-12-08 late: PR #16 (T-0036, 0007 hardening) QA APPROVED + security SIGNED OFF; PR #17 (T-0032 AREA.md, stacked on #16)
   APPROVED + SIGNED OFF. Round 1 done: main merged (BOARD conflict), scanner F1/N2 (AssertSqlSafe token, leaks,

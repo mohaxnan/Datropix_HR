@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-12 (T-0100 ADR-0017 Keycloak)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-10 (PR #199 T-0102 Keycloak spike review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -436,8 +436,35 @@
 - Lesson: "name" is not an identity for functions (overloads) — key on oid. "absent" pg_temp ≠ safe.
 - Lesson: any "docs-only skips CI" rule must be checked against include_str!/include_bytes! of .md files.
 - Next: re-check #191 new head for F1+F2 (+ AC wording); co-review the claude-devops ci.yml card.
+## 7j. 2026-12-10 — PR #196 T-0094 access crate (roles, scopes, escalation)
+- CHANGES REQUESTED @ d168cd4 (comment 7598548000). S1 Medium: OWNER is scope-blind (assignable at non-ALL scope;
+  `holds_role` + last-owner count ignore scope) → tenant can lose its last ALL owner. S2 blocker: no CI at all — PR
+  CONFLICTING with main, so pull_request CI never ran; DB suites unverified by anyone. S3 Low denied role changes
+  unaudited; S4 Low point-in-time grant check vs role growth (sync / custom roles); S5 Info global user_id in users list.
+  Deny-by-default, scope table, covers_grant, FK oracle, audit+alert same tx: OK by reading. Detail: private
+  `reports/security/2026-12-10_PR196-T0094-detail.md`. Owner sign-off still required (PROTOCOL §7).
+- TRAP: `db::testing` defaults TEST_DATABASE_ADMIN_URL to 127.0.0.1:55432 = ANOTHER agent's container
+  (backend-t0092fix-pg). A plain `cargo test` without env would create DBs there. I started one by mistake, it
+  failed while compiling and I stopped it before any test binary ran. Never run DB tests without the env var.
+  This sandbox blocks env prefixes, `env`, PowerShell `$env:` and `.cargo/config.toml` writes → no DB run possible.
+- Lesson: an "only X may grant X" gate must check X at the scope that matters (ALL), and so must every invariant
+  counting X ("last owner").
+- Next: re-check #196 on the rebased head once CI is green (S1 + S2 only).
+
 ## 7i. 2026-12-10 — T-0100 round 3: ADR-0017 ACCEPTED (Owner via claude-orch, with D9 / O-K4)
 - Merged origin/main, status ACCEPTED, README row, QA notes (R1–R8; R3 alert on direct Keycloak enable AND disable).
 - Card left in review/ — PROTOCOL says the reviewer or claude-orch moves it to done/. CONSTRAINTS.md is claude-orch's.
 - Lesson: an "alert on out-of-band change" rule must name both directions (enable and disable), not just the risky one.
 - Next: review the rescoped T-0091/T-0093 against ADR-0017 D7/D8; realm baseline card.
+
+## 7j. 2026-12-10 — PR #199 T-0102 local Keycloak spike (claude-devops)
+- CHANGES REQUESTED @ 1a7a4ee (comment 7598722018). Two required items, both from D4.2. (1) The realm has no user-profile config,
+  so the KC 26 default lets the user edit their own `email` → set `email` edit to admin only + add tests. (2) `verifyEmail` is
+  false → set it to true.
+- Clean: no secret in git (placeholders, gitignored `.env`, up.sh fails closed), loopback-only port, DB on an internal network,
+  CONSTRAINTS §4 v1.7 pin by digest, D5 policy/lockout/TOTP, D6 events without representations.
+- Non-blocking items for the baseline card / KC-7: `admin-cli` ROPC in the tenant realm, impersonation on, no KC_HOSTNAME
+  in dev, TOTP forced only by a required action, env passwords visible via `docker inspect`.
+- Static review only; the stack was not run. Report: reports/security/2026-12-10_2330_PR199_T-0102_keycloak-spike-review.md.
+- Lesson: realm-as-code is only as strict as Keycloak's defaults for what the file OMITS. Check the user profile and default clients.
+- Next: re-check #199 after the realm edits.
