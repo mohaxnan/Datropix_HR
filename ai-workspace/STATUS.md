@@ -53,6 +53,10 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | 24 | Legal review before any external customer | T-0003 | private repo |
 | 25 | Ask GitHub Support to purge an orphaned commit that still opens by its SHA (security detail; low risk — runtime controls cover it). Same request as the old PR #16 comment revision | — | private repo |
 | ~~26~~ | DECIDED 2026-12-11 (Owner) — exception to CONSTRAINTS #29: build and test Phase 2 locally while the Phase 1 gate waits only on AWS + Owner actions; no Phase 2 deploy before that gate closes | Phase 2 | PHASE2_PLATFORM_CORE.md |
+| ~~27~~ | DECIDED 2026-12-12 (Owner) ACCEPTED — Accept ADR-0002 A2 + ADR-0013 amendment A1 (T-0098, PR #174): pre-tenant global identity tables behind definer functions; 3 platform keys for identity secrets | T-0091, T-0093 merge | decisions/ADR-0002, ADR-0013 |
+| ~~28~~ | DECIDED 2026-12-12 (Owner) — G6 backup deletion: option C chosen (Owner 2026-12-12): a deletion ledger (ids only, no PII) in an append-only, Object-Lock KSA bucket outside the DB and its backups, retained ≥ longest backup retention + 30 days (today 395 d), replayed after every restore before traffic. | Privacy center / DSR (wave 2) | decisions/ADR-0013 A1.8 |
+| 29 | O1 — separate `app_auth` login role for identity writes (recommended before the first external tenant) | none for v1 | decisions/ADR-0002 A2.6 |
+| ~~30~~ | DECIDED 2026-12-12 (Owner) ACCEPTED — Accept ADR-0016 SSO design (T-0097, PR #171; design only) | SSO build (later) | decisions/ADR-0016 |
 
 ## Ready to start now (no blockers)
 
@@ -79,6 +83,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-12 — Owner signed off T-0090 (merged #173); accepted ADR-0002 A2 + ADR-0013 A1 (G6 option C) and ADR-0016. Open Owner item: #29 (app_auth role, before first external tenant).
 - 2026-12-11 — Owner: resume work and start Phase 2 planning/build locally. Wave 1 cards T-0090…T-0097 created.
 - 2026-12-11 — Phase 1 gate re-run (T-0016 stage 3, PR #162): G1, G4, G6 local, G7 local PASS; G3 PASS up to AWS; G2 needs branch protection (Owner); G5 + cloud parts need AWS. No engineering blocker.
 - 2026-12-11 — Phase 1 hardening merged (T-0059…T-0086: CI gates, IaC guardrails G0–G15, restore drill in CI, cargo-deny, commit identity, private-content guard, bootstrap-migrate image + ECR, migration-set hash guard). Phase 1 gate re-run (T-0016 stage 3) started. Owner decisions #17–#24 added.

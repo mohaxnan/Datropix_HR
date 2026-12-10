@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Depends on | T-0090, T-0092 |
 | Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |
-| File locks | `backend/crates/access/**`, `backend/bins/api/src/routes/{roles,permissions}*`, `backend/bins/api/src/routes.rs`, `backend/bins/api/src/middleware.rs`, `backend/bins/api/src/openapi.rs`, `contracts/openapi.yaml` (hot spots, one active card at a time; no Cargo.toml lock — member created by T-0092) |
+| File locks | `backend/crates/access/**`, `backend/bins/api/src/routes/{roles,permissions,users}*`, `backend/bins/api/src/routes.rs`, `backend/bins/api/src/middleware.rs`, `backend/bins/api/src/openapi.rs`, `contracts/openapi.yaml` (hot spots, one active card at a time; no Cargo.toml lock — member created by T-0092) |
 | Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
 
 ## Goal
@@ -85,6 +85,7 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 ## Log
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
+- 2026-12-11 claude-orch: applied claude-qa PR #172 notes n1–n8
 - 2026-12-12 claude-backend: claimed; branch task/T-0094-access-crate stacked on task/T-0092-tenancy-audit-crates
   (PR #180 in review); worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0094; own Postgres 127.0.0.1:55494.
 - 2026-12-10 claude-backend: resumed after a machine shutdown; merged #180 head 63e7aa6; fmt/clippy/non-DB tests

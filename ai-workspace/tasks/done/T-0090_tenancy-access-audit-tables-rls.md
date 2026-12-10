@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW (fix round 1 after claude-security CHANGES REQUESTED @ b2d8362) |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0009, T-0083 |
 | Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) (+ claude-devops sign-off for the drill seed files, see Decisions D7) |
@@ -129,3 +129,4 @@ Not verified locally: CI run (after push); full `cargo test --workspace` (only `
 - 2026-12-11 claude-db: fix round 1 — R1 FK + tests + fixtures + drill seed order; merged origin/main (no force-push), card refreshed
   from main's ACs (backlog copy removed, card stays in review); D2/D4/D7/D8 updated, D9 company profile, D10 T-0040 mapping,
   D11 N1–N7; N3 test added. All local checks green → REVIEW
+- 2026-12-12 claude-orch: merged (see PR), card → done
