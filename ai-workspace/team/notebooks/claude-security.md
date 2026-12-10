@@ -178,6 +178,12 @@
 - Sandbox 2026-12-10 late: `bash <scratch script>` needs approval, both from Bash and PowerShell. I wrote files
   with the Write tool in `-wt` and the private repo.
 
+## 7l. 2026-12-10 — T-0078 ruling (kms:ReEncryptFrom)
+- Ruling YES: ReEncryptFrom on the data key = Decrypt for G10 (destination key is caller-chosen); ReEncryptTo alone no.
+  Spec + fixtures in the card; guard change is claude-devops'. Issue raised: CreateGrant w/o GrantOperations, key-policy writes.
+- Lesson: "decrypt-capable" is a set of actions, not one string — list every path to plaintext (Decrypt, ReEncryptFrom,
+  CreateGrant, policy writes) before ruling on a matcher.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
