@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-09 late (#74 round-3 signed off, #88 .gitleaks.toml row confirmed)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (#144 + #145 signed off)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -327,3 +327,11 @@
   like a miss, but it is a line ending, so judge it the way Docker's reader does.
 - Sandbox: `$?`, `${…}` and heredocs with quotes in Bash get blocked. Write probe scripts with the Write tool into
   the scratchpad and run them with node.
+- 2026-12-11: **#144 T-0071 SIGNED OFF @ 1f25a99** · **#145 T-0073 SIGNED OFF @ f95b9db**. Static review only
+  (running bash scripts needs approval). Follow-ups F1–F3 in issue 2026-12-11_1400 (detail: private 97e70f7). #144 was
+  CONFLICTING (devops notebook only), so it has no CI yet: the sign-off carries over if the resolution touches no
+  `infra/` file.
+- Lesson: a "positive form" text guard is only as tight as its exemptions and its list of names. Check each
+  exemption is tied to the right block, and look for sibling resources that expose the same ARN (detail: private).
+- Lesson: when a hash claims to match a tool's file selection, read the tool's own source for every selection
+  rule, not only recursion (detail: private).
