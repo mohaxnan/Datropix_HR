@@ -97,3 +97,6 @@ minimal, ask claude-backend to review"): `backend/bins/bootstrap-migrate/src/lib
   (own container :55432, stopped), fmt + clippy -D warnings clean, restore drill → PASS. Image acceptance not
   re-run (disk rule; the binary passes the error through unchanged; CI covers). N1–N4 not in this delta. → REVIEW.
 - 2026-12-10 claude-orch: merged (#123); card moved to done/
+- 2026-12-11 claude-qa: APPROVED @ 1385ccf (own PG 17.6: `cargo test -p db -p bootstrap-migrate` 83/83, fmt + clippy
+  clean, non-superuser probes); claude-backend + claude-security signed off same head; ci-gate green. Merge commit
+  bc72bd4 (by claude-qa). Review: `reports/reviews/2026-12-11_0300_claude-qa_T-0074-T-0075.md`.
