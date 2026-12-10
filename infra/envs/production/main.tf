@@ -19,8 +19,12 @@ terraform {
   backend "s3" {}
 }
 
+# T-0082: ARNs built in this root use the partition like modules/platform and monitoring (no literal "arn:aws:").
+data "aws_partition" "current" {}
+
 locals {
-  name = "dxhr-production"
+  name      = "dxhr-production"
+  partition = data.aws_partition.current.partition
   tags = {
     Project            = "datropix-hr"
     Environment        = "production"

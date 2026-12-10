@@ -82,9 +82,9 @@ malformed or unreadable → `exit 1`, nothing changed.
    `aws ecr describe-images --repository-name <prefix>/bootstrap-migrate --image-ids imageTag=<sha>
    --query 'imageDetails[0].imageDigest' --output text` → apply (Owner / reviewed apply path, never the deploy
    role). The repository exists from the first apply (`ecs.tf` `local.ecr_repos`, guardrail G14: immutable tags,
-   scan on push, KMS, same 30-image lifecycle as api/worker). If the pinned digest has expired from the repository
-   (lifecycle), the guard pull and the state machine fail closed: rebuild the release, push, and re-pin the new
-   digest through the same reviewed Terraform PR.
+   scan on push, KMS). Its lifecycle expires untagged images only (T-0082), so a pinned (tagged) release digest
+   is never expired by ECR. If the digest is missing anyway (deleted by hand), the guard pull and the state
+   machine fail closed: rebuild the release, push, and re-pin the new digest through the same reviewed Terraform PR.
 3. Re-run the deploy for the same commit (`workflow_dispatch` live from `main`, or the next merge): the guard now
    passes, the state machine migrates, then the services roll.
 Releases without a migration change need no Terraform step.
@@ -96,8 +96,9 @@ PassRole on the bootstrap execution role (guardrail G11).
 Known limits (recorded in card T-0069): a **rollback** to an older release whose migration set differs is also
 stopped (fail closed; schema rollback is a claude-db decision); the guard compares the set, not whether the pinned
 image's `roles.sql` is current; a Terraform apply between the guard and `StartExecution` (seconds) is not
-re-checked. T-0075: the bootstrap repository keeps the last 30 images like api/worker (card: same lifecycle), and
-every release pushes one — so a pin older than 30 releases is expired by ECR. That fails closed (the guard's
+re-checked. T-0082 (replaces the T-0075 30-image limit): the bootstrap repository expires untagged images only,
+so an old pin is no longer expired by ECR; cost = one bootstrap image kept per release (prune by a reviewed manual
+step if storage ever matters, never the pinned digest). A missing digest still fails closed (the guard's
 `docker pull` stops the deploy before anything runs); fix = re-pin to the newest `bootstrap-migrate` image with the
 same migration set (the deploy log prints the pin line).
 

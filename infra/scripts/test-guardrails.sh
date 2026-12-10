@@ -334,7 +334,7 @@ expect 1 "G10 data-key policy gives a non-root principal kms:CreateGrant" "$d"; 
 
 # Neutral (must PASS): ReEncryptTo only, ReEncryptFrom with ViaService (multi-line values), Encrypt/ReEncryptTo
 # grant, CreateGrant limited by GrantIsForAWSResource or by a multi-line non-decrypt GrantOperations list.
-d=$(fresh); printf '\ndata "aws_iam_policy_document" "t78n1" {\n  statement {\n    actions   = ["kms:ReEncryptTo"]\n    resources = ["*"]\n  }\n  statement {\n    actions   = ["kms:ReEncryptFrom"]\n    resources = ["*"]\n%b  }\n  statement {\n    actions   = ["kms:CreateGrant"]\n    resources = ["*"]\n%b  }\n  statement {\n    actions   = ["kms:CreateGrant"]\n    resources = ["*"]\n%b  }\n}\nresource "aws_kms_grant" "t78n2" {\n  key_id            = aws_kms_key.data.arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Encrypt", "ReEncryptTo"]\n}\n' \
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "t78n1" {\n  statement {\n    actions   = ["kms:ReEncryptTo"]\n    resources = ["*"]\n  }\n  statement {\n    actions   = ["kms:ReEncryptFrom"]\n    resources = ["*"]\n%b  }\n  statement {\n    actions   = ["kms:CreateGrant"]\n    resources = ["*"]\n%b  }\n  statement {\n    actions   = ["kms:CreateGrant"]\n    resources = ["*"]\n%b  }\n}\nresource "aws_kms_grant" "t78n2" {\n  key_id            = aws_kms_key.data.arn\n  grantee_principal = "arn:${local.partition}:iam::000000000000:role/x"\n  operations        = ["Encrypt", "ReEncryptTo"]\n}\n' \
   "$(cond StringEquals kms:ViaService '[\n        "s3.me-central-1.amazonaws.com",\n        "rds.me-central-1.amazonaws.com",\n      ]')" \
   "$(cond Bool kms:GrantIsForAWSResource '["true"]')" \
   "$(cond ForAllValues:StringEquals kms:GrantOperations '[\n        "Encrypt",\n        "GenerateDataKey",\n      ]')" >> "$d/modules/platform/ecs.tf"
@@ -480,9 +480,10 @@ expect 1 "G15 backup managed-policy map gains a policy not on the allow-list" "$
 d=$(fresh); ins_after "$d/monitoring/backup.tf" 'backup_managed_policy_arns = {$' '    Probe = var.extra_policy_arn'
 expect 1 "G15 backup managed-policy map entry from a variable" "$d"; rm -rf "$d"
 
-# Neutral (must PASS): customer-managed aws_iam_policy.<x>.arn, allow-listed literal with the aws partition, an
-# allow-listed multi-line managed_policy_arns, a re-exported deploy_role_arn output.
-d=$(fresh); printf '\nresource "aws_iam_role_policy_attachment" "t77n1" {\n  role       = aws_iam_role.flow.name\n  policy_arn = aws_iam_policy.t77n1.arn\n}\nresource "aws_iam_role_policy_attachment" "t77n2" {\n  role       = aws_iam_role.flow.name\n  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"\n}\nresource "aws_iam_role" "t77n3" {\n  name               = "x"\n  assume_role_policy = data.aws_iam_policy_document.t77n3.json\n  managed_policy_arns = [\n    "arn:${local.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",\n  ]\n}\n' >> "$d/modules/platform/ecs.tf"
+# Neutral (must PASS): customer-managed aws_iam_policy.<x>.arn, allow-listed literal with the data.aws_partition
+# form (T-0082: a literal `aws` partition is now G16), an allow-listed multi-line managed_policy_arns, a
+# re-exported deploy_role_arn output.
+d=$(fresh); printf '\nresource "aws_iam_role_policy_attachment" "t77n1" {\n  role       = aws_iam_role.flow.name\n  policy_arn = aws_iam_policy.t77n1.arn\n}\nresource "aws_iam_role_policy_attachment" "t77n2" {\n  role       = aws_iam_role.flow.name\n  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"\n}\nresource "aws_iam_role" "t77n3" {\n  name               = "x"\n  assume_role_policy = data.aws_iam_policy_document.t77n3.json\n  managed_policy_arns = [\n    "arn:${local.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",\n  ]\n}\n' >> "$d/modules/platform/ecs.tf"
 printf '\noutput "t77n4" {\n  value = module.platform.deploy_role_arn\n}\n' >> "$d/envs/staging/outputs.tf"
 expect 0 "G15 neutral: aws_iam_policy ARN, allow-listed literals, deploy_role_arn re-export" "$d"; rm -rf "$d"
 
@@ -533,7 +534,7 @@ expect 0 "G0 neutral: unspaced / identifier headers, keyword-led attributes and 
 # or glob-expand, and a leading BOM. Each seed is the G10 (d) Decrypt grant (control: "G10 kms grant with Decrypt"
 # above fails G10). blind() requires FAIL G0 AND no FAIL from any other gate: that is the proof the pre-fix guard
 # (no G0 (c)/(d)) passed the seed, because no other rule saw the grant.
-grant='resource "aws_kms_grant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n'
+grant='resource "aws_kms_grant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:${local.partition}:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n'
 blind() { # blind <name> <dir>
   mine || return 0
   run_expect 1 "$1" "$2"
@@ -826,6 +827,14 @@ for v in modules/platform/variables.tf envs/staging/variables.tf envs/production
   d=$(fresh); sed -i 's#\[a-z0-9._/-\]+@sha256:\[0-9a-f\]{64}\$"#[a-z0-9._/-]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$"#' "$d/$v"
   expect 1 "G14 bootstrap_migrate_image accepts a tag pin ($v)" "$d"; rm -rf "$d"
 done
+
+# T-0082 G16: no literal partition in an ARN (comments are fine: production main.tf has one).
+if [ -d "$infra/envs/production" ]; then
+  d=$(fresh); sed -i 's|"arn:${local.partition}:iam::${var.aws_account_id}:role/|"arn:aws:iam::${var.aws_account_id}:role/|' "$d/envs/production/break_glass.tf"
+  expect 1 "G16 break-glass role ARN with a literal aws partition" "$d"; rm -rf "$d"
+fi
+d=$(fresh); printf '\nlocals {\n  t82 = "arn:aws-us-gov:s3:::x"\n}\n' >> "$d/modules/platform/storage.tf"
+expect 1 "G16 literal aws-us-gov partition in a module" "$d"; rm -rf "$d"
 
 d=$(fresh); printf '\naws ecs run-task --cluster c --task-definition dxhr-staging-bootstrap-migrate --overrides file://o.json\n' >> "$d/deploy/README.md"
 expect 1 "G11 run-task with overrides in a runbook" "$d"; rm -rf "$d"

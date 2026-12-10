@@ -17,7 +17,11 @@ fi
 image=postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
 
 # DRILL_TAMPER_SQL / DRILL_TAMPER_AT are passed through only if set (negative controls, see drill.sh).
+# T-0082 (claude-security #103 note): the drill only runs initdb/pg_ctl/psql as the postgres user in its own
+# work dir, so the container gets no Linux capabilities, cannot gain privileges (setuid) and has a process cap
+# (two clusters ≈ 20 processes + clients; 256 leaves room, stops a fork bomb).
 exec docker run --rm --name "dxhr-restore-drill-$$" --user postgres --network none \
+  --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
   -e DRILL_TAMPER_SQL -e DRILL_TAMPER_AT \
   -v "$root/infra/monitoring/restore-drill:/drill:ro" \
   -v "$root/backend/migrations:/migrations:ro" \

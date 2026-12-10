@@ -92,6 +92,11 @@ output "ecr_repository_urls" {
   value = { for k, r in aws_ecr_repository.this : k => r.repository_url }
 }
 
+# T-0082: lifecycle policy JSON per repository (tftests prove the pinned bootstrap-migrate image cannot expire).
+output "ecr_lifecycle_policies" {
+  value = { for k, p in aws_ecr_lifecycle_policy.this : k => p.policy }
+}
+
 output "deploy_role_arn" {
   description = "Put this ARN in the GitHub environment variable AWS_DEPLOY_ROLE_ARN (a variable, not a secret)."
   value       = aws_iam_role.deploy.arn
