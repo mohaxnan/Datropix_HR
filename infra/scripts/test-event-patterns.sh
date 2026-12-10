@@ -147,6 +147,14 @@ for t in "$tpl_dir"/*.json.tftpl; do
   jq -e . >/dev/null 2>&1 <<<"$out" || { failn=$((failn+1)); echo "FAIL template $r does not render to valid JSON"; }
 done
 
+# 1b. T-0077 item 3 (claude-qa N6): render() above uses hand-typed values. Each placeholder must be pinned by
+#     its own tftest assert (error_message "placeholder <name>: …"), which checks the value Terraform renders.
+tft="$infra/envs/production/tests/production.tftest.hcl"
+for p in $(grep -ohE '\$\{[a-z_]+\}' "$tpl_dir"/*.json.tftpl | sort -u | sed -E 's/^\$\{//; s/\}$//'); do
+  if grep -qE "error_message[[:space:]]*=[[:space:]]*\"placeholder $p:" "$tft"; then pass=$((pass+1)); echo "ok   placeholder $p is pinned by a tftest assert"
+  else failn=$((failn+1)); echo "FAIL placeholder $p has no tftest assert (error_message \"placeholder $p: …\") in $tft"; fi
+done
+
 # 2. The cases.
 cases
 for r in $rules; do

@@ -7,7 +7,8 @@
 #      *.tofu(.json) file under infra/, and every block header is canonical ASCII after canon() (T-0062 round 3);
 #      every path under infra/ is [A-Za-z0-9._/-] only and no *.tf file has a UTF-8 BOM (T-0062 round 4);
 #      every module source is a ./ or ../ path to a directory inside infra/ (no .terraform), no symlink under
-#      infra/ (T-0062 round 5)
+#      infra/ (T-0062 round 5); no module block and no JSON form in terraform test files, root path checked
+#      under LC_ALL=C (T-0077)
 #   G1 staging is declared synthetic-only and its region is UAE (me-central-1) or a listed KSA code
 #   G2 no connector secret (HR system / ClickUp / Drive) is declared or referenced in staging
 #   G3 staging seed data may only come from a path containing "synthetic"
@@ -144,7 +145,12 @@ $hits"
 #     expands it, so the file is silently never read, while Terraform loads it (T-0062 round 4, review R3 / Q1).
 #     find -name tests each path component (every directory is visited too); a newline in a name is caught
 #     because the bracket expression matches it.
-case "$root" in *[!A-Za-z0-9._/-]*) bad G0 "infra dir path has a character outside [A-Za-z0-9._/-]: $root" ;; esac
+# T-0077 item 7: the root test uses `tr` under LC_ALL=C (a bash `case` bracket range follows the caller's locale,
+# and a newline in the path is caught too). A Windows drive path (C:/…) has ":" and fails on purpose: run the
+# guard on a relative or POSIX path (CI: `infra`; locally inside a container on the mounted dir).
+# (the trailing "x" sentinel: $(…) would strip a leftover newline and hide it)
+[ "$(printf '%s' "$root" | LC_ALL=C tr -d 'A-Za-z0-9._/-'; printf x)" = x ] \
+  || bad G0 "infra dir path has a character outside [A-Za-z0-9._/-] (use a relative or POSIX path, not C:/…): $root"
 hits=$(LC_ALL=C find "$root" -mindepth 1 -name .terraform -prune -o -name '*[!A-Za-z0-9._-]*' -print 2>/dev/null || true)
 [ -z "$hits" ] || bad G0 "path with a character outside [A-Za-z0-9._/-] (the rules split / glob-expand it and never read it) — rename it:
 $hits"
@@ -225,6 +231,19 @@ $f:$ln: source $v — $why"
   done <<<"$srcs"
 done
 [ -z "$mod_src_bad" ] || bad G0 "module source outside the files the guardrails read (only ./ or ../ paths to a directory inside infra/):$mod_src_bad"
+# (f) T-0077 item 6: `terraform test` files may not load other code. A `module { source = … }` block inside a run
+#     block (or a run of a module elsewhere) is not covered by (e), so it is not allowed in any *.tftest.hcl;
+#     tests run the configuration of their own directory only. The JSON test form (*.tftest.json) is not read by
+#     the rules either and fails like (a). Test files are never applied, but a module they load is code the
+#     guard never read (claude-security R4 class), so fail closed.
+hits=$(find "$root" -not -path '*/.terraform/*' -name '*.tftest.json' -print 2>/dev/null || true)
+[ -z "$hits" ] || bad G0 "Terraform test file in JSON form (the guardrails do not read it) — use *.tftest.hcl:
+$hits"
+hits=$(find "$root" -not -path '*/.terraform/*' -name '*.tftest.hcl' -exec awk '
+    { line=$0; sub(/#.*/, "", line); sub(/\/\/.*/, "", line) }
+    line ~ /(^|[^A-Za-z0-9_])module[[:space:]]*[{]/ { print FILENAME ":" FNR ": " $0 }' {} + 2>/dev/null || true)
+[ -z "$hits" ] || bad G0 "module block in a terraform test file (tests may only run their own directory):
+$hits"
 
 staging="$root/envs/staging"
 production="$root/envs/production"
@@ -831,6 +850,71 @@ for f in "$root/modules/platform/variables.tf" "$staging/variables.tf" "$product
          ok = dig && !tag; exit }
        END { exit (seen && ok) ? 0 : 1 }' "$f" \
     || bad G14 "$f: bootstrap_migrate_image validation must accept only registry/repo@sha256:<64 hex> (no tag pin)"
+done
+
+# --- G15 --- IAM attachments (T-0077, issue 2026-12-10_2350 items 1 + 4). Read on the comment-free text.
+# (a) The deploy role gets permissions ONLY from modules/platform/deploy_role.tf (the file the G11 allow-list
+#     reads) and never from a managed policy:
+#     - aws_iam_role.deploy is referenced only in deploy_role.tf, and as `value = aws_iam_role.deploy.arn` in
+#       modules/platform/outputs.tf;
+#     - the module output deploy_role_arn is only re-exported (`value = module.<x>.deploy_role_arn`), never used
+#       by a resource or local (an ARN can be split back into the role name and attached to);
+#     - no string outside deploy_role.tf names the role (…github-deploy);
+#     - deploy_role.tf has no aws_iam_role_policy_attachment / aws_iam_policy_attachment /
+#       aws_iam_role_policy_attachments_exclusive resource and no managed_policy_arns.
+# (b) AWS managed policies (arn:<partition>:iam::aws:policy/…) only from the allow-list below, as literal ARNs
+#     (<partition> = aws, ${local.partition} or ${data.aws_partition.<x>.partition}; no other interpolation).
+#     Every policy_arn / policy_arns / managed_policy_arns value is only such literals, aws_iam_policy.<x>.arn
+#     (its document goes through G10), or local.<x>_managed_policy_arns[each.value | each.key], and every local
+#     named *_managed_policy_arns is a map written one `key = "<allow-listed ARN>"` entry per line. A
+#     data "aws_iam_policy" lookup, a variable, a customer-managed ARN string or a computed name fails.
+#     Adding a policy to the allow-list is a reviewed change to this file (claude-security).
+g15_allow='service-role/AmazonECSTaskExecutionRolePolicy|service-role/AWSBackupServiceRolePolicyForBackup|service-role/AWSBackupServiceRolePolicyForRestores|AWSBackupServiceRolePolicyForS3Backup|AWSBackupServiceRolePolicyForS3Restore'
+for f in $(tf_files); do
+  hcl_strip "$f" | awk -v file="$f" -v allow="$g15_allow" \
+      -v isdep="$([ "$f" = "$root/modules/platform/deploy_role.tf" ] && echo 1 || echo 0)" \
+      -v isout="$([ "$f" = "$root/modules/platform/outputs.tf" ] && echo 1 || echo 0)" '
+    function strs(s, arr,   k) { k=0; while (match(s, /"[^"]*"/)) { arr[++k]=substr(s,RSTART+1,RLENGTH-2); s=substr(s,RSTART+RLENGTH) } return k }
+    function no(msg) { print "FAIL G15: " file ":" NR ": " msg; bad=1 }
+    function chkv(   r, s, ok) {   # value of a policy_arn / policy_arns / managed_policy_arns attribute
+      r=val; ok=1
+      while (match(r, /"[^"]*"/)) { s=substr(r, RSTART, RLENGTH); if (s !~ /:iam::aws:policy\//) ok=0; r=substr(r, 1, RSTART-1) " " substr(r, RSTART+RLENGTH) }
+      gsub(/aws_iam_policy[.][A-Za-z0-9_-]+([[][^]]*[]])?[.]arn/, "", r)
+      gsub(/local[.][A-Za-z0-9_]+_managed_policy_arns[[]each[.](value|key)[]]/, "", r)
+      gsub(/[][,[:space:]]/, "", r)
+      if (r != "" || !ok) { print "FAIL G15: " file ":" start ": managed policy attached by something other than an allow-listed AWS ARN literal, aws_iam_policy.<x>.arn or local.<x>_managed_policy_arns[each.value]"; bad=1 } }
+    BEGIN { okarn = "^arn:(aws|[$][{]local[.]partition[}]|[$][{]data[.]aws_partition[.][A-Za-z0-9_]+[.]partition[}]):iam::aws:policy/(" allow ")$" }
+    {
+      line=$0
+      if (/^(resource|data|module|output|locals|variable|provider|terraform)[[:space:]{"]/) rtype=""
+      if (/^resource "/) { rtype=line; sub(/^resource "/, "", rtype); sub(/".*/, "", rtype)
+        if (isdep && rtype ~ /^aws_iam_(role_policy_attachment|policy_attachment|role_policy_attachments_exclusive)$/) no("deploy_role.tf must not attach managed policies to the deploy role (" rtype ")") }
+      # (a) the deploy role
+      if (!isdep && line ~ /aws_iam_role[.]deploy([^A-Za-z0-9_-]|$)/ && !(isout && line ~ /^[[:space:]]*value[[:space:]]*=[[:space:]]*aws_iam_role[.]deploy[.]arn[[:space:]]*$/))
+        no("aws_iam_role.deploy referenced outside deploy_role.tf (its permissions must all be in that file)")
+      if (line ~ /[.]deploy_role_arn([^A-Za-z0-9_-]|$)/ && line !~ /^[[:space:]]*value[[:space:]]*=[[:space:]]*module[.][A-Za-z0-9_-]+[.]deploy_role_arn[[:space:]]*$/)
+        no("deploy_role_arn used for anything but an output re-export")
+      if (!isdep && tolower(line) ~ /"[^"]*github-deploy/) no("the deploy role named by a string outside deploy_role.tf")
+      if (isdep && line ~ /^[[:space:]]*managed_policy_arns[[:space:]]*=/) no("the deploy role must not have managed_policy_arns")
+      # (b) every AWS managed policy ARN literal is on the allow-list
+      k=strs(line, a)
+      for (i=1; i<=k; i++) if (a[i] ~ /:iam::aws:policy\// && a[i] !~ okarn) no("AWS managed policy not on the G15 allow-list (or not a literal ARN): " a[i])
+      # (b) *_managed_policy_arns maps: one literal entry per line
+      if (inmap) { md+=gsub(/[{]/,"{",line)-gsub(/[}]/,"}",line)
+        if (md<=0) inmap=0
+        else if (line !~ /^[[:space:]]*$/ && line !~ /^[[:space:]]*"?[A-Za-z0-9_-]+"?[[:space:]]*=[[:space:]]*"[^"]*:iam::aws:policy\/[^"]*"[[:space:]]*,?[[:space:]]*$/)
+          no("a *_managed_policy_arns map entry must be key = \"<allow-listed AWS managed policy ARN>\"")
+        next }
+      if (line ~ /^[[:space:]]*[A-Za-z0-9_]+_managed_policy_arns[[:space:]]*=/) {
+        if (line ~ /=[[:space:]]*[{][[:space:]]*$/) { inmap=1; md=1; next }
+        no("a *_managed_policy_arns local must be a map written one entry per line") }
+      # (b) attachment values
+      if (acc) { val=val " " line; bal+=gsub(/[[(]/,"&",line)-gsub(/[])]/,"&",line); if (bal<=0) { acc=0; chkv() } next }
+      if (line ~ /^[[:space:]]*(policy_arn|policy_arns|managed_policy_arns)[[:space:]]*=/) {
+        val=line; sub(/^[^=]*=/, "", val); start=NR; bal=gsub(/[[(]/,"&",val)-gsub(/[])]/,"&",val)
+        if (bal>0) acc=1; else chkv() }
+    }
+    END { exit bad }' || fail=1
 done
 
 if [ "$fail" -eq 0 ]; then say "guardrails: all checks passed ($root)"; fi

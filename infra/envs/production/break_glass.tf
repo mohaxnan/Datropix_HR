@@ -238,9 +238,11 @@ locals {
 
   # T-0067: every alert pattern is a JSON template in event-patterns/, rendered here with these values and
   # matched offline against sample CloudTrail events by infra/scripts/test-event-patterns.sh (CI job iac).
+  # T-0077 item 3: break_glass_role_arn is built from the account id and the role name (path "/", the value AWS
+  # returns), so it is known at plan; tests/production.tftest.hcl pins every placeholder's rendered value.
   event_pattern_vars = {
     break_glass_role_name        = aws_iam_role.break_glass.name
-    break_glass_role_arn         = aws_iam_role.break_glass.arn
+    break_glass_role_arn         = "arn:aws:iam::${var.aws_account_id}:role/${aws_iam_role.break_glass.name}"
     expected_secret_readers_json = jsonencode(concat(values(module.platform.ecs_execution_role_names), [local.bootstrap_exec_role]))
     bootstrap_family             = local.bootstrap_family
     bootstrap_sfn_role           = local.bootstrap_sfn_role

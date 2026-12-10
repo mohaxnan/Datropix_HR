@@ -323,6 +323,75 @@ d=$(fresh); printf '\ndata "aws_iam_policy_document" "t78n1" {\n  statement {\n 
   "$(cond ForAllValues:StringEquals kms:GrantOperations '[\n        "Encrypt",\n        "GenerateDataKey",\n      ]')" >> "$d/modules/platform/ecs.tf"
 expect 0 "G10 neutral (T-0078): ReEncryptTo, ReEncryptFrom + ViaService, CreateGrant limits, Encrypt/ReEncryptTo grant" "$d"; rm -rf "$d"
 
+# T-0077 items 1 + 4 (G15): deploy-role permissions only in deploy_role.tf, no managed policy on it; AWS managed
+# policies only from the allow-list, as literal ARNs. Each seed passed the guard at T-0078's head (no G15 then).
+d=$(fresh); printf '\nresource "aws_iam_role_policy" "probe" {\n  role   = aws_iam_role.deploy.id\n  policy = data.aws_iam_policy_document.deploy.json\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G15 deploy role inline policy outside deploy_role.tf" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nlocals {\n  deploy_name = aws_iam_role.deploy.name\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G15 deploy role aliased by a local outside deploy_role.tf" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_role_policy_attachment" "probe" {\n  role       = aws_iam_role.deploy.name\n  policy_arn = "arn:${local.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"\n}\n' >> "$d/modules/platform/deploy_role.tf"
+expect 1 "G15 managed policy attached to the deploy role inside deploy_role.tf (even allow-listed)" "$d"; rm -rf "$d"
+
+d=$(fresh); ins_after "$d/modules/platform/deploy_role.tf" 'github-deploy"$' '  managed_policy_arns  = []'
+expect 1 "G15 deploy role with managed_policy_arns" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nlocals {\n  dr = module.platform.deploy_role_arn\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G15 deploy_role_arn output used by a local" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_role_policy" "probe" {\n  role   = "dxhr-staging-github-deploy"\n  policy = data.aws_iam_policy_document.probe.json\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G15 deploy role named by a string outside deploy_role.tf" "$d"; rm -rf "$d"
+
+g15_att() { # g15_att <policy_arn value>: a managed-policy attachment appended to modules/platform/ecs.tf
+  printf '\nresource "aws_iam_role_policy_attachment" "probe" {\n  role       = "x"\n  policy_arn = %s\n}\n' "$1" >> "$d/modules/platform/ecs.tf"
+}
+d=$(fresh); g15_att '"arn:aws:iam::aws:policy/AdministratorAccess"'
+expect 1 "G15 AWS managed policy not on the allow-list" "$d"; rm -rf "$d"
+
+d=$(fresh); g15_att 'data.aws_iam_policy.admin.arn'
+expect 1 "G15 managed policy from a data aws_iam_policy lookup" "$d"; rm -rf "$d"
+
+d=$(fresh); g15_att '"arn:${local.partition}:iam::aws:policy/${var.extra_policy}"'
+expect 1 "G15 AWS managed policy name interpolated" "$d"; rm -rf "$d"
+
+d=$(fresh); g15_att 'var.extra_policy_arn'
+expect 1 "G15 managed policy ARN from a variable" "$d"; rm -rf "$d"
+
+d=$(fresh); g15_att '"arn:aws:iam::000000000000:policy/probe"'
+expect 1 "G15 customer-managed policy by ARN string" "$d"; rm -rf "$d"
+
+d=$(fresh); g15_att 'local.extra[each.value]'
+expect 1 "G15 lookup in a local not named *_managed_policy_arns" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\nresource "aws_iam_role" "probe" {\n  name               = "x"\n  assume_role_policy = data.aws_iam_policy_document.probe.json\n  managed_policy_arns = [\n    "arn:${local.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",\n    "arn:${local.partition}:iam::aws:policy/PowerUserAccess",\n  ]\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G15 not allow-listed ARN on a later line of managed_policy_arns" "$d"; rm -rf "$d"
+
+d=$(fresh); ins_after "$d/monitoring/backup.tf" 'backup_managed_policy_arns = {$' '    Probe = "arn:${local.partition}:iam::aws:policy/AdministratorAccess"'
+expect 1 "G15 backup managed-policy map gains a policy not on the allow-list" "$d"; rm -rf "$d"
+
+d=$(fresh); ins_after "$d/monitoring/backup.tf" 'backup_managed_policy_arns = {$' '    Probe = var.extra_policy_arn'
+expect 1 "G15 backup managed-policy map entry from a variable" "$d"; rm -rf "$d"
+
+# Neutral (must PASS): customer-managed aws_iam_policy.<x>.arn, allow-listed literal with the aws partition, an
+# allow-listed multi-line managed_policy_arns, a re-exported deploy_role_arn output.
+d=$(fresh); printf '\nresource "aws_iam_role_policy_attachment" "t77n1" {\n  role       = "x"\n  policy_arn = aws_iam_policy.t77n1.arn\n}\nresource "aws_iam_role_policy_attachment" "t77n2" {\n  role       = "x"\n  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"\n}\nresource "aws_iam_role" "t77n3" {\n  name               = "x"\n  assume_role_policy = data.aws_iam_policy_document.t77n3.json\n  managed_policy_arns = [\n    "arn:${local.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",\n  ]\n}\n' >> "$d/modules/platform/ecs.tf"
+printf '\noutput "t77n4" {\n  value = module.platform.deploy_role_arn\n}\n' >> "$d/envs/staging/outputs.tf"
+expect 0 "G15 neutral: aws_iam_policy ARN, allow-listed literals, deploy_role_arn re-export" "$d"; rm -rf "$d"
+
+# T-0077 items 6 + 7 (G0): terraform test files may not load modules; root path checked under LC_ALL=C.
+d=$(fresh); printf '\nrun "probe" {\n  command = plan\n  module {\n    source = "../../../modules/platform"\n  }\n}\n' >> "$d/envs/production/tests/production.tftest.hcl"
+expect 1 "G0 module block in a terraform test file" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '{"run": {"probe": {"command": "plan"}}}\n' > "$d/envs/production/tests/probe.tftest.json"
+expect 1 "G0 terraform test file in JSON form" "$d"; rm -rf "$d"
+
+d=$(fresh); d2="$d-a:b"; mv "$d" "$d2"
+expect 1 "G0 infra dir path with a colon (Windows drive form)" "$d2"; rm -rf "$d2"
+
+d=$(fresh); d2="$d"$'-a\nb'; mv "$d" "$d2"
+expect 1 "G0 infra dir path with a newline" "$d2"; rm -rf "$d2"
+
 # T-0062 round 3 (claude-security #114 R1/R2, claude-qa N7): fail closed (G0) on text the rules cannot read.
 # R1: block headers canon() cannot parse (escape in a quoted label, non-ASCII identifier label)
 d=$(fresh); printf '\nresource "aws_kms\\u005fgrant" "probe" {\n  key_id            = module.platform.kms_data_key_arn\n  grantee_principal = "arn:aws:iam::000000000000:role/x"\n  operations        = ["Decrypt"]\n}\n' >> "$d/envs/staging/main.tf"

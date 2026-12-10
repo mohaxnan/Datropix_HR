@@ -70,12 +70,20 @@ locals {
     ["AWSBackupServiceRolePolicyForBackup", "AWSBackupServiceRolePolicyForRestores"],
     length(var.backup_s3_bucket_arns) > 0 ? ["AWSBackupServiceRolePolicyForS3Backup", "AWSBackupServiceRolePolicyForS3Restore"] : [],
   )
+  # Guardrail G15 (T-0077): AWS managed policies are attached only by literal ARN from the guard's allow-list,
+  # so the full ARN of each one is written out here (same ARNs as before, same for_each keys).
+  backup_managed_policy_arns = {
+    AWSBackupServiceRolePolicyForBackup    = "arn:${local.partition}:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup"
+    AWSBackupServiceRolePolicyForRestores  = "arn:${local.partition}:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores"
+    AWSBackupServiceRolePolicyForS3Backup  = "arn:${local.partition}:iam::aws:policy/AWSBackupServiceRolePolicyForS3Backup"
+    AWSBackupServiceRolePolicyForS3Restore = "arn:${local.partition}:iam::aws:policy/AWSBackupServiceRolePolicyForS3Restore"
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "backup" {
   for_each   = toset(local.backup_managed_policies)
   role       = aws_iam_role.backup.name
-  policy_arn = each.value == "AWSBackupServiceRolePolicyForBackup" || each.value == "AWSBackupServiceRolePolicyForRestores" ? "arn:${local.partition}:iam::aws:policy/service-role/${each.value}" : "arn:${local.partition}:iam::aws:policy/${each.value}"
+  policy_arn = local.backup_managed_policy_arns[each.value]
 }
 
 # The data key is customer-managed: the backup role needs explicit use of it.

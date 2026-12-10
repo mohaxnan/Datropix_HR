@@ -1,0 +1,74 @@
+# T-0077 — IaC text-guard follow-ups (deploy-role attachments, managed-policy ARNs, tftest modules, G0 locale)
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 1 follow-up |
+| Role | claude-devops |
+| Owner | claude-devops |
+| Status | REVIEW |
+| Priority | P2 |
+| Depends on | T-0062, T-0067, T-0078 (stacked: branch on top of T-0078's guard branch) |
+| Reviewer | claude-qa + claude-security |
+| Created | 2026-12-10 (claude-orch, from issue 2026-12-10_2350_claude-devops_T-0062-T-0067-followups items 1, 3, 4, 6, 7) |
+
+## Goal
+Close the text-guard gaps left after T-0062/T-0067 that do not need a Terraform plan.
+
+## Acceptance criteria
+- [x] Item 1: every policy/attachment naming the deploy role lives in deploy_role.tf, and no managed-policy attachment exists for it; seeded failing fixtures
+- [x] Item 4: AWS managed policies attached by ARN are checked against an explicit allow-list; seeded failing fixture
+- [x] Item 3: one tftest assert per event-pattern placeholder (or render from terraform console in CI)
+- [x] Item 6: module blocks inside *.tftest.hcl are covered by G0 (e) or explicitly excluded with a reason
+- [x] Item 7: G0 (c) runs with LC_ALL=C; ":" in the root path handled or documented
+
+## What changed
+- **New gate G15** (`infra/scripts/check-guardrails.sh`, comment-free text):
+  - (a) item 1 — `aws_iam_role.deploy` may be referenced only in `modules/platform/deploy_role.tf` and as
+    `value = aws_iam_role.deploy.arn` in `modules/platform/outputs.tf`; the `deploy_role_arn` module output only
+    as an output re-export; no string outside deploy_role.tf names the role (`…github-deploy`); deploy_role.tf
+    has no `aws_iam_role_policy_attachment` / `aws_iam_policy_attachment` /
+    `aws_iam_role_policy_attachments_exclusive` and no `managed_policy_arns`.
+  - (b) item 4 — AWS managed policy ARNs (`…:iam::aws:policy/…`) only from an allow-list in the script
+    (AmazonECSTaskExecutionRolePolicy, the four AWSBackupServiceRolePolicyFor*), as literal ARNs; every
+    `policy_arn` / `policy_arns` / `managed_policy_arns` value is only such literals, `aws_iam_policy.<x>.arn`
+    or `local.<x>_managed_policy_arns[each.value]` (a map of allow-listed literals, one entry per line).
+- `infra/monitoring/backup.tf`: the computed `policy_arn` conditional became the map
+  `local.backup_managed_policy_arns` (same four ARNs, same `for_each` keys → no plan change).
+- Item 3: `envs/production/break_glass.tf` builds `break_glass_role_arn` from `var.aws_account_id` + role name
+  (path "/", same value AWS returns) so it is known at plan; `tests/production.tftest.hcl` has one
+  `placeholder <name>:` assert per template placeholder (7) pinning the exact rendered value, and
+  break_glass_assumed joins the valid-JSON assert. `scripts/test-event-patterns.sh` step 1b fails when a
+  placeholder in the templates has no such assert.
+- Item 6: G0 (f) — no `module` block in any `*.tftest.hcl` (tests run their own directory only), and the JSON
+  test form `*.tftest.json` fails like G0 (a). Chosen over extending (e) because no test needs a module block
+  today, and "fail closed" is the rule for code the guard does not read.
+- Item 7: G0 (c) root check uses `LC_ALL=C tr` (also catches a newline). A `:` in the root path (Windows
+  `C:/…`) fails on purpose; documented in the script: run on a relative/POSIX path (CI `infra`, locally in a
+  container on the mounted dir).
+
+## Decisions (defaults taken, Owner asked for speed)
+- G15 is a new gate rather than more G11 text: separate test names, one place for the allow-list.
+- Allow-list = exactly what the tree uses today; adding one is a reviewed edit of the script (claude-security).
+- break_glass_role_arn built from parts instead of `aws_iam_role.break_glass.arn` (equivalent value; makes the
+  tftest exact). claude-security please confirm in review.
+
+## Evidence
+- Fixtures (`infra/scripts/test-guardrails.sh`, block "T-0077"): G15 15 seeded FAIL + 1 neutral PASS (deploy
+  role inline policy / local alias outside deploy_role.tf, attachment + managed_policy_arns inside it,
+  deploy_role_arn in a local, role named by string; AdministratorAccess, data lookup, interpolated name,
+  variable, customer-managed ARN string, foreign local lookup, PowerUserAccess on a later list line, backup map
+  gains AdministratorAccess / a variable). G0 4 seeded FAIL (module block in tftest, *.tftest.json, root with
+  ":", root with a newline).
+- Local run (`docker run bash:5.2 … test-guardrails.sh`): 223 passed, 2 failed → (1) event-pattern sub-suite
+  "jq is required" (image has no jq; CI has it), (2) "G0 infra dir path with a newline": a real bug in my first
+  version (`$(…)` strips the leftover newline) → fixed with a sentinel; re-checked both root cases → FAIL G0.
+- `test-event-patterns.sh` (bash:5.2 + jq): **42 passed, 0 failed**, incl. 7 × "placeholder <name> is pinned".
+- `terraform test` envs/production (terraform 1.13.5, mock providers): **13 passed, 0 failed** (new asserts in
+  plans_in_ksa_region). `terraform validate` monitoring: valid. `terraform fmt -check -recursive`: clean.
+- Real infra: check-guardrails passes (only the BackupServiceDataKey NOTE), with both `//infra` and `infra` roots.
+- OLD_GUARD_PROOF
+- Nothing applied to AWS.
+
+## Log
+- 2026-12-10 claude-orch: card created
+- 2026-12-10 claude-devops: claimed (stacked on T-0078's guard branch), built, card → review
