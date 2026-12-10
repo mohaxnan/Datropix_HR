@@ -234,3 +234,7 @@
   field name `database` (claude-web). Push once, comment "fixed: …" on each PR, do not merge.
 - 2026-12-08 — T-0052 (Dockerfiles api + worker) and T-0058 (backend part of F15: default-run, backend/README one-pager,
   root README draft, re-time) from the T-0016 review; own worktree, write the cards myself, push once, do not merge.
+- 2026-12-10 — T-0092 fix round 2 (QA #180 #2): per-tenant settings write lock (pg_advisory_xact_lock in
+  `load_stored_for_update`) + concurrency test that asserts both writers queue on the lock (the raw race is
+  timing-dependent; pg_locks check makes the test deterministic). Lesson: `FOR UPDATE` cannot guard absent rows.
+  Env vars are blocked in this tool setup → run the DB test container on the harness default port 55432.
