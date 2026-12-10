@@ -32,6 +32,7 @@ render() { # render <rule>: the template with the production test values (same a
       -e "s|\${bootstrap_sfn_role}|$N-bootstrap-sfn|g" \
       -e "s|\${bootstrap_exec_role}|$N-bootstrap-exec|g" \
       -e "s|\${migrator_url_secret_name}|$N/app/migrator-database-url|g" \
+      -e "s|\${role_passwords_secret_name}|$N/db/role-passwords|g" \
       "$tpl_dir/$1.json.tftpl" | sed -e "${MUTATE:-s/^//}"
 }
 
@@ -132,6 +133,11 @@ cases() {
   check migrator_url_read 1 "root reads it" "$(ev aws.secretsmanager GetSecretValue "$ROOT" "{\"secretId\":\"$N/app/migrator-database-url\"}")"
   check migrator_url_read 0 "bootstrap execution role reads it (normal deploy)" "$(ev aws.secretsmanager GetSecretValue "$(role $N-bootstrap-exec)" "{\"secretId\":\"$N/app/migrator-database-url\"}")"
   check migrator_url_read 0 "api execution role reads its own URL" "$(ev aws.secretsmanager GetSecretValue "$(role $N-api-ecs-exec)" "{\"secretId\":\"$N/app/database-url\"}")"
+  # T-0071 (security #91 N1): the role-passwords secret is watched by the same rule
+  check migrator_url_read 1 "worker execution role reads the role passwords by name" "$(ev aws.secretsmanager GetSecretValue "$(role $N-worker-ecs-exec)" "{\"secretId\":\"$N/db/role-passwords\"}")"
+  check migrator_url_read 1 "human role reads the role passwords by full ARN" "$(ev aws.secretsmanager GetSecretValue "$(role $N-admin)" "{\"secretId\":\"$SEC:$N/db/role-passwords-XyZ789\"}")"
+  check migrator_url_read 1 "IAM user reads the role passwords" "$(ev aws.secretsmanager GetSecretValue "$IAMU" "{\"secretId\":\"$N/db/role-passwords\"}")"
+  check migrator_url_read 0 "bootstrap execution role reads the role passwords (normal deploy)" "$(ev aws.secretsmanager GetSecretValue "$(role $N-bootstrap-exec)" "{\"secretId\":\"$N/db/role-passwords\"}")"
 }
 
 # 1. Every rule in break_glass.tf is a template here, and every template is used.
@@ -172,6 +178,8 @@ mutant "secret readers list also excludes the deploy role" "s|\"$N-bootstrap-exe
 mutant "bootstrap run rule excludes the deploy role instead of the state machine role" "s|\"anything-but\": \"$N-bootstrap-sfn\"|\"anything-but\": \"$N-github-deploy\"|"
 mutant "bootstrap definition rule loses UpdateStateMachine" 's|"UpdateStateMachine", ||'
 mutant "migrator rule matches the exact name only (ARN form missed)" "s|\"wildcard\": \"\*$N/app/migrator-database-url\*\"|\"wildcard\": \"$N/app/migrator-database-url\"|"
+mutant "role-passwords secret dropped from the migrator rule (T-0071)" "s|, { \"wildcard\": \"\*$N/db/role-passwords\*\" }||"
+mutant "role-passwords matched by exact name only (ARN form missed, T-0071)" "s|\"wildcard\": \"\*$N/db/role-passwords\*\"|\"wildcard\": \"$N/db/role-passwords\"|"
 mutant "root/IAM-user branch dropped from the migrator rule" 's|"type": \["Root", "IAMUser"\]|"type": ["Nobody"]|'
 mutant "break-glass assumed rule watches another source" 's|"aws.sts"|"aws.iam"|'
 

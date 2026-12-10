@@ -47,7 +47,11 @@
 #       no Allow statement outside bootstrap.tf's bootstrap_execution policy names it; no Allow on every app/*
 #       secret at once (for-loop / values() / splat / wildcard ARN); no container outside bootstrap.tf maps it;
 #       execution roles are per service and the deploy role passes only local.deploy_services roles; production
-#       alerts on any other read (T-0063)
+#       alerts on any other read (T-0063). T-0071: the same for the role-passwords secret (<name>/db/role-passwords),
+#       plus a POSITIVE form against indirection (h): outside bootstrap.tf, a bootstrap-only secret (by literal
+#       name, resource reference or module output) may appear only inside a Deny statement, an outputs.tf `value`,
+#       the secrets.tf key line or the production event_pattern_vars; an `aws_secretsmanager_secret.app` reference
+#       is either a literal key or exactly `[local.service_db_secret[each.key]]`
 #   G14 ECR repositories (T-0075) · G15 IAM attachments (T-0077) — described at their sections below
 #   G16 no literal partition in an ARN (arn:aws:…): use ${local.partition} (T-0082)
 set -uo pipefail
@@ -821,6 +825,56 @@ if [ -d "$production" ]; then
   grep -Eq '=[[:space:]]*aws_cloudwatch_event_rule\.migrator_url_read\.name' "$bg" 2>/dev/null \
     || bad G13 "production rule migrator_url_read has no alert target"
 fi
+# T-0071 (security #91 N1): the role-passwords secret gets the same explicit Deny on every service execution role.
+if [ -f "$ecs" ]; then
+  hcl_strip "$ecs" | awk '/statement[[:space:]]*\{/ { inst=1; d=0; sid=0; deny=0; res=0 }
+       inst { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); d+=n-c;
+              if ($0 ~ /sid[[:space:]]*=[[:space:]]*"NeverTheRolePasswords"/) sid=1
+              if ($0 ~ /effect[[:space:]]*=[[:space:]]*"Deny"/) deny=1
+              if ($0 ~ /resources[[:space:]]*=[[:space:]]*\[aws_secretsmanager_secret\.db_role_passwords\.arn\]/) res=1
+              if (d<=0 && (n>0||c>0)) { if (sid && deny && res) ok=1; inst=0 } }
+       END { exit ok ? 0 : 1 }' \
+    || bad G13 "ecs.tf: service execution roles must carry the explicit Deny NeverTheRolePasswords on aws_secretsmanager_secret.db_role_passwords"
+fi
+# G13 (h), T-0071 (security #91 N2, claude-qa 91-m1): the checks above read the literal secret name, so an Allow
+# that reaches a bootstrap-only secret through an indirection (a local, a variable key, a whole-map reference, a
+# module output) passed. Positive form instead: outside bootstrap.tf a bootstrap-only secret — literal name,
+# resource reference or module output — may appear ONLY (1) inside a Deny statement, (2) in an outputs.tf `value =`
+# line, (3) as the key line in modules/platform/secrets.tf, (4) as a *_secret_name line of the production
+# event_pattern_vars; and every aws_secretsmanager_secret.app reference outside bootstrap.tf uses a literal key or
+# exactly [local.service_db_secret[each.key]] (the map the tftests pin). Residual: a name assembled from fragments
+# (format/join) is not seen here — the IAM Deny statements and the production alert are the controls for that.
+bsec='app/migrator-database-url|aws_secretsmanager_secret\.db_role_passwords|/db/role-passwords|module\.platform\.(app_secret_arns|db_role_passwords_secret_[a-z_]+|migrator_url_secret_name)'
+for f in $(tf_files); do
+  [ "${f##*/}" = bootstrap.tf ] && continue
+  rel="${f#"$root"/}"
+  hcl_strip "$f" | BSEC="$bsec" awk -v file="$f" -v rel="$rel" '
+    BEGIN { bsec = ENVIRON["BSEC"] } # ENVIRON: -v would eat the regex backslashes
+    function hit(s,   t) {
+      if (s ~ bsec) return 1
+      t = s
+      gsub(/aws_secretsmanager_secret\.app\[local\.service_db_secret\[each\.key\]\]/, "", t)
+      gsub(/aws_secretsmanager_secret\.app\["[^"]*"\]/, "", t)
+      return (t ~ /aws_secretsmanager_secret\.app([^_A-Za-z0-9]|$)/)
+    }
+    function allowed(s, base) {
+      base = file; sub(/.*\//, "", base)
+      if (base == "outputs.tf" && s ~ /^[ \t]*value[ \t]*=/) return 1
+      if (rel == "modules/platform/secrets.tf" && s ~ /^[ \t]*"app\/migrator-database-url"[ \t]*=[ \t]*"/) return 1
+      if (rel == "envs/production/break_glass.tf" && s ~ /^[ \t]*(migrator_url|role_passwords)_secret_name[ \t]*=[ \t]*module\.platform\.(migrator_url_secret_name|db_role_passwords_secret_name)[ \t]*$/) return 1
+      return 0
+    }
+    /statement[[:space:]]*\{/ || /content[[:space:]]*\{/ { if (!inst) { inst=1; depth=0; deny=0; h=0; start=NR } }
+    inst { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); depth+=n-c
+           if ($0 ~ /effect[[:space:]]*=[[:space:]]*"Deny"/) deny=1
+           if (hit($0)) h=1
+           if (depth<=0 && (n>0||c>0)) {
+             if (h && !deny) { print "FAIL G13: " file ":" start ": Allow statement reaches a bootstrap-only secret or an indirect app/* secret reference (G13 h)"; bad=1 }
+             inst=0 }
+           next }
+    hit($0) && !allowed($0) { print "FAIL G13: " file ":" NR ": bootstrap-only secret / indirect app/* secret reference outside a Deny statement (G13 h): " $0; bad=1 }
+    END { exit bad }' || fail=1
+done
 
 # --- G14 --- ECR repositories (T-0075): every repository is immutable, scanned on push, KMS-encrypted and under
 # the lifecycle policy; the bootstrap-migrate image has its own repository but is never a rolled service (not in

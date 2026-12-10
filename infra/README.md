@@ -37,7 +37,7 @@ infra/
 ```
 bash infra/scripts/validate.sh          # terraform fmt -check + init -backend=false + validate (Docker)
 bash infra/deploy/test-deploy.sh        # deploy.sh against stub aws/docker/curl (needs jq)
-bash infra/scripts/check-guardrails.sh  # G1–G13 guardrails (list at the top of the script)
+bash infra/scripts/check-guardrails.sh  # G1–G16 guardrails (list at the top of the script)
 bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seeded violation
 ```
 
@@ -50,6 +50,13 @@ bash infra/scripts/test-guardrails.sh   # proves each guardrail fails on a seede
    then `terraform output dns_validation_records` → add the CNAMEs at the DNS provider (skip if Route 53 zone given).
 6. `terraform apply -var-file=staging.tfvars` (waits for the certificates), then point the hosts from
    `dns_records_to_point`.
+   - **Apply window — execution-role rename (T-0063, claude-qa 91-m2).** Only for an environment applied BEFORE
+     T-0063 (none so far: nothing is applied yet). That apply deletes the shared role `<name>-ecs-execution` and
+     creates `<name>-<svc>-ecs-exec`, while the running tasks still reference the old role: a task that ECS replaces
+     before the services get new revisions cannot pull its image or read its secret. Do it in a quiet window and
+     right after the apply roll api + worker (a deploy, or `aws ecs update-service --force-new-deployment` on the new
+     revisions Terraform registered); check `aws ecs describe-services … --query 'services[].deployments'` shows one
+     `PRIMARY` deployment per service before leaving.
 7. DB roles + migrations — the task **`bootstrap-migrate`** (`modules/platform/bootstrap.tf`, T-0049), started ONLY
    through its Terraform state machine. Rule: **a new bootstrap image = a new Terraform apply** (Owner); a deploy
    only starts the state machine, which always runs the revision Terraform pinned.

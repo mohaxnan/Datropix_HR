@@ -149,6 +149,17 @@ run "plans_in_ksa_region" {
     condition     = jsondecode(aws_cloudwatch_event_rule.migrator_url_read.event_pattern).detail.requestParameters.secretId[0].wildcard == "*dxhr-production/app/migrator-database-url*"
     error_message = "placeholder migrator_url_secret_name: migrator_url_read must match the migrator URL secret name"
   }
+  # T-0071 (security #91 N1): the same rule watches the role-passwords secret.
+  assert {
+    condition     = jsondecode(aws_cloudwatch_event_rule.migrator_url_read.event_pattern).detail.requestParameters.secretId[1].wildcard == "*dxhr-production/db/role-passwords*"
+    error_message = "placeholder role_passwords_secret_name: migrator_url_read must also match the role-passwords secret name"
+  }
+  # T-0071 (security N2, qa 91-m1): G13 is lexical; this checks the VALUE the execution-role Allow is built from
+  # (module output = local.service_db_secret, the only map the Allow reads — G13 (h) keeps it the only one).
+  assert {
+    condition     = module.platform.execution_db_secret_keys == { api = "app/database-url", worker = "app/worker-database-url" }
+    error_message = "service execution roles may read only their own DB URL (api → app/database-url, worker → app/worker-database-url); never the migrator URL or role passwords"
+  }
   # The break-glass container definition is only known after apply (module outputs inside it);
   # its "no log driver / valueFrom only" rules are enforced offline by guardrail G9 instead.
   assert {

@@ -794,6 +794,46 @@ if [ -d "$infra/envs/production" ]; then
   expect 1 "G13 production migrator-URL alert has no target" "$d"; rm -rf "$d"
 fi
 
+# T-0071 G13: role-passwords secret (security #91 N1) and the positive form against indirection (G13 h, N2/91-m1).
+# Each (h*) seed passes the pre-T-0071 G13 (no literal secret name in an Allow / valueFrom).
+d=$(fresh); sed -i 's|sid       = "NeverTheRolePasswords"|sid       = "Removed"|' "$d/modules/platform/ecs.tf"
+expect 1 "G13 execution roles lose the role-passwords Deny" "$d"; rm -rf "$d"
+
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "rp" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = [aws_secretsmanager_secret.db_role_passwords.arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 Allow on the role passwords outside the bootstrap policy" "$d"; rm -rf "$d"
+
+d=$(fresh); sed -i 's|{ name = "DATABASE_URL", valueFrom = aws_secretsmanager_secret.app\[local.service_db_secret\[each.key\]\].arn },|{ name = "DATABASE_URL", valueFrom = "${aws_secretsmanager_secret.db_role_passwords.arn}:app_user::" },|' "$d/modules/platform/ecs.tf"
+expect 1 "G13 service container mapped to the role passwords" "$d"; rm -rf "$d"
+
+# (h1) the key comes from a variable / local, not a literal
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "ind" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = [aws_secretsmanager_secret.app[var.extra_secret_key].arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h Allow with a variable app/* secret key" "$d"; rm -rf "$d"
+
+# (h2) the service map gets a second source: a local holding the migrator key, merged in
+d=$(fresh); sed -i 's|    worker = "app/worker-database-url"|    worker = local.mk|' "$d/modules/platform/ecs.tf"
+printf '\nlocals {\n  mk = "app/migrator-database-url"\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h migrator key reaches service_db_secret through a local" "$d"; rm -rf "$d"
+
+# (h3) the whole map through a local, then a loop over it
+d=$(fresh); printf '\nlocals {\n  all_app = aws_secretsmanager_secret.app\n}\ndata "aws_iam_policy_document" "loop" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = [for s in local.all_app : s.arn]\n  }\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h whole app/* map through a local" "$d"; rm -rf "$d"
+
+# (h4) an env root reads the module output in a policy
+d=$(fresh); printf '\ndata "aws_iam_policy_document" "envleak" {\n  statement {\n    actions   = ["secretsmanager:GetSecretValue"]\n    resources = values(module.platform.app_secret_arns)\n  }\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G13 h env policy over module.platform.app_secret_arns" "$d"; rm -rf "$d"
+
+# (h5) a jsonencode inline policy (no statement block) on the role-passwords output
+d=$(fresh); printf '\nresource "aws_iam_role_policy" "inline" {\n  role   = "x"\n  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = module.platform.db_role_passwords_secret_arn }] })\n}\n' >> "$d/envs/staging/main.tf"
+expect 1 "G13 h inline jsonencode policy on the role-passwords output" "$d"; rm -rf "$d"
+
+# (h6) a local holding the role-passwords ARN
+d=$(fresh); printf '\nlocals {\n  rp = aws_secretsmanager_secret.db_role_passwords.arn\n}\n' >> "$d/modules/platform/ecs.tf"
+expect 1 "G13 h role-passwords ARN in a local" "$d"; rm -rf "$d"
+
+# neutral: one more output exposing the ARN map (an output is not a grant; its USE is what G13 h checks)
+d=$(fresh); printf '\noutput "app_secret_arns_copy" {\n  value = module.platform.app_secret_arns\n}\n' >> "$d/envs/staging/outputs.tf"
+expect 0 "G13 h neutral: another outputs.tf value line" "$d"; rm -rf "$d"
+
 # T-0075 G14: ECR repositories (immutable, scanned, KMS, lifecycle) incl. bootstrap-migrate, which is never a service.
 d=$(fresh); sed -i 's/image_tag_mutability = "IMMUTABLE"/image_tag_mutability = "MUTABLE"/' "$d/modules/platform/ecs.tf"
 expect 1 "G14 ECR repository with mutable tags" "$d"; rm -rf "$d"

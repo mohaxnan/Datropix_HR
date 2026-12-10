@@ -144,6 +144,16 @@ output "db_role_passwords_secret_arn" {
   value = aws_secretsmanager_secret.db_role_passwords.arn
 }
 
+output "db_role_passwords_secret_name" {
+  description = "Secret name of the app role passwords. Only <name>-bootstrap-exec may read it (production alert on any other read, T-0071)."
+  value       = aws_secretsmanager_secret.db_role_passwords.name
+}
+
+output "execution_db_secret_keys" {
+  description = "The ONLY app/* secret each service execution role may read (T-0071: the tftests check that no bootstrap-only secret is in it; the policy Allow is built from this map alone — guardrail G13)."
+  value       = local.service_db_secret
+}
+
 output "private_subnet_ids" {
   value = module.network.private_subnet_ids
 }

@@ -44,6 +44,21 @@ run "rejects_malformed_alert_recipient" {
   expect_failures = [var.alert_emails]
 }
 
+# T-0071 (security #91 N2, qa 91-m1): G13 is lexical; this pins the VALUE every service execution-role Allow is
+# built from (module output = local.service_db_secret; G13 (h) keeps it the only source of an app/* secret Allow).
+# The rendered IAM JSON itself cannot be asserted here: aws_iam_policy_document is a mocked data source above.
+run "service_execution_roles_read_only_their_own_db_url" {
+  command = plan
+  assert {
+    condition     = module.platform.execution_db_secret_keys == { api = "app/database-url", worker = "app/worker-database-url" }
+    error_message = "service execution roles may read only their own DB URL; never the migrator URL or the role passwords"
+  }
+  assert {
+    condition     = module.platform.db_role_passwords_secret_name == "dxhr-staging/db/role-passwords" && module.platform.migrator_url_secret_name == "dxhr-staging/app/migrator-database-url"
+    error_message = "bootstrap-only secret names changed: update the G13 guard, the production alert and the event-pattern tests"
+  }
+}
+
 # T-0049: no image yet → no bootstrap task (and no RunTask grant); with a pinned image → the task exists.
 run "no_bootstrap_task_without_image" {
   command = plan
