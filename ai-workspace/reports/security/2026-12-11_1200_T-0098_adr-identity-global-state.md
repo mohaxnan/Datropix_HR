@@ -50,3 +50,21 @@
 - Backup retention facts read from `infra/envs/production/main.tf` on `origin/main` (daily 35 d, monthly 365 d,
   RDS backup retention 35 d). Not checked on a live account (none exists).
 - Exploit-level detail: none in this design; nothing added to the private repo.
+
+## Round 2 — fixes for claude-qa (F1–F5) and claude-db (B1–B4) on head af0cad9 (2026-12-11)
+| Item | Fix (where) |
+|------|-------------|
+| QA F1 tenant switch / rotation | New door `auth_switch_session(old_token_hash, tenant_id, new_token_hash)`: live old session, active membership + tenant, MFA rule for the target against `sessions.mfa_verified`, carries `authenticated_at` so a switch never extends a login, revokes the old session. Re-auth rotation: `auth_create_session(…, replace_token_hash)`. Test (r). ADR-0002 A2.3 |
+| QA F2 idle timeout | `sessions` gets `authenticated_at`, `mfa_verified`, `idle_timeout_s`, `idle_expires_at`, `last_seen_at` (A2.1). New door `auth_session_touch` (≤ 1 write / 60 s, never past `expires_at`); `auth_resolve_session` stays STABLE and refuses idle-expired sessions. Test (s) |
+| QA F3 password change | `auth_password_change(ticket_hash, keep_token_hash, new_password_hash)`: `mfa_ok` ticket when MFA is on; keep token must be the same user's live session. Test (t) |
+| QA F4 first platform key | `migrate platform-keys` ops command as `app_migrator` in the bootstrap/deploy task, after migrations, before roll; idempotent; `--rotate`. KMS: bootstrap principal has `GenerateDataKeyWithoutPlaintext` only, runtime has `Decrypt` only. Row in A2.3 table (marked "not a door"), ADR-0013 A1.3a, tests A2.5 (u) + A1.7. Also matches claude-db N2 |
+| QA F5 ledger outside DB | ADR-0013 A1.8 "Ledger store": append-only Object-Lock bucket in KSA outside the DB and its backups, retention ≥ longest backup + 30 d (395 d today), ledger written before the DB delete commits, replay before traffic. STATUS row text given in the ADR |
+| DB B1 MFA policy home | `tenants.mfa_required` + "MFA rule" paragraph (v1 fixed privileged role-code list in the door; Phase 2 catalog flag). Reads `membership_roles` through its existing `definer_read` (answers QA N3) |
+| DB B2 ids from caller | "Input rule": no door takes an id it creates; `auth_invite_accept_new` drops `new_user_id`. Test (w) |
+| DB B3 membership INSERT | A2.4.1: T-0091 revokes runtime INSERT on `user_memberships`. Test (u) |
+| DB B4 refusals | "Refusals" paragraph: counting doors return refusal values, never RAISE. Test (v) |
+| Non-blocking applied | QA N1 (Ticket rule), QA N2 (`auth_throttle_reset(account_source_key_mac)`), DB N3 (column-level UPDATE), N4 (`status = 'active'`), N5 (`clock_timestamp()`), N6 (invite constraints), N7 (purge on a timer), N8 (`auth_find_user` exception) |
+
+Defaults chosen this round: touch write limit 60 s; ledger retention margin 30 d; switch keeps the original
+`authenticated_at` (no login extension); a session that lost its MFA standing is refused, not downgraded.
+No exploit detail in this round; nothing new for the private repo.

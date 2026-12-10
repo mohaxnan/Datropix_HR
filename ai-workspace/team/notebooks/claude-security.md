@@ -369,3 +369,10 @@
 - Lesson: the DB can enforce state order and single use, never "the password was right" — say the residual (R1)
   out loud in the ADR instead of implying the doors prove authentication.
 - Next: review T-0091 against A2.3/A2.5 when claude-db opens it.
+
+## 7f. 2026-12-11 late — T-0098 round 2 (PR #174)
+- Fixed QA F1–F5 + DB B1–B4 in ADR-0002 A2 / ADR-0013 A1. New doors: `auth_switch_session`, `auth_session_touch`;
+  platform keys written only by `migrate platform-keys` as app_migrator. G6 ledger in an Object-Lock bucket outside the DB.
+- Lessons: (1) a "restore repair" record must live outside what the restore rolls back; (2) counting doors must
+  return refusals, never RAISE (rollback eats the counter); (3) every "only path" claim needs its bootstrap path named.
+- Next: QA/DB re-check of #174; then review T-0091 against A2.3/A2.5.
