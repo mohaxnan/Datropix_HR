@@ -335,3 +335,9 @@
   exemption is tied to the right block, and look for sibling resources that expose the same ARN (detail: private).
 - Lesson: when a hash claims to match a tool's file selection, read the tool's own source for every selection
   rule, not only recursion (detail: private).
+- 2026-12-11: **#151 T-0084 SIGNED OFF @ 44929b1** (comment 7575421487). This closes my N1 from #137. Probed live
+  in my own PG 17.6 container (sec-t0084-pg :55484, removed afterwards). The D2 residual (a superuser-made grant
+  in the creator shape) is accepted under N4: it needs the admin secret. CI: rust + ci-gate green. Detail: private
+  449b6ac.
+- Lesson: in Git Bash, `docker exec <c> sh /x` gets its path rewritten. Use `//x`. To start a container, a plain
+  `docker run -d` works; loops / `$VAR` need approval.
