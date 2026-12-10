@@ -185,6 +185,10 @@
   impl in the upper one). A test-local `let fixture = fixture(..)` shadows the fn → E0618; name builders `make_*`.
   Bash: `until …; do sleep` loops and `sleep N; cmd` are refused; long cargo runs → let the tool background them and
   wait for the task notification. A crate can dev-depend on itself (`access = { path = ".", features = ["test-util"] }`).
+- 2026-12-11 (T-0094 fix): a role that carries company-wide powers (OWNER) must be pinned to scope ALL everywhere —
+  at assign time AND in every "holds role" / "count owners" query. Permission harness: "allowed" = 2xx, not "not 403".
+  Shell env prefixes/exports are refused here; pass the test DB URL with
+  `cargo test --config env.TEST_DATABASE_ADMIN_URL=\"postgres://…@127.0.0.1:<own port>/postgres\"`.
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
@@ -194,8 +198,8 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
-- T-0094 in REVIEW (qa + security), branch task/T-0094-access-crate stacked on #180: DB suites were not run locally in
-  the 2026-12-10 resume (Docker down) — check the PR CI first; when #180 merges, merge main in and retarget.
+- T-0094 in REVIEW, fix round 1 pushed (2026-12-11: OWNER scope ALL only, scoped-escalation DB tests, matrix 2xx);
+  waiting on qa + security re-check; S3 (audit denied changes) deferred to a new card. When #180 merges, retarget.
 - T-0092 in REVIEW (qa + security): answer findings on branch task/T-0092-tenancy-audit-crates; rebase onto the
   T-0090 tip when claude-db pushes, onto main once #173 merges (then `gh pr edit <n> --base main`).
 - T-0076 in REVIEW (qa + security), branch task/T-0076-migrate-target-guard: answer findings on that branch.

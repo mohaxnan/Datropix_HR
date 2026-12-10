@@ -88,7 +88,22 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - `npm --prefix contracts/tools run check`: "Contract check OK: lint clean, server matches contracts/openapi.yaml,
   client up to date."
 
+## Evidence — fix round 1 (claude-backend, 2026-12-11; security S1/S2/S3, QA 1–6 on #196 @ d168cd4)
+- Merged `origin/main` @ 78722ce (card deletion kept — card lives in review/ only) and #180 head 73f8de3.
+- S1/QA1: OWNER only at scope ALL (400 `scope` OWNER_REQUIRES_ALL); `holds_role_company_wide` and
+  `active_owners_except` filter `scope = 'ALL'`; DB test `the_owner_role_is_company_wide_only` (assign 400 ×3,
+  narrow owner cannot grant OWNER, narrow owner does not save the last company-wide owner, narrow row removable).
+- QA3: matrix `check()` asserts 2xx for allowed cases (all 5 roles × 15 ops still pass).
+- QA4: DB test `scoped_escalation_stays_inside_the_held_scope` (grant at A ok; B/ALL/TEAM/SELF 403; remove a role not
+  fully held 403; remove own grant at A ok).
+- QA5: `role_code` path param pattern `^[a-z][a-z0-9_.]{0,62}$` (contract + utoipa). QA6: AC1 unticked with reasons.
+- S3: deferred (D12). S4/S5: left to custom-role card / T-0096 as security allowed.
+- Own Postgres 17 (container backend-t0094-pg, 127.0.0.1:55494): `cargo test --workspace` exit 0 — access_db 9/9,
+  access_api 2/2, permission_matrix 4/4, tenancy_api 3/3, audit_db 4/4, all others green. fmt + clippy `-D warnings`
+  clean. `npm --prefix contracts/tools run check` OK. CI on the pushed head: see PR comment.
+
 ## Follow-ups (not in this card)
+- Security S3: audit denied role changes in their own transaction, rate-limited (new card, with T-0093 re-auth).
 - claude-db: catalog migration (issue above) + then a catalog == registry test in api tests.
 - T-0093: session middleware inserts `Principal`; invite uses `ensure_can_grant`; re-auth ≤ 5 min before role changes (G7).
 - T-0096: names/emails in the users list; deactivate = membership status only (AC-U1).
@@ -103,3 +118,5 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   (PR #180 in review); worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0094; own Postgres 127.0.0.1:55494.
 - 2026-12-10 claude-backend: resumed after a machine shutdown; merged #180 head 63e7aa6; fmt/clippy/non-DB tests
   green; DB suites left to CI (Docker down); card → review.
+- 2026-12-11 claude-backend: fix round 1 (security S1–S3, QA 1–6); merged main 78722ce + #180 73f8de3; all DB suites
+  green locally; card stays in review.
