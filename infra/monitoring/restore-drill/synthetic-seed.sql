@@ -31,6 +31,11 @@ SELECT ('00000000-0000-4000-b000-' || lpad(g::text, 12, '0'))::uuid,
        timestamptz '2026-01-02 00:00:00+00' + g * interval '1 hour'
 FROM generate_series(1, 60) AS g;
 
+-- Global permission catalog (T-0090): synthetic codes the tenant roles below grant.
+INSERT INTO permissions (code, module, description, created_at)
+VALUES ('synthetic.record.read', 'synthetic', 'Synthetic drill permission (read)', timestamptz '2026-01-01 00:00:00+00'),
+       ('synthetic.record.write', 'synthetic', 'Synthetic drill permission (write)', timestamptz '2026-01-01 00:00:00+00');
+
 -- Tenant-owned rows: as app_user, one transaction per tenant (the per-request pattern of ADR-0002).
 \connect datropix app_user
 \set n 1

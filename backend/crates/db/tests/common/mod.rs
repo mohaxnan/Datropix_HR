@@ -26,24 +26,55 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 4] = [
+pub const TENANT_TABLES: [TenantTable; 10] = [
+    TenantTable {
+        name: "audit_events",
+        insert: "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type) \
+                 VALUES ($1, 'USER', $2, $3, 'platform.fixture.create', 'fixture')",
+    },
     TenantTable {
         name: "demo_notes",
         insert: "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $3, 'x')",
+    },
+    TenantTable {
+        name: "feature_flags",
+        insert: "INSERT INTO feature_flags (tenant_id, key, enabled) VALUES ($1, 'fixture.flag', true)",
     },
     TenantTable {
         name: "jobs",
         insert: "INSERT INTO jobs (tenant_id, kind) VALUES ($1, 'demo.echo')",
     },
     TenantTable {
+        name: "legal_entities",
+        insert: "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'كيان', 'Fixture entity')",
+    },
+    TenantTable {
         name: "membership_roles",
         insert: "INSERT INTO membership_roles (tenant_id, membership_id, role_code) VALUES ($1, $3, 'hr.viewer')",
+    },
+    // The role comes from the attacker's own tenant (RLS hides every other): with B's tenant id the
+    // row is (B, A's role) and WITH CHECK refuses it before the composite FK would.
+    TenantTable {
+        name: "role_permissions",
+        insert: "INSERT INTO role_permissions (tenant_id, role_id, permission_code) \
+                 SELECT $1, id, 'platform.fixture.write' FROM roles WHERE code = 'owner'",
+    },
+    TenantTable {
+        name: "roles",
+        insert: "INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, 'fixture_role', 'دور', 'Fixture role')",
+    },
+    TenantTable {
+        name: "tenant_settings",
+        insert: "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, 'fixture.enabled', 'boolean', 'true')",
     },
     TenantTable {
         name: "user_memberships",
         insert: "INSERT INTO user_memberships (tenant_id, user_id) VALUES ($1, $2)",
     },
 ];
+
+/// Synthetic permission codes the fixtures use (global catalog, written by the owner).
+pub const FIXTURE_PERMISSIONS: [&str; 2] = ["platform.fixture.read", "platform.fixture.write"];
 
 /// One tenant with one active user membership.
 #[derive(Debug, Clone, Copy)]
@@ -157,8 +188,48 @@ pub async fn insert_job(pool: &PgPool, tenant: Uuid, kind: &str, max_attempts: i
     id
 }
 
+/// The global permission codes of `FIXTURE_PERMISSIONS` (idempotent).
+pub async fn insert_fixture_permissions(pool: &PgPool) {
+    for code in FIXTURE_PERMISSIONS {
+        sqlx::query(
+            "INSERT INTO permissions (code, module, description) VALUES ($1, 'platform', 'Synthetic test permission')
+             ON CONFLICT (code) DO NOTHING",
+        )
+        .bind(code)
+        .execute(pool)
+        .await
+        .expect("insert permission");
+    }
+}
+
+/// One row in each Phase 2 schema A table (T-0090) for `tenant`: a legal entity, a setting, a
+/// flag, the `owner` role with one permission, and one audit event by `membership`.
+pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membership: Uuid) {
+    insert_fixture_permissions(pool).await;
+    let mut tx = owner_tx(pool, tenant).await;
+    for statement in [
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en, unified_number) VALUES ($1, 'منشأة تجريبية', 'Synthetic establishment', '7000000001')",
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, 'locale.default_language', 'string', '\"ar\"')",
+        "INSERT INTO feature_flags (tenant_id, key, enabled, source) VALUES ($1, 'seed.flag', false, 'PLAN')",
+        "INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system) VALUES ($1, 'owner', 'المالك', 'Owner', true)",
+        "INSERT INTO role_permissions (tenant_id, role_id, permission_code) \
+         SELECT $1, id, 'platform.fixture.read' FROM roles WHERE code = 'owner'",
+        "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type, after_data) \
+         VALUES ($1, 'USER', $2, $3, 'platform.seed.create', 'seed', '{\"step\": 1}')",
+    ] {
+        sqlx::query(statement)
+            .bind(tenant)
+            .bind(user)
+            .bind(membership)
+            .execute(&mut *tx)
+            .await
+            .expect(statement);
+    }
+    tx.commit().await.expect("commit");
+}
+
 /// A tenant with one user (`user-<label>@example.test`), an active membership with role
-/// `hr.admin`, and one demo note and one job.
+/// `hr.admin`, one demo note, one job, and one row in each Phase 2 schema A table.
 pub async fn seed_tenant(db: &TestDb, label: &str) -> Tenant {
     let pool = db.migrator();
     let id = insert_tenant(pool, label).await;
@@ -166,6 +237,7 @@ pub async fn seed_tenant(db: &TestDb, label: &str) -> Tenant {
     let membership_id = insert_membership(pool, id, user_id, &["hr.admin"]).await;
     insert_note(pool, id, membership_id, &format!("note of {label}")).await;
     insert_job(pool, id, "demo.echo", 3).await;
+    insert_platform_rows(pool, id, user_id, membership_id).await;
     Tenant {
         id,
         user_id,

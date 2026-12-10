@@ -18,6 +18,9 @@ one transaction per file.
 | `0005_jobs_queue.sql` | tenant `jobs`, global `job_claims`; `jobs_enqueue_claim` trigger, `jobs_claim`, `jobs_finish` |
 | `0006_demo_rls_template.sql` | `demo_notes` — the reference pattern for tenant tables |
 | `0007_db_hardening.sql` | DB-generated ids + column-level grants on tenant tables; immutable membership owner; wall-clock job clamp |
+| `0008_tenancy_legal_entities_settings_flags.sql` | tenant tables `legal_entities` (gov fields #1-7 + national address, IBAN enc/bidx per ADR-0013), `tenant_settings` (typed value + schema_version), `feature_flags`; trigger function `set_updated_at()` |
+| `0009_access_roles_permissions.sql` | global `permissions` catalog (ADR-0002 A1.1, no runtime grant); tenant tables `roles`, `role_permissions`; `membership_roles` gains `role_id` (composite FK with `role_code`) + data scope (ALL / LEGAL_ENTITY / ORG_UNIT / TEAM / SELF, default SELF) |
+| `0010_audit_events.sql` | tenant table `audit_events`: SELECT + INSERT only for runtime roles; owner-proof append-only trigger (only a crypto-shred of the PII ciphertext may UPDATE) |
 
 The interface other areas see: table/column names, the grants per role, and the definer function signatures
 (listed in `backend/crates/db/SYSTEM_FUNCTIONS.md`).
@@ -35,6 +38,8 @@ The interface other areas see: table/column names, the grants per role, and the 
 | 8 | Migrations never set a database default for `app.*` / `search_path` | `tests/catalog.rs::the_guard_refuses_database_defaults_for_the_tenant_setting_and_search_path` |
 | 9 | Any temporary privilege a migration grants (e.g. CREATE on public to app_definer) is revoked in the same file | `tests/catalog.rs::the_guard_refuses_leftover_create_privileges_on_schemas` (CREATE on any schema for app_user / app_worker / app_definer) + manual check (review) for other privilege kinds |
 | 10 | No personal data, no secrets in any migration | manual check (review) |
+| 11 | `audit_events` is append-only: no UPDATE / DELETE / TRUNCATE privilege for any app role, and the trigger refuses them even for the owner (except a PII crypto-shred) | `backend/crates/db/tests/platform_schema.rs::audit_events_are_append_only_for_every_role_including_the_owner` |
+| 12 | `created_at` / `updated_at` / `occurred_at` are set by the database; runtime roles cannot write them | `tests/platform_schema.rs::timestamps_are_set_by_the_database_not_by_the_caller` + `audit_events_are_append_only_…` (back-dated insert) |
 
 ## 4. How to change X safely
 **Add a table / column / grant.** Create the next file `NNNN_<what>.sql` (next number, no gaps). For a tenant table follow
@@ -56,7 +61,7 @@ check and its seed also use `demo_notes`: move them to a real tenant table in th
 
 ## 5. Guarding tests
 All in `backend/crates/db` (`cargo test -p db`, Postgres 17 + `TEST_DATABASE_ADMIN_URL`): `tests/catalog.rs`,
-`tests/isolation.rs`, `tests/roles.rs`, `tests/auth_functions.rs`, `tests/jobs.rs`, `tests/migrate_bin.rs`,
+`tests/isolation.rs`, `tests/platform_schema.rs`, `tests/roles.rs`, `tests/auth_functions.rs`, `tests/jobs.rs`, `tests/migrate_bin.rs`,
 `src/migrations.rs` unit test. See `backend/crates/db/AREA.md` §3 for the full invariant → test table.
 
 ## 6. Dependents

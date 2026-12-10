@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-11
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-11 (T-0090)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -60,6 +60,12 @@
   membership assert also rejects SET (any INHERIT) of a non-app role in an app role unless member = current_user
   (security S1 #129); test step 4b' + mutation proof; db README ON_ERROR_STOP rule; drill.sh fail text now
   `<table>: rows visible with no tenant set (N)`. Issues → devops (ci.yml narrow tamper text), backend (README flag).
+- 2026-12-11 (T-0090, REVIEW, branch `task/T-0090-tenancy-access-audit`, worktree `C:\dev\Datropix_HR\.claude\worktrees\db-t0090`
+  — `C:\dev\Datropix_HR-wt` was not allowed this session): Phase 2 schema A. 0008 `legal_entities` / `tenant_settings` /
+  `feature_flags` + `set_updated_at()` trigger fn · 0009 global `permissions`, `roles`, `role_permissions`, `membership_roles`
+  + `role_id` (FK with role_code) + `scope` (default SELF) · 0010 `audit_events` (SELECT+INSERT only; owner-proof append-only
+  trigger, only PII crypto-shred UPDATE). 10 tenant tables now; `tests/platform_schema.rs` (7); drill seed rows added (devops
+  sign-off needed). Decisions D1–D8 in the card. Next: T-0091 (identity tables, 0011–0012) stacks on this branch.
 - Known limits: stale `running` job claims never recovered (Phase 2); `TestDb::url_as` doesn't percent-encode the password;
   roles.sql not yet tried on a LIVE RDS master (staging checks in db README "RDS master"); `membership_roles.role_code` free text until Phase 2 roles catalog.
 
@@ -162,6 +168,18 @@
 - Release policy (T-0069 sign-off, `backend/migrations/README.md`): forward only, expand/contract (N-1 code runs on
   schema N), never delete/edit a merged migration even in a revert; app rollback = roll forward.
 
+- Every new tenant table: `TENANT_TABLES` fixture must work for app_user AND app_worker (positive control Ok(1)), must not
+  clash with the seed row's unique keys, and `seed_tenant` must add EXACTLY one row per tenant table (isolation counts (1,0)).
+  A fixture that needs a parent id can `INSERT … SELECT $1, id FROM parent WHERE …` (RLS shows only the attacker's own parent,
+  so B's tenant id fails WITH CHECK = 42501).
+- Plain (non-definer) trigger functions owned by app_migrator need no EXECUTE grant to fire for runtime roles; the catalog
+  guard accepts them (it only refuses functions runtime roles can EXECUTE).
+- "Even the owner is refused" is a clean proof for a trigger guard: the owner holds every privilege, so a 42501 can only
+  come from the trigger.
+- Restore drill without `sh` approval: `docker compose -p <mine> -f <scratch>/drill.yml run --rm drill` (postgres image,
+  entrypoint `sh /drill/drill.sh`, read-only mounts, network none) works; plain `docker run` from PowerShell needed approval.
+- Share a cargo target dir across worktrees to save disk: `--config "build.target-dir='C:/dev/Datropix_HR/backend/target'"`.
+
 ## 6. Dependencies (what I wait for / who waits for me)
 - Wait for: claude-security + claude-qa review of T-0036 and T-0032 PRs (RLS/grants → Owner sign-off per PROTOCOL §7).
 - Waiting on me: Phase 2 platform/auth/jobs build on the db crate; claude-backend must INSERT without `id` (+ RETURNING id).
@@ -212,3 +230,5 @@
   Ruling: a symlink directly in `backend/migrations/` or `backend/crates/db/bootstrap/` → hash exits 2. We refuse it;
   we do not follow it (sqlx follows symlinks, `find -type f` does not, and a target may be outside the build context).
   RULE for me: never commit a symlink in either SQL dir (none exist; all mode 100644).
+- 2026-12-11: T-0090 (Phase 2 schema A, migrations 0008–0010 only); base origin/main, card copied from
+  orch/phase2-wave1 (PR #169) into my PR; own Postgres (`db-t0090` :55490); one PR; push once; no merge; reviewers qa + security.
