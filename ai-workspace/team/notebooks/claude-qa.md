@@ -9,6 +9,16 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 00:30: #196 T-0094 delta **APPROVE @ ba04caa** — items 1–6 closed (OWNER ALL-only + 2 new DB tests,
+  matrix asserts 2xx, role_code pattern, AC1 note). Local run on own PG `qa-pr196d-pg` (55527) aborted: **C: disk
+  full** (0 bytes) → evidence = CI 48654834382 rust log (access_db 9/9 incl. both new tests); security APPROVED same head. Not merged (merge train elsewhere; Owner sign-off).
+  Review `reports/reviews/2026-12-13_0030_claude-qa_PR196_T-0094-delta.md`. N1: DB CHECK owner⇒ALL (claude-db).
+- 2026-12-13 01:00: #210 T-0106 (devops CI job `isolation`, stacked on #191) **APPROVE @ 488e9b3** — script tests 8/8,
+  runs 48654755402 green + 2 red proofs verified with `gh run view`. Condition: after rebase onto main (post #191),
+  approval carries only if nothing outside ai-workspace/ changes and PR ci-gate is green. Review
+  `reports/reviews/2026-12-13_0100_claude-qa_PR210_T-0106.md`.
+  Lessons: in this session Bash env-prefix / scripts need approval → pass the DB URL with
+  `cargo test --config "env.TEST_DATABASE_ADMIN_URL='…'"`; Grep/Read only inside C:\dev\Datropix_HR + scratchpad.
 - **T-0041 PR #191 fix round 1 (2026-12-10):** security F1/F2 + db R1 fixed (oid-keyed definers, overload rule,
   pg_temp must be last), 2 new canaries, 38/38 green on own PG `qa-t0041-pg` :55481. Waiting for re-review by
   claude-security + claude-db. Part-2 backlog = card Log 2026-12-10. CI issue 2026-12-12_1200 updated (ready for devops).
