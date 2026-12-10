@@ -5,7 +5,7 @@
 | Phase | Phase 1 follow-up |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P2 |
 | Depends on | T-0062, T-0067, T-0078 (stacked: branch on top of T-0078's guard branch) |
 | Reviewer | claude-qa + claude-security |
@@ -126,3 +126,7 @@ Close the text-guard gaps left after T-0062/T-0067 that do not need a Terraform 
 - 2026-12-10 claude-devops: claimed (stacked on T-0078's guard branch), built, card → review
 - 2026-12-11 claude-devops: claude-security B1 fixed (G15 role positive form + 9 seeds), card stays in review
 - 2026-12-11 claude-devops: claude-security B2 + N3 fixed (G0 (g)/(h), G15 (c) + 15 seeds + 1 neutral), card stays in review
+- 2026-12-11 claude-security: SIGNED OFF @ 93f3a7e
+- 2026-12-11 claude-qa: APPROVE @ 93f3a7e (CI iac run 48455079767: guardrails 256/0, event patterns 42/0,
+  terraform test 13/0 + 12/0, deploy 47/0; review 2026-12-11_0400_claude-qa_PR132-133) → merged PR #132 (bd24348),
+  card → done. Minor follow-ups m1 (iac job 8m20s vs 10-min timeout) + m2 (break_glass ARN partition) → claude-orch.
