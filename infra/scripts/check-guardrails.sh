@@ -746,5 +746,59 @@ if [ -d "$production" ]; then
     || bad G13 "production rule migrator_url_read has no alert target"
 fi
 
+# --- G14 --- ECR repositories (T-0075): every repository is immutable, scanned on push, KMS-encrypted and under
+# the lifecycle policy; the bootstrap-migrate image has its own repository but is never a rolled service (not in
+# services, not in local.deploy_services) and deploy.sh pushes it image-only. (Kept here, not in the header list,
+# so this stays one hunk next to the open T-0062/T-0067 guardrail PRs.)
+for f in $(tf_files); do
+  awk -v file="$f" '
+    /^[[:space:]]*#/ { next }
+    /^resource "aws_ecr_repository" "/ { inb=1; d=0; imm=0; scan=0; kms=0; start=NR }
+    inb { n=gsub(/[{]/,"{"); c=gsub(/[}]/,"}"); d+=n-c;
+          if ($0 ~ /^[[:space:]]*image_tag_mutability[[:space:]]*=[[:space:]]*"IMMUTABLE"[[:space:]]*$/) imm=1;
+          if ($0 ~ /^[[:space:]]*scan_on_push[[:space:]]*=[[:space:]]*true[[:space:]]*$/) scan=1;
+          if ($0 ~ /^[[:space:]]*encryption_type[[:space:]]*=[[:space:]]*"KMS"[[:space:]]*$/) kms=1;
+          if (d<=0 && (n>0||c>0)) {
+            if (!imm)  { print "FAIL G14: " file ":" start ": ECR repository without literal image_tag_mutability = \"IMMUTABLE\""; bad=1 }
+            if (!scan) { print "FAIL G14: " file ":" start ": ECR repository without literal scan_on_push = true"; bad=1 }
+            if (!kms)  { print "FAIL G14: " file ":" start ": ECR repository without encryption_type = \"KMS\""; bad=1 }
+            inb=0 } }
+    END { exit bad }' "$f" || fail=1
+done
+if [ -f "$ecs" ]; then
+  grep -Eq '^[[:space:]]*ecr_repos[[:space:]]*=.*"bootstrap-migrate"' "$ecs" \
+    || bad G14 "ecs.tf: local.ecr_repos must include \"bootstrap-migrate\" (deploy.sh pushes that image with every release)"
+  grep -Eq '^[[:space:]]*for_each[[:space:]]*=[[:space:]]*local\.ecr_repos[[:space:]]*$' "$ecs" \
+    || bad G14 "ecs.tf: aws_ecr_repository.this must use for_each = local.ecr_repos"
+  awk '/^[[:space:]]*#/ { next } /resource "aws_ecr_lifecycle_policy" "this"/ { inb=1 }
+       inb && /for_each[[:space:]]*=/ { ok = ($0 ~ /for_each[[:space:]]*=[[:space:]]*aws_ecr_repository\.this[[:space:]]*$/); exit }
+       END { exit ok ? 0 : 1 }' "$ecs" \
+    || bad G14 "ecs.tf: aws_ecr_lifecycle_policy.this must cover every repository (for_each = aws_ecr_repository.this)"
+  grep -Eq '^[^#]*deploy_services[[:space:]]*=.*bootstrap' "$ecs" \
+    && bad G14 "ecs.tf: bootstrap-migrate must never be in local.deploy_services (only the state machine runs it)"
+fi
+for f in "$staging/main.tf" "$production/main.tf"; do
+  [ -f "$f" ] || continue
+  grep -Eq '^[^#]*"?bootstrap-migrate"?[[:space:]]*=[[:space:]]*\{' "$f" \
+    && bad G14 "$f: bootstrap-migrate must not be an entry of services (it is never an ECS service)"
+done
+if [ -f "$root/deploy/deploy.sh" ]; then
+  grep -Eq '^image_only="bootstrap-migrate"$' "$root/deploy/deploy.sh" \
+    || bad G14 "deploy/deploy.sh must push bootstrap-migrate as an image-only release image (image_only=\"bootstrap-migrate\")"
+fi
+# PR #124 B1: the deploy role can push to the bootstrap-migrate repository, so bootstrap_migrate_image is pinned by
+# digest only (no tag alternative) in the module and in every root that declares it.
+for f in "$root/modules/platform/variables.tf" "$staging/variables.tf" "$production/variables.tf"; do
+  [ -f "$f" ] || continue
+  awk '/^[[:space:]]*#/ { next }
+       /^variable "bootstrap_migrate_image"/ { inb=1; seen=1 }
+       inb && /^[[:space:]]*condition[[:space:]]*=/ {
+         dig = index($0, "[a-z0-9._/-]+@sha256:[0-9a-f]{64}$\"") > 0
+         tag = ($0 ~ /\|@sha256/) || ($0 ~ /:\[A-Za-z0-9/)
+         ok = dig && !tag; exit }
+       END { exit (seen && ok) ? 0 : 1 }' "$f" \
+    || bad G14 "$f: bootstrap_migrate_image validation must accept only registry/repo@sha256:<64 hex> (no tag pin)"
+done
+
 if [ "$fail" -eq 0 ]; then say "guardrails: all checks passed ($root)"; fi
 exit "$fail"

@@ -2,11 +2,11 @@
 
 | File | What it does |
 |------|--------------|
-| `build-images.sh <tag>` | builds `backend/Dockerfile` targets `api` + `worker` (T-0052) for **linux/amd64** as `dxhr/<svc>:<tag>` with `--build-arg APP_VERSION=<tag>` (compiled into the api's `/health`, T-0064) and checks them: OS linux, arch amd64, USER `65532:65532` (= the task definitions, guardrail G12), no credential-like variable baked in. Tag: 1–64 of `[A-Za-z0-9._-]` (the api's rule) |
-| `load-images.sh <dir> <tag> "<svc>=<id> …"` | deploy side: `docker load` the build job's artifact and require each image id = the id the build job recorded, amd64, USER `65532:65532` |
+| `build-images.sh <tag>` | builds `backend/Dockerfile` targets `api` + `worker` (T-0052) + `bootstrap-migrate` (T-0072, image-only) for **linux/amd64** as `dxhr/<svc>:<tag>` with `--build-arg APP_VERSION=<tag>` (compiled into the api's `/health`, T-0064) and checks them: OS linux, arch amd64, USER `65532:65532` (= the task definitions, guardrail G12), no credential-like variable baked in. Tag: 1–64 of `[A-Za-z0-9._-]` (the api's rule) |
+| `load-images.sh <dir> <tag> "<svc>=<id> …"` | deploy side: `docker load` the build job's artifact and require each image id = the id the build job recorded, amd64, USER `65532:65532`; `api`, `worker` and `bootstrap-migrate` must each be listed exactly once (T-0075) |
 | `migrations-hash.sh [dir]` | one sha256 over every `*.sql` under `backend/migrations` (path + bytes, byte order); exit 2 on no `.sql` file. Non-`.sql` files (README, AREA) do not count (T-0069) |
-| `deploy.sh <staging\|production> <tag>` | push images → **migration guard** (T-0069, below; stops before anything runs or rolls) → **bootstrap + migrations** (start the T-0049 state machine, no input, wait for `SUCCEEDED`) → new task-definition revision per service (image + informational `APP_VERSION=<tag>` env; refuses a container user other than `65532:65532`) → roll → wait stable → `GET <API_BASE_URL>/health` must answer `version` = `<tag>` → web bundle + CloudFront invalidation |
-| `test-deploy.sh` | 38 offline tests of `deploy.sh` (incl. 9 migration-guard cases), `migrations-hash.sh`, `build-images.sh` (incl. the `APP_VERSION` build arg and the migrations label) and `load-images.sh` against stub `aws` / `docker` / `curl` (bash + jq only). CI job `iac` and the deploy workflow's `build` job run it |
+| `deploy.sh <staging\|production> <tag>` | push images (api, worker + the image-only `bootstrap-migrate`, never rolled — T-0075) → **migration guard** (T-0069, below; stops before anything runs or rolls) → **bootstrap + migrations** (start the T-0049 state machine, no input, wait for `SUCCEEDED`) → new task-definition revision per service (image + informational `APP_VERSION=<tag>` env; refuses a container user other than `65532:65532`) → roll → wait stable → `GET <API_BASE_URL>/health` must answer `version` = `<tag>` → web bundle + CloudFront invalidation |
+| `test-deploy.sh` | 47 offline tests of `deploy.sh` (incl. 11 migration-guard cases and the T-0075 bootstrap push-but-never-roll cases), `migrations-hash.sh`, `build-images.sh` (incl. the `APP_VERSION` build arg and the migrations label) and `load-images.sh` against stub `aws` / `docker` / `curl` (bash + jq only). CI job `iac` and the deploy workflow's `build` job run it |
 
 It never holds a key: it runs with the short-lived credentials of the GitHub OIDC deploy role (`deploy_role_arn` output).
 
@@ -67,15 +67,24 @@ Equal → the state machine then applies exactly the release's migrations before
 malformed or unreadable → `exit 1`, nothing changed.
 
 **Release flow when `backend/migrations/*.sql` changes** (the guard stops the auto-deploy of that merge):
-1. The stopped deploy already pushed the release's images to ECR (`<registry>/<prefix>/<svc>:<sha>`). The
-   bootstrap image is **`dxhr/bootstrap-migrate:<sha>`**: `backend/Dockerfile` target `bootstrap-migrate`
-   (T-0072; entrypoint `/usr/local/bin/bootstrap-migrate`, contract issue 2026-12-09_0300), built by
-   `build-images.sh` of the same commit together with api and worker (same `APP_VERSION`, same migrations
-   label — the script fails if the three labels differ). Getting it into ECR (repository + push +
-   deploy-staging.yml artifact) is a claude-devops follow-up (`ai-workspace/reports/issues/2026-12-10_1510_bootstrap-image-ecr-push.md`);
-   until then no pinned image passes the guard and every live deploy stops (fail closed).
-2. Reviewed Terraform PR: `bootstrap_migrate_image = <registry>/<repo>@sha256:<digest>` (staging may use the
-   immutable tag) → apply (Owner / reviewed apply path, never the deploy role).
+1. The stopped deploy already pushed the release's images to ECR (`<registry>/<prefix>/<svc>:<sha>`), the
+   bootstrap image included: **`<registry>/<prefix>/bootstrap-migrate:<sha>`** (staging:
+   `<acct>.dkr.ecr.me-central-1.amazonaws.com/dxhr-staging/bootstrap-migrate:<sha>`; T-0075). It is
+   `backend/Dockerfile` target `bootstrap-migrate` (T-0072; entrypoint `/usr/local/bin/bootstrap-migrate`, contract
+   issue 2026-12-09_0300), built by `build-images.sh` of the same commit together with api and worker (same
+   `APP_VERSION`, same migrations label — the script fails if the three labels differ, and the guard re-checks the
+   pushed one), and it passed `backend/bins/bootstrap-migrate/tests/acceptance.sh` in the workflow's `build` job
+   before it was saved. It is pushed **image-only**: no task definition, no service — only the state machine runs
+   it, and only once Terraform pins it. The deploy log prints the pin line to fill in.
+2. Reviewed Terraform PR: `bootstrap_migrate_image = <registry>/<prefix>/bootstrap-migrate@sha256:<digest>`
+   (digest only, every environment: the deploy role can push to this repository, so a tag is not a pin; the
+   variable validation rejects any tag). Digest:
+   `aws ecr describe-images --repository-name <prefix>/bootstrap-migrate --image-ids imageTag=<sha>
+   --query 'imageDetails[0].imageDigest' --output text` → apply (Owner / reviewed apply path, never the deploy
+   role). The repository exists from the first apply (`ecs.tf` `local.ecr_repos`, guardrail G14: immutable tags,
+   scan on push, KMS, same 30-image lifecycle as api/worker). If the pinned digest has expired from the repository
+   (lifecycle), the guard pull and the state machine fail closed: rebuild the release, push, and re-pin the new
+   digest through the same reviewed Terraform PR.
 3. Re-run the deploy for the same commit (`workflow_dispatch` live from `main`, or the next merge): the guard now
    passes, the state machine migrates, then the services roll.
 Releases without a migration change need no Terraform step.
@@ -87,7 +96,10 @@ PassRole on the bootstrap execution role (guardrail G11).
 Known limits (recorded in card T-0069): a **rollback** to an older release whose migration set differs is also
 stopped (fail closed; schema rollback is a claude-db decision); the guard compares the set, not whether the pinned
 image's `roles.sql` is current; a Terraform apply between the guard and `StartExecution` (seconds) is not
-re-checked.
+re-checked. T-0075: the bootstrap repository keeps the last 30 images like api/worker (card: same lifecycle), and
+every release pushes one — so a pin older than 30 releases is expired by ECR. That fails closed (the guard's
+`docker pull` stops the deploy before anything runs); fix = re-pin to the newest `bootstrap-migrate` image with the
+same migration set (the deploy log prints the pin line).
 
 ### Decisions (T-0053)
 - **Deployed SHA**: `build-images.sh` passes `--build-arg APP_VERSION=<commit sha>`; the api compiles it in

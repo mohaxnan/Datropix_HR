@@ -145,9 +145,10 @@ variable "bootstrap_migrate_image" {
   type        = string
   default     = null
   validation {
-    # Pinned: an immutable ECR tag or a digest. Never "latest".
-    condition     = var.bootstrap_migrate_image == null || can(regex("^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$", var.bootstrap_migrate_image)) && !endswith(coalesce(var.bootstrap_migrate_image, "-"), ":latest")
-    error_message = "bootstrap_migrate_image must be registry/repo:tag or registry/repo@sha256:<digest>, not :latest."
+    # Digest only, every environment (PR #124 B1): the deploy role can push to this repository, so a tag pin would
+    # let it decide which image runs with the migrator secret. A digest names exactly the reviewed image.
+    condition     = var.bootstrap_migrate_image == null || can(regex("^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$", var.bootstrap_migrate_image))
+    error_message = "bootstrap_migrate_image must be pinned by digest: registry/repo@sha256:<64 hex> (no tag)."
   }
 }
 

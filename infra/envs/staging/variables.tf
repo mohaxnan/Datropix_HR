@@ -64,12 +64,13 @@ variable "inject_database_url" {
 }
 
 variable "bootstrap_migrate_image" {
-  description = "Image of the one-off bootstrap-migrate task (T-0052 build, pinned tag or digest). null = task not created yet."
+  description = "Image of the one-off bootstrap-migrate task (T-0052 build), pinned by digest only (PR #124 B1). null = task not created yet."
   type        = string
   default     = null
   validation {
-    condition     = var.bootstrap_migrate_image == null || can(regex("^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})$", var.bootstrap_migrate_image)) && !endswith(coalesce(var.bootstrap_migrate_image, "-"), ":latest")
-    error_message = "bootstrap_migrate_image must be registry/repo:tag or registry/repo@sha256:<digest>, not :latest."
+    # Digest only, like production: the deploy role can push to the bootstrap-migrate repository, so a tag is not a pin.
+    condition     = var.bootstrap_migrate_image == null || can(regex("^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$", var.bootstrap_migrate_image))
+    error_message = "Staging bootstrap_migrate_image must be pinned by digest: registry/repo@sha256:<64 hex> (no tag)."
   }
 }
 

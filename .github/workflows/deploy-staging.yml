@@ -1,7 +1,8 @@
 # Deploy staging on every merge to main (T-0053). Design: .github/CI.md § deploy-staging, infra/deploy/README.md.
 #
 # Trigger: the CI workflow finished SUCCESSFULLY for a push to main → build the api/worker images of exactly
-# that commit (linux/amd64, user 65532, APP_VERSION=<sha> compiled in), push them to ECR, run DB bootstrap +
+# that commit (linux/amd64, user 65532, APP_VERSION=<sha> compiled in) plus the image-only bootstrap-migrate
+# image (acceptance-tested here, pushed so Terraform can pin it, never rolled — T-0075), push them to ECR, run DB bootstrap +
 # migrations through the Terraform state machine (T-0049), roll the ECS services, and check that GET /health
 # answers version = the commit SHA.
 #
@@ -41,6 +42,8 @@ on:
     paths:
       - backend/Dockerfile
       - backend/.dockerignore
+      - backend/bins/bootstrap-migrate/** # T-0075: its image acceptance test runs in `build`
+      - backend/migrations/** # embedded in the bootstrap image; a new set must pass the acceptance test
       - infra/deploy/**
       - .github/workflows/deploy-staging.yml
   workflow_dispatch:
@@ -155,8 +158,14 @@ jobs:
       - name: Deploy + build script tests (stub AWS / docker)
         run: bash infra/deploy/test-deploy.sh
 
-      - name: Build api + worker images (linux/amd64, user 65532, APP_VERSION=<sha>) and check them
+      - name: Build api + worker + bootstrap-migrate images (linux/amd64, user 65532, APP_VERSION=<sha>) and check them
         run: bash infra/deploy/build-images.sh "${{ needs.plan.outputs.sha }}"
+
+      # T-0075: the exact bootstrap image this release pushes, against a throwaway TLS Postgres. The script creates
+      # its own network + container (dxhr-t0072-acc-*, no published port), random synthetic passwords (never
+      # printed) and removes everything at the end. A failure stops the release before anything is saved or pushed.
+      - name: bootstrap-migrate image acceptance test (throwaway TLS Postgres, own network, no published port)
+        run: sh backend/bins/bootstrap-migrate/tests/acceptance.sh "dxhr/bootstrap-migrate:${{ needs.plan.outputs.sha }}"
 
       - name: Save the images (image ids recorded for the deploy job)
         id: save
@@ -165,7 +174,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/release/images"
           ids=""
-          for svc in api worker; do
+          # bootstrap-migrate is pushed with the release (pin candidate for Terraform) but never rolled (deploy.sh).
+          for svc in api worker bootstrap-migrate; do
             ids="$ids$svc=$(docker image inspect "dxhr/$svc:$TAG" --format '{{.Id}}') "
             docker save "dxhr/$svc:$TAG" | gzip -1 > "$RUNNER_TEMP/release/images/$svc.tar.gz"
           done

@@ -5,7 +5,8 @@ Severity:  P2 (live deploys keep stopping at the T-0069 guard — fail closed �
 Phase:     Phase 1 follow-up
 Related:   T-0072, T-0069, T-0053
 For:       claude-devops · cc claude-orch, claude-security
-Status:    OPEN
+Status:    IN REVIEW — card T-0075 (claude-devops, 2026-12-10): items 1–4 done (repo, artifact + push image-only,
+           exact pin path in infra/deploy/README.md, acceptance.sh in deploy-staging `build`)
 
 ## Description
 T-0072 adds the image (`backend/Dockerfile` target `bootstrap-migrate`) and `infra/deploy/build-images.sh` now builds

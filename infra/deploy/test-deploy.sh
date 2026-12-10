@@ -11,7 +11,8 @@ pass=0; failn=0
 SM_ARN="arn:aws:states:me-central-1:000000000000:stateMachine:dxhr-staging-bootstrap-migrate"
 REG=000000000000.dkr.ecr.me-central-1.amazonaws.com
 PIN_TD="arn:aws:ecs:me-central-1:000000000000:task-definition/dxhr-staging-bootstrap-migrate:3"
-PIN_IMAGE="$REG/dxhr-staging/api@sha256:$(printf 'c%.0s' {1..64})"
+# The exact repository path the release flow pins (infra/deploy/README.md § New-release migrations, T-0075).
+PIN_IMAGE="$REG/dxhr-staging/bootstrap-migrate@sha256:$(printf 'c%.0s' {1..64})"
 MIG_A="$(printf 'a%.0s' {1..64})"; MIG_B="$(printf 'b%.0s' {1..64})"
 
 # ---------- stubs ----------
@@ -64,6 +65,7 @@ printf 'docker %s\n' "$*" >> "$STUB_LOG"
 if [ "$1 $2" = "image inspect" ]; then # only the migrations label is asked for in deploy.sh
   case "$3" in
     dxhr/worker:*) echo "${STUB_WORKER_MIG-$STUB_REL_MIG}" ;;
+    dxhr/bootstrap-migrate:*) echo "${STUB_BOOT_MIG-$STUB_REL_MIG}" ;;
     dxhr/*) echo "$STUB_REL_MIG" ;;
     *) echo "$STUB_PIN_MIG" ;;
   esac
@@ -119,6 +121,27 @@ check "happy path deploys and verifies /health version" '
   [ -f "$sdir/registered-dxhr-staging-worker.json" ] &&
   grep -q "/health reports version $SHA" <<<"$out"'
 
+# 1b. T-0075: the bootstrap image is pushed with the release (exact pin path) but NEVER rolled
+run_deploy "$stubs" staging "$SHA"
+check "bootstrap-migrate image pushed to <registry>/dxhr-staging/bootstrap-migrate:<tag>, never registered or rolled" '
+  [ "$code" -eq 0 ] &&
+  grep -qx "docker tag dxhr/bootstrap-migrate:$SHA $REG/dxhr-staging/bootstrap-migrate:$SHA" "$log" &&
+  grep -qx "docker push --quiet $REG/dxhr-staging/bootstrap-migrate:$SHA" "$log" &&
+  [ "$(grep -c "^docker push " "$log")" -eq 3 ] &&
+  ! ls "$sdir"/registered-*bootstrap* >/dev/null 2>&1 &&
+  ! grep -q "update-service .*bootstrap" "$log" &&
+  ! grep -q "describe-task-definition --task-definition dxhr-staging-bootstrap-migrate " "$log" &&
+  ! grep -q "services-stable .*bootstrap" "$log" &&
+  [ "$(grep -c "ecs update-service" "$log")" -eq 2 ] &&
+  grep -q "pin candidate for a migration change: bootstrap_migrate_image = $REG/dxhr-staging/bootstrap-migrate@sha256:" <<<"$out"'
+
+run_deploy "$stubs/deny" staging "$SHA" DRY_RUN=1 SERVICES="api worker bootstrap-migrate"
+check "SERVICES naming bootstrap-migrate → exit 2 (never rolled as a service)" '
+  [ "$code" -eq 2 ] && grep -q "never rolled as a service" <<<"$out"'
+
+run_deploy "$stubs/deny" staging "$SHA" DRY_RUN=1 SERVICES="api ../x"
+check "SERVICES with an invalid name → exit 2" '[ "$code" -eq 2 ]'
+
 # 2. logs never show the task definition (secret ARNs) or the ECR login token
 run_deploy "$stubs" staging "$SHA"
 check "output holds no task-definition JSON and no login token" '
@@ -153,7 +176,8 @@ check "guard match → pushes, then reads the pinned revision + image BEFORE the
 
 run_deploy "$stubs" staging "$SHA" STUB_PIN_MIG="$MIG_B"
 check "guard mismatch (release adds a migration) → exit 1, images pushed but nothing started/registered/rolled" '
-  [ "$code" -ne 0 ] && '"$nothing_changed"' && [ "$(grep -c "docker push" "$log")" -eq 2 ] &&
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && [ "$(grep -c "docker push" "$log")" -eq 3 ] &&
+  grep -q "docker push --quiet $REG/dxhr-staging/bootstrap-migrate:$SHA" "$log" &&
   grep -q "migration guard: release migration set aaaaaaaaaaaa differs" <<<"$out"'
 
 run_deploy "$stubs" staging "$SHA" STUB_REL_MIG="<no value>"
@@ -163,6 +187,14 @@ check "guard: release image without migrations label → exit 1, nothing changed
 run_deploy "$stubs" staging "$SHA" STUB_WORKER_MIG="$MIG_B"
 check "guard: api and worker images disagree on their migration set → exit 1, nothing changed" '
   [ "$code" -ne 0 ] && '"$nothing_changed"' && grep -q "disagree" <<<"$out"'
+
+run_deploy "$stubs" staging "$SHA" STUB_BOOT_MIG="$MIG_B"
+check "guard: the pushed bootstrap image disagrees with api/worker → exit 1, nothing changed (T-0075)" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && grep -q "disagree" <<<"$out"'
+
+run_deploy "$stubs" staging "$SHA" STUB_BOOT_MIG="<no value>"
+check "guard: the pushed bootstrap image has no migrations label → exit 1, nothing changed (T-0075)" '
+  [ "$code" -ne 0 ] && '"$nothing_changed"' && grep -q "dxhr/bootstrap-migrate:$SHA has no valid" <<<"$out"'
 
 run_deploy "$stubs" staging "$SHA" STUB_PIN_MIG="<no value>"
 check "guard: pinned bootstrap image without label → exit 1, nothing changed" '
@@ -198,7 +230,9 @@ run_deploy "$stubs/deny" staging "$SHA" DRY_RUN=1
 check "DRY_RUN=1 runs without AWS and prints the plan" '
   [ "$code" -eq 0 ] && ! grep -q "DRY_RUN called" <<<"$out" &&
   grep -q "DRY_RUN: aws stepfunctions start-execution" <<<"$out" && grep -q "until .version == $SHA" <<<"$out" &&
-  grep -q "DRY_RUN: migration guard" <<<"$out"'
+  grep -q "DRY_RUN: migration guard" <<<"$out" &&
+  grep -qx "DRY_RUN: docker push --quiet $REG/dxhr-staging/bootstrap-migrate:$SHA" <<<"$out" &&
+  ! grep -q "DRY_RUN: register dxhr-staging-bootstrap-migrate" <<<"$out"'
 
 # 7. input validation
 run_deploy "$stubs/deny" production "$SHA" DRY_RUN=1
@@ -332,15 +366,22 @@ ID_A="sha256:$(printf 'a%.0s' {1..64})"; ID_B="sha256:$(printf 'b%.0s' {1..64})"
 run_load() {
   local idl="$1"; shift
   sdir="$(mktemp -d)"; log="$sdir/calls.log"; : > "$log"; mkdir -p "$sdir/rel/images"
-  for s in api worker; do echo x | gzip > "$sdir/rel/images/$s.tar.gz"; done
+  for s in api worker bootstrap-migrate; do echo x | gzip > "$sdir/rel/images/$s.tar.gz"; done
   out=$(env PATH="$bstubs:$PATH" STUB_LOG="$log" STUB_IMG_ID="$ID_A" "$@" bash "$loader" "$sdir/rel" "$SHA" "$idl" 2>&1)
   code=$?
 }
 
-run_load "api=$ID_A worker=$ID_A"
-check "load: recorded ids match → exit 0, both loaded" '[ "$code" -eq 0 ] && [ "$(grep -c LOAD "$log")" -eq 2 ]'
+run_load "api=$ID_A worker=$ID_A bootstrap-migrate=$ID_A"
+check "load: recorded ids match → exit 0, api + worker + bootstrap-migrate loaded" '[ "$code" -eq 0 ] && [ "$(grep -c LOAD "$log")" -eq 3 ]'
 
-run_load "api=$ID_B worker=$ID_A"
+run_load "api=$ID_A worker=$ID_A"
+check "load: bootstrap-migrate missing from the build job list → exit 1 (T-0075)" '
+  [ "$code" -ne 0 ] && grep -q "release image bootstrap-migrate is not in the build job" <<<"$out"'
+
+run_load "api=$ID_A worker=$ID_A bootstrap-migrate=$ID_A api=$ID_A"
+check "load: an image listed twice → exit 2" '[ "$code" -eq 2 ]'
+
+run_load "api=$ID_B worker=$ID_A bootstrap-migrate=$ID_A"
 check "load: artifact image id differs from the build job id → exit 1" '[ "$code" -ne 0 ] && grep -q "differs" <<<"$out"'
 
 run_load "api=not-an-id"

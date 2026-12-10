@@ -2,13 +2,18 @@
 # Roll a release to one environment (T-0053). Called by .github/workflows/deploy-staging.yml with the
 # short-lived credentials of the GitHub OIDC deploy role — never with stored keys.
 #
-#   1. push the api/worker images (built for linux/amd64, user 65532 — infra/deploy/build-images.sh). Changes
-#      nothing that runs (immutable tags); done first so a stopped release can be pinned by the Terraform PR.
+#   1. push the api/worker images AND the image-only dxhr/bootstrap-migrate:<tag> (T-0075; built for linux/amd64,
+#      user 65532 — infra/deploy/build-images.sh) to <registry>/<prefix>/<svc>:<tag>. Changes nothing that runs
+#      (immutable tags); done first so a stopped release can be pinned by the Terraform PR
+#      (bootstrap_migrate_image = <registry>/<prefix>/bootstrap-migrate@sha256:<digest>). bootstrap-migrate is
+#      NEVER rolled: no task definition is registered for it and no service is updated — only the Terraform
+#      state machine runs it, with the image Terraform pinned.
 #   1b. migration guard (T-0069), BEFORE the state machine starts or anything rolls: the state machine runs the
 #      Terraform-pinned bootstrap image (T-0049 / PR #60 B1: the deploy role never chooses what runs with the
 #      master or migrator secret), not the image of <tag>. So the release may only go on when that pinned image
 #      carries exactly the release's migration set:
-#        release  = label org.datropix.migrations.sha256 of every dxhr/<svc>:<tag> (all equal; build-images.sh)
+#        release  = label org.datropix.migrations.sha256 of every dxhr/<svc>:<tag>, bootstrap-migrate included
+#                   (all equal; build-images.sh)
 #        pinned   = state machine definition → pinned task-definition ARN (with revision) → its one container
 #                   "bootstrap-migrate" → image (must be in ECR_REGISTRY) → docker pull → the same label
 #      Equal → continue (step 2 then applies exactly the release's migrations before any roll).
@@ -28,7 +33,8 @@
 # Usage: infra/deploy/deploy.sh <staging|production> <image-tag>
 #   Required env: AWS_REGION, ECR_REGISTRY (<acct>.dkr.ecr.<region>.amazonaws.com), WEB_BUCKET,
 #                 CF_DISTRIBUTION_ID, BOOTSTRAP_STATE_MACHINE_ARN, API_BASE_URL (https://api.<domain>)
-#   Optional env: SERVICES (default "api worker"), WEB_DIST (default web/dist), DRY_RUN=1,
+#   Optional env: SERVICES (default "api worker"; the services that are ROLLED — bootstrap-migrate is refused
+#                 here, it is always pushed image-only), WEB_DIST (default web/dist), DRY_RUN=1,
 #                 POLL_SECONDS (default 10), BOOTSTRAP_TIMEOUT_SECONDS (default 1900),
 #                 HEALTH_TIMEOUT_SECONDS (default 300)
 #   Production also requires CONFIRM_PRODUCTION=yes (set only by an approved production job).
@@ -71,6 +77,15 @@ case "$API_BASE_URL" in
 esac
 
 services="${SERVICES:-api worker}"
+# Pushed with every release, never rolled (T-0075; guardrail G14 pins this line).
+image_only="bootstrap-migrate"
+for svc in $services; do
+  [[ $svc =~ ^[a-z][a-z0-9-]{0,31}$ ]] || { echo "invalid service name in SERVICES: $svc" >&2; exit 2; }
+  if [ "$svc" = "$image_only" ]; then
+    echo "refusing: $image_only is never rolled as a service (only the bootstrap state machine runs it); remove it from SERVICES" >&2
+    exit 2
+  fi
+done
 web_dist="${WEB_DIST:-web/dist}"
 poll="${POLL_SECONDS:-10}"
 step=$(( poll > 0 ? poll : 1 )) # loops count at least 1 per round, so POLL_SECONDS=0 (tests) still ends
@@ -98,13 +113,15 @@ fi
 
 # ---------- 1. images ----------
 # Pushing changes nothing that runs (immutable tags, no service, no task definition). It comes before the guard on
-# purpose: when the guard stops, the release images are already in ECR for the Terraform PR to pin.
-for svc in $services; do
+# purpose: when the guard stops, the release images are already in ECR for the Terraform PR to pin. The bootstrap
+# image is pushed too (image-only: steps 3–4 never touch it).
+for svc in $services $image_only; do
   repo="$ECR_REGISTRY/$prefix/$svc"
   run docker tag "dxhr/$svc:$tag" "$repo:$tag"
   run docker push --quiet "$repo:$tag"
 done
-echo "-- images pushed"
+echo "-- images pushed ($services + image-only $image_only)"
+echo "-- pin candidate for a migration change: bootstrap_migrate_image = $ECR_REGISTRY/$prefix/$image_only@sha256:<digest of tag $tag> (infra/deploy/README.md § New-release migrations)"
 
 # ---------- 1b. migration guard (T-0069): pinned bootstrap image must carry this release's migrations ----------
 mig_label="org.datropix.migrations.sha256"
@@ -115,10 +132,10 @@ stop_mig() {
 }
 label_of() { docker image inspect "$1" --format "{{ index .Config.Labels \"$mig_label\" }}" 2>/dev/null || true; }
 if [ "$dry" = "1" ]; then
-  echo "DRY_RUN: migration guard — label $mig_label of dxhr/{${services// /,}}:$tag must equal the label of the image pinned in $BOOTSTRAP_STATE_MACHINE_ARN (definition → task-definition revision → image, docker pull); stop on any difference"
+  echo "DRY_RUN: migration guard — label $mig_label of dxhr/{${services// /,},$image_only}:$tag must equal the label of the image pinned in $BOOTSTRAP_STATE_MACHINE_ARN (definition → task-definition revision → image, docker pull); stop on any difference"
 else
   release_mig=""
-  for svc in $services; do
+  for svc in $services $image_only; do # the pushed bootstrap image must carry the same set (it is the pin candidate)
     m=$(label_of "dxhr/$svc:$tag")
     [[ $m =~ ^[0-9a-f]{64}$ ]] || stop_mig "dxhr/$svc:$tag has no valid $mig_label label (got '${m:-<none>}'; build it with build-images.sh)"
     [ -z "$release_mig" ] || [ "$m" = "$release_mig" ] || stop_mig "the release images disagree on their migration set"

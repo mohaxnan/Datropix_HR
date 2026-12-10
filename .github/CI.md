@@ -37,7 +37,7 @@ Workflow `.github/workflows/deploy-staging.yml`, separate from the merge gate (n
 | Trigger | Mode |
 |---------|------|
 | CI finished **successfully** for a **push to `main`** (`workflow_run`, branch `main`, event `push`) | **live** if repository variable `STAGING_DEPLOY_ENABLED` = `true`, else dry run with a notice |
-| `pull_request` touching `backend/Dockerfile`, `backend/.dockerignore`, `infra/deploy/**` or the workflow | dry run |
+| `pull_request` touching `backend/Dockerfile`, `backend/.dockerignore`, `backend/bins/bootstrap-migrate/**`, `backend/migrations/**` (T-0075: the bootstrap image acceptance test), `infra/deploy/**` or the workflow | dry run |
 | `workflow_dispatch` | dry run by default; `dry_run: false` = live, from `main` only, still needs `STAGING_DEPLOY_ENABLED` |
 
 - `plan` decides the mode and the commit (the CI run's `head_sha`, 40 hex; the run must come from this repository).
@@ -46,20 +46,26 @@ Workflow `.github/workflows/deploy-staging.yml`, separate from the merge gate (n
   = error, fail closed). That branch rule is an **Owner setting** and must be set before `STAGING_DEPLOY_ENABLED=true`.
 - `build` (**no id-token**, no environment): deploy + build + load script tests, images (`build-images.sh`:
   linux/amd64, USER 65532:65532, `--build-arg APP_VERSION=<sha>` compiled into the api, no credential-like variable
-  in the image), `npm ci` + web build. Saves both as a 1-day artifact; the image ids go out as a job output.
+  in the image; api, worker and the image-only `bootstrap-migrate`), then **`backend/bins/bootstrap-migrate/tests/acceptance.sh`
+  on that exact bootstrap image** (T-0075: throwaway TLS Postgres on its own docker network, no published port,
+  random synthetic passwords never printed, everything removed at the end; ~1 min; a failure stops the release
+  before anything is saved), `npm ci` + web build. Saves all three images + the web bundle as a 1-day artifact; the
+  image ids go out as a job output (`load-images.sh` requires all three).
 - `dry-run` (no AWS, no id-token): loads the artifact, checks the image ids (`load-images.sh`) and prints the deploy
   plan (`DRY_RUN=1`, placeholder targets).
 - `deploy` (environment `staging`, `id-token: write`, runs **no npm and no build**): checks the variables are set and
   the region is `me-central-1`, loads the artifact and checks the image ids against the build job output, gets 1 h
   OIDC credentials (`aws-actions/configure-aws-credentials` v6.3.2, account id masked) and runs
-  `infra/deploy/deploy.sh staging <sha>`: push → bootstrap state machine (no input) must be `SUCCEEDED` → new
+  `infra/deploy/deploy.sh staging <sha>`: push (api, worker + `bootstrap-migrate` image-only, never rolled) →
+  migration guard (T-0069) → bootstrap state machine (no input) must be `SUCCEEDED` → new
   task-definition revisions (image + informational `APP_VERSION` env) → services stable →
   `GET <STAGING_API_URL>/health` must answer `version` = `<sha>` (compiled in) → web.
 - Never cancelled half-way (one `deploy-staging` concurrency group); PR dry runs cancel their older run; manual dry
   runs have their own group so they never replace a queued live deploy.
-- Known gap before enabling: new-release migrations do not run (pinned bootstrap image) — card T-0053 § Blockers.
+- New-release migrations: the guard stops the deploy until Terraform pins `<registry>/dxhr-staging/bootstrap-migrate@sha256:<digest>`
+  (pushed by that same stopped deploy, T-0075) — `infra/deploy/README.md` § New-release migrations.
 - No `secrets.*`: only `vars.*`. Production is not in this workflow.
-- Cost: a dry run builds both images from scratch (no layer cache, ~10 min). Follow-up if it hurts: BuildKit `gha` cache.
+- Cost: a dry run builds the three images from scratch (no layer cache, ~10 min; the shared builder stage is built once). Follow-up if it hurts: BuildKit `gha` cache.
 
 ## Cost hygiene (T-0028)
 
