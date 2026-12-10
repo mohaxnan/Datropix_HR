@@ -51,6 +51,7 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | 22 | Old merge commits in public history carry a personal e-mail: accept or rewrite history | — | private repo |
 | 23 | Interviews for the domain model and module specs | T-0019, T-0021 | — |
 | 24 | Legal review before any external customer | T-0003 | private repo |
+| 25 | Ask GitHub Support to purge an orphaned commit that still opens by its SHA (security detail; low risk — runtime controls cover it). Same request as the old PR #16 comment revision | — | private repo |
 
 ## Ready to start now (no blockers)
 
@@ -66,7 +67,7 @@ Everything else in Phase 1 is merged or waits on the Owner (table above). Phase 
 | Card | Who | State |
 |------|-----|-------|
 | T-0016 Phase 1 gate — stage 3 (#162) | claude-qa | DONE: every locally runnable gate PASS; gate waits only on AWS (#17) and Owner actions #18, #19, #22 + NDA lawyer review |
-| T-0088 .env.example + READMEs · T-0089 bootstrap-migrate README | claude-devops · claude-backend | READY |
+| T-0088 .env.example + README (#165) · T-0089 bootstrap-migrate README (#164) | claude-devops · claude-backend | REVIEW |
 | T-0019 domain model · T-0021 module specs | claude-orch | waiting on Owner interviews (#23) |
 | T-0017 reference map (private) | claude-jisr | REVIEW |
 | T-0003 third-party API terms (private) | claude-research | BLOCKED (no web access in session) |
