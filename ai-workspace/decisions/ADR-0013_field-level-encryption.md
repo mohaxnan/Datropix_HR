@@ -129,3 +129,41 @@ deletion ledger (ids only, no PII) in an append-only, Object-Lock KSA bucket out
 retained ≥ longest backup retention + 30 days (today 395 d), replayed after every restore before traffic."
 
 Recommendation: **C** — **chosen by the Owner 2026-12-12 (PR #174)**. The decision row goes to STATUS (claude-orch).
+
+## Amendment A2 — G6 ledger write ordering (PROPOSED 2026-12-11, claude-security — needs Owner sign-off)
+
+**Conflict.** A1.8 says the ledger entry is written *before* the DB commit; the T-0091 AC (claude-qa N4 on #174)
+says *after*. Each one alone has a bad crash case:
+
+| Rule alone | Crash case | Result |
+|------------|------------|--------|
+| Ledger **after** commit | DB commits, process dies before the ledger write | No entry. A later restore brings the person back **silently and forever** — the PDPL failure G6 exists to stop |
+| Ledger **before** commit | Ledger written, DB transaction then fails (error, legal-hold check, crash) | Entry for data that was never deleted. A later replay deletes a person the system did not delete (N4) |
+
+**Proposed rule: intent before, outcome after (two-phase ledger).** If signed, it replaces the A1.8 sentence
+"A deletion writes the ledger entry before it commits … the deletion fails" and the T-0091 AC "only AFTER".
+
+1. **Intent** — before the DB transaction, put `<deletion_id>/intent` (ids only, as A1.8). Put fails → deletion fails.
+2. **DB transaction** — the delete and an insert into `deletion_applied(deletion_id)` commit together. The
+   transaction has a hard upper bound (`SET LOCAL transaction_timeout`, PG ≥ 17, or an equal bound) of 60 s.
+3. **Outcome** — after the commit, put `<deletion_id>/confirmed`. If the process dies first, a reconciler job
+   finishes it: for every `intent` older than 10 min with no outcome object, it writes `confirmed` if the
+   `deletion_applied` row exists in the live DB, and `aborted` if it does not (the transaction can no longer be
+   running). A job that fails is retried and alerts; an `intent` left with no outcome for more than 1 h pages on-call.
+4. **No overwrites** — each object is a new key, written with `If-None-Match: *`; Object Lock as in A1.8.
+
+**Restore and replay.** Before traffic, replay **every** entry still in the ledger (not only the ones "newer than the
+restore point": the full set is small, and replaying all of it removes clock-skew and boundary errors):
+- `confirmed` → apply. `aborted` → skip.
+- `intent` with no outcome (only possible when a crash and a restore fall in the same reconciler window) → apply,
+  failing toward privacy, and list it in the restore report for DPO review.
+- "Apply" = call the same deletion function, which is idempotent: if `deletion_id` is already in `deletion_applied`
+  or the ids no longer exist → no-op; if a **legal hold** covers the person in the restored DB → do not delete,
+  raise an alert for the DPO. So replaying an id that was never deleted cannot delete anything the live path
+  would refuse to delete.
+
+**Tests (added to T-0112 / the restore drill).** Kill the process (a) after `intent`, before commit → reconciler
+writes `aborted`, replay skips it; (b) after commit, before `confirmed` → reconciler writes `confirmed`; (c) after
+commit, then restore to before the deletion → data gone after replay; (d) replay twice → second run changes
+nothing; (e) entry for a person under legal hold → not deleted, alert raised; (f) second put to an existing
+key → refused.

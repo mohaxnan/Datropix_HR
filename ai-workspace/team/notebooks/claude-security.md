@@ -223,6 +223,12 @@
   dup row 11. Owner sign-off pending. Record: `reports/reviews/…_T-0091-delta.md`.
 - Lesson: in git-bash, `docker exec … -f /m/x.sql` is path-mangled → use `//m/x.sql`; psql `-f` can't take inline COPY data.
 
+## 7f. 2026-12-11 — G6 ledger ordering
+- Proposed ADR-0013 A2 (two-phase ledger: intent before, confirmed/aborted after, reconciler, replay-all, idempotent
+  apply that re-checks legal holds). PR open, awaiting Owner sign-off; not merged.
+- Lesson: "write before" vs "write after" on an external log is a false choice — record intent + outcome and
+  reconcile from a row committed with the change.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
