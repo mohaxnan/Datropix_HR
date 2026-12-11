@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 11] = [
+pub const TENANT_TABLES: [TenantTable; 14] = [
     TenantTable {
         name: "audit_events",
         insert: "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type) \
@@ -39,6 +39,20 @@ pub const TENANT_TABLES: [TenantTable; 11] = [
     TenantTable {
         name: "feature_flags",
         insert: "INSERT INTO feature_flags (tenant_id, key, enabled) VALUES ($1, 'fixture.flag', true)",
+    },
+    // The ledger row needs a run-once job of the same tenant: created in the same statement (T-0110).
+    TenantTable {
+        name: "job_external_actions",
+        insert: "WITH j AS (INSERT INTO jobs (tenant_id, kind) VALUES ($1, 'fixture.external.push') RETURNING tenant_id, id) \
+                 INSERT INTO job_external_actions (tenant_id, action_request_id, attempt, job_id) \
+                 SELECT tenant_id, gen_random_uuid(), 1, id FROM j",
+    },
+    // One schedule per (tenant, name): the name derives from the user id so the fixture can run
+    // once per runtime role in the same tenant.
+    TenantTable {
+        name: "job_schedules",
+        insert: "INSERT INTO job_schedules (tenant_id, name, kind, cron) \
+                 VALUES ($1, 'fixture_' || replace($2::text, '-', '_'), 'demo.echo', '0 2 * * *')",
     },
     TenantTable {
         name: "jobs",
@@ -59,6 +73,10 @@ pub const TENANT_TABLES: [TenantTable; 11] = [
     },
     // The role comes from the attacker's own tenant (RLS hides every other): with B's tenant id the
     // row is (B, A's role) and WITH CHECK refuses it before the composite FK would.
+    TenantTable {
+        name: "outbox_events",
+        insert: "INSERT INTO outbox_events (tenant_id, event_type) VALUES ($1, 'fixture.thing.created')",
+    },
     TenantTable {
         name: "role_permissions",
         insert: "INSERT INTO role_permissions (tenant_id, role_id, permission_code) \
@@ -242,6 +260,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id) \
          VALUES ($1, 'seed-invitee-' || $1::text || '@example.test', ARRAY['owner'], \
                  sha256(convert_to('seed-invite-' || $1::text || $2::text, 'UTF8')), clock_timestamp() + interval '1 hour', $3)",
+        // T-0110 job runtime tables.
+        "INSERT INTO job_schedules (tenant_id, name, kind, cron) VALUES ($1, 'seed.nightly', 'demo.echo', '0 2 * * *')",
+        "INSERT INTO outbox_events (tenant_id, event_type, payload) VALUES ($1, 'seed.thing.created', '{\"step\": 1}')",
+        // The ledger row points at the tenant's one seeded job (run-once), so every table keeps
+        // exactly one seeded row.
+        "INSERT INTO job_external_actions (tenant_id, action_request_id, attempt, job_id) \
+         SELECT tenant_id, gen_random_uuid(), 1, id FROM jobs WHERE tenant_id = $1",
     ] {
         sqlx::query(statement)
             .bind(tenant)
@@ -263,7 +288,8 @@ pub async fn seed_tenant(db: &TestDb, label: &str) -> Tenant {
     let user_id = insert_user(pool, &format!("user-{label}@example.test")).await;
     let membership_id = insert_membership(pool, id, user_id, &["owner"]).await;
     insert_note(pool, id, membership_id, &format!("note of {label}")).await;
-    insert_job(pool, id, "demo.echo", 3).await;
+    // Run-once (max_attempts 1): it also carries the seeded external-write ledger row (T-0110).
+    insert_job(pool, id, "demo.echo", 1).await;
     insert_platform_rows(pool, id, user_id, membership_id).await;
     Tenant {
         id,

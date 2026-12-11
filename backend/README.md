@@ -10,9 +10,10 @@ Full map, error format and logging conventions: `ai-workspace/context/code-struc
 | `crates/access/` | Layer 1 permissions: registry, default roles, role assignments with data scopes, `require(permission, scope)` (`RoleAccess`), `/v1/access/*` services (T-0094) |
 | `crates/audit/` | Layer 1 append-only audit log: `record` in the caller's transaction, filtered reads (T-0092) |
 | `crates/identity/` | Layer 1 users, sessions, MFA (empty until T-0093) |
+| `crates/jobs/` | Layer 1 Postgres job queue (ADR-0010): enqueue in the caller's transaction, schedules (cron), outbox, external writes (run once, OUTCOME_UNKNOWN + read-back), worker runtime (T-0110) |
 | `crates/tenancy/` | Layer 1 company profile, legal entities, typed settings, feature flags (T-0092) |
 | `bins/api/` | Axum HTTP server (`/health`, `/openapi.json`, `/v1/tenancy/*`, `/v1/audit/events`) |
-| `bins/worker/` | Background job runner (skeleton; job loop arrives with the `jobs` crate) |
+| `bins/worker/` | Background job runner: wires module handlers into `jobs::Worker` (T-0110) |
 | `crates/db/` | Layer 0 infra (claude-db, T-0009): pool, tenant transactions (RLS), migrate binary, test DB harness — see its README |
 | `migrations/` | Ordered SQL migrations `NNNN_<module>_<what>.sql`, embedded by `crates/db`; never edit a merged file |
 | `Dockerfile`, `.dockerignore` | Container images for `api` and `worker` (T-0052): build + check in [DOCKER.md](DOCKER.md) |
@@ -55,7 +56,8 @@ Tools first (once per machine): Git, Rust via rustup, Docker Desktop, Node 24 �
    ```
    Check: open <http://127.0.0.1:8080/health> → `200 {"status":"OK","version":"0.1.0","database":"OK"}`.
    `database":"UNAVAILABLE"` with 503 = the API runs but cannot reach Postgres (step 1 or `DATABASE_URL`).
-5. **Optional:** `cargo run -p worker` (no jobs yet). Web app against this API: root `npm ci`, then
+5. **Optional:** `cargo run -p worker` with `DATABASE_URL` pointing at role `app_worker` (same URL, user
+   `app_worker`: the api's `app_user` may not claim jobs). Web app against this API: root `npm ci`, then
    `npm run dev -w @datropix/web` (see `web/README.md`).
 6. **Stop:** Ctrl+C the API; `docker compose -f infra/docker/docker-compose.yml down` (add `-v` to wipe the data).
 
@@ -65,7 +67,7 @@ or the secret store.
 
 | Variable | Read by | Required? |
 |----------|---------|-----------|
-| `DATABASE_URL` | api (pool, role `app_user`) | **yes** — the api exits at start without it |
+| `DATABASE_URL` | api (pool, role `app_user`); worker (pool, role `app_worker` — its own value) | **yes** — both exit at start without it |
 | `DATABASE_MIGRATOR_URL` | `db --bin migrate` (role `app_migrator`) | yes, for migrate |
 | `API_BIND_ADDR` | api | no (default `127.0.0.1:8080`) |
 | `APP_ENV`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT_SECONDS` | api, worker | no (defaults `local`, `info`, `20`) |

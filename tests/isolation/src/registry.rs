@@ -58,6 +58,26 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             "INSERT INTO jobs (tenant_id, kind, payload) SELECT tenant_id, 'demo.echo', jsonb_build_object('marker', marker) FROM p"
         ),
     },
+    // T-0110: an external write needs a job of the same tenant that runs at most once (composite FK
+    // + insert trigger): the fixture creates that job first.
+    TenantTable {
+        name: "public.job_external_actions",
+        insert: with_params!(
+            ", j AS (INSERT INTO jobs (tenant_id, kind, payload, max_attempts) \
+                    SELECT tenant_id, 'demo.echo', jsonb_build_object('marker', marker), 1 FROM p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO job_external_actions (tenant_id, action_request_id, attempt, job_id) \
+             SELECT tenant_id, gen_random_uuid(), 1, id FROM j"
+        ),
+    },
+    // T-0110: `next_job_id` stays NULL (its composite FK is covered by an FkProbe).
+    TenantTable {
+        name: "public.job_schedules",
+        insert: with_params!(
+            "INSERT INTO job_schedules (tenant_id, name, kind, payload, cron) \
+             SELECT tenant_id, 'qa.' || tag, 'demo.echo', jsonb_build_object('marker', marker), '0 3 * * *' FROM p"
+        ),
+    },
     TenantTable {
         name: "public.legal_entities",
         insert: with_params!(
@@ -72,6 +92,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     SELECT tenant_id, 'qa_' || tag, 'دور', marker FROM p RETURNING tenant_id, id, code) \
              INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id, scope) \
              SELECT r.tenant_id, p.membership_id, r.code, r.id, 'SELF' FROM r, p"
+        ),
+    },
+    // T-0110.
+    TenantTable {
+        name: "public.outbox_events",
+        insert: with_params!(
+            "INSERT INTO outbox_events (tenant_id, event_type, payload) \
+             SELECT tenant_id, 'qa.isolation.created', jsonb_build_object('marker', marker) FROM p"
         ),
     },
     TenantTable {
@@ -215,6 +243,8 @@ pub enum FkTarget {
     /// A role code that exists ONLY in B.
     RoleCode,
     LegalEntity,
+    /// A job of B (T-0110: the ledger and schedules point at jobs).
+    Job,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -235,6 +265,18 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.demo_notes.demo_notes_tenant_id_author_membership_id_fkey",
         target: FkTarget::Membership,
         statement: "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($2, $1::uuid, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.job_external_actions.job_external_actions_tenant_id_job_id_fkey",
+        target: FkTarget::Job,
+        statement: "INSERT INTO job_external_actions (tenant_id, action_request_id, attempt, job_id) \
+                    VALUES ($2, gen_random_uuid(), 1, $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.job_schedules.job_schedules_tenant_id_next_job_id_fkey",
+        target: FkTarget::Job,
+        statement: "INSERT INTO job_schedules (tenant_id, name, kind, cron, next_job_id) \
+                    VALUES ($2, 'qa.probe', 'demo.echo', '0 3 * * *', $1::uuid)",
     },
     FkProbe {
         constraint: "public.membership_roles.membership_roles_tenant_id_membership_id_fkey",
