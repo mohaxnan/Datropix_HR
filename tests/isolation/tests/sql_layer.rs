@@ -343,6 +343,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::RoleId => tenant.role_ids["owner"].to_string(),
         FkTarget::RoleCode => tenant.only_role_code.clone(),
         FkTarget::LegalEntity => tenant.legal_entity.to_string(),
+        FkTarget::Job => tenant.job.to_string(),
     }
 }
 

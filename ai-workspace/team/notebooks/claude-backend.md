@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0107)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0110)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -25,6 +25,19 @@
   (Origin + CSRF + resolve/touch → Principal + CurrentSession), `/v1/auth/{login,callback,session,switch,logout}`.
   Open: issue 2026-12-11_T-0093-logout-sid-door (claude-db: kc_sid + authenticated_at from doors), issue
   2026-12-11_T-0093-api-oidc-env-in-iac (devops). Parts 2 (back-channel + event feed) and 3 (invites) NOT started.
+- 2026-12-11 IN REVIEW: T-0110 jobs crate + worker runtime (branch task/T-0110-jobs-outbox-worker from main c83d99f;
+  worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0110; Postgres 127.0.0.1:55510). New crate `crates/jobs`
+  (enqueue / upsert_schedule / publish / enqueue_external_write in the caller's TenantTx; Registry + Worker: claim,
+  per-tenant run, backoff, dead-letter, heartbeat, stale recovery, graceful stop, SystemTask for tenant-less work such
+  as the T-0093 event feed). Migration 0013 (written by me — no claude-db PR touched migrations; claude-db sign-off
+  asked): job_schedules, outbox_events, job_external_actions + jobs_heartbeat, jobs_recover_stale. Also touched
+  (owner sign-off asked): db tests/common TENANT_TABLES + seed (seeded job now max_attempts 1), SYSTEM_FUNCTIONS.md,
+  migrations/AREA.md, infra restore-drill seed (claude-devops), workspace Cargo.toml (+croner 5.0.2 MIT).
+  Reviewers claude-qa + claude-security. Next for T-0093 part 2: register the event feed as `register_system_task`.
+  FIX ROUND 1 (QA CHANGES REQUESTED): isolation registry rows + FkTarget::Job probes (suite green, run it with
+  `--manifest-path tests/isolation/Cargo.toml`), built-in `jobs.schedule.advance` enqueued by jobs_recover_stale (M1),
+  heartbeat AbortOnDrop guard (M2), QA probes adopted as tests/kill_recovery.rs. Migration stays 0013 (gapless test!)
+  — PR #247 also has 0013: second to merge renumbers to 0014; if #247 lands first, I renumber.
 - 2026-12-11 IN REVIEW: T-0107 audit of REFUSED role changes (branch task/T-0107-audit-denied-role-changes from main
   1ebd7cc; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0107). `access::ChangeLog::record_denial` +
   `AccessDenial`/`DenialReason`; roles.rs writes `security_alert.role_assignment.denied` in a fresh tx on 403 / 409
@@ -127,6 +140,10 @@
 - The lints deny unwrap/expect/print outside tests (clippy.toml allows them in #[test]; test helper modules need an explicit allow).
 
 ## 5. Lessons learned
+- 2026-12-11 (T-0110 fix): a new tenant table is NOT covered until it is in `tests/isolation/src/registry.rs` — the
+  db crate guard is not the CI `isolation` job. Run the isolation crate itself before claiming "isolation green".
+  `db::migrations` enforces gapless numbering, so a migration can't be pre-renumbered past an unmerged PR.
+  A detached `tokio::spawn` helper (heartbeat) must be held by an abort-on-drop guard, or a panic leaks it.
 - Env-var prefixes (`VAR=x cargo …`, `$env:VAR=`) are refused in my session. Pass env to cargo with
   `--config "env.NAME='value'"` (works for TEST_DATABASE_ADMIN_URL and for option_env! build values).
 - No shared Postgres runs by default: start my own `docker run -d --rm --name datropix-backend-<card>-pg
@@ -228,6 +245,14 @@
   surfaces as `NoSignature`; its error messages quote claims (never log them). In-process tests have no ConnectInfo:
   a per-IP limiter puts them all in one bucket (give the test Env a huge quota). Python/env-prefix/`for` loops in
   Bash need approval here: use `cargo --config 'env.X="…"'` for test env vars and the Write tool for small files.
+- 2026-12-11 (T-0110): `SELECT … FOR UPDATE` needs an UPDATE privilege on the table — a role with SELECT only gets
+  42501; lock rows only where the role may update, else rely on a UNIQUE key. A BEFORE INSERT trigger cannot see a
+  row inserted by an earlier CTE of the same statement: use `CREATE CONSTRAINT TRIGGER … AFTER INSERT`.
+  A definer door may be called from a TenantTx (jobs_finish restores app.tenant_id) → finish a job + its follow-ups
+  in ONE tenant transaction. 9 DB tests in parallel on a busy machine → PoolTimedOut / 25P03; `--test-threads=3`
+  locally. Running `sh …/run.sh` or `docker run … sh drill.sh` needs approval → check seed SQL with
+  `docker cp` + `docker exec psql -f //tmp/x.sql` (double slash stops Git-Bash path conversion).
+  Docs of a dep without registry access: `cargo doc -p <crate> --no-deps`, grep `target/doc`.
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
@@ -261,6 +286,9 @@
 - 2026-12-11 — T-0093 reduced by ADR-0017, deliver in parts (1 = BFF login + session + logout + CSRF; 2 = back-channel
   + event feed; 3 = invites), one PR per part, open PR for part 1 and stop; test against the T-0104 realm; push once,
   do not merge, do not edit BOARD.md, reply in Arabic.
+- 2026-12-11 — T-0110 (jobs + outbox + worker runtime) from main, own worktree + Postgres; T-0093 (identity) runs
+  in parallel — do not touch crates/identity; migrations only if claude-db is not editing them; push once, do not
+  merge, reply in Arabic.
 - 2026-12-11 — T-0107 (audit denied role changes) from main, own worktree + Postgres; DB CHECK only if claude-db agrees
   (busy on T-0091 → recorded follow-up); push once, do not merge, reply in Arabic.
 - 2026-12-10 — RESUME T-0094 after a machine shutdown: merge #180 head (63e7aa6) into the branch, finish, green, open

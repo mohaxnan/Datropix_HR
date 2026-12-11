@@ -32,6 +32,8 @@ pub struct Tenant {
     /// A role code that exists in this tenant only.
     pub only_role_code: String,
     pub legal_entity: Uuid,
+    /// A job of this tenant (max_attempts = 1), the target of the job FK probes (T-0110).
+    pub job: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -241,6 +243,14 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("legal entity");
+    let job: Uuid = sqlx::query_scalar(
+        "INSERT INTO jobs (tenant_id, kind, payload, max_attempts) VALUES ($1, 'demo.echo', jsonb_build_object('marker', $2::text), 1) RETURNING id",
+    )
+    .bind(id)
+    .bind(&marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("job");
     tx.commit().await.expect("commit roles");
 
     let mut tenant = Tenant {
@@ -253,6 +263,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         role_ids,
         only_role_code,
         legal_entity,
+        job,
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
