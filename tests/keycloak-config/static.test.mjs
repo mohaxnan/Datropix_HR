@@ -286,6 +286,32 @@ test('test stack: same pinned images (tag + digest) as the dev stack, loopback o
   assert.doesNotMatch(readFileSync(join(HERE, 'live.test.mjs'), 'utf8'), /datropix-kc-config-test-postgres-1/);
 });
 
+// Chromium applies form-action to the 302 that follows the login POST (issue 2026-12-13_1500, claude-web): the
+// realm header must allow exactly the app callback origin of that realm, nothing wider.
+function formActionSources(csp) {
+  const d = csp.split(';').map((s) => s.trim()).filter((s) => s.startsWith('form-action '));
+  assert.equal(d.length, 1, 'exactly one form-action directive');
+  return d[0].split(/\s+/).slice(1);
+}
+
+test('CSP form-action: self + the exact app callback origin per realm (placeholder), no wildcard or scheme source', () => {
+  const cases = [
+    [tenant, 'DATROPIX_WEB_ORIGIN', 'DATROPIX_API_REDIRECT_URI'],
+    [platform, 'DATROPIX_PLATFORM_WEB_ORIGIN', 'DATROPIX_PLATFORM_REDIRECT_URI'],
+  ];
+  for (const [r, originVar, redirectVar] of cases) {
+    const csp = r.browserSecurityHeaders.contentSecurityPolicy;
+    assert.deepEqual(formActionSources(csp), ["'self'", `\${${originVar}}`], `${r.realm}: form-action`);
+    // The rest of the policy stays as strict as before.
+    for (const d of ["frame-src 'self'", "object-src 'none'", "base-uri 'self'"]) assert.ok(csp.includes(`${d};`), `${r.realm}: ${d}`);
+    assert.doesNotMatch(csp, /\*|'unsafe-|\bhttps?:(?!\/\/)|\bdata:/, `${r.realm}: no wildcard / unsafe / scheme source`);
+    // The test value is a bare origin and equals the origin of the client's one redirect URI.
+    const origin = TEST_ENV[originVar];
+    assert.equal(origin, new URL(origin).origin, `${originVar} is a bare origin (no path, no trailing slash)`);
+    assert.equal(origin, new URL(TEST_ENV[redirectVar]).origin, `${originVar} = origin of ${redirectVar}`);
+  }
+});
+
 // ---- F2 / F5 (claude-qa review of #232): documented values pinned exactly, not only bounded. ----
 
 test('pinned values: TLS required for external, no FGAP v2, access token 5 min, session limits per realm', () => {

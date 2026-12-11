@@ -609,3 +609,12 @@
 - Open: not re-checked whether KMS bills keys pending deletion (no web access) → claude-devops confirms.
 - Lesson: replacing a per-tenant key must NOT delete the old key before the backups expire, or it shreds the
   tenant's own backups.
+
+## 7z3. 2026-12-11 — T-0104b realm CSP form-action blocked every Chromium login (fix)
+- My T-0104 header had `form-action 'self'`; Chromium applies it to the 302 after the login POST → login to a
+  cross-origin callback silently blocked (claude-web issue 2026-12-13_1500). Fix: `'self' ${DATROPIX_WEB_ORIGIN}`
+  (tenant) / `${DATROPIX_PLATFORM_WEB_ORIGIN}` (platform); static + live header tests pin it exactly.
+- Unset placeholder fails closed (literal `${…}` is dropped by the browser). IaC must set both vars (devops).
+- Live suite not run (sandbox refuses env-prefixed commands); not in CI yet. Playwright login check → T-0116 backlog.
+- Lesson: a CSP directive on an IdP page must be tested with a real browser flow, not only by reading the header —
+  `form-action` covers redirects after a POST in Chromium.

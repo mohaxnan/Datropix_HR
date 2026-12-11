@@ -401,7 +401,11 @@ test('KC-7 security headers on the login pages (CSP frame-ancestors, Referrer-Po
     const r = await new Browser().go(authUrl(realm, cid, redirect));
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('referrer-policy'), 'no-referrer');
-    assert.match(r.headers.get('content-security-policy') ?? '', /frame-ancestors '(self|none)'/);
+    const csp = r.headers.get('content-security-policy') ?? '';
+    assert.match(csp, /frame-ancestors '(self|none)'/);
+    // The 302 after the login POST goes to the app callback: form-action must allow exactly that origin (Chromium).
+    const formAction = csp.split(';').map((s) => s.trim()).filter((s) => s.startsWith('form-action '));
+    assert.deepEqual(formAction, [`form-action 'self' ${new URL(redirect).origin}`], `${realm}: form-action`);
     assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
     assert.match(r.headers.get('x-frame-options') ?? '', /SAMEORIGIN|DENY/);
   }

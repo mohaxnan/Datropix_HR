@@ -18,6 +18,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 ## Items
 | # | PR | Area | Finding | Suggested fix |
 |---|----|------|---------|---------------|
+| 1 | T-0104b | Keycloak realm CSP | No browser-level check that a real Chromium login reaches a cross-origin callback (header value only is tested) | Playwright step in KC-7: password login → 302 to a local receiver on another origin; set `DATROPIX_WEB_ORIGIN` / `DATROPIX_PLATFORM_WEB_ORIGIN` in IaC (claude-devops) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
