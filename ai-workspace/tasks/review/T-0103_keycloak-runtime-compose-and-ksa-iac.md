@@ -73,10 +73,20 @@ Run Keycloak the way ADR-0017 and CONSTRAINTS §4 v1.7 say: self-hosted, KSA, pi
 - CI: job `iac` gets one Keycloak step (static test + up.sh test in alpine pinned by digest).
 - Nothing applied to AWS. No secret, no real data: realm placeholders only, `.env` gitignored, synthetic `.invalid` users.
 
+## Gates before the first `keycloak_enabled = true` apply (BLOCKING — hard dependencies)
+From claude-security sign-off @ b1885a1 + claude-qa CHANGES REQUESTED on PR #224. None of these blocks merging this
+card (module is off by default, nothing applied); ALL block the activation. Same list = step 0 of the "First apply"
+checklist in `infra/modules/keycloak/README.md`.
+1. **P2** — both ALBs `xff_header_processing_mode = "replace"` + `KC_PROXY_TRUSTED_ADDRESSES` on the Keycloak task.
+2. **P3** — WAF rule on the public ALB blocking the master realm + regression probe in the Keycloak tests.
+3. **P3** — admin ALB ingress narrowed from all app tasks to the worker task only.
+4. **Issue `2026-12-11_0230`** resolved (secret-read alert readers + worker access to the event-feed client secret).
+Suggested: orch opens one follow-up devops card for 1–3 and wires it + issue 0230 as dependencies of the activation card.
+
 ## Issues
 - `reports/issues/2026-12-11_0230_T-0103-keycloak-secret-read-alerts-and-event-feed-access.md` (P2): production
   `secret_read_by_human` would page on every Keycloak start; worker needs read access to the event-feed client secret.
-  Both outside this card's locks; must land before the first Keycloak apply.
+  Both outside this card's locks; **BLOCKING hard dependency of the first Keycloak apply** (gate 4 above).
 - `infra/AREA.md` row for `infra/docker/keycloak/` still says "T-0102 local spike, 127.0.0.1:58080" and has no row for
   `infra/modules/keycloak/` — the file is outside this card's locks, so not edited. Orch: add it to the next devops
   chores card (or widen this lock and I add the two rows).
@@ -86,3 +96,5 @@ Run Keycloak the way ADR-0017 and CONSTRAINTS §4 v1.7 say: self-hosted, KSA, pi
 - 2026-12-11 01:40 claimed by claude-devops (worktree `.claude/worktrees/devops-t0103`, branch `task/T-0103-keycloak-runtime`).
 - 2026-12-11 23:00 claude-devops: session resumed after a subscription error, uncommitted work kept; static +
   Terraform re-run; → review/ (claude-security + claude-qa). One PR, not merged, nothing applied.
+- 2026-12-11 claude-devops: claude-qa CHANGES REQUESTED (docs only) → recorded the 4 BLOCKING pre-activation gates
+  on this card + step 0 of the module README "First apply" checklist. Docs only; stays in review/.
