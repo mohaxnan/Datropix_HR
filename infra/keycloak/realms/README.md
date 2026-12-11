@@ -21,14 +21,27 @@ their roles.
 | `DATROPIX_BACKCHANNEL_LOGOUT_URL` | back-channel logout endpoint of our API (private network only, D2.11) |
 | `DATROPIX_PLATFORM_REDIRECT_URI` | the one exact redirect URI of `datropix-platform-api` |
 | `DATROPIX_SMTP_HOST`, `DATROPIX_SMTP_PORT`, `DATROPIX_SMTP_FROM` | tenant-realm mail (verify e-mail, reset, invite actions) |
+| `DATROPIX_SMTP_SSL`, `DATROPIX_SMTP_STARTTLS`, `DATROPIX_SMTP_AUTH` | mail transport security, `"true"`/`"false"`. Only the local test/dev sink uses `false`; **staging and production set STARTTLS (or SSL) and AUTH to `true`** (static test: the file never hard-codes them) |
 | `DATROPIX_WEB_ORIGIN` | reserved (the BFF client has no web origins) |
 
-Production SMTP must use TLS + auth: that is an environment overlay owned by claude-devops (T-0103); the SMTP
-password is never in git.
+Production SMTP: TLS + auth via the variables above. The SMTP user and password are added by the deployment as a
+Keycloak vault reference (`${vault.…}`), never in git; KC-8 never compares or prints the password.
+
+**Password blacklist in deployed environments:** `passwordBlacklist(datropix-v1.txt)` needs the file at
+`/opt/keycloak/data/password-blacklists/` in every environment, or every password set fails. Compose mounts it;
+ECS has no bind mount, so the deployed Keycloak image must bake the file in (claude-devops, Keycloak deploy work;
+recorded in issue `2026-12-11_0700_claude-security_T-0104-keycloak-config-ci-job.md`).
 
 ## Baseline (ADR-0017 D2/D4/D5/D6) — asserted by `tests/keycloak-config`
+The static suite pins these values **exactly** (not only bounds) and the shape of every flow (each step,
+requirement, config, order); KC-8 compares the live realm with the file in a **closed world**: clients, their
+protocol mappers, the mappers of the client scopes our clients use, every flow's full step list, per-client flow
+overrides, realm roles, default-role composites, groups (none), every holder of a `realm-management` role, IdPs,
+required actions.
+
 | Area | Setting |
 |------|---------|
+| Transport | `sslRequired: external` in both realms (HTTPS for every non-private client address) |
 | Password | 12–64 chars (64 × 4 bytes = 256 bytes max), not username/e-mail, last 3 refused, blacklist, **Argon2id** (Keycloak defaults m=7168 KiB, t=5, p=1 = OWASP minimum; asserted live) |
 | Lockout | brute-force on, 5 failures → 15 min temporary lockout, never permanent, counter reset after 12 h |
 | OTP | TOTP 6 digits / 30 s / look-around 1, **a used code is refused**; recovery codes offered after OTP set-up (tenant) |
@@ -39,9 +52,11 @@ password is never in git.
 | Clients | `datropix-api`: confidential, code + PKCE S256, one exact redirect URI, no web origins, no refresh token, back-channel logout with session required, `identity_provider` claim in the ID token. ROPC/implicit/device/CIBA/token-exchange off everywhere; the direct-grant flow is bound to deny-access anyway. `admin-cli` and `security-admin-console` disabled in both realms |
 | Admin API | `datropix-provisioning` (manage/view/query users) and `datropix-events-reader` (view-events) only. Since 26.8 a token needs the `kc-admin-api` scope (Admin API audience) — only these two clients have it. `fullScopeAllowed` is false everywhere, so `clientScopeMappings` must list exactly the same `realm-management` roles (otherwise the token carries no role and the Admin API answers 403) |
 | Default role | 26.8.2 import always adds `offline_access` + `uma_authorization` to the default role; the files declare them so KC-8 stays exact. No client offers the `offline_access` scope: asking for it is refused (`invalid_scope`), and no login client issues a refresh token (KC-7) |
-| Sessions | SSO idle 60 min / max 24 h (tenant), 30 min / 10 h (platform); access token 5 min |
+| Sessions | SSO idle 60 min / max 24 h (tenant), 30 min / 10 h (platform); access token 5 min; no refresh tokens on any client |
+| Admin model | fine-grained admin permissions v2 **off** (`adminPermissionsEnabled: false`) in both realms; no groups; no custom roles |
+| Platform realm | OTP enrolment is a default action; delete-credential, recovery codes, profile update off; every user-profile attribute admin-only |
 | Events | user + admin events on, admin events **without** representations, kept 7 days |
-| Headers | Referrer-Policy `no-referrer`, CSP with `frame-ancestors` and `object-src 'none'`, nosniff, HSTS |
+| Headers | Referrer-Policy `no-referrer`, CSP `object-src 'none'`, nosniff, HSTS; `frame-ancestors 'self'` + `SAMEORIGIN` (tenant, account console), `frame-ancestors 'none'` + `DENY` (platform) |
 
 ## Facts verified on Keycloak 26.8.2 (live suite, 2026-12-11)
 | Question | Answer |

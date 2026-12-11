@@ -30,4 +30,19 @@
 
 Local result 2026-12-11: static 18/18, live 24/24 (≈ 4 min after Keycloak is healthy).
 
+## Update 2026-12-11 (fix round on #232, after claude-devops + claude-qa reviews)
+7. **Static suite now, before the live job (claude-qa F4):** `node --test tests/keycloak-config/static.test.mjs`
+   needs no Docker and runs in < 1 s. Please add it to the existing `node` job on every non-docs PR (it would
+   have caught the Mailpit pin drift B1). The live job (item 1) can follow.
+8. **Knobs for parallel runs:** project name and host ports are now variables with the old defaults:
+   `KCT_PROJECT`, `KCT_KC_PORT`, `KCT_MAILPIT_PORT`, `KCT_RECEIVER_PORT`, plus `KCT_START_PERIOD` (default
+   `1800s`; CI can set e.g. `600s` together with the job `timeout-minutes` so a broken Keycloak fails fast). Set
+   them in the job env; `compose.yml` and `lib.mjs` read the same names.
+9. Item 5 changed: the realm file no longer hard-codes SMTP `ssl/starttls/auth`; they are
+   `DATROPIX_SMTP_SSL` / `DATROPIX_SMTP_STARTTLS` / `DATROPIX_SMTP_AUTH`. Staging/production set STARTTLS (or
+   SSL) + AUTH to `true`; SMTP user/password via a Keycloak vault reference, never in git.
+10. **Password blacklist must be baked into the deployed Keycloak image** (claude-devops review): ECS has no bind
+    mount, and without `/opt/keycloak/data/password-blacklists/datropix-v1.txt` every password set fails.
+    Accepted by claude-devops for the Keycloak deploy work; listed here so it is not lost.
+
 No file of yours was edited by T-0104.

@@ -6,6 +6,8 @@
 #   bash tests/keycloak-config/run.sh            # start (if needed) + static + live tests
 #   bash tests/keycloak-config/run.sh --static   # offline checks only (no Docker)
 #   KCT_KEEP=1 bash tests/keycloak-config/run.sh # keep the stack running afterwards (default: down -v)
+#   KCT_PROJECT=x KCT_KC_PORT=… KCT_MAILPIT_PORT=… KCT_RECEIVER_PORT=… bash …/run.sh   # own project + ports
+#   (the same names can also go into the gitignored .env; compose.yml and lib.mjs read them with the same defaults)
 set -euo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import {
-  KC, MAILPIT, TENANT, PLATFORM, api, admin, createUser, Browser, formAction, formFields, pageKind, errorText,
-  totp, authUrl, loadRealmFile, resolvePlaceholders, strongPassword, sleep,
+  KC, MAILPIT, TENANT, PLATFORM, STACK, COMPOSE_FILE, ENV_FILE, api, createUser, Browser, formAction, formFields,
+  pageKind, errorText, totp, authUrl, loadRealmFile, resolvePlaceholders, strongPassword, sleep, freshTotpWindow,
 } from './lib.mjs';
 
 const API_REDIRECT = 'http://localhost:5173/auth/callback';
@@ -35,9 +35,11 @@ async function clientSecret(realm, cid) {
   return (await api('GET', `/realms/${realm}/clients/${c.id}/client-secret`)).value;
 }
 
-// Drive a browser login. Returns { pages: [...kinds], final, browser, otpSecret }.
-async function login(realm, client, redirect, u, { acr, otpSecret, browser = new Browser(), extra = {}, password } = {}) {
+// Drive a browser login. Returns { pages: [...kinds], final, browser, otpSecret, otpCodes }.
+// `otpCode` replays a fixed code on the OTP page instead of computing the current one (reuse test).
+async function login(realm, client, redirect, u, { acr, otpSecret, otpCode, browser = new Browser(), extra = {}, password } = {}) {
   const pages = [];
+  const otpCodes = [];
   let r = await browser.go(authUrl(realm, client, redirect, { ...(acr ? { acr_values: acr } : {}), ...extra }), { stopAt: redirect });
   let secret = otpSecret;
   for (let i = 0; i < 8 && r.status === 200; i++) {
@@ -49,7 +51,7 @@ async function login(realm, client, redirect, u, { acr, otpSecret, browser = new
     if (kind === 'login') Object.assign(f, { username: u.username, password: password ?? u.password });
     else if (kind === 'password') f.password = password ?? u.password;
     else if (kind === 'username') f.username = u.username;
-    else if (kind === 'otp') f.otp = totp(secret);
+    else if (kind === 'otp') { f.otp = otpCode ?? totp(secret); otpCodes.push(f.otp); }
     else if (kind === 'configure-totp') {
       secret = f.totpSecret;
       Object.assign(f, { totp: totp(secret), userLabel: 'kct' });
@@ -60,10 +62,10 @@ async function login(realm, client, redirect, u, { acr, otpSecret, browser = new
     r = await browser.go(action, { method: 'POST', form: f, stopAt: redirect });
     if (r.status === 200 && pageKind(r.body) === kind && kind !== 'other' && errorText(r.body)) {
       pages.push(`${kind}-error`);
-      return { pages, final: r, browser, otpSecret: secret, error: errorText(r.body), prev };
+      return { pages, final: r, browser, otpSecret: secret, otpCodes, error: errorText(r.body), prev };
     }
   }
-  return { pages, final: r, browser, otpSecret: secret };
+  return { pages, final: r, browser, otpSecret: secret, otpCodes };
 }
 
 async function exchange(realm, client, redirect, location, secret) {
@@ -115,80 +117,205 @@ function subsetDiff(want, have, path, out) {
   }
 }
 
+const sorted = (a) => [...a].sort();
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// [authenticator | sub-flow alias, requirement, config alias?] by priority — the same shape the static test pins.
+const flowShape = (f) => [...(f?.authenticationExecutions ?? [])].sort((a, b) => a.priority - b.priority)
+  .map((e) => [e.authenticatorFlow ? e.flowAlias : e.authenticator, e.requirement, ...(e.authenticatorConfig ? [e.authenticatorConfig] : [])]);
+
+// Keycloak built-ins that are not in the files but kept on purpose. Their content is pinned too (closed world):
+// clients, their protocol mappers, the mappers of the client scopes our clients use, and the realm-management
+// role graph. Values = Keycloak 26.8.2 defaults after importing these files (re-check on every Keycloak bump).
+const KEPT_CLIENTS = { [TENANT]: ['account', 'account-console', 'broker', 'realm-management'], [PLATFORM]: ['account', 'broker', 'realm-management'] };
+// Mappers Keycloak adds itself to a client (kept built-ins, and the disabled security-admin-console of the files).
+const KEPT_CLIENT_MAPPERS = {
+  [TENANT]: { 'account-console': ['audience resolve'], 'security-admin-console': ['locale'] },
+  [PLATFORM]: { 'security-admin-console': ['locale'] }, // account-console is declared (disabled) in the file: no mapper
+};
+const SCOPE_MAPPERS = {
+  acr: ['acr loa level'],
+  basic: ['auth_time', 'sub'],
+  email: ['email', 'email verified'],
+  'kc-admin-api': ['admin-api-audience'],
+  roles: ['audience resolve', 'client roles', 'realm roles'],
+};
+
+// Everything KC-8 finds wrong, as a list of strings (empty = no drift). Shared by KC-8 and its negative tests.
+async function driftReport(name) {
+  const file = resolvePlaceholders(loadRealmFile(name));
+  const live = await api('POST', `/realms/${name}/partial-export?exportClients=true&exportGroupsAndRoles=true`);
+  const { users, components, authenticationFlows, authenticatorConfig, roles, defaultRole, smtpServer, clientScopeMappings, ...rest } = file;
+  const diff = [];
+  subsetDiff(rest, live, name, diff);
+
+  // Flows: every flow of the file has EXACTLY the file's steps (extra, missing, re-ordered, re-required = drift);
+  // no custom flow exists live that is not in the file; bindings are scalars in `rest` (compared above).
+  const liveFlows = Object.fromEntries(live.authenticationFlows.map((f) => [f.alias, f]));
+  for (const f of authenticationFlows) {
+    if (!same(flowShape(liveFlows[f.alias]), flowShape(f))) diff.push(`${name}.flows[${f.alias}]: live ${JSON.stringify(flowShape(liveFlows[f.alias]))} != file ${JSON.stringify(flowShape(f))}`);
+    if (liveFlows[f.alias] && liveFlows[f.alias].topLevel !== f.topLevel) diff.push(`${name}.flows[${f.alias}].topLevel`);
+  }
+  const fileFlowAliases = new Set(authenticationFlows.map((f) => f.alias));
+  for (const f of live.authenticationFlows) if (!f.builtIn && !fileFlowAliases.has(f.alias)) diff.push(`${name}.flows[${f.alias}]: extra custom flow`);
+  // Keycloak keeps configs of its built-in flows too: compare ours by alias, ignore the built-ins.
+  for (const c of authenticatorConfig ?? []) subsetDiff([c], live.authenticatorConfig, `${name}.authenticatorConfig`, diff);
+
+  // Clients: closed world, no per-client flow override, protocol mappers exact by name.
+  const keep = KEPT_CLIENTS[name];
+  const fileClients = Object.fromEntries(file.clients.map((c) => [c.clientId, c]));
+  for (const c of live.clients) {
+    if (!fileClients[c.clientId] && !keep.includes(c.clientId)) { diff.push(`${name}: unexpected client ${c.clientId}`); continue; }
+    if (Object.keys(c.authenticationFlowBindingOverrides ?? {}).length) diff.push(`${name}.clients[${c.clientId}]: flow binding override ${JSON.stringify(c.authenticationFlowBindingOverrides)}`);
+    const want = sorted([...(fileClients[c.clientId]?.protocolMappers ?? []).map((m) => m.name), ...(KEPT_CLIENT_MAPPERS[name][c.clientId] ?? [])]);
+    const have = sorted((c.protocolMappers ?? []).map((m) => m.name));
+    if (!same(have, want)) diff.push(`${name}.clients[${c.clientId}].protocolMappers: live ${JSON.stringify(have)} != ${JSON.stringify(want)}`);
+    if (keep.includes(c.clientId)) {
+      if (c.implicitFlowEnabled) diff.push(`${name}.clients[${c.clientId}]: implicit`);
+      if (c.directAccessGrantsEnabled) diff.push(`${name}.clients[${c.clientId}]: ROPC`);
+      if (c.serviceAccountsEnabled) diff.push(`${name}.clients[${c.clientId}]: service account`);
+    }
+  }
+  // Client scopes our clients get: their mappers end up in our tokens, so they are pinned by name too.
+  const liveScopes = Object.fromEntries((live.clientScopes ?? []).map((s) => [s.name, s]));
+  const usedScopes = new Set(file.clients.flatMap((c) => [...(c.defaultClientScopes ?? []), ...(c.optionalClientScopes ?? [])]));
+  for (const s of usedScopes) {
+    const have = sorted((liveScopes[s]?.protocolMappers ?? []).map((m) => m.name));
+    if (!same(have, sorted(SCOPE_MAPPERS[s] ?? ['<not pinned>']))) diff.push(`${name}.clientScopes[${s}].protocolMappers: live ${JSON.stringify(have)}`);
+  }
+
+  for (const [owner, maps] of Object.entries(clientScopeMappings ?? {})) {
+    const ownerClient = await clientId(name, owner);
+    for (const m of maps) {
+      const c = await clientId(name, m.client);
+      const got = sorted((await api('GET', `/realms/${name}/clients/${c.id}/scope-mappings/clients/${ownerClient.id}`)).map((r) => r.name));
+      if (!same(got, sorted(m.roles))) diff.push(`${name}.clientScopeMappings.${owner}[${m.client}]: live ${got} != file ${m.roles}`);
+    }
+  }
+
+  // Roles and groups: realm roles exact, default-role composites exact, no groups at all.
+  const liveRealmRoles = live.roles?.realm ?? [];
+  if (!same(sorted(liveRealmRoles.map((r) => r.name)), sorted(roles.realm.map((r) => r.name)))) diff.push(`${name}.roles.realm: live ${JSON.stringify(sorted(liveRealmRoles.map((r) => r.name)))}`);
+  subsetDiff(roles.realm, liveRealmRoles, `${name}.roles`, diff);
+  const norm = (c) => JSON.stringify({ realm: sorted(c?.realm ?? []), client: Object.fromEntries(Object.entries(c?.client ?? {}).sort().map(([k, v]) => [k, sorted(v)])) });
+  const wantDefault = roles.realm.find((r) => r.name === defaultRole.name);
+  const haveDefault = liveRealmRoles.find((r) => r.name === defaultRole.name);
+  if (norm(haveDefault?.composites) !== norm(wantDefault.composites)) diff.push(`${name}.defaultRole composites: live ${norm(haveDefault?.composites)}`);
+  subsetDiff(defaultRole.name, live.defaultRole?.name, `${name}.defaultRole`, diff);
+  if ((live.groups ?? []).length) diff.push(`${name}.groups: live ${JSON.stringify(live.groups.map((g) => g.name))} (the baseline has none)`);
+  // No realm role other than the default role is composite; no client role outside realm-management reaches it.
+  for (const r of liveRealmRoles) if (r.composite && r.name !== defaultRole.name) diff.push(`${name}.roles.realm[${r.name}]: composite`);
+  for (const [cid, rs] of Object.entries(live.roles?.client ?? {})) {
+    if (cid === 'realm-management') continue;
+    for (const r of rs) if (r.composites?.client?.['realm-management']) diff.push(`${name}.roles.client[${cid}/${r.name}]: includes realm-management roles`);
+  }
+
+  // Who holds realm-management (Keycloak admin) roles: only the service accounts of the file, only their roles.
+  const rm = await clientId(name, 'realm-management');
+  const allowedHolders = Object.fromEntries((users ?? []).map((u) => [u.username, new Set(u.clientRoles['realm-management'])]));
+  for (const role of await api('GET', `/realms/${name}/clients/${rm.id}/roles`)) {
+    const path = `/realms/${name}/clients/${rm.id}/roles/${encodeURIComponent(role.name)}`;
+    for (const h of await api('GET', `${path}/users?max=100`)) {
+      if (!allowedHolders[h.username]?.has(role.name)) diff.push(`${name}: user ${h.username} holds realm-management/${role.name}`);
+    }
+    const groups = await api('GET', `${path}/groups?max=100`);
+    if (groups.length) diff.push(`${name}: group(s) ${groups.map((g) => g.name)} hold realm-management/${role.name}`);
+  }
+
+  if (smtpServer) {
+    const { password, ...s } = smtpServer; // never compared or printed
+    subsetDiff(s, live.smtpServer, `${name}.smtpServer`, diff);
+  }
+  // User profile: compare the parsed declarative config (attributes exact by name).
+  const wantUp = JSON.parse(components['org.keycloak.userprofile.UserProfileProvider'][0].config['kc.user.profile.config'][0]);
+  const haveUp = await api('GET', `/realms/${name}/users/profile`);
+  if (!same(haveUp.attributes.map((a) => a.name), wantUp.attributes.map((a) => a.name))) diff.push(`${name}.userProfile attributes: live ${haveUp.attributes.map((a) => a.name)}`);
+  subsetDiff(wantUp.attributes, haveUp.attributes, `${name}.userProfile`, diff);
+  if (haveUp.unmanagedAttributePolicy !== undefined) diff.push(`${name}.userProfile.unmanagedAttributePolicy: ${haveUp.unmanagedAttributePolicy}`);
+
+  // Service-account role mappings (effective, so composite growth shows up).
+  for (const u of users ?? []) {
+    const c = await clientId(name, u.serviceAccountClientId);
+    const sa = await api('GET', `/realms/${name}/clients/${c.id}/service-account-user`);
+    const got = (await api('GET', `/realms/${name}/users/${sa.id}/role-mappings/clients/${rm.id}/composite`)).map((r) => r.name);
+    const direct = await api('GET', `/realms/${name}/users/${sa.id}/role-mappings`);
+    const realmRoles = (direct.realmMappings ?? []).map((r) => r.name).filter((r) => r !== defaultRole.name);
+    if (realmRoles.length) diff.push(`${u.serviceAccountClientId}: realm roles ${realmRoles}`);
+    const expected = new Set(u.clientRoles['realm-management']);
+    // Composite expansion: view-users implies query-users/query-groups (Keycloak built-in).
+    for (const r of got) if (!expected.has(r) && !['query-groups', 'query-users'].includes(r)) diff.push(`${u.serviceAccountClientId}: unexpected realm-management role ${r}`);
+    const otherClients = Object.keys(direct.clientMappings ?? {}).filter((k) => k !== 'realm-management');
+    if (otherClients.length) diff.push(`${u.serviceAccountClientId}: client roles outside realm-management ${otherClients}`);
+  }
+
+  if (!same((live.identityProviders ?? []).map((i) => i.alias), (file.identityProviders ?? []).map((i) => i.alias))) diff.push(`${name}.identityProviders: live ${(live.identityProviders ?? []).map((i) => i.alias)}`);
+  const enabledActions = (r) => sorted(r.requiredActions.filter((a) => a.enabled).map((a) => a.alias));
+  if (!same(enabledActions(live), enabledActions(file))) diff.push(`${name}: enabled required actions live ${enabledActions(live)}`);
+  return diff;
+}
+
 for (const name of [TENANT, PLATFORM]) {
-  test(`KC-8 ${name}: applied realm config equals the versioned file (closed world for clients, IdPs, actions)`, async () => {
-    const file = resolvePlaceholders(loadRealmFile(name));
-    const live = await api('POST', `/realms/${name}/partial-export?exportClients=true&exportGroupsAndRoles=true`);
-    const { users, components, authenticationFlows, authenticatorConfig, roles, defaultRole, smtpServer, clientScopeMappings, ...rest } = file;
-    const diff = [];
-    subsetDiff(rest, live, name, diff);
-    subsetDiff(authenticationFlows, live.authenticationFlows, `${name}.flows`, diff);
-    // Keycloak keeps configs of its built-in flows too: compare ours by alias, ignore the built-ins.
-    for (const c of authenticatorConfig ?? []) subsetDiff([c], live.authenticatorConfig, `${name}.authenticatorConfig`, diff);
-    for (const [owner, maps] of Object.entries(clientScopeMappings ?? {})) {
-      const ownerClient = await clientId(name, owner);
-      for (const m of maps) {
-        const c = await clientId(name, m.client);
-        const got = (await api('GET', `/realms/${name}/clients/${c.id}/scope-mappings/clients/${ownerClient.id}`)).map((r) => r.name).sort();
-        if (JSON.stringify(got) !== JSON.stringify([...m.roles].sort())) diff.push(`${name}.clientScopeMappings.${owner}[${m.client}]: live ${got} != file ${m.roles}`);
-      }
-    }
-    subsetDiff(roles.realm, live.roles.realm, `${name}.roles`, diff);
-    if (defaultRole) subsetDiff(defaultRole.name, live.defaultRole?.name, `${name}.defaultRole`, diff);
-    if (smtpServer) {
-      const { password, ...s } = smtpServer; // never compared or printed
-      subsetDiff(s, live.smtpServer, `${name}.smtpServer`, diff);
-    }
-    // User profile: compare the parsed declarative config.
-    const wantUp = JSON.parse(components['org.keycloak.userprofile.UserProfileProvider'][0].config['kc.user.profile.config'][0]);
-    const haveUp = await api('GET', `/realms/${name}/users/profile`);
-    subsetDiff(wantUp.attributes, haveUp.attributes, `${name}.userProfile`, diff);
-    assert.equal(haveUp.unmanagedAttributePolicy, undefined, 'unmanaged attributes disabled');
-    // Service-account role mappings.
-    for (const u of users ?? []) {
-      const c = await clientId(name, u.serviceAccountClientId);
-      const sa = await api('GET', `/realms/${name}/clients/${c.id}/service-account-user`);
-      const rm = await clientId(name, 'realm-management');
-      const got = (await api('GET', `/realms/${name}/users/${sa.id}/role-mappings/clients/${rm.id}/composite`)).map((r) => r.name);
-      const direct = (await api('GET', `/realms/${name}/users/${sa.id}/role-mappings`));
-      const realmRoles = (direct.realmMappings ?? []).map((r) => r.name).filter((r) => r !== `default-roles-${name}`);
-      assert.deepEqual(realmRoles, [], `${u.serviceAccountClientId}: no realm roles`);
-      const expected = new Set(u.clientRoles['realm-management']);
-      // Composite expansion: view-users implies query-users/query-groups (Keycloak built-in).
-      for (const r of got) assert.ok(expected.has(r) || ['query-groups', 'query-users'].includes(r), `${u.serviceAccountClientId}: unexpected realm-management role ${r}`);
-      const otherClients = Object.keys(direct.clientMappings ?? {}).filter((k) => k !== 'realm-management');
-      assert.deepEqual(otherClients, [], `${u.serviceAccountClientId}: client roles outside realm-management`);
-    }
-    // Closed world: every live client is in the file or a Keycloak built-in we keep on purpose.
-    const keep = name === TENANT ? ['account', 'account-console', 'broker', 'realm-management'] : ['account', 'broker', 'realm-management'];
-    const allowed = new Set([...file.clients.map((c) => c.clientId), ...keep]);
-    for (const c of live.clients) assert.ok(allowed.has(c.clientId), `${name}: unexpected client ${c.clientId}`);
-    for (const c of live.clients.filter((x) => keep.includes(x.clientId))) {
-      assert.equal(c.implicitFlowEnabled, false, `${c.clientId} implicit`);
-      assert.equal(c.directAccessGrantsEnabled, false, `${c.clientId} ROPC`);
-      assert.equal(c.serviceAccountsEnabled ?? false, false, `${c.clientId} service account`);
-    }
-    assert.deepEqual((live.identityProviders ?? []).map((i) => i.alias), (file.identityProviders ?? []).map((i) => i.alias));
-    const enabledActions = (r) => r.requiredActions.filter((a) => a.enabled).map((a) => a.alias).sort();
-    assert.deepEqual(enabledActions(live), enabledActions(file), `${name}: enabled required actions`);
+  test(`KC-8 ${name}: applied realm config equals the versioned file (closed world: clients, mappers, flows, roles, groups, IdPs, actions)`, async () => {
+    const diff = await driftReport(name);
     assert.deepEqual(diff, [], `${name}: drift\n${diff.join('\n')}`);
   });
 }
 
-test('KC-8 detects drift: a live change shows up as a diff', async () => {
+// Negative tests: each change a reviewer made live in the #232 review must be reported (then it is undone).
+async function expectDrift(label, apply, undo, pattern) {
+  await apply();
+  let diff;
+  try {
+    diff = await driftReport(TENANT);
+  } finally {
+    await undo();
+  }
+  assert.ok(diff.some((d) => pattern.test(d)), `${label}: not reported\n${diff.join('\n')}`);
+  assert.deepEqual(await driftReport(TENANT), [], `${label}: not restored`);
+}
+
+test('KC-8 detects drift: realm setting (OTP code reusable)', async () => {
   // Keycloak 26.8.2 only applies OTP policy fields when the whole policy (incl. otpPolicyType) is sent.
   const before = await api('GET', `/realms/${TENANT}`);
-  await api('PUT', `/realms/${TENANT}`, { ...before, otpPolicyCodeReusable: true });
-  try {
-    const live = await api('GET', `/realms/${TENANT}`);
-    const diff = [];
-    const scalars = Object.fromEntries(Object.entries(loadRealmFile(TENANT)).filter(([, v]) => v === null || typeof v !== 'object'));
-    subsetDiff(scalars, live, TENANT, diff);
-    assert.deepEqual(diff, [`${TENANT}.otpPolicyCodeReusable: live true != file false`]);
-  } finally {
-    await api('PUT', `/realms/${TENANT}`, { ...before, otpPolicyCodeReusable: false });
-  }
-  assert.equal((await api('GET', `/realms/${TENANT}`)).otpPolicyCodeReusable, false, 'restored');
+  await expectDrift('otpPolicyCodeReusable',
+    () => api('PUT', `/realms/${TENANT}`, { ...before, otpPolicyCodeReusable: true }),
+    () => api('PUT', `/realms/${TENANT}`, { ...before, otpPolicyCodeReusable: false }),
+    /^datropix\.otpPolicyCodeReusable: live true != file false$/);
+});
+
+test('KC-8 detects drift: an extra REQUIRED reset-otp step in the reset flow (AC-R3)', async () => {
+  const flow = encodeURIComponent('datropix reset credentials');
+  const find = async () => (await api('GET', `/realms/${TENANT}/authentication/flows/${flow}/executions`)).filter((e) => e.providerId === 'reset-otp');
+  await expectDrift('reset-otp step',
+    async () => {
+      await api('POST', `/realms/${TENANT}/authentication/flows/${flow}/executions/execution`, { provider: 'reset-otp' });
+      const [e] = await find();
+      await api('PUT', `/realms/${TENANT}/authentication/flows/${flow}/executions`, { ...e, requirement: 'REQUIRED' });
+    },
+    async () => { for (const e of await find()) await api('DELETE', `/realms/${TENANT}/authentication/executions/${e.id}`); },
+    /^datropix\.flows\[datropix reset credentials\]: live .*reset-otp/);
+});
+
+test('KC-8 detects drift: an extra protocol mapper on datropix-api', async () => {
+  const c = await clientId(TENANT, 'datropix-api');
+  const base = `/realms/${TENANT}/clients/${c.id}/protocol-mappers/models`;
+  await expectDrift('extra mapper',
+    () => api('POST', base, { name: 'kct-drift', protocol: 'openid-connect', protocolMapper: 'oidc-hardcoded-claim-mapper', config: { 'claim.name': 'kct', 'claim.value': 'x', 'jsonType.label': 'String', 'id.token.claim': 'true', 'access.token.claim': 'true' } }),
+    async () => { for (const m of (await api('GET', base)).filter((x) => x.name === 'kct-drift')) await api('DELETE', `${base}/${m.id}`); },
+    /^datropix\.clients\[datropix-api\]\.protocolMappers: live .*kct-drift/);
+});
+
+test('KC-8 detects drift: a group holding realm-management/realm-admin', async () => {
+  const rm = await clientId(TENANT, 'realm-management');
+  const realmAdmin = await api('GET', `/realms/${TENANT}/clients/${rm.id}/roles/realm-admin`);
+  const findGroup = async () => (await api('GET', `/realms/${TENANT}/groups?search=kct-drift&exact=true`)).filter((g) => g.name === 'kct-drift');
+  await expectDrift('admin group',
+    async () => {
+      await api('POST', `/realms/${TENANT}/groups`, { name: 'kct-drift' });
+      const [g] = await findGroup();
+      await api('POST', `/realms/${TENANT}/groups/${g.id}/role-mappings/clients/${rm.id}`, [realmAdmin]);
+    },
+    async () => { for (const g of await findGroup()) await api('DELETE', `/realms/${TENANT}/groups/${g.id}`); },
+    /group\(s\) kct-drift hold realm-management\/realm-admin/);
 });
 
 // ---------------------------------------------------------------- KC-7 config ---------------------------------
@@ -340,14 +467,19 @@ test('KC-7 e-mail and username cannot be changed by the user (account API)', asy
 test('KC-7 OTP: enrolled user is asked for OTP at LoA 1, once at LoA 2 (acr loa2), and a used code is refused', async () => {
   const u = await enrolOtp();
   const secret = await clientSecret(TENANT, 'datropix-api');
+  // Start r1 early in a TOTP window, so r2 below is still inside the look-around window of r1's code.
+  await freshTotpWindow();
   const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret });
   assert.deepEqual(r1.pages.filter((p) => p !== 'other'), ['login', 'otp'], 'LoA1 asks OTP for an enrolled user');
+  assert.equal(r1.otpCodes.length, 1);
   const t1 = await exchange(TENANT, 'datropix-api', API_REDIRECT, r1.final.location, secret);
   assert.equal(t1.status, 200);
   facts.acrAtLoa1ForOtpUser = claims(t1.body.id_token).acr;
-  // Same code again in the same 30 s window, fresh browser: refused.
-  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret });
+  // The EXACT code r1 used, replayed in a fresh browser (never a recomputed one, which could be the next,
+  // still unused code if r1 ran late in its window — the #232 flake): refused.
+  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, otpCode: r1.otpCodes[0] });
   assert.ok(r2.pages.includes('otp-error'), `reused code must be refused: ${r2.pages.join('>')}`);
+  assert.ok(!r2.final.location?.startsWith(API_REDIRECT), 'reused code must not log in');
   await sleep(31_000 - (Date.now() % 30_000));
   const r3 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, acr: 'loa2' });
   assert.deepEqual(r3.pages.filter((p) => p !== 'other'), ['login', 'otp'], 'LoA2 asks OTP exactly once');
@@ -397,7 +529,7 @@ test('KC-7 password reset: generic answer, link TTL <= 30 min, OTP kept; back-ch
   // A session at our client, so back-channel logout has something to end.
   const hits = [];
   const srv = createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { hits.push({ path: req.url, body: b.slice(0, 20) }); res.end(); }); });
-  await new Promise((r) => srv.listen(58183, '0.0.0.0', r));
+  await new Promise((r) => srv.listen(Number(STACK.receiverPort), '0.0.0.0', r));
   try {
     const s = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret });
     await exchange(TENANT, 'datropix-api', API_REDIRECT, s.final.location, secret);
@@ -454,8 +586,11 @@ test('KC-7 factor removal and password change from the account console need a lo
   for (const alias of ['delete_credential', 'UPDATE_PASSWORD', 'CONFIGURE_TOTP']) {
     const a = actions.find((x) => x.alias === alias);
     assert.equal(a.enabled, true);
-    const cfg = await api('GET', `/realms/${TENANT}/authentication/required-actions/${alias}/config`).catch(() => ({ config: {} }));
-    assert.ok(Number(cfg.config?.max_auth_age ?? 300) <= 300, `${alias} max_auth_age`);
+    // No fallback: an HTTP error or a missing value fails the test. (Keycloak's own default is 300 s when the
+    // config is absent, but the baseline sets it explicitly so an unreadable config can never pass silently.)
+    const cfg = await api('GET', `/realms/${TENANT}/authentication/required-actions/${alias}/config`);
+    const age = Number(cfg?.config?.max_auth_age);
+    assert.ok(Number.isFinite(age) && age > 0 && age <= 300, `${alias} max_auth_age = ${cfg?.config?.max_auth_age}`);
   }
 });
 
@@ -516,14 +651,13 @@ test('platform realm: OTP is mandatory at first login; tenant-realm token is not
 
 test('fact: OTP secret at rest in the Keycloak database (R5)', async () => {
   const u = await enrolOtp();
-  let row = '';
-  try {
-    row = execFileSync('docker', ['exec', 'datropix-kc-config-test-postgres-1', 'psql', '-U', 'keycloak', '-d', 'keycloak', '-tAc',
-      `select secret_data from credential where user_id = '${u.id}' and type = 'otp'`], { encoding: 'utf8' });
-  } catch (e) {
-    facts.otpSecretAtRest = `not checked (${e.message.split('\n')[0]})`;
-    return;
-  }
+  assert.match(u.id, /^[0-9a-f-]{36}$/);
+  // Through compose (own project name / env file), never a hard-coded container name. If the DB cannot be read,
+  // the test FAILS: a fact that was not checked must not look like a pass.
+  const row = execFileSync('docker', ['compose', '-f', COMPOSE_FILE, '--env-file', ENV_FILE, 'exec', '-T', 'postgres',
+    'psql', '-U', 'keycloak', '-d', 'keycloak', '-tAc', `select secret_data from credential where user_id = '${u.id}' and type = 'otp'`],
+  { encoding: 'utf8', env: { ...process.env, KCT_PROJECT: STACK.project } });
+  assert.ok(row.trim().length > 0, 'OTP credential row found');
   facts.otpSecretAtRest = row.includes(u.otpSecret) ? 'stored as the plain secret in credential.secret_data (no field encryption)' : 'not stored in clear';
 });
 

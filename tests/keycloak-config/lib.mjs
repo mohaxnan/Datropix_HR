@@ -1,6 +1,6 @@
 // Shared helpers for the KC-7 / KC-8 live tests (T-0104). Node >= 20, no dependencies.
 // Talks only to the test stack on 127.0.0.1 (compose.yml). Never prints a password or token.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createHmac, randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,8 +8,30 @@ import { fileURLToPath } from 'node:url';
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = join(HERE, '..', '..');
 export const REALMS_DIR = join(REPO, 'infra', 'keycloak', 'realms');
-export const KC = process.env.KCT_URL ?? 'http://localhost:58181';
-export const MAILPIT = process.env.KCT_MAILPIT_URL ?? 'http://localhost:58182';
+export const COMPOSE_FILE = join(HERE, 'compose.yml');
+export const ENV_FILE = join(HERE, '.env');
+
+export function readEnvFile(path = ENV_FILE) {
+  const out = {};
+  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const m = /^([A-Z0-9_]+)=(.*)$/.exec(line);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
+}
+
+// Stack knobs (project name, host ports). Same names and defaults as compose.yml, so parallel runs (CI, reviewers)
+// can pick their own: process env first, then the gitignored .env (which compose also reads via --env-file).
+const fileEnv = existsSync(ENV_FILE) ? readEnvFile() : {};
+export const knob = (name, dflt) => process.env[name] ?? fileEnv[name] ?? dflt;
+export const STACK = {
+  project: knob('KCT_PROJECT', 'datropix-kc-config-test'),
+  kcPort: knob('KCT_KC_PORT', '58181'),
+  mailpitPort: knob('KCT_MAILPIT_PORT', '58182'),
+  receiverPort: knob('KCT_RECEIVER_PORT', '58183'),
+};
+export const KC = process.env.KCT_URL ?? `http://localhost:${STACK.kcPort}`;
+export const MAILPIT = process.env.KCT_MAILPIT_URL ?? `http://localhost:${STACK.mailpitPort}`;
 export const TENANT = 'datropix';
 export const PLATFORM = 'datropix-platform';
 
@@ -17,20 +39,21 @@ export const PLATFORM = 'datropix-platform';
 export const TEST_ENV = {
   DATROPIX_API_REDIRECT_URI: 'http://localhost:5173/auth/callback',
   DATROPIX_WEB_ORIGIN: 'http://localhost:5173',
-  DATROPIX_BACKCHANNEL_LOGOUT_URL: 'http://host.docker.internal:58183/v1/auth/backchannel-logout',
+  DATROPIX_BACKCHANNEL_LOGOUT_URL: `http://host.docker.internal:${STACK.receiverPort}/v1/auth/backchannel-logout`,
   DATROPIX_PLATFORM_REDIRECT_URI: 'http://localhost:5174/platform/auth/callback',
   DATROPIX_SMTP_HOST: 'mailpit',
   DATROPIX_SMTP_PORT: '1025',
   DATROPIX_SMTP_FROM: 'no-reply@kct.datropix.invalid',
+  // Mail transport security is per environment: the test sink speaks plain SMTP; staging/production MUST set
+  // STARTTLS (or SSL) and AUTH to "true" (README "Per-environment values").
+  DATROPIX_SMTP_SSL: 'false',
+  DATROPIX_SMTP_STARTTLS: 'false',
+  DATROPIX_SMTP_AUTH: 'false',
 };
 
-export function readEnvFile(path = join(HERE, '.env')) {
-  const out = {};
-  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
-    const m = /^([A-Z0-9_]+)=(.*)$/.exec(line);
-    if (m) out[m[1]] = m[2];
-  }
-  return out;
+// compose.yml text with every `${NAME:-default}` replaced the way compose would (knob value, else the default).
+export function composeText(path = COMPOSE_FILE) {
+  return readFileSync(path, 'utf8').replace(/\$\{([A-Z0-9_]+):-([^}]*)\}/g, (all, k, d) => knob(k, d));
 }
 
 export function loadRealmFile(name) {
@@ -210,3 +233,9 @@ export function authUrl(realm, clientId, redirectUri, extra = {}) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Wait until at least `minLeftMs` of the current 30 s TOTP window remain (start of a window, + 1 s clock slack).
+export async function freshTotpWindow(minLeftMs = 20_000, step = 30_000) {
+  const left = step - (Date.now() % step);
+  if (left < minLeftMs) await sleep(left + 1_000);
+}

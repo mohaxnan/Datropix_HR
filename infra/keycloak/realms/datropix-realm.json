@@ -65,9 +65,9 @@
     "port": "${DATROPIX_SMTP_PORT}",
     "from": "${DATROPIX_SMTP_FROM}",
     "fromDisplayName": "Datropix HR",
-    "ssl": "false",
-    "starttls": "false",
-    "auth": "false"
+    "ssl": "${DATROPIX_SMTP_SSL}",
+    "starttls": "${DATROPIX_SMTP_STARTTLS}",
+    "auth": "${DATROPIX_SMTP_AUTH}"
   },
   "attributes": {
     "acr.loa.map": "{\"loa1\":1,\"loa2\":2}"

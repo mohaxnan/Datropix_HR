@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadRealmFile, REALMS_DIR, HERE, TEST_ENV } from './lib.mjs';
+import { loadRealmFile, REALMS_DIR, HERE, TEST_ENV, composeText } from './lib.mjs';
 
 const tenant = loadRealmFile('datropix');
 const platform = loadRealmFile('datropix-platform');
@@ -259,13 +259,144 @@ test('security headers: Referrer-Policy no-referrer, CSP frame-ancestors, nosnif
   }
 });
 
-test('test stack: same pinned Keycloak + Postgres digests as the dev stack, loopback only, impersonation off', () => {
-  const mine = readFileSync(join(HERE, 'compose.yml'), 'utf8');
+test('test stack: same pinned images (tag + digest) as the dev stack, loopback only, impersonation off', () => {
+  const mine = composeText(); // ${KCT_*:-default} resolved like compose does
   const dev = readFileSync(join(HERE, '..', '..', 'infra', 'docker', 'keycloak', 'docker-compose.yml'), 'utf8');
   const pins = (t) => [...t.matchAll(/image:\s*(\S+@sha256:[0-9a-f]{64})/g)].map((m) => m[1]);
   for (const p of pins(dev)) assert.ok(mine.includes(p), `test stack must use the dev pin ${p}`);
+  // Every image of the test stack is pinned by digest, and every repo the dev stack also uses has the dev's pin.
+  const devByRepo = new Map(pins(dev).map((p) => [p.split(':')[0], p]));
+  const myImages = [...mine.matchAll(/image:\s*(\S+)/g)].map((m) => m[1]);
+  assert.ok(myImages.length >= 3);
+  for (const img of myImages) {
+    assert.match(img, /@sha256:[0-9a-f]{64}$/, `${img} pinned by digest`);
+    const d = devByRepo.get(img.split(':')[0]);
+    if (d) assert.equal(img, d, `${img} differs from the dev stack pin`);
+  }
   assert.match(mine, /quay\.io\/keycloak\/keycloak:26\.8\.\d+@sha256:/);
-  for (const [, host] of mine.matchAll(/-\s*"([^"]+):\d+:\d+"/g)) assert.equal(host, '127.0.0.1');
+  const ports = [...mine.matchAll(/-\s*"([^":]+):\d+:\d+"/g)];
+  assert.equal(ports.length, 2, 'exactly the Keycloak and Mailpit host ports');
+  for (const [, host] of ports) assert.equal(host, '127.0.0.1');
   assert.match(mine, /KC_FEATURES_DISABLED:\s*impersonation/);
-  for (const [k, v] of Object.entries(TEST_ENV)) assert.ok(mine.includes(`${k}: ${/^\d+$/.test(v) ? `"${v}"` : v}`), `compose sets ${k}`);
+  for (const [k, v] of Object.entries(TEST_ENV)) {
+    const esc = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(mine, new RegExp(`\\b${k}: "?${esc}"?\\s*$`, 'm'), `compose sets ${k}`);
+  }
+  // The R5 fact test reads the DB through compose, never through a hard-coded container name.
+  assert.doesNotMatch(readFileSync(join(HERE, 'live.test.mjs'), 'utf8'), /datropix-kc-config-test-postgres-1/);
+});
+
+// ---- F2 / F5 (claude-qa review of #232): documented values pinned exactly, not only bounded. ----
+
+test('pinned values: TLS required for external, no FGAP v2, access token 5 min, session limits per realm', () => {
+  for (const r of realms) {
+    assert.equal(r.sslRequired, 'external', `${r.realm}: sslRequired`);
+    assert.equal(r.adminPermissionsEnabled, false, `${r.realm}: fine-grained admin permissions v2 stay off`);
+    assert.equal(r.accessTokenLifespan, 300, `${r.realm}: access token 5 min`);
+    assert.equal(r.accessCodeLifespan, 60);
+    assert.equal(r.accessCodeLifespanUserAction, 300);
+    assert.equal(r.refreshTokenMaxReuse, 0);
+    assert.equal(r.groups, undefined, `${r.realm}: no groups in the baseline`);
+    assert.deepEqual(r.roles.realm.map((x) => x.name).sort(), ['offline_access', 'uma_authorization', r.defaultRole.name].sort(), `${r.realm}: realm roles`);
+    assert.equal(r.roles.client, undefined, `${r.realm}: no custom client roles`);
+  }
+  assert.deepEqual([tenant.ssoSessionIdleTimeout, tenant.ssoSessionMaxLifespan, tenant.actionTokenGeneratedByUserLifespan], [3600, 86400, 1800]);
+  assert.deepEqual([platform.ssoSessionIdleTimeout, platform.ssoSessionMaxLifespan, platform.actionTokenGeneratedByUserLifespan], [1800, 36000, 900]);
+});
+
+test('pinned values: no refresh tokens on any client; required actions and their re-auth age', () => {
+  for (const r of realms) {
+    for (const c of r.clients.filter((x) => x.enabled)) assert.equal(c.attributes?.['use.refresh.tokens'], 'false', `${r.realm}/${c.clientId}`);
+  }
+  const ra = (r) => Object.fromEntries(r.requiredActions.map((a) => [a.alias, a]));
+  const t = ra(tenant);
+  for (const alias of ['CONFIGURE_TOTP', 'UPDATE_PASSWORD', 'delete_credential', 'CONFIGURE_RECOVERY_AUTHN_CODES']) {
+    assert.equal(t[alias].enabled, true, `tenant ${alias} enabled`);
+    assert.ok(Number(t[alias].config.max_auth_age) <= 300, `tenant ${alias} max_auth_age <= 300`);
+  }
+  const p = ra(platform);
+  assert.equal(p.CONFIGURE_TOTP.enabled, true);
+  assert.equal(p.CONFIGURE_TOTP.defaultAction, true, 'platform: every new admin must enrol OTP');
+  assert.ok(Number(p.UPDATE_PASSWORD.config.max_auth_age) <= 300);
+  for (const alias of ['delete_credential', 'CONFIGURE_RECOVERY_AUTHN_CODES', 'UPDATE_PROFILE', 'VERIFY_EMAIL']) {
+    assert.equal(p[alias].enabled, false, `platform ${alias} off`);
+  }
+});
+
+test('pinned values: platform user profile admin-only, clickjacking headers per realm, SMTP transport per environment', () => {
+  const up = (r) => JSON.parse(r.components['org.keycloak.userprofile.UserProfileProvider'][0].config['kc.user.profile.config'][0]);
+  for (const a of up(platform).attributes) assert.deepEqual(a.permissions.edit, ['admin'], `platform: ${a.name} admin-only`);
+  assert.deepEqual(up(platform).attributes.map((a) => a.name), ['username', 'email', 'firstName', 'lastName']);
+  assert.deepEqual(up(tenant).attributes.map((a) => a.name), ['username', 'email', 'firstName', 'lastName']);
+  assert.match(platform.browserSecurityHeaders.contentSecurityPolicy, /frame-ancestors 'none'/);
+  assert.equal(platform.browserSecurityHeaders.xFrameOptions, 'DENY');
+  assert.match(tenant.browserSecurityHeaders.contentSecurityPolicy, /frame-ancestors 'self'/);
+  assert.equal(tenant.browserSecurityHeaders.xFrameOptions, 'SAMEORIGIN');
+  // Never a hard-coded plain-text transport: the environment decides (production sets STARTTLS/SSL + AUTH true).
+  assert.equal(tenant.smtpServer.ssl, '${DATROPIX_SMTP_SSL}');
+  assert.equal(tenant.smtpServer.starttls, '${DATROPIX_SMTP_STARTTLS}');
+  assert.equal(tenant.smtpServer.auth, '${DATROPIX_SMTP_AUTH}');
+  assert.equal(platform.smtpServer, undefined, 'platform realm sends no mail (no reset, no verify)');
+});
+
+// Exact shape of every flow: [authenticator | sub-flow alias, requirement, authenticatorConfig?] by priority.
+// Any added, removed, reordered or re-required step fails here (KC-8 checks the same against the live realm).
+const FLOWS = {
+  datropix: {
+    bindings: { browserFlow: 'datropix browser', directGrantFlow: 'datropix direct grant deny', resetCredentialsFlow: 'datropix reset credentials', firstBrokerLoginFlow: 'datropix first broker login', registrationFlow: 'registration', clientAuthenticationFlow: 'clients', dockerAuthenticationFlow: 'docker auth' },
+    flows: {
+      'datropix browser': [['auth-cookie', 'ALTERNATIVE'], ['identity-provider-redirector', 'ALTERNATIVE'], ['datropix browser forms', 'ALTERNATIVE']],
+      'datropix browser forms': [['datropix loa1', 'CONDITIONAL'], ['datropix loa2', 'CONDITIONAL']],
+      'datropix loa1': [['conditional-level-of-authentication', 'REQUIRED', 'datropix-loa1'], ['auth-username-password-form', 'REQUIRED'], ['datropix user otp', 'CONDITIONAL']],
+      'datropix user otp': [['conditional-user-configured', 'REQUIRED'], ['auth-otp-form', 'ALTERNATIVE'], ['auth-recovery-authn-code-form', 'ALTERNATIVE']],
+      'datropix loa2': [['conditional-level-of-authentication', 'REQUIRED', 'datropix-loa2'], ['datropix loa2 otp', 'CONDITIONAL'], ['allow-access-authenticator', 'REQUIRED']],
+      'datropix loa2 otp': [['conditional-sub-flow-executed', 'REQUIRED', 'datropix-user-otp-not-executed'], ['auth-otp-form', 'REQUIRED']],
+      'datropix direct grant deny': [['deny-access-authenticator', 'REQUIRED']],
+      'datropix reset credentials': [['reset-credentials-choose-user', 'REQUIRED'], ['reset-credential-email', 'REQUIRED'], ['reset-password', 'REQUIRED']],
+      'datropix first broker login': [['idp-detect-existing-broker-user', 'REQUIRED'], ['idp-confirm-link', 'REQUIRED'], ['datropix broker reauth', 'REQUIRED']],
+      'datropix broker reauth': [['idp-username-password-form', 'REQUIRED'], ['auth-otp-form', 'REQUIRED']],
+    },
+    configs: {
+      'datropix-loa1': { 'loa-condition-level': '1', 'loa-max-age': '36000' },
+      'datropix-loa2': { 'loa-condition-level': '2', 'loa-max-age': '36000' },
+      'datropix-user-otp-not-executed': { flow_to_check: 'datropix user otp', check_result: 'not-executed' },
+    },
+  },
+  'datropix-platform': {
+    bindings: { browserFlow: 'platform browser', directGrantFlow: 'platform direct grant deny', resetCredentialsFlow: 'platform reset credentials deny', firstBrokerLoginFlow: 'platform first broker login deny', registrationFlow: 'registration', clientAuthenticationFlow: 'clients', dockerAuthenticationFlow: 'docker auth' },
+    flows: {
+      'platform browser': [['auth-cookie', 'ALTERNATIVE'], ['platform browser forms', 'ALTERNATIVE']],
+      'platform browser forms': [['auth-username-password-form', 'REQUIRED'], ['auth-otp-form', 'REQUIRED']],
+      'platform direct grant deny': [['deny-access-authenticator', 'REQUIRED']],
+      'platform reset credentials deny': [['deny-access-authenticator', 'REQUIRED']],
+      'platform first broker login deny': [['deny-access-authenticator', 'REQUIRED']],
+    },
+    configs: {},
+  },
+};
+
+test('flows: exact shape of every flow, its bindings and its configs (both realms)', () => {
+  for (const r of realms) {
+    const want = FLOWS[r.realm];
+    for (const [k, v] of Object.entries(want.bindings)) assert.equal(r[k], v, `${r.realm}.${k}`);
+    assert.deepEqual(r.authenticationFlows.map((f) => f.alias).sort(), Object.keys(want.flows).sort(), `${r.realm}: flow set`);
+    for (const f of r.authenticationFlows) {
+      const shape = [...f.authenticationExecutions].sort((a, b) => a.priority - b.priority)
+        .map((e) => [e.authenticatorFlow ? e.flowAlias : e.authenticator, e.requirement, ...(e.authenticatorConfig ? [e.authenticatorConfig] : [])]);
+      assert.deepEqual(shape, want.flows[f.alias], `${r.realm}/${f.alias}`);
+      assert.equal(f.topLevel, Object.values(want.bindings).includes(f.alias), `${r.realm}/${f.alias}: top level iff bound`);
+    }
+    assert.deepEqual(Object.fromEntries(r.authenticatorConfig.map((c) => [c.alias, c.config])), want.configs, `${r.realm}: authenticator configs`);
+    for (const c of r.clients) assert.equal(c.authenticationFlowBindingOverrides, undefined, `${r.realm}/${c.clientId}: no per-client flow override`);
+  }
+});
+
+test('protocol mappers: only the identity_provider mapper on datropix-api, none on any other client in the files', () => {
+  for (const r of realms) {
+    for (const c of r.clients) {
+      const names = (c.protocolMappers ?? []).map((m) => m.name);
+      assert.deepEqual(names, r.realm === 'datropix' && c.clientId === 'datropix-api' ? ['identity_provider'] : [], `${r.realm}/${c.clientId}`);
+    }
+    assert.equal(r.clientScopes, undefined, `${r.realm}: client scopes are Keycloak's (KC-8 pins their mappers live)`);
+  }
 });

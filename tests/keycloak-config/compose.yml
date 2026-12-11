@@ -2,12 +2,15 @@
 # Not the dev stack (that is infra/docker/keycloak, claude-devops) and never staging/production.
 #
 #   bash tests/keycloak-config/run.sh          # generates .env once, starts this stack, runs the tests
-#   docker compose -f tests/keycloak-config/compose.yml down -v   # stop + wipe (next start re-imports the realms)
+#   docker compose -f tests/keycloak-config/compose.yml --env-file tests/keycloak-config/.env down -v   # stop + wipe
 #
 # Own compose project + own loopback ports, so it never collides with datropix-keycloak-local (58080) or any other
-# agent's stack. Keycloak + Postgres images: the SAME digests as infra/docker/keycloak (CONSTRAINTS §4 v1.7 pin).
+# agent's stack. Project name and host ports are knobs (KCT_PROJECT, KCT_KC_PORT, KCT_MAILPIT_PORT,
+# KCT_RECEIVER_PORT): set them in the environment or in the gitignored .env; lib.mjs reads the same names and
+# defaults, so parallel runs (CI, reviewers) do not clash. Images: the SAME tag + digest as infra/docker/keycloak
+# (CONSTRAINTS §4 v1.7 pin; static test).
 
-name: datropix-kc-config-test
+name: ${KCT_PROJECT:-datropix-kc-config-test}
 
 services:
   postgres:
@@ -27,10 +30,10 @@ services:
 
   # SMTP sink for reset / verify-e-mail tests. Catches every mail; nothing is delivered anywhere.
   mailpit:
-    image: axllent/mailpit:v1.28.0@sha256:c076638db1e15662150be4fb62b8a6e96ef6ba5bde90c838a0239225854830f7
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     networks: [kct-db, kct-front]
     ports:
-      - "127.0.0.1:58182:8025"
+      - "127.0.0.1:${KCT_MAILPIT_PORT:-58182}:8025"
     mem_limit: 128m
     security_opt: [no-new-privileges:true]
 
@@ -50,21 +53,25 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KCT_ADMIN_PASSWORD:?run tests/keycloak-config/run.sh}
       KC_HEALTH_ENABLED: "true"
       KC_HTTP_PORT: "8080"
-      KC_HOSTNAME: http://localhost:58181
+      KC_HOSTNAME: http://localhost:${KCT_KC_PORT:-58181}
       # ADR-0017 D4.7 / KC-7: no impersonation. Same flag the dev stack sets (infra/docker/keycloak).
       KC_FEATURES_DISABLED: impersonation
       # Per-environment values substituted into infra/keycloak/realms/*.json at import (Keycloak ${ENV} placeholders).
       DATROPIX_API_REDIRECT_URI: http://localhost:5173/auth/callback
       DATROPIX_WEB_ORIGIN: http://localhost:5173
-      DATROPIX_BACKCHANNEL_LOGOUT_URL: http://host.docker.internal:58183/v1/auth/backchannel-logout
+      DATROPIX_BACKCHANNEL_LOGOUT_URL: http://host.docker.internal:${KCT_RECEIVER_PORT:-58183}/v1/auth/backchannel-logout
       DATROPIX_PLATFORM_REDIRECT_URI: http://localhost:5174/platform/auth/callback
       DATROPIX_SMTP_HOST: mailpit
       DATROPIX_SMTP_PORT: "1025"
       DATROPIX_SMTP_FROM: no-reply@kct.datropix.invalid
+      # Plain SMTP to the local sink only. Staging/production set STARTTLS (or SSL) + AUTH to "true" (README).
+      DATROPIX_SMTP_SSL: "false"
+      DATROPIX_SMTP_STARTTLS: "false"
+      DATROPIX_SMTP_AUTH: "false"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "127.0.0.1:58181:8080"
+      - "127.0.0.1:${KCT_KC_PORT:-58181}:8080"
     volumes:
       - ../../infra/keycloak/realms:/opt/keycloak/data/import:ro
       - ../../infra/keycloak/realms/password-blacklists:/opt/keycloak/data/password-blacklists:ro
@@ -79,8 +86,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
-      # A crowded laptop (several Keycloaks booting at once) needed > 15 min for the first boot.
-      start_period: 1800s
+      # A crowded laptop (several Keycloaks booting at once) needed > 15 min for the first boot. CI sets a shorter
+      # KCT_START_PERIOD (and its own job timeout) so a broken Keycloak fails fast.
+      start_period: ${KCT_START_PERIOD:-1800s}
       start_interval: 5s
     mem_limit: 1536m
     security_opt: [no-new-privileges:true]

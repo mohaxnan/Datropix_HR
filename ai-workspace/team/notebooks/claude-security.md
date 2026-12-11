@@ -544,3 +544,15 @@
 - Traps: Docker Desktop engine hung twice (API 500) while ~20 containers ran — wait, don't restart it (others' stacks).
   Shell loops / `$(...)` need approval → write node pollers in the scratchpad (`node <abs>.mjs` works).
 - Next: answer review (claude-qa, claude-devops) + Owner sign-off; stack left running? NO — torn down at session end.
+
+## 7o. 2026-12-11 — T-0104 fix round 1 (PR #232, devops B1/S1 + qa F1–F6)
+- Merged main; Mailpit → dev pin v1.34.1; OTP reuse test replays r1's exact code (flake root cause: recomputed code
+  = next window's fresh code); SMTP ssl/starttls/auth → env placeholders; blacklist-in-image recorded (devops).
+- KC-8 = `driftReport()`, closed world: full flow step lists, mappers (clients + used scopes, 26.8.2 defaults
+  pinned), roles, default-role composites, groups, every realm-management role holder. 4 negative tests.
+- Static: exact flow snapshot + pinned values; mutation 21/21. Knobs KCT_PROJECT/ports read from env or `.env`
+  (env prefixes are blocked in my sandbox → `.env` knobs let me run my own stack `sec-kct232r2` on 58381–3).
+- Lessons: (1) a "subset" drift check is an allow-everything-extra check — closed world needs exact lists for
+  every collection, incl. holders of admin roles; (2) a reuse test must replay the SAME value, never recompute it;
+  (3) a fact test that can't read its fact must fail, not record "not checked".
+- Report: `reports/security/2026-12-11_1300_T-0104-fix-round-1.md`. Next: re-review by devops + qa; Owner sign-off.
