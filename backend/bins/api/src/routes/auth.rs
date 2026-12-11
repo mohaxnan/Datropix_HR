@@ -311,7 +311,11 @@ pub async fn switch_company(
     let identity = identity(&state)?;
     let session = session.ok_or_else(unauthenticated)?;
     let outcome = identity
-        .switch(&session, TenantId::from_uuid(request.tenant_id), info(&meta))
+        .switch(
+            &session,
+            TenantId::from_uuid(request.tenant_id),
+            info(&meta),
+        )
         .await?;
     Ok(outcome_response(outcome))
 }

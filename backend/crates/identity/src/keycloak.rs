@@ -18,8 +18,8 @@ use openidconnect::{
     AdditionalClaims, AuthUrl, AuthenticationContextClass, AuthorizationCode, Client, ClientId,
     ClientSecret, CsrfToken, EmptyExtraTokenFields, EndpointNotSet, EndpointSet, IdToken,
     IdTokenFields, IssuerUrl, JsonWebKeySetUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge,
-    PkceCodeVerifier, RedirectUrl, RequestTokenError, StandardErrorResponse,
-    StandardTokenResponse, TokenResponse, TokenUrl,
+    PkceCodeVerifier, RedirectUrl, RequestTokenError, StandardErrorResponse, StandardTokenResponse,
+    TokenResponse, TokenUrl,
 };
 use serde::{Deserialize, Serialize};
 
@@ -207,10 +207,7 @@ impl Keycloak {
             .request_async(&self.http)
             .await
             .map_err(token_error)?;
-        answer
-            .id_token()
-            .cloned()
-            .ok_or(KeycloakError::BadResponse)
+        answer.id_token().cloned().ok_or(KeycloakError::BadResponse)
     }
 
     /// The cached realm keys (empty before the first fetch).

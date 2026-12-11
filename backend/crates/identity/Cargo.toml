@@ -21,11 +21,13 @@ base64 = "0.22.1"
 chrono = { workspace = true }
 db = { workspace = true }
 kernel = { workspace = true }
+# The OIDC protocol (authorize URL, code + PKCE exchange, JWKS, ID-token signature + claim checks).
+# MIT. Maintained; replaces our hand-written JWS / JWKS / PKCE code (PR #246 fix round, Owner direction).
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls"] }
 # HTTPS client for the Keycloak token, JWKS and Admin API calls (ADR-0017 D2.1). rustls on ring,
-# the TLS stack sqlx already uses; no system OpenSSL.
+# the TLS stack sqlx already uses; no system OpenSSL. Also the HTTP client openidconnect calls.
 reqwest = { version = "0.12.24", default-features = false, features = ["rustls-tls", "json"] }
-# Signature checks (RS256 / PS256 / ES256), SHA-256 and the CSPRNG. Already in the tree (rustls).
+# SHA-256 and the CSPRNG of our session / CSRF tokens (and the ES256 test keys). Already in the tree.
 ring = "0.17.14"
 serde = { workspace = true }
 serde_json = { workspace = true }

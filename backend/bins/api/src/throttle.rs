@@ -50,8 +50,7 @@ impl SignInThrottle {
 
     /// True when the request may go on (and counts it).
     pub fn allow(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> bool {
-        let source =
-            client_ip(peer, headers, self.trusted_proxy_hops).unwrap_or(UNKNOWN_SOURCE);
+        let source = client_ip(peer, headers, self.trusted_proxy_hops).unwrap_or(UNKNOWN_SOURCE);
         let allowed = self.limiter.check_key(&source).is_ok();
         if self.limiter.len() > MAX_TRACKED {
             self.limiter.retain_recent();
@@ -123,7 +122,10 @@ mod tests {
         let none = HeaderMap::new();
         assert!(throttle.allow(a, &none));
         assert!(throttle.allow(a, &none));
-        assert!(!throttle.allow(a, &none), "third request in the burst window");
+        assert!(
+            !throttle.allow(a, &none),
+            "third request in the burst window"
+        );
         assert!(throttle.allow(b, &none), "another source is not affected");
     }
 }

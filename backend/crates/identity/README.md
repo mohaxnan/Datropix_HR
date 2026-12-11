@@ -7,17 +7,18 @@ holds no credential code); **this crate** is the BFF side: the only OIDC client 
 | Module | What |
 |--------|------|
 | `config` | `IdentityConfig` (issuer, login + provisioning clients, redirect URI, web origin). Every outbound URL comes from the issuer (D2.1 allow-list, no discovery fetch). Secrets redacted in `Debug` |
-| `crypto` | 256-bit tokens, SHA-256, PKCE S256, CSRF token = SHA-256 over a label + the cookie token (stateless, rotates with the session) |
-| `jws` | compact JWS parse + verify with `ring`; `alg` allow-list RS256 / PS256 / ES256 (never `none`/HS*), `kid` required, `crit` refused |
-| `keycloak` | HTTP client: code exchange, realm JWKS (unknown `kid` refetch ≤ 1 per 60 s), Admin API session delete with a cached admin token; no redirects followed, bodies never logged |
-| `id_token` | every D2.3 claim check (iss exact, aud/azp, exp/iat/nbf ± 5 min, nonce, auth_time, acr ∈ {loa1, loa2}, sub/sid) |
+| `crypto` | 256-bit tokens, SHA-256, CSRF token = SHA-256 over a label + the cookie token (stateless, rotates with the session) |
+| `keycloak` | the OIDC protocol through the **`openidconnect`** crate: authorize URL (code + PKCE S256, `acr_values`, `max_age`, `prompt`), code exchange (`client_secret_basic`), realm JWKS (unknown `kid` refetch ≤ 1 per 60 s, lock not held during the fetch); plus the Admin API session delete with a cached admin token (client credentials). No discovery, no redirects followed, bodies never logged |
+| `id_token` | D2.3 checks: the `openidconnect` verifier (signature, `alg` allow-list RS256 / PS256 / ES256 — never `none`/HS*, `crit` refused, iss exact, aud = ours only, exp, nonce) with our hooks (± 5 min skew, iat, auth_time, acr ∈ {loa1, loa2}), then azp, nbf, sub/sid bounds. Errors keep only a kind (the library's messages quote claims) |
 | `store` | the T-0091 SECURITY DEFINER doors (`auth_*`), tenant timeouts from `tenancy` settings (G4 bounds) |
 | `service` (+ `service/login`) | `Identity`: `start` (login / step-up / re-auth), `callback`, `authenticate` (session layer), `switch`, `session_view`, `logout` |
 | `testing` (feature `test-util`) | ES256 `SigningKey` + `FakeKeycloak` (token / JWKS / Admin API over real HTTP) |
 
 Rules this crate enforces (ADR-0017 D2/D5, T-0040):
 - The browser never gets a Keycloak token; we store no access/refresh/ID token. Login state = hashed `state`,
-  nonce + verifier ≤ 10 min, bound to the pre-session cookie, single use.
+  nonce + verifier ≤ 10 min, bound to a NEW pre-session cookie, single use.
+- A login without a live session of ours always sends `prompt=login` + `max_age=0`: a still-alive Keycloak SSO
+  session can never silently undo the tenant's idle timeout.
 - Session: `__Host-datropix_session` (`Secure; HttpOnly; SameSite=Lax; Path=/`), token stored as SHA-256 only,
   one tenant, idle + absolute timeouts from the tenant settings, absolute counted from `auth_time`; a login that
   leaves < 5 min gets one automatic restart with `prompt=login` (never a seconds-long session).

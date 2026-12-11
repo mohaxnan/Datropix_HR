@@ -192,7 +192,9 @@ pub fn verify(
             .auth_context_ref()
             .and_then(|acr| Loa::parse(acr.as_str()))
             .ok_or(TokenError::Acr)?,
-        email: claims.email().map(|email| Pii::new(email.as_str().to_owned())),
+        email: claims
+            .email()
+            .map(|email| Pii::new(email.as_str().to_owned())),
         email_verified: claims.email_verified().unwrap_or(false),
         identity_provider: extra
             .identity_provider

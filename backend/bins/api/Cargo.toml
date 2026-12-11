@@ -21,7 +21,9 @@ access = { workspace = true, features = ["openapi"] }
 audit = { workspace = true, features = ["openapi"] }
 axum = { workspace = true }
 db = { workspace = true }
-governor = "0.10"
+# Per-source rate limit of the sign-in routes (GCRA, keyed). MIT/Apache-2.0; the engine under
+# tower_governor, used directly because only two routes are limited (src/throttle.rs).
+governor = "0.10.4"
 identity = { path = "../../crates/identity", features = ["openapi"] }
 kernel = { workspace = true, features = ["openapi"] }
 runtime = { workspace = true }

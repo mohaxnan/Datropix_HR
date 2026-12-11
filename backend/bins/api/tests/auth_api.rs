@@ -44,7 +44,8 @@ impl Env {
         let kc = FakeKeycloak::start().await;
         let identity =
             Identity::new(kc.config(), db.app_user().clone(), Arc::new(SystemClock)).unwrap();
-        let app = api::build_router_with_identity(db.app_user().clone(), Arc::new(identity), throttle);
+        let app =
+            api::build_router_with_identity(db.app_user().clone(), Arc::new(identity), throttle);
         Env { db, kc, app }
     }
 
@@ -937,7 +938,10 @@ async fn idle_timeout_is_extended_per_request_and_enforced() {
     let answered = chrono::DateTime::parse_from_rfc3339(body["idle_expires_at"].as_str().unwrap())
         .unwrap()
         .with_timezone(&chrono::Utc);
-    assert!((answered - after).num_seconds().abs() <= 1, "{answered} vs {after}");
+    assert!(
+        (answered - after).num_seconds().abs() <= 1,
+        "{answered} vs {after}"
+    );
 
     // A live session may re-enter through Keycloak SSO (no forced prompt).
     let started = env.start("LOGIN", &cookie).await;
@@ -1016,9 +1020,7 @@ async fn every_state_changing_route_needs_origin_and_csrf() {
             if let Some(value) = csrf_header {
                 request = request.header(identity::CSRF_HEADER, value);
             }
-            let response = env
-                .call(request.body(Body::from("{}")).unwrap())
-                .await;
+            let response = env.call(request.body(Body::from("{}")).unwrap()).await;
             assert_eq!(
                 response.status(),
                 StatusCode::FORBIDDEN,
@@ -1047,7 +1049,12 @@ async fn sign_in_routes_are_rate_limited_per_source() {
     .await;
     for _ in 0..3 {
         let response = env
-            .call(post("/v1/auth/login", json!({"purpose": "LOGIN"}), "", None))
+            .call(post(
+                "/v1/auth/login",
+                json!({"purpose": "LOGIN"}),
+                "",
+                None,
+            ))
             .await;
         assert_eq!(response.status(), StatusCode::OK);
         // Security m1: no cache may keep an auth answer (it carries a CSRF token).
@@ -1059,7 +1066,12 @@ async fn sign_in_routes_are_rate_limited_per_source() {
         .unwrap();
     // Security G2: the fourth start from the same source writes nothing.
     let response = env
-        .call(post("/v1/auth/login", json!({"purpose": "LOGIN"}), "", None))
+        .call(post(
+            "/v1/auth/login",
+            json!({"purpose": "LOGIN"}),
+            "",
+            None,
+        ))
         .await;
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
@@ -1080,7 +1092,10 @@ async fn sign_in_routes_are_rate_limited_per_source() {
     assert_eq!(after, rows);
     // Other routes are not limited.
     let response = env
-        .call(get_with("/v1/auth/session", &session_cookie(&"a".repeat(43))))
+        .call(get_with(
+            "/v1/auth/session",
+            &session_cookie(&"a".repeat(43)),
+        ))
         .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     env.db.drop_database().await;
