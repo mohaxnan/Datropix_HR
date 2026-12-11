@@ -15,7 +15,7 @@ pub(crate) struct Sealed {
     pub bidx: &'static str,
 }
 
-pub(crate) fn keyring<'k>(keyring: Option<&'k Keyring>) -> Result<&'k Keyring, AppError> {
+pub(crate) fn keyring(keyring: Option<&Keyring>) -> Result<&Keyring, AppError> {
     keyring.ok_or_else(|| {
         tracing::error!("field encryption is not configured (SECRETS_KEK)");
         AppError::internal()
@@ -96,7 +96,10 @@ impl Sealed {
                 value.as_bytes(),
             )
             .await?;
-        Ok(indexes.into_iter().map(|index| index.mac.to_vec()).collect())
+        Ok(indexes
+            .into_iter()
+            .map(|index| index.mac.to_vec())
+            .collect())
     }
 
     /// Opens an optional stored ciphertext.
@@ -110,7 +113,8 @@ impl Sealed {
         match ciphertext {
             None => Ok(None),
             Some(ciphertext) => Ok(Some(
-                self.open(keyring_or_fail(keyring)?, tx, row, ciphertext).await?,
+                self.open(keyring_or_fail(keyring)?, tx, row, ciphertext)
+                    .await?,
             )),
         }
     }

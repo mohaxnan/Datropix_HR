@@ -74,13 +74,19 @@ fi
 
 # --- 2. binaries -----------------------------------------------------------------------------------------------------
 say "building api + migrate (first run: several minutes)"
-cargo build --quiet --manifest-path "$root/backend/Cargo.toml" -p api --bin api -p db --bin migrate
+cargo build --quiet --manifest-path "$root/backend/Cargo.toml" -p api --bin api --bin demo-seed-people -p db --bin migrate
 target="${CARGO_TARGET_DIR:-$root/backend/target}"
 exe=""
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
 api_bin="$target/debug/api$exe"
 migrate_bin="$target/debug/migrate$exe"
-[ -x "$api_bin" ] && [ -x "$migrate_bin" ] || die "built binaries not found under $target/debug"
+people_seed_bin="$target/debug/demo-seed-people$exe"
+[ -x "$api_bin" ] && [ -x "$migrate_bin" ] && [ -x "$people_seed_bin" ] || die "built binaries not found under $target/debug"
+
+# Local dev key-encryption key (T-0117: identity numbers are field-encrypted, ADR-0013). Generated once into
+# the gitignored state folder; local only (the api refuses SECRETS_KEK=local outside local/test).
+kek_file="$state/dev-kek.key"
+[ -s "$kek_file" ] || head -c 32 /dev/urandom | base64 >"$kek_file"
 
 # --- 3. containers ---------------------------------------------------------------------------------------------------
 say "starting containers (Keycloak's first boot can take a few minutes)"
@@ -109,6 +115,10 @@ say "seeding the synthetic company"
 # MSYS_NO_PATHCONV: Git Bash would otherwise rewrite the container path /demo/seed.sql into a Windows path.
 MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T db psql -q -U postgres -d datropix -v issuer="$issuer" -v admin_sub="$admin_sub" \
   -v employee_sub="$employee_sub" -f /demo/seed.sql
+say "seeding 40 synthetic employees (T-0117)"
+APP_ENV=local DEMO_TENANT_ID=d3000000-0000-4000-a000-000000000001 SECRETS_LOCAL_KEK_FILE="$kek_file" \
+  DATABASE_URL="postgres://app_user:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix" \
+  "$people_seed_bin" || die "people seed failed"
 
 # --- 7. api + web (background) ---------------------------------------------------------------------------------------
 stop_pid() { # pid file → stop that process tree (Windows: taskkill /T; else kill)
@@ -145,6 +155,7 @@ APP_ENV=local LOG_LEVEL=info API_BIND_ADDR="127.0.0.1:$DEMO_API_PORT" \
   KEYCLOAK_PROVISIONING_CLIENT_ID=datropix-provisioning \
   KEYCLOAK_PROVISIONING_CLIENT_SECRET="$DEMO_PROVISIONING_CLIENT_SECRET" \
   WEB_ORIGIN="http://localhost:$DEMO_WEB_PORT" \
+  SECRETS_KEK=local SECRETS_LOCAL_KEK_FILE="$kek_file" \
   nohup "$api_bin" >"$state/api.log" 2>&1 &
 remember_pid "$state/api.pid" $!
 wait_http "http://127.0.0.1:$DEMO_API_PORT/health" "the api" "$state/api.log"

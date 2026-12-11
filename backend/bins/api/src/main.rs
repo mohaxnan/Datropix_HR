@@ -63,11 +63,15 @@ async fn main() -> ExitCode {
             }
         },
         Some(KekSetting::AwsKms { .. }) => {
-            tracing::warn!("SECRETS_KEK=aws-kms is not built into this binary yet: field encryption is off");
+            tracing::warn!(
+                "SECRETS_KEK=aws-kms is not built into this binary yet: field encryption is off"
+            );
             None
         }
         None => {
-            tracing::warn!("field encryption is not configured (SECRETS_KEK): identity numbers cannot be read or written");
+            tracing::warn!(
+                "field encryption is not configured (SECRETS_KEK): identity numbers cannot be read or written"
+            );
             None
         }
     };

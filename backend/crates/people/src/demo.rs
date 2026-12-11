@@ -85,12 +85,13 @@ pub async fn seed_tenant(
     tenant: &kernel::TenantContext,
 ) -> Result<usize, AppError> {
     let mut tx = database.begin_tenant(tenant).await?;
-    let legal_entities: Vec<Uuid> =
-        sqlx::query_scalar("SELECT id FROM legal_entities WHERE tenant_id = $1 ORDER BY created_at, id")
-            .bind(tenant.tenant_id.as_uuid())
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(query_failed("read legal entities"))?;
+    let legal_entities: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM legal_entities WHERE tenant_id = $1 ORDER BY created_at, id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("read legal entities"))?;
     let today = crate::common::today(&mut tx).await?;
     let created = seed_synthetic(&mut tx, keyring, &legal_entities, today).await?;
     tx.commit().await?;
@@ -158,7 +159,11 @@ pub async fn seed_synthetic(
         let (second_ar, second_en) = MALE[(index + 3) % MALE.len()];
         let (family_ar, family_en) = FAMILY[index % FAMILY.len()];
         let saudi = index % 4 != 3;
-        let position_index = if index == 0 { 0 } else { 1 + index % (POSITIONS.len() - 1) };
+        let position_index = if index == 0 {
+            0
+        } else {
+            1 + index % (POSITIONS.len() - 1)
+        };
         let unit_index = match position_index {
             0 => 0,
             1 => 1,
@@ -200,7 +205,11 @@ pub async fn seed_synthetic(
             legal_entity_id: legal_entities[index % legal_entities.len()],
             org_unit_id: units.get(unit_index).copied(),
             position_id: positions.get(position_index).copied(),
-            manager_id: if index == 0 { None } else { managers.first().copied() },
+            manager_id: if index == 0 {
+                None
+            } else {
+                managers.first().copied()
+            },
         };
         let employee = employees::insert(tx, Some(keyring), &input).await?;
         crate::events::append(
@@ -218,13 +227,23 @@ pub async fn seed_synthetic(
         let basic = POSITIONS[position_index].3 * 100;
         let fixed = !saudi;
         let contract = ContractInput {
-            contract_type: if fixed { ContractType::Fixed } else { ContractType::Indefinite },
+            contract_type: if fixed {
+                ContractType::Fixed
+            } else {
+                ContractType::Indefinite
+            },
             start_date: CivilDate::from_naive(hire_date),
             end_date: fixed.then(|| {
-                CivilDate::from_naive(hire_date.checked_add_months(Months::new(24)).unwrap_or(hire_date))
+                CivilDate::from_naive(
+                    hire_date
+                        .checked_add_months(Months::new(24))
+                        .unwrap_or(hire_date),
+                )
             }),
             probation_end_date: Some(CivilDate::from_naive(
-                hire_date.checked_add_days(Days::new(90)).unwrap_or(hire_date),
+                hire_date
+                    .checked_add_days(Days::new(90))
+                    .unwrap_or(hire_date),
             )),
             weekly_hours: 48,
             basic_salary: Money::from_halalas(basic),
@@ -236,9 +255,13 @@ pub async fn seed_synthetic(
 
         // Every 5th employee's ID document expires within the next 60 days; others in 1–3 years.
         let expiry = if index % 5 == 0 {
-            today.checked_add_days(Days::new(5 + u64::from(number))).unwrap_or(today)
+            today
+                .checked_add_days(Days::new(5 + u64::from(number)))
+                .unwrap_or(today)
         } else {
-            today.checked_add_months(Months::new(12 + number % 24)).unwrap_or(today)
+            today
+                .checked_add_months(Months::new(12 + number % 24))
+                .unwrap_or(today)
         };
         let issue = expiry.checked_sub_months(Months::new(60)).unwrap_or(expiry);
         let (document_type, document_number) = if saudi {
