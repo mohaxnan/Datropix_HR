@@ -82,6 +82,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | u273-2 | #273 | web approvals pickers | Fallback asks the user to paste a UUID / role code — not HR-friendly | searchable picker once access API grants users/roles read (claude-web) |
 | u273-3 | #273 | web approvals states | Inbox / My requests: no dedicated permission-denied screen (generic ErrorState on 403) | reuse the shared forbidden state (claude-web) |
 | u273-4 | #273 | web approvals copy | `inbox.empty` "عمل ممتاز!" slightly casual | "لا توجد طلبات بانتظارك حالياً." (claude-web) |
+| d282-1 | #282 | 0018 today_alerts grants | app_user has INSERT + DELETE on `today_alerts` although only the job (app_worker) writes/removes alerts | grant INSERT/DELETE to app_worker only (new migration) |
+| d282-2 | #282 | 0018 today_alerts checks | no CHECK tying `employee_id` / `detail_code` to `kind` | CHECK: employee_id NOT NULL unless APPROVAL_OVERDUE; detail_code only for DOCUMENT_EXPIRING |
+| d282-3 | #282 | 0018 receipts → memberships FK | no ON DELETE: a hard-deleted membership with receipts is blocked (OK while memberships are only deactivated) | ON DELETE CASCADE when membership deletion is introduced |
 | b118b-1 | T-0118b | leave carry-over cap | the cap is applied to every past service year with TODAY's setting value (lowering it is retroactive) | store the cap per year-end (snapshot) if the Owner wants it per year (claude-backend) |
 | d291-1 | #291 | payroll 0020 trigger race | `payroll_run_children_check_open` reads the run status without a row lock; an entry/payslip committed concurrently with CALCULATED→REVIEWED can slip in (FK takes only KEY SHARE) | `SELECT … FOR SHARE` in the trigger or `FOR UPDATE` on the run in the review path (claude-backend + claude-db) |
 | d291-2 | #291 | payroll 0020 money signs | no `>= 0` CHECK on payslip/run gross, deduction, employer contribution | add CHECKs in a follow-up migration (claude-db) |

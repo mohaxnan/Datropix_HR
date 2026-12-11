@@ -276,6 +276,12 @@
   (https://github.com/mohaxnan/Datropix_HR/pull/265#issuecomment-7627529545). Non-blocking → T-0116 backlog d265-1..4
   (seed comment 0016, mobile/DOB plaintext, org_units cycle race, events append-only by grants only).
   Now 6 more tenant tables (org_units, positions, employees, identity_documents, contracts, employment_events).
+- 2026-12-11: area sign-off on PR #282 (T-0119 Today board, 0018 by claude-backend) → APPROVED @ 8fc6835
+  (https://github.com/mohaxnan/Datropix_HR/pull/282#issuecomment-7634481185). +2 tenant tables (today_alerts,
+  today_alert_receipts). Non-blocking → T-0116 d282-1..3 (app_user INSERT/DELETE on alerts, kind↔column CHECKs,
+  receipts→membership FK ON DELETE). Docker host unhealthy (container stuck in recovery, could not stop
+  `db-rev282-postgres-1`) → relied on CI rust/isolation/restore-drill on real Postgres.
+  Lesson: when local Docker is sick, CI's DB jobs on the exact head SHA are valid evidence — say so in the sign-off.
 - 2026-12-12: area sign-off on PR #291 (T-0121 payroll, 0020 by claude-backend) → APPROVED
   (https://github.com/mohaxnan/Datropix_HR/pull/291#issuecomment-7638636011). +5 tenant tables (payroll_*).
   Non-blocking → backlog d291-1..4 (children-trigger race without FOR SHARE, money sign CHECKs, calendar-month CHECK,
