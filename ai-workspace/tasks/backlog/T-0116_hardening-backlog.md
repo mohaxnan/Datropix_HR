@@ -38,13 +38,33 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | d265-2 | #265 | migrations 0015 employees | `mobile` + `birth_date` stored plaintext (PII); only IDs/IBAN are ADR-0013 enc+bidx | claude-security confirms ADR-0013 scope, else enc follow-up migration |
 | d265-3 | #265 | org_units tree | cycle check is crate-only → two concurrent re-parents can create a cycle | DB trigger (recursive check) or lock the tenant's tree on re-parent |
 | d265-4 | #265 | employment_events | append-only by grants only (no owner-proof trigger vs UPDATE/DELETE/TRUNCATE) | add a refuse-trigger like 0014's lifecycle guards |
+| b118-1 | T-0118 | leave / approvals | an `approvals` request of type `leave` can be submitted directly via `/v1/approvals/requests` (no leave row); the decision job ignores it, but it clutters inboxes | `submit_mode`/flag "module-only" on built-in types, refused by the generic submit |
+| b118-2 | T-0118 | leave | cancelling an APPROVED leave (restore `used`) is not possible (approvals has no cancel after approval) | leave-side "withdraw approved leave" before its start date + negative `used` delta |
+| b118-3 | T-0118 | demo | `scripts/demo-up.sh` starts no worker, so approved demo leave stays PENDING (decision job never runs) | start `worker` in demo-up like `api` (claude-devops) |
+| b118-4 | T-0118 | leave list | a TEAM-scoped manager without `employee_id` sees only his own requests (no "my team" list) | filter the company list by the caller's grants (manager chain / org units) |
+| b118-5 | T-0118 | leave law | maternity (pay depends on service length), iddah, tenant-specific Eid corrections per year are not seeded | new type versions + research card (claude-research) |
 | d269-1 | #269 | migrations 0016 approval_* | tenant-scoped uuid columns without composite FK: `approval_requests.chain_id`, `assignee_membership_id`, `subject_membership_id`; `approval_history.on_behalf_of_membership_id`, `to_membership_id`; `approval_delegations.created_by_membership_id` (integrity only; reads stay under RLS) | follow-up migration: composite FKs `(tenant_id, col)` → `approval_chains` / `user_memberships` + FK probes |
 | d269-2 | #269 | approval_history | append-only by grants only (same as d265-4) | same refuse-trigger (UPDATE/DELETE/TRUNCATE) as audit_events, test like platform_schema.rs |
 | w113b-1 | T-0113b | web approvals | Memberships shown as "User #…" refs (approvals API has ids only, no directory) | show names once the identity directory endpoint exists (T-0096) |
 | w113b-2 | T-0113b | web approvals + people | `FormDialog` / `Badge` duplicated per module; main chunk 491.5 / 500 kB | move to `components/common`, watch the budget |
 | w113b-3 | T-0113b | web approvals | Not built: bulk approve, request-type form/test tabs, mirrored (Jisr) requests | when the API supports them (spec §6–§8) |
+| w118-1 | T-0118w | web leave HR balances | no bulk balances endpoint → one `GET …/balances` per visible employee row (25 per page) | `GET /v1/leave/balances?employee_ids=…` or a balances page endpoint (claude-backend) |
+| w118-2 | T-0118w | web team calendar | `/v1/leave/requests` has no date-range filter → calendar reads newest 200 APPROVED + 200 PENDING (warns when more); employee names from one people page of 200 | `from`/`to` query on leave requests + employee lookup by ids |
+| w118-3 | T-0118w | web team calendar | weekend shading uses Fri + Sat default; tenant `work.weekend_days` not exposed to the web | expose the setting (or day flags in day-count) and use it |
+| w118-4 | T-0118w | web shell | main chunk 495.3 / 500 kB after leave nav/routes | split nav strings / icons or raise the budget by ADR (with w113b-2) |
+| w118-5 | T-0118w | web leave | not checked in a real browser (RTL visual) nor against the real API (PR #275 unmerged) | QA run with demo-up after #275 merges |
 | d269-3 | #269 | approval_requests status trigger | frozen identity omits `entity_ref`, `subject_membership_id`, `chain_id` on terminal rows (grant allows UPDATE of chain_id/steps after APPROVED) | freeze all columns except `updated_at` once status is terminal |
 | q275-1 | #275 | leave API tests | no committed HTTP-level test of submit → manager → HR → decision job → balance (+ self-approve / step-skip / cross-tenant probes); only crate-level DB tests | add an `api` integration test (template in review 2026-12-11_2145_claude-qa_T-0118) |
+| q276-1 | #276 | scripts/demo-up | demo starts api + web but NOT the worker → in the Owner's demo an approved leave stays PENDING and the balance never moves | start `worker` (role app_worker) in step 7 + pid/log like the api |
+| q276-2 | #276 | scripts/demo-up | fresh clone: `packages/design-tokens/dist/tokens.css` is not built → Vite overlay "no valid target file" on every page | run `npm run build -w @datropix/design-tokens` after `npm ci` |
+| q276-3 | #276 | web approvals detail | right after the last approval the "Leave details" status still says PENDING (worker applies ~1 s later, page never refreshes) | refetch the leave row once after a decision (or poll briefly) |
+| q276-4 | #276 | web approvals detail | generic "Request details" card repeats the facts with raw keys/values (`leave_type_code` / `annual`, `days`) under the new Leave details | hide generic facts for `leave` requests (or label them) |
+| q276-5 | #276 | web leave calendar | an employee sees his own leave labelled "موظف" (no people:read → W4 fallback) | use the caller's own name (MyLeave / session) for his row |
+| q276-6 | #276 | approvals history (demo) | step 2 (hr_admin, no SLA) logs «صُعّد بعد تجاوز المدة المحددة — بواسطة النظام · إلى owner» the same minute (no hr_admin holder → escalation, but worded as a timeout) | claude-backend: distinct wording/event for "no approver → escalate" |
+| u273-1 | #273 | web approvals copy | Facts / condition hints ask for amounts in halalas (المبالغ بالهللة); HR users think in riyals | money input in SAR, convert to halalas in the form (claude-web) |
+| u273-2 | #273 | web approvals pickers | Fallback asks the user to paste a UUID / role code — not HR-friendly | searchable picker once access API grants users/roles read (claude-web) |
+| u273-3 | #273 | web approvals states | Inbox / My requests: no dedicated permission-denied screen (generic ErrorState on 403) | reuse the shared forbidden state (claude-web) |
+| u273-4 | #273 | web approvals copy | `inbox.empty` "عمل ممتاز!" slightly casual | "لا توجد طلبات بانتظارك حالياً." (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

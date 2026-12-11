@@ -8,6 +8,7 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { LEAVE_APPROVAL_TYPE_CODE } from '@/modules/leave/leaveTypes';
 import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import { type ApprovalRequest, OPEN_STATUSES, type RequestType } from './approvalsTypes';
@@ -19,9 +20,14 @@ import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 type Tab = 'open' | 'closed';
 
-/** Types this user may submit now: enabled, and by themselves unless they may submit on behalf. */
+/**
+ * Types this user may submit now: enabled, and by themselves unless they may submit on behalf.
+ * Leave requests start from the leave screen (they need dates, a day count and a balance check).
+ */
 export function submittableTypes(types: readonly RequestType[], onBehalf: boolean): RequestType[] {
-  return types.filter((type) => type.enabled && (type.submit_mode !== 'ON_BEHALF' || onBehalf));
+  return types.filter(
+    (type) => type.enabled && type.code !== LEAVE_APPROVAL_TYPE_CODE && (type.submit_mode !== 'ON_BEHALF' || onBehalf),
+  );
 }
 
 /** `/requests` — the requests I submitted, open first; "New request" opens the submit dialog. */

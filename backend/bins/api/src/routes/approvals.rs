@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use access::Caller;
+use approvals::Approvals;
 use approvals::config::{
     Chain, ChainInput, ChainPage, RequestType, RequestTypeInput, RequestTypePage, RequestTypeUpdate,
 };
@@ -14,10 +15,10 @@ use approvals::requests::{
     ApprovalRequest, CancelInput, DecisionInput, HistoryPage, RequestDetail, RequestPage,
     ResubmitInput, SubmitInput,
 };
-use approvals::{Approvals, MembershipDirectory};
 use axum::extract::State;
 use axum::http::StatusCode;
 use kernel::{PageRequest, SystemClock};
+use people::directory::PeopleDirectory;
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -35,11 +36,12 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     }
 }
 
-/// The engine. Until the people module exists, a subject is a membership (design delta D2).
+/// The engine with the people directory (T-0118): a subject is an employee; a `subject_ref` that
+/// is not an employee is still read as a membership (design delta D2).
 fn engine(state: &AppState) -> Approvals {
     Approvals::new(
         state.database.clone(),
-        Arc::new(MembershipDirectory),
+        Arc::new(PeopleDirectory),
         Arc::new(SystemClock),
     )
 }

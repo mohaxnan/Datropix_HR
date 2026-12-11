@@ -16,6 +16,7 @@ mod common;
 pub mod contracts;
 mod crypto;
 pub mod demo;
+pub mod directory;
 pub mod documents;
 pub mod employees;
 pub mod events;

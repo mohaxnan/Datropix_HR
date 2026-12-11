@@ -501,6 +501,166 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/day-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["countLeaveDays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/employees/{employee_id}/balance-adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adjustLeaveBalance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/employees/{employee_id}/balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLeaveBalances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/holidays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listHolidays"];
+        put?: never;
+        post: operations["createHoliday"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/holidays/{holiday_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteHoliday"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMyLeave"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLeaveRequests"];
+        put?: never;
+        post: operations["submitLeaveRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/requests/{leave_request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLeaveRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLeaveTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/types/{leave_type_code}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createLeaveTypeVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/documents/expiring": {
         parameters: {
             query?: never;
@@ -638,6 +798,22 @@ export interface paths {
         };
         get: operations["listEmploymentEvents"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/user-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["linkEmployeeUser"];
         post?: never;
         delete?: never;
         options?: never;
@@ -935,6 +1111,29 @@ export interface components {
         /** @enum {string} */
         AuthResultKind: "SIGNED_IN" | "REDIRECT";
         /**
+         * @description Add (or with a negative value, remove) days to an ACCRUAL balance — e.g. the opening balance
+         *     carried over from the previous system.
+         */
+        BalanceAdjustmentInput: {
+            /**
+             * Format: int64
+             * @description Hundredths of a day, not 0, at most ±36600.
+             */
+            days_x100: number;
+            leave_type_code: string;
+        };
+        BalanceList: {
+            as_of: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            items: components["schemas"]["LeaveBalance"][];
+        };
+        /**
+         * @description How a type's balance works.
+         * @enum {string}
+         */
+        BalanceRule: "ACCRUAL" | "SICK_TIERS" | "NONE";
+        /**
          * @description Which calendar the source document used.
          * @enum {string}
          */
@@ -1060,6 +1259,25 @@ export interface components {
         };
         /** @enum {string} */
         ContractType: "FIXED" | "INDEFINITE";
+        /**
+         * @description Which days of a leave count.
+         * @enum {string}
+         */
+        DayCount: "CALENDAR" | "WORKING";
+        /** @description How many days a leave of a type counts. */
+        DayCountResult: {
+            /** Format: int64 */
+            calendar_days: number;
+            day_count: components["schemas"]["DayCount"];
+            /**
+             * Format: int64
+             * @description The days this type counts (calendar or working days).
+             */
+            days: number;
+            leave_type_code: string;
+            /** Format: int64 */
+            working_days: number;
+        };
         /** @description Body of deactivate. */
         DeactivateInput: {
             /** @description Last working day (not before the hire date). */
@@ -1375,6 +1593,25 @@ export interface components {
             items: components["schemas"]["HistoryEntry"][];
             page: components["schemas"]["PageInfo"];
         };
+        Holiday: {
+            /** @description e.g. `EID_AL_FITR`, `NATIONAL_DAY`. */
+            code: string;
+            holiday_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        HolidayInput: {
+            /** @description `^[A-Z][A-Z0-9_]{0,40}$`. */
+            code: string;
+            holiday_date: components["schemas"]["CivilDate"];
+            name_ar: string;
+            name_en: string;
+        };
+        HolidayList: {
+            items: components["schemas"]["Holiday"][];
+        };
         /** @description An identity document (number decrypted for the reader). */
         IdentityDocument: {
             created_at: components["schemas"]["Timestamp"];
@@ -1402,6 +1639,159 @@ export interface components {
         /** @description An employee's documents, by expiry (soonest first, no expiry last). */
         IdentityDocumentList: {
             items: components["schemas"]["IdentityDocument"][];
+        };
+        LeaveBalance: {
+            /**
+             * Format: int64
+             * @description Manual adjustments (opening balance, corrections).
+             */
+            adjustment_x100: number;
+            /**
+             * Format: int64
+             * @description entitled + adjustment − used − pending (may be negative after a correction).
+             */
+            available_x100: number;
+            balance_rule: components["schemas"]["BalanceRule"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day: accrued (ACCRUAL) or the tier total (SICK_TIERS).
+             */
+            entitled_x100: number;
+            leave_type_code: string;
+            /**
+             * Format: int64
+             * @description Days of PENDING requests.
+             */
+            pending_x100: number;
+            /**
+             * Format: int64
+             * @description APPROVED days.
+             */
+            used_x100: number;
+        };
+        LeaveRequest: {
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description Counted days (calendar or working days per the type).
+             */
+            days: number;
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            end_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            leave_type_code: string;
+            /**
+             * Format: uuid
+             * @description The type version the request was counted with.
+             */
+            leave_type_id: string;
+            note: string | null;
+            /** @description How the days are paid (sick tiers; one entry for other types). */
+            pay_breakdown: components["schemas"]["PayTier"][];
+            /** Format: uuid */
+            requested_by_membership_id: string | null;
+            start_date: components["schemas"]["CivilDate"];
+            status: components["schemas"]["LeaveStatus"];
+        };
+        /** @description A new leave request. */
+        LeaveRequestInput: {
+            /**
+             * Format: uuid
+             * @description The employee; omit for yourself (your user must be linked to an employee).
+             */
+            employee_id?: string | null;
+            /** @description Inclusive; start to end spans at most 366 days. */
+            end_date: components["schemas"]["CivilDate"];
+            leave_type_code: string;
+            /** @description Up to 500 characters. */
+            note?: string | null;
+            start_date: components["schemas"]["CivilDate"];
+        };
+        LeaveRequestPage: {
+            items: components["schemas"]["LeaveRequest"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        LeaveStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /**
+         * @description A leave type version. The listing shows the version in force today (or, for a type whose
+         *     first version starts later, that one).
+         */
+        LeaveType: {
+            /**
+             * Format: int32
+             * @description ACCRUAL: days per year of service.
+             */
+            annual_days: number | null;
+            /**
+             * Format: int32
+             * @description ACCRUAL: days per year from `threshold_years` of service on.
+             */
+            annual_days_after: number | null;
+            balance_rule: components["schemas"]["BalanceRule"];
+            code: string;
+            day_count: components["schemas"]["DayCount"];
+            effective_from: components["schemas"]["CivilDate"];
+            enabled: boolean;
+            /** @description `MALE` / `FEMALE` when only one may take it. */
+            gender: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            max_days: number | null;
+            /** Format: int32 */
+            min_days: number | null;
+            /** Format: int32 */
+            min_service_days: number;
+            name_ar: string;
+            name_en: string;
+            once_per_employment: boolean;
+            /**
+             * Format: int32
+             * @description Pay of the other types in basis points (10000 = full pay, 0 = unpaid).
+             */
+            pay_bp: number;
+            /** @description SICK_TIERS: consecutive pay tiers within a rolling year. */
+            pay_tiers: components["schemas"]["PayTier"][] | null;
+            /** Format: int32 */
+            threshold_years: number | null;
+        };
+        LeaveTypeList: {
+            items: components["schemas"]["LeaveType"][];
+        };
+        /** @description A new version of a leave type (a law or policy change from `effective_from` on). */
+        LeaveTypeVersionInput: {
+            /** Format: int32 */
+            annual_days?: number | null;
+            /** Format: int32 */
+            annual_days_after?: number | null;
+            balance_rule: components["schemas"]["BalanceRule"];
+            day_count: components["schemas"]["DayCount"];
+            effective_from: components["schemas"]["CivilDate"];
+            enabled: boolean;
+            gender?: string | null;
+            /** Format: int32 */
+            max_days?: number | null;
+            /** Format: int32 */
+            min_days?: number | null;
+            /** Format: int32 */
+            min_service_days: number;
+            name_ar: string;
+            name_en: string;
+            once_per_employment: boolean;
+            /** Format: int32 */
+            pay_bp: number;
+            pay_tiers?: components["schemas"]["PayTier"][] | null;
+            /** Format: int32 */
+            threshold_years?: number | null;
         };
         /** @description A legal entity (establishment) of the company. */
         LegalEntity: {
@@ -1526,6 +1916,11 @@ export interface components {
          * @example 150050
          */
         Money: number;
+        /** @description The caller's own employee record, if his user is linked to one. */
+        MyLeave: {
+            /** Format: uuid */
+            employee_id: string | null;
+        };
         /**
          * @description What happens when a step stays undecided for `sla_days`.
          * @enum {string}
@@ -1572,6 +1967,13 @@ export interface components {
             has_more: boolean;
             /** @description Pass as `cursor` to get the next page. Null exactly when has_more is false. */
             next_cursor: string | null;
+        };
+        /** @description `days` paid at `pay_bp` (10000 = full pay). */
+        PayTier: {
+            /** Format: int32 */
+            days: number;
+            /** Format: int32 */
+            pay_bp: number;
         };
         PermissionListResponse: {
             /** @description Sorted by code. */
@@ -1830,6 +2232,20 @@ export interface components {
          * @example 2026-12-07T09:00:00.000Z
          */
         Timestamp: string;
+        UserLink: {
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            membership_id: string | null;
+        };
+        /** @description Link (or with `null`, unlink) the employee's own user in this company. */
+        UserLinkInput: {
+            /**
+             * Format: uuid
+             * @description A membership of this company (`/v1/platform/users`); null removes the link.
+             */
+            membership_id: string | null;
+        };
         /**
          * @description JSON shape of a setting value (STRING_LIST / INTEGER_LIST are arrays).
          * @enum {string}
@@ -2838,6 +3254,399 @@ export interface operations {
             };
         };
     };
+    countLeaveDays: {
+        parameters: {
+            query: {
+                end_date: string;
+                leave_type_code: string;
+                start_date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many days a leave of the type counts between the dates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayCountResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    adjustLeaveBalance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceAdjustmentInput"];
+            };
+        };
+        responses: {
+            /** @description The balance after the adjustment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveBalance"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLeaveBalances: {
+        parameters: {
+            query?: {
+                /** @description The day the balance is computed for (`YYYY-MM-DD`); default today (Saudi time). */
+                as_of?: string;
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's balances (annual and sick), hundredths of a day. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listHolidays: {
+        parameters: {
+            query: {
+                /** @description Gregorian year, 2000–2100. */
+                year: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The public holidays of one year, by date. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HolidayList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createHoliday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HolidayInput"];
+            };
+        };
+        responses: {
+            /** @description The created holiday. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Holiday"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteHoliday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                holiday_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyLeave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your own employee record, if your user is linked to one. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyLeave"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLeaveRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /**
+                 * @description One employee (scope-checked). Omit: the whole company with a company-wide `leave.request.read`,
+                 *     otherwise your own requests.
+                 */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of leave requests, newest start date first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveRequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitLeaveRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveRequestInput"];
+            };
+        };
+        responses: {
+            /** @description The leave request, PENDING in its approval chain. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLeaveRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The leave request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLeaveTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every leave type, in the version in force today. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveTypeList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createLeaveTypeVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                leave_type_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveTypeVersionInput"];
+            };
+        };
+        responses: {
+            /** @description The new version (a law or policy change from its effective date). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listExpiringDocuments: {
         parameters: {
             query?: {
@@ -3308,6 +4117,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmploymentEventList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    linkEmployeeUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserLinkInput"];
+            };
+        };
+        responses: {
+            /** @description The employee's own user in this company (null = none). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserLink"];
                 };
             };
             /** @description Any error, in the standard error format. */

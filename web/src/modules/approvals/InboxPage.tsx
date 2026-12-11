@@ -1,6 +1,7 @@
 import { InboxIcon, PartyPopperIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Link } from '@/app/router';
+import { LeaveFactsLine, LeaveTypeNamesProvider, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -31,6 +32,11 @@ import { usePaged } from './usePaged';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 type Tab = 'pending' | 'overdue' | 'decided' | 'delegations';
+
+/** Leave type names are loaded only when the inbox holds leave requests. */
+function MaybeLeaveNames({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  return enabled ? <LeaveTypeNamesProvider>{children}</LeaveTypeNamesProvider> : <>{children}</>;
+}
 
 /** `/approvals` — requests waiting for my decision (oldest first), my past decisions, my delegations. */
 export function InboxPage() {
@@ -110,6 +116,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
           description={overdueOnly ? t('inbox.emptyOverdue') : t('inbox.empty')}
         />
       ) : (
+        <MaybeLeaveNames enabled={rows.some(isLeaveApproval)}>
         <TableRegion label={t('inbox.caption')}>
           <table className="w-full text-sm">
             <caption className="sr-only">{t('inbox.caption')}</caption>
@@ -135,6 +142,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
                       >
                         {typeName(request)}
                       </Link>
+                      {isLeaveApproval(request) ? <LeaveFactsLine facts={request.facts} /> : null}
                       <span className="block text-xs font-normal text-muted-foreground">
                         <Ltr>{number}</Ltr>
                         {request.current_step ? ` · ${t('detail.stepLabel', { n: request.current_step })}` : ''}
@@ -184,6 +192,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
             </tbody>
           </table>
         </TableRegion>
+        </MaybeLeaveNames>
       )}
       <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
       {deciding ? (

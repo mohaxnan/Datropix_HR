@@ -170,6 +170,44 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, 'qa.' || tag, 'demo.echo', jsonb_build_object('marker', marker), '0 3 * * *' FROM p"
         ),
     },
+    // T-0118 leave tables: parents created in the same statement (employee via `employee_cte!`, a
+    // type next to it), so with B's id the FIRST insert is already refused by RLS.
+    TenantTable {
+        name: "public.leave_balances",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
+             SELECT tenant_id, id, 'annual', 100 FROM e"
+        ),
+    },
+    TenantTable {
+        name: "public.leave_holidays",
+        insert: with_params!(
+            "INSERT INTO leave_holidays (tenant_id, holiday_date, code, name_ar, name_en) \
+             SELECT tenant_id, DATE '2030-01-01' + (('x' || left(md5(tag), 6))::bit(24)::int % 3000), 'QA', \
+                    'عطلة', marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.leave_requests",
+        insert: with_params!(
+            employee_cte!(),
+            ", t AS (INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
+                    SELECT tenant_id, 'qa_' || left(tag, 20), DATE '2026-01-01', 'نوع', marker, 'NONE', 'CALENDAR' FROM p \
+                    RETURNING tenant_id, id, code) \
+             INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+                    days, pay_breakdown, note) \
+             SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-02-01', DATE '2026-02-01', 1, '[]', p.marker \
+             FROM e, t, p"
+        ),
+    },
+    TenantTable {
+        name: "public.leave_types",
+        insert: with_params!(
+            "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
+             SELECT tenant_id, 'qa_' || left(tag, 20), DATE '2026-01-01', 'نوع', marker, 'NONE', 'CALENDAR' FROM p"
+        ),
+    },
     TenantTable {
         name: "public.legal_entities",
         insert: with_params!(
@@ -390,6 +428,8 @@ pub enum FkTarget {
     OrgUnit,
     Position,
     Employee,
+    /// A leave type (version) of B (T-0118).
+    LeaveType,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -502,6 +542,53 @@ pub const FK_PROBES: &[FkProbe] = &[
                     family_name_en, nationality, gender, hire_date, legal_entity_id, position_id) \
                     SELECT $2, 'probe', 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id, $1::uuid \
                     FROM legal_entities WHERE tenant_id = $2 LIMIT 1",
+    },
+    // T-0118: the employee ↔ user link and the leave FKs (A's own seeded employee / type for the
+    // other FKs of the row).
+    FkProbe {
+        constraint: "public.employees.employees_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                    family_name_en, nationality, gender, hire_date, legal_entity_id, membership_id) \
+                    SELECT $2, 'probe', 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id, $1::uuid \
+                    FROM legal_entities WHERE tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_balances.leave_balances_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code) VALUES ($2, $1::uuid, 'annual')",
+    },
+    FkProbe {
+        constraint: "public.leave_requests.leave_requests_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+                    end_date, days, pay_breakdown, approval_request_id) \
+                    SELECT $2, e.id, t.id, t.code, DATE '2026-02-01', DATE '2026-02-01', 1, '[]', $1::uuid \
+                    FROM employees e, leave_types t WHERE e.tenant_id = $2 AND t.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_requests.leave_requests_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+                    end_date, days, pay_breakdown) \
+                    SELECT $2, $1::uuid, t.id, t.code, DATE '2026-02-01', DATE '2026-02-01', 1, '[]' \
+                    FROM leave_types t WHERE t.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_requests.leave_requests_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+                    end_date, days, pay_breakdown, requested_by_membership_id) \
+                    SELECT $2, e.id, t.id, t.code, DATE '2026-02-01', DATE '2026-02-01', 1, '[]', $1::uuid \
+                    FROM employees e, leave_types t WHERE e.tenant_id = $2 AND t.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.leave_requests.leave_requests_type_fk",
+        target: FkTarget::LeaveType,
+        statement: "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+                    end_date, days, pay_breakdown) \
+                    SELECT $2, e.id, $1::uuid, 'annual', DATE '2026-02-01', DATE '2026-02-01', 1, '[]' \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.employment_events.employment_events_tenant_id_employee_id_fkey",

@@ -88,6 +88,8 @@ tags:
     description: Sign-in through Keycloak, the session, company switch and sign-out.
   - name: people
     description: Employees, org units, positions, identity documents, contracts and employment history.
+  - name: leave
+    description: Leave types (labour-law parameters as data), public holidays, balances and leave requests (T-0118).
 paths:
   /health:
     get:
@@ -138,6 +140,358 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
   # --- tenancy (T-0092) ------------------------------------------------------------------------
+  /v1/leave/day-count:
+    get:
+      tags: [ leave ]
+      operationId: countLeaveDays
+      parameters:
+        - name: leave_type_code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: start_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: end_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: How many days a leave of the type counts between the dates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DayCountResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/employees/{employee_id}/balance-adjustments:
+    post:
+      tags: [ leave ]
+      operationId: adjustLeaveBalance
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BalanceAdjustmentInput"
+        required: true
+      responses:
+        "200":
+          description: The balance after the adjustment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveBalance"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/employees/{employee_id}/balances:
+    get:
+      tags: [ leave ]
+      operationId: listLeaveBalances
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: as_of
+          in: query
+          description: The day the balance is computed for (`YYYY-MM-DD`); default today (Saudi time).
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: The employee's balances (annual and sick), hundredths of a day.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BalanceList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/holidays:
+    get:
+      tags: [ leave ]
+      operationId: listHolidays
+      parameters:
+        - name: year
+          in: query
+          description: Gregorian year, 2000–2100.
+          required: true
+          schema:
+            type: integer
+            format: int32
+            maximum: 2100
+            minimum: 2000
+      responses:
+        "200":
+          description: The public holidays of one year, by date.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HolidayList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [ leave ]
+      operationId: createHoliday
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HolidayInput"
+        required: true
+      responses:
+        "201":
+          description: The created holiday.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Holiday"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/holidays/{holiday_id}:
+    delete:
+      tags: [ leave ]
+      operationId: deleteHoliday
+      parameters:
+        - name: holiday_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/me:
+    get:
+      tags: [ leave ]
+      operationId: getMyLeave
+      responses:
+        "200":
+          description: Your own employee record, if your user is linked to one.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyLeave"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/requests:
+    get:
+      tags: [ leave ]
+      operationId: listLeaveRequests
+      parameters:
+        - name: employee_id
+          in: query
+          description: |-
+            One employee (scope-checked). Omit: the whole company with a company-wide `leave.request.read`,
+            otherwise your own requests.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ PENDING, APPROVED, REJECTED, CANCELLED ]
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of leave requests, newest start date first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveRequestPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [ leave ]
+      operationId: submitLeaveRequest
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveRequestInput"
+        required: true
+      responses:
+        "201":
+          description: The leave request, PENDING in its approval chain.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/requests/{leave_request_id}:
+    get:
+      tags: [ leave ]
+      operationId: getLeaveRequest
+      parameters:
+        - name: leave_request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The leave request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/types:
+    get:
+      tags: [ leave ]
+      operationId: listLeaveTypes
+      responses:
+        "200":
+          description: Every leave type, in the version in force today.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveTypeList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/types/{leave_type_code}/versions:
+    post:
+      tags: [ leave ]
+      operationId: createLeaveTypeVersion
+      parameters:
+        - name: leave_type_code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveTypeVersionInput"
+        required: true
+      responses:
+        "201":
+          description: The new version (a law or policy change from its effective date).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveType"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/user-link:
+    put:
+      tags: [ people ]
+      operationId: linkEmployeeUser
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserLinkInput"
+        required: true
+      responses:
+        "200":
+          description: The employee's own user in this company (null = none).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserLink"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/tenancy/company-profile:
     get:
       tags: [tenancy]
@@ -1936,6 +2290,60 @@ components:
         startLogin). Such requests must also send the web app's Origin. Missing or wrong: 403.
   schemas:
     # --- operational -------------------------------------------------------------------------
+    BalanceAdjustmentInput:
+      type: object
+      description: |-
+        Add (or with a negative value, remove) days to an ACCRUAL balance — e.g. the opening balance
+        carried over from the previous system.
+      required: [ leave_type_code, days_x100 ]
+      properties:
+        days_x100:
+          type: integer
+          format: int64
+          description: Hundredths of a day, not 0, at most ±36600.
+        leave_type_code:
+          type: string
+      additionalProperties: false
+    BalanceList:
+      type: object
+      required: [ employee_id, as_of, items ]
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+        employee_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveBalance"
+    BalanceRule:
+      type: string
+      description: How a type's balance works.
+      enum: [ ACCRUAL, SICK_TIERS, NONE ]
+    DayCount:
+      type: string
+      description: Which days of a leave count.
+      enum: [ CALENDAR, WORKING ]
+    DayCountResult:
+      type: object
+      description: How many days a leave of a type counts.
+      required: [ leave_type_code, day_count, calendar_days, working_days, days ]
+      properties:
+        calendar_days:
+          type: integer
+          format: int64
+        day_count:
+          $ref: "#/components/schemas/DayCount"
+        days:
+          type: integer
+          format: int64
+          description: The days this type counts (calendar or working days).
+        leave_type_code:
+          type: string
+        working_days:
+          type: integer
+          format: int64
     HealthResponse:
       type: object
       required: [status, version, database]
@@ -2010,11 +2418,289 @@ components:
           type: string
 
     # --- wire conventions (see info.description) ---------------------------------------------
+    Holiday:
+      type: object
+      required: [ id, holiday_date, code, name_ar, name_en ]
+      properties:
+        code:
+          type: string
+          description: e.g. `EID_AL_FITR`, `NATIONAL_DAY`.
+        holiday_date:
+          $ref: "#/components/schemas/CivilDate"
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    HolidayInput:
+      type: object
+      required: [ holiday_date, code, name_ar, name_en ]
+      properties:
+        code:
+          type: string
+          description: "`^[A-Z][A-Z0-9_]{0,40}$`."
+        holiday_date:
+          $ref: "#/components/schemas/CivilDate"
+        name_ar:
+          type: string
+        name_en:
+          type: string
+      additionalProperties: false
+    HolidayList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Holiday"
+    LeaveBalance:
+      type: object
+      required: [ leave_type_code, balance_rule, entitled_x100, adjustment_x100, used_x100, pending_x100, available_x100 ]
+      properties:
+        adjustment_x100:
+          type: integer
+          format: int64
+          description: Manual adjustments (opening balance, corrections).
+        available_x100:
+          type: integer
+          format: int64
+          description: entitled + adjustment − used − pending (may be negative after a correction).
+        balance_rule:
+          $ref: "#/components/schemas/BalanceRule"
+        entitled_x100:
+          type: integer
+          format: int64
+          description: "Hundredths of a day: accrued (ACCRUAL) or the tier total (SICK_TIERS)."
+        leave_type_code:
+          type: string
+        pending_x100:
+          type: integer
+          format: int64
+          description: Days of PENDING requests.
+        used_x100:
+          type: integer
+          format: int64
+          description: APPROVED days.
+    LeaveRequest:
+      type: object
+      required: [ id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, status, approval_request_id, requested_by_membership_id, note, decided_at, created_at ]
+      properties:
+        approval_request_id:
+          type: [ string, "null" ]
+          format: uuid
+          description: The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        days:
+          type: integer
+          format: int32
+          description: Counted days (calendar or working days per the type).
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+        id:
+          type: string
+          format: uuid
+        leave_type_code:
+          type: string
+        leave_type_id:
+          type: string
+          format: uuid
+          description: The type version the request was counted with.
+        note:
+          type: [ string, "null" ]
+        pay_breakdown:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayTier"
+          description: How the days are paid (sick tiers; one entry for other types).
+        requested_by_membership_id:
+          type: [ string, "null" ]
+          format: uuid
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        status:
+          $ref: "#/components/schemas/LeaveStatus"
+    LeaveRequestInput:
+      type: object
+      description: A new leave request.
+      required: [ leave_type_code, start_date, end_date ]
+      properties:
+        employee_id:
+          type: [ string, "null" ]
+          format: uuid
+          description: The employee; omit for yourself (your user must be linked to an employee).
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: Inclusive; start to end spans at most 366 days.
+        leave_type_code:
+          type: string
+        note:
+          type: [ string, "null" ]
+          description: Up to 500 characters.
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+      additionalProperties: false
+    LeaveRequestPage:
+      type: object
+      required: [ items, page ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveRequest"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    LeaveStatus:
+      type: string
+      enum: [ PENDING, APPROVED, REJECTED, CANCELLED ]
+    LeaveType:
+      type: object
+      description: |-
+        A leave type version. The listing shows the version in force today (or, for a type whose
+        first version starts later, that one).
+      required: [ id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, min_service_days, gender ]
+      properties:
+        annual_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: "ACCRUAL: days per year of service."
+        annual_days_after:
+          type: [ integer, "null" ]
+          format: int32
+          description: "ACCRUAL: days per year from `threshold_years` of service on."
+        balance_rule:
+          $ref: "#/components/schemas/BalanceRule"
+        code:
+          type: string
+        day_count:
+          $ref: "#/components/schemas/DayCount"
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        enabled:
+          type: boolean
+        gender:
+          type: [ string, "null" ]
+          description: "`MALE` / `FEMALE` when only one may take it."
+        id:
+          type: string
+          format: uuid
+        max_days:
+          type: [ integer, "null" ]
+          format: int32
+        min_days:
+          type: [ integer, "null" ]
+          format: int32
+        min_service_days:
+          type: integer
+          format: int32
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        once_per_employment:
+          type: boolean
+        pay_bp:
+          type: integer
+          format: int32
+          description: Pay of the other types in basis points (10000 = full pay, 0 = unpaid).
+        pay_tiers:
+          type: [ array, "null" ]
+          items:
+            $ref: "#/components/schemas/PayTier"
+          description: "SICK_TIERS: consecutive pay tiers within a rolling year."
+        threshold_years:
+          type: [ integer, "null" ]
+          format: int32
+    LeaveTypeList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveType"
+    LeaveTypeVersionInput:
+      type: object
+      description: A new version of a leave type (a law or policy change from `effective_from` on).
+      required: [ effective_from, name_ar, name_en, enabled, balance_rule, day_count, pay_bp, once_per_employment, min_service_days ]
+      properties:
+        annual_days:
+          type: [ integer, "null" ]
+          format: int32
+        annual_days_after:
+          type: [ integer, "null" ]
+          format: int32
+        balance_rule:
+          $ref: "#/components/schemas/BalanceRule"
+        day_count:
+          $ref: "#/components/schemas/DayCount"
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        enabled:
+          type: boolean
+        gender:
+          type: [ string, "null" ]
+        max_days:
+          type: [ integer, "null" ]
+          format: int32
+        min_days:
+          type: [ integer, "null" ]
+          format: int32
+        min_service_days:
+          type: integer
+          format: int32
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        once_per_employment:
+          type: boolean
+        pay_bp:
+          type: integer
+          format: int32
+        pay_tiers:
+          type: [ array, "null" ]
+          items:
+            $ref: "#/components/schemas/PayTier"
+        threshold_years:
+          type: [ integer, "null" ]
+          format: int32
+      additionalProperties: false
     Money:
       type: integer
       format: int64
       description: Amount in halalas (1 SAR = 100 halalas), signed 64-bit integer. Never a decimal.
       examples: [150050]
+    MyLeave:
+      type: object
+      description: The caller's own employee record, if his user is linked to one.
+      required: [ employee_id ]
+      properties:
+        employee_id:
+          type: [ string, "null" ]
+          format: uuid
+    PayTier:
+      type: object
+      description: "`days` paid at `pay_bp` (10000 = full pay)."
+      required: [ days, pay_bp ]
+      properties:
+        days:
+          type: integer
+          format: int32
+        pay_bp:
+          type: integer
+          format: int32
+      additionalProperties: false
     Timestamp:
       type: string
       format: date-time
@@ -2244,6 +2930,26 @@ components:
       type: string
       description: Screen group of a setting.
       enum: [GENERAL, DATES, WORK_DAYS, SECURITY]
+    UserLink:
+      type: object
+      required: [ employee_id, membership_id ]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        membership_id:
+          type: [ string, "null" ]
+          format: uuid
+    UserLinkInput:
+      type: object
+      description: Link (or with `null`, unlink) the employee's own user in this company.
+      required: [ membership_id ]
+      properties:
+        membership_id:
+          type: [ string, "null" ]
+          format: uuid
+          description: A membership of this company (`/v1/platform/users`); null removes the link.
+      additionalProperties: false
     ValueType:
       type: string
       description: JSON shape of a setting value (STRING_LIST / INTEGER_LIST are arrays).

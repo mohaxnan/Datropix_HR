@@ -1,0 +1,630 @@
+//! Leave requests. Submit writes the leave row AND its approvals request (type `leave`, subject =
+//! the employee, entity = the leave row) in ONE transaction; the approvals engine then runs the
+//! chain, and its outbox events come back through [`crate::decision`].
+//!
+//! Checks on submit, in this order: permission (self, or on behalf + scope on the employee), type
+//! version in force on the start date and enabled, employment (active, dates inside it), gender,
+//! minimum service, counted days > 0, per-request min / max, once per employment, no overlap with
+//! a PENDING / APPROVED request, then the balance (annual) or the sick tiers. A per-employee
+//! advisory lock serializes concurrent submits of one employee.
+
+use access::Caller;
+use approvals::requests::SubmitInput;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{DateTime, NaiveDate, Utc};
+use db::TenantTx;
+use kernel::{AppError, CivilDate, ErrorCode, PageInfo, PageRequest, Timestamp};
+use people::directory::EmployeeFacts;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::balances::{balance_of, days_with_status, sick_window};
+use crate::law::{self, BalanceRule, DayCount, PayTier};
+use crate::types::{LeaveType, version_at};
+use crate::{
+    APPROVAL_TYPE_CODE, LEAVE_READ, Leave, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF, ensure_setup,
+    field_error, invalid, is_type_code, query_failed, require_on_employee,
+};
+
+pub const REQUEST_SUBMITTED: Action = Action::new("leave.request.submit");
+/// Longest request: one year (inclusive span of 366 days).
+pub const MAX_SPAN_DAYS: i64 = 366;
+const MAX_NOTE: usize = 500;
+/// Class key (first half) of the per-employee submit lock; the second half hashes the employee id.
+const SUBMIT_LOCK_CLASS: i32 = 0x1ea7_0001;
+
+macro_rules! request_columns {
+    () => {
+        "id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, status, \
+         approval_request_id, requested_by_membership_id, note, decided_at, created_at"
+    };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LeaveStatus {
+    /// In approval (or returned to the requester for changes).
+    Pending,
+    Approved,
+    Rejected,
+    Cancelled,
+}
+
+impl LeaveStatus {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            LeaveStatus::Pending => "PENDING",
+            LeaveStatus::Approved => "APPROVED",
+            LeaveStatus::Rejected => "REJECTED",
+            LeaveStatus::Cancelled => "CANCELLED",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "PENDING" => Some(LeaveStatus::Pending),
+            "APPROVED" => Some(LeaveStatus::Approved),
+            "REJECTED" => Some(LeaveStatus::Rejected),
+            "CANCELLED" => Some(LeaveStatus::Cancelled),
+            _ => None,
+        }
+    }
+}
+
+/// A new leave request.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LeaveRequestInput {
+    /// The employee; omit for yourself (your user must be linked to an employee).
+    pub employee_id: Option<Uuid>,
+    pub leave_type_code: String,
+    pub start_date: CivilDate,
+    /// Inclusive; start to end spans at most 366 days.
+    pub end_date: CivilDate,
+    /// Up to 500 characters.
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LeaveRequest {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    /// The type version the request was counted with.
+    pub leave_type_id: Uuid,
+    pub leave_type_code: String,
+    pub start_date: CivilDate,
+    pub end_date: CivilDate,
+    /// Counted days (calendar or working days per the type).
+    pub days: i32,
+    /// How the days are paid (sick tiers; one entry for other types).
+    pub pay_breakdown: Vec<PayTier>,
+    pub status: LeaveStatus,
+    /// The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub approval_request_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub requested_by_membership_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub note: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub decided_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LeaveRequestPage {
+    pub items: Vec<LeaveRequest>,
+    pub page: PageInfo,
+}
+
+/// The list filter.
+#[derive(Debug, Clone, Default)]
+pub struct RequestFilter {
+    /// One employee (scope-checked); omit for the whole company (needs company-wide `leave.read`)
+    /// — without it, your own requests.
+    pub employee_id: Option<Uuid>,
+    pub status: Option<LeaveStatus>,
+}
+
+/// How many days a leave of a type counts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DayCountResult {
+    pub leave_type_code: String,
+    pub day_count: DayCount,
+    pub calendar_days: i64,
+    pub working_days: i64,
+    /// The days this type counts (calendar or working days).
+    pub days: i64,
+}
+
+/// The caller's own employee record, if his user is linked to one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MyLeave {
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub employee_id: Option<Uuid>,
+}
+
+// --- submit ---------------------------------------------------------------------------------------
+
+/// Self: `leave.request.submit`; for another employee: `leave.request.submit_on_behalf` with a
+/// scope covering him. The approvals permissions apply as well (the request runs there). Audited.
+pub async fn submit(
+    leave: &Leave,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &LeaveRequestInput,
+) -> Result<LeaveRequest, AppError> {
+    let (start, end) = (input.start_date.as_naive(), input.end_date.as_naive());
+    let mut problems = Vec::new();
+    if end < start {
+        problems.push(field_error("end_date", "BEFORE_START_DATE"));
+    } else if law::calendar_days(start, end) > MAX_SPAN_DAYS {
+        problems.push(field_error("end_date", "SPAN_TOO_LONG"));
+    }
+    let note = input
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty());
+    if note.is_some_and(|n| n.chars().count() > MAX_NOTE) {
+        problems.push(field_error("note", "TOO_LONG"));
+    }
+    if !is_type_code(&input.leave_type_code) {
+        problems.push(field_error("leave_type_code", "NOT_FOUND"));
+    }
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+
+    let mut tx = leave
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    ensure_setup(&mut tx).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
+        .bind(SUBMIT_LOCK_CLASS)
+        .bind(employee.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("lock employee leave"))?;
+
+    let leave_type = version_at(&mut tx, &input.leave_type_code, start)
+        .await?
+        .filter(|t| t.enabled)
+        .ok_or_else(|| invalid("leave_type_code", "NOT_FOUND"))?;
+    check_employment(&employee, &leave_type, start, end)?;
+    let days = counted_days(&mut tx, leave_type.day_count, start, end)
+        .await?
+        .days;
+    if days == 0 {
+        return Err(invalid("end_date", "NO_LEAVE_DAYS"));
+    }
+    if leave_type.min_days.is_some_and(|min| days < i64::from(min)) {
+        return Err(invalid("end_date", "BELOW_MIN_DAYS"));
+    }
+    if leave_type.max_days.is_some_and(|max| days > i64::from(max)) {
+        return Err(invalid("end_date", "ABOVE_MAX_DAYS"));
+    }
+    if leave_type.once_per_employment
+        && taken_before(&mut tx, employee.id, &leave_type.code).await?
+    {
+        return Err(invalid("leave_type_code", "ALREADY_TAKEN"));
+    }
+    if overlaps(&mut tx, employee.id, start, end).await? {
+        return Err(AppError {
+            code: ErrorCode::Conflict,
+            message: "The employee already has leave in these dates.".to_owned(),
+            details: vec![field_error("start_date", "OVERLAPS")],
+        });
+    }
+    let pay_breakdown = pay_of(&mut tx, &employee, &leave_type, start, days).await?;
+    let days = i32::try_from(days).map_err(|_| AppError::internal())?;
+
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, requested_by_membership_id, note) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee.id)
+    .bind(leave_type.id)
+    .bind(&leave_type.code)
+    .bind(start)
+    .bind(end)
+    .bind(days)
+    .bind(serde_json::to_value(&pay_breakdown).map_err(|_| AppError::internal())?)
+    .bind(caller.principal.membership_id)
+    .bind(note)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("insert leave request"))?;
+    let approval = approvals::requests::submit_in(
+        &leave.approvals,
+        &mut tx,
+        caller,
+        meta,
+        &SubmitInput {
+            request_type_code: APPROVAL_TYPE_CODE.to_owned(),
+            subject_ref: Some(employee.id),
+            entity_ref: Some(id),
+            facts: Some(json!({ "leave_type_code": leave_type.code, "days": days })),
+        },
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE leave_requests SET approval_request_id = $3 WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(approval.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("link approval request"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: REQUEST_SUBMITTED,
+            entity_type: "leave_request",
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({
+                "employee_id": employee.id, "leave_type_code": leave_type.code,
+                "start_date": input.start_date, "end_date": input.end_date, "days": days,
+                "approval_request_id": approval.id,
+            })),
+        },
+    )
+    .await?;
+    let created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// The employee the request is for, with the permission checked.
+async fn resolve_employee(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee_id: Option<Uuid>,
+) -> Result<EmployeeFacts, AppError> {
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    match employee_id {
+        Some(id) if Some(id) != own => {
+            require_on_employee(tx, caller, REQUEST_SUBMIT_ON_BEHALF, id).await
+        }
+        _ => {
+            caller.grants(tx, REQUEST_SUBMIT).await?;
+            let own = own.ok_or_else(|| invalid("employee_id", "NOT_LINKED"))?;
+            people::directory::employee_facts(tx, own)
+                .await?
+                .ok_or_else(AppError::internal)
+        }
+    }
+}
+
+fn check_employment(
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    start: NaiveDate,
+    end: NaiveDate,
+) -> Result<(), AppError> {
+    if !employee.active {
+        return Err(invalid("employee_id", "INACTIVE"));
+    }
+    if start < employee.hire_date {
+        return Err(invalid("start_date", "BEFORE_HIRE_DATE"));
+    }
+    if employee.end_date.is_some_and(|last| end > last) {
+        return Err(invalid("end_date", "AFTER_EMPLOYMENT_END"));
+    }
+    if leave_type
+        .gender
+        .as_deref()
+        .is_some_and(|gender| gender != employee.gender)
+    {
+        return Err(invalid("leave_type_code", "NOT_ELIGIBLE"));
+    }
+    if (start - employee.hire_date).num_days() < i64::from(leave_type.min_service_days) {
+        return Err(invalid("leave_type_code", "SERVICE_TOO_SHORT"));
+    }
+    Ok(())
+}
+
+/// Counted days of `start..=end` (weekend from the company settings, holidays from the table).
+pub(crate) async fn counted_days(
+    tx: &mut TenantTx,
+    day_count: DayCount,
+    start: NaiveDate,
+    end: NaiveDate,
+) -> Result<CountedDays, AppError> {
+    let settings = tenancy::current_settings(tx).await?;
+    let holidays = crate::holidays::dates_between(tx, start, end).await?;
+    let calendar = law::calendar_days(start, end);
+    let working = law::working_days(start, end, &settings.weekend_days, &holidays);
+    let days = match day_count {
+        DayCount::Calendar => calendar,
+        DayCount::Working => working,
+    };
+    Ok(CountedDays {
+        calendar,
+        working,
+        days,
+    })
+}
+
+pub(crate) struct CountedDays {
+    pub calendar: i64,
+    pub working: i64,
+    pub days: i64,
+}
+
+async fn taken_before(tx: &mut TenantTx, employee_id: Uuid, code: &str) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM leave_requests WHERE tenant_id = $1 AND employee_id = $2 \
+         AND leave_type_code = $3 AND status IN ('PENDING', 'APPROVED'))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(code)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check leave taken"))
+}
+
+async fn overlaps(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    start: NaiveDate,
+    end: NaiveDate,
+) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM leave_requests WHERE tenant_id = $1 AND employee_id = $2 \
+         AND status IN ('PENDING', 'APPROVED') AND start_date <= $4 AND end_date >= $3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(start)
+    .bind(end)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check leave overlap"))
+}
+
+/// The balance check and the pay breakdown.
+async fn pay_of(
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    start: NaiveDate,
+    days: i64,
+) -> Result<Vec<PayTier>, AppError> {
+    let insufficient = || invalid("leave_type_code", "INSUFFICIENT_BALANCE");
+    match leave_type.balance_rule {
+        BalanceRule::Accrual => {
+            let balance = balance_of(tx, employee, leave_type, start).await?;
+            if balance.available_x100 < days * 100 {
+                return Err(insufficient());
+            }
+            Ok(vec![PayTier {
+                days: i32::try_from(days).map_err(|_| AppError::internal())?,
+                pay_bp: leave_type.pay_bp,
+            }])
+        }
+        BalanceRule::SickTiers => {
+            let window = Some(sick_window(start));
+            let used = days_with_status(tx, employee.id, &leave_type.code, "APPROVED", window)
+                .await?
+                + days_with_status(tx, employee.id, &leave_type.code, "PENDING", window).await?;
+            law::allocate_tiers(
+                leave_type.pay_tiers.as_deref().unwrap_or_default(),
+                used,
+                days,
+            )
+            .ok_or_else(insufficient)
+        }
+        BalanceRule::None => Ok(vec![PayTier {
+            days: i32::try_from(days).map_err(|_| AppError::internal())?,
+            pay_bp: leave_type.pay_bp,
+        }]),
+    }
+}
+
+// --- read -----------------------------------------------------------------------------------------
+
+/// Needs `leave.read` covering the employee. 404 for an unknown id.
+pub async fn get(leave: &Leave, caller: &Caller<'_>, id: Uuid) -> Result<LeaveRequest, AppError> {
+    let mut tx = leave
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, LEAVE_READ).await?;
+    let request = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    require_on_employee(&mut tx, caller, LEAVE_READ, request.employee_id).await?;
+    tx.commit().await?;
+    Ok(request)
+}
+
+/// Needs `leave.read`: on the employee when filtered; company-wide grant for the whole company;
+/// otherwise the caller's own requests. Newest start date first.
+pub async fn list(
+    leave: &Leave,
+    caller: &Caller<'_>,
+    filter: &RequestFilter,
+    page: &PageRequest,
+) -> Result<LeaveRequestPage, AppError> {
+    let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
+    let mut tx = leave
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let grants = caller.grants(&mut tx, LEAVE_READ).await?;
+    let employee = match filter.employee_id {
+        Some(id) => Some(
+            require_on_employee(&mut tx, caller, LEAVE_READ, id)
+                .await?
+                .id,
+        ),
+        None if grants.has_all() => None,
+        None => {
+            match people::directory::employee_of_membership(&mut tx, caller.principal.membership_id)
+                .await?
+            {
+                Some(own) => Some(own),
+                None => {
+                    tx.commit().await?;
+                    return Ok(LeaveRequestPage {
+                        items: Vec::new(),
+                        page: PageInfo::last(),
+                    });
+                }
+            }
+        }
+    };
+    let (after_date, after_id) = after.unzip();
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        request_columns!(),
+        " FROM leave_requests WHERE tenant_id = $1 \
+           AND ($2::uuid IS NULL OR employee_id = $2) AND ($3::text IS NULL OR status = $3) \
+           AND ($4::date IS NULL OR (start_date, id) < ($4, $5)) \
+         ORDER BY start_date DESC, id DESC LIMIT $6"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(filter.status.map(LeaveStatus::db_value))
+    .bind(after_date)
+    .bind(after_id)
+    .bind(i64::from(page.limit) + 1)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list leave requests"))?;
+    tx.commit().await?;
+    let mut items = rows
+        .iter()
+        .map(to_request)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("read leave request"))?;
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let page = if items.len() > limit {
+        items.truncate(limit);
+        match items.last() {
+            Some(last) => PageInfo::more(format!("{}_{}", last.start_date, last.id.simple()))
+                .map_err(|_| AppError::internal())?,
+            None => PageInfo::last(),
+        }
+    } else {
+        PageInfo::last()
+    };
+    Ok(LeaveRequestPage { items, page })
+}
+
+fn decode_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
+    let bad = || invalid("cursor", "INVALID_VALUE");
+    let (date, id) = cursor.split_once('_').ok_or_else(bad)?;
+    let date: CivilDate = date.parse().map_err(|_| bad())?;
+    Ok((date.as_naive(), Uuid::try_parse(id).map_err(|_| bad())?))
+}
+
+/// Needs `leave.read` (any scope). The days a leave of the type counts between two dates.
+pub async fn day_count(
+    leave: &Leave,
+    caller: &Caller<'_>,
+    leave_type_code: &str,
+    start: CivilDate,
+    end: CivilDate,
+) -> Result<DayCountResult, AppError> {
+    let (start, end) = (start.as_naive(), end.as_naive());
+    if end < start {
+        return Err(invalid("end_date", "BEFORE_START_DATE"));
+    }
+    if law::calendar_days(start, end) > MAX_SPAN_DAYS {
+        return Err(invalid("end_date", "SPAN_TOO_LONG"));
+    }
+    let mut tx = leave
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, LEAVE_READ).await?;
+    ensure_setup(&mut tx).await?;
+    let leave_type = if is_type_code(leave_type_code) {
+        version_at(&mut tx, leave_type_code, start).await?
+    } else {
+        None
+    }
+    .ok_or_else(|| invalid("leave_type_code", "NOT_FOUND"))?;
+    let counted = counted_days(&mut tx, leave_type.day_count, start, end).await?;
+    tx.commit().await?;
+    Ok(DayCountResult {
+        leave_type_code: leave_type.code,
+        day_count: leave_type.day_count,
+        calendar_days: counted.calendar,
+        working_days: counted.working,
+        days: counted.days,
+    })
+}
+
+/// Needs `leave.read` (any scope).
+pub async fn me(leave: &Leave, caller: &Caller<'_>) -> Result<MyLeave, AppError> {
+    let mut tx = leave
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, LEAVE_READ).await?;
+    let employee_id =
+        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
+    tx.commit().await?;
+    Ok(MyLeave { employee_id })
+}
+
+pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<LeaveRequest>, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        request_columns!(),
+        " FROM leave_requests WHERE tenant_id = $1 AND id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find leave request"))?;
+    row.as_ref()
+        .map(to_request)
+        .transpose()
+        .map_err(query_failed("read leave request"))
+}
+
+fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> {
+    let decode = |what: &str| sqlx::Error::Decode(format!("unknown {what}").into());
+    let status: String = row.try_get("status")?;
+    let breakdown: serde_json::Value = row.try_get("pay_breakdown")?;
+    let start: NaiveDate = row.try_get("start_date")?;
+    let end: NaiveDate = row.try_get("end_date")?;
+    let decided_at: Option<DateTime<Utc>> = row.try_get("decided_at")?;
+    let created_at: DateTime<Utc> = row.try_get("created_at")?;
+    Ok(LeaveRequest {
+        id: row.try_get("id")?,
+        employee_id: row.try_get("employee_id")?,
+        leave_type_id: row.try_get("leave_type_id")?,
+        leave_type_code: row.try_get("leave_type_code")?,
+        start_date: CivilDate::from_naive(start),
+        end_date: CivilDate::from_naive(end),
+        days: row.try_get("days")?,
+        pay_breakdown: serde_json::from_value(breakdown).map_err(|_| decode("pay breakdown"))?,
+        status: LeaveStatus::from_db(&status).ok_or_else(|| decode("status"))?,
+        approval_request_id: row.try_get("approval_request_id")?,
+        requested_by_membership_id: row.try_get("requested_by_membership_id")?,
+        note: row.try_get("note")?,
+        decided_at: decided_at.map(Timestamp::from_datetime),
+        created_at: Timestamp::from_datetime(created_at),
+    })
+}

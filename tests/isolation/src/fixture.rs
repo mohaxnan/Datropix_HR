@@ -42,6 +42,8 @@ pub struct Tenant {
     pub org_unit: Uuid,
     pub position: Uuid,
     pub employee: Uuid,
+    /// T-0118: a leave type (version) of this tenant (leave FK probes).
+    pub leave_type: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -298,6 +300,16 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("employee");
+    let leave_type: Uuid = sqlx::query_scalar(
+        "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
+         VALUES ($1, $2, DATE '2026-01-01', 'نوع', $3, 'NONE', 'CALENDAR') RETURNING id",
+    )
+    .bind(id)
+    .bind(format!("seed_{tag}"))
+    .bind(&marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("leave type");
     tx.commit().await.expect("commit roles");
 
     let mut tenant = Tenant {
@@ -316,6 +328,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         org_unit,
         position,
         employee,
+        leave_type,
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {

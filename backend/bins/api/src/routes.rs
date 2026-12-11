@@ -12,6 +12,7 @@ pub mod approvals;
 pub mod audit;
 pub mod auth;
 pub mod health;
+pub mod leave;
 pub mod people;
 pub mod roles;
 pub mod tenancy;
@@ -65,6 +66,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::audit::PERMISSIONS,
     ::approvals::PERMISSIONS,
     ::people::PERMISSIONS,
+    ::leave::PERMISSIONS,
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -122,6 +124,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(people::list_employees, people::create_employee))
         .routes(routes!(people::get_employee, people::update_employee))
         .routes(routes!(people::deactivate_employee))
+        .routes(routes!(people::link_employee_user))
         .routes(routes!(people::list_employment_events))
         .routes(routes!(people::list_documents, people::create_document))
         .routes(routes!(people::update_document, people::delete_document))
@@ -140,6 +143,19 @@ pub fn documented() -> OpenApiRouter<AppState> {
             people::update_position,
             people::delete_position
         ))
+        .routes(routes!(leave::list_leave_types))
+        .routes(routes!(leave::create_leave_type_version))
+        .routes(routes!(leave::list_holidays, leave::create_holiday))
+        .routes(routes!(leave::delete_holiday))
+        .routes(routes!(leave::list_leave_balances))
+        .routes(routes!(leave::adjust_leave_balance))
+        .routes(routes!(leave::get_my_leave))
+        .routes(routes!(leave::count_leave_days))
+        .routes(routes!(
+            leave::list_leave_requests,
+            leave::submit_leave_request
+        ))
+        .routes(routes!(leave::get_leave_request))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the
