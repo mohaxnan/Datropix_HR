@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 14] = [
+pub const TENANT_TABLES: [TenantTable; 17] = [
     TenantTable {
         name: "audit_events",
         insert: "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type) \
