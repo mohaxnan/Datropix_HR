@@ -36,7 +36,7 @@ leave year (default 30), applied by the accrual, visible on the balance.
 - D4 A negative balance is never raised; only positive days above the cap are cut. Cap 0 = nothing carried.
 
 ## Evidence
-See the T-0119 card evidence (one test run on the stacked tip, which contains this branch unchanged).
+One test run on the stacked T-0119 tip (contains this branch unchanged): workspace 431 tests 0 failed, incl. `law::tests::carry_over_cap_cuts_at_each_service_year_end`, `annual_leave_runs_through_manager_then_hr_and_deducts_the_balance` (asserts `forfeited_x100`), tenancy setting cases; clippy -D warnings clean; contracts check OK (LeaveBalance + SettingGroup match the server).
 
 ## Log
 - 2026-12-11 claude-backend: card created + claimed; built in worktree `.claude/worktrees/backend-t0119`
