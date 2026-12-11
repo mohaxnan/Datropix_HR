@@ -3,16 +3,17 @@
 //! The fake serves the three endpoints the crate calls — token (authorization code with PKCE
 //! check, client credentials), JWKS, Admin API session delete — over real HTTP on 127.0.0.1, so the
 //! crate's real client is exercised. Synthetic values only.
+//!
+//! No axum `Router`, `Json` or `Path` (banned outside the api by backend/clippy.toml): one
+//! handler dispatches on method + path and writes the JSON bodies itself.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-// A fake Keycloak, not the api: it answers like Keycloak, with axum's plain Json.
-#![allow(clippy::disallowed_types)]
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use axum::Router;
-use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Request, State};
+use axum::handler::Handler;
+use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -139,12 +140,14 @@ impl FakeKeycloak {
         let jwks = Arc::new(Mutex::new(vec![key.jwk()]));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let app = router(Shared {
+        let app = dispatch.with_state(Shared {
             state: Arc::clone(&state),
             jwks: Arc::clone(&jwks),
         });
         tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
+            axum::serve(listener, app.into_make_service())
+                .await
+                .unwrap();
         });
         FakeKeycloak {
             issuer: Url::parse(&format!("http://127.0.0.1:{port}/realms/{REALM}")).unwrap(),
@@ -259,29 +262,47 @@ struct Shared {
     jwks: Arc<Mutex<Vec<Value>>>,
 }
 
-#[allow(clippy::disallowed_methods)] // A fake server, not the api: no OpenAPI registration.
-fn router(shared: Shared) -> Router {
-    let realm = format!("/realms/{REALM}");
-    Router::new()
-        .route(
-            &format!("{realm}/protocol/openid-connect/certs"),
-            axum::routing::get(certs),
-        )
-        .route(
-            &format!("{realm}/protocol/openid-connect/token"),
-            axum::routing::post(token),
-        )
-        .route(
-            &format!("/admin/realms/{REALM}/sessions/{{sid}}"),
-            axum::routing::delete(delete_session),
-        )
-        .with_state(shared)
+/// The whole fake: routes on method + path (the three endpoints), 404 for anything else.
+async fn dispatch(State(shared): State<Shared>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let path = parts.uri.path();
+    let oidc = format!("/realms/{REALM}/protocol/openid-connect");
+    let sessions = format!("/admin/realms/{REALM}/sessions/");
+    if parts.method == Method::GET && path == format!("{oidc}/certs") {
+        return certs(&shared);
+    }
+    if parts.method == Method::POST && path == format!("{oidc}/token") {
+        let body = axum::body::to_bytes(body, 64 * 1024).await.unwrap();
+        return token(&shared, &parts.headers, &body);
+    }
+    if parts.method == Method::DELETE
+        && let Some(segment) = path.strip_prefix(&sessions)
+        && !segment.is_empty()
+        && !segment.contains('/')
+    {
+        let sid = percent_encoding::percent_decode_str(segment)
+            .decode_utf8()
+            .unwrap()
+            .into_owned();
+        return delete_session(&shared, &parts.headers, sid);
+    }
+    StatusCode::NOT_FOUND.into_response()
 }
 
-async fn certs(State(shared): State<Shared>) -> Response {
+/// A JSON body, as Keycloak sends it.
+fn json_response(status: StatusCode, body: &Value) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        body.to_string(),
+    )
+        .into_response()
+}
+
+fn certs(shared: &Shared) -> Response {
     shared.state.lock().unwrap().jwks_fetches += 1;
     let keys = shared.jwks.lock().unwrap().clone();
-    axum::Json(json!({ "keys": keys })).into_response()
+    json_response(StatusCode::OK, &json!({ "keys": keys }))
 }
 
 /// `client_secret_basic`: both parts are form-urlencoded before base64 (RFC 6749 §2.3.1).
@@ -300,16 +321,12 @@ fn basic_client(headers: &HeaderMap) -> Option<(String, String)> {
 
 /// An OAuth error answer, as Keycloak sends it.
 fn oauth_error(status: StatusCode, error: &str) -> Response {
-    (status, axum::Json(json!({ "error": error }))).into_response()
+    json_response(status, &json!({ "error": error }))
 }
 
-async fn token(
-    State(shared): State<Shared>,
-    headers: HeaderMap,
-    body: axum::body::Bytes,
-) -> Response {
-    let form: HashMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
-    let client = basic_client(&headers);
+fn token(shared: &Shared, headers: &HeaderMap, body: &[u8]) -> Response {
+    let form: HashMap<String, String> = url::form_urlencoded::parse(body).into_owned().collect();
+    let client = basic_client(headers);
     match form.get("grant_type").map(String::as_str) {
         Some("authorization_code") => {
             if client != Some((LOGIN_CLIENT.into(), LOGIN_SECRET.into())) {
@@ -332,35 +349,35 @@ async fn token(
             if !verifier_ok {
                 return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant");
             }
-            axum::Json(json!({
-                "id_token": pending.id_token,
-                "access_token": "synthetic-access-token-never-used",
-                "token_type": "Bearer",
-                "expires_in": 300,
-            }))
-            .into_response()
+            json_response(
+                StatusCode::OK,
+                &json!({
+                    "id_token": pending.id_token,
+                    "access_token": "synthetic-access-token-never-used",
+                    "token_type": "Bearer",
+                    "expires_in": 300,
+                }),
+            )
         }
         Some("client_credentials") => {
             if client != Some((PROVISIONING_CLIENT.into(), PROVISIONING_SECRET.into())) {
                 return oauth_error(StatusCode::UNAUTHORIZED, "invalid_client");
             }
             shared.state.lock().unwrap().admin_tokens_issued += 1;
-            axum::Json(json!({
-                "access_token": "synthetic-admin-token",
-                "token_type": "Bearer",
-                "expires_in": 300,
-            }))
-            .into_response()
+            json_response(
+                StatusCode::OK,
+                &json!({
+                    "access_token": "synthetic-admin-token",
+                    "token_type": "Bearer",
+                    "expires_in": 300,
+                }),
+            )
         }
         _ => oauth_error(StatusCode::BAD_REQUEST, "unsupported_grant_type"),
     }
 }
 
-async fn delete_session(
-    State(shared): State<Shared>,
-    headers: HeaderMap,
-    Path(sid): Path<String>,
-) -> Response {
+fn delete_session(shared: &Shared, headers: &HeaderMap, sid: String) -> Response {
     if headers.get("authorization").and_then(|v| v.to_str().ok())
         != Some("Bearer synthetic-admin-token")
     {

@@ -11,7 +11,7 @@ publish.workspace = true
 # Derives utoipa schemas for the DTOs used in the published API contract.
 openapi = ["dep:utoipa", "kernel/openapi"]
 # Test helpers: a fake Keycloak (token endpoint, JWKS, Admin API) that signs ES256 tokens.
-test-util = ["dep:axum"]
+test-util = ["dep:axum", "dep:percent-encoding"]
 
 [dependencies]
 access = { workspace = true }
@@ -29,6 +29,8 @@ openidconnect = { version = "4.1.0", default-features = false, features = ["reqw
 reqwest = { version = "0.12.24", default-features = false, features = ["rustls-tls", "json"] }
 # SHA-256 and the CSPRNG of our session / CSRF tokens (and the ES256 test keys). Already in the tree.
 ring = "0.17.14"
+# test-util only: decodes the session id path segment in the fake Admin API. Already in the tree (url).
+percent-encoding = { version = "2.3.2", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
