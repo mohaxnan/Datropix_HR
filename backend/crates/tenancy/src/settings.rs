@@ -39,6 +39,7 @@ pub enum SettingGroup {
     Dates,
     WorkDays,
     Security,
+    Leave,
     /// Company profile values: changed through the company-profile endpoint, not listed here.
     #[serde(skip)]
     Company,
@@ -101,11 +102,15 @@ pub const SESSION_IDLE_MINUTES: &str = "security.session_idle_minutes";
 pub const SESSION_ABSOLUTE_MINUTES: &str = "security.session_absolute_minutes";
 pub const MFA_POLICY: &str = "security.mfa_policy";
 pub const PASSWORD_MIN_LENGTH: &str = "security.password_min_length";
+/// Most annual-leave days carried into the next service year (card T-0118b); above it is forfeited.
+pub const ANNUAL_CARRY_OVER_MAX_DAYS: &str = "leave.annual_carry_over_max_days";
+/// 0 (nothing carried) to 366 days.
+pub const ANNUAL_CARRY_OVER_MAX_DAYS_RANGE: (i64, i64) = (0, 366);
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
 pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
 
 /// Every known setting, in display order.
-pub const SETTINGS: [SettingDef; 14] = [
+pub const SETTINGS: [SettingDef; 15] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -197,6 +202,16 @@ pub const SETTINGS: [SettingDef; 14] = [
         check: |v| int_in(v, 12, 128),
     },
     SettingDef {
+        key: ANNUAL_CARRY_OVER_MAX_DAYS,
+        group: SettingGroup::Leave,
+        value_type: ValueType::Integer,
+        default: || json!(30),
+        check: |v| {
+            let (min, max) = ANNUAL_CARRY_OVER_MAX_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
         key: COMPANY_DISPLAY_NAME_AR,
         group: SettingGroup::Company,
         value_type: ValueType::String,
@@ -254,6 +269,8 @@ pub struct CompanySettings {
     pub session_absolute_minutes: u32,
     pub mfa_policy: MfaPolicy,
     pub password_min_length: u32,
+    /// Annual-leave days that may be carried into the next service year.
+    pub annual_carry_over_max_days: u32,
 }
 
 /// The typed company settings of the transaction's tenant, defaults filled in.
@@ -293,6 +310,7 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
             _ => MfaPolicy::Admins,
         },
         password_min_length: minutes(PASSWORD_MIN_LENGTH),
+        annual_carry_over_max_days: minutes(ANNUAL_CARRY_OVER_MAX_DAYS),
     })
 }
 
@@ -696,7 +714,11 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 16] = [
+        let cases: [(&str, Value, Result<(), &str>); 20] = [
+            (ANNUAL_CARRY_OVER_MAX_DAYS, json!(0), Ok(())),
+            (ANNUAL_CARRY_OVER_MAX_DAYS, json!(366), Ok(())),
+            (ANNUAL_CARRY_OVER_MAX_DAYS, json!(367), Err("OUT_OF_RANGE")),
+            (ANNUAL_CARRY_OVER_MAX_DAYS, json!(-1), Err("OUT_OF_RANGE")),
             (TIMEZONE, json!("Asia/Riyadh"), Ok(())),
             (TIMEZONE, json!("America/Argentina/Buenos_Aires"), Ok(())),
             (TIMEZONE, json!("riyadh"), Err("INVALID_VALUE")),
