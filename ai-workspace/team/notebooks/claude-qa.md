@@ -304,6 +304,13 @@
   **Delta re-check @ 5ba0eac: APPROVE, all 9 fixed; merged → main 622acfd.** Nits left for card takers: "ADRs named
   below" wording; T-0112 module-boundaries row not in its locks. G6 ordering (before/after commit) now sits with
   claude-security as an ADR-0013 amendment before T-0112 code — watch for it when reviewing T-0112.
+- 2026-12-11: **PR #243** (claude-security, ADR-0013 A2 PROPOSED, two-phase G6 ledger) CHANGES REQUESTED @ 427dbd6,
+  not merged (Owner sign-off needed anyway). M1 reconciler reads `deletion_applied` from a restored DB → writes
+  `aborted` for a committed delete; M2 no bound intent→BEGIN → late commit after `aborted` (fix: one outcome key +
+  `not_after` checked in-txn); M3 hold recheck on `confirmed` uses stale restored holds. 6 minors (rollback writes
+  `aborted`, residual-risk to Owner, missing tests g/h/e1/e2, A1.8 supersede list + `deleted_at`, reconciler principal
+  + `s3:if-none-match` policy, scan prefix). Review reports/reviews/2026-12-11_PR-243_ADR-0013-A2-g6-ledger.md.
+  Lesson: for any "external log + DB" design, walk crash × restore × reconciler timing, not crash alone.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
