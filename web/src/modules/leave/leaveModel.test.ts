@@ -1,0 +1,175 @@
+import { describe, expect, it } from 'vitest';
+import {
+  EMPTY_LEAVE_FORM,
+  convertTyped,
+  formatDaysX100,
+  monthDays,
+  monthRange,
+  parseDaysX100,
+  requestableTypes,
+  serverFieldErrors,
+  shiftMonth,
+  toCivil,
+  toLeaveRequestInput,
+  toTypeVersionInput,
+  typeToVersionValues,
+  validateAdjust,
+  validateHoliday,
+  validateLeaveForm,
+  validateTypeVersion,
+  weekday,
+} from './leaveModel';
+import { defaultLeaveTypes } from '@/mocks/leaveHandlers';
+import { calendarRows } from './TeamCalendarPage';
+import type { LeaveRequest } from './leaveTypes';
+
+describe('days in hundredths', () => {
+  it('formats and parses whole, half and negative days (Arabic digits too)', () => {
+    expect(formatDaysX100(2100)).toBe('21');
+    expect(formatDaysX100(1250)).toBe('12.5');
+    expect(formatDaysX100(-325)).toBe('-3.25');
+    expect(formatDaysX100(7)).toBe('0.07');
+    expect(parseDaysX100('2.5')).toBe(250);
+    expect(parseDaysX100('-1')).toBe(-100);
+    expect(parseDaysX100('٣')).toBe(300);
+    expect(parseDaysX100('1.234')).toBeNull();
+    expect(parseDaysX100('abc')).toBeNull();
+  });
+
+  it('validates an adjustment: required, a number, not zero, at most 366 days', () => {
+    expect(validateAdjust({ leave_type_code: '', days: '' })).toEqual({
+      leave_type_code: 'leave:form.required',
+      days: 'leave:form.required',
+    });
+    expect(validateAdjust({ leave_type_code: 'ANNUAL', days: '0' }).days).toBe('leave:adjust.daysRange');
+    expect(validateAdjust({ leave_type_code: 'ANNUAL', days: '400' }).days).toBe('leave:adjust.daysRange');
+    expect(validateAdjust({ leave_type_code: 'ANNUAL', days: 'x' }).days).toBe('leave:adjust.daysInvalid');
+    expect(validateAdjust({ leave_type_code: 'ANNUAL', days: '-2.5' })).toEqual({});
+  });
+});
+
+describe('request form', () => {
+  it('reads Gregorian and Hijri dates and converts between them', () => {
+    expect(toCivil('2027-03-07', 'GREGORIAN')).toBe('2027-03-07');
+    expect(toCivil('2027-02-30', 'GREGORIAN')).toBeNull();
+    const hijri = convertTyped('2027-03-07', 'GREGORIAN', 'HIJRI');
+    expect(hijri).toMatch(/^1448-09-\d\d$/);
+    expect(toCivil(hijri, 'HIJRI')).toBe('2027-03-07');
+    expect(convertTyped(hijri, 'HIJRI', 'GREGORIAN')).toBe('2027-03-07');
+    expect(convertTyped('oops', 'GREGORIAN', 'HIJRI')).toBe('oops');
+  });
+
+  it('checks required fields, order, length and the note', () => {
+    expect(validateLeaveForm(EMPTY_LEAVE_FORM)).toEqual({
+      leave_type_code: 'leave:form.required',
+      start_date: 'leave:form.required',
+      end_date: 'leave:form.required',
+    });
+    const base = { ...EMPTY_LEAVE_FORM, leave_type_code: 'ANNUAL', start_date: '2027-03-10', end_date: '2027-03-07' };
+    expect(validateLeaveForm(base).end_date).toBe('leave:error.BEFORE_START_DATE');
+    expect(validateLeaveForm({ ...base, end_date: '2028-04-01' }).end_date).toBe('leave:error.SPAN_TOO_LONG');
+    expect(validateLeaveForm({ ...base, calendar: 'HIJRI', start_date: '1448-13-01' }).start_date).toBe('leave:form.hijriInvalid');
+    expect(validateLeaveForm({ ...base, end_date: '2027-03-11', note: 'x'.repeat(501) }).note).toBe('leave:form.noteTooLong');
+  });
+
+  it('builds the request body in Gregorian whatever calendar was typed', () => {
+    const hijri = { ...EMPTY_LEAVE_FORM, leave_type_code: 'ANNUAL', calendar: 'HIJRI' as const };
+    const start = convertTyped('2027-03-07', 'GREGORIAN', 'HIJRI');
+    const end = convertTyped('2027-03-11', 'GREGORIAN', 'HIJRI');
+    expect(toLeaveRequestInput({ ...hijri, start_date: start, end_date: end, note: '  ' })).toEqual({
+      leave_type_code: 'ANNUAL',
+      start_date: '2027-03-07',
+      end_date: '2027-03-11',
+      note: null,
+    });
+    expect(toLeaveRequestInput({ ...hijri, start_date: start, end_date: end, note: 'x' }, 'emp-1')).toMatchObject({ employee_id: 'emp-1' });
+  });
+
+  it('maps server codes to messages and ignores unknown fields', () => {
+    expect(
+      serverFieldErrors(
+        [
+          { field: 'leave_type_code', code: 'INSUFFICIENT_BALANCE' },
+          { field: 'start_date', code: 'WHATEVER' },
+          { field: 'other', code: 'OVERLAPS' },
+        ],
+        ['leave_type_code', 'start_date'] as const,
+      ),
+    ).toEqual({ leave_type_code: 'leave:error.INSUFFICIENT_BALANCE', start_date: 'leave:form.invalid' });
+  });
+
+  it('offers enabled types, without those for the other gender', () => {
+    const types = defaultLeaveTypes();
+    types[6] = { ...types[6]!, enabled: false };
+    const codes = (gender?: string) => requestableTypes(types, gender).map((t) => t.code);
+    expect(codes('FEMALE')).not.toContain('PATERNITY');
+    expect(codes('MALE')).toContain('PATERNITY');
+    expect(codes()).not.toContain('EXAM');
+  });
+});
+
+describe('months', () => {
+  it('knows month ranges, days, shifts and weekdays', () => {
+    expect(monthRange('2027-02')).toEqual({ from: '2027-02-01', to: '2027-02-28' });
+    expect(monthRange('2026-12')).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(monthDays('2028-02')).toHaveLength(29);
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01');
+    expect(shiftMonth('2027-01', -1)).toBe('2026-12');
+    expect(shiftMonth('2027-01', -13)).toBe('2025-12');
+    expect(weekday('2027-03-07')).toBe(0);
+    expect(weekday('2026-12-11')).toBe(5);
+  });
+
+  it('groups the requests that touch a month by employee', () => {
+    const request = (id: string, employee: string, start: string, end: string) =>
+      ({ id, employee_id: employee, start_date: start, end_date: end }) as LeaveRequest;
+    const rows = calendarRows(
+      [
+        request('1', 'b', '2026-11-28', '2026-12-02'),
+        request('2', 'a', '2026-12-10', '2026-12-12'),
+        request('3', 'a', '2027-01-01', '2027-01-03'),
+        request('4', 'b', '2026-12-20', '2026-12-21'),
+      ],
+      '2026-12',
+      (id) => (id === 'a' ? 'Ahmad' : 'Badr'),
+    );
+    expect(rows.map((r) => [r.name, r.requests.map((q) => q.id)])).toEqual([
+      ['Ahmad', ['2']],
+      ['Badr', ['1', '4']],
+    ]);
+  });
+});
+
+describe('leave types and holidays', () => {
+  it('turns a type into its next version and back into a contract body', () => {
+    const annual = defaultLeaveTypes()[0]!;
+    const values = typeToVersionValues(annual, '2027-01-01');
+    expect(values).toMatchObject({ effective_from: '2027-01-01', annual_days: '21', annual_days_after: '30', pay_percent: '100' });
+    expect(validateTypeVersion(values)).toEqual({});
+    expect(toTypeVersionInput({ ...values, annual_days: '25', pay_percent: '75' })).toMatchObject({
+      annual_days: 25,
+      annual_days_after: 30,
+      threshold_years: 5,
+      pay_bp: 7500,
+      pay_tiers: null,
+      gender: null,
+    });
+    expect(validateTypeVersion({ ...values, annual_days: '', pay_percent: '120', min_days: '9', max_days: '3' })).toEqual({
+      annual_days: 'leave:form.required',
+      pay_percent: 'leave:types.payRange',
+      min_days: 'leave:error.GREATER_THAN_MAX',
+    });
+    const sick = typeToVersionValues(defaultLeaveTypes()[1]!, '2027-01-01');
+    expect(toTypeVersionInput(sick).pay_tiers).toHaveLength(3);
+    expect(toTypeVersionInput(sick).annual_days).toBeNull();
+  });
+
+  it('validates a holiday', () => {
+    expect(validateHoliday({ holiday_date: '', code: 'eid', name_ar: '', name_en: 'Eid' })).toEqual({
+      holiday_date: 'leave:form.required',
+      code: 'leave:holidays.codeInvalid',
+      name_ar: 'leave:form.required',
+    });
+    expect(validateHoliday({ holiday_date: '2027-03-10', code: 'EID_AL_FITR', name_ar: 'عيد الفطر', name_en: 'Eid' })).toEqual({});
+  });
+});

@@ -48,6 +48,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | w113b-1 | T-0113b | web approvals | Memberships shown as "User #…" refs (approvals API has ids only, no directory) | show names once the identity directory endpoint exists (T-0096) |
 | w113b-2 | T-0113b | web approvals + people | `FormDialog` / `Badge` duplicated per module; main chunk 491.5 / 500 kB | move to `components/common`, watch the budget |
 | w113b-3 | T-0113b | web approvals | Not built: bulk approve, request-type form/test tabs, mirrored (Jisr) requests | when the API supports them (spec §6–§8) |
+| w118-1 | T-0118w | web leave HR balances | no bulk balances endpoint → one `GET …/balances` per visible employee row (25 per page) | `GET /v1/leave/balances?employee_ids=…` or a balances page endpoint (claude-backend) |
+| w118-2 | T-0118w | web team calendar | `/v1/leave/requests` has no date-range filter → calendar reads newest 200 APPROVED + 200 PENDING (warns when more); employee names from one people page of 200 | `from`/`to` query on leave requests + employee lookup by ids |
+| w118-3 | T-0118w | web team calendar | weekend shading uses Fri + Sat default; tenant `work.weekend_days` not exposed to the web | expose the setting (or day flags in day-count) and use it |
+| w118-4 | T-0118w | web shell | main chunk 495.3 / 500 kB after leave nav/routes | split nav strings / icons or raise the budget by ADR (with w113b-2) |
+| w118-5 | T-0118w | web leave | not checked in a real browser (RTL visual) nor against the real API (PR #275 unmerged) | QA run with demo-up after #275 merges |
 | d269-3 | #269 | approval_requests status trigger | frozen identity omits `entity_ref`, `subject_membership_id`, `chain_id` on terminal rows (grant allows UPDATE of chain_id/steps after APPROVED) | freeze all columns except `updated_at` once status is terminal |
 
 ## Log

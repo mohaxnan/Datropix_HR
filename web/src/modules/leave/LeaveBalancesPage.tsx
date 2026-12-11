@@ -1,0 +1,353 @@
+import { SearchIcon, UsersIcon } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
+import { PageHeader } from '@/components/common/PageHeader';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
+import { Field, Input, Select } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { FilterTabs, LoadMore, Ltr, Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import { usePaged } from '@/modules/approvals/usePaged';
+import { peopleApi } from '@/modules/people/peopleApi';
+import type { EmployeeStatus, EmployeeSummary } from '@/modules/people/peopleTypes';
+import { AdjustBalanceDialog } from './AdjustBalanceDialog';
+import { formatDaysX100, requestableTypes } from './leaveModel';
+import { LEAVE_PAGE_SIZE, leaveApi } from './leaveApi';
+import type { LeaveStatus } from './leaveTypes';
+import { BalanceCards, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
+import { LeaveRequestTable } from './MyLeavePage';
+import { RequestLeaveDialog } from './RequestLeaveDialog';
+import { useLeaveTranslation } from './useLeaveTranslation';
+
+const EMPLOYEE_PAGE = 25;
+type View = 'balances' | 'requests';
+
+/** `/leave/balances` — HR: every employee's balances (filters: name/code, unit, status), adjust, request on behalf; all requests. */
+export function LeaveBalancesPage() {
+  const { t } = useLeaveTranslation();
+  const [view, setView] = useState<View>('balances');
+  return (
+    <>
+      <PageHeader title={t('hr.title')} subtitle={t('hr.subtitle')} />
+      <FilterTabs
+        label={t('hr.title')}
+        value={view}
+        onChange={setView}
+        tabs={[
+          { key: 'balances', label: t('hr.tab.balances') },
+          { key: 'requests', label: t('hr.tab.requests') },
+        ]}
+      />
+      {view === 'balances' ? <BalancesView /> : <RequestsView />}
+    </>
+  );
+}
+
+function BalancesView() {
+  const { t } = useLeaveTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const leaveTypes = useLeaveTypes();
+  const units = useApiLoad(() => peopleApi.listOrgUnits(client), [client]);
+  const [draft, setDraft] = useState({ q: '', org_unit_id: '', status: 'ACTIVE' });
+  const [filters, setFilters] = useState(draft);
+  const list = usePaged(
+    (cursor) =>
+      peopleApi.listEmployees(client, {
+        q: filters.q.trim() || undefined,
+        org_unit_id: filters.org_unit_id || undefined,
+        status: (filters.status || undefined) as EmployeeStatus | undefined,
+        limit: EMPLOYEE_PAGE,
+        cursor,
+      }),
+    [client, filters],
+  );
+  const [open, setOpen] = useState<EmployeeSummary | null>(null);
+  const unitList = units.state.status === 'ready' ? units.state.data.items : [];
+
+  function apply(event: FormEvent) {
+    event.preventDefault();
+    setFilters(draft);
+  }
+
+  return (
+    <>
+      <form onSubmit={apply} className="mb-4 grid grid-cols-1 items-end gap-4 sm:grid-cols-2 lg:grid-cols-4" role="search">
+        <Field label={t('hr.filter.q')}>
+          {(control) => (
+            <Input {...control} name="q" value={draft.q} onChange={(event) => setDraft((prev) => ({ ...prev, q: event.target.value }))} />
+          )}
+        </Field>
+        <Field label={t('hr.filter.unit')}>
+          {(control) => (
+            <Select
+              {...control}
+              name="org_unit_id"
+              value={draft.org_unit_id}
+              onChange={(event) => setDraft((prev) => ({ ...prev, org_unit_id: event.target.value }))}
+            >
+              <option value="">{t('hr.filter.allUnits')}</option>
+              {unitList.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {pick(unit.name_ar, unit.name_en)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label={t('hr.filter.status')}>
+          {(control) => (
+            <Select
+              {...control}
+              name="status"
+              value={draft.status}
+              onChange={(event) => setDraft((prev) => ({ ...prev, status: event.target.value }))}
+            >
+              <option value="ACTIVE">{t('hr.filter.active')}</option>
+              <option value="INACTIVE">{t('hr.filter.inactive')}</option>
+              <option value="">{t('hr.filter.anyStatus')}</option>
+            </Select>
+          )}
+        </Field>
+        <Button type="submit">
+          <SearchIcon aria-hidden="true" />
+          {t('hr.filter.apply')}
+        </Button>
+      </form>
+      {list.state.status === 'loading' ? (
+        <LoadingState lines={8} />
+      ) : list.state.status === 'failed' ? (
+        <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
+      ) : list.items.length === 0 ? (
+        <EmptyState icon={UsersIcon} title={t('hr.emptyTitle')} description={t('hr.empty')} />
+      ) : (
+        <>
+          <TableRegion label={t('hr.caption')}>
+            <table className="w-full text-sm">
+              <caption className="sr-only">{t('hr.caption')}</caption>
+              <thead className="bg-muted text-muted-foreground">
+                <tr>
+                  <th scope="col" className={leaveThClasses}>{t('col.employee')}</th>
+                  <th scope="col" className={leaveThClasses}>{t('hr.col.unit')}</th>
+                  <th scope="col" className={leaveThClasses}>{t('hr.col.annual')}</th>
+                  <th scope="col" className={leaveThClasses}>{t('hr.col.pending')}</th>
+                  <th scope="col" className={leaveThClasses}>{t('hr.col.sickUsed')}</th>
+                  <th scope="col" className={leaveThClasses}>{t('hr.col.actions')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.items.map((employee) => (
+                  <EmployeeRow key={employee.id} employee={employee} onOpen={() => setOpen(employee)} />
+                ))}
+              </tbody>
+            </table>
+          </TableRegion>
+          <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
+        </>
+      )}
+      {open ? (
+        <EmployeeLeaveDrawer employee={open} leaveTypes={leaveTypes} onClose={() => setOpen(null)} />
+      ) : null}
+    </>
+  );
+}
+
+function EmployeeRow({ employee, onOpen }: { employee: EmployeeSummary; onOpen: () => void }) {
+  const { t } = useLeaveTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const balances = useApiLoad(() => leaveApi.balances(client, employee.id), [client, employee.id]);
+  const name = pick(employee.full_name_ar, employee.full_name_en);
+  const items = balances.state.status === 'ready' ? balances.state.data.items : [];
+  const annual = items.find((item) => item.balance_rule === 'ACCRUAL');
+  const sick = items.find((item) => item.balance_rule === 'SICK_TIERS');
+  const cell = (value: number | undefined) =>
+    balances.state.status === 'loading' ? (
+      <span className="text-muted-foreground">{t('hr.loadingCell')}</span>
+    ) : balances.state.status === 'failed' ? (
+      <span className="text-muted-foreground">{t('hr.failedCell')}</span>
+    ) : value === undefined ? (
+      <span className="text-muted-foreground">—</span>
+    ) : (
+      <span className="tabular-nums">{formatDaysX100(value)}</span>
+    );
+  return (
+    <tr className="border-t border-border">
+      <th scope="row" className={leaveThClasses}>
+        {name}
+        <span className="block text-xs font-normal text-muted-foreground">
+          <Ltr>{employee.employee_code}</Ltr>
+        </span>
+      </th>
+      <td className={leaveTdClasses}>{pick(employee.org_unit_name_ar ?? '', employee.org_unit_name_en ?? '') || '—'}</td>
+      <td className={leaveTdClasses}>{cell(annual?.available_x100)}</td>
+      <td className={leaveTdClasses}>{cell(annual?.pending_x100)}</td>
+      <td className={leaveTdClasses}>{cell(sick?.used_x100)}</td>
+      <td className={leaveTdClasses}>
+        <Button type="button" size="sm" variant="outline" onClick={onOpen} aria-label={t('hr.openRow', { name })}>
+          {t('hr.open')}
+        </Button>
+      </td>
+    </tr>
+  );
+}
+
+/** One employee: balances, their requests, "Adjust balance", "Request leave for them". */
+function EmployeeLeaveDrawer({
+  employee,
+  leaveTypes,
+  onClose,
+}: {
+  employee: EmployeeSummary;
+  leaveTypes: ReturnType<typeof useLeaveTypes>;
+  onClose: () => void;
+}) {
+  const { t } = useLeaveTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const permissions = usePermissions();
+  const name = pick(employee.full_name_ar, employee.full_name_en);
+  const balances = useApiLoad(() => leaveApi.balances(client, employee.id), [client, employee.id]);
+  const requests = useApiLoad(() => leaveApi.listRequests(client, { employee_id: employee.id }), [client, employee.id]);
+  const [dialog, setDialog] = useState<'adjust' | 'request' | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const balanceItems = balances.state.status === 'ready' ? balances.state.data.items : [];
+  const offered = requestableTypes(leaveTypes.list, employee.gender);
+
+  return (
+    <>
+      <Dialog open={dialog === null} onOpenChange={(isOpen) => (!isOpen && dialog === null ? onClose() : undefined)}>
+        <DrawerContent closeLabel={t('common.close')}>
+          <DialogTitle>{name}</DialogTitle>
+          <DialogDescription>{t('hr.drawerDescription')}</DialogDescription>
+          <Notice text={notice} />
+          <div className="mb-4 flex flex-wrap gap-2">
+            {permissions.can(PERMISSION.leaveManage) ? (
+              <Button type="button" variant="outline" onClick={() => setDialog('adjust')}>
+                {t('hr.adjust')}
+              </Button>
+            ) : null}
+            {permissions.can(PERMISSION.leaveSubmitOnBehalf) && offered.length > 0 ? (
+              <Button type="button" onClick={() => setDialog('request')}>
+                {t('hr.requestFor')}
+              </Button>
+            ) : null}
+          </div>
+          {balances.state.status === 'loading' ? (
+            <LoadingState lines={3} />
+          ) : balances.state.status === 'failed' ? (
+            <ApiFailureState failure={balances.state.failure} onRetry={balances.reload} />
+          ) : (
+            <BalanceCards items={balanceItems} typeName={leaveTypes.name} />
+          )}
+          <h3 className="mb-3 mt-6 text-sm font-semibold">{t('hr.requestsOf')}</h3>
+          {requests.state.status === 'loading' ? (
+            <LoadingState lines={3} />
+          ) : requests.state.status === 'failed' ? (
+            <ApiFailureState failure={requests.state.failure} onRetry={requests.reload} />
+          ) : (
+            <LeaveRequestTable
+              requests={requests.state.data.items}
+              typeName={leaveTypes.name}
+              caption={t('hr.requestsOf')}
+              emptyText={t('my.noRequests')}
+            />
+          )}
+        </DrawerContent>
+      </Dialog>
+      {dialog === 'adjust' ? (
+        <AdjustBalanceDialog
+          employeeId={employee.id}
+          employeeName={name}
+          types={leaveTypes.list}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            setNotice(t('adjust.saved'));
+            balances.reload();
+          }}
+        />
+      ) : null}
+      {dialog === 'request' ? (
+        <RequestLeaveDialog
+          types={offered}
+          balances={balanceItems}
+          employeeId={employee.id}
+          employeeName={name}
+          onClose={() => setDialog(null)}
+          onSubmitted={() => {
+            setDialog(null);
+            setNotice(t('request.submittedFor', { name }));
+            balances.reload();
+            requests.reload();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function RequestsView() {
+  const { t } = useLeaveTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const leaveTypes = useLeaveTypes();
+  const [status, setStatus] = useState<LeaveStatus | ''>('PENDING');
+  const list = usePaged(
+    (cursor) => leaveApi.listRequests(client, { status: status || undefined, cursor, limit: LEAVE_PAGE_SIZE }),
+    [client, status],
+  );
+  const names = useEmployeeNames();
+
+  return (
+    <>
+      <div className="mb-4 max-w-xs">
+        <Field label={t('hr.filter.requestStatus')}>
+          {(control) => (
+            <Select {...control} name="status" value={status} onChange={(event) => setStatus(event.target.value as LeaveStatus | '')}>
+              <option value="">{t('tab.all')}</option>
+              {(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const).map((value) => (
+                <option key={value} value={value}>
+                  {t(`status.${value}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
+      {list.state.status === 'loading' ? (
+        <LoadingState lines={6} />
+      ) : list.state.status === 'failed' ? (
+        <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
+      ) : (
+        <>
+          <LeaveRequestTable
+            requests={list.items}
+            typeName={leaveTypes.name}
+            caption={t('hr.tab.requests')}
+            emptyText={t('hr.noRequests')}
+            employeeName={(id) => {
+              const employee = names.get(id);
+              return employee ? pick(employee.full_name_ar, employee.full_name_en) : t('hr.unknownEmployee');
+            }}
+          />
+          <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * Employee names for a list of leave requests: one employees page (up to 200) — enough for v1
+ * (a lookup-by-ids endpoint is a backlog item). Missing names show "Employee".
+ */
+export function useEmployeeNames() {
+  const client = useApiClient();
+  const people = useApiLoad(() => peopleApi.listEmployees(client, { limit: 200 }), [client]);
+  const map = new Map<string, EmployeeSummary>();
+  if (people.state.status === 'ready') for (const employee of people.state.data.items) map.set(employee.id, employee);
+  return map;
+}
