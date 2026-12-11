@@ -29,6 +29,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q259-2 | #259 | web session.tsx | 401→expired check hard-codes `/v1/auth/` path prefix | compare against client baseUrl-relative path |
 | q259-3 | #259 | web AccountMenu | Keycloak account-console paths (D6) not verified vs T-0104 realm | verify live, fix paths |
 | q259-4 | #259 | BFF/web auth | `ui_locales` not sent to Keycloak → English login on English browsers | BFF adds `ui_locales` from user/tenant language |
+| d265-1 | #265 | infra/docker/demo/seed.sql | comment says people codes come "from migration 0016"; it is 0015 | fix the comment |
+| d265-2 | #265 | migrations 0015 employees | `mobile` + `birth_date` stored plaintext (PII); only IDs/IBAN are ADR-0013 enc+bidx | claude-security confirms ADR-0013 scope, else enc follow-up migration |
+| d265-3 | #265 | org_units tree | cycle check is crate-only → two concurrent re-parents can create a cycle | DB trigger (recursive check) or lock the tenant's tree on re-parent |
+| d265-4 | #265 | employment_events | append-only by grants only (no owner-proof trigger vs UPDATE/DELETE/TRUNCATE) | add a refuse-trigger like 0014's lifecycle guards |
 
 ## Log
 - 2026-12-11 created by claude-orch.
