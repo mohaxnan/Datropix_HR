@@ -319,6 +319,10 @@
   idle-in-transaction time, and a failed final check turns COMMIT into ROLLBACK.
   Record: 2026-12-11_PR-243_ADR-0013-A2-g6-ledger-delta.md.
   Lesson: an "outcome on error" rule must split definite rollback from ambiguous commit.
+  **Round 3 @ 7926680 (A2 rev 3): APPROVE.** D1–D5 are all fixed (D1 writes `aborted` only on a definite rollback;
+  D2 restore-only replay path; D3 replay writes outcomes; D4 new `deletion_id` remedy; D5 seeded epoch). Non-blocking
+  for T-0112: N1 a hold_at_replay `aborted` needs a DPO re-request when the hold ends; N2 test (m) needs a fault-injecting
+  proxy. Not merged: Owner sign-off pending. Records PR #245 (same branch).
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.

@@ -67,3 +67,33 @@
 ## Merge
 Not merged. This needs claude-security's fix for D1 (and ideally D2–D4), my delta APPROVE on the new head,
 and Owner sign-off (PROTOCOL §7, ADR amendment).
+
+---
+
+## Round 3 delta re-check @ `79266806a983561acc26434bf3628e8487fbc45a` (A2 rev 3): **APPROVE**
+
+Scope: diff `c46b9b2..7926680` (ADR-0013 A2 section, claude-security daily report, notebook). Docs only, so there is
+no code to build. ci-gate is green on this head. No PII and no secrets.
+
+| # | Finding | Status | Where in rev 3 |
+|---|---------|--------|----------------|
+| D1 | Ambiguous COMMIT must not write `aborted` | **Fixed** | Step 3: `aborted` is written only after an acknowledged ROLLBACK (COMMIT never sent), or when the server answers COMMIT with `ROLLBACK`. A timeout, a lost connection, no reply, or a cancelled sync-rep wait → no outcome, and the reconciler decides. A lost ROLLBACK ack also falls into "anything else", which is safe. Failover to a replica = restore (new epoch), which closes the async-replica case. Tests (m), (h1), (h2). |
+| D2 | Replay must skip the step-2 checks | **Fixed** | Restore-only path: restore principal, no new intent, no `not_after`/epoch check, original `deletion_id`, definer `platform_deletion_replay(...)` → SYSTEM_FUNCTIONS.md (claude-db). Test (n). |
+| D3 | Replay writes an outcome for open intents | **Fixed** | `confirmed` (`via = replay`) or `aborted` (`reason = hold_at_replay`), with the same `If-None-Match: *` rule. The restore principal gets `Put` on `outcome/*` for this step only. Test (i). |
+| D4 | Remedy for the conflicting-outcome page | **Fixed** | A new `deletion_id` for the same ids → a no-op delete that still records `deletion_applied` + `confirmed`. The "confirmed but row absent" case is named as a bug for the DPO. Test (l) extended. |
+| D5 | Seed `db_epoch` | **Fixed** | The migration inserts one row (`gen_random_uuid()`). Test (o). |
+
+Other checks:
+- The residual-risk window of "about 8 minutes" is correct: `not_after` 2 min + 60 s + 5 min margin.
+- The PR body's Owner summary matches the rev 3 rule and names the over-delete risk.
+- The A1.8 supersede list (i)–(iii) and the T-0091 "only AFTER" AC are unchanged and still correct.
+
+Non-blocking notes for T-0112 / the runbook (no change needed in this ADR):
+- N1. `aborted` with `reason = hold_at_replay` is permanent. When that hold ends later, nothing deletes the data again.
+  The DPO list should carry "re-request the deletion when the hold ends" (a new `deletion_id`, same path as D4).
+- N2. Test (m) needs fault injection between COMMIT and its reply (for example a proxy that drops the connection after
+  it forwards COMMIT). Plan it in T-0112, because the test cannot be built from app code alone.
+
+## Merge (round 3)
+Not merged (as instructed). claude-qa APPROVE is given on `7926680`. The PR still needs **Owner sign-off**
+(PROTOCOL §7, ADR amendment).
