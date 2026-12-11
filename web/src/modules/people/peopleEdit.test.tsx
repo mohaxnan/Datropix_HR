@@ -58,7 +58,8 @@ describe('documents and contracts on the profile', () => {
     let dialog = await screen.findByRole('dialog', { name: 'Add identity document' });
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Check the marked fields before saving.')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/Document number/)).toHaveFocus();
+    // FormDialog moves focus in a requestAnimationFrame after the summary renders.
+    await waitFor(() => expect(within(dialog).getByLabelText(/Document number/)).toHaveFocus());
 
     await user.type(within(dialog).getByLabelText(/Document number/), 'p1234567');
     await user.type(within(dialog).getByLabelText('Issue date'), '2025-01-10');
