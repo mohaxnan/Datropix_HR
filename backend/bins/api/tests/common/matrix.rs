@@ -41,12 +41,17 @@ pub struct Case {
 /// The full app (real middleware, real `RoleAccess`) acting as `principal`. Plays the session
 /// middleware of identity (T-0093): it inserts the principal authentication will insert.
 pub fn app_as(database: db::Database, principal: Principal) -> Router {
-    api::build_router(database).layer(axum::middleware::from_fn(
-        move |mut request: Request, next: Next| async move {
-            request.extensions_mut().insert(principal);
-            next.run(request).await
-        },
-    ))
+    // With a test keyring: the people endpoints read and write encrypted identity numbers (T-0117).
+    let keyring = std::sync::Arc::new(secrets::Keyring::new(std::sync::Arc::new(
+        secrets::LocalKek::for_tests(3),
+    )));
+    api::build_router_with_keyring(database, std::sync::Arc::new(access::RoleAccess), keyring)
+        .layer(axum::middleware::from_fn(
+            move |mut request: Request, next: Next| async move {
+                request.extensions_mut().insert(principal);
+                next.run(request).await
+            },
+        ))
 }
 
 pub fn request(method: &str, uri: &str, body: Option<&Value>) -> Request<Body> {

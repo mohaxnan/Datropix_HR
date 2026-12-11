@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use api::config::ApiConfig;
+use api::config::{ApiConfig, KekSetting};
 use api::server::{ShutdownOutcome, serve};
 use runtime::config::{AppEnv, ProcessEnv};
 
@@ -36,15 +36,11 @@ async fn main() -> ExitCode {
 
     // Lazy: the api starts even while the database is down; `/health` reports it (503).
     let database = db::Database::connect_lazy(&config.database);
-    let router = match config.identity.clone() {
+    let identity = match config.identity.clone() {
         Some(identity_config) => {
             let clock: Arc<dyn kernel::Clock> = Arc::new(kernel::SystemClock);
             match identity::Identity::new(identity_config, database.clone(), clock) {
-                Ok(identity) => api::build_router_with_identity(
-                    database.clone(),
-                    Arc::new(identity),
-                    api::throttle::SignInThrottle::new(config.trusted_proxy_hops),
-                ),
+                Ok(identity) => Some(Arc::new(identity)),
                 Err(error) => {
                     tracing::error!(%error, "cannot build the Keycloak client");
                     return ExitCode::FAILURE;
@@ -55,9 +51,36 @@ async fn main() -> ExitCode {
             if !matches!(config.runtime.app_env, AppEnv::Local | AppEnv::Test) {
                 tracing::warn!("sign-in is not configured (OIDC_*): nobody can sign in");
             }
-            api::build_router(database.clone())
+            None
         }
     };
+    let keyring = match &config.kek {
+        Some(KekSetting::Local { key_file }) => match secrets::LocalKek::from_key_file(key_file) {
+            Ok(kek) => Some(Arc::new(secrets::Keyring::new(Arc::new(kek)))),
+            Err(error) => {
+                tracing::error!(%error, "cannot load the local key-encryption key");
+                return ExitCode::FAILURE;
+            }
+        },
+        Some(KekSetting::AwsKms { .. }) => {
+            tracing::warn!(
+                "SECRETS_KEK=aws-kms is not built into this binary yet: field encryption is off"
+            );
+            None
+        }
+        None => {
+            tracing::warn!(
+                "field encryption is not configured (SECRETS_KEK): identity numbers cannot be read or written"
+            );
+            None
+        }
+    };
+    let router = api::build_app(
+        database.clone(),
+        identity,
+        api::throttle::SignInThrottle::new(config.trusted_proxy_hops),
+        keyring,
+    );
     let result = serve(
         listener,
         router,
