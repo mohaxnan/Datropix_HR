@@ -1,0 +1,1011 @@
+//! Employees: list (search + filters + keyset paging), get, create, replace, deactivate.
+//!
+//! Identity numbers and the IBAN are sealed per row (the row id is part of the encryption binding),
+//! so create inserts the row first and writes the ciphertext in the same transaction. Search by a
+//! 10-digit number matches national ID / iqama exactly through the blind index. Audit values and
+//! history never contain these numbers: the audit records only WHICH of them changed.
+
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{DateTime, NaiveDate, Utc};
+use db::TenantTx;
+use kernel::{AppError, CivilDate, PageInfo, PageRequest, RecordedDate, Timestamp};
+use secrets::Keyring;
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::common::{
+    Check, compact_upper, date_parts, decode_cursor, encode_cursor, is_code, is_country, is_iqama,
+    is_mobile, is_national_id, is_passport, is_saudi_iban, like_pattern, page_of, query_failed,
+    recorded, today, trimmed, write_failed,
+};
+use crate::crypto::{self, IBAN, IQAMA, NATIONAL_ID, PASSPORT, Sealed};
+use crate::events::{self, EmploymentEventType, FieldChange, change};
+use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
+
+pub const EMPLOYEE_CREATE: Action = Action::new("people.employee.create");
+pub const EMPLOYEE_UPDATE: Action = Action::new("people.employee.update");
+pub const EMPLOYEE_DEACTIVATE: Action = Action::new("people.employee.deactivate");
+const ENTITY_TYPE: &str = "employee";
+/// Constraint-name fragment → API field (unique keys and foreign keys).
+const FIELDS: &[(&str, &str)] = &[
+    ("employee_code", "employee_code"),
+    ("national_id", "national_id"),
+    ("iqama_number", "iqama_number"),
+    ("legal_entity_id", "legal_entity_id"),
+    ("org_unit_id", "org_unit_id"),
+    ("position_id", "position_id"),
+    ("manager_id", "manager_id"),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EmployeeStatus {
+    Active,
+    Inactive,
+}
+
+impl EmployeeStatus {
+    pub(crate) fn db_value(self) -> &'static str {
+        match self {
+            EmployeeStatus::Active => "ACTIVE",
+            EmployeeStatus::Inactive => "INACTIVE",
+        }
+    }
+
+    fn from_db(value: &str) -> Self {
+        if value == "INACTIVE" {
+            EmployeeStatus::Inactive
+        } else {
+            EmployeeStatus::Active
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Gender {
+    Male,
+    Female,
+}
+
+impl Gender {
+    pub(crate) fn db_value(self) -> &'static str {
+        match self {
+            Gender::Male => "MALE",
+            Gender::Female => "FEMALE",
+        }
+    }
+
+    fn from_db(value: &str) -> Self {
+        if value == "FEMALE" {
+            Gender::Female
+        } else {
+            Gender::Male
+        }
+    }
+}
+
+/// The writable fields of an employee (create and full replace). Status changes only through
+/// deactivate. Optional fields may be omitted or null; an empty string is invalid.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct EmployeeInput {
+    /// Display code, unique within the company: letters, digits, `_`, `-` (1–30).
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Za-z0-9_-]{1,30}$"))]
+    pub employee_code: String,
+    /// 1–100 characters.
+    pub first_name_ar: String,
+    pub second_name_ar: Option<String>,
+    pub third_name_ar: Option<String>,
+    /// 1–100 characters.
+    pub family_name_ar: String,
+    /// 1–100 characters.
+    pub first_name_en: String,
+    pub second_name_en: Option<String>,
+    pub third_name_en: Option<String>,
+    /// 1–100 characters.
+    pub family_name_en: String,
+    /// Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^1[0-9]{9}$"))]
+    pub national_id: Option<String>,
+    /// Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^2[0-9]{9}$"))]
+    pub iqama_number: Option<String>,
+    /// Passport number, 5–20 letters/digits (stored upper case, encrypted).
+    pub passport_number: Option<String>,
+    /// Saudi IBAN `SA` + 22 digits (spaces allowed on input). Stored encrypted.
+    pub iban: Option<String>,
+    /// ISO 3166-1 alpha-3 code, e.g. `SAU`.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z]{3}$"))]
+    pub nationality: String,
+    pub gender: Gender,
+    pub birth_date: Option<RecordedDate>,
+    /// 8–15 digits, optional leading `+`.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^\+?[0-9]{8,15}$"))]
+    pub mobile: Option<String>,
+    pub hire_date: CivilDate,
+    /// The ONE legal entity that employs the person.
+    pub legal_entity_id: Uuid,
+    pub org_unit_id: Option<Uuid>,
+    pub position_id: Option<Uuid>,
+    /// The direct manager (another employee of the company).
+    pub manager_id: Option<Uuid>,
+}
+
+/// An employee with every field (identity numbers and IBAN decrypted for the reader).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Employee {
+    pub id: Uuid,
+    pub employee_code: String,
+    /// First + second + third + family name (Arabic).
+    pub full_name_ar: String,
+    pub full_name_en: String,
+    pub first_name_ar: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub second_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub third_name_ar: Option<String>,
+    pub family_name_ar: String,
+    pub first_name_en: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub second_name_en: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub third_name_en: Option<String>,
+    pub family_name_en: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub national_id: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub iqama_number: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub passport_number: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub iban: Option<String>,
+    pub nationality: String,
+    pub gender: Gender,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub birth_date: Option<RecordedDate>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub mobile: Option<String>,
+    pub status: EmployeeStatus,
+    pub hire_date: CivilDate,
+    /// Last working day; set by deactivate (null while ACTIVE).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub end_date: Option<CivilDate>,
+    pub legal_entity_id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub position_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub manager_id: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// An employee as listed (no identity numbers, no IBAN), with display names of unit and position.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EmployeeSummary {
+    pub id: Uuid,
+    pub employee_code: String,
+    pub full_name_ar: String,
+    pub full_name_en: String,
+    pub status: EmployeeStatus,
+    pub nationality: String,
+    pub gender: Gender,
+    pub hire_date: CivilDate,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub end_date: Option<CivilDate>,
+    pub legal_entity_id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_name_en: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub position_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub position_title_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub position_title_en: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub manager_id: Option<Uuid>,
+}
+
+/// A page of employees, by employee code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EmployeePage {
+    pub items: Vec<EmployeeSummary>,
+    pub page: PageInfo,
+}
+
+/// List filters (all optional, combined with AND).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EmployeeFilter {
+    /// Part of a name (ar/en) or employee code; a 10-digit national ID / iqama matches exactly.
+    pub q: Option<String>,
+    pub legal_entity_id: Option<Uuid>,
+    /// The unit and every unit below it.
+    pub org_unit_id: Option<Uuid>,
+    pub status: Option<EmployeeStatus>,
+}
+
+/// Body of deactivate.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DeactivateInput {
+    /// Last working day (not before the hire date).
+    pub end_date: CivilDate,
+    /// Optional reason, 1–200 characters (kept in the employment history).
+    pub reason: Option<String>,
+}
+
+/// Needs `people.employee.read`.
+pub async fn list(
+    ctx: &Ctx<'_>,
+    filter: &EmployeeFilter,
+    page: &PageRequest,
+) -> Result<EmployeePage, AppError> {
+    let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
+    let q = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    if q.is_some_and(|q| q.chars().count() > 100) {
+        let mut check = Check::default();
+        check.fail("q", "INVALID_VALUE");
+        check.finish()?;
+    }
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
+    ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
+    let mut indexes: Vec<Vec<u8>> = Vec::new();
+    if let (Some(q), Some(keyring)) = (q, ctx.keyring)
+        && (is_national_id(q) || is_iqama(q))
+    {
+        indexes.extend(NATIONAL_ID.candidates(keyring, &mut tx, q).await?);
+        indexes.extend(IQAMA.candidates(keyring, &mut tx, q).await?);
+    }
+    let rows = sqlx::query(
+        "SELECT e.id, e.employee_code, e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar, \
+           e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en, e.status, e.nationality, \
+           e.gender, e.hire_date, e.end_date, e.legal_entity_id, e.org_unit_id, e.position_id, e.manager_id, \
+           u.name_ar AS org_unit_name_ar, u.name_en AS org_unit_name_en, \
+           p.title_ar AS position_title_ar, p.title_en AS position_title_en \
+         FROM employees e \
+         LEFT JOIN org_units u ON u.tenant_id = e.tenant_id AND u.id = e.org_unit_id \
+         LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
+         WHERE e.tenant_id = $1 \
+           AND ($2::text IS NULL \
+                OR concat_ws(' ', e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar) ILIKE $2 \
+                OR concat_ws(' ', e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en) ILIKE $2 \
+                OR e.employee_code ILIKE $2 \
+                OR e.national_id_bidx = ANY($3) OR e.iqama_number_bidx = ANY($3)) \
+           AND ($4::uuid IS NULL OR e.legal_entity_id = $4) \
+           AND ($5::uuid IS NULL OR e.org_unit_id IN ( \
+                WITH RECURSIVE sub (id) AS ( \
+                  SELECT id FROM org_units WHERE tenant_id = $1 AND id = $5 \
+                  UNION ALL \
+                  SELECT o.id FROM org_units o JOIN sub ON o.parent_id = sub.id WHERE o.tenant_id = $1) \
+                SELECT id FROM sub)) \
+           AND ($6::text IS NULL OR e.status = $6) \
+           AND ($7::text IS NULL OR (e.employee_code, e.id) > ($7, $8)) \
+         ORDER BY e.employee_code, e.id LIMIT $9",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(q.map(like_pattern))
+    .bind(&indexes)
+    .bind(filter.legal_entity_id)
+    .bind(filter.org_unit_id)
+    .bind(filter.status.map(EmployeeStatus::db_value))
+    .bind(after.as_ref().map(|(code, _)| code.clone()))
+    .bind(after.as_ref().map(|(_, id)| *id))
+    .bind(i64::from(page.limit) + 1)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list employees"))?;
+    tx.commit().await?;
+    let items = rows
+        .iter()
+        .map(to_summary)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("read employee"))?;
+    let (items, page) = page_of(items, page.limit, |last| {
+        encode_cursor(&last.employee_code, last.id)
+    })?;
+    Ok(EmployeePage { items, page })
+}
+
+/// Needs `people.employee.read`. 404 when not one of the company's employees.
+pub async fn get(ctx: &Ctx<'_>, id: Uuid) -> Result<Employee, AppError> {
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
+    ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
+    let employee = find(&mut tx, ctx.keyring, id, false)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    tx.commit().await?;
+    Ok(employee)
+}
+
+/// Needs `people.employee.write`. Starts ACTIVE, writes a HIRE event. Audited.
+pub async fn create(
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    input: &EmployeeInput,
+) -> Result<Employee, AppError> {
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
+    ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
+    let input = validate(input, None)?;
+    let employee = insert(&mut tx, ctx.keyring, &input).await?;
+    events::append(
+        &mut tx,
+        employee.id,
+        EmploymentEventType::Hire,
+        input.hire_date,
+        &[],
+    )
+    .await?;
+    record(
+        &mut tx,
+        ctx,
+        meta,
+        EMPLOYEE_CREATE,
+        employee.id,
+        None,
+        Some(snapshot(&employee, &[])),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(employee)
+}
+
+/// The insert of a validated employee (also used by the demo seed): row first, then the sealed
+/// columns (their binding needs the row id).
+pub(crate) async fn insert(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    input: &Validated,
+) -> Result<Employee, AppError> {
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, second_name_ar, third_name_ar, \
+           family_name_ar, first_name_en, second_name_en, third_name_en, family_name_en, nationality, gender, \
+           birth_date, birth_date_hijri, mobile, status, hire_date, legal_entity_id, org_unit_id, position_id, \
+           manager_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'ACTIVE', $16, $17, $18, $19, $20) \
+         RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&input.employee_code)
+    .bind(&input.first_name_ar)
+    .bind(&input.second_name_ar)
+    .bind(&input.third_name_ar)
+    .bind(&input.family_name_ar)
+    .bind(&input.first_name_en)
+    .bind(&input.second_name_en)
+    .bind(&input.third_name_en)
+    .bind(&input.family_name_en)
+    .bind(&input.nationality)
+    .bind(input.gender.db_value())
+    .bind(input.birth_date)
+    .bind(&input.birth_date_hijri)
+    .bind(&input.mobile)
+    .bind(input.hire_date)
+    .bind(input.legal_entity_id)
+    .bind(input.org_unit_id)
+    .bind(input.position_id)
+    .bind(input.manager_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(write_failed("create employee", FIELDS))?;
+    write_sealed(tx, keyring, id, input).await?;
+    find(tx, keyring, id, false)
+        .await?
+        .ok_or_else(AppError::internal)
+}
+
+/// Replaces every writable field. Needs `people.employee.write`. Writes TRANSFER /
+/// POSITION_CHANGE / MANAGER_CHANGE events (effective today) for those changes. Audited.
+pub async fn update(
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &EmployeeInput,
+) -> Result<Employee, AppError> {
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
+    ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
+    let input = validate(input, Some(id))?;
+    let before_indexes = sealed_indexes(&mut tx, id).await?;
+    let before = find(&mut tx, ctx.keyring, id, true)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if let Some(end_date) = before.end_date
+        && end_date.as_naive() < input.hire_date
+    {
+        let mut check = Check::default();
+        check.fail("hire_date", "AFTER_END_DATE");
+        check.finish()?;
+    }
+    sqlx::query(
+        "UPDATE employees SET employee_code = $3, first_name_ar = $4, second_name_ar = $5, third_name_ar = $6, \
+           family_name_ar = $7, first_name_en = $8, second_name_en = $9, third_name_en = $10, \
+           family_name_en = $11, nationality = $12, gender = $13, birth_date = $14, birth_date_hijri = $15, \
+           mobile = $16, hire_date = $17, legal_entity_id = $18, org_unit_id = $19, position_id = $20, \
+           manager_id = $21 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(&input.employee_code)
+    .bind(&input.first_name_ar)
+    .bind(&input.second_name_ar)
+    .bind(&input.third_name_ar)
+    .bind(&input.family_name_ar)
+    .bind(&input.first_name_en)
+    .bind(&input.second_name_en)
+    .bind(&input.third_name_en)
+    .bind(&input.family_name_en)
+    .bind(&input.nationality)
+    .bind(input.gender.db_value())
+    .bind(input.birth_date)
+    .bind(&input.birth_date_hijri)
+    .bind(&input.mobile)
+    .bind(input.hire_date)
+    .bind(input.legal_entity_id)
+    .bind(input.org_unit_id)
+    .bind(input.position_id)
+    .bind(input.manager_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(write_failed("update employee", FIELDS))?;
+    write_sealed(&mut tx, ctx.keyring, id, &input).await?;
+    let after = find(&mut tx, ctx.keyring, id, false)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let after_indexes = sealed_indexes(&mut tx, id).await?;
+    let identity_changed: Vec<&str> = ["national_id", "iqama_number", "passport_number", "iban"]
+        .into_iter()
+        .zip(before_indexes.iter().zip(after_indexes.iter()))
+        .filter(|(_, (before, after))| before != after)
+        .map(|(field, _)| field)
+        .collect();
+
+    let effective = today(&mut tx).await?;
+    let id_text = |value: Option<Uuid>| value.map(|id| id.to_string());
+    let transfer: Vec<FieldChange> = [
+        change(
+            "legal_entity_id",
+            Some(before.legal_entity_id.to_string()),
+            Some(after.legal_entity_id.to_string()),
+        ),
+        change(
+            "org_unit_id",
+            id_text(before.org_unit_id),
+            id_text(after.org_unit_id),
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !transfer.is_empty() {
+        events::append(
+            &mut tx,
+            id,
+            EmploymentEventType::Transfer,
+            effective,
+            &transfer,
+        )
+        .await?;
+    }
+    if let Some(position) = change(
+        "position_id",
+        id_text(before.position_id),
+        id_text(after.position_id),
+    ) {
+        events::append(
+            &mut tx,
+            id,
+            EmploymentEventType::PositionChange,
+            effective,
+            &[position],
+        )
+        .await?;
+    }
+    if let Some(manager) = change(
+        "manager_id",
+        id_text(before.manager_id),
+        id_text(after.manager_id),
+    ) {
+        events::append(
+            &mut tx,
+            id,
+            EmploymentEventType::ManagerChange,
+            effective,
+            &[manager],
+        )
+        .await?;
+    }
+
+    let before_value = snapshot(&before, &[]);
+    let after_value = snapshot(&after, &identity_changed);
+    if before_value != after_value {
+        record(
+            &mut tx,
+            ctx,
+            meta,
+            EMPLOYEE_UPDATE,
+            id,
+            Some(before_value),
+            Some(after_value),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// Sets INACTIVE + `end_date`, writes a TERMINATION event. Needs `people.employee.write`. 409
+/// CONFLICT (`status` ALREADY_INACTIVE) when already inactive. Audited.
+pub async fn deactivate(
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &DeactivateInput,
+) -> Result<Employee, AppError> {
+    let mut check = Check::default();
+    let reason = check.opt_text("reason", &input.reason, 200);
+    check.finish()?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
+    ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
+    let before = find(&mut tx, ctx.keyring, id, true)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if before.status == EmployeeStatus::Inactive {
+        return Err(AppError {
+            code: kernel::ErrorCode::Conflict,
+            message: "The employee is already inactive.".to_owned(),
+            details: vec![crate::common::field_error("status", "ALREADY_INACTIVE")],
+        });
+    }
+    if input.end_date < before.hire_date {
+        let mut check = Check::default();
+        check.fail("end_date", "BEFORE_HIRE_DATE");
+        check.finish()?;
+    }
+    sqlx::query(
+        "UPDATE employees SET status = 'INACTIVE', end_date = $3 WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(input.end_date.as_naive())
+    .execute(&mut *tx)
+    .await
+    .map_err(write_failed("deactivate employee", &[]))?;
+    let changes: Vec<FieldChange> = change("reason", None, reason).into_iter().collect();
+    events::append(
+        &mut tx,
+        id,
+        EmploymentEventType::Termination,
+        input.end_date.as_naive(),
+        &changes,
+    )
+    .await?;
+    let after = find(&mut tx, ctx.keyring, id, false)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    record(
+        &mut tx,
+        ctx,
+        meta,
+        EMPLOYEE_DEACTIVATE,
+        id,
+        Some(snapshot(&before, &[])),
+        Some(snapshot(&after, &[])),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// 404 unless `id` is one of the tenant's employees (for sub-resources).
+pub(crate) async fn ensure_exists(tx: &mut TenantTx, id: Uuid) -> Result<(), AppError> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM employees WHERE tenant_id = $1 AND id = $2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find employee"))?;
+    if exists {
+        Ok(())
+    } else {
+        Err(AppError::not_found())
+    }
+}
+
+/// The validated, normalized input.
+pub(crate) struct Validated {
+    pub employee_code: String,
+    pub first_name_ar: String,
+    pub second_name_ar: Option<String>,
+    pub third_name_ar: Option<String>,
+    pub family_name_ar: String,
+    pub first_name_en: String,
+    pub second_name_en: Option<String>,
+    pub third_name_en: Option<String>,
+    pub family_name_en: String,
+    pub national_id: Option<String>,
+    pub iqama_number: Option<String>,
+    pub passport_number: Option<String>,
+    pub iban: Option<String>,
+    pub nationality: String,
+    pub gender: Gender,
+    pub birth_date: Option<NaiveDate>,
+    pub birth_date_hijri: Option<String>,
+    pub mobile: Option<String>,
+    pub hire_date: NaiveDate,
+    pub legal_entity_id: Uuid,
+    pub org_unit_id: Option<Uuid>,
+    pub position_id: Option<Uuid>,
+    pub manager_id: Option<Uuid>,
+}
+
+pub(crate) fn validate(input: &EmployeeInput, id: Option<Uuid>) -> Result<Validated, AppError> {
+    let mut check = Check::default();
+    let (birth_date, birth_date_hijri) = date_parts(input.birth_date.as_ref());
+    let hire_date = input.hire_date.as_naive();
+    if birth_date.is_some_and(|birth| birth >= hire_date) {
+        check.fail("birth_date", "AFTER_HIRE_DATE");
+    }
+    if id.is_some() && input.manager_id == id {
+        check.fail("manager_id", "SELF");
+    }
+    let digits = |value: &str| value.trim().to_owned();
+    let validated = Validated {
+        employee_code: check.format("employee_code", &input.employee_code, trimmed, is_code),
+        first_name_ar: check.text("first_name_ar", &input.first_name_ar, 100),
+        second_name_ar: check.opt_text("second_name_ar", &input.second_name_ar, 100),
+        third_name_ar: check.opt_text("third_name_ar", &input.third_name_ar, 100),
+        family_name_ar: check.text("family_name_ar", &input.family_name_ar, 100),
+        first_name_en: check.text("first_name_en", &input.first_name_en, 100),
+        second_name_en: check.opt_text("second_name_en", &input.second_name_en, 100),
+        third_name_en: check.opt_text("third_name_en", &input.third_name_en, 100),
+        family_name_en: check.text("family_name_en", &input.family_name_en, 100),
+        national_id: check.opt_format("national_id", &input.national_id, digits, is_national_id),
+        iqama_number: check.opt_format("iqama_number", &input.iqama_number, digits, is_iqama),
+        passport_number: check.opt_format(
+            "passport_number",
+            &input.passport_number,
+            compact_upper,
+            is_passport,
+        ),
+        iban: check.opt_format("iban", &input.iban, compact_upper, is_saudi_iban),
+        nationality: check.format("nationality", &input.nationality, trimmed, is_country),
+        gender: input.gender,
+        birth_date,
+        birth_date_hijri,
+        mobile: check.opt_format("mobile", &input.mobile, compact_upper, is_mobile),
+        hire_date,
+        legal_entity_id: input.legal_entity_id,
+        org_unit_id: input.org_unit_id,
+        position_id: input.position_id,
+        manager_id: input.manager_id,
+    };
+    check.finish()?;
+    Ok(validated)
+}
+
+/// (ciphertext, blind index) of one sealed column, both null when the value is absent.
+type SealedPair = (Option<Vec<u8>>, Option<Vec<u8>>);
+
+/// Writes (or clears) the four sealed column pairs of row `id`.
+async fn write_sealed(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    id: Uuid,
+    input: &Validated,
+) -> Result<(), AppError> {
+    let values: [(Sealed, &Option<String>); 4] = [
+        (NATIONAL_ID, &input.national_id),
+        (IQAMA, &input.iqama_number),
+        (PASSPORT, &input.passport_number),
+        (IBAN, &input.iban),
+    ];
+    let mut sealed: Vec<SealedPair> = Vec::with_capacity(4);
+    for (column, value) in values {
+        match value {
+            Some(value) => {
+                let keyring = crypto::keyring(keyring)?;
+                let (ciphertext, index) = column.seal(keyring, tx, id, value).await?;
+                sealed.push((Some(ciphertext), Some(index)));
+            }
+            None => sealed.push((None, None)),
+        }
+    }
+    let [national, iqama, passport, iban] =
+        <[_; 4]>::try_from(sealed).map_err(|_| AppError::internal())?;
+    sqlx::query(
+        "UPDATE employees SET national_id_enc = $3, national_id_bidx = $4, iqama_number_enc = $5, \
+           iqama_number_bidx = $6, passport_number_enc = $7, passport_number_bidx = $8, iban_enc = $9, \
+           iban_bidx = $10 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(national.0)
+    .bind(national.1)
+    .bind(iqama.0)
+    .bind(iqama.1)
+    .bind(passport.0)
+    .bind(passport.1)
+    .bind(iban.0)
+    .bind(iban.1)
+    .execute(&mut **tx)
+    .await
+    .map_err(write_failed("write sealed employee fields", FIELDS))?;
+    Ok(())
+}
+
+/// The four blind indexes of row `id` (to tell which identity values changed).
+async fn sealed_indexes(tx: &mut TenantTx, id: Uuid) -> Result<[Option<Vec<u8>>; 4], AppError> {
+    let row = sqlx::query(
+        "SELECT national_id_bidx, iqama_number_bidx, passport_number_bidx, iban_bidx FROM employees \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read employee indexes"))?
+    .ok_or_else(AppError::not_found)?;
+    let read = |column: &str| -> Result<Option<Vec<u8>>, AppError> {
+        row.try_get(column)
+            .map_err(query_failed("read employee indexes"))
+    };
+    Ok([
+        read("national_id_bidx")?,
+        read("iqama_number_bidx")?,
+        read("passport_number_bidx")?,
+        read("iban_bidx")?,
+    ])
+}
+
+macro_rules! columns {
+    () => {
+        "id, employee_code, first_name_ar, second_name_ar, third_name_ar, family_name_ar, first_name_en, \
+         second_name_en, third_name_en, family_name_en, national_id_enc, iqama_number_enc, \
+         passport_number_enc, iban_enc, nationality, gender, birth_date, birth_date_hijri, mobile, status, \
+         hire_date, end_date, legal_entity_id, org_unit_id, position_id, manager_id, created_at, updated_at"
+    };
+}
+
+pub(crate) async fn find(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    id: Uuid,
+    for_update: bool,
+) -> Result<Option<Employee>, AppError> {
+    let query = if for_update {
+        sqlx::query(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM employees WHERE tenant_id = $1 AND id = $2 FOR UPDATE"
+        ))
+    } else {
+        sqlx::query(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM employees WHERE tenant_id = $1 AND id = $2"
+        ))
+    };
+    let Some(row) = query
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("find employee"))?
+    else {
+        return Ok(None);
+    };
+    let sealed = |column: &str| -> Result<Option<Vec<u8>>, AppError> {
+        row.try_get(column).map_err(query_failed("read employee"))
+    };
+    let national_enc = sealed("national_id_enc")?;
+    let iqama_enc = sealed("iqama_number_enc")?;
+    let passport_enc = sealed("passport_number_enc")?;
+    let iban_enc = sealed("iban_enc")?;
+    let mut employee = to_employee(&row).map_err(query_failed("read employee"))?;
+    employee.national_id = NATIONAL_ID
+        .open_opt(keyring, tx, id, national_enc.as_deref())
+        .await?;
+    employee.iqama_number = IQAMA
+        .open_opt(keyring, tx, id, iqama_enc.as_deref())
+        .await?;
+    employee.passport_number = PASSPORT
+        .open_opt(keyring, tx, id, passport_enc.as_deref())
+        .await?;
+    employee.iban = IBAN.open_opt(keyring, tx, id, iban_enc.as_deref()).await?;
+    Ok(Some(employee))
+}
+
+pub(crate) fn full_name(parts: [Option<&str>; 4]) -> String {
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
+fn to_employee(row: &sqlx::postgres::PgRow) -> Result<Employee, sqlx::Error> {
+    let first_name_ar: String = row.try_get("first_name_ar")?;
+    let second_name_ar: Option<String> = row.try_get("second_name_ar")?;
+    let third_name_ar: Option<String> = row.try_get("third_name_ar")?;
+    let family_name_ar: String = row.try_get("family_name_ar")?;
+    let first_name_en: String = row.try_get("first_name_en")?;
+    let second_name_en: Option<String> = row.try_get("second_name_en")?;
+    let third_name_en: Option<String> = row.try_get("third_name_en")?;
+    let family_name_en: String = row.try_get("family_name_en")?;
+    let status: String = row.try_get("status")?;
+    let gender: String = row.try_get("gender")?;
+    let hire_date: NaiveDate = row.try_get("hire_date")?;
+    let end_date: Option<NaiveDate> = row.try_get("end_date")?;
+    let created_at: DateTime<Utc> = row.try_get("created_at")?;
+    let updated_at: DateTime<Utc> = row.try_get("updated_at")?;
+    Ok(Employee {
+        id: row.try_get("id")?,
+        employee_code: row.try_get("employee_code")?,
+        full_name_ar: full_name([
+            Some(&first_name_ar),
+            second_name_ar.as_deref(),
+            third_name_ar.as_deref(),
+            Some(&family_name_ar),
+        ]),
+        full_name_en: full_name([
+            Some(&first_name_en),
+            second_name_en.as_deref(),
+            third_name_en.as_deref(),
+            Some(&family_name_en),
+        ]),
+        first_name_ar,
+        second_name_ar,
+        third_name_ar,
+        family_name_ar,
+        first_name_en,
+        second_name_en,
+        third_name_en,
+        family_name_en,
+        national_id: None,
+        iqama_number: None,
+        passport_number: None,
+        iban: None,
+        nationality: row.try_get("nationality")?,
+        gender: Gender::from_db(&gender),
+        birth_date: recorded(row.try_get("birth_date")?, row.try_get("birth_date_hijri")?)?,
+        mobile: row.try_get("mobile")?,
+        status: EmployeeStatus::from_db(&status),
+        hire_date: CivilDate::from_naive(hire_date),
+        end_date: end_date.map(CivilDate::from_naive),
+        legal_entity_id: row.try_get("legal_entity_id")?,
+        org_unit_id: row.try_get("org_unit_id")?,
+        position_id: row.try_get("position_id")?,
+        manager_id: row.try_get("manager_id")?,
+        created_at: Timestamp::from(created_at),
+        updated_at: Timestamp::from(updated_at),
+    })
+}
+
+fn to_summary(row: &sqlx::postgres::PgRow) -> Result<EmployeeSummary, sqlx::Error> {
+    let name = |columns: [&str; 4]| -> Result<String, sqlx::Error> {
+        let mut parts: Vec<Option<String>> = Vec::with_capacity(4);
+        for column in columns {
+            parts.push(row.try_get(column)?);
+        }
+        Ok(full_name([
+            parts[0].as_deref(),
+            parts[1].as_deref(),
+            parts[2].as_deref(),
+            parts[3].as_deref(),
+        ]))
+    };
+    let status: String = row.try_get("status")?;
+    let gender: String = row.try_get("gender")?;
+    let hire_date: NaiveDate = row.try_get("hire_date")?;
+    let end_date: Option<NaiveDate> = row.try_get("end_date")?;
+    Ok(EmployeeSummary {
+        id: row.try_get("id")?,
+        employee_code: row.try_get("employee_code")?,
+        full_name_ar: name([
+            "first_name_ar",
+            "second_name_ar",
+            "third_name_ar",
+            "family_name_ar",
+        ])?,
+        full_name_en: name([
+            "first_name_en",
+            "second_name_en",
+            "third_name_en",
+            "family_name_en",
+        ])?,
+        status: EmployeeStatus::from_db(&status),
+        nationality: row.try_get("nationality")?,
+        gender: Gender::from_db(&gender),
+        hire_date: CivilDate::from_naive(hire_date),
+        end_date: end_date.map(CivilDate::from_naive),
+        legal_entity_id: row.try_get("legal_entity_id")?,
+        org_unit_id: row.try_get("org_unit_id")?,
+        org_unit_name_ar: row.try_get("org_unit_name_ar")?,
+        org_unit_name_en: row.try_get("org_unit_name_en")?,
+        position_id: row.try_get("position_id")?,
+        position_title_ar: row.try_get("position_title_ar")?,
+        position_title_en: row.try_get("position_title_en")?,
+        manager_id: row.try_get("manager_id")?,
+    })
+}
+
+/// Audited values: no identity numbers, no IBAN — only which of them changed.
+fn snapshot(employee: &Employee, identity_changed: &[&str]) -> serde_json::Value {
+    let mut value = serde_json::json!({
+        "employee_code": employee.employee_code,
+        "full_name_ar": employee.full_name_ar,
+        "full_name_en": employee.full_name_en,
+        "nationality": employee.nationality,
+        "gender": employee.gender,
+        "birth_date": employee.birth_date,
+        "status": employee.status,
+        "hire_date": employee.hire_date,
+        "end_date": employee.end_date,
+        "legal_entity_id": employee.legal_entity_id,
+        "org_unit_id": employee.org_unit_id,
+        "position_id": employee.position_id,
+        "manager_id": employee.manager_id,
+    });
+    if !identity_changed.is_empty()
+        && let Some(object) = value.as_object_mut()
+    {
+        object.insert(
+            "identity_fields_changed".to_owned(),
+            serde_json::json!(identity_changed),
+        );
+    }
+    value
+}
+
+async fn record(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    action: Action,
+    id: Uuid,
+    before: Option<serde_json::Value>,
+    after: Option<serde_json::Value>,
+) -> Result<(), AppError> {
+    audit::record(
+        tx,
+        &Actor::from_principal(&ctx.caller.principal),
+        meta,
+        AuditEvent {
+            action,
+            entity_type: ENTITY_TYPE,
+            entity_id: Some(id),
+            before,
+            after,
+        },
+    )
+    .await?;
+    Ok(())
+}

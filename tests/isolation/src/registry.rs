@@ -9,12 +9,25 @@
 /// `p.tenant_id`, `p.user_id`, `p.membership_id`, `p.tag` (a fresh lower-case identifier, unique per
 /// call: use it for keys and codes) and `p.marker` (the tenant's marker text: use it for free text).
 macro_rules! with_params {
-    ($($rest:literal),+ $(,)?) => {
+    ($($rest:expr),+ $(,)?) => {
         concat!(
             "WITH p AS (SELECT $1::uuid AS tenant_id, $2::uuid AS user_id, $3::uuid AS membership_id, \
              $4::text AS tag, $5::text AS marker) ",
             $($rest),+
         )
+    };
+}
+
+/// T-0117: two top-level CTEs (after `p`): `l` = a new legal entity of `p.tenant_id`, `e` = a new
+/// employee of it (`tenant_id, id`). Use as `with_params!(employee_cte!(), " INSERT … FROM e")`.
+macro_rules! employee_cte {
+    () => {
+        ", l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                 SELECT tenant_id, 'منشأة', marker FROM p RETURNING tenant_id, id), \
+         e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+               SELECT l.tenant_id, 'qa_' || p.tag, 'أ', 'ب', p.marker, 'B', 'SAU', 'MALE', DATE '2026-01-01', l.id \
+               FROM l, p RETURNING tenant_id, id)"
     };
 }
 
@@ -40,6 +53,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     jsonb_build_object('marker', marker) FROM p"
         ),
     },
+    // T-0117 people tables: every fixture creates its own parents first (CTE), so with B's id (or no
+    // tenant context) the FIRST insert is already refused by RLS.
+    TenantTable {
+        name: "public.contracts",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
+             SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', 48, 100000 FROM e"
+        ),
+    },
     TenantTable {
         name: "public.demo_notes",
         insert: with_params!(
@@ -47,9 +70,29 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.employees",
+        insert: with_params!(employee_cte!(), " SELECT id FROM e"),
+    },
+    TenantTable {
+        name: "public.employment_events",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
+             SELECT tenant_id, id, 'HIRE', DATE '2026-01-01' FROM e"
+        ),
+    },
+    TenantTable {
         name: "public.feature_flags",
         insert: with_params!(
             "INSERT INTO feature_flags (tenant_id, key, enabled) SELECT tenant_id, 'qa.' || tag, true FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.identity_documents",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO identity_documents (tenant_id, employee_id, document_type, expiry_date) \
+             SELECT tenant_id, id, 'PASSPORT', DATE '2027-01-01' FROM e"
         ),
     },
     TenantTable {
@@ -94,12 +137,24 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT r.tenant_id, p.membership_id, r.code, r.id, 'SELF' FROM r, p"
         ),
     },
+    TenantTable {
+        name: "public.org_units",
+        insert: with_params!(
+            "INSERT INTO org_units (tenant_id, code, name_ar, name_en) SELECT tenant_id, 'qa_' || tag, 'وحدة', marker FROM p"
+        ),
+    },
     // T-0110.
     TenantTable {
         name: "public.outbox_events",
         insert: with_params!(
             "INSERT INTO outbox_events (tenant_id, event_type, payload) \
              SELECT tenant_id, 'qa.isolation.created', jsonb_build_object('marker', marker) FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.positions",
+        insert: with_params!(
+            "INSERT INTO positions (tenant_id, title_ar, title_en) SELECT tenant_id, 'وظيفة', marker FROM p"
         ),
     },
     TenantTable {
@@ -278,6 +333,10 @@ pub enum FkTarget {
     LegalEntity,
     /// A job of B (T-0110: the ledger and schedules point at jobs).
     Job,
+    /// T-0117 people targets.
+    OrgUnit,
+    Position,
+    Employee,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -294,6 +353,60 @@ pub struct FkProbe {
 }
 
 pub const FK_PROBES: &[FkProbe] = &[
+    // T-0117 people FKs. The employee probes use A's own seeded legal entity for the other FK.
+    FkProbe {
+        constraint: "public.contracts.contracts_tenant_id_employee_id_fkey",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
+                    VALUES ($2, $1::uuid, 'INDEFINITE', DATE '2026-01-01', 48, 100000)",
+    },
+    FkProbe {
+        constraint: "public.employees.employees_tenant_id_legal_entity_id_fkey",
+        target: FkTarget::LegalEntity,
+        statement: "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                    family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                    VALUES ($2, 'probe', 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.employees.employees_tenant_id_manager_id_fkey",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                    family_name_en, nationality, gender, hire_date, legal_entity_id, manager_id) \
+                    SELECT $2, 'probe', 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id, $1::uuid \
+                    FROM legal_entities WHERE tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employees.employees_tenant_id_org_unit_id_fkey",
+        target: FkTarget::OrgUnit,
+        statement: "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                    family_name_en, nationality, gender, hire_date, legal_entity_id, org_unit_id) \
+                    SELECT $2, 'probe', 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id, $1::uuid \
+                    FROM legal_entities WHERE tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employees.employees_tenant_id_position_id_fkey",
+        target: FkTarget::Position,
+        statement: "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                    family_name_en, nationality, gender, hire_date, legal_entity_id, position_id) \
+                    SELECT $2, 'probe', 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id, $1::uuid \
+                    FROM legal_entities WHERE tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.employment_events.employment_events_tenant_id_employee_id_fkey",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
+                    VALUES ($2, $1::uuid, 'HIRE', DATE '2026-01-01')",
+    },
+    FkProbe {
+        constraint: "public.identity_documents.identity_documents_tenant_id_employee_id_fkey",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO identity_documents (tenant_id, employee_id, document_type) VALUES ($2, $1::uuid, 'PASSPORT')",
+    },
+    FkProbe {
+        constraint: "public.org_units.org_units_tenant_id_parent_id_fkey",
+        target: FkTarget::OrgUnit,
+        statement: "INSERT INTO org_units (tenant_id, name_ar, name_en, parent_id) VALUES ($2, 'وحدة', 'probe', $1::uuid)",
+    },
     FkProbe {
         constraint: "public.demo_notes.demo_notes_tenant_id_author_membership_id_fkey",
         target: FkTarget::Membership,
