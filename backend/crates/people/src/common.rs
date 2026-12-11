@@ -89,7 +89,12 @@ impl Check {
     }
 
     /// Optional text: null stays null; otherwise like [`Check::text`].
-    pub(crate) fn opt_text(&mut self, field: &str, value: &Option<String>, max: usize) -> Option<String> {
+    pub(crate) fn opt_text(
+        &mut self,
+        field: &str,
+        value: &Option<String>,
+        max: usize,
+    ) -> Option<String> {
         value.as_deref().map(|value| self.text(field, value, max))
     }
 
@@ -101,7 +106,9 @@ impl Check {
         normalize: fn(&str) -> String,
         valid: fn(&str) -> bool,
     ) -> Option<String> {
-        value.as_deref().map(|value| self.format(field, value, normalize, valid))
+        value
+            .as_deref()
+            .map(|value| self.format(field, value, normalize, valid))
     }
 
     pub(crate) fn format(
@@ -147,7 +154,9 @@ fn all(value: &str, min: usize, max: usize, ok: fn(char) -> bool) -> bool {
 }
 
 pub(crate) fn is_code(value: &str) -> bool {
-    all(value, 1, 30, |c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    all(value, 1, 30, |c| {
+        c.is_ascii_alphanumeric() || c == '_' || c == '-'
+    })
 }
 
 /// Saudi national ID: 10 digits starting with 1.
@@ -161,18 +170,20 @@ pub(crate) fn is_iqama(value: &str) -> bool {
 }
 
 pub(crate) fn is_passport(value: &str) -> bool {
-    all(value, 5, 20, |c| c.is_ascii_uppercase() || c.is_ascii_digit())
+    all(value, 5, 20, |c| {
+        c.is_ascii_uppercase() || c.is_ascii_digit()
+    })
 }
 
 /// Saudi IBAN: SA + 22 digits.
 pub(crate) fn is_saudi_iban(value: &str) -> bool {
-    value.len() == 24
-        && value.starts_with("SA")
-        && value[2..].chars().all(|c| c.is_ascii_digit())
+    value.len() == 24 && value.starts_with("SA") && value[2..].chars().all(|c| c.is_ascii_digit())
 }
 
 pub(crate) fn is_document_number(value: &str) -> bool {
-    all(value, 1, 30, |c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-')
+    all(value, 1, 30, |c| {
+        c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-'
+    })
 }
 
 pub(crate) fn is_mobile(value: &str) -> bool {
@@ -245,9 +256,10 @@ pub(crate) async fn today(tx: &mut TenantTx) -> Result<NaiveDate, AppError> {
 
 // --- cursors --------------------------------------------------------------------------------------
 
-/// Cursor `<key>.<uuid hex>` where `key` is URL-safe and has no `.`.
+/// Cursor `<key as hex>_<uuid hex>`: only URL-safe base64 characters (the kernel's cursor rule).
 pub(crate) fn encode_cursor(key: &str, id: Uuid) -> Result<PageInfo, AppError> {
-    PageInfo::more(format!("{key}.{}", id.simple())).map_err(|_| {
+    let key: String = key.bytes().map(|byte| format!("{byte:02x}")).collect();
+    PageInfo::more(format!("{key}_{}", id.simple())).map_err(|_| {
         tracing::error!("people cursor is not URL-safe");
         AppError::internal()
     })
@@ -255,9 +267,18 @@ pub(crate) fn encode_cursor(key: &str, id: Uuid) -> Result<PageInfo, AppError> {
 
 pub(crate) fn decode_cursor(cursor: &str) -> Result<(String, Uuid), AppError> {
     let invalid = || AppError::validation(vec![field_error("cursor", "INVALID_VALUE")]);
-    let (key, id) = cursor.rsplit_once('.').ok_or_else(invalid)?;
+    let (key, id) = cursor.split_once('_').ok_or_else(invalid)?;
     let id = Uuid::try_parse(id).map_err(|_| invalid())?;
-    Ok((key.to_owned(), id))
+    if key.len() % 2 != 0 || !key.is_ascii() {
+        return Err(invalid());
+    }
+    let bytes = (0..key.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&key[at..at + 2], 16))
+        .collect::<Result<Vec<u8>, _>>()
+        .map_err(|_| invalid())?;
+    let key = String::from_utf8(bytes).map_err(|_| invalid())?;
+    Ok((key, id))
 }
 
 /// `items` + `page` of one keyset page: `rows` holds up to `limit + 1` items.
@@ -290,7 +311,9 @@ mod tests {
         assert!(!is_national_id("100000001"));
         assert!(is_iqama("2000000001"));
         assert!(!is_iqama("1000000001"));
-        assert!(is_saudi_iban(&compact_upper("sa03 8000 0000 6080 1016 7519")));
+        assert!(is_saudi_iban(&compact_upper(
+            "sa03 8000 0000 6080 1016 7519"
+        )));
         assert!(!is_saudi_iban("DE03800000006080101675"));
         assert!(is_mobile("+966500000001"));
         assert!(!is_mobile("05-0000"));

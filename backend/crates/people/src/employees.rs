@@ -261,7 +261,10 @@ pub async fn list(
         check.fail("q", "INVALID_VALUE");
         check.finish()?;
     }
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     let mut indexes: Vec<Vec<u8>> = Vec::new();
     if let (Some(q), Some(keyring)) = (q, ctx.keyring)
@@ -322,7 +325,10 @@ pub async fn list(
 
 /// Needs `people.employee.read`. 404 when not one of the company's employees.
 pub async fn get(ctx: &Ctx<'_>, id: Uuid) -> Result<Employee, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     let employee = find(&mut tx, ctx.keyring, id, false)
         .await?
@@ -337,7 +343,10 @@ pub async fn create(
     meta: &RequestMeta,
     input: &EmployeeInput,
 ) -> Result<Employee, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let input = validate(input, None)?;
     let employee = insert(&mut tx, ctx.keyring, &input).await?;
@@ -415,7 +424,10 @@ pub async fn update(
     id: Uuid,
     input: &EmployeeInput,
 ) -> Result<Employee, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let input = validate(input, Some(id))?;
     let before_indexes = sealed_indexes(&mut tx, id).await?;
@@ -481,25 +493,67 @@ pub async fn update(
             Some(before.legal_entity_id.to_string()),
             Some(after.legal_entity_id.to_string()),
         ),
-        change("org_unit_id", id_text(before.org_unit_id), id_text(after.org_unit_id)),
+        change(
+            "org_unit_id",
+            id_text(before.org_unit_id),
+            id_text(after.org_unit_id),
+        ),
     ]
     .into_iter()
     .flatten()
     .collect();
     if !transfer.is_empty() {
-        events::append(&mut tx, id, EmploymentEventType::Transfer, effective, &transfer).await?;
+        events::append(
+            &mut tx,
+            id,
+            EmploymentEventType::Transfer,
+            effective,
+            &transfer,
+        )
+        .await?;
     }
-    if let Some(position) = change("position_id", id_text(before.position_id), id_text(after.position_id)) {
-        events::append(&mut tx, id, EmploymentEventType::PositionChange, effective, &[position]).await?;
+    if let Some(position) = change(
+        "position_id",
+        id_text(before.position_id),
+        id_text(after.position_id),
+    ) {
+        events::append(
+            &mut tx,
+            id,
+            EmploymentEventType::PositionChange,
+            effective,
+            &[position],
+        )
+        .await?;
     }
-    if let Some(manager) = change("manager_id", id_text(before.manager_id), id_text(after.manager_id)) {
-        events::append(&mut tx, id, EmploymentEventType::ManagerChange, effective, &[manager]).await?;
+    if let Some(manager) = change(
+        "manager_id",
+        id_text(before.manager_id),
+        id_text(after.manager_id),
+    ) {
+        events::append(
+            &mut tx,
+            id,
+            EmploymentEventType::ManagerChange,
+            effective,
+            &[manager],
+        )
+        .await?;
     }
 
     let before_value = snapshot(&before, &[]);
     let after_value = snapshot(&after, &identity_changed);
     if before_value != after_value {
-        record(&mut tx, ctx, meta, EMPLOYEE_UPDATE, id, Some(before_value), Some(after_value)).await?;
+        record(
+            &mut tx,
+            ctx,
+            meta,
+            EMPLOYEE_UPDATE,
+            id,
+            Some(before_value),
+            Some(after_value),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(after)
@@ -516,7 +570,10 @@ pub async fn deactivate(
     let mut check = Check::default();
     let reason = check.opt_text("reason", &input.reason, 200);
     check.finish()?;
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let before = find(&mut tx, ctx.keyring, id, true)
         .await?
@@ -657,6 +714,9 @@ pub(crate) fn validate(input: &EmployeeInput, id: Option<Uuid>) -> Result<Valida
     Ok(validated)
 }
 
+/// (ciphertext, blind index) of one sealed column, both null when the value is absent.
+type SealedPair = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 /// Writes (or clears) the four sealed column pairs of row `id`.
 async fn write_sealed(
     tx: &mut TenantTx,
@@ -670,7 +730,7 @@ async fn write_sealed(
         (PASSPORT, &input.passport_number),
         (IBAN, &input.iban),
     ];
-    let mut sealed: Vec<(Option<Vec<u8>>, Option<Vec<u8>>)> = Vec::with_capacity(4);
+    let mut sealed: Vec<SealedPair> = Vec::with_capacity(4);
     for (column, value) in values {
         match value {
             Some(value) => {
@@ -681,7 +741,8 @@ async fn write_sealed(
             None => sealed.push((None, None)),
         }
     }
-    let [national, iqama, passport, iban] = <[_; 4]>::try_from(sealed).map_err(|_| AppError::internal())?;
+    let [national, iqama, passport, iban] =
+        <[_; 4]>::try_from(sealed).map_err(|_| AppError::internal())?;
     sqlx::query(
         "UPDATE employees SET national_id_enc = $3, national_id_bidx = $4, iqama_number_enc = $5, \
            iqama_number_bidx = $6, passport_number_enc = $7, passport_number_bidx = $8, iban_enc = $9, \
@@ -717,7 +778,8 @@ async fn sealed_indexes(tx: &mut TenantTx, id: Uuid) -> Result<[Option<Vec<u8>>;
     .map_err(query_failed("read employee indexes"))?
     .ok_or_else(AppError::not_found)?;
     let read = |column: &str| -> Result<Option<Vec<u8>>, AppError> {
-        row.try_get(column).map_err(query_failed("read employee indexes"))
+        row.try_get(column)
+            .map_err(query_failed("read employee indexes"))
     };
     Ok([
         read("national_id_bidx")?,
@@ -775,7 +837,9 @@ pub(crate) async fn find(
     employee.national_id = NATIONAL_ID
         .open_opt(keyring, tx, id, national_enc.as_deref())
         .await?;
-    employee.iqama_number = IQAMA.open_opt(keyring, tx, id, iqama_enc.as_deref()).await?;
+    employee.iqama_number = IQAMA
+        .open_opt(keyring, tx, id, iqama_enc.as_deref())
+        .await?;
     employee.passport_number = PASSPORT
         .open_opt(keyring, tx, id, passport_enc.as_deref())
         .await?;
@@ -865,8 +929,18 @@ fn to_summary(row: &sqlx::postgres::PgRow) -> Result<EmployeeSummary, sqlx::Erro
     Ok(EmployeeSummary {
         id: row.try_get("id")?,
         employee_code: row.try_get("employee_code")?,
-        full_name_ar: name(["first_name_ar", "second_name_ar", "third_name_ar", "family_name_ar"])?,
-        full_name_en: name(["first_name_en", "second_name_en", "third_name_en", "family_name_en"])?,
+        full_name_ar: name([
+            "first_name_ar",
+            "second_name_ar",
+            "third_name_ar",
+            "family_name_ar",
+        ])?,
+        full_name_en: name([
+            "first_name_en",
+            "second_name_en",
+            "third_name_en",
+            "family_name_en",
+        ])?,
         status: EmployeeStatus::from_db(&status),
         nationality: row.try_get("nationality")?,
         gender: Gender::from_db(&gender),

@@ -11,8 +11,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::{
-    Check, compact_upper, date_parts, decode_cursor, encode_cursor, field_error, is_document_number,
-    page_of, query_failed, recorded, today, write_failed,
+    Check, compact_upper, date_parts, decode_cursor, encode_cursor, field_error,
+    is_document_number, page_of, query_failed, recorded, today, write_failed,
 };
 use crate::crypto::{self, DOCUMENT_NUMBER};
 use crate::employees::{ensure_exists, full_name};
@@ -144,7 +144,10 @@ pub struct ExpiringDocumentPage {
 
 /// Needs `people.employee.read`. 404 when the employee is not one of the company's.
 pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<IdentityDocumentList, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     ensure_exists(&mut tx, employee_id).await?;
     let rows = sqlx::query(concat!(
@@ -173,12 +176,24 @@ pub async fn create(
     employee_id: Uuid,
     input: &IdentityDocumentInput,
 ) -> Result<IdentityDocument, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let input = validate(input)?;
     ensure_exists(&mut tx, employee_id).await?;
     let document = insert(&mut tx, ctx.keyring, employee_id, &input).await?;
-    record(&mut tx, ctx, meta, DOCUMENT_CREATE, &document, None, Some(snapshot(&document))).await?;
+    record(
+        &mut tx,
+        ctx,
+        meta,
+        DOCUMENT_CREATE,
+        &document,
+        None,
+        Some(snapshot(&document)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(document)
 }
@@ -220,7 +235,10 @@ pub async fn update(
     id: Uuid,
     input: &IdentityDocumentInput,
 ) -> Result<IdentityDocument, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let input = validate(input)?;
     let keyring = crypto::keyring(ctx.keyring)?;
@@ -255,7 +273,16 @@ pub async fn update(
     }
     let before_value = snapshot(&before);
     if before_value != after_value {
-        record(&mut tx, ctx, meta, DOCUMENT_UPDATE, &after, Some(before_value), Some(after_value)).await?;
+        record(
+            &mut tx,
+            ctx,
+            meta,
+            DOCUMENT_UPDATE,
+            &after,
+            Some(before_value),
+            Some(after_value),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(after)
@@ -268,7 +295,10 @@ pub async fn delete(
     employee_id: Uuid,
     id: Uuid,
 ) -> Result<(), AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let before = find(&mut tx, ctx.keyring, employee_id, id)
         .await?
@@ -279,7 +309,16 @@ pub async fn delete(
         .execute(&mut *tx)
         .await
         .map_err(write_failed("delete identity document", &[]))?;
-    record(&mut tx, ctx, meta, DOCUMENT_DELETE, &before, Some(snapshot(&before)), None).await?;
+    record(
+        &mut tx,
+        ctx,
+        meta,
+        DOCUMENT_DELETE,
+        &before,
+        Some(snapshot(&before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -293,7 +332,10 @@ pub async fn expiring(
 ) -> Result<ExpiringDocumentPage, AppError> {
     let within_days = within_days.unwrap_or(DEFAULT_EXPIRY_WINDOW_DAYS);
     if !(1..=MAX_EXPIRY_WINDOW_DAYS).contains(&within_days) {
-        return Err(AppError::validation(vec![field_error("within_days", "OUT_OF_RANGE")]));
+        return Err(AppError::validation(vec![field_error(
+            "within_days",
+            "OUT_OF_RANGE",
+        )]));
     }
     let after = page
         .cursor
@@ -306,7 +348,10 @@ pub async fn expiring(
                 .map_err(|_| AppError::validation(vec![field_error("cursor", "INVALID_VALUE")]))
         })
         .transpose()?;
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     let today = today(&mut tx).await?;
     let rows = sqlx::query(
@@ -337,7 +382,12 @@ pub async fn expiring(
         .map_err(query_failed("read expiring document"))?;
     let (items, page) = page_of(items, page.limit, |last| {
         encode_cursor(
-            &last.expiry_date.civil_date().as_naive().format("%Y%m%d").to_string(),
+            &last
+                .expiry_date
+                .civil_date()
+                .as_naive()
+                .format("%Y%m%d")
+                .to_string(),
             last.document_id,
         )
     })?;
@@ -372,7 +422,12 @@ pub(crate) fn validate(input: &IdentityDocumentInput) -> Result<Validated, AppEr
     Ok(validated)
 }
 
-async fn write_number(tx: &mut TenantTx, keyring: &Keyring, id: Uuid, number: &str) -> Result<(), AppError> {
+async fn write_number(
+    tx: &mut TenantTx,
+    keyring: &Keyring,
+    id: Uuid,
+    number: &str,
+) -> Result<(), AppError> {
     let (ciphertext, index) = DOCUMENT_NUMBER.seal(keyring, tx, id, number).await?;
     sqlx::query("UPDATE identity_documents SET number_enc = $3, number_bidx = $4 WHERE tenant_id = $1 AND id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -424,7 +479,10 @@ async fn to_document(
                 document_type: DocumentType::from_db(&document_type)?,
                 number: String::new(),
                 issue_date: recorded(row.try_get("issue_date")?, row.try_get("issue_date_hijri")?)?,
-                expiry_date: recorded(row.try_get("expiry_date")?, row.try_get("expiry_date_hijri")?)?,
+                expiry_date: recorded(
+                    row.try_get("expiry_date")?,
+                    row.try_get("expiry_date_hijri")?,
+                )?,
                 issue_place: row.try_get("issue_place")?,
                 created_at: Timestamp::from(created_at),
                 updated_at: Timestamp::from(updated_at),
@@ -440,10 +498,16 @@ async fn to_document(
     Ok(document)
 }
 
-fn to_expiring(row: &sqlx::postgres::PgRow, today: NaiveDate) -> Result<ExpiringDocument, sqlx::Error> {
+fn to_expiring(
+    row: &sqlx::postgres::PgRow,
+    today: NaiveDate,
+) -> Result<ExpiringDocument, sqlx::Error> {
     let document_type: String = row.try_get("document_type")?;
-    let expiry_date = recorded(row.try_get("expiry_date")?, row.try_get("expiry_date_hijri")?)?
-        .ok_or_else(|| sqlx::Error::Decode("expiry date missing".into()))?;
+    let expiry_date = recorded(
+        row.try_get("expiry_date")?,
+        row.try_get("expiry_date_hijri")?,
+    )?
+    .ok_or_else(|| sqlx::Error::Decode("expiry date missing".into()))?;
     let names = |columns: [&str; 4]| -> Result<String, sqlx::Error> {
         let mut parts: Vec<Option<String>> = Vec::with_capacity(4);
         for column in columns {
@@ -461,8 +525,18 @@ fn to_expiring(row: &sqlx::postgres::PgRow, today: NaiveDate) -> Result<Expiring
         document_id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
         employee_code: row.try_get("employee_code")?,
-        employee_full_name_ar: names(["first_name_ar", "second_name_ar", "third_name_ar", "family_name_ar"])?,
-        employee_full_name_en: names(["first_name_en", "second_name_en", "third_name_en", "family_name_en"])?,
+        employee_full_name_ar: names([
+            "first_name_ar",
+            "second_name_ar",
+            "third_name_ar",
+            "family_name_ar",
+        ])?,
+        employee_full_name_en: names([
+            "first_name_en",
+            "second_name_en",
+            "third_name_en",
+            "family_name_en",
+        ])?,
         document_type: DocumentType::from_db(&document_type)?,
         expiry_date,
         days_left: i32::try_from(days_left).unwrap_or(i32::MAX),

@@ -489,7 +489,9 @@ pub async fn list_org_units(
     Authenticated(principal): Authenticated,
 ) -> Result<ApiJson<OrgUnitList>, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(people::org_units::list(&ctx(&state, &caller)).await?))
+    Ok(ApiJson(
+        people::org_units::list(&ctx(&state, &caller)).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -600,7 +602,9 @@ pub async fn list_positions(
     Authenticated(principal): Authenticated,
 ) -> Result<ApiJson<PositionList>, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(people::positions::list(&ctx(&state, &caller)).await?))
+    Ok(ApiJson(
+        people::positions::list(&ctx(&state, &caller)).await?,
+    ))
 }
 
 #[utoipa::path(

@@ -84,7 +84,10 @@ pub struct EmploymentEventList {
 
 /// Needs `people.employee.read`. 404 when the employee is not one of the company's.
 pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<EmploymentEventList, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     crate::employees::ensure_exists(&mut tx, employee_id).await?;
     let rows = sqlx::query(
@@ -130,7 +133,11 @@ pub(crate) async fn append(
 }
 
 /// A change entry when `before != after`.
-pub(crate) fn change(field: &str, before: Option<String>, after: Option<String>) -> Option<FieldChange> {
+pub(crate) fn change(
+    field: &str,
+    before: Option<String>,
+    after: Option<String>,
+) -> Option<FieldChange> {
     (before != after).then(|| FieldChange {
         field: field.to_owned(),
         before,
@@ -149,7 +156,8 @@ fn to_event(row: &sqlx::postgres::PgRow) -> Result<EmploymentEvent, sqlx::Error>
         event_type: EmploymentEventType::from_db(&event_type)
             .ok_or_else(|| sqlx::Error::Decode("unknown employment event type".into()))?,
         effective_date: CivilDate::from_naive(effective_date),
-        changes: serde_json::from_value(changes).map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        changes: serde_json::from_value(changes)
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
         created_at: Timestamp::from(created_at),
     })
 }

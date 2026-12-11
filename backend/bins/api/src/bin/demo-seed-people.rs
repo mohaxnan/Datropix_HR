@@ -21,7 +21,11 @@ fn fail(message: &str) -> ExitCode {
 #[tokio::main]
 #[allow(clippy::print_stdout)]
 async fn main() -> ExitCode {
-    let var = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
+    let var = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+    };
     if var("APP_ENV").as_deref() != Some("local") {
         return fail("refusing: APP_ENV must be local (synthetic demo data only)");
     }
@@ -56,7 +60,9 @@ async fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(created) => {
-            println!("demo people seed: {created} synthetic employees with contracts and documents");
+            println!(
+                "demo people seed: {created} synthetic employees with contracts and documents"
+            );
             ExitCode::SUCCESS
         }
         Err(error) => fail(&format!("seed failed ({:?})", error.code)),

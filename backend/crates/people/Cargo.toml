@@ -29,6 +29,7 @@ uuid = { workspace = true }
 access = { workspace = true, features = ["test-util"] }
 db = { workspace = true, features = ["test-util"] }
 secrets = { workspace = true, features = ["test-util"] }
+sqlx = { workspace = true }
 tokio = { workspace = true }
 
 [lints]

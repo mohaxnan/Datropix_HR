@@ -34,6 +34,10 @@ pub struct Tenant {
     pub legal_entity: Uuid,
     /// A job of this tenant (max_attempts = 1), the target of the job FK probes (T-0110).
     pub job: Uuid,
+    /// T-0117: an org unit, a position and an employee of this tenant (people FK probes).
+    pub org_unit: Uuid,
+    pub position: Uuid,
+    pub employee: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -251,6 +255,36 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("job");
+    let org_unit: Uuid = sqlx::query_scalar(
+        "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة', $2) RETURNING id",
+    )
+    .bind(id)
+    .bind(&marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("org unit");
+    let position: Uuid = sqlx::query_scalar(
+        "INSERT INTO positions (tenant_id, title_ar, title_en) VALUES ($1, 'وظيفة', $2) RETURNING id",
+    )
+    .bind(id)
+    .bind(&marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("position");
+    let employee: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, family_name_en, \
+           nationality, gender, hire_date, legal_entity_id, org_unit_id, position_id) \
+         VALUES ($1, $3, 'أ', 'ب', $2, 'B', 'SAU', 'MALE', DATE '2026-01-01', $4, $5, $6) RETURNING id",
+    )
+    .bind(id)
+    .bind(&marker)
+    .bind(format!("seed_{tag}"))
+    .bind(legal_entity)
+    .bind(org_unit)
+    .bind(position)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("employee");
     tx.commit().await.expect("commit roles");
 
     let mut tenant = Tenant {
@@ -264,6 +298,9 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         only_role_code,
         legal_entity,
         job,
+        org_unit,
+        position,
+        employee,
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
