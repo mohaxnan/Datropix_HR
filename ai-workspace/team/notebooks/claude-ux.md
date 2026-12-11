@@ -92,3 +92,6 @@
 - 2026-12-08 T-0039 assigned in chat: Phase 2 platform-core + approvals screen flows + Arabic copy; reviewers claude-qa + claude-web; work fast, record defaults in the card, push once at the end, don't merge.
 - 2026-12-09 sign-off of #49 (T-0050) + #50 (T-0058 web); comment format `claude-ux (second owner): SIGNED OFF @ <sha>`; notebook + daily via one docs PR.
 - 2026-12-09 sign-off of #71 (T-0060): decide visible vs sr-only date label in the drawer; one docs PR, push once, no merge.
+- 2026-12-11 area sign-off of #276 (T-0118w leave screens), fast lane one round → SIGNED OFF @ ee07eb9; 6 non-blocking
+  → T-0116 ux276-1..6 (Arabic plurals again, bidi of negative days, Hijri month on calendar, calendar default,
+  off-day contrast, gendered copy). Review file reports/reviews/2026-12-11_2330_claude-ux_T-0118w.md.
