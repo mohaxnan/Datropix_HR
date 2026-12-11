@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_LOCALE,
+  LAZY_NAMESPACES,
   NAMESPACES,
   SUPPORTED_LOCALES,
   directionOf,
@@ -8,6 +9,7 @@ import {
   isSupportedLocale,
   resources,
 } from '../src/index.ts';
+import { peopleResources } from '../src/people.ts';
 
 function flattenKeys(value: unknown, prefix = ''): Map<string, unknown> {
   const out = new Map<string, unknown>();
@@ -27,6 +29,19 @@ describe('resources', () => {
     const ar = [...flattenKeys(resources.ar[ns]).keys()].sort();
     const en = [...flattenKeys(resources.en[ns]).keys()].sort();
     expect(ar).toEqual(en);
+  });
+
+  it('lazy namespace "people" has identical keys in ar and en, non-empty, Arabic in ar', () => {
+    const ar = flattenKeys(peopleResources.ar);
+    const en = flattenKeys(peopleResources.en);
+    expect([...ar.keys()].sort()).toEqual([...en.keys()].sort());
+    for (const [key, value] of [...ar, ...en]) {
+      expect(typeof value, key).toBe('string');
+      expect((value as string).trim(), key).not.toBe('');
+      expect(key, key).not.toMatch(/_(one|other|few|many|two|zero)$/);
+    }
+    for (const [key, value] of ar) expect(value as string, `people:${key}`).toMatch(/[؀-ۿ]/);
+    expect(LAZY_NAMESPACES).toEqual(['people']);
   });
 
   it.each(SUPPORTED_LOCALES)('%s strings are non-empty strings', (locale) => {

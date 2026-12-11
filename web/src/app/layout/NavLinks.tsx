@@ -1,5 +1,15 @@
 import { cva } from 'class-variance-authority';
-import { Building2Icon, HomeIcon, type LucideIcon, ScrollTextIcon, SettingsIcon } from 'lucide-react';
+import {
+  BriefcaseIcon,
+  Building2Icon,
+  CalendarClockIcon,
+  HomeIcon,
+  type LucideIcon,
+  NetworkIcon,
+  ScrollTextIcon,
+  SettingsIcon,
+  UsersIcon,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, isCurrentPath } from '../router';
 
@@ -27,6 +37,15 @@ type NavGroup = { labelKey?: string; items: NavItem[] };
  */
 const NAV_GROUPS: NavGroup[] = [
   { items: [{ href: '/', labelKey: 'nav.home', icon: HomeIcon }] },
+  {
+    labelKey: 'nav.people.group',
+    items: [
+      { href: '/people/employees', labelKey: 'nav.people.employees', icon: UsersIcon },
+      { href: '/people/org', labelKey: 'nav.people.org', icon: NetworkIcon },
+      { href: '/people/positions', labelKey: 'nav.people.positions', icon: BriefcaseIcon },
+      { href: '/people/expiring-documents', labelKey: 'nav.people.expiring', icon: CalendarClockIcon },
+    ],
+  },
   {
     labelKey: 'admin:nav.group',
     items: [

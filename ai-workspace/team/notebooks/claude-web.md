@@ -166,6 +166,15 @@
 2. Run T-0026 against a real local API (`cargo run -p api` + `npm run dev -w @datropix/web`).
 3. Follow-ups to propose to orch: router; dark toggle; visual RTL check in a real browser; web Vitest timeout.
 
+## 7b. Session 2026-12-11 — T-0117 web (people screens), PR open
+- Built `web/src/modules/people/**` (list, profile tabs, form, deactivate, org chart, positions, expiring docs)
+  against `task/T-0117-people-core` contract; MSW mocks in `web/src/mocks/**` (tests + `vite --mode mock`).
+- Lazy i18n namespace pattern: `@datropix/i18n/people` + `usePeopleTranslation()` (keeps main chunk < 500 kB).
+- Lessons: i18n parity test forbids plural suffixes differing between ar/en → use `{{n}}` + explicit "one"
+  keys. In this harness `C:\dev\Datropix_HR-wt` blocks shell commands → use `.claude/worktrees/<name>`;
+  shell variables and `cd … &&` writes need approval → use literal paths.
+- Next: direct reports (needs backend `manager_id` filter), document/contract edit forms, nationality picker.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only, no card claimed).
 - 2026-12-07 T-0011 assigned: worktree only, placeholder home, no API calls, PR but do NOT merge.

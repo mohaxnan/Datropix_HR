@@ -8,7 +8,14 @@
     "label": "Main navigation",
     "openMenu": "Menu",
     "close": "Close",
-    "home": "Home"
+    "home": "Home",
+    "people": {
+      "group": "People",
+      "employees": "Employees",
+      "org": "Organization chart",
+      "positions": "Positions",
+      "expiring": "Expiring documents"
+    }
   },
   "language": {
     "label": "Language",

@@ -22,6 +22,13 @@ export const resources = {
   en: { common: enCommon, admin: enAdmin, auth: enAuth },
 } as const satisfies Record<Locale, Record<Namespace, unknown>>;
 
+/**
+ * Namespaces NOT bundled in `resources`: imported from their own entry (`@datropix/i18n/people`) by
+ * the module's lazy screens, so their strings load with those screens, not with the app shell.
+ */
+export const LAZY_NAMESPACES = ['people'] as const;
+export type LazyNamespace = (typeof LAZY_NAMESPACES)[number];
+
 export function isSupportedLocale(value: unknown): value is Locale {
   return typeof value === 'string' && (SUPPORTED_LOCALES as readonly string[]).includes(value);
 }

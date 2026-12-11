@@ -2,6 +2,7 @@ export {
   DEFAULT_TIME_ZONE,
   type DateParts,
   addDays,
+  daysBetween,
   instantToCivilDate,
   isCivilDate,
   parseCivilDate,

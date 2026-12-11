@@ -16,9 +16,16 @@ if (!rootElement) {
   throw new Error('Root element #root not found in index.html');
 }
 
+// `vite --mode mock`: synthetic data from the MSW handlers instead of the API (the branch and the
+// msw import are removed from production builds, where MODE is "production").
+const apiClient =
+  import.meta.env.MODE === 'mock'
+    ? (await import('./mocks/mockApiClient')).createDemoApiClient(window.location.origin)
+    : createWebApiClient();
+
 createRoot(rootElement).render(
   <StrictMode>
-    <AppProviders i18n={createI18n()} apiClient={createWebApiClient()}>
+    <AppProviders i18n={createI18n()} apiClient={apiClient}>
       <App />
     </AppProviders>
   </StrictMode>,

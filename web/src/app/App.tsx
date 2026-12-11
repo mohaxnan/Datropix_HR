@@ -18,6 +18,21 @@ const AuditPage = lazy(() => import('@/modules/audit/AuditPage').then((module) =
 const NotFoundPage = lazy(() =>
   import('@/modules/home/NotFoundPage').then((module) => ({ default: module.NotFoundPage })),
 );
+const EmployeesPage = lazy(() =>
+  import('@/modules/people/EmployeesPage').then((module) => ({ default: module.EmployeesPage })),
+);
+const EmployeeRoutePage = lazy(() =>
+  import('@/modules/people/EmployeeRoutePage').then((module) => ({ default: module.EmployeeRoutePage })),
+);
+const OrgChartPage = lazy(() =>
+  import('@/modules/people/OrgChartPage').then((module) => ({ default: module.OrgChartPage })),
+);
+const PositionsPage = lazy(() =>
+  import('@/modules/people/PositionsPage').then((module) => ({ default: module.PositionsPage })),
+);
+const ExpiringDocumentsPage = lazy(() =>
+  import('@/modules/people/ExpiringDocumentsPage').then((module) => ({ default: module.ExpiringDocumentsPage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -35,7 +50,16 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/company': CompanyPage,
   '/admin/settings': SettingsPage,
   '/admin/audit': AuditPage,
+  '/people/employees': EmployeesPage,
+  '/people/org': OrgChartPage,
+  '/people/positions': PositionsPage,
+  '/people/expiring-documents': ExpiringDocumentsPage,
 };
+
+/** Pages with an id in the path: the page reads it from the path itself. */
+const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
+  { prefix: '/people/employees/', page: EmployeeRoutePage },
+];
 
 /** Sign-in pages (T-0095): no app shell. `guarded` pages still need a session. */
 export const AUTH_ROUTES: Readonly<Record<string, { page: ComponentType; guarded: boolean }>> = {
@@ -51,7 +75,8 @@ function normalize(pathname: string): string {
 
 /** A trailing slash reaches the same page (`/admin/company/` → `/admin/company`). */
 export function routeFor(pathname: string): ComponentType {
-  return ROUTES[normalize(pathname)] ?? NotFoundPage;
+  const path = normalize(pathname);
+  return ROUTES[path] ?? PREFIX_ROUTES.find(({ prefix }) => path.startsWith(prefix))?.page ?? NotFoundPage;
 }
 
 function AuthRoute({ pathname }: { pathname: string }) {
