@@ -1,5 +1,8 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
+import { createApprovalsDb, createApprovalsHandlers } from './approvalsHandlers';
+import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
+import { createPeopleDb } from './peopleData';
 import { createPeopleHandlers } from './peopleHandlers';
 
 /**
@@ -26,6 +29,8 @@ export function createMockApiClient(
 
 /** `vite --mode mock`: a synthetic signed-in user + the people mock, so the screens run without the API. */
 export function createDemoApiClient(baseUrl: string): ApiClient {
+  const people = createPeopleDb();
+  const approvals = createApprovalsDb();
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
@@ -47,7 +52,9 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
         ],
       }),
     ),
-    ...createPeopleHandlers(),
+    ...createPeopleHandlers(people),
+    ...createApprovalsHandlers(approvals),
+    ...createLeaveHandlers(createLeaveDb({ employees: people.employees, approvals })),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }

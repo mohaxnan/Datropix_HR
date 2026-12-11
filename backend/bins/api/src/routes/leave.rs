@@ -1,0 +1,398 @@
+//! `/v1/leave/*`: leave types, public holidays, balances, leave requests (T-0118). Thin HTTP layer:
+//! every rule (permission first, labour-law checks, the approvals request in the same transaction,
+//! audit) lives in the `leave` crate. Decisions, cancel and history of a request go through
+//! `/v1/approvals/requests/{approval_request_id}`. Every endpoint needs an authenticated caller.
+
+use std::sync::Arc;
+
+use access::Caller;
+use axum::extract::State;
+use axum::http::StatusCode;
+use kernel::{CivilDate, PageRequest, SystemClock};
+use leave::Leave;
+use leave::balances::{BalanceAdjustmentInput, BalanceList, LeaveBalance};
+use leave::holidays::{Holiday, HolidayInput, HolidayList};
+use leave::requests::{
+    DayCountResult, LeaveRequest, LeaveRequestInput, LeaveRequestPage, LeaveStatus, MyLeave,
+    RequestFilter,
+};
+use leave::types::{LeaveType, LeaveTypeList, LeaveTypeVersionInput};
+use serde::Deserialize;
+use utoipa::IntoParams;
+use uuid::Uuid;
+
+use crate::auth::{Authenticated, Meta};
+use crate::error::{ApiError, ErrorResponse};
+use crate::extract::{ApiJson, ApiPath, ApiQuery};
+use crate::routes::AppState;
+
+fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
+    Caller {
+        principal,
+        access: state.access.as_ref(),
+    }
+}
+
+fn module(state: &AppState) -> Leave {
+    Leave::new(state.database.clone(), Arc::new(SystemClock))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct LeaveTypePath {
+    pub leave_type_code: String,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct HolidayPath {
+    pub holiday_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct LeaveEmployeePath {
+    pub employee_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct LeaveRequestPath {
+    pub leave_request_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct HolidayQuery {
+    /// Gregorian year, 2000–2100.
+    #[param(minimum = 2000, maximum = 2100)]
+    pub year: i32,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct BalanceQuery {
+    /// The day the balance is computed for (`YYYY-MM-DD`); default today (Saudi time).
+    #[param(value_type = Option<String>, format = Date)]
+    pub as_of: Option<CivilDate>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct LeaveRequestQuery {
+    /// One employee (scope-checked). Omit: the whole company with a company-wide `leave.request.read`,
+    /// otherwise your own requests.
+    pub employee_id: Option<Uuid>,
+    #[param(inline)]
+    pub status: Option<LeaveStatus>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct DayCountQuery {
+    pub leave_type_code: String,
+    #[param(value_type = String, format = Date)]
+    pub start_date: CivilDate,
+    #[param(value_type = String, format = Date)]
+    pub end_date: CivilDate,
+}
+
+// --- types ----------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/types",
+    tag = "leave",
+    operation_id = "listLeaveTypes",
+    responses(
+        (status = 200, description = "Every leave type, in the version in force today.", body = LeaveTypeList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_leave_types(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<LeaveTypeList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(leave::types::list(&module(&state), &caller).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/types/{leave_type_code}/versions",
+    tag = "leave",
+    operation_id = "createLeaveTypeVersion",
+    params(LeaveTypePath),
+    request_body = LeaveTypeVersionInput,
+    responses(
+        (status = 201, description = "The new version (a law or policy change from its effective date).", body = LeaveType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_leave_type_version(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LeaveTypePath>,
+    ApiJson(input): ApiJson<LeaveTypeVersionInput>,
+) -> Result<(StatusCode, ApiJson<LeaveType>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = leave::types::create_version(
+        &module(&state),
+        &caller,
+        &meta,
+        &path.leave_type_code,
+        &input,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+// --- holidays -------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/holidays",
+    tag = "leave",
+    operation_id = "listHolidays",
+    params(HolidayQuery),
+    responses(
+        (status = 200, description = "The public holidays of one year, by date.", body = HolidayList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_holidays(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<HolidayQuery>,
+) -> Result<ApiJson<HolidayList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::holidays::list(&module(&state), &caller, query.year).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/holidays",
+    tag = "leave",
+    operation_id = "createHoliday",
+    request_body = HolidayInput,
+    responses(
+        (status = 201, description = "The created holiday.", body = Holiday),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_holiday(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<HolidayInput>,
+) -> Result<(StatusCode, ApiJson<Holiday>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = leave::holidays::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/leave/holidays/{holiday_id}",
+    tag = "leave",
+    operation_id = "deleteHoliday",
+    params(HolidayPath),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_holiday(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<HolidayPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    leave::holidays::delete(&module(&state), &caller, &meta, path.holiday_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- balances -------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/employees/{employee_id}/balances",
+    tag = "leave",
+    operation_id = "listLeaveBalances",
+    params(LeaveEmployeePath, BalanceQuery),
+    responses(
+        (status = 200, description = "The employee's balances (annual and sick), hundredths of a day.", body = BalanceList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_leave_balances(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LeaveEmployeePath>,
+    ApiQuery(query): ApiQuery<BalanceQuery>,
+) -> Result<ApiJson<BalanceList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::balances::get(&module(&state), &caller, path.employee_id, query.as_of).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/employees/{employee_id}/balance-adjustments",
+    tag = "leave",
+    operation_id = "adjustLeaveBalance",
+    params(LeaveEmployeePath),
+    request_body = BalanceAdjustmentInput,
+    responses(
+        (status = 200, description = "The balance after the adjustment.", body = LeaveBalance),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn adjust_leave_balance(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LeaveEmployeePath>,
+    ApiJson(input): ApiJson<BalanceAdjustmentInput>,
+) -> Result<ApiJson<LeaveBalance>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::balances::adjust(&module(&state), &caller, &meta, path.employee_id, &input).await?,
+    ))
+}
+
+// --- requests -------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/me",
+    tag = "leave",
+    operation_id = "getMyLeave",
+    responses(
+        (status = 200, description = "Your own employee record, if your user is linked to one.", body = MyLeave),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_my_leave(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<MyLeave>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::requests::me(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/day-count",
+    tag = "leave",
+    operation_id = "countLeaveDays",
+    params(DayCountQuery),
+    responses(
+        (status = 200, description = "How many days a leave of the type counts between the dates.", body = DayCountResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn count_leave_days(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<DayCountQuery>,
+) -> Result<ApiJson<DayCountResult>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::requests::day_count(
+            &module(&state),
+            &caller,
+            &query.leave_type_code,
+            query.start_date,
+            query.end_date,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/requests",
+    tag = "leave",
+    operation_id = "listLeaveRequests",
+    params(LeaveRequestQuery),
+    responses(
+        (status = 200, description = "A page of leave requests, newest start date first.", body = LeaveRequestPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_leave_requests(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<LeaveRequestQuery>,
+) -> Result<ApiJson<LeaveRequestPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = RequestFilter {
+        employee_id: query.employee_id,
+        status: query.status,
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::requests::list(&module(&state), &caller, &filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/leave/requests",
+    tag = "leave",
+    operation_id = "submitLeaveRequest",
+    request_body = LeaveRequestInput,
+    responses(
+        (status = 201, description = "The leave request, PENDING in its approval chain.", body = LeaveRequest),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn submit_leave_request(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<LeaveRequestInput>,
+) -> Result<(StatusCode, ApiJson<LeaveRequest>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = leave::requests::submit(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/requests/{leave_request_id}",
+    tag = "leave",
+    operation_id = "getLeaveRequest",
+    params(LeaveRequestPath),
+    responses(
+        (status = 200, description = "The leave request.", body = LeaveRequest),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_leave_request(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<LeaveRequestPath>,
+) -> Result<ApiJson<LeaveRequest>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::requests::get(&module(&state), &caller, path.leave_request_id).await?,
+    ))
+}

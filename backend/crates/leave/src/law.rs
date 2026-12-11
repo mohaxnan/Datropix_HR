@@ -1,0 +1,536 @@
+//! Saudi labour-law defaults and the pure leave arithmetic (no I/O, unit-tested).
+//!
+//! The defaults below are COPIED into each company's `leave_types` / `leave_holidays` rows on first
+//! use (card T-0118 D1); from then on the rows are the data the engine reads — a law change is a new
+//! `leave_types` row with a later `effective_from`, never a code change in the counting.
+//! Sources: knowledge/saudi-labor-rules.md (T-0006) — Labor Law Art. 109 (annual 21 → 30 days after
+//! 5 years), Art. 113 (marriage 5, bereavement 5, paternity 3), Art. 114 (hajj 10–15 days, once,
+//! after 2 years), Art. 115 (exam), Art. 117 (sick: 30 full, 60 at 75 %, 30 unpaid within a year).
+
+use std::collections::BTreeSet;
+
+use chrono::{Datelike, Months, NaiveDate, Weekday};
+use serde::{Deserialize, Serialize};
+
+/// Full pay in basis points.
+pub const FULL_PAY_BP: i32 = 10_000;
+/// The window of the sick tiers (Art. 117 "within one year").
+pub const SICK_WINDOW_DAYS: i64 = 365;
+/// Days per year in the pro-rata accrual.
+const DAYS_PER_YEAR: i64 = 365;
+
+/// How a type's balance works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BalanceRule {
+    /// Earned per day of service since the hire date (annual leave).
+    Accrual,
+    /// Pay tiers over a rolling year (sick leave).
+    SickTiers,
+    /// No balance: per-request limits only.
+    None,
+}
+
+impl BalanceRule {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            BalanceRule::Accrual => "ACCRUAL",
+            BalanceRule::SickTiers => "SICK_TIERS",
+            BalanceRule::None => "NONE",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "ACCRUAL" => Some(BalanceRule::Accrual),
+            "SICK_TIERS" => Some(BalanceRule::SickTiers),
+            "NONE" => Some(BalanceRule::None),
+            _ => None,
+        }
+    }
+}
+
+/// Which days of a leave count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DayCount {
+    /// Every day from start to end.
+    Calendar,
+    /// Days that are neither a weekend day of the company nor a public holiday.
+    Working,
+}
+
+impl DayCount {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            DayCount::Calendar => "CALENDAR",
+            DayCount::Working => "WORKING",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "CALENDAR" => Some(DayCount::Calendar),
+            "WORKING" => Some(DayCount::Working),
+            _ => None,
+        }
+    }
+}
+
+/// `days` paid at `pay_bp` (10000 = full pay).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayTier {
+    pub days: i32,
+    pub pay_bp: i32,
+}
+
+/// One default leave type (labour-law parameters).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeDefault {
+    pub code: &'static str,
+    pub name_ar: &'static str,
+    pub name_en: &'static str,
+    pub balance_rule: BalanceRule,
+    pub day_count: DayCount,
+    /// ACCRUAL: (days per year, days per year after the threshold, threshold in years).
+    pub accrual: Option<(i32, i32, i32)>,
+    pub pay_tiers: &'static [PayTier],
+    pub pay_bp: i32,
+    pub min_days: Option<i32>,
+    pub max_days: Option<i32>,
+    pub once_per_employment: bool,
+    pub min_service_days: i32,
+    pub gender: Option<&'static str>,
+}
+
+/// The law version the defaults describe (the first `effective_from`).
+pub const DEFAULTS_EFFECTIVE_FROM: (i32, u32, u32) = (2005, 1, 1);
+
+const SICK_TIERS: &[PayTier] = &[
+    PayTier {
+        days: 30,
+        pay_bp: FULL_PAY_BP,
+    },
+    PayTier {
+        days: 60,
+        pay_bp: 7_500,
+    },
+    PayTier {
+        days: 30,
+        pay_bp: 0,
+    },
+];
+
+const fn simple(
+    code: &'static str,
+    name_ar: &'static str,
+    name_en: &'static str,
+    day_count: DayCount,
+    pay_bp: i32,
+) -> TypeDefault {
+    TypeDefault {
+        code,
+        name_ar,
+        name_en,
+        balance_rule: BalanceRule::None,
+        day_count,
+        accrual: None,
+        pay_tiers: &[],
+        pay_bp,
+        min_days: None,
+        max_days: None,
+        once_per_employment: false,
+        min_service_days: 0,
+        gender: None,
+    }
+}
+
+/// The Saudi defaults (card T-0118 D3–D7).
+pub fn default_types() -> Vec<TypeDefault> {
+    let mut marriage = simple(
+        "marriage",
+        "إجازة زواج",
+        "Marriage leave",
+        DayCount::Working,
+        FULL_PAY_BP,
+    );
+    marriage.max_days = Some(5);
+    let mut bereavement = simple(
+        "bereavement",
+        "إجازة وفاة",
+        "Bereavement leave",
+        DayCount::Working,
+        FULL_PAY_BP,
+    );
+    bereavement.max_days = Some(5);
+    let mut paternity = simple(
+        "paternity",
+        "إجازة مولود",
+        "Paternity leave",
+        DayCount::Working,
+        FULL_PAY_BP,
+    );
+    paternity.max_days = Some(3);
+    paternity.gender = Some("MALE");
+    let mut hajj = simple(
+        "hajj",
+        "إجازة حج",
+        "Hajj leave",
+        DayCount::Calendar,
+        FULL_PAY_BP,
+    );
+    hajj.min_days = Some(10);
+    hajj.max_days = Some(15);
+    hajj.once_per_employment = true;
+    hajj.min_service_days = 730;
+    vec![
+        TypeDefault {
+            code: "annual",
+            name_ar: "إجازة سنوية",
+            name_en: "Annual leave",
+            balance_rule: BalanceRule::Accrual,
+            day_count: DayCount::Working,
+            accrual: Some((21, 30, 5)),
+            pay_tiers: &[],
+            pay_bp: FULL_PAY_BP,
+            min_days: None,
+            max_days: None,
+            once_per_employment: false,
+            min_service_days: 0,
+            gender: None,
+        },
+        TypeDefault {
+            code: "sick",
+            name_ar: "إجازة مرضية",
+            name_en: "Sick leave",
+            balance_rule: BalanceRule::SickTiers,
+            day_count: DayCount::Calendar,
+            accrual: None,
+            pay_tiers: SICK_TIERS,
+            pay_bp: FULL_PAY_BP,
+            min_days: None,
+            max_days: None,
+            once_per_employment: false,
+            min_service_days: 0,
+            gender: None,
+        },
+        marriage,
+        bereavement,
+        paternity,
+        hajj,
+        simple(
+            "exam",
+            "إجازة امتحان",
+            "Exam leave",
+            DayCount::Working,
+            FULL_PAY_BP,
+        ),
+        simple(
+            "unpaid",
+            "إجازة بدون راتب",
+            "Unpaid leave",
+            DayCount::Calendar,
+            0,
+        ),
+    ]
+}
+
+/// One default public holiday.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HolidayDefault {
+    pub date: (i32, u32, u32),
+    pub code: &'static str,
+    pub name_ar: &'static str,
+    pub name_en: &'static str,
+}
+
+const fn holiday(
+    date: (i32, u32, u32),
+    code: &'static str,
+    name_ar: &'static str,
+    name_en: &'static str,
+) -> HolidayDefault {
+    HolidayDefault {
+        date,
+        code,
+        name_ar,
+        name_en,
+    }
+}
+
+const FITR: (&str, &str, &str) = ("EID_AL_FITR", "عيد الفطر", "Eid al-Fitr");
+const ADHA: (&str, &str, &str) = ("EID_AL_ADHA", "عيد الأضحى", "Eid al-Adha");
+const FOUNDING: (&str, &str, &str) = ("FOUNDING_DAY", "يوم التأسيس", "Founding Day");
+const NATIONAL: (&str, &str, &str) = ("NATIONAL_DAY", "اليوم الوطني", "National Day");
+
+/// Saudi official holidays 2025–2027: Founding Day (22 Feb), National Day (23 Sep), Eid al-Fitr
+/// (4 days from the day after 29 Ramadan) and Eid al-Adha (4 days from the Day of Arafah). The Eid
+/// dates are the Umm al-Qura projections; a company corrects them when the official announcement
+/// differs (`/v1/leave/holidays`).
+pub fn default_holidays() -> Vec<HolidayDefault> {
+    let mut days = Vec::new();
+    let eid = |days: &mut Vec<HolidayDefault>,
+               (code, ar, en): (&'static str, &'static str, &'static str),
+               y,
+               m,
+               d| {
+        if let Some(first) = NaiveDate::from_ymd_opt(y, m, d) {
+            for offset in 0..4 {
+                if let Some(day) = first.checked_add_days(chrono::Days::new(offset)) {
+                    days.push(holiday((day.year(), day.month(), day.day()), code, ar, en));
+                }
+            }
+        }
+    };
+    for year in 2025..=2027 {
+        days.push(holiday((year, 2, 22), FOUNDING.0, FOUNDING.1, FOUNDING.2));
+        days.push(holiday((year, 9, 23), NATIONAL.0, NATIONAL.1, NATIONAL.2));
+    }
+    eid(&mut days, FITR, 2025, 3, 30);
+    eid(&mut days, ADHA, 2025, 6, 5);
+    eid(&mut days, FITR, 2026, 3, 19);
+    eid(&mut days, ADHA, 2026, 5, 26);
+    eid(&mut days, FITR, 2027, 3, 9);
+    eid(&mut days, ADHA, 2027, 5, 15);
+    days.sort_by_key(|day| day.date);
+    days
+}
+
+// --- arithmetic -------------------------------------------------------------------------------------
+
+/// Days earned (hundredths of a day) from `hire_date` up to `as_of` (exclusive: the hire day
+/// itself earns from the next day on): `per_year / 365` per day of service until the
+/// `threshold_years` anniversary, `per_year_after / 365` per day after it. Integer floor.
+pub fn accrued_x100(
+    hire_date: NaiveDate,
+    as_of: NaiveDate,
+    per_year: i32,
+    per_year_after: i32,
+    threshold_years: i32,
+) -> i64 {
+    let service = (as_of - hire_date).num_days().max(0);
+    let anniversary = u32::try_from(threshold_years)
+        .ok()
+        .and_then(|years| hire_date.checked_add_months(Months::new(years.saturating_mul(12))))
+        .unwrap_or(NaiveDate::MAX);
+    let before = (anniversary - hire_date).num_days().clamp(0, service);
+    let after = service - before;
+    (before * i64::from(per_year) * 100 + after * i64::from(per_year_after) * 100) / DAYS_PER_YEAR
+}
+
+/// The calendar days from `start` to `end`, both inclusive (0 when `end < start`).
+pub fn calendar_days(start: NaiveDate, end: NaiveDate) -> i64 {
+    ((end - start).num_days() + 1).max(0)
+}
+
+/// The days from `start` to `end` (inclusive) that are not a weekend day (ISO 1 = Monday … 7 =
+/// Sunday) and not in `holidays`.
+pub fn working_days(
+    start: NaiveDate,
+    end: NaiveDate,
+    weekend: &[u8],
+    holidays: &BTreeSet<NaiveDate>,
+) -> i64 {
+    let mut count = 0;
+    let mut day = start;
+    while day <= end {
+        let iso = u8::try_from(day.weekday().number_from_monday()).unwrap_or(0);
+        if !weekend.contains(&iso) && !holidays.contains(&day) {
+            count += 1;
+        }
+        match day.succ_opt() {
+            Some(next) => day = next,
+            None => break,
+        }
+    }
+    count
+}
+
+/// ISO number of a weekday (1 = Monday … 7 = Sunday).
+pub fn iso_weekday(day: Weekday) -> u8 {
+    u8::try_from(day.number_from_monday()).unwrap_or(0)
+}
+
+/// How `days` new sick days are paid when `already_used` days of the window are taken:
+/// consecutive tiers, merged per pay rate. `None` when the tiers are exhausted.
+pub fn allocate_tiers(tiers: &[PayTier], already_used: i64, days: i64) -> Option<Vec<PayTier>> {
+    let total: i64 = tiers.iter().map(|tier| i64::from(tier.days)).sum();
+    if already_used < 0 || days <= 0 || already_used + days > total {
+        return None;
+    }
+    let mut skip = already_used;
+    let mut left = days;
+    let mut out: Vec<PayTier> = Vec::new();
+    for tier in tiers {
+        let size = i64::from(tier.days);
+        let free = (size - skip).max(0);
+        skip = (skip - size).max(0);
+        let take = free.min(left);
+        if take > 0 {
+            left -= take;
+            let take = i32::try_from(take).ok()?;
+            match out.last_mut() {
+                Some(last) if last.pay_bp == tier.pay_bp => last.days += take,
+                _ => out.push(PayTier {
+                    days: take,
+                    pay_bp: tier.pay_bp,
+                }),
+            }
+        }
+        if left == 0 {
+            break;
+        }
+    }
+    (left == 0).then_some(out)
+}
+
+/// Sum of the tier days (the most a sick window can hold).
+pub fn tiers_total(tiers: &[PayTier]) -> i64 {
+    tiers.iter().map(|tier| i64::from(tier.days)).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn accrual_is_21_a_year_then_30_after_five_years() {
+        let hire = date(2020, 1, 1);
+        // One year of service (2020 is a leap year: 366 days → a little over 21).
+        assert_eq!(
+            accrued_x100(hire, date(2021, 1, 1), 21, 30, 5),
+            366 * 2100 / 365
+        );
+        assert_eq!(
+            accrued_x100(hire, date(2020, 12, 31), 21, 30, 5),
+            365 * 2100 / 365
+        );
+        assert_eq!(accrued_x100(hire, date(2020, 12, 31), 21, 30, 5), 2100);
+        // Exactly five years: 1827 days at 21/365.
+        let five = date(2025, 1, 1);
+        let before = (five - hire).num_days();
+        assert_eq!(accrued_x100(hire, five, 21, 30, 5), before * 2100 / 365);
+        // One more year at 30/365.
+        assert_eq!(
+            accrued_x100(hire, date(2026, 1, 1), 21, 30, 5),
+            (before * 2100 + 365 * 3000) / 365
+        );
+        // Before the hire date: nothing.
+        assert_eq!(accrued_x100(hire, date(2019, 6, 1), 21, 30, 5), 0);
+        assert_eq!(accrued_x100(hire, hire, 21, 30, 5), 0);
+    }
+
+    #[test]
+    fn working_days_skip_weekend_and_holidays() {
+        // 2026-03-15 is a Sunday; Saudi weekend Friday (5) + Saturday (6).
+        let weekend = [5, 6];
+        let none = BTreeSet::new();
+        assert_eq!(
+            working_days(date(2026, 3, 15), date(2026, 3, 21), &weekend, &none),
+            5
+        );
+        assert_eq!(calendar_days(date(2026, 3, 15), date(2026, 3, 21)), 7);
+        let eid: BTreeSet<_> = (19..=22).map(|d| date(2026, 3, d)).collect();
+        // Sun–Thu 15–19 minus Thu 19 (Eid): 4 working days.
+        assert_eq!(
+            working_days(date(2026, 3, 15), date(2026, 3, 21), &weekend, &eid),
+            4
+        );
+        assert_eq!(
+            working_days(date(2026, 3, 20), date(2026, 3, 21), &weekend, &none),
+            0
+        );
+        assert_eq!(
+            working_days(date(2026, 3, 21), date(2026, 3, 20), &weekend, &none),
+            0
+        );
+        assert_eq!(iso_weekday(date(2026, 3, 20).weekday()), 5);
+    }
+
+    #[test]
+    fn sick_tiers_continue_where_the_window_left_off() {
+        assert_eq!(
+            allocate_tiers(SICK_TIERS, 0, 10),
+            Some(vec![PayTier {
+                days: 10,
+                pay_bp: 10_000
+            }])
+        );
+        assert_eq!(
+            allocate_tiers(SICK_TIERS, 25, 10),
+            Some(vec![
+                PayTier {
+                    days: 5,
+                    pay_bp: 10_000
+                },
+                PayTier {
+                    days: 5,
+                    pay_bp: 7_500
+                }
+            ])
+        );
+        assert_eq!(
+            allocate_tiers(SICK_TIERS, 85, 10),
+            Some(vec![
+                PayTier {
+                    days: 5,
+                    pay_bp: 7_500
+                },
+                PayTier { days: 5, pay_bp: 0 }
+            ])
+        );
+        assert_eq!(
+            allocate_tiers(SICK_TIERS, 115, 5),
+            Some(vec![PayTier { days: 5, pay_bp: 0 }])
+        );
+        assert_eq!(allocate_tiers(SICK_TIERS, 115, 6), None);
+        assert_eq!(allocate_tiers(SICK_TIERS, 0, 0), None);
+        assert_eq!(tiers_total(SICK_TIERS), 120);
+    }
+
+    #[test]
+    fn defaults_are_the_saudi_rules() {
+        let types = default_types();
+        let codes: Vec<_> = types.iter().map(|t| t.code).collect();
+        assert_eq!(
+            codes,
+            [
+                "annual",
+                "sick",
+                "marriage",
+                "bereavement",
+                "paternity",
+                "hajj",
+                "exam",
+                "unpaid"
+            ]
+        );
+        let get = |code: &str| types.iter().find(|t| t.code == code).unwrap();
+        assert_eq!(get("annual").accrual, Some((21, 30, 5)));
+        assert_eq!(get("marriage").max_days, Some(5));
+        assert_eq!(get("bereavement").max_days, Some(5));
+        assert_eq!(get("paternity").max_days, Some(3));
+        let hajj = get("hajj");
+        assert_eq!(
+            (hajj.min_days, hajj.max_days, hajj.once_per_employment),
+            (Some(10), Some(15), true)
+        );
+        assert_eq!(get("unpaid").pay_bp, 0);
+        // Every code fits the DB check `^[a-z][a-z0-9_]{0,30}$`.
+        assert!(types.iter().all(|t| crate::is_type_code(t.code)));
+
+        let holidays = default_holidays();
+        assert_eq!(holidays.len(), 3 * 2 + 6 * 4);
+        let dates: BTreeSet<_> = holidays.iter().map(|h| h.date).collect();
+        assert_eq!(dates.len(), holidays.len(), "no duplicate date");
+        assert!(dates.contains(&(2026, 3, 22)) && dates.contains(&(2026, 9, 23)));
+    }
+}

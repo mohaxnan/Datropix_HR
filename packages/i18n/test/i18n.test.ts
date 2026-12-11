@@ -9,6 +9,8 @@ import {
   isSupportedLocale,
   resources,
 } from '../src/index.ts';
+import { approvalsResources } from '../src/approvals.ts';
+import { leaveResources } from '../src/leave.ts';
 import { peopleResources } from '../src/people.ts';
 
 function flattenKeys(value: unknown, prefix = ''): Map<string, unknown> {
@@ -31,17 +33,25 @@ describe('resources', () => {
     expect(ar).toEqual(en);
   });
 
-  it('lazy namespace "people" has identical keys in ar and en, non-empty, Arabic in ar', () => {
-    const ar = flattenKeys(peopleResources.ar);
-    const en = flattenKeys(peopleResources.en);
-    expect([...ar.keys()].sort()).toEqual([...en.keys()].sort());
-    for (const [key, value] of [...ar, ...en]) {
-      expect(typeof value, key).toBe('string');
-      expect((value as string).trim(), key).not.toBe('');
-      expect(key, key).not.toMatch(/_(one|other|few|many|two|zero)$/);
-    }
-    for (const [key, value] of ar) expect(value as string, `people:${key}`).toMatch(/[؀-ۿ]/);
-    expect(LAZY_NAMESPACES).toEqual(['people']);
+  const lazy = { people: peopleResources, approvals: approvalsResources, leave: leaveResources } as const;
+
+  it.each(Object.keys(lazy) as Array<keyof typeof lazy>)(
+    'lazy namespace "%s" has identical keys in ar and en, non-empty, Arabic in ar',
+    (ns) => {
+      const ar = flattenKeys(lazy[ns].ar);
+      const en = flattenKeys(lazy[ns].en);
+      expect([...ar.keys()].sort()).toEqual([...en.keys()].sort());
+      for (const [key, value] of [...ar, ...en]) {
+        expect(typeof value, key).toBe('string');
+        expect((value as string).trim(), key).not.toBe('');
+        expect(key, key).not.toMatch(/_(one|other|few|many|two|zero)$/);
+      }
+      for (const [key, value] of ar) expect(value as string, `${ns}:${key}`).toMatch(/[؀-ۿ]/);
+    },
+  );
+
+  it('lists every lazy namespace', () => {
+    expect([...LAZY_NAMESPACES].sort()).toEqual(Object.keys(lazy).sort());
   });
 
   it.each(SUPPORTED_LOCALES)('%s strings are non-empty strings', (locale) => {

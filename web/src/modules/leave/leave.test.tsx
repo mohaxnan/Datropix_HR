@@ -1,0 +1,272 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import type { ReactNode } from 'react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
+import { type LeaveDb, createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { InboxPage } from '@/modules/approvals/InboxPage';
+import { MyRequestsPage } from '@/modules/approvals/MyRequestsPage';
+import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
+import { SessionProvider } from '@/modules/auth/session';
+import { renderScreen } from '@/test/fakeApi';
+import { LeaveAdminPage } from './LeaveAdminPage';
+import { LeaveBalancesPage } from './LeaveBalancesPage';
+import { MyLeavePage } from './MyLeavePage';
+import { DAY_COUNT_DELAY_MS } from './RequestLeaveDialog';
+import { TeamCalendarPage } from './TeamCalendarPage';
+
+const SESSION = http.get('*/v1/auth/session', () =>
+  HttpResponse.json({
+    user_id: '33333333-3333-4333-8333-333333333333',
+    tenant_id: '11111111-1111-4111-8111-111111111111',
+    membership_id: MOCK_ME,
+    expires_at: '2030-01-01T00:00:00Z',
+    idle_expires_at: '2030-01-01T00:00:00Z',
+    csrf_token: 'test-csrf',
+    memberships: [
+      {
+        tenant_id: '11111111-1111-4111-8111-111111111111',
+        tenant_name_ar: 'شركة تجريبية',
+        tenant_name_en: 'Demo Co.',
+        role_codes: ['manager'],
+        mfa_required: false,
+      },
+    ],
+  }),
+);
+
+function mockApi(extra: RequestHandler[] = [], options: Parameters<typeof createLeaveDb>[0] = {}) {
+  const people = createPeopleDb({ count: 8 });
+  const approvals = createApprovalsDb({ withRequests: false });
+  const db: LeaveDb = createLeaveDb({ employees: people.employees, approvals, ...options });
+  const client = createMockApiClient([
+    ...extra,
+    SESSION,
+    ...createPeopleHandlers(people),
+    ...createApprovalsHandlers(approvals),
+    ...createLeaveHandlers(db),
+  ]);
+  return { client, db, approvals, people };
+}
+
+function withSession(ui: ReactNode) {
+  return <SessionProvider>{ui}</SessionProvider>;
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
+describe('My leave', () => {
+  it('shows my balances and requests in Arabic', async () => {
+    const { client } = mockApi();
+    renderScreen(<MyLeavePage />, { client });
+    expect(await screen.findByRole('heading', { level: 1, name: 'إجازاتي' })).toBeInTheDocument();
+    const balances = await screen.findByRole('list');
+    expect(within(balances).getByRole('heading', { name: 'إجازة سنوية' })).toBeInTheDocument();
+    expect(within(balances).getByRole('heading', { name: 'إجازة مرضية' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'طلبات الإجازة' });
+    expect(within(table).getByText('معتمدة')).toBeInTheDocument();
+    expect(within(table).getByRole('link', { name: /^عرض مسار الموافقة: إجازة سنوية من / })).toBeInTheDocument();
+  });
+
+  it('requests leave with the working-day count, in Gregorian or Hijri', async () => {
+    const { client, db, approvals } = mockApi();
+    const { user } = renderScreen(<MyLeavePage />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Request leave' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Request leave' });
+
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(await within(dialog).findByText('Check the marked fields before saving.')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByLabelText(/^Leave type/)).toHaveFocus());
+
+    await user.selectOptions(within(dialog).getByLabelText(/^Leave type/), 'ANNUAL');
+    await user.type(within(dialog).getByLabelText(/^From/), '2027-03-07');
+    await user.type(within(dialog).getByLabelText(/^To/), '2027-03-13');
+    // Sun 7 → Sat 13 March 2027: 5 working days (Fri + Sat weekend), 7 calendar days.
+    expect(await within(dialog).findByText('5 days will be counted', {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
+    expect(within(dialog).getByText('Working days: 5 · Calendar days: 7')).toBeInTheDocument();
+
+    // Hijri: the typed dates are converted, and the same days are counted.
+    await user.click(within(dialog).getByRole('radio', { name: 'Hijri (Umm al-Qura)' }));
+    expect((within(dialog).getByLabelText(/^From/) as HTMLInputElement).value).toMatch(/^1448-09-/);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(await screen.findByText('Your leave request was sent for approval.')).toBeInTheDocument();
+    const created = db.requests.at(-1)!;
+    expect(created).toMatchObject({ leave_type_code: 'ANNUAL', start_date: '2027-03-07', end_date: '2027-03-13', days: 5, status: 'PENDING' });
+    // …and it runs through the approvals engine as a "leave" request with its facts.
+    expect(approvals.requests.find((r) => r.id === created.approval_request_id)).toMatchObject({
+      request_type_code: 'leave',
+      entity_ref: created.id,
+      facts: { leave_type_code: 'ANNUAL', days: 5 },
+    });
+  });
+
+  it('shows the server rule on the field (overlap)', async () => {
+    const { client, db } = mockApi();
+    const mine = db.requests.find((r) => r.employee_id === db.me)!;
+    const { user } = renderScreen(<MyLeavePage />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Request leave' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Request leave' });
+    await user.selectOptions(within(dialog).getByLabelText(/^Leave type/), 'EXAM');
+    await user.type(within(dialog).getByLabelText(/^From/), mine.start_date);
+    await user.type(within(dialog).getByLabelText(/^To/), mine.end_date);
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(await within(dialog).findByText('Overlaps another leave request.')).toBeInTheDocument();
+  });
+
+  it('explains when my user is not linked to an employee', async () => {
+    const { client } = mockApi([], { me: null });
+    renderScreen(<MyLeavePage />, { client, locale: 'en' });
+    expect(await screen.findByText('Your account is not linked to an employee record')).toBeInTheDocument();
+  });
+
+  it('shows the error state with a retry', async () => {
+    const { client } = mockApi([http.get('*/v1/leave/me', () => HttpResponse.error())]);
+    renderScreen(<MyLeavePage />, { client, locale: 'en' });
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+describe('HR leave balances', () => {
+  it('lists balances, adjusts one and requests on behalf', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<LeaveBalancesPage />, {
+      client,
+      locale: 'en',
+      permissions: grantedPermissions([PERMISSION.leaveManage, PERMISSION.leaveSubmitOnBehalf, PERMISSION.leaveRead]),
+    });
+    const table = await screen.findByRole('table', { name: 'Employee balances' });
+    const first = db.employees[0]!;
+    const row = within(table).getByRole('row', { name: new RegExp(first.full_name_en) });
+    await waitFor(() => expect(within(row).queryByText('Loading…')).not.toBeInTheDocument());
+
+    await user.click(within(row).getByRole('button', { name: `Details: ${first.full_name_en}` }));
+    const drawer = await screen.findByRole('dialog', { name: first.full_name_en });
+    await user.click(within(drawer).getByRole('button', { name: 'Adjust balance' }));
+    const adjust = await screen.findByRole('dialog', { name: `Adjust balance of ${first.full_name_en}` });
+    await user.type(within(adjust).getByLabelText(/^Days/), '2.5');
+    await user.click(within(adjust).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The balance adjustment was saved.')).toBeInTheDocument();
+    expect(db.adjustments).toEqual([{ employee_id: first.id, leave_type_code: 'ANNUAL', days_x100: 250 }]);
+
+    const drawerAgain = await screen.findByRole('dialog', { name: first.full_name_en });
+    await user.click(within(drawerAgain).getByRole('button', { name: 'Request leave for them' }));
+    expect(await screen.findByRole('dialog', { name: `Request leave for ${first.full_name_en}` })).toBeInTheDocument();
+  });
+
+  it('lists every request with the employee name', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<LeaveBalancesPage />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'All requests' }));
+    const table = await screen.findByRole('table', { name: 'All requests' });
+    const pending = db.requests.find((r) => r.status === 'PENDING')!;
+    const name = db.employees.find((e) => e.id === pending.employee_id)!.full_name_en;
+    expect(await within(table).findByText(name)).toBeInTheDocument();
+  });
+});
+
+describe('Team calendar', () => {
+  it('shows who is off this month with approved and pending leave', async () => {
+    const { client, db } = mockApi();
+    renderScreen(<TeamCalendarPage />, { client, locale: 'en' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Team calendar' })).toBeInTheDocument();
+    const list = await screen.findByRole('table', { name: 'Leave this month' });
+    const pending = db.requests.find((r) => r.status === 'PENDING')!;
+    const name = db.employees.find((e) => e.id === pending.employee_id)!.full_name_en;
+    expect(await within(list).findByRole('rowheader', { name })).toBeInTheDocument();
+    expect(within(list).getAllByText('Approved').length).toBeGreaterThan(0);
+    expect(within(list).getByText('Waiting for approval')).toBeInTheDocument();
+  });
+
+  it('moves between months and shows the empty state', async () => {
+    const { client } = mockApi([], { withRequests: false });
+    const { user } = renderScreen(<TeamCalendarPage />, { client, locale: 'en' });
+    expect(await screen.findByText('Nobody is off')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next month' }));
+    expect(screen.getByRole('button', { name: 'This month' })).toBeInTheDocument();
+  });
+});
+
+describe('Leave types and holidays', () => {
+  it('shows the law parameters and saves a new type version', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<LeaveAdminPage />, { client, locale: 'en' });
+    const table = await screen.findByRole('table', { name: 'Leave types' });
+    expect(within(table).getByText('21 days a year, then 30 after 5 years')).toBeInTheDocument();
+    expect(within(table).getByText('30 days at 100% pay · 60 days at 75% pay · 30 days at 0% pay')).toBeInTheDocument();
+    await user.click(within(table).getByRole('button', { name: 'New version: Annual leave' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New version of Annual leave' });
+    const from = within(dialog).getByLabelText(/^In force from/);
+    await user.clear(from);
+    await user.type(from, '2027-01-01');
+    const days = within(dialog).getByLabelText(/^Days per year \*/);
+    await user.clear(days);
+    await user.type(days, '25');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/^A new version of Annual leave was saved/)).toBeInTheDocument();
+    expect(db.types.at(-1)).toMatchObject({ code: 'ANNUAL', effective_from: '2027-01-01', annual_days: 25 });
+  });
+
+  it('adds and deletes a public holiday', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<LeaveAdminPage />, { client });
+    await user.click(await screen.findByRole('button', { name: 'العطل الرسمية' }));
+    await user.selectOptions(await screen.findByLabelText('السنة'), '2027');
+    const table = await screen.findByRole('table', { name: 'العطل الرسمية 2027' });
+    expect(within(table).getByText('اليوم الوطني')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'إضافة عطلة' }));
+    const dialog = await screen.findByRole('dialog', { name: 'إضافة عطلة رسمية' });
+    await user.type(within(dialog).getByLabelText(/^التاريخ/), '2027-03-10');
+    await user.type(within(dialog).getByLabelText(/^الاسم بالعربية/), 'عيد الفطر');
+    await user.type(within(dialog).getByLabelText(/^الاسم بالإنجليزية/), 'Eid al-Fitr');
+    await user.type(within(dialog).getByLabelText(/^الرمز/), 'eid_al_fitr');
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByText('أُضيفت العطلة عيد الفطر.')).toBeInTheDocument();
+    expect(db.holidays.some((h) => h.code === 'EID_AL_FITR' && h.holiday_date === '2027-03-10')).toBe(true);
+
+    const after = await screen.findByRole('table', { name: 'العطل الرسمية 2027' });
+    await user.click(within(after).getByRole('button', { name: /^حذف: اليوم الوطني/ }));
+    const confirm = await screen.findByRole('dialog', { name: 'حذف العطلة' });
+    await user.click(within(confirm).getByRole('button', { name: 'حذف' }));
+    expect(await screen.findByText('حُذفت العطلة اليوم الوطني.')).toBeInTheDocument();
+    expect(db.holidays.some((h) => h.holiday_date === '2027-09-23')).toBe(false);
+  });
+});
+
+describe('Leave in the approvals screens', () => {
+  it('shows the leave type and days in the inbox and the leave details on the request', async () => {
+    const { client, db } = mockApi();
+    const pending = db.requests.find((r) => r.status === 'PENDING')!;
+    renderScreen(withSession(<InboxPage />), { client, locale: 'en' });
+    const table = await screen.findByRole('table', { name: 'Requests waiting for my decision' });
+    expect(await within(table).findByText(`Annual leave · ${pending.days} days`)).toBeInTheDocument();
+    expect(within(table).getByRole('link', { name: 'Leave request' })).toBeInTheDocument();
+  });
+
+  it('shows the leave behind an approvals request', async () => {
+    const { client, db } = mockApi();
+    const pending = db.requests.find((r) => r.status === 'PENDING')!;
+    renderScreen(withSession(<RequestDetailPage id={pending.approval_request_id!} />), { client, locale: 'en' });
+    const section = await screen.findByRole('region', { name: 'Leave details' });
+    expect(await within(section).findByText(`${pending.days} days`)).toBeInTheDocument();
+    expect(within(section).getByText('Annual leave')).toBeInTheDocument();
+    const name = db.employees.find((e) => e.id === pending.employee_id)!.full_name_en;
+    expect(await within(section).findByText(name)).toBeInTheDocument();
+  });
+
+  it('does not offer the leave type in the generic "New request" dialog', async () => {
+    const { client } = mockApi();
+    const { user } = renderScreen(withSession(<MyRequestsPage />), { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'New request' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New request' });
+    const options = within(within(dialog).getByLabelText(/^Request type/)).getAllByRole('option').map((o) => o.textContent);
+    expect(options).not.toContain('Leave request');
+  });
+});

@@ -3,12 +3,19 @@ import {
   BriefcaseIcon,
   Building2Icon,
   CalendarClockIcon,
+  CalendarCogIcon,
+  CalendarDaysIcon,
+  FileTextIcon,
   HomeIcon,
+  InboxIcon,
+  ListChecksIcon,
   type LucideIcon,
   NetworkIcon,
+  TreePalmIcon,
   ScrollTextIcon,
   SettingsIcon,
   UsersIcon,
+  WalletCardsIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, isCurrentPath } from '../router';
@@ -47,10 +54,27 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    labelKey: 'nav.approvals.group',
+    items: [
+      { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
+      { href: '/approvals', labelKey: 'nav.approvals.inbox', icon: InboxIcon },
+    ],
+  },
+  {
+    labelKey: 'nav.leave.group',
+    items: [
+      { href: '/leave/mine', labelKey: 'nav.leave.mine', icon: TreePalmIcon },
+      { href: '/leave/calendar', labelKey: 'nav.leave.calendar', icon: CalendarDaysIcon },
+      { href: '/leave/balances', labelKey: 'nav.leave.balances', icon: WalletCardsIcon },
+    ],
+  },
+  {
     labelKey: 'admin:nav.group',
     items: [
       { href: '/admin/company', labelKey: 'admin:nav.company', icon: Building2Icon },
       { href: '/admin/settings', labelKey: 'admin:nav.settings', icon: SettingsIcon },
+      { href: '/admin/request-types', labelKey: 'nav.approvals.types', icon: ListChecksIcon },
+      { href: '/admin/leave', labelKey: 'nav.leave.admin', icon: CalendarCogIcon },
       { href: '/admin/audit', labelKey: 'admin:nav.audit', icon: ScrollTextIcon },
     ],
   },
