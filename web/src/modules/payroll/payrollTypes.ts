@@ -1,0 +1,208 @@
+/**
+ * Payroll shapes — DRAFT of the T-0121 contract (`/v1/payroll/*`), mirrored from the backend crate
+ * `payroll` (runs.rs, components.rs, payslips.rs, calc.rs, gosi.rs) while `contracts/openapi.yaml`
+ * does not carry the payroll block yet. Once it does, every type here becomes `Schemas['…']`
+ * (card T-0121w decision W1). Money is ALWAYS an integer number of halalas (1 SAR = 100).
+ */
+
+export type RunStatus = 'DRAFT' | 'CALCULATED' | 'REVIEWED' | 'APPROVED' | 'LOCKED';
+export const RUN_STATUSES: readonly RunStatus[] = ['DRAFT', 'CALCULATED', 'REVIEWED', 'APPROVED', 'LOCKED'];
+
+export interface PageInfo {
+  has_more: boolean;
+  next_cursor?: string | null;
+}
+
+export interface PayrollRun {
+  id: string;
+  legal_entity_id: string;
+  /** `YYYY-MM`. */
+  month: string;
+  period_start: string;
+  period_end: string;
+  status: RunStatus;
+  approval_request_id: string | null;
+  employee_count: number;
+  gross_total: number;
+  deduction_total: number;
+  net_total: number;
+  employer_contribution_total: number;
+  warning_count: number;
+  calculated_at: string | null;
+  reviewed_at: string | null;
+  approved_at: string | null;
+  locked_at: string | null;
+  created_at: string;
+}
+
+export interface PayrollRunPage {
+  items: PayrollRun[];
+  page: PageInfo;
+}
+
+export interface PayrollRunInput {
+  legal_entity_id: string;
+  month: string;
+}
+
+export type EntryKind = 'ADDITION' | 'DEDUCTION' | 'OVERTIME';
+export const ENTRY_KINDS: readonly EntryKind[] = ['ADDITION', 'DEDUCTION', 'OVERTIME'];
+
+export interface RunEntry {
+  id: string;
+  run_id: string;
+  employee_id: string;
+  kind: EntryKind;
+  code: string;
+  /** Halalas; null for overtime (the calculation prices the minutes). */
+  amount: number | null;
+  overtime_minutes: number | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface RunEntryList {
+  items: RunEntry[];
+}
+
+export interface RunEntryInput {
+  employee_id: string;
+  kind: EntryKind;
+  code?: string | null;
+  amount?: number | null;
+  overtime_minutes?: number | null;
+  note?: string | null;
+}
+
+export type LineKind = 'EARNING' | 'DEDUCTION' | 'EMPLOYER';
+export type LineUnit = 'DAYS' | 'MINUTES';
+
+export interface PayLine {
+  /** BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE, UNPAID_LEAVE, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or a one-off entry code. */
+  code: string;
+  kind: LineKind;
+  /** Halalas, ≥ 0 (the kind gives the direction). */
+  amount: number;
+  quantity: number | null;
+  unit: LineUnit | null;
+  /** Basis points (GOSI). */
+  rate_bp: number | null;
+}
+
+export type GosiRegime = 'SAUDI_LEGACY' | 'SAUDI_NEW' | 'NON_SAUDI';
+
+export interface PayslipFacts {
+  absent_days: number;
+  late_minutes: number;
+  unpaid_leave_days: number;
+  overtime_minutes: number;
+  attendance_computed_to: string | null;
+}
+
+export interface Payslip {
+  id: string;
+  run_id: string;
+  employee_id: string;
+  employee_code: string;
+  gosi_regime: GosiRegime | null;
+  days_in_period: number;
+  employed_days: number;
+  gross_amount: number;
+  deduction_amount: number;
+  net_amount: number;
+  employer_contribution: number;
+  lines: PayLine[];
+  facts: PayslipFacts;
+  warnings: string[];
+}
+
+export interface PayslipPage {
+  items: Payslip[];
+  page: PageInfo;
+}
+
+export type ComparisonChange = 'NEW' | 'REMOVED' | 'CHANGED' | 'SAME';
+
+export interface ComparisonItem {
+  employee_id: string;
+  employee_code: string;
+  change: ComparisonChange;
+  previous_net: number | null;
+  current_net: number | null;
+  net_difference: number;
+  previous_gross: number | null;
+  current_gross: number | null;
+  changed_codes: string[];
+}
+
+export interface RunComparison {
+  run_id: string;
+  previous_run_id: string | null;
+  previous_month: string;
+  previous_net_total: number;
+  current_net_total: number;
+  net_difference: number;
+  items: ComparisonItem[];
+}
+
+export interface ContractComponents {
+  contract_id: string;
+  basic_salary: number;
+  housing_allowance: number;
+  other_allowances: number;
+  weekly_hours: number;
+}
+
+export interface PayComponent {
+  id: string;
+  employee_id: string;
+  code: string;
+  name_ar: string;
+  name_en: string;
+  amount: number;
+  effective_from: string;
+  effective_to: string | null;
+  created_at: string;
+}
+
+export interface EmployeePay {
+  employee_id: string;
+  contract: ContractComponents | null;
+  components: PayComponent[];
+  monthly_total: number;
+}
+
+export interface PayComponentInput {
+  code: string;
+  name_ar: string;
+  name_en: string;
+  amount: number;
+  effective_from: string;
+  effective_to?: string | null;
+}
+
+export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER';
+
+export interface WpsSkipped {
+  employee_id: string;
+  employee_code: string;
+  reason: WpsSkipReason;
+}
+
+/** The WPS (SIF) bank file: returned to the caller, never sent anywhere by the server (personal data). */
+export interface WpsFile {
+  /** e.g. `WPS_<establishment>_2026-11.csv`. */
+  file_name: string;
+  /** `text/csv`. */
+  content_type: string;
+  /** The file text (CRLF line ends). */
+  content: string;
+  record_count: number;
+  /** Halalas. */
+  total_amount: number;
+  /** Employees left out of the file. */
+  skipped: WpsSkipped[];
+}
+
+/** The approvals request type every run goes through (backend `payroll::APPROVAL_TYPE_CODE`). */
+export const RUN_APPROVAL_TYPE_CODE = 'payroll_run';

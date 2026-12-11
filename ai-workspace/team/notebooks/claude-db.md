@@ -276,3 +276,8 @@
   (https://github.com/mohaxnan/Datropix_HR/pull/265#issuecomment-7627529545). Non-blocking → T-0116 backlog d265-1..4
   (seed comment 0016, mobile/DOB plaintext, org_units cycle race, events append-only by grants only).
   Now 6 more tenant tables (org_units, positions, employees, identity_documents, contracts, employment_events).
+- 2026-12-12: area sign-off on PR #291 (T-0121 payroll, 0020 by claude-backend) → APPROVED
+  (https://github.com/mohaxnan/Datropix_HR/pull/291#issuecomment-7638636011). +5 tenant tables (payroll_*).
+  Non-blocking → backlog d291-1..4 (children-trigger race without FOR SHARE, money sign CHECKs, calendar-month CHECK,
+  frozen-run approval/calculated_at). Lesson: a status-guard trigger on child rows needs a row lock on the parent —
+  the composite FK's KEY SHARE does not conflict with a status UPDATE (NO KEY UPDATE).

@@ -1,0 +1,64 @@
+//! The leave module as attendance sees it (card T-0120): `leave` depends on `time`
+//! (architecture/module-boundaries.md), so attendance defines the port
+//! [`attendance::AbsenceCalendar`] and this crate implements it — public holidays and APPROVED
+//! leave, read in the caller's tenant transaction. The binaries wire it in.
+
+use std::collections::BTreeSet;
+
+use attendance::{AbsenceCalendar, CalendarFuture, LeaveSpan};
+use chrono::NaiveDate;
+use db::TenantTx;
+use uuid::Uuid;
+
+use crate::{ensure_setup, query_failed};
+
+/// [`AbsenceCalendar`] backed by `leave_holidays` and `leave_requests`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LeaveCalendar;
+
+impl AbsenceCalendar for LeaveCalendar {
+    fn holidays<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, BTreeSet<NaiveDate>> {
+        Box::pin(async move {
+            // The Saudi holidays are seeded on first use of leave.
+            ensure_setup(tx).await?;
+            crate::holidays::dates_between(tx, from, to).await
+        })
+    }
+
+    fn approved_leave<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, Vec<LeaveSpan>> {
+        Box::pin(async move {
+            let rows: Vec<(Uuid, NaiveDate, NaiveDate, String)> = sqlx::query_as(
+                "SELECT employee_id, start_date, end_date, leave_type_code FROM leave_requests \
+                 WHERE tenant_id = $1 AND employee_id = ANY($2) AND status = 'APPROVED' \
+                   AND start_date <= $4 AND end_date >= $3 ORDER BY employee_id, start_date",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employees)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read approved leave"))?;
+            Ok(rows
+                .into_iter()
+                .map(|(employee_id, start, end, leave_type_code)| LeaveSpan {
+                    employee_id,
+                    start,
+                    end,
+                    leave_type_code,
+                })
+                .collect())
+        })
+    }
+}

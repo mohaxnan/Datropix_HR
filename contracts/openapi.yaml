@@ -90,6 +90,15 @@ tags:
     description: Employees, org units, positions, identity documents, contracts and employment history.
   - name: leave
     description: Leave types (labour-law parameters as data), public holidays, balances and leave requests (T-0118).
+  - name: time
+    description: >-
+      Attendance (T-0120): shifts and assignments, punches (manual and biometric file import), daily attendance
+      computed from punches + leave + holidays, the monthly summary, and corrections through the approvals engine.
+  - name: payroll
+    description: >-
+      Payroll (T-0121): pay components, GOSI rates as effective-dated data, monthly runs per legal entity
+      (DRAFT → CALCULATED → REVIEWED → APPROVED through the approvals engine → LOCKED by a person), payslips with
+      self-describing lines, the comparison with the previous month and the WPS bank file (export only).
 paths:
   /health:
     get:
@@ -2271,6 +2280,1147 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/attendance/summary:
+    get:
+      tags:
+        - "time"
+      operationId: "getAttendanceSummary"
+      parameters:
+        - name: "month"
+          in: "query"
+          description: "`YYYY-MM`."
+          required: true
+          schema:
+            type: "string"
+            pattern: "^\\d{4}-\\d{2}$"
+        - name: "limit"
+          in: "query"
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+            maximum: 200
+            minimum: 1
+        - name: "cursor"
+          in: "query"
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Monthly totals per employee in your scope, by employee id."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceSummary"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/summary:
+    get:
+      tags: [ today ]
+      operationId: getTodaySummary
+      description: |-
+        Needs `today.board.read` (owner, hr_admin, hr_officer, manager). Counts only the employees your grant
+        covers (company-wide, legal entity, org unit, your team, yourself). "This week" = the company week
+        (setting `work.week_start`) that contains today (Asia/Riyadh).
+      responses:
+        "200":
+          description: The board's counters for the people in your scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodaySummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/documents:
+    get:
+      tags: [ today ]
+      operationId: listTodayDocuments
+      parameters:
+        - name: within_days
+          in: query
+          description: Days ahead, 1–365 (default 90). Already expired documents are always included.
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+        - name: document_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ NATIONAL_ID, IQAMA, PASSPORT, BORDER_NUMBER, WORK_PERMIT, DRIVING_LICENSE, HEALTH_CERTIFICATE, OTHER ]
+      responses:
+        "200":
+          description: Identity documents expiring in the window or already expired, soonest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpiringDocumentList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/contracts:
+    get:
+      tags: [ today ]
+      operationId: listTodayContracts
+      parameters:
+        - name: within_days
+          in: query
+          description: Days ahead, 1–365 (default 90).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+      responses:
+        "200":
+          description: Contract ends and probation ends in the window, soonest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractDateList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/absences:
+    get:
+      tags: [ today ]
+      operationId: listTodayAbsences
+      responses:
+        "200":
+          description: Approved leave covering today and this week.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Absences"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/people-events:
+    get:
+      tags: [ today ]
+      operationId: listTodayPeopleEvents
+      responses:
+        "200":
+          description: New hires and (when the company enabled them) birthdays of this week.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeopleEvents"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/headcount:
+    get:
+      tags: [ today ]
+      operationId: getTodayHeadcount
+      responses:
+        "200":
+          description: Active employees in your scope per legal entity and org unit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Headcount"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/alerts:
+    get:
+      tags: [ today ]
+      operationId: listTodayAlerts
+      parameters:
+        - name: unread_only
+          in: query
+          description: Only alerts you have not read yet (default false). Dismissed alerts are never listed.
+          required: false
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Alerts in your scope you have not dismissed, soonest due date first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/corrections:
+    get:
+      tags:
+        - "time"
+      operationId: "listAttendanceCorrections"
+      parameters:
+        - name: "employee_id"
+          in: "query"
+          description: "One employee (scope-checked). Omit: the whole company with a company-wide
+            `time.attendance.read`, otherwise your own corrections."
+          required: false
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "status"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+            enum:
+              - "PENDING"
+              - "APPROVED"
+              - "REJECTED"
+              - "CANCELLED"
+        - name: "limit"
+          in: "query"
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+            maximum: 200
+            minimum: 1
+        - name: "cursor"
+          in: "query"
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "A page of attendance corrections, newest work date first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceCorrectionPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - "time"
+      operationId: "submitAttendanceCorrection"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CorrectionInput"
+        required: true
+      responses:
+        "201":
+          description: "The correction, PENDING in its approval chain."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceCorrection"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/corrections/{correction_id}:
+    get:
+      tags:
+        - "time"
+      operationId: "getAttendanceCorrection"
+      parameters:
+        - name: "correction_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "The attendance correction."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceCorrection"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/employees/{employee_id}/attendance:
+    get:
+      tags:
+        - "time"
+      operationId: "getEmployeeAttendance"
+      parameters:
+        - name: "employee_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "from"
+          in: "query"
+          required: true
+          schema:
+            type: "string"
+            format: "date"
+        - name: "to"
+          in: "query"
+          description: "Inclusive; at most 62 days after `from`. Days are computed up to yesterday."
+          required: true
+          schema:
+            type: "string"
+            format: "date"
+      responses:
+        "200":
+          description: "The employee's computed days (up to yesterday) and their totals."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeAttendance"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/punches:
+    get:
+      tags:
+        - "time"
+      operationId: "listPunches"
+      parameters:
+        - name: "employee_id"
+          in: "query"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "from"
+          in: "query"
+          description: "First Saudi date (`YYYY-MM-DD`)."
+          required: true
+          schema:
+            type: "string"
+            format: "date"
+        - name: "to"
+          in: "query"
+          description: "Last Saudi date, inclusive; at most 62 days after `from`."
+          required: true
+          schema:
+            type: "string"
+            format: "date"
+        - name: "limit"
+          in: "query"
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+            maximum: 200
+            minimum: 1
+        - name: "cursor"
+          in: "query"
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "An employee's punches between two Saudi dates, oldest first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PunchPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - "time"
+      operationId: "createPunch"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PunchInput"
+        required: true
+      responses:
+        "201":
+          description: "The recorded punch (source MANUAL)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PunchRecord"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/punches/import:
+    post:
+      tags:
+        - "time"
+      description: "Imports the common biometric export file: one punch per line, `employee code, timestamp, direction` (or `employee code, date, time, direction`), separated by `,` `;` or TAB; an optional header line. Timestamps in local Saudi time (`YYYY-MM-DD HH:MM[:SS]`, `YYYY/MM/DD`, `DD/MM/YYYY`) or RFC 3339; direction IN/OUT, I/O, 0/1, CHECK IN/CHECK OUT, C/IN/C/OUT. Valid lines are stored (a punch already stored is skipped), bad lines are reported by line number and code only."
+      operationId: "importPunches"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PunchImportInput"
+        required: true
+      responses:
+        "200":
+          description: "What the import did."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PunchImportResult"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/shift-assignments:
+    get:
+      tags:
+        - "time"
+      operationId: "listShiftAssignments"
+      parameters:
+        - name: "employee_id"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "org_unit_id"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "shift_id"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "Shift assignments, newest first (at most 1000)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftAssignmentList"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - "time"
+      operationId: "createShiftAssignment"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShiftAssignmentInput"
+        required: true
+      responses:
+        "201":
+          description: "The created assignment."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftAssignment"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/shift-assignments/{assignment_id}:
+    delete:
+      tags:
+        - "time"
+      operationId: "deleteShiftAssignment"
+      parameters:
+        - name: "assignment_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "204":
+          description: "Deleted."
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/shifts:
+    get:
+      tags:
+        - "time"
+      operationId: "listShifts"
+      responses:
+        "200":
+          description: "Every shift of the company, by code."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftList"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - "time"
+      operationId: "createShift"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShiftInput"
+        required: true
+      responses:
+        "201":
+          description: "The created shift."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Shift"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/shifts/{shift_id}:
+    put:
+      tags:
+        - "time"
+      operationId: "updateShift"
+      parameters:
+        - name: "shift_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShiftDetails"
+        required: true
+      responses:
+        "200":
+          description: "The updated shift (past days are computed with it too)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Shift"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/alerts/{alert_id}/read:
+    post:
+      tags: [ today ]
+      operationId: markTodayAlertRead
+      description: Marks the alert read for you only. 404 unknown alert, 403 outside your scope. Idempotent.
+      parameters:
+        - name: alert_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Marked as read (for you only).
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/alerts/{alert_id}/dismiss:
+    post:
+      tags: [ today ]
+      operationId: dismissTodayAlert
+      description: Dismisses (and reads) the alert for you only. 404 unknown alert, 403 outside your scope. Idempotent.
+      parameters:
+        - name: alert_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Dismissed (for you only); it is no longer listed.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/pay:
+    get:
+      tags:
+        - payroll
+      operationId: getEmployeePay
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The employee's contract components in force today and his recurring components.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeePay"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createPayComponent
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayComponentInput"
+        required: true
+      responses:
+        "201":
+          description: The created recurring component.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayComponent"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/gosi-rates:
+    get:
+      tags:
+        - payroll
+      operationId: listGosiRates
+      responses:
+        "200":
+          description: Every GOSI rate version, by regime then newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GosiRateList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createGosiRate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GosiRateInput"
+        required: true
+      responses:
+        "201":
+          description: The new rate version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GosiRate"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-components/{component_id}:
+    delete:
+      tags:
+        - payroll
+      operationId: deletePayComponent
+      parameters:
+        - name: component_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted (calculated payslips keep their lines).
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs:
+    get:
+      tags:
+        - payroll
+      operationId: listPayrollRuns
+      parameters:
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - DRAFT
+              - CALCULATED
+              - REVIEWED
+              - APPROVED
+              - LOCKED
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of payroll runs, newest month first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRunPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollRun
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollRunInput"
+        required: true
+      responses:
+        "201":
+          description: The new DRAFT run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollRun
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run with its totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/calculate:
+    post:
+      tags:
+        - payroll
+      operationId: calculatePayrollRun
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run, CALCULATED, with fresh payslips and totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/comparison:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollComparison
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run against the same legal entity's run of the previous month, per employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunComparison"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries:
+    get:
+      tags:
+        - payroll
+      operationId: listPayrollEntries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run's one-off entries, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEntryList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollEntry
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunEntryInput"
+        required: true
+      responses:
+        "201":
+          description: The entry (counted at the next calculation).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEntry"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries/{entry_id}:
+    delete:
+      tags:
+        - payroll
+      operationId: deletePayrollEntry
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/lock:
+    post:
+      tags:
+        - payroll
+      operationId: lockPayrollRun
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run, LOCKED (the manual payroll confirmation).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payslips:
+    get:
+      tags:
+        - payroll
+      operationId: listPayslips
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of the run's payslips, by employee code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payslips/{employee_id}:
+    get:
+      tags:
+        - payroll
+      operationId: getPayslip
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: One employee's payslip in the run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payslip"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/review:
+    post:
+      tags:
+        - payroll
+      operationId: reviewPayrollRun
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run, REVIEWED and waiting in its approval chain (approval_request_id).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/wps-file:
+    post:
+      tags:
+        - payroll
+      operationId: exportWpsFile
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The WPS bank file of an APPROVED or LOCKED run (export only: never sent anywhere; contains IBANs and identity numbers)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WpsFile"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     session:
@@ -2458,7 +3608,7 @@ components:
             $ref: "#/components/schemas/Holiday"
     LeaveBalance:
       type: object
-      required: [ leave_type_code, balance_rule, entitled_x100, adjustment_x100, used_x100, pending_x100, available_x100 ]
+      required: [ leave_type_code, balance_rule, entitled_x100, adjustment_x100, used_x100, pending_x100, forfeited_x100, available_x100 ]
       properties:
         adjustment_x100:
           type: integer
@@ -2467,13 +3617,17 @@ components:
         available_x100:
           type: integer
           format: int64
-          description: entitled + adjustment − used − pending (may be negative after a correction).
+          description: entitled + adjustment − used − pending − forfeited (may be negative after a correction).
         balance_rule:
           $ref: "#/components/schemas/BalanceRule"
         entitled_x100:
           type: integer
           format: int64
           description: "Hundredths of a day: accrued (ACCRUAL) or the tier total (SICK_TIERS)."
+        forfeited_x100:
+          type: integer
+          format: int64
+          description: Days lost at past service-year ends above the company's carry-over cap (ACCRUAL only).
         leave_type_code:
           type: string
         pending_x100:
@@ -2929,7 +4083,7 @@ components:
     SettingGroup:
       type: string
       description: Screen group of a setting.
-      enum: [GENERAL, DATES, WORK_DAYS, SECURITY]
+      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL]
     UserLink:
       type: object
       required: [ employee_id, membership_id ]
@@ -4741,3 +5895,1642 @@ components:
         - "SELF"
         - "ON_BEHALF"
         - "BOTH"
+    AttendanceCorrection:
+      type: "object"
+      required:
+        - "id"
+        - "employee_id"
+        - "work_date"
+        - "check_in_at"
+        - "check_out_at"
+        - "reason"
+        - "status"
+        - "approval_request_id"
+        - "requested_by_membership_id"
+        - "decided_at"
+        - "created_at"
+      properties:
+        approval_request_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`)."
+        check_in_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        check_out_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        employee_id:
+          type: "string"
+          format: "uuid"
+        id:
+          type: "string"
+          format: "uuid"
+        reason:
+          type: "string"
+        requested_by_membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        status:
+          $ref: "#/components/schemas/CorrectionStatus"
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+    AttendanceCorrectionPage:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AttendanceCorrection"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    AttendanceDay:
+      type: "object"
+      description: "One computed day of one employee."
+      required:
+        - "date"
+        - "status"
+        - "shift_id"
+        - "check_in"
+        - "check_out"
+        - "late_minutes"
+        - "early_leave_minutes"
+        - "worked_minutes"
+        - "missing_punch"
+        - "corrected"
+        - "leave_type_code"
+      properties:
+        check_in:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        check_out:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        corrected:
+          type: "boolean"
+          description: "An approved attendance correction changed this day."
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        early_leave_minutes:
+          type: "integer"
+          format: "int64"
+          description: "Minutes before the shift end, counted in full once beyond the grace."
+        late_minutes:
+          type: "integer"
+          format: "int64"
+          description: "Minutes after the shift start, counted in full once beyond the grace."
+        leave_type_code:
+          type:
+            - "string"
+            - "null"
+          description: "ON_LEAVE: the leave type."
+        missing_punch:
+          type: "boolean"
+          description: "PRESENT with only one of check-in / check-out."
+        shift_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "The shift that applied (null: none)."
+        status:
+          $ref: "#/components/schemas/DayStatus"
+        worked_minutes:
+          type: "integer"
+          format: "int64"
+    AttendanceSummary:
+      type: "object"
+      description: "The monthly summary of the employees in the caller's scope."
+      required:
+        - "month"
+        - "from"
+        - "computed_to"
+        - "items"
+        - "page"
+      properties:
+        computed_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "The last computed day (at most yesterday); null when the month has not started."
+            - type: "null"
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AttendanceSummaryItem"
+        month:
+          type: "string"
+          description: "`YYYY-MM`."
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    AttendanceSummaryItem:
+      type: "object"
+      description: "One employee's totals of the month."
+      required:
+        - "employee_id"
+        - "totals"
+      properties:
+        employee_id:
+          type: "string"
+          format: "uuid"
+        totals:
+          $ref: "#/components/schemas/AttendanceTotals"
+    AttendanceTotals:
+      type: "object"
+      description: "Totals over a range of days."
+      required:
+        - "scheduled_days"
+        - "present_days"
+        - "absent_days"
+        - "leave_days"
+        - "holiday_days"
+        - "weekend_days"
+        - "not_scheduled_days"
+        - "late_days"
+        - "late_minutes"
+        - "early_leave_days"
+        - "early_leave_minutes"
+        - "worked_minutes"
+        - "missing_punch_days"
+      properties:
+        absent_days:
+          type: "integer"
+          format: "int64"
+        early_leave_days:
+          type: "integer"
+          format: "int64"
+        early_leave_minutes:
+          type: "integer"
+          format: "int64"
+        holiday_days:
+          type: "integer"
+          format: "int64"
+        late_days:
+          type: "integer"
+          format: "int64"
+        late_minutes:
+          type: "integer"
+          format: "int64"
+        leave_days:
+          type: "integer"
+          format: "int64"
+        missing_punch_days:
+          type: "integer"
+          format: "int64"
+        not_scheduled_days:
+          type: "integer"
+          format: "int64"
+        present_days:
+          type: "integer"
+          format: "int64"
+        scheduled_days:
+          type: "integer"
+          format: "int64"
+          description: "Scheduled work days (present + absent)."
+        weekend_days:
+          type: "integer"
+          format: "int64"
+        worked_minutes:
+          type: "integer"
+          format: "int64"
+    CorrectionInput:
+      type: "object"
+      description: "A new correction."
+      required:
+        - "work_date"
+        - "reason"
+      properties:
+        check_in_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: "The real check-in (its Saudi date is the work date or the next day); at least one of the two."
+            - type: "null"
+        check_out_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: "The real check-out (its Saudi date is the work date or the next day)."
+            - type: "null"
+        employee_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "The employee; omit for yourself (your user must be linked to an employee)."
+        reason:
+          type: "string"
+          description: "1–500 characters."
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: "The day to correct (not in the future)."
+      additionalProperties: false
+    CorrectionStatus:
+      type: "string"
+      enum:
+        - "PENDING"
+        - "APPROVED"
+        - "REJECTED"
+        - "CANCELLED"
+    DayStatus:
+      type: "string"
+      enum:
+        - "PRESENT"
+        - "ABSENT"
+        - "ON_LEAVE"
+        - "WEEKEND"
+        - "HOLIDAY"
+        - "NOT_SCHEDULED"
+        - "NOT_EMPLOYED"
+    EmployeeAttendance:
+      type: "object"
+      description: "An employee's days and their totals."
+      required:
+        - "employee_id"
+        - "from"
+        - "computed_to"
+        - "days"
+        - "totals"
+      properties:
+        computed_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "The last computed day (at most yesterday)."
+            - type: "null"
+        days:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AttendanceDay"
+        employee_id:
+          type: "string"
+          format: "uuid"
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        totals:
+          $ref: "#/components/schemas/AttendanceTotals"
+    LineError:
+      type: "object"
+      description: "One refused line."
+      required:
+        - "line"
+        - "code"
+      properties:
+        code:
+          type: "string"
+          description: "`MISSING_COLUMNS`, `INVALID_EMPLOYEE_CODE`, `INVALID_TIMESTAMP`, `INVALID_DIRECTION`,
+            `UNREADABLE`, `UNKNOWN_EMPLOYEE`, `FUTURE_TIMESTAMP`, `OUT_OF_SCOPE`."
+        line:
+          type: "integer"
+          format: "int64"
+          description: "1-based line number in the file."
+          minimum: 0
+    PunchDirection:
+      type: "string"
+      enum:
+        - "IN"
+        - "OUT"
+    PunchImportInput:
+      type: "object"
+      description: "The biometric export file as text (see the import operation for the format)."
+      required:
+        - "csv"
+      properties:
+        csv:
+          type: "string"
+          description: "The file content: `employee code, timestamp, in/out` per line (at most 20 000 lines)."
+      additionalProperties: false
+    PunchImportResult:
+      type: "object"
+      description: "What an import did. Bad lines are reported by line number and code only."
+      required:
+        - "valid_lines"
+        - "imported"
+        - "duplicates"
+        - "errors"
+      properties:
+        duplicates:
+          type: "integer"
+          format: "int64"
+          description: "Valid lines that were already stored (re-imported file)."
+        errors:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/LineError"
+        imported:
+          type: "integer"
+          format: "int64"
+          description: "New punches stored."
+        valid_lines:
+          type: "integer"
+          format: "int64"
+          description: "Valid lines (stored now or already stored before)."
+    PunchInput:
+      type: "object"
+      description: "A punch entered by hand."
+      required:
+        - "employee_id"
+        - "punched_at"
+        - "direction"
+      properties:
+        direction:
+          $ref: "#/components/schemas/PunchDirection"
+        employee_id:
+          type: "string"
+          format: "uuid"
+        punched_at:
+          $ref: "#/components/schemas/Timestamp"
+      additionalProperties: false
+    PunchPage:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/PunchRecord"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    PunchRecord:
+      type: "object"
+      required:
+        - "id"
+        - "employee_id"
+        - "punched_at"
+        - "direction"
+        - "source"
+        - "recorded_by_membership_id"
+        - "created_at"
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        direction:
+          $ref: "#/components/schemas/PunchDirection"
+        employee_id:
+          type: "string"
+          format: "uuid"
+        id:
+          type: "string"
+          format: "uuid"
+        punched_at:
+          $ref: "#/components/schemas/Timestamp"
+        recorded_by_membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        source:
+          $ref: "#/components/schemas/PunchSource"
+    PunchSource:
+      type: "string"
+      enum:
+        - "MANUAL"
+        - "IMPORT"
+    Shift:
+      type: "object"
+      required:
+        - "id"
+        - "code"
+        - "name_ar"
+        - "name_en"
+        - "start_time"
+        - "end_time"
+        - "overnight"
+        - "grace_minutes"
+        - "work_days"
+        - "is_default"
+        - "active"
+      properties:
+        active:
+          type: "boolean"
+        code:
+          type: "string"
+        end_time:
+          type: "string"
+          description: "`HH:MM`, local Saudi time."
+        grace_minutes:
+          type: "integer"
+          format: "int32"
+        id:
+          type: "string"
+          format: "uuid"
+        is_default:
+          type: "boolean"
+        name_ar:
+          type: "string"
+        name_en:
+          type: "string"
+        overnight:
+          type: "boolean"
+          description: "The shift ends the next day."
+        start_time:
+          type: "string"
+          description: "`HH:MM`, local Saudi time."
+        work_days:
+          type: "array"
+          items:
+            type: "integer"
+            format: "int32"
+            minimum: 0
+          description: "ISO weekdays, ascending."
+    ShiftAssignment:
+      type: "object"
+      required:
+        - "id"
+        - "shift_id"
+        - "employee_id"
+        - "org_unit_id"
+        - "effective_from"
+        - "effective_to"
+      properties:
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        effective_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        employee_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        id:
+          type: "string"
+          format: "uuid"
+        org_unit_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        shift_id:
+          type: "string"
+          format: "uuid"
+    ShiftAssignmentInput:
+      type: "object"
+      description: "A shift for ONE employee or ONE org unit (with its sub-units)."
+      required:
+        - "shift_id"
+        - "effective_from"
+      properties:
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        effective_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "Inclusive; omit for open-ended."
+            - type: "null"
+        employee_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        org_unit_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        shift_id:
+          type: "string"
+          format: "uuid"
+      additionalProperties: false
+    ShiftAssignmentList:
+      type: "object"
+      required:
+        - "items"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ShiftAssignment"
+    ShiftDetails:
+      type: "object"
+      description: "The editable part of a shift (also the body of an update: the whole shift)."
+      required:
+        - "name_ar"
+        - "name_en"
+        - "start_time"
+        - "end_time"
+        - "grace_minutes"
+        - "work_days"
+        - "is_default"
+        - "active"
+      properties:
+        active:
+          type: "boolean"
+        end_time:
+          type: "string"
+          description: "Local Saudi time `HH:MM`; at or before `start_time` = the shift ends the next day."
+        grace_minutes:
+          type: "integer"
+          format: "int32"
+          description: "0–240: late arrival / early leave within it is not counted."
+        is_default:
+          type: "boolean"
+          description: "The shift of every employee without an assignment (one per company; setting it moves it)."
+        name_ar:
+          type: "string"
+        name_en:
+          type: "string"
+        start_time:
+          type: "string"
+          description: "Local Saudi time `HH:MM`."
+        work_days:
+          type: "array"
+          items:
+            type: "integer"
+            format: "int32"
+            minimum: 0
+          description: "ISO weekdays (1 = Monday … 7 = Sunday) the shift works."
+      additionalProperties: false
+    ShiftInput:
+      type: "object"
+      description: "A new shift."
+      required:
+        - "code"
+        - "name_ar"
+        - "name_en"
+        - "start_time"
+        - "end_time"
+        - "grace_minutes"
+        - "work_days"
+        - "is_default"
+        - "active"
+      properties:
+        active:
+          type: "boolean"
+        code:
+          type: "string"
+          description: "`^[A-Z][A-Z0-9_]{0,30}$`, unique in the company."
+        end_time:
+          type: "string"
+          description: "Local Saudi time `HH:MM`; at or before `start_time` = the shift ends the next day."
+        grace_minutes:
+          type: "integer"
+          format: "int32"
+          description: "0–240: late arrival / early leave within it is not counted."
+        is_default:
+          type: "boolean"
+          description: "The shift of every employee without an assignment (one per company; setting it moves it)."
+        name_ar:
+          type: "string"
+        name_en:
+          type: "string"
+        start_time:
+          type: "string"
+          description: "Local Saudi time `HH:MM`."
+        work_days:
+          type: "array"
+          items:
+            type: "integer"
+            format: "int32"
+            minimum: 0
+          description: "ISO weekdays (1 = Monday … 7 = Sunday) the shift works."
+      additionalProperties: false
+    ShiftList:
+      type: "object"
+      required:
+        - "items"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Shift"
+    # --- T-0119 Today board ---------------------------------------------------------------------
+    EmployeeRef:
+      type: object
+      description: An employee as a board row shows him (no identity numbers).
+      required: [ id, employee_code, full_name_ar, full_name_en ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_code:
+          type: string
+        full_name_ar:
+          type: string
+        full_name_en:
+          type: string
+    DocumentTypeCount:
+      type: object
+      required: [ document_type, count ]
+      properties:
+        document_type:
+          $ref: "#/components/schemas/DocumentType"
+        count:
+          type: integer
+          format: int64
+    DocumentCounts:
+      type: object
+      description: Expiring identity documents by window. The windows are cumulative and exclude expired ones.
+      required: [ expired, within_30_days, within_60_days, within_90_days, by_type ]
+      properties:
+        expired:
+          type: integer
+          format: int64
+        within_30_days:
+          type: integer
+          format: int64
+        within_60_days:
+          type: integer
+          format: int64
+        within_90_days:
+          type: integer
+          format: int64
+        by_type:
+          type: array
+          description: Documents per type (expired + expiring within 90 days).
+          items:
+            $ref: "#/components/schemas/DocumentTypeCount"
+    ApprovalCounts:
+      type: object
+      description: Requests waiting for you (your approvals inbox) and how many are past their step due time.
+      required: [ pending_for_me, overdue_for_me ]
+      properties:
+        pending_for_me:
+          type: integer
+          format: int64
+        overdue_for_me:
+          type: integer
+          format: int64
+    TodaySummary:
+      type: object
+      required: [ as_of, week_start, week_end, documents, contracts_ending_90_days, probation_ending_30_days, approvals, on_leave_today, on_leave_this_week, new_hires_this_week, birthdays_this_week, unread_alerts, headcount ]
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+        week_start:
+          $ref: "#/components/schemas/CivilDate"
+        week_end:
+          $ref: "#/components/schemas/CivilDate"
+        documents:
+          $ref: "#/components/schemas/DocumentCounts"
+        contracts_ending_90_days:
+          type: integer
+          format: int64
+          description: Fixed-term contracts (latest contract) ending within 90 days.
+        probation_ending_30_days:
+          type: integer
+          format: int64
+          description: Probation periods ending within 30 days.
+        approvals:
+          $ref: "#/components/schemas/ApprovalCounts"
+        on_leave_today:
+          type: integer
+          format: int64
+          description: Employees on approved leave today.
+        on_leave_this_week:
+          type: integer
+          format: int64
+          description: Employees on approved leave on at least one day of this week.
+        new_hires_this_week:
+          type: integer
+          format: int64
+        birthdays_this_week:
+          type: [ integer, "null" ]
+          format: int64
+          description: Null when the company has not enabled birthdays (setting `today.show_birthdays`).
+        unread_alerts:
+          type: integer
+          format: int64
+          description: Alerts in scope you have neither read nor dismissed.
+        headcount:
+          type: integer
+          format: int64
+          description: ACTIVE employees in scope.
+    ExpiringDocumentList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExpiringDocument"
+    ContractDateKind:
+      type: string
+      enum: [ CONTRACT_END, PROBATION_END ]
+    ContractDate:
+      type: object
+      description: The end of a fixed-term contract or of a probation period, of the employee's LATEST contract.
+      required: [ contract_id, employee, kind, date, days_left ]
+      properties:
+        contract_id:
+          type: string
+          format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        kind:
+          $ref: "#/components/schemas/ContractDateKind"
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        days_left:
+          type: integer
+          format: int32
+          description: Days from today (Asia/Riyadh); negative = already passed.
+    ContractDateList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractDate"
+    AbsenceItem:
+      type: object
+      description: An employee on approved leave.
+      required: [ employee, leave_request_id, leave_type_code, start_date, end_date ]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        leave_request_id:
+          type: string
+          format: uuid
+        leave_type_code:
+          type: string
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+    Absences:
+      type: object
+      required: [ as_of, week_start, week_end, today, this_week ]
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+        week_start:
+          $ref: "#/components/schemas/CivilDate"
+        week_end:
+          $ref: "#/components/schemas/CivilDate"
+        today:
+          type: array
+          description: Leave that covers today.
+          items:
+            $ref: "#/components/schemas/AbsenceItem"
+        this_week:
+          type: array
+          description: Leave that covers at least one day of this week (today's included).
+          items:
+            $ref: "#/components/schemas/AbsenceItem"
+    PersonDate:
+      type: object
+      description: An employee with a date (hire date, this year's birthday).
+      required: [ employee, date ]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        date:
+          $ref: "#/components/schemas/CivilDate"
+    PeopleEvents:
+      type: object
+      required: [ week_start, week_end, new_hires, birthdays_enabled, birthdays ]
+      properties:
+        week_start:
+          $ref: "#/components/schemas/CivilDate"
+        week_end:
+          $ref: "#/components/schemas/CivilDate"
+        new_hires:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonDate"
+        birthdays_enabled:
+          type: boolean
+          description: Whether the company shows birthdays (setting `today.show_birthdays`).
+        birthdays:
+          type: array
+          description: Birthdays this week; empty when not enabled.
+          items:
+            $ref: "#/components/schemas/PersonDate"
+    LegalEntityHeadcount:
+      type: object
+      required: [ legal_entity_id, name_ar, name_en, count ]
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        count:
+          type: integer
+          format: int64
+    OrgUnitHeadcount:
+      type: object
+      required: [ org_unit_id, name_ar, name_en, count ]
+      properties:
+        org_unit_id:
+          type: [ string, "null" ]
+          format: uuid
+          description: "Null: employees without an org unit."
+        name_ar:
+          type: [ string, "null" ]
+        name_en:
+          type: [ string, "null" ]
+        count:
+          type: integer
+          format: int64
+    Headcount:
+      type: object
+      description: ACTIVE employees in scope, largest groups first.
+      required: [ total, by_legal_entity, by_org_unit ]
+      properties:
+        total:
+          type: integer
+          format: int64
+        by_legal_entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegalEntityHeadcount"
+        by_org_unit:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrgUnitHeadcount"
+    AlertKind:
+      type: string
+      description: What an alert is about.
+      enum: [ DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING, APPROVAL_OVERDUE ]
+    Alert:
+      type: object
+      required: [ id, kind, threshold_days, employee, subject_id, detail_code, due_date, days_left, created_at, read ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/AlertKind"
+        threshold_days:
+          type: integer
+          format: int32
+          description: "The bucket reached: 90 / 60 / 30 / 7 days before the date, 0 = the date has passed."
+        employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: "The employee the alert is about (null: an overdue approval about someone who is not an employee)."
+        subject_id:
+          type: string
+          format: uuid
+          description: The identity document, contract or approval request the alert is about.
+        detail_code:
+          type: [ string, "null" ]
+          description: "DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …); null otherwise."
+        due_date:
+          $ref: "#/components/schemas/CivilDate"
+        days_left:
+          type: integer
+          format: int32
+          description: Days from today (Asia/Riyadh) to `due_date`; negative = passed.
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        read:
+          type: boolean
+          description: You have opened it.
+    AlertPage:
+      type: object
+      required: [ items, page ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Alert"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    ComparisonChange:
+      type: string
+      enum:
+        - NEW
+        - REMOVED
+        - CHANGED
+        - SAME
+    ComparisonItem:
+      type: object
+      description: One employee in the comparison.
+      required:
+        - employee_id
+        - employee_code
+        - change
+        - previous_net
+        - current_net
+        - net_difference
+        - previous_gross
+        - current_gross
+        - changed_codes
+      properties:
+        change:
+          $ref: "#/components/schemas/ComparisonChange"
+        changed_codes:
+          type: array
+          items:
+            type: string
+          description: The line codes whose amount differs, sorted.
+        current_gross:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        current_net:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        employee_code:
+          type: string
+        employee_id:
+          type: string
+          format: uuid
+        net_difference:
+          $ref: "#/components/schemas/Money"
+          description: current − previous (a missing side counts 0).
+        previous_gross:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        previous_net:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+    ContractComponents:
+      type: object
+      description: The contract components in force today.
+      required:
+        - contract_id
+        - basic_salary
+        - housing_allowance
+        - other_allowances
+        - weekly_hours
+      properties:
+        basic_salary:
+          $ref: "#/components/schemas/Money"
+        contract_id:
+          type: string
+          format: uuid
+        housing_allowance:
+          $ref: "#/components/schemas/Money"
+        other_allowances:
+          $ref: "#/components/schemas/Money"
+        weekly_hours:
+          type: integer
+          format: int32
+    EmployeePay:
+      type: object
+      description: The pay of one employee.
+      required:
+        - employee_id
+        - contract
+        - components
+        - monthly_total
+      properties:
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayComponent"
+          description: Every recurring component (past, current and future), newest first.
+        contract:
+          oneOf:
+            - $ref: "#/components/schemas/ContractComponents"
+              description: Null when no contract is in force today.
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        monthly_total:
+          $ref: "#/components/schemas/Money"
+          description: Contract components + recurring components valid today (halalas).
+    EntryKind:
+      type: string
+      enum:
+        - ADDITION
+        - DEDUCTION
+        - OVERTIME
+    GosiRate:
+      type: object
+      description: One rate version.
+      required:
+        - id
+        - regime
+        - effective_from
+        - employee_rate_bp
+        - employer_rate_bp
+        - min_wage
+        - max_wage
+        - needs_verification
+        - note
+        - created_at
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        employee_rate_bp:
+          type: integer
+          format: int32
+          description: Employee share in basis points (975 = 9.75 %).
+        employer_rate_bp:
+          type: integer
+          format: int32
+        id:
+          type: string
+          format: uuid
+        max_wage:
+          $ref: "#/components/schemas/Money"
+          description: Highest contribution wage per month (halalas).
+        min_wage:
+          $ref: "#/components/schemas/Money"
+          description: Lowest contribution wage per month (halalas).
+        needs_verification:
+          type: boolean
+          description: "True for the seeded defaults: check them against GOSI before production use."
+        note:
+          type:
+            - string
+            - "null"
+        regime:
+          $ref: "#/components/schemas/GosiRegime"
+    GosiRateInput:
+      type: object
+      description: A new rate version.
+      required:
+        - regime
+        - effective_from
+        - employee_rate_bp
+        - employer_rate_bp
+        - min_wage
+        - max_wage
+      properties:
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        employee_rate_bp:
+          type: integer
+          format: int32
+          description: 0–10000 basis points.
+          maximum: 10000
+          minimum: 0
+        employer_rate_bp:
+          type: integer
+          format: int32
+          description: 0–10000 basis points.
+          maximum: 10000
+          minimum: 0
+        max_wage:
+          $ref: "#/components/schemas/Money"
+          description: Halalas, > 0.
+        min_wage:
+          $ref: "#/components/schemas/Money"
+          description: Halalas, ≥ 0 and ≤ `max_wage`.
+        note:
+          type:
+            - string
+            - "null"
+          description: Up to 500 characters (the source of the figures).
+        regime:
+          $ref: "#/components/schemas/GosiRegime"
+      additionalProperties: false
+    GosiRateList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GosiRate"
+          description: By regime, then newest version first.
+    GosiRegime:
+      type: string
+      enum:
+        - SAUDI_LEGACY
+        - SAUDI_NEW
+        - NON_SAUDI
+    LineKind:
+      type: string
+      description: Kind of a payslip line.
+      enum:
+        - EARNING
+        - DEDUCTION
+        - EMPLOYER
+    LineUnit:
+      type: string
+      description: The unit of a line's `quantity`.
+      enum:
+        - DAYS
+        - MINUTES
+    PayComponent:
+      type: object
+      description: One recurring component.
+      required:
+        - id
+        - employee_id
+        - code
+        - name_ar
+        - name_en
+        - amount
+        - effective_from
+        - effective_to
+        - created_at
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Monthly amount (halalas).
+        code:
+          type: string
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        effective_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    PayComponentInput:
+      type: object
+      description: A new recurring component.
+      required:
+        - code
+        - name_ar
+        - name_en
+        - amount
+        - effective_from
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Monthly amount in halalas, > 0.
+        code:
+          type: string
+          description: "`^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract)."
+          pattern: ^[A-Z][A-Z0-9_]{0,30}$
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        effective_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: Inclusive; omit for open-ended.
+            - type: "null"
+        name_ar:
+          type: string
+          description: 1–100 characters.
+        name_en:
+          type: string
+          description: 1–100 characters.
+      additionalProperties: false
+    PayLine:
+      type: object
+      description: One self-describing payslip line (ADR-0005).
+      required:
+        - code
+        - kind
+        - amount
+        - quantity
+        - unit
+        - rate_bp
+      properties:
+        amount:
+          type: integer
+          format: int64
+          description: Halalas, ≥ 0 (the kind gives the direction).
+        code:
+          type: string
+          description: |-
+            Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
+            UNPAID_LEAVE, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off entry.
+        kind:
+          $ref: "#/components/schemas/LineKind"
+        quantity:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: Days or minutes the amount is for, when it is counted.
+        rate_bp:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: The rate applied, in basis points (GOSI).
+        unit:
+          oneOf:
+            - $ref: "#/components/schemas/LineUnit"
+            - type: "null"
+    PayrollRun:
+      type: object
+      description: A payroll run with its totals.
+      required:
+        - id
+        - legal_entity_id
+        - month
+        - period_start
+        - period_end
+        - status
+        - approval_request_id
+        - employee_count
+        - gross_total
+        - deduction_total
+        - net_total
+        - employer_contribution_total
+        - warning_count
+        - calculated_at
+        - reviewed_at
+        - approved_at
+        - locked_at
+        - created_at
+      properties:
+        approval_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The approvals request of the latest review (`/v1/approvals/requests/{id}`).
+        approved_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        calculated_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        deduction_total:
+          $ref: "#/components/schemas/Money"
+        employee_count:
+          type: integer
+          format: int32
+        employer_contribution_total:
+          $ref: "#/components/schemas/Money"
+          description: GOSI employer share (paid by the company on top of gross).
+        gross_total:
+          $ref: "#/components/schemas/Money"
+        id:
+          type: string
+          format: uuid
+        legal_entity_id:
+          type: string
+          format: uuid
+        locked_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        net_total:
+          $ref: "#/components/schemas/Money"
+        period_end:
+          $ref: "#/components/schemas/CivilDate"
+        period_start:
+          $ref: "#/components/schemas/CivilDate"
+        reviewed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        warning_count:
+          type: integer
+          format: int32
+          description: Payslips with at least one warning.
+    PayrollRunInput:
+      type: object
+      description: A new run.
+      required:
+        - legal_entity_id
+        - month
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+          pattern: ^\d{4}-\d{2}$
+      additionalProperties: false
+    PayrollRunPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollRun"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    Payslip:
+      type: object
+      description: One employee's payslip in a run.
+      required:
+        - id
+        - run_id
+        - employee_id
+        - employee_code
+        - gosi_regime
+        - days_in_period
+        - employed_days
+        - gross_amount
+        - deduction_amount
+        - net_amount
+        - employer_contribution
+        - lines
+        - facts
+        - warnings
+      properties:
+        days_in_period:
+          type: integer
+          format: int32
+        deduction_amount:
+          $ref: "#/components/schemas/Money"
+        employed_days:
+          type: integer
+          format: int32
+          description: Days of the month inside the employment.
+        employee_code:
+          type: string
+          description: The employee code when the run was calculated.
+        employee_id:
+          type: string
+          format: uuid
+        employer_contribution:
+          $ref: "#/components/schemas/Money"
+          description: GOSI employer share (not paid to the employee).
+        facts:
+          $ref: "#/components/schemas/PayslipFacts"
+        gosi_regime:
+          oneOf:
+            - $ref: "#/components/schemas/GosiRegime"
+            - type: "null"
+        gross_amount:
+          $ref: "#/components/schemas/Money"
+        id:
+          type: string
+          format: uuid
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayLine"
+        net_amount:
+          $ref: "#/components/schemas/Money"
+          description: "gross − deductions (may be negative: warning NET_NEGATIVE)."
+        run_id:
+          type: string
+          format: uuid
+        warnings:
+          type: array
+          items:
+            type: string
+          description: NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL.
+    PayslipFacts:
+      type: object
+      description: What a payslip was calculated from.
+      required:
+        - absent_days
+        - late_minutes
+        - unpaid_leave_days
+        - overtime_minutes
+        - attendance_computed_to
+      properties:
+        absent_days:
+          type: integer
+          format: int64
+          description: Absent work days of the month (attendance).
+        attendance_computed_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The last day attendance was counted for (yesterday for a running month); null when none.
+            - type: "null"
+        late_minutes:
+          type: integer
+          format: int64
+          description: Late minutes of the month (attendance).
+        overtime_minutes:
+          type: integer
+          format: int64
+          description: Overtime minutes entered on the run.
+        unpaid_leave_days:
+          type: integer
+          format: int64
+          description: Approved unpaid leave days in the month (leave).
+    PayslipPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Payslip"
+          description: By employee code.
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    RunComparison:
+      type: object
+      description: This run against the same legal entity's run of the previous month.
+      required:
+        - run_id
+        - previous_run_id
+        - previous_month
+        - previous_net_total
+        - current_net_total
+        - net_difference
+        - items
+      properties:
+        current_net_total:
+          $ref: "#/components/schemas/Money"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComparisonItem"
+          description: Every employee of either run, changed ones first (largest absolute difference), then by code.
+        net_difference:
+          $ref: "#/components/schemas/Money"
+        previous_month:
+          type: string
+          description: "`YYYY-MM` of the previous month."
+        previous_net_total:
+          $ref: "#/components/schemas/Money"
+        previous_run_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: Null when the previous month has no run (every employee is NEW).
+        run_id:
+          type: string
+          format: uuid
+    RunEntry:
+      type: object
+      description: A one-off entry of an employee in a run.
+      required:
+        - id
+        - run_id
+        - employee_id
+        - kind
+        - code
+        - amount
+        - overtime_minutes
+        - note
+        - created_at
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "ADDITION / DEDUCTION: the amount (halalas); OVERTIME: null."
+            - type: "null"
+        code:
+          type: string
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        employee_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        note:
+          type:
+            - string
+            - "null"
+        overtime_minutes:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "OVERTIME: the minutes; otherwise null."
+        run_id:
+          type: string
+          format: uuid
+    RunEntryInput:
+      type: object
+      description: A new one-off entry.
+      required:
+        - employee_id
+        - kind
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "ADDITION / DEDUCTION: halalas, > 0."
+            - type: "null"
+        code:
+          type:
+            - string
+            - "null"
+          description: "`^[A-Z][A-Z0-9_]{0,30}$`, e.g. BONUS, ADVANCE_RECOVERY. Ignored for OVERTIME (always OVERTIME)."
+          pattern: ^[A-Z][A-Z0-9_]{0,30}$
+        employee_id:
+          type: string
+          format: uuid
+          description: An employee paid by this run (the run's legal entity, employed in its month).
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        note:
+          type:
+            - string
+            - "null"
+          description: Up to 500 characters.
+        overtime_minutes:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "OVERTIME: 1–20000 minutes."
+          maximum: 20000
+          minimum: 1
+      additionalProperties: false
+    RunEntryList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunEntry"
+          description: Oldest first.
+    RunStatus:
+      type: string
+      enum:
+        - DRAFT
+        - CALCULATED
+        - REVIEWED
+        - APPROVED
+        - LOCKED
+    SkipReason:
+      type: string
+      description: Why an employee is left out of the file.
+      enum:
+        - NET_NOT_POSITIVE
+        - NO_IBAN
+        - NO_ID_NUMBER
+    WpsFile:
+      type: object
+      description: "The generated file (personal data: IBANs + identity numbers)."
+      required:
+        - file_name
+        - content_type
+        - content
+        - record_count
+        - total_amount
+        - skipped
+      properties:
+        content:
+          type: string
+          description: The file text (CRLF line ends).
+        content_type:
+          type: string
+          description: "`text/csv`."
+        file_name:
+          type: string
+          description: e.g. `WPS_<establishment>_2026-11.csv`.
+        record_count:
+          type: integer
+          format: int32
+          description: EDR records in the file.
+        skipped:
+          type: array
+          items:
+            $ref: "#/components/schemas/WpsSkipped"
+          description: Employees left out of the file.
+        total_amount:
+          $ref: "#/components/schemas/Money"
+          description: Sum of the EDR amounts (halalas).
+    WpsSkipped:
+      type: object
+      required:
+        - employee_id
+        - employee_code
+        - reason
+      properties:
+        employee_code:
+          type: string
+        employee_id:
+          type: string
+          format: uuid
+        reason:
+          $ref: "#/components/schemas/SkipReason"

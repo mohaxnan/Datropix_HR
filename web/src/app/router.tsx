@@ -26,6 +26,15 @@ export function usePathname(): string {
   return useSyncExternalStore(subscribe, readPath, readPath);
 }
 
+function readSearch(): string {
+  return window.location.search;
+}
+
+/** The current `?query` (with the `?`); re-renders when only the query changes (filters kept in the URL). */
+export function useLocationSearch(): string {
+  return useSyncExternalStore(subscribe, readSearch, readSearch);
+}
+
 /**
  * Go to an in-app path (may carry `?query`) without a page load. `replace`: swap the current history
  * entry (redirects, so Back does not return to a page that only bounces on).

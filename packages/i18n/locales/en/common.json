@@ -8,7 +8,7 @@
     "label": "Main navigation",
     "openMenu": "Menu",
     "close": "Close",
-    "home": "Home",
+    "home": "Today",
     "people": {
       "group": "People",
       "employees": "Employees",
@@ -28,7 +28,30 @@
       "calendar": "Team calendar",
       "balances": "Leave balances",
       "admin": "Leave types and holidays"
+    },
+    "time": {
+      "group": "Attendance",
+      "mine": "My attendance",
+      "board": "Daily attendance",
+      "punches": "Punches",
+      "summary": "Monthly summary",
+      "shifts": "Shifts"
+    },
+    "payroll": {
+      "group": "Payroll",
+      "runs": "Payroll runs"
+    },
+    "admin": {
+      "group": "Company admin",
+      "company": "Company profile",
+      "settings": "Settings",
+      "audit": "Audit log"
     }
+  },
+  "save": {
+    "failed": "Not saved. Nothing was changed — check the fields and try again.",
+    "sessionEnded": "Your session has ended. Sign in again, then retry — your changes are still here.",
+    "notAllowed": "You don't have permission to make this change. Ask the account owner."
   },
   "language": {
     "label": "Language",
@@ -45,10 +68,6 @@
   },
   "today": {
     "label": "Today's date:"
-  },
-  "home": {
-    "title": "Welcome",
-    "subtitle": "Your daily work will appear here soon."
   },
   "error": {
     "title": "Something went wrong",

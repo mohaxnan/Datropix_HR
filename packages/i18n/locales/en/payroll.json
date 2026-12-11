@@ -1,0 +1,258 @@
+{
+  "common": {
+    "sar": "SAR",
+    "unknownEmployee": "Unknown employee"
+  },
+  "status": {
+    "DRAFT": "Draft",
+    "CALCULATED": "Calculated",
+    "REVIEWED": "Awaiting approval",
+    "APPROVED": "Approved",
+    "LOCKED": "Locked"
+  },
+  "runs": {
+    "title": "Payroll runs",
+    "subtitle": "One run per legal entity and month: calculate it, review it, send it for approval, then lock it and download the WPS file.",
+    "new": "New run",
+    "newTitle": "New payroll run",
+    "newHint": "Choose the legal entity and month. The run starts as a draft; then calculate it.",
+    "create": "Create run",
+    "entity": "Legal entity",
+    "allEntities": "All legal entities",
+    "pickEntity": "Choose a legal entity",
+    "month": "Month",
+    "monthHint": "Leave empty to see every month.",
+    "caption": "Payroll runs",
+    "emptyTitle": "No payroll runs yet",
+    "emptyMonthTitle": "No run for this month",
+    "empty": "When the payroll team creates a run, it appears here.",
+    "emptyManage": "Create the first run for a legal entity and month, then calculate it.",
+    "error": {
+      "future": "You can't create a run for a month that hasn't started.",
+      "exists": "This legal entity already has a run for this month. Open it from the list."
+    }
+  },
+  "col": {
+    "month": "Month",
+    "entity": "Legal entity",
+    "status": "Status",
+    "employees": "Employees",
+    "grossSar": "Gross (SAR)",
+    "netSar": "Net (SAR)",
+    "warnings": "Warnings",
+    "employee": "Employee",
+    "basic": "Basic",
+    "allowances": "Allowances and additions",
+    "overtime": "Overtime",
+    "deductions": "Deductions",
+    "gosi": "GOSI (employee share)",
+    "net": "Net",
+    "diff": "Change from last month",
+    "kind": "Type",
+    "code": "Code",
+    "value": "Value",
+    "note": "Note",
+    "actions": "Actions"
+  },
+  "run": {
+    "title": "Payroll {{month}}",
+    "back": "Back to payroll runs",
+    "steps": "Run stages",
+    "stepDone": "(done)",
+    "actions": "Run actions",
+    "calculate": "Calculate run",
+    "recalculate": "Recalculate",
+    "calculating": "Calculating…",
+    "review": "Reviewed — send for approval",
+    "sending": "Sending…",
+    "reviewHint": "Check the table and the changes from last month, then send the run for approval. After that it can't be edited.",
+    "lock": "Lock run",
+    "wps": "Download WPS file",
+    "preparing": "Preparing the file…",
+    "waitingApproval": "The run was sent for approval and can't be edited until it is decided.",
+    "openRequest": "Open the approval request",
+    "lockedNote": "This run is locked: its numbers and payslips never change.",
+    "notCalculated": "The run isn't calculated yet. Add any additions, deductions and overtime, then press “Calculate run”.",
+    "warnings": "This run has {{n}} warning(s). Check the marked employees before sending it.",
+    "sections": "Run sections",
+    "tab": {
+      "employees": "Employees",
+      "entries": "Additions, deductions and overtime"
+    },
+    "done": {
+      "calculated": "The run was calculated. Check the numbers.",
+      "reviewed": "The run was sent for approval.",
+      "locked": "The run was locked."
+    }
+  },
+  "lock": {
+    "title": "Lock this run?",
+    "description": "Locking is final and can't be undone.",
+    "point1": "No number or payslip in this run can be changed any more.",
+    "point2": "Any later correction goes into next month's run.",
+    "confirm": "Yes, lock the run"
+  },
+  "totals": {
+    "label": "Run totals",
+    "employees": "Employees",
+    "gross": "Total earnings",
+    "deductions": "Total deductions",
+    "net": "Net pay",
+    "employer": "Employer GOSI share",
+    "vsPrevious": "Net change from {{month}}:",
+    "noPrevious": "No run for {{month}} to compare with."
+  },
+  "table": {
+    "caption": "Employee pay in this run (SAR)",
+    "search": "Search by name or employee number",
+    "changedOnly": "Only changed from last month",
+    "warningsOnly": "Only with warnings",
+    "count": "Showing {{shown}} of {{total}} employees",
+    "emptyTitle": "No matching employees",
+    "empty": "Change the search or clear the filters.",
+    "hasWarnings": "{{n}} warning(s)",
+    "total": "Total",
+    "notCalculatedTitle": "The run isn't calculated yet",
+    "notCalculated": "After calculating, each employee's pay and its items appear here."
+  },
+  "diff": {
+    "NEW": "New this month",
+    "same": "No change",
+    "up": "increase",
+    "down": "decrease"
+  },
+  "kind": {
+    "ADDITION": "Addition",
+    "DEDUCTION": "Deduction",
+    "OVERTIME": "Overtime"
+  },
+  "entries": {
+    "caption": "This month's additions, deductions and overtime",
+    "hint": "One-off items for this month. After any change, recalculate the run.",
+    "readOnly": "Items can't be changed at this stage.",
+    "add": "Add item",
+    "addTitle": "Add an item for this month",
+    "addHint": "An addition or deduction with an amount, or overtime hours the system prices (Article 107).",
+    "pickEmployee": "Choose an employee",
+    "amountLabel": "Amount in SAR",
+    "amountHint": "For example 250 or 1250.50",
+    "hoursLabel": "Overtime hours",
+    "hoursHint": "Whole hours (like 4) or hours and minutes (like 2:30).",
+    "codeHint": "Optional: an English code shown on the payslip, like BONUS.",
+    "hours": "{{h}} h",
+    "remove": "Delete",
+    "emptyTitle": "No items for this month",
+    "empty": "Additions, deductions and overtime appear here once entered.",
+    "recalcHint": "The items changed. Recalculate the run to include them.",
+    "error": {
+      "code": "Use capital English letters, digits and _ only, starting with a letter.",
+      "hours": "Write the hours like 4 or 2:30."
+    }
+  },
+  "form": {
+    "required": "This field is required.",
+    "tooLong": "The text is too long.",
+    "amount": "Enter an amount above zero with at most 2 decimals.",
+    "date": "Enter a valid date.",
+    "duplicate": "This value is already used.",
+    "invalid": "This value isn't valid."
+  },
+  "line": {
+    "BASIC": "Basic salary",
+    "HOUSING": "Housing allowance",
+    "OTHER": "Other allowances",
+    "OVERTIME": "Overtime",
+    "ABSENCE": "Absence deduction",
+    "UNPAID_LEAVE": "Unpaid leave",
+    "LATE": "Late deduction",
+    "GOSI_EMPLOYEE": "GOSI (employee share)",
+    "GOSI_EMPLOYER": "GOSI (employer share)",
+    "ADDITION": "Addition",
+    "DEDUCTION": "Deduction"
+  },
+  "pay": {
+    "contractTitle": "Contract components",
+    "contractHint": "These amounts are edited in the Contract tab.",
+    "noContractTitle": "No current contract",
+    "noContract": "Add a contract in the Contract tab so the employee enters payroll.",
+    "recurringTitle": "Extra monthly allowances",
+    "component": "Item",
+    "monthlySar": "Monthly amount (SAR)",
+    "from": "Effective from",
+    "to": "Until",
+    "toHint": "Leave empty if it continues.",
+    "open": "Ongoing",
+    "add": "Add allowance",
+    "addTitle": "Add a monthly allowance",
+    "addHint": "Paid every month from the effective date, like a transport or phone allowance.",
+    "nameAr": "Name in Arabic",
+    "nameEn": "Name in English",
+    "codeHint": "An English code, like TRANSPORT.",
+    "amountLabel": "Monthly amount in SAR",
+    "remove": "Delete",
+    "removeTitle": "Delete “{{name}}”?",
+    "removeHint": "It won't be paid in future runs. Locked runs don't change.",
+    "emptyTitle": "No extra allowances",
+    "empty": "Monthly allowances that aren't in the contract appear here.",
+    "total": "Total monthly pay:",
+    "added": "The allowance was added.",
+    "removed": "The allowance was deleted.",
+    "error": {
+      "reserved": "This code is reserved by the system. Choose another one.",
+      "toBeforeFrom": "The end date is before the start date."
+    }
+  },
+  "payslip": {
+    "title": "Payslip {{month}}",
+    "back": "Back to the run",
+    "print": "Print",
+    "draft": "This payslip is provisional: the run isn't approved yet.",
+    "period": "Period {{from}} to {{to}}",
+    "employee": "Employee",
+    "code": "Employee number",
+    "daysWorked": "Paid days",
+    "daysOf": "{{n}} of {{of}} days",
+    "gosi": "GOSI scheme",
+    "earnings": "Earnings",
+    "deductions": "Deductions",
+    "employer": "Paid by the employer (not deducted)",
+    "item": "Item",
+    "quantity": "Quantity",
+    "amount": "Amount (SAR)",
+    "none": "None",
+    "rate": "rate {{rate}}%",
+    "days": "{{n}} days",
+    "hours": "{{h}} h",
+    "total": "Total",
+    "net": "Net pay",
+    "facts": "This month",
+    "warnings": "Warnings to check",
+    "footer": "Payslip issued by the HR system. Amounts in Saudi riyals."
+  },
+  "fact": {
+    "absent": "Absent days",
+    "late": "Late minutes",
+    "unpaid": "Unpaid leave days",
+    "overtime": "Overtime hours",
+    "computedTo": "Attendance computed up to {{date}}."
+  },
+  "warning": {
+    "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
+    "NO_ID_NUMBER": "No national ID or iqama number: the employee won't be in the WPS file.",
+    "NO_CONTRACT": "No contract in force this month."
+  },
+  "wps": {
+    "done": "WPS file downloaded: {{n}} employee(s), total",
+    "skipped": "{{n}} employee(s) left out of the file:",
+    "reason": {
+      "NET_NOT_POSITIVE": "net pay is zero or less",
+      "NO_IBAN": "no IBAN",
+      "NO_ID_NUMBER": "no national ID or iqama number"
+    }
+  },
+  "gosi": {
+    "SAUDI_LEGACY": "Saudi (previous scheme)",
+    "SAUDI_NEW": "Saudi (new scheme)",
+    "NON_SAUDI": "Non-Saudi (occupational hazards)"
+  }
+}
