@@ -1,0 +1,216 @@
+//! Layer 3 module `payroll` (architecture/module-boundaries.md). Card T-0121, migration 0020.
+//!
+//! - [`components`] — the pay of an employee: contract components (basic, housing, other, read
+//!   from people) + recurring components (transport, …) kept here, effective-dated;
+//! - [`gosi`] — GOSI contribution rates as effective-dated DATA per regime (seeded per tenant on
+//!   first use with the commonly published rates, flagged "verify before production");
+//! - [`calc`] — the pure arithmetic of one employee's month (proration, absence, late rule, unpaid
+//!   leave, overtime Art. 107, one-off entries, GOSI);
+//! - [`runs`] — the monthly run per legal entity: DRAFT → CALCULATED → REVIEWED (sent to the
+//!   approvals engine, request type `payroll_run`) → APPROVED (a human decision, applied by the job
+//!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
+//! - [`payslips`] — payslips, run totals and the comparison with the previous month;
+//! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
+//!   never sent anywhere;
+//! - [`demo`] — synthetic demo data (local demo only).
+//!
+//! Every API service opens the caller's tenant transaction, checks its permission FIRST (payroll is
+//! company-wide: scope ALL), and audits every write in the same transaction. People, attendance and
+//! leave data come only through those crates (`people::payroll`, `attendance::report`,
+//! `leave::payroll`).
+
+pub mod calc;
+pub mod components;
+pub mod decision;
+pub mod demo;
+pub mod gosi;
+pub mod payslips;
+pub mod runs;
+pub mod wps;
+
+use std::sync::Arc;
+
+use access::{DefaultRole, Permission, PermissionDef};
+use approvals::chain::{OnTimeout, StepActor, StepSpec};
+use approvals::config::BuiltinType;
+use attendance::{AbsenceCalendar, Attendance};
+use chrono::NaiveDate;
+use db::{Database, DbError, TenantTx};
+use kernel::{AppError, Clock, FieldError};
+use secrets::Keyring;
+
+/// View payroll runs, payslips, comparisons, pay components and GOSI rates.
+pub const RUN_READ: Permission = Permission::new("payroll.run.read");
+/// Create runs, enter one-off entries, calculate, send for approval.
+pub const RUN_MANAGE: Permission = Permission::new("payroll.run.manage");
+/// Lock an approved run.
+pub const RUN_LOCK: Permission = Permission::new("payroll.run.lock");
+/// Export the bank transfer (WPS) file.
+pub const RUN_EXPORT: Permission = Permission::new("payroll.run.export");
+/// Manage recurring pay components and GOSI rates.
+pub const COMPONENT_MANAGE: Permission = Permission::new("payroll.component.manage");
+
+/// Every permission this crate checks, with its default roles (OWNER holds every permission). The
+/// descriptions equal the catalog rows of migration 0020.
+pub const PERMISSIONS: &[PermissionDef] = &[
+    PermissionDef {
+        permission: RUN_READ,
+        description: "View payroll runs, payslips, comparisons, pay components and GOSI rates",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: RUN_MANAGE,
+        description: "Create payroll runs, enter additions, deductions and overtime, calculate and send for approval",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: RUN_LOCK,
+        description: "Lock an approved payroll run",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: RUN_EXPORT,
+        description: "Export the bank transfer (WPS) file of an approved payroll run",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: COMPONENT_MANAGE,
+        description: "Manage recurring pay components and GOSI rates",
+        roles: &[DefaultRole::HrAdmin],
+    },
+];
+
+/// The approvals request type of payroll runs.
+pub const APPROVAL_TYPE_CODE: &str = "payroll_run";
+/// The module name in the approvals events.
+pub const MODULE: &str = "payroll";
+
+/// The built-in approvals type with the default chain: the company OWNER (3 days, then escalate).
+/// The engine never lets the requester (who sent the run for approval) decide it (card D9).
+pub fn approval_type() -> BuiltinType {
+    BuiltinType {
+        code: APPROVAL_TYPE_CODE,
+        module: MODULE,
+        name_ar: "اعتماد مسير رواتب",
+        name_en: "Payroll run approval",
+        default_steps: vec![StepSpec {
+            actor: StepActor::Role,
+            membership_id: None,
+            role_code: Some(DefaultRole::Owner.code().to_owned()),
+            manager_level: None,
+            sla_days: 3,
+            on_timeout: OnTimeout::Escalate,
+        }],
+    }
+}
+
+/// The module: attendance (database, approvals engine with the people directory, clock, leave
+/// calendar) and the tenant keyring (bank file only).
+#[derive(Clone)]
+pub struct Payroll {
+    pub attendance: Attendance,
+    pub keyring: Option<Arc<Keyring>>,
+}
+
+impl Payroll {
+    pub fn new(
+        database: Database,
+        clock: Arc<dyn Clock>,
+        calendar: Arc<dyn AbsenceCalendar>,
+        keyring: Option<Arc<Keyring>>,
+    ) -> Self {
+        Payroll {
+            attendance: Attendance::new(database, clock, calendar),
+            keyring,
+        }
+    }
+
+    pub fn database(&self) -> &Database {
+        &self.attendance.database
+    }
+
+    /// Today in Saudi Arabia.
+    pub fn today(&self) -> NaiveDate {
+        self.attendance.today()
+    }
+}
+
+/// Seeds the company's payroll setup the first time it is used: the GOSI rate versions and the
+/// approvals type `payroll_run` with its default chain. Runs in the caller's transaction;
+/// concurrent first uses are safe (unique keys + ON CONFLICT).
+pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
+    gosi::seed_defaults(tx).await?;
+    approvals::config::ensure_builtin_type(tx, &approval_type()).await
+}
+
+/// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.
+pub(crate) fn query_failed(what: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
+    move |error| {
+        let error = DbError::from(error);
+        tracing::error!(
+            sqlstate = error.sqlstate().as_deref().unwrap_or("none"),
+            what,
+            "payroll statement failed"
+        );
+        AppError::from(error)
+    }
+}
+
+pub(crate) fn field_error(field: impl Into<String>, code: &str) -> FieldError {
+    FieldError {
+        field: field.into(),
+        code: code.to_owned(),
+    }
+}
+
+pub(crate) fn invalid(field: &str, code: &str) -> AppError {
+    AppError::validation(vec![field_error(field, code)])
+}
+
+/// 409 with one field code.
+pub(crate) fn conflict(message: &str, field: &str, code: &str) -> AppError {
+    AppError {
+        code: kernel::ErrorCode::Conflict,
+        message: message.to_owned(),
+        details: vec![field_error(field, code)],
+    }
+}
+
+/// `^[A-Z][A-Z0-9_]{0,30}$` (component and entry codes).
+pub(crate) fn is_code(value: &str) -> bool {
+    let mut chars = value.chars();
+    value.len() <= 31
+        && chars.next().is_some_and(|c| c.is_ascii_uppercase())
+        && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permissions_are_well_formed() {
+        let registry = access::Registry::new(&[PERMISSIONS]);
+        assert_eq!(registry.problems(), Vec::<String>::new());
+        assert!(
+            PERMISSIONS
+                .iter()
+                .all(|def| def.permission.module() == "payroll")
+        );
+    }
+
+    #[test]
+    fn the_default_chain_is_valid() {
+        assert!(approvals::chain::validate_steps(&approval_type().default_steps).is_ok());
+    }
+
+    #[test]
+    fn codes() {
+        assert!(is_code("TRANSPORT"));
+        assert!(is_code("BONUS_2026"));
+        assert!(!is_code("transport"));
+        assert!(!is_code("1BONUS"));
+        assert!(!is_code(""));
+        assert!(!is_code(&"A".repeat(32)));
+    }
+}

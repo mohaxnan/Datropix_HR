@@ -29,6 +29,7 @@ governor = "0.10.4"
 identity = { path = "../../crates/identity", features = ["openapi"] }
 kernel = { workspace = true, features = ["openapi"] }
 leave = { workspace = true, features = ["openapi"] }
+payroll = { workspace = true, features = ["openapi"] }
 people = { workspace = true, features = ["openapi"] }
 runtime = { workspace = true }
 # The tenant key-encryption key guard at startup (T-0109); no aws-kms feature yet.

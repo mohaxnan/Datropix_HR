@@ -225,6 +225,25 @@ SELECT tenant_id, id, TIMESTAMPTZ '2026-03-03 14:05Z', 'OUT', 'IMPORT' FROM empl
 INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason, status, decided_at)
 SELECT tenant_id, id, DATE '2026-03-04', TIMESTAMPTZ '2026-03-04 05:00Z', 'Synthetic correction', 'APPROVED', now()
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0121 payroll (migration 0020): a GOSI rate, a component per employee, one run with an entry and payslips.
+INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, min_wage, max_wage)
+VALUES (:'tenant'::uuid, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 150000, 4500000);
+INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from)
+SELECT tenant_id, id, 'TRANSPORT', 'بدل نقل', 'Transport allowance', 50000, DATE '2026-01-01'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end)
+SELECT tenant_id, id, DATE '2026-03-01', DATE '2026-03-31' FROM legal_entities WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, overtime_minutes)
+SELECT e.tenant_id, r.id, e.id, 'OVERTIME', 'OVERTIME', 60
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, gosi_regime, days_in_period, employed_days,
+                              gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts)
+SELECT e.tenant_id, r.id, e.id, e.employee_code, 'SAUDI_LEGACY', 31, 31, 1000000, 97500, 902500, 117500,
+       '[{"code": "BASIC", "kind": "EARNING", "amount": 1000000, "quantity": 31, "unit": "DAYS", "rate_bp": null}]',
+       '{"absent_days": 0, "late_minutes": 0, "unpaid_leave_days": 0, "overtime_minutes": 60, "attendance_computed_to": null}'
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0119 today (migration 0018): one alert per identity document and a read receipt of each.
 INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date)
 SELECT tenant_id, 'DOCUMENT_EXPIRING', 90, employee_id, id, document_type, coalesce(expiry_date, DATE '2027-01-01')
