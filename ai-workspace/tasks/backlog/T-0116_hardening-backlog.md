@@ -33,6 +33,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | d265-2 | #265 | migrations 0015 employees | `mobile` + `birth_date` stored plaintext (PII); only IDs/IBAN are ADR-0013 enc+bidx | claude-security confirms ADR-0013 scope, else enc follow-up migration |
 | d265-3 | #265 | org_units tree | cycle check is crate-only → two concurrent re-parents can create a cycle | DB trigger (recursive check) or lock the tenant's tree on re-parent |
 | d265-4 | #265 | employment_events | append-only by grants only (no owner-proof trigger vs UPDATE/DELETE/TRUNCATE) | add a refuse-trigger like 0014's lifecycle guards |
+| q269-1 | #269 | approvals `requests::inbox` | role-assigned requests listed for any held role ignoring its scope (TEAM/LEGAL_ENTITY) + membership status; `decide` enforces scope → over-exposure within the tenant | reuse `holds_role_for` scope logic in the inbox query |
+| q269-2 | #269 | api + worker approvals wiring | still `MembershipDirectory` although people (#265) is merged → DIRECT_MANAGER steps always fall back to HR_ADMIN | implement `OrgDirectory` over people and wire it in both bins |
+| q269-3 | #269 | approvals `decide` | deciding an already-decided request → 403 (authority before status), expected 409 | check status before authority (no hint leak: same tenant, caller can read it) |
+| q269-4 | #269 | migration 0016 | `approval_requests.chain_id`, history `to_/on_behalf_of_membership_id`, delegations `created_by_membership_id` have no composite FK | add composite FKs in a follow-up migration |
+| q269-5 | #269 | approvals spec §12 | "mirrored Jisr requests are read-only" deferred by design delta D1 | own card with the Jisr mirror |
 
 ## Log
 - 2026-12-11 created by claude-orch.

@@ -9,6 +9,14 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 05:00 (latest): #269 T-0113 approvals engine — fast lane **APPROVE @ f225bd3** + qa area sign-off
+  (tests/isolation). Tested head + origin/main merged locally (clean). Spec §12 run once on own PG `qa-pr269-pg`
+  (55514, removed): approvals unit 12/12 + DB 8/8; api/worker + isolation see review. Jisr-mirror §12 item deferred (D1).
+  Backlog q269-1..5 (inbox ignores role scope; MembershipDirectory still wired; 403 vs 409 on decided; missing
+  composite FKs; Jisr mirror card). NOT merged (Owner sign-off batched; security/db/devops sign-offs pending).
+  Review `reports/reviews/2026-12-13_0500_claude-qa_T-0113.md`, branch `records/claude-qa-pr269`.
+  Lesson: disk C: ~14 GB free → reuse `C:/dev/Datropix_HR/backend/target` via `cargo --config "build.target-dir='…'"`
+  (deps cached, only changed crates rebuild).
 - 2026-12-11 (latest): #256 orch batch 26 (T-0114 pentest readiness, T-0115 UAT, STATUS #33) **APPROVE @ fc36eca** →
   merged `434bd8b` (no-ff, noreply; first push lost a race with #255 → redo on the new main). N1: STATUS row 33 sits
   before ~~30~~ (cosmetic). #254 ADR-0013 A3 (per-tenant KMS key) **CHANGES REQUESTED @ f6dbd66**: B1 relies on
