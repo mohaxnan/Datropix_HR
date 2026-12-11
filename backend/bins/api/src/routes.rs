@@ -9,6 +9,7 @@
 //!   ([`finish`]), so any test that calls it fails.
 
 pub mod audit;
+pub mod auth;
 pub mod health;
 pub mod roles;
 pub mod tenancy;
@@ -23,6 +24,7 @@ use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use db::Database;
+use identity::Identity;
 use kernel::AppError;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
@@ -42,6 +44,8 @@ pub struct AppState {
     pub access: Arc<dyn AccessControl>,
     /// Every module's permission declarations ([`PERMISSION_REGISTRY`]).
     pub registry: Registry,
+    /// Sign-in and sessions (ADR-0017). `None` = not configured: nobody can sign in.
+    pub identity: Option<Arc<Identity>>,
 }
 
 /// The permission declarations of every module the api serves. A new module adds its
@@ -77,6 +81,11 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(roles::list_users))
         .routes(routes!(roles::assign_role))
         .routes(routes!(roles::unassign_role))
+        .routes(routes!(auth::start_login))
+        .routes(routes!(auth::complete_login))
+        .routes(routes!(auth::get_session))
+        .routes(routes!(auth::switch_company))
+        .routes(routes!(auth::logout))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the
@@ -90,6 +99,11 @@ pub fn router_with_access(database: Database, access: Arc<dyn AccessControl>) ->
     finish_with_access(documented(), database, access)
 }
 
+/// [`router`] with sign-in (Keycloak) configured.
+pub fn router_with_identity(database: Database, identity: Arc<Identity>) -> Router {
+    finish_with(documented(), database, Arc::new(RoleAccess), Some(identity))
+}
+
 /// Turns documented routes into the served router (role-based permission check); see
 /// [`finish_with_access`]. Public so tests can prove the guard.
 pub fn finish(routes: OpenApiRouter<AppState>, database: Database) -> Router {
@@ -101,27 +115,45 @@ pub fn finish(routes: OpenApiRouter<AppState>, database: Database) -> Router {
 // The ONE place that sets fallbacks: they answer only the standard 404/405 error bodies, which
 // every operation already documents as its `default` response. clippy forbids fallbacks
 // everywhere else, because `route_layer` (the guard) does not wrap them (T-0031 review M1).
-#[allow(clippy::disallowed_methods)]
 pub fn finish_with_access(
     routes: OpenApiRouter<AppState>,
     database: Database,
     access: Arc<dyn AccessControl>,
 ) -> Router {
+    finish_with(routes, database, access, None)
+}
+
+/// [`finish_with_access`] with sign-in configured: the session layer
+/// ([`crate::middleware::session`]) resolves the session cookie on every route.
+#[allow(clippy::disallowed_methods)]
+pub fn finish_with(
+    routes: OpenApiRouter<AppState>,
+    database: Database,
+    access: Arc<dyn AccessControl>,
+    identity: Option<Arc<Identity>>,
+) -> Router {
     let (router, document) = routes.split_for_parts();
     let operations = Arc::new(DocumentedOperations::of(&document));
+    let state = AppState {
+        openapi: Arc::new(document),
+        database,
+        access,
+        registry: PERMISSION_REGISTRY,
+        identity,
+    };
     router
+        // Inner: runs after the documented-route guard, with the matched route known.
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::middleware::session,
+        ))
         .route_layer(axum::middleware::from_fn_with_state(
             operations,
             require_documented,
         ))
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)
-        .with_state(AppState {
-            openapi: Arc::new(document),
-            database,
-            access,
-            registry: PERMISSION_REGISTRY,
-        })
+        .with_state(state)
 }
 
 /// The (method, path template) pairs listed in the OpenAPI document.

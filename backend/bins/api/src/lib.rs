@@ -19,6 +19,14 @@ pub fn build_router(database: Database) -> Router {
     middleware::apply(routes::router(database))
 }
 
+/// [`build_router`] with sign-in (Keycloak, ADR-0017) configured.
+pub fn build_router_with_identity(
+    database: Database,
+    identity: std::sync::Arc<identity::Identity>,
+) -> Router {
+    middleware::apply(routes::router_with_identity(database, identity))
+}
+
 /// [`build_router`] with another permission check than the role-based default
 /// ([`access::RoleAccess`]); for tests.
 pub fn build_router_with_access(

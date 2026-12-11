@@ -41,7 +41,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "ops", description = "Operational endpoints (health, API description)."),
         (name = "tenancy", description = "Company profile, legal entities, settings and feature flags."),
         (name = "audit", description = "The append-only audit log."),
-        (name = "access", description = "Roles, permissions, role assignments and the company's users.")
+        (name = "access", description = "Roles, permissions, role assignments and the company's users."),
+        (name = "auth", description = "Sign-in through Keycloak, the session, company switch and sign-out.")
     )
 )]
 pub struct ApiDoc;

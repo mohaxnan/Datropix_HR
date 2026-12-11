@@ -21,6 +21,7 @@ access = { workspace = true, features = ["openapi"] }
 audit = { workspace = true, features = ["openapi"] }
 axum = { workspace = true }
 db = { workspace = true }
+identity = { path = "../../crates/identity", features = ["openapi"] }
 kernel = { workspace = true, features = ["openapi"] }
 runtime = { workspace = true }
 serde = { workspace = true }
@@ -30,11 +31,14 @@ tenancy = { workspace = true, features = ["openapi"] }
 tokio = { workspace = true }
 tower-http = { workspace = true }
 tracing = { workspace = true }
+url = "2.5.7"
 utoipa = { workspace = true, features = ["uuid"] }
 utoipa-axum = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+chrono = { workspace = true }
+identity = { path = "../../crates/identity", features = ["openapi", "test-util"] }
 access = { workspace = true, features = ["openapi", "test-util"] }
 db ={ workspace = true, features = ["test-util"] }
 http-body-util = { workspace = true }
