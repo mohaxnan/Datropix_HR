@@ -5,16 +5,21 @@
 
 use std::sync::Arc;
 
-use access::Principal;
+use access::testing::{member_with_role, tenant_with_roles};
+use access::{DefaultRole, Principal, Registry};
 use audit::pii::{AuditPii, PiiChange};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::testing::TestDb;
 use kernel::{TenantContext, TenantId, UserId};
+use secrets::kek::WrapContext;
 use secrets::{
-    ColumnRef, FieldRef, KeyPurpose, Keyring, KeyringConfig, LocalKek, SecretsError, cipher,
+    ColumnRef, FieldRef, Kek, KekError, KeyPurpose, Keyring, KeyringConfig, LocalKek, SecretName,
+    SecretsError, ShredOutcome, cipher,
 };
 use serde_json::json;
 use uuid::Uuid;
+
+const REGISTRY: Registry = Registry::new(&[access::PERMISSIONS]);
 
 const PEOPLE_ID: &str = "national_id_enc";
 const PEOPLE_IBAN: &str = "iban_enc";
@@ -91,6 +96,36 @@ async fn audit_actions(db: &TestDb, tenant: &TenantContext) -> Vec<String> {
     rows
 }
 
+/// A tenant with its default roles and one active company-wide owner (the shred requester).
+async fn tenant_with_owner(db: &TestDb) -> (TenantContext, Principal) {
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    (tenant, owner)
+}
+
+/// Crypto-shred as the tenant-deletion job does it: worker role, requested by `requester`.
+async fn shred(
+    db: &TestDb,
+    keys: &Keyring,
+    tenant: &TenantContext,
+    requester: UserId,
+) -> Result<ShredOutcome, SecretsError> {
+    let mut tx = db.app_worker().begin_tenant(tenant).await.unwrap();
+    let result = keys
+        .shred_tenant(&mut tx, requester, &RequestMeta::default())
+        .await;
+    tx.commit().await.unwrap();
+    result
+}
+
+fn sqlstate(error: &sqlx::Error) -> String {
+    error
+        .as_database_error()
+        .and_then(|error| error.code())
+        .map(|code| code.into_owned())
+        .unwrap_or_default()
+}
+
 fn admin() -> (Actor, RequestMeta) {
     (
         Actor::User {
@@ -143,7 +178,31 @@ async fn first_use_creates_a_wrapped_key_and_the_round_trip_works() {
     .unwrap();
     tx.rollback().await.unwrap();
     assert_eq!((len, encryptions), (61, 1));
-    assert!(kek_id.starts_with("local:"));
+    // Wrapped by the tenant's own KEK, registered once in tenant_keks.
+    assert!(kek_id.starts_with("local:") && kek_id.ends_with(&tenant.tenant_id.to_string()));
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    assert_eq!(keys.provision_tenant(&mut tx).await.unwrap(), kek_id);
+    let registered: Vec<(String, String)> =
+        sqlx::query_as("SELECT kek_ref, status FROM tenant_keks")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(registered, vec![(kek_id, "active".to_owned())]);
+    // A field without a row binding is refused.
+    assert!(matches!(
+        keys.seal_field(
+            &mut tx,
+            FieldRef {
+                table: "synthetic_people",
+                column: PEOPLE_ID,
+                row: b"",
+            },
+            VALUE
+        )
+        .await,
+        Err(SecretsError::Rejected)
+    ));
+    tx.rollback().await.unwrap();
     db.drop_database().await;
 }
 
@@ -305,10 +364,10 @@ async fn the_nonce_budget_forces_a_rotation() {
 #[tokio::test]
 async fn shredding_makes_every_value_unreadable_for_good() {
     let db = TestDb::create().await;
-    let tenant = make_tenant(&db).await;
+    let (tenant, owner) = tenant_with_owner(&db).await;
     let other = make_tenant(&db).await;
-    let keys = keyring(1);
-    let (actor, meta) = admin();
+    let kek = Arc::new(LocalKek::for_tests(1));
+    let keys = Keyring::new(kek.clone());
     let row = Uuid::now_v7();
     let sealed = seal(&db, &keys, &tenant, &row).await;
     let other_row = Uuid::now_v7();
@@ -318,11 +377,28 @@ async fn shredding_makes_every_value_unreadable_for_good() {
     open(&db, &second, &tenant, field(PEOPLE_ID, &row), &sealed)
         .await
         .unwrap();
+    // A "backup" taken before the shred: the wrapped key and the tenant KEK reference.
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let (kek_ref, backup_wrapped): (String, Vec<u8>) =
+        sqlx::query_as("SELECT kek_id, wrapped_key FROM tenant_data_keys WHERE version = 1")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    let backup_context = WrapContext {
+        tenant_id: *tenant.tenant_id.as_uuid(),
+        purpose: KeyPurpose::FieldEncryption,
+        version: 1,
+    };
 
-    let mut tx = db.app_worker().begin_tenant(&tenant).await.unwrap();
-    let destroyed = keys.shred_tenant(&mut tx, &actor, &meta).await.unwrap();
-    tx.commit().await.unwrap();
-    assert_eq!(destroyed, 2, "field_enc v1 + the blind_index tombstone");
+    let outcome = shred(&db, &keys, &tenant, owner.user_id).await.unwrap();
+    assert_eq!(
+        outcome,
+        ShredOutcome {
+            versions_destroyed: 1,
+            kek_scheduled_for_deletion: true
+        }
+    );
 
     for keyring in [&keys, &second] {
         assert!(matches!(
@@ -355,10 +431,22 @@ async fn shredding_makes_every_value_unreadable_for_good() {
             .iter()
             .all(|(_, _, status, gone)| status == "destroyed" && *gone)
     );
-    // Idempotent, and the other tenant is untouched.
-    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
-    assert_eq!(keys.shred_tenant(&mut tx, &actor, &meta).await.unwrap(), 0);
-    tx.commit().await.unwrap();
+    // Idempotent (no second audit row), and the other tenant is untouched.
+    assert_eq!(
+        shred(&db, &keys, &tenant, owner.user_id)
+            .await
+            .unwrap()
+            .versions_destroyed,
+        0
+    );
+    assert_eq!(
+        audit_actions(&db, &tenant)
+            .await
+            .iter()
+            .filter(|action| *action == "security_alert.data_key.destroy")
+            .count(),
+        1
+    );
     assert_eq!(
         open(
             &db,
@@ -371,20 +459,137 @@ async fn shredding_makes_every_value_unreadable_for_good() {
         .unwrap(),
         VALUE
     );
+
+    // Backups: until the tenant KEK is deleted, the backup copy still unwraps (the honest limit of
+    // a DB-only shred) ...
     assert!(
-        audit_actions(&db, &tenant)
+        kek.unwrap(&kek_ref, &backup_context, &backup_wrapped)
+            .await
+            .is_ok()
+    );
+    // ... then the worker schedules the KMS deletion (once) and the backup copy is dead too.
+    let mut tx = db.app_worker().begin_tenant(&tenant).await.unwrap();
+    assert_eq!(keys.schedule_kek_deletion(&mut tx).await.unwrap(), Some(7));
+    tx.commit().await.unwrap();
+    assert_eq!(
+        kek.unwrap(&kek_ref, &backup_context, &backup_wrapped)
+            .await
+            .unwrap_err(),
+        KekError::Disabled
+    );
+    let mut tx = db.app_worker().begin_tenant(&tenant).await.unwrap();
+    assert_eq!(keys.schedule_kek_deletion(&mut tx).await.unwrap(), None);
+    let (status, waiting_days): (String, f64) = sqlx::query_as(
+        "SELECT status, extract(epoch FROM deletion_due_at - deletion_requested_at)::float8 / 86400 \
+         FROM tenant_keks",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!((status.as_str(), waiting_days), ("shredded", 7.0));
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn only_the_door_shreds_and_only_for_an_active_owner() {
+    let db = TestDb::create().await;
+    let (tenant, owner) = tenant_with_owner(&db).await;
+    let hr_admin =
+        member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let keys = keyring(1);
+    let row = Uuid::now_v7();
+    let sealed = seal(&db, &keys, &tenant, &row).await;
+
+    // H1: no runtime role can destroy a key or touch the KEK row directly, nor call the door as app_user.
+    let refused = [
+        "UPDATE tenant_data_keys SET status = 'destroyed', wrapped_key = NULL, destroyed_at = clock_timestamp()",
+        "UPDATE tenant_data_keys SET wrapped_key = NULL",
+        "UPDATE tenant_data_keys SET status = 'destroyed'",
+        "UPDATE tenant_keks SET status = 'shredded', shredded_at = clock_timestamp()",
+        "INSERT INTO tenant_keks (tenant_id, kek_ref) VALUES (current_setting('app.tenant_id')::uuid, 'x')",
+        "DELETE FROM tenant_keks",
+        "SELECT secrets_record_kek_deletion(7)",
+    ];
+    for (name, role_db) in [("app_user", db.app_user()), ("app_worker", db.app_worker())] {
+        for sql in refused {
+            let mut tx = role_db.begin_tenant(&tenant).await.unwrap();
+            let error = sqlx::query(sql).execute(&mut *tx).await;
+            tx.rollback().await.unwrap();
+            let error = match error {
+                Err(error) => error,
+                Ok(_) if sql.starts_with("SELECT") && name == "app_worker" => continue,
+                Ok(_) => panic!("{name}: {sql} must be refused"),
+            };
+            assert_eq!(sqlstate(&error), "42501", "{name}: {sql}");
+        }
+    }
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let error = sqlx::query("SELECT * FROM secrets_shred_tenant($1, NULL)")
+        .bind(owner.user_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    tx.rollback().await.unwrap();
+    assert_eq!(sqlstate(&error), "42501", "app_user may not call the door");
+
+    // The door: only an active company-wide owner of THIS tenant.
+    let (other_tenant, other_owner) = tenant_with_owner(&db).await;
+    for requester in [hr_admin.user_id, UserId::generate(), other_owner.user_id] {
+        assert!(matches!(
+            shred(&db, &keys, &tenant, requester).await,
+            Err(SecretsError::Forbidden)
+        ));
+    }
+    access::testing::set_membership_status(db.app_user(), &owner, "suspended").await;
+    assert!(matches!(
+        shred(&db, &keys, &tenant, owner.user_id).await,
+        Err(SecretsError::Forbidden)
+    ));
+    // Nothing was destroyed by the refusals.
+    assert_eq!(
+        open(&db, &keys, &tenant, field(PEOPLE_ID, &row), &sealed)
+            .await
+            .unwrap(),
+        VALUE
+    );
+    assert!(
+        !audit_actions(&db, &tenant)
             .await
             .contains(&"security_alert.data_key.destroy".to_owned())
     );
+
+    // A tenant shredded before it ever had a key: tombstone without a KMS key, no key ever after.
+    let outcome = shred(&db, &keys, &other_tenant, other_owner.user_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        outcome,
+        ShredOutcome {
+            versions_destroyed: 0,
+            kek_scheduled_for_deletion: false
+        }
+    );
+    let mut tx = db.app_user().begin_tenant(&other_tenant).await.unwrap();
+    assert!(matches!(
+        keys.seal_field(&mut tx, field(PEOPLE_ID, &row), VALUE)
+            .await,
+        Err(SecretsError::Shredded)
+    ));
+    tx.rollback().await.unwrap();
+    let mut tx = db.app_worker().begin_tenant(&other_tenant).await.unwrap();
+    assert_eq!(keys.schedule_kek_deletion(&mut tx).await.unwrap(), None);
+    tx.rollback().await.unwrap();
+    let actions = audit_actions(&db, &other_tenant).await;
+    assert!(actions.contains(&"security_alert.data_key.destroy".to_owned()));
     db.drop_database().await;
 }
 
 #[tokio::test]
 async fn the_database_guards_the_key_lifecycle_for_every_role() {
     let db = TestDb::create().await;
-    let tenant = make_tenant(&db).await;
+    let (tenant, owner) = tenant_with_owner(&db).await;
     let keys = keyring(1);
-    let (actor, meta) = admin();
     seal(&db, &keys, &tenant, &Uuid::now_v7()).await;
 
     // Runtime roles: no DELETE, no change of identity columns, no un-destroy, no second active key.
@@ -398,6 +603,9 @@ async fn the_database_guards_the_key_lifecycle_for_every_role() {
          SELECT tenant_id, 'field_enc', 2, 'active', kek_id, wrapped_key FROM tenant_data_keys",
         "INSERT INTO tenant_data_keys (tenant_id, purpose, version, status, kek_id, wrapped_key) \
          SELECT tenant_id, 'blind_index', 1, 'decrypt_only', kek_id, wrapped_key FROM tenant_data_keys",
+        // A data key must be wrapped by the tenant's own KEK.
+        "INSERT INTO tenant_data_keys (tenant_id, purpose, version, status, kek_id, wrapped_key) \
+         SELECT tenant_id, 'blind_index', 1, 'active', 'local:other/tenant/x', wrapped_key FROM tenant_data_keys",
     ];
     for role_db in [db.app_user(), db.app_worker()] {
         for sql in refused {
@@ -410,15 +618,16 @@ async fn the_database_guards_the_key_lifecycle_for_every_role() {
         }
     }
 
-    // After a shred: a destroyed row is final and no new key can be inserted, even by the owner.
-    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
-    keys.shred_tenant(&mut tx, &actor, &meta).await.unwrap();
-    tx.commit().await.unwrap();
+    // After a shred: a destroyed row is final and no new key can be inserted, even by the owner
+    // (the table owner, not the tenant owner); the KEK tombstone is final too.
+    shred(&db, &keys, &tenant, owner.user_id).await.unwrap();
     for sql in [
         "UPDATE tenant_data_keys SET status = 'active', destroyed_at = NULL, wrapped_key = decode(repeat('00', 61), 'hex')",
         "DELETE FROM tenant_data_keys",
         "INSERT INTO tenant_data_keys (tenant_id, purpose, version, status, kek_id, wrapped_key) \
          VALUES (current_setting('app.tenant_id')::uuid, 'field_enc', 9, 'active', 'x', decode(repeat('00', 61), 'hex'))",
+        "UPDATE tenant_keks SET status = 'active', shredded_at = NULL",
+        "DELETE FROM tenant_keks",
     ] {
         let mut owner = db::testing::owner_tenant_tx(db.migrator(), &tenant)
             .await
@@ -501,13 +710,8 @@ const PII_UPDATE: Action = Action::new("synthetic.person.update");
 #[tokio::test]
 async fn audit_pii_values_are_stored_encrypted_and_bound_to_their_event() {
     let db = TestDb::create().await;
-    let tenant = make_tenant(&db).await;
+    let (tenant, principal) = tenant_with_owner(&db).await;
     let keys = keyring(1);
-    let principal = Principal {
-        tenant,
-        user_id: UserId::generate(),
-        membership_id: Uuid::now_v7(),
-    };
     let actor = Actor::from_principal(&principal);
     let entity = Uuid::now_v7();
     let event = |entity_id| AuditEvent {
@@ -614,10 +818,8 @@ async fn audit_pii_values_are_stored_encrypted_and_bound_to_their_event() {
     tx.commit().await.unwrap();
 
     // Crypto-shred: the skeleton stays, the values are gone.
+    shred(&db, &keys, &tenant, principal.user_id).await.unwrap();
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
-    keys.shred_tenant(&mut tx, &actor, &RequestMeta::default())
-        .await
-        .unwrap();
     assert_eq!(
         audit::pii::read_pii(&mut tx, &keys, id).await.unwrap(),
         AuditPii::Shredded
@@ -644,5 +846,175 @@ async fn tenant_rls_hides_other_tenants_keys() {
         tx.rollback().await.unwrap();
         assert_eq!(tenants, vec![*tenant_a.tenant_id.as_uuid()]);
     }
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_secrets_store_puts_gets_and_revokes_with_audit() {
+    let db = TestDb::create().await;
+    let (tenant, owner) = tenant_with_owner(&db).await;
+    let other = make_tenant(&db).await;
+    let keys = keyring(1);
+    let actor = Actor::from_principal(&owner);
+    let meta = RequestMeta::default();
+    let name = SecretName::new("jisr.session").unwrap();
+    let other_name = SecretName::new("clickup.token").unwrap();
+
+    let mut tx = db.app_worker().begin_tenant(&tenant).await.unwrap();
+    assert!(
+        keys.get_secret(&mut tx, &name, &actor, &meta)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    for (value, version) in [(b"SYNTHETIC-SESSION-1", 1), (b"SYNTHETIC-SESSION-2", 2)] {
+        assert_eq!(
+            keys.put_secret(&mut tx, &name, value, &actor, &meta)
+                .await
+                .unwrap(),
+            version
+        );
+    }
+    keys.put_secret(&mut tx, &other_name, b"SYNTHETIC-TOKEN", &actor, &meta)
+        .await
+        .unwrap();
+    assert_eq!(
+        keys.get_secret(&mut tx, &name, &actor, &meta)
+            .await
+            .unwrap()
+            .unwrap()
+            .as_slice(),
+        b"SYNTHETIC-SESSION-2"
+    );
+    tx.commit().await.unwrap();
+
+    // Stored: ciphertext only; the old version is erased.
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let rows: Vec<(String, i32, String, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT name, version, status, ciphertext FROM tenant_secrets ORDER BY name, version",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!((rows[1].2.as_str(), rows[1].3.is_none()), ("revoked", true));
+    for ciphertext in rows.iter().filter_map(|row| row.3.as_ref()) {
+        assert!(!ciphertext.windows(9).any(|w| w == b"SYNTHETIC"));
+    }
+    let moved: Vec<u8> = sqlx::query_scalar(
+        "SELECT ciphertext FROM tenant_secrets WHERE name = 'jisr.session' AND status = 'active'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    // A ciphertext moved to another name does not open there (AAD binds name + version).
+    let mut owner_tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    for sql in [
+        "ALTER TABLE tenant_secrets DISABLE TRIGGER tenant_secrets_lifecycle_row",
+        "UPDATE tenant_secrets SET ciphertext = $1 WHERE name = 'clickup.token'",
+        "ALTER TABLE tenant_secrets ENABLE TRIGGER tenant_secrets_lifecycle_row",
+    ] {
+        let query = sqlx::query(sql);
+        let query = if sql.contains("$1") {
+            query.bind(&moved)
+        } else {
+            query
+        };
+        query.execute(&mut *owner_tx).await.unwrap();
+    }
+    owner_tx.commit().await.unwrap();
+    let mut tx = db.app_worker().begin_tenant(&tenant).await.unwrap();
+    assert!(matches!(
+        keys.get_secret(&mut tx, &other_name, &actor, &meta).await,
+        Err(SecretsError::Rejected)
+    ));
+    // Revoke: erased, final; a second revoke finds nothing.
+    assert!(
+        keys.revoke_secret(&mut tx, &name, &actor, &meta)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !keys
+            .revoke_secret(&mut tx, &name, &actor, &meta)
+            .await
+            .unwrap()
+    );
+    assert!(
+        keys.get_secret(&mut tx, &name, &actor, &meta)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    tx.commit().await.unwrap();
+
+    // Another tenant sees nothing of it.
+    let mut tx = db.app_worker().begin_tenant(&other).await.unwrap();
+    assert!(
+        keys.get_secret(&mut tx, &other_name, &actor, &meta)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    tx.rollback().await.unwrap();
+
+    // The database refuses un-revoking, rewriting and deleting, for both runtime roles.
+    for role_db in [db.app_user(), db.app_worker()] {
+        for sql in [
+            "UPDATE tenant_secrets SET status = 'active', revoked_at = NULL, \
+             ciphertext = decode(repeat('00', 40), 'hex') WHERE status = 'revoked'",
+            "UPDATE tenant_secrets SET ciphertext = decode(repeat('00', 40), 'hex') WHERE status = 'active'",
+            "DELETE FROM tenant_secrets",
+        ] {
+            let mut tx = role_db.begin_tenant(&tenant).await.unwrap();
+            let result = sqlx::query(sql).execute(&mut *tx).await;
+            tx.rollback().await.unwrap();
+            assert_eq!(sqlstate(&result.unwrap_err()), "42501", "{sql}");
+        }
+    }
+
+    // Audit: names and versions only, every read included.
+    let actions = audit_actions(&db, &tenant).await;
+    for action in [
+        "secrets.secret.create",
+        "secrets.secret.read",
+        "secrets.secret.revoke",
+    ] {
+        assert!(
+            actions.contains(&action.to_owned()),
+            "{action}: {actions:?}"
+        );
+    }
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let audit_text: String = sqlx::query_scalar(
+        "SELECT string_agg(coalesce(after_data::text, ''), ' ') FROM audit_events \
+         WHERE entity_type = 'tenant_secret'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert!(audit_text.contains("jisr.session") && !audit_text.contains("SYNTHETIC"));
+
+    // A crypto-shred takes the secrets with it.
+    let mut tx = db.app_worker().begin_tenant(&tenant).await.unwrap();
+    keys.put_secret(&mut tx, &name, b"SYNTHETIC-SESSION-3", &actor, &meta)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    shred(&db, &keys, &tenant, owner.user_id).await.unwrap();
+    let mut tx = db.app_worker().begin_tenant(&tenant).await.unwrap();
+    assert!(matches!(
+        keys.get_secret(&mut tx, &name, &actor, &meta).await,
+        Err(SecretsError::Shredded)
+    ));
+    assert!(matches!(
+        keys.put_secret(&mut tx, &name, b"x", &actor, &meta).await,
+        Err(SecretsError::Shredded)
+    ));
+    tx.rollback().await.unwrap();
     db.drop_database().await;
 }

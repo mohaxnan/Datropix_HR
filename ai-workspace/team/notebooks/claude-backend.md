@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0109)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0109 fix round)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -18,6 +18,12 @@
   me: no claude-db PR open; lifecycle trigger), audit port `audit::pii::PiiCipher` + `record_with_pii`/`read_pii`.
   Registered in both isolation registries. Follow-ups: issue 2026-12-11_T-0109-kek-wiring-kms-iac-reencrypt
   (bin wiring + env var, KMS IaC, re-encrypt job, named secrets).
+  2026-12-12 FIX ROUND (claude-security H1/H2/M1 on PR #247): KMS key PER TENANT (`tenant_keks`, Kek trait
+  create/schedule-deletion, AwsKmsKek alias per tenant), shred only via door `secrets_shred_tenant` (app_worker,
+  active owner requester, audited in the door; runtime has no UPDATE of wrapped_key/destroyed_at), honest backup
+  wording (backups dead only after KMS waiting period), secrets store `tenant_secrets` + put/get/revoke, api
+  `SECRETS_KEK` guard + binary startup test, request_id in audit PII binding, shred advisory lock (L1).
+  Migration 0013 clashes with #249's 0013: second to merge renumbers to 0014.
 - 2026-12-11 IN REVIEW: T-0107 audit of REFUSED role changes (branch task/T-0107-audit-denied-role-changes from main
   1ebd7cc; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0107). `access::ChangeLog::record_denial` +
   `AccessDenial`/`DenialReason`; roles.rs writes `security_alert.role_assignment.denied` in a fresh tx on 403 / 409
@@ -120,6 +126,12 @@
 - The lints deny unwrap/expect/print outside tests (clippy.toml allows them in #[test]; test helper modules need an explicit allow).
 
 ## 5. Lessons learned
+- T-0109 review: never write "shred covers backups" unless the key that unwraps the backup copy is destroyed too.
+  A column GRANT is a capability: if a runtime role can UPDATE the column that destroys data, it CAN destroy data
+  (H1). Destructive lifecycle steps go through one definer door with the permission check + audit inside it.
+  And never silently cut ACs: deviations are recorded as "stub + follow-up" or "deviation accepted by X".
+- Python is blocked in my Bash session; heredocs with `{'…'}` are blocked too: use Edit/Write for code changes.
+- The isolation static scan flags `sqlx::query_as(if a { X } else { Y })`: branch around two `query_as(CONST)` calls.
 - Env-var prefixes (`VAR=x cargo …`, `$env:VAR=`) are refused in my session. Pass env to cargo with
   `--config "env.NAME='value'"` (works for TEST_DATABASE_ADMIN_URL and for option_env! build values).
 - No shared Postgres runs by default: start my own `docker run -d --rm --name datropix-backend-<card>-pg

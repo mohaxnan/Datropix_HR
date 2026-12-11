@@ -1,25 +1,34 @@
-//! Key-encryption keys (KEK): the envelope around the tenant data keys (ADR-0013 point 1).
+//! Key-encryption keys (KEK): the envelope around the tenant data keys (ADR-0013 point 1 and its
+//! 2026-12-11 amendment: **one KMS key per tenant**).
 //!
-//! - [`LocalKek`] — local dev and CI: a random 256-bit key from a file or environment value that the
-//!   dev setup creates (never committed). The binary must refuse it in staging and production
-//!   ([`check_kek_allowed`]).
-//! - `AwsKmsKek` (feature `aws-kms`) — staging and production: AWS KMS Encrypt/Decrypt with an
-//!   encryption context (tenant, purpose, version), so a wrapped key only unwraps for its own tenant
-//!   and purpose, and CloudTrail shows which tenant a Decrypt was for (T-0040 AC-K4).
+//! Every tenant has its own KEK, named by a `kek_ref` (stored in `tenant_keks`, migration 0013):
+//! - created when the tenant gets its first key (or at tenant creation, [`crate::Keyring::provision_tenant`]);
+//! - scheduled for deletion after a crypto-shred: once the KMS waiting period ends, the wrapped data
+//!   keys in every database BACKUP are unreadable too, because only that tenant key unwraps them.
 //!
-//! Every wrap binds tenant + purpose + version, so a wrapped key copied to another tenant's row,
-//! purpose or version does not unwrap.
+//! Providers:
+//! - [`LocalKek`] — local dev and CI: tenant KEKs derived from one random 256-bit dev key (file or
+//!   environment value that the dev setup creates, never committed). It cannot really destroy a
+//!   tenant key; the binaries refuse it in staging and production ([`check_kek_allowed`]).
+//! - `AwsKmsKek` (feature `aws-kms`) — staging and production: one AWS KMS key per tenant, Encrypt /
+//!   Decrypt with an encryption context (tenant, purpose, version), ScheduleKeyDeletion on shred
+//!   (T-0040 AC-K4).
+//!
+//! Every wrap also binds tenant + purpose + version, so a wrapped key copied to another tenant's
+//! row, purpose or version does not unwrap.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::{Mutex, PoisonError};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
-use ring::digest;
 use ring::rand::{SecureRandom, SystemRandom};
+use ring::{digest, hmac};
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -41,6 +50,9 @@ pub enum KekError {
     /// The wrapped key does not unwrap under this KEK and context (tampered, moved, or another KEK).
     #[error("the key-encryption key rejected the wrapped key")]
     Rejected,
+    /// The tenant's KEK is disabled, scheduled for deletion or deleted (after a crypto-shred).
+    #[error("the tenant's key-encryption key is no longer usable")]
+    Disabled,
     /// The KMS could not be reached or refused the call (permissions, throttling).
     #[error("the key-encryption service is unavailable")]
     Unavailable,
@@ -54,17 +66,34 @@ pub enum KekKind {
     AwsKms,
 }
 
-/// A key-encryption key. Object-safe so the binary can hold an `Arc<dyn Kek>`.
+/// The KEK provider. Object-safe so the binary can hold an `Arc<dyn Kek>`.
 pub trait Kek: Send + Sync {
-    /// Stable id stored with every wrapped key (`tenant_data_keys.kek_id`): a key wrapped by another
-    /// KEK is reported as such instead of as tampering. Never secret.
+    /// Stable id of the provider (the local key's fingerprint, or the KMS alias prefix). Never secret.
     fn id(&self) -> &str;
     fn kind(&self) -> KekKind;
-    fn wrap<'a>(&'a self, context: &'a WrapContext, key: &'a DataKey) -> KekFuture<'a, Vec<u8>>;
-    fn unwrap<'a>(&'a self, context: &'a WrapContext, wrapped: &'a [u8]) -> KekFuture<'a, DataKey>;
+    /// Whether `kek_ref` names a tenant KEK of THIS provider (otherwise the keyring reports a
+    /// configuration error instead of tampering).
+    fn owns(&self, kek_ref: &str) -> bool;
+    /// Creates (or finds, idempotently) the KEK of `tenant_id` and returns its reference.
+    fn create_tenant_kek(&self, tenant_id: Uuid) -> KekFuture<'_, String>;
+    /// Schedules the deletion of a tenant KEK (crypto-shred). From now on it cannot be used; it is
+    /// gone after the returned number of days (the KMS waiting period, 7..=30). Idempotent.
+    fn schedule_tenant_kek_deletion<'a>(&'a self, kek_ref: &'a str) -> KekFuture<'a, u16>;
+    fn wrap<'a>(
+        &'a self,
+        kek_ref: &'a str,
+        context: &'a WrapContext,
+        key: &'a DataKey,
+    ) -> KekFuture<'a, Vec<u8>>;
+    fn unwrap<'a>(
+        &'a self,
+        kek_ref: &'a str,
+        context: &'a WrapContext,
+        wrapped: &'a [u8],
+    ) -> KekFuture<'a, DataKey>;
 }
 
-/// The binary refuses to start with a KEK not allowed in its environment (ADR-0013 A1.3 guard,
+/// The binaries refuse to start with a KEK not allowed in their environment (ADR-0013 A1.3 guard,
 /// kept for the tenant keys): [`LocalKek`] only in `local` and `test`. `app_env` is
 /// `runtime::AppEnv::as_str()`; an unknown name is treated as deployed.
 pub fn check_kek_allowed(kind: KekKind, app_env: &str) -> Result<(), KekNotAllowed> {
@@ -78,16 +107,21 @@ pub fn check_kek_allowed(kind: KekKind, app_env: &str) -> Result<(), KekNotAllow
 #[error("the local key-encryption key is not allowed in this environment")]
 pub struct KekNotAllowed;
 
-/// Local dev / CI KEK: AES-256-GCM key wrapping under a 256-bit key held in memory.
-/// Wrapped format: `0x01 ‖ nonce (12) ‖ encrypted key (32) ‖ tag (16)` = 61 bytes.
+/// Local dev / CI KEK provider. The KEK of a tenant = HMAC-SHA256(dev key, label ‖ tenant id); wrap =
+/// AES-256-GCM under it. Wrapped format: `0x01 ‖ nonce (12) ‖ encrypted key (32) ‖ tag (16)` = 61 bytes.
+/// "Deletion" only refuses the tenant in this process (dev semantics; the dev key still derives it).
 pub struct LocalKek {
     key: DataKey,
     id: String,
+    deleted: Mutex<HashSet<Uuid>>,
 }
 
 const LOCAL_FORMAT: u8 = 0x01;
-const LOCAL_DOMAIN: &[u8] = b"datropix.kek.local.v1";
+const LOCAL_DOMAIN: &[u8] = b"datropix.kek.local.v2";
+const LOCAL_TENANT_LABEL: &[u8] = b"datropix.kek.local.tenant.v1";
 const LOCAL_WRAPPED_LEN: usize = 1 + NONCE_LEN + KEY_LEN + 16;
+/// The nominal waiting period the local provider reports (the KMS minimum).
+pub const LOCAL_DELETION_DAYS: u16 = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum LocalKekError {
@@ -144,11 +178,47 @@ impl LocalKek {
                 id.push_str(&format!("{byte:02x}"));
                 id
             });
-        LocalKek { key, id }
+        LocalKek {
+            key,
+            id,
+            deleted: Mutex::new(HashSet::new()),
+        }
     }
 
-    fn aead(&self) -> Result<LessSafeKey, KekError> {
-        UnboundKey::new(&AES_256_GCM, self.key.expose_secret())
+    fn reference(&self, tenant_id: Uuid) -> String {
+        format!("{}/tenant/{tenant_id}", self.id)
+    }
+
+    /// The tenant of a reference of this provider.
+    fn tenant_of(&self, kek_ref: &str) -> Option<Uuid> {
+        kek_ref
+            .strip_prefix(self.id.as_str())?
+            .strip_prefix("/tenant/")?
+            .parse()
+            .ok()
+    }
+
+    /// The usable AEAD key of the tenant named by `kek_ref`, checked against `context`.
+    fn tenant_aead(&self, kek_ref: &str, context: &WrapContext) -> Result<LessSafeKey, KekError> {
+        let tenant_id = self.tenant_of(kek_ref).ok_or(KekError::Rejected)?;
+        if tenant_id != context.tenant_id {
+            return Err(KekError::Rejected);
+        }
+        if self
+            .deleted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&tenant_id)
+        {
+            return Err(KekError::Disabled);
+        }
+        let mac_key = hmac::Key::new(hmac::HMAC_SHA256, self.key.expose_secret());
+        let mut label = Vec::with_capacity(LOCAL_TENANT_LABEL.len() + 16);
+        label.extend_from_slice(LOCAL_TENANT_LABEL);
+        label.extend_from_slice(tenant_id.as_bytes());
+        let tag = hmac::sign(&mac_key, &label);
+        let derived = Zeroizing::new(tag.as_ref().to_vec());
+        UnboundKey::new(&AES_256_GCM, &derived)
             .map(LessSafeKey::new)
             .map_err(|_| KekError::Rejected)
     }
@@ -180,13 +250,37 @@ impl Kek for LocalKek {
         KekKind::Local
     }
 
-    fn wrap<'a>(&'a self, context: &'a WrapContext, key: &'a DataKey) -> KekFuture<'a, Vec<u8>> {
+    fn owns(&self, kek_ref: &str) -> bool {
+        self.tenant_of(kek_ref).is_some()
+    }
+
+    fn create_tenant_kek(&self, tenant_id: Uuid) -> KekFuture<'_, String> {
+        Box::pin(async move { Ok(self.reference(tenant_id)) })
+    }
+
+    fn schedule_tenant_kek_deletion<'a>(&'a self, kek_ref: &'a str) -> KekFuture<'a, u16> {
         Box::pin(async move {
+            let tenant_id = self.tenant_of(kek_ref).ok_or(KekError::Rejected)?;
+            self.deleted
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(tenant_id);
+            Ok(LOCAL_DELETION_DAYS)
+        })
+    }
+
+    fn wrap<'a>(
+        &'a self,
+        kek_ref: &'a str,
+        context: &'a WrapContext,
+        key: &'a DataKey,
+    ) -> KekFuture<'a, Vec<u8>> {
+        Box::pin(async move {
+            let aead = self.tenant_aead(kek_ref, context)?;
             let mut nonce = [0u8; NONCE_LEN];
             SystemRandom::new()
                 .fill(&mut nonce)
                 .map_err(|_| KekError::Random)?;
-            let aead = self.aead()?;
             // Encrypted in place: after a successful seal `body` holds no plaintext.
             let mut body = key.expose_secret().to_vec();
             if aead
@@ -208,16 +302,21 @@ impl Kek for LocalKek {
         })
     }
 
-    fn unwrap<'a>(&'a self, context: &'a WrapContext, wrapped: &'a [u8]) -> KekFuture<'a, DataKey> {
+    fn unwrap<'a>(
+        &'a self,
+        kek_ref: &'a str,
+        context: &'a WrapContext,
+        wrapped: &'a [u8],
+    ) -> KekFuture<'a, DataKey> {
         Box::pin(async move {
+            let aead = self.tenant_aead(kek_ref, context)?;
             if wrapped.len() != LOCAL_WRAPPED_LEN || wrapped[0] != LOCAL_FORMAT {
                 return Err(KekError::Rejected);
             }
             let mut nonce = [0u8; NONCE_LEN];
             nonce.copy_from_slice(&wrapped[1..1 + NONCE_LEN]);
             let mut body = Zeroizing::new(wrapped[1 + NONCE_LEN..].to_vec());
-            let key = self
-                .aead()?
+            let key = aead
                 .open_in_place(
                     Nonce::assume_unique_for_key(nonce),
                     Aad::from(local_aad(context)),
@@ -233,34 +332,38 @@ impl Kek for LocalKek {
 mod tests {
     use super::*;
 
-    fn context() -> WrapContext {
+    fn context(tenant_id: Uuid) -> WrapContext {
         WrapContext {
-            tenant_id: Uuid::now_v7(),
+            tenant_id,
             purpose: KeyPurpose::FieldEncryption,
             version: 1,
         }
     }
 
+    fn new_kek() -> LocalKek {
+        LocalKek::from_base64(&LocalKek::generate_base64().unwrap()).unwrap()
+    }
+
     #[tokio::test]
-    async fn wrap_unwrap_and_bound_to_the_context() {
-        let kek = LocalKek::from_base64(&LocalKek::generate_base64().unwrap()).unwrap();
+    async fn wrap_unwrap_and_bound_to_the_context_and_the_tenant_kek() {
+        let kek = new_kek();
+        let tenant = Uuid::now_v7();
+        let kek_ref = kek.create_tenant_kek(tenant).await.unwrap();
+        assert!(kek.owns(&kek_ref));
+        assert_eq!(kek_ref, kek.create_tenant_kek(tenant).await.unwrap());
         let key = DataKey::generate().unwrap();
-        let context = context();
-        let wrapped = kek.wrap(&context, &key).await.unwrap();
+        let context = context(tenant);
+        let wrapped = kek.wrap(&kek_ref, &context, &key).await.unwrap();
         assert_eq!(wrapped.len(), LOCAL_WRAPPED_LEN);
         assert!(
             !wrapped
                 .windows(KEY_LEN)
                 .any(|window| window == key.expose_secret())
         );
-        let unwrapped = kek.unwrap(&context, &wrapped).await.unwrap();
+        let unwrapped = kek.unwrap(&kek_ref, &context, &wrapped).await.unwrap();
         assert_eq!(unwrapped.expose_secret(), key.expose_secret());
 
         for other in [
-            WrapContext {
-                tenant_id: Uuid::now_v7(),
-                ..context
-            },
             WrapContext {
                 purpose: KeyPurpose::BlindIndex,
                 ..context
@@ -271,16 +374,65 @@ mod tests {
             },
         ] {
             assert_eq!(
-                kek.unwrap(&other, &wrapped).await.unwrap_err(),
+                kek.unwrap(&kek_ref, &other, &wrapped).await.unwrap_err(),
                 KekError::Rejected
             );
         }
-        let other_kek = LocalKek::from_base64(&LocalKek::generate_base64().unwrap()).unwrap();
-        assert_ne!(other_kek.id(), kek.id());
+        // Another tenant: its own KEK does not open it, and a reference naming another tenant than
+        // the context is refused before any crypto.
+        let other_tenant = Uuid::now_v7();
+        let other_ref = kek.create_tenant_kek(other_tenant).await.unwrap();
+        assert_ne!(other_ref, kek_ref);
         assert_eq!(
-            other_kek.unwrap(&context, &wrapped).await.unwrap_err(),
+            kek.unwrap(&other_ref, &context, &wrapped)
+                .await
+                .unwrap_err(),
             KekError::Rejected
         );
+        assert_eq!(
+            kek.unwrap(&other_ref, &self::context(other_tenant), &wrapped)
+                .await
+                .unwrap_err(),
+            KekError::Rejected
+        );
+        // Another dev key does not own the reference and does not open the key.
+        let other_kek = new_kek();
+        assert_ne!(other_kek.id(), kek.id());
+        assert!(!other_kek.owns(&kek_ref));
+        assert_eq!(
+            other_kek
+                .unwrap(&kek_ref, &context, &wrapped)
+                .await
+                .unwrap_err(),
+            KekError::Rejected
+        );
+    }
+
+    #[tokio::test]
+    async fn a_deleted_tenant_kek_is_refused() {
+        let kek = new_kek();
+        let tenant = Uuid::now_v7();
+        let kek_ref = kek.create_tenant_kek(tenant).await.unwrap();
+        let key = DataKey::generate().unwrap();
+        let wrapped = kek.wrap(&kek_ref, &context(tenant), &key).await.unwrap();
+        assert_eq!(
+            kek.schedule_tenant_kek_deletion(&kek_ref).await.unwrap(),
+            LOCAL_DELETION_DAYS
+        );
+        assert_eq!(
+            kek.unwrap(&kek_ref, &context(tenant), &wrapped)
+                .await
+                .unwrap_err(),
+            KekError::Disabled
+        );
+        assert_eq!(
+            kek.wrap(&kek_ref, &context(tenant), &key)
+                .await
+                .unwrap_err(),
+            KekError::Disabled
+        );
+        // Idempotent.
+        assert!(kek.schedule_tenant_kek_deletion(&kek_ref).await.is_ok());
     }
 
     #[test]
@@ -303,6 +455,7 @@ mod tests {
         assert!(printed.contains(kek.id()));
         assert!(!printed.contains(text.as_str()));
         assert!(kek.id().starts_with("local:") && kek.id().len() == 6 + 16);
+        assert!(!kek.owns("local:0000000000000000/tenant/not-a-uuid"));
     }
 
     #[test]

@@ -29,6 +29,7 @@ db = { path = "crates/db" }
 access = { path = "crates/access" }
 audit = { path = "crates/audit" }
 tenancy = { path = "crates/tenancy" }
+secrets = { path = "crates/secrets" }
 
 # HTTP
 # default-features = false drops `tracing` and `tower-log`: axum's built-in rejection events

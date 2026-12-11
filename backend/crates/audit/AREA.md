@@ -14,7 +14,7 @@ Write and read the append-only audit log of one tenant.
 | `redact::{prepare, is_denied_key, REDACTED, CHANGED}` | `src/redact.rs` | changed fields only; credential deny-list on key segments |
 | `list`, `AuditFilter`, `AuditEventView`, `AuditEventPage`, `AUDIT_READ`, `PERMISSIONS` | `src/query.rs` | static SQL with optional filters, keyset cursor `(occurred_at, id)`; `PERMISSIONS` = registry declaration (T-0094) |
 | `AccessChangeLog` | `src/access_log.rs` | implements `access::ChangeLog` (T-0094): each role change → its audit row + a `security_alert.*` row; unit test keeps the codes equal to `access::AccessAction`. `record_denial` (T-0107): a refused change → one `security_alert.role_assignment.denied` row (`outcome`, `reason`, `attempts_in_window`), through the limiter |
-| `pii::{record_with_pii, read_pii, PiiCipher, PiiChange, AuditPii, SealedPii, OpenedPii}` | `src/pii.rs` | T-0109: encrypted PII before/after through the `PiiCipher` port (implemented by `secrets::Keyring`; dependency inversion, `secrets` depends on `audit`). AAD row binding = event skeleton (action, entity type/id, actor user), because ids are DB-generated |
+| `pii::{record_with_pii, read_pii, PiiCipher, PiiChange, AuditPii, SealedPii, OpenedPii}` | `src/pii.rs` | T-0109: encrypted PII before/after through the `PiiCipher` port (implemented by `secrets::Keyring`; dependency inversion, `secrets` depends on `audit`). AAD row binding = event skeleton (action, entity type/id, actor user, request id — the last added after security review L2 of PR #247), because ids are DB-generated |
 | `DenialLimiter` | `src/denial_limit.rs` | per (tenant, actor), 10-minute window: rows at the 1st/10th/100th… refusal with the count; in-process (restart forgets, per instance) |
 
 ## 3. Invariants

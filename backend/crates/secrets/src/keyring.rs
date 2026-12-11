@@ -29,6 +29,7 @@ use crate::SecretsError;
 use crate::cipher::{self, ColumnRef, FieldRef};
 use crate::kek::{Kek, KekKind, WrapContext};
 use crate::key::{DataKey, KeyPurpose};
+use kernel::UserId;
 
 /// Audit actions of the key lifecycle (spec platform-core §10 "secret create/read/revoke").
 pub const KEY_CREATE: Action = Action::new("secrets.data_key.create");
@@ -69,6 +70,15 @@ impl std::fmt::Debug for BlindIndex {
             .field("key_version", &self.key_version)
             .finish_non_exhaustive()
     }
+}
+
+/// What [`Keyring::shred_tenant`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShredOutcome {
+    /// Data key versions destroyed now (0 when the tenant was already shredded).
+    pub versions_destroyed: u32,
+    /// The tenant has a KMS key whose deletion [`Keyring::schedule_kek_deletion`] must schedule.
+    pub kek_scheduled_for_deletion: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -132,6 +142,7 @@ impl Keyring {
         field: FieldRef<'_>,
         plaintext: &[u8],
     ) -> Result<Vec<u8>, SecretsError> {
+        check_row(&field)?;
         let (version, key) = self.active_key(tx, KeyPurpose::FieldEncryption, 1).await?;
         let aad = cipher::field_aad(&tenant_of(tx), &field, version);
         cipher::seal(&key, version, &aad, plaintext)
@@ -146,6 +157,7 @@ impl Keyring {
         field: FieldRef<'_>,
         ciphertext: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SecretsError> {
+        check_row(&field)?;
         let version = cipher::key_version(ciphertext)?;
         let key = self
             .key_by_version(tx, KeyPurpose::FieldEncryption, version)
@@ -215,51 +227,95 @@ impl Keyring {
         Ok(version)
     }
 
-    /// Crypto-shred of the whole tenant (ADR-0013 point 1): every key version of every purpose is
-    /// destroyed, so every ciphertext and blind index under them — in the database and in every
-    /// backup — is unreadable for good. Final: the tenant can never get a key again (the trigger
-    /// refuses it). The caller checks the permission (tenant lifecycle / privacy center). Audited as a
-    /// security alert. Returns the number of versions destroyed (0 if already shredded).
+    /// The tenant's KEK reference: created (KMS key per tenant) and registered on first use. The
+    /// tenant-create flow calls this so every tenant has its KEK from day one. Idempotent.
+    /// [`SecretsError::Shredded`] after a crypto-shred.
+    pub async fn provision_tenant(&self, tx: &mut TenantTx) -> Result<String, SecretsError> {
+        let tenant_id = tenant_of(tx);
+        let row: Option<(String, Option<String>)> =
+            sqlx::query_as("SELECT status, kek_ref FROM tenant_keks WHERE tenant_id = $1")
+                .bind(tenant_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(db_error)?;
+        match row {
+            Some((status, Some(kek_ref))) if status == "active" => return Ok(kek_ref),
+            Some(_) => return Err(SecretsError::Shredded),
+            None => {}
+        }
+        let created = self.kek.create_tenant_kek(tenant_id).await?;
+        // The door returns the STORED reference (a concurrent first use may have won) or NULL when
+        // the tenant was shredded meanwhile.
+        let stored: Option<String> = sqlx::query_scalar("SELECT secrets_register_tenant_kek($1)")
+            .bind(&created)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(db_error)?;
+        stored.ok_or(SecretsError::Shredded)
+    }
+
+    /// Crypto-shred of the whole tenant (ADR-0013 point 1), through the ONLY door that can do it
+    /// (`secrets_shred_tenant`, EXECUTE for `app_worker` only: the tenant-deletion job). The door
+    /// checks that `requested_by` is an active company-wide owner of the tenant
+    /// ([`SecretsError::Forbidden`] otherwise), destroys every data key version, marks the tenant
+    /// KEK shredded (no key can ever be created again) and writes the audit event
+    /// [`KEY_DESTROY`] — all in the caller's transaction.
+    ///
+    /// What is unreadable when: the LIVE database at once (on commit). BACKUPS only after the
+    /// tenant's KMS key is deleted: after commit call [`Keyring::schedule_kek_deletion`]; the key
+    /// is unusable from then on and gone after the KMS waiting period (7–30 days).
     pub async fn shred_tenant(
         &self,
         tx: &mut TenantTx,
-        actor: &Actor,
+        requested_by: UserId,
         meta: &RequestMeta,
-    ) -> Result<u64, SecretsError> {
+    ) -> Result<ShredOutcome, SecretsError> {
         let tenant_id = tenant_of(tx);
-        if self.is_shredded(tx).await? {
-            return Ok(0);
-        }
-        // A purpose with no key yet gets one, so its tombstone blocks a later first use.
-        for purpose in KeyPurpose::ALL {
-            self.active_key(tx, purpose, 0).await?;
-        }
-        let destroyed = sqlx::query(
-            "UPDATE tenant_data_keys SET status = 'destroyed', wrapped_key = NULL, destroyed_at = clock_timestamp() \
-             WHERE tenant_id = $1 AND status <> 'destroyed'",
-        )
-        .bind(tenant_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(db_error)?
-        .rows_affected();
+        let row: Option<(i32, Option<String>)> =
+            sqlx::query_as("SELECT versions_destroyed, kek_ref FROM secrets_shred_tenant($1, $2)")
+                .bind(requested_by.as_uuid())
+                .bind(meta.request_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(db_error)?;
+        let Some((destroyed, kek_ref)) = row else {
+            tracing::warn!("crypto-shred refused: the requester is not an active owner");
+            return Err(SecretsError::Forbidden);
+        };
         self.lock_cache()
             .retain(|key, _| key.tenant_id != tenant_id);
-        audit::record(
-            tx,
-            actor,
-            meta,
-            AuditEvent {
-                action: KEY_DESTROY,
-                entity_type: ENTITY,
-                entity_id: None,
-                before: None,
-                after: Some(json!({ "versions_destroyed": destroyed })),
-            },
+        Ok(ShredOutcome {
+            versions_destroyed: u32::try_from(destroyed).unwrap_or(0),
+            kek_scheduled_for_deletion: kek_ref.is_some(),
+        })
+    }
+
+    /// After a committed shred: schedules the deletion of the tenant's KMS key and records it
+    /// (`secrets_record_kek_deletion`, app_worker). Returns the KMS waiting period in days, or
+    /// `None` when there is nothing (left) to schedule. Idempotent: a retry after a failure (KMS
+    /// down, process crash) finishes the job.
+    pub async fn schedule_kek_deletion(
+        &self,
+        tx: &mut TenantTx,
+    ) -> Result<Option<u16>, SecretsError> {
+        let kek_ref: Option<String> = sqlx::query_scalar(
+            "SELECT kek_ref FROM tenant_keks WHERE tenant_id = $1 AND status = 'shredded' \
+             AND kek_ref IS NOT NULL AND deletion_requested_at IS NULL",
         )
+        .bind(tenant_of(tx))
+        .fetch_optional(&mut **tx)
         .await
-        .map_err(|_| SecretsError::Audit)?;
-        Ok(destroyed)
+        .map_err(db_error)?;
+        let Some(kek_ref) = kek_ref else {
+            return Ok(None);
+        };
+        let days = self.kek.schedule_tenant_kek_deletion(&kek_ref).await?;
+        let recorded: bool = sqlx::query_scalar("SELECT secrets_record_kek_deletion($1)")
+            .bind(i32::from(days))
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(db_error)?;
+        Ok(recorded.then_some(days))
     }
 
     /// The active key of `purpose` (created on first use; rotated first when its nonce budget is
@@ -278,14 +334,18 @@ impl Keyring {
              WHERE tenant_id = $1 AND purpose = $2 AND status = 'active' AND $3::bigint = 0";
         let tenant_id = tenant_of(tx);
         for _ in 0..ATTEMPTS {
-            let row: Option<(i32, String, Option<Vec<u8>>, i64)> =
-                sqlx::query_as(if encryptions > 0 { COUNT } else { READ })
-                    .bind(tenant_id)
-                    .bind(purpose.as_str())
-                    .bind(encryptions)
-                    .fetch_optional(&mut **tx)
-                    .await
-                    .map_err(db_error)?;
+            let query = if encryptions > 0 {
+                sqlx::query_as(COUNT)
+            } else {
+                sqlx::query_as(READ)
+            };
+            let row: Option<(i32, String, Option<Vec<u8>>, i64)> = query
+                .bind(tenant_id)
+                .bind(purpose.as_str())
+                .bind(encryptions)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(db_error)?;
             let Some((version, kek_id, Some(wrapped_key), used)) = row else {
                 if let Some(version) = self.create_first(tx, purpose).await? {
                     audit_key_event(
@@ -367,7 +427,7 @@ impl Keyring {
         purpose: KeyPurpose,
         stored: &StoredKey,
     ) -> Result<Arc<DataKey>, SecretsError> {
-        if stored.kek_id != self.kek.id() {
+        if !self.kek.owns(&stored.kek_id) {
             tracing::error!(
                 purpose = purpose.as_str(),
                 version = stored.version,
@@ -391,7 +451,11 @@ impl Keyring {
             purpose,
             version: version_from_db(stored.version)?,
         };
-        let key = Arc::new(self.kek.unwrap(&context, &stored.wrapped_key).await?);
+        let key = Arc::new(
+            self.kek
+                .unwrap(&stored.kek_id, &context, &stored.wrapped_key)
+                .await?,
+        );
         self.remember(cache_key, stored.wrapped_key.clone(), Arc::clone(&key));
         Ok(key)
     }
@@ -416,7 +480,8 @@ impl Keyring {
 
     async fn is_shredded(&self, tx: &mut TenantTx) -> Result<bool, SecretsError> {
         sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM tenant_data_keys WHERE tenant_id = $1 AND status = 'destroyed')",
+            "SELECT EXISTS (SELECT 1 FROM tenant_keks WHERE tenant_id = $1 AND status = 'shredded') \
+                 OR EXISTS (SELECT 1 FROM tenant_data_keys WHERE tenant_id = $1 AND status = 'destroyed')",
         )
         .bind(tenant_of(tx))
         .fetch_one(&mut **tx)
@@ -491,13 +556,14 @@ impl Keyring {
         version: u32,
     ) -> Result<bool, SecretsError> {
         let tenant_id = tenant_of(tx);
+        let kek_ref = self.provision_tenant(tx).await?;
         let key = DataKey::generate()?;
         let context = WrapContext {
             tenant_id,
             purpose,
             version,
         };
-        let wrapped = self.kek.wrap(&context, &key).await?;
+        let wrapped = self.kek.wrap(&kek_ref, &context, &key).await?;
         let inserted: Option<i32> = sqlx::query_scalar(
             "INSERT INTO tenant_data_keys (tenant_id, purpose, version, status, kek_id, wrapped_key) \
              VALUES ($1, $2, $3, 'active', $4, $5) ON CONFLICT DO NOTHING RETURNING version",
@@ -505,7 +571,7 @@ impl Keyring {
         .bind(tenant_id)
         .bind(purpose.as_str())
         .bind(version_to_db(version)?)
-        .bind(self.kek.id())
+        .bind(&kek_ref)
         .bind(&wrapped)
         .fetch_optional(&mut **tx)
         .await
@@ -547,6 +613,19 @@ async fn audit_key_event(
     .map_err(|_| SecretsError::Audit)
 }
 
+/// A field without a row binding could be swapped with any other row's value (security review).
+fn check_row(field: &FieldRef<'_>) -> Result<(), SecretsError> {
+    if field.row.is_empty() {
+        tracing::error!(
+            table = field.table,
+            column = field.column,
+            "field encryption needs a row binding"
+        );
+        return Err(SecretsError::Rejected);
+    }
+    Ok(())
+}
+
 pub(crate) fn tenant_of(tx: &TenantTx) -> Uuid {
     *tx.tenant().tenant_id.as_uuid()
 }
@@ -559,7 +638,7 @@ pub(crate) fn version_to_db(version: u32) -> Result<i32, SecretsError> {
     i32::try_from(version).map_err(|_| SecretsError::Rejected)
 }
 
-fn db_error(error: sqlx::Error) -> SecretsError {
+pub(crate) fn db_error(error: sqlx::Error) -> SecretsError {
     let error = DbError::from(error);
     tracing::error!(
         sqlstate = error.sqlstate().as_deref().unwrap_or("none"),

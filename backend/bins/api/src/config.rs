@@ -2,11 +2,19 @@
 
 use std::net::SocketAddr;
 
+use std::path::PathBuf;
+
 use db::DbConfig;
-use runtime::config::{ConfigError, EnvSource, RuntimeConfig, read_or};
+use runtime::config::{AppEnv, ConfigError, EnvSource, RuntimeConfig, read_or};
 
 /// Name of the variable holding the api's database URL (role `app_user`).
 pub const DATABASE_URL_VAR: &str = "DATABASE_URL";
+/// Which key-encryption key provider the process uses: `local` (dev key file) or `aws-kms`.
+pub const SECRETS_KEK_VAR: &str = "SECRETS_KEK";
+/// `SECRETS_KEK=local`: path of the file holding the base64 dev key (outside the repository).
+pub const SECRETS_LOCAL_KEK_FILE_VAR: &str = "SECRETS_LOCAL_KEK_FILE";
+/// `SECRETS_KEK=aws-kms`: alias prefix of the per-tenant KMS keys (e.g. `alias/datropix-production-tenant-`).
+pub const SECRETS_KMS_ALIAS_PREFIX_VAR: &str = "SECRETS_KMS_ALIAS_PREFIX";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiConfig {
@@ -15,18 +23,81 @@ pub struct ApiConfig {
     pub bind_addr: SocketAddr,
     /// The api's database connection (`DATABASE_URL`, required). `Debug` redacts the URL.
     pub database: DbConfig,
+    /// The tenant key-encryption key provider (ADR-0013), `None` when not configured (no keyring
+    /// in this process yet). Checked at startup: the local dev key is refused in staging and
+    /// production (T-0109 guard).
+    pub kek: Option<KekSetting>,
+}
+
+/// The configured key-encryption key provider. Holds no key material (only a file path or an alias
+/// prefix).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KekSetting {
+    Local { key_file: PathBuf },
+    AwsKms { alias_prefix: String },
+}
+
+impl KekSetting {
+    pub fn kind(&self) -> secrets::KekKind {
+        match self {
+            KekSetting::Local { .. } => secrets::KekKind::Local,
+            KekSetting::AwsKms { .. } => secrets::KekKind::AwsKms,
+        }
+    }
+
+    /// Reads `SECRETS_KEK` (+ its variable) and applies the environment guard: the binary refuses
+    /// to start with the local dev key outside `local` / `test`.
+    pub fn from_env(env: &impl EnvSource, app_env: AppEnv) -> Result<Option<Self>, ConfigError> {
+        let setting = match non_empty(env, SECRETS_KEK_VAR).as_deref() {
+            None => return Ok(None),
+            Some("local") => KekSetting::Local {
+                key_file: PathBuf::from(non_empty(env, SECRETS_LOCAL_KEK_FILE_VAR).ok_or(
+                    ConfigError {
+                        name: SECRETS_LOCAL_KEK_FILE_VAR,
+                        reason: "is required when SECRETS_KEK=local",
+                    },
+                )?),
+            },
+            Some("aws-kms") => KekSetting::AwsKms {
+                alias_prefix: non_empty(env, SECRETS_KMS_ALIAS_PREFIX_VAR).ok_or(ConfigError {
+                    name: SECRETS_KMS_ALIAS_PREFIX_VAR,
+                    reason: "is required when SECRETS_KEK=aws-kms",
+                })?,
+            },
+            Some(_) => {
+                return Err(ConfigError {
+                    name: SECRETS_KEK_VAR,
+                    reason: "must be local or aws-kms",
+                });
+            }
+        };
+        secrets::check_kek_allowed(setting.kind(), app_env.as_str()).map_err(|_| ConfigError {
+            name: SECRETS_KEK_VAR,
+            reason: "local is not allowed in staging or production (use aws-kms)",
+        })?;
+        Ok(Some(setting))
+    }
+}
+
+fn non_empty(env: &impl EnvSource, name: &str) -> Option<String> {
+    env.get(name)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
 }
 
 impl ApiConfig {
     pub fn from_env(env: &impl EnvSource) -> Result<Self, ConfigError> {
+        let runtime = RuntimeConfig::from_env(env)?;
+        let kek = KekSetting::from_env(env, runtime.app_env)?;
         Ok(ApiConfig {
-            runtime: RuntimeConfig::from_env(env)?,
             bind_addr: read_or(
                 env,
                 "API_BIND_ADDR",
                 SocketAddr::from(([127, 0, 0, 1], 8080)),
             )?,
             database: DbConfig::from_env(env, DATABASE_URL_VAR)?,
+            runtime,
+            kek,
         })
     }
 }
@@ -76,5 +147,56 @@ mod tests {
 
         let config = ApiConfig::from_env(&env(&[(DATABASE_URL_VAR, URL)])).unwrap();
         assert!(!format!("{config:?}").contains("placeholder-password"));
+    }
+
+    #[test]
+    fn the_local_kek_is_refused_in_staging_and_production() {
+        let with = |app_env: &str, kek: &[(&str, &str)]| {
+            let mut pairs = vec![(DATABASE_URL_VAR, URL), ("APP_ENV", app_env)];
+            pairs.extend_from_slice(kek);
+            ApiConfig::from_env(&env(&pairs))
+        };
+        let local = [
+            (SECRETS_KEK_VAR, "local"),
+            (SECRETS_LOCAL_KEK_FILE_VAR, "dev-kek.key"),
+        ];
+        let kms = [
+            (SECRETS_KEK_VAR, "aws-kms"),
+            (SECRETS_KMS_ALIAS_PREFIX_VAR, "alias/datropix-test-tenant-"),
+        ];
+        for app_env in ["local", "test"] {
+            assert_eq!(
+                with(app_env, &local).unwrap().kek,
+                Some(KekSetting::Local {
+                    key_file: PathBuf::from("dev-kek.key")
+                })
+            );
+        }
+        for app_env in ["staging", "production"] {
+            let error = with(app_env, &local).unwrap_err();
+            assert_eq!(error.name, SECRETS_KEK_VAR, "{app_env}");
+            assert!(with(app_env, &kms).unwrap().kek.is_some());
+        }
+        // Not configured: no keyring in the process (nothing to guard yet).
+        assert_eq!(with("production", &[]).unwrap().kek, None);
+        // Incomplete or unknown settings are refused, naming the variable only.
+        assert_eq!(
+            with("local", &[(SECRETS_KEK_VAR, "local")])
+                .unwrap_err()
+                .name,
+            SECRETS_LOCAL_KEK_FILE_VAR
+        );
+        assert_eq!(
+            with("production", &[(SECRETS_KEK_VAR, "aws-kms")])
+                .unwrap_err()
+                .name,
+            SECRETS_KMS_ALIAS_PREFIX_VAR
+        );
+        assert_eq!(
+            with("local", &[(SECRETS_KEK_VAR, "plaintext")])
+                .unwrap_err()
+                .name,
+            SECRETS_KEK_VAR
+        );
     }
 }

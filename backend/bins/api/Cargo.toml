@@ -23,6 +23,8 @@ axum = { workspace = true }
 db = { workspace = true }
 kernel = { workspace = true, features = ["openapi"] }
 runtime = { workspace = true }
+# The tenant key-encryption key guard at startup (T-0109); no aws-kms feature yet.
+secrets = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = { workspace = true }
