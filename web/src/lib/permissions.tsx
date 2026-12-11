@@ -38,4 +38,8 @@ export const PERMISSION = {
   settingsRead: 'platform.settings.read',
   settingsUpdate: 'platform.settings.update',
   auditRead: 'platform.audit.read',
+  // People (T-0117; domain-model.md permission example `people.employee.read`).
+  employeeRead: 'people.employee.read',
+  employeeCreate: 'people.employee.create',
+  employeeUpdate: 'people.employee.update',
 } as const;

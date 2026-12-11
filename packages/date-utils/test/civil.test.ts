@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { addDays, instantToCivilDate, isCivilDate, parseCivilDate, todayCivilDate } from '../src/index.ts';
+import { addDays, daysBetween, instantToCivilDate, isCivilDate, parseCivilDate, todayCivilDate } from '../src/index.ts';
 
 describe('civil dates', () => {
   it('parses only real Gregorian days in YYYY-MM-DD', () => {
@@ -17,6 +17,13 @@ describe('civil dates', () => {
     expect(addDays('2024-02-29', 1)).toBe('2024-03-01');
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
     expect(addDays('2027-01-01', -1)).toBe('2026-12-31');
+  });
+
+  it('counts whole days between two civil dates', () => {
+    expect(daysBetween('2026-12-11', '2026-12-11')).toBe(0);
+    expect(daysBetween('2026-12-11', '2027-02-09')).toBe(60);
+    expect(daysBetween('2026-12-11', '2026-12-01')).toBe(-10);
+    expect(daysBetween('2024-02-28', '2024-03-01')).toBe(2);
   });
 
   it('finds the Saudi civil day of a UTC instant (UTC+3, no daylight saving)', () => {

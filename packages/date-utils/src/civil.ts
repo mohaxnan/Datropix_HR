@@ -68,6 +68,11 @@ export function addDays(civilDate: string, days: number): string {
   return formatCivilParts(epochDayToParts(partsToEpochDay(requireCivilDate(civilDate)) + days));
 }
 
+/** Whole days from `from` to `to` (negative when `to` is earlier), e.g. days left until an expiry date. */
+export function daysBetween(from: string, to: string): number {
+  return partsToEpochDay(requireCivilDate(to)) - partsToEpochDay(requireCivilDate(from));
+}
+
 /**
  * The civil day on which an instant falls in a time zone. An instant is an RFC 3339 string
  * (contract `Timestamp`) or a `Date`.

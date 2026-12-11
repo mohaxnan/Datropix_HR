@@ -1,0 +1,247 @@
+{
+  "common": {
+    "notSet": "Not set",
+    "next": "Next",
+    "previous": "Previous",
+    "pageN": "Page {{page}}",
+    "back": "Back",
+    "edit": "Edit",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving…",
+    "loading": "Loading…",
+    "masked": "ends in {{last4}}"
+  },
+  "status": {
+    "ACTIVE": "Active",
+    "ON_LEAVE": "On leave",
+    "SUSPENDED": "Suspended",
+    "TERMINATED": "Terminated"
+  },
+  "gender": { "MALE": "Male", "FEMALE": "Female" },
+  "marital": { "SINGLE": "Single", "MARRIED": "Married", "DIVORCED": "Divorced", "WIDOWED": "Widowed" },
+  "idType": { "NATIONAL_ID": "National ID", "IQAMA": "Iqama" },
+  "docType": {
+    "NATIONAL_ID": "National ID",
+    "IQAMA": "Iqama",
+    "PASSPORT": "Passport",
+    "BORDER_NO": "Border number",
+    "HEALTH_CERT": "Health certificate",
+    "DRIVING_LICENSE": "Driving licence"
+  },
+  "contractType": { "FIXED": "Fixed term", "INDEFINITE": "Indefinite" },
+  "eventType": {
+    "HIRE": "Hired",
+    "TRANSFER": "Transfer",
+    "PROMOTION": "Promotion",
+    "SALARY_CHANGE": "Salary change",
+    "STATUS_CHANGE": "Status change",
+    "TERMINATION": "Termination"
+  },
+  "expiry": {
+    "expired": "Expired {{n}} days ago",
+    "expiredOne": "Expired 1 day ago",
+    "expiredToday": "Expires today",
+    "soon": "Expires in {{n}} days",
+    "soonOne": "Expires tomorrow",
+    "valid": "Valid",
+    "none": "No expiry date"
+  },
+  "list": {
+    "title": "Employees",
+    "subtitle": "Search for an employee or filter by legal entity, department or status.",
+    "add": "Add employee",
+    "search": "Search",
+    "searchPlaceholder": "Name or employee number",
+    "filters": "Filter employees",
+    "legalEntity": "Legal entity",
+    "orgUnit": "Department",
+    "status": "Status",
+    "all": "All",
+    "clear": "Clear filters",
+    "caption": "Employees",
+    "col": {
+      "name": "Employee",
+      "code": "Employee no.",
+      "position": "Position",
+      "orgUnit": "Department",
+      "legalEntity": "Entity",
+      "hireDate": "Start date",
+      "status": "Status"
+    },
+    "emptyTitle": "No employees yet",
+    "empty": "Add the first employee to start your employee records.",
+    "noResultsTitle": "No matching employees",
+    "noResults": "Try another search or clear the filters.",
+    "pagination": "Employee pages"
+  },
+  "profile": {
+    "tabs": "Employee record sections",
+    "tab": {
+      "personal": "Personal",
+      "documents": "Documents",
+      "contract": "Contract",
+      "history": "History",
+      "org": "Organization"
+    },
+    "backToList": "Back to employees",
+    "notFoundTitle": "Employee not found",
+    "notFound": "The link may be old, or you may not have access to this employee.",
+    "field": {
+      "nameAr": "Name (Arabic)",
+      "nameEn": "Name (English)",
+      "gender": "Gender",
+      "birthDate": "Date of birth",
+      "nationality": "Nationality",
+      "marital": "Marital status",
+      "mobile": "Mobile",
+      "email": "Work email",
+      "idType": "ID type",
+      "idNumber": "ID / iqama number",
+      "iban": "IBAN",
+      "hireDate": "Start date",
+      "status": "Status",
+      "legalEntity": "Legal entity",
+      "orgUnit": "Department",
+      "position": "Position",
+      "manager": "Manager",
+      "reports": "Direct reports"
+    },
+    "docs": {
+      "caption": "Identity documents",
+      "type": "Document",
+      "number": "Number",
+      "issue": "Issued",
+      "expiry": "Expires",
+      "state": "Validity",
+      "place": "Place of issue",
+      "emptyTitle": "No documents",
+      "empty": "No identity documents are recorded for this employee."
+    },
+    "contract": {
+      "type": "Contract type",
+      "start": "Start",
+      "end": "End",
+      "probationEnd": "Probation ends",
+      "notice": "Notice period",
+      "noticeDays": "{{n}} days",
+      "weeklyHours": "Weekly hours",
+      "jobTitle": "Title in contract",
+      "emptyTitle": "No contract",
+      "empty": "No contract is recorded for this employee yet."
+    },
+    "history": {
+      "caption": "Employment history",
+      "emptyTitle": "No history",
+      "empty": "No employment events are recorded for this employee."
+    },
+    "noReports": "No direct reports."
+  },
+  "form": {
+    "titleNew": "Add employee",
+    "titleEdit": "Edit {{name}}",
+    "requiredNote": "Fields marked * are required.",
+    "section": {
+      "names": "Name",
+      "personal": "Personal details",
+      "identity": "Identity and bank",
+      "job": "Job details"
+    },
+    "field": {
+      "employee_code": "Employee number",
+      "first_name_ar": "First name (Arabic)",
+      "second_name_ar": "Father's name (Arabic)",
+      "third_name_ar": "Grandfather's name (Arabic)",
+      "family_name_ar": "Family name (Arabic)",
+      "first_name_en": "First name (English)",
+      "second_name_en": "Father's name (English)",
+      "third_name_en": "Grandfather's name (English)",
+      "family_name_en": "Family name (English)",
+      "gender": "Gender",
+      "birth_date": "Date of birth",
+      "nationality": "Nationality (country code)",
+      "marital_status": "Marital status",
+      "mobile": "Mobile",
+      "work_email": "Work email",
+      "id_type": "ID type",
+      "id_number": "ID / iqama number",
+      "iban": "IBAN",
+      "status": "Status",
+      "hire_date": "Start date",
+      "legal_entity_id": "Legal entity",
+      "org_unit_id": "Department",
+      "position_id": "Position",
+      "manager_id": "Manager"
+    },
+    "hint": {
+      "id_number": "10 digits: a national ID starts with 1, an iqama with 2.",
+      "id_number_keep": "Leave empty to keep the saved number (ends in {{last4}}).",
+      "iban": "Starts with SA followed by 22 characters.",
+      "iban_keep": "Leave empty to keep the saved IBAN.",
+      "nationality": "Two letters, e.g. SA or EG.",
+      "mobile": "e.g. 05XXXXXXXX",
+      "manager_id": "The manager's employee ID (optional)."
+    },
+    "choose": "Choose…",
+    "none": "None",
+    "error": {
+      "required": "This field is required.",
+      "too_long": "This text is too long.",
+      "code": "Use digits, English letters and dashes only.",
+      "country": "A two-letter English country code.",
+      "id_length": "The ID number has 10 digits.",
+      "national_id_prefix": "A national ID number starts with 1.",
+      "iqama_prefix": "An iqama number starts with 2.",
+      "iban_format": "A Saudi IBAN starts with SA followed by 22 characters.",
+      "iban_checksum": "This IBAN is not valid. Check the digits.",
+      "mobile": "A Saudi mobile number, e.g. 05XXXXXXXX.",
+      "email": "This email address is not valid.",
+      "date": "This date is not valid.",
+      "birth_future": "The date of birth must be in the past.",
+      "duplicate": "Another employee already uses this value.",
+      "invalid": "This value is not accepted.",
+      "summary": "Check the marked fields before saving."
+    },
+    "created": "Employee added.",
+    "updated": "Changes saved.",
+    "saveFailed": "Could not save. Please try again."
+  },
+  "org": {
+    "title": "Organization chart",
+    "subtitle": "Departments and who they report to.",
+    "tree": "Department tree",
+    "employees": "Employees: {{n}}",
+    "showEmployees": "Show employees of {{name}}",
+    "emptyTitle": "No departments yet",
+    "empty": "Departments appear here once they are added."
+  },
+  "positions": {
+    "title": "Positions",
+    "subtitle": "Approved job titles and their Saudi occupation classification (SSCO) codes.",
+    "caption": "Positions",
+    "col": {
+      "code": "Code",
+      "title": "Title",
+      "orgUnit": "Department",
+      "ssco": "SSCO code",
+      "count": "Employees",
+      "status": "Status"
+    },
+    "status": { "ACTIVE": "Active", "INACTIVE": "Inactive" },
+    "emptyTitle": "No positions yet",
+    "empty": "Positions appear here once they are added."
+  },
+  "expiring": {
+    "title": "Expiring documents",
+    "subtitle": "Identity documents that have expired or expire in the next {{days}} days.",
+    "caption": "Documents expiring soon",
+    "col": {
+      "employee": "Employee",
+      "document": "Document",
+      "expiry": "Expiry date",
+      "state": "Time left"
+    },
+    "emptyTitle": "No documents expiring soon",
+    "empty": "Every document is valid for more than {{days}} days."
+  }
+}
