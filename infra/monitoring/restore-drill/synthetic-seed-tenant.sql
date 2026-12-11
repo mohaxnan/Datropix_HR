@@ -157,6 +157,27 @@ VALUES (:'tenant'::uuid, 'seed.nightly_report', 'report.build', '{"synthetic": t
 INSERT INTO outbox_events (tenant_id, event_type, payload)
 SELECT :'tenant'::uuid, 'seed.thing.created', jsonb_build_object('synthetic', true, 'seq', i)
 FROM generate_series(1, 5 * :n) AS i;
+
+-- T-0113 approvals (migration 0016). One type + fallback chain; 2 × n requests by the first
+-- membership, each with its SUBMIT history row; one delegation. No step has a due time.
+INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module)
+VALUES (:'tenant'::uuid, 'seed.leave', 'إجازة', 'Leave', 'leave');
+INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps)
+SELECT t.tenant_id, t.id, 'Fallback', 0,
+       '[{"actor": "ROLE", "role_code": "hr_admin", "sla_days": 0, "on_timeout": "ESCALATE"}]'
+FROM approval_request_types AS t;
+INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, chain_id,
+                               chain_version, steps, current_step, assignee_role_code, facts)
+SELECT c.tenant_id, c.request_type_id, m.id, m.id, c.id, 1, c.steps, 1, 'hr_admin', jsonb_build_object('days', i)
+FROM approval_chains AS c,
+     (SELECT id FROM user_memberships ORDER BY user_id LIMIT 1) AS m,
+     generate_series(1, 2 * :n) AS i;
+INSERT INTO approval_history (tenant_id, request_id, round, step, event, actor_membership_id)
+SELECT r.tenant_id, r.id, 1, 1, 'SUBMIT', r.requester_membership_id FROM approval_requests AS r;
+INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, ends_on,
+                                  created_by_membership_id)
+SELECT :'tenant'::uuid, m.id, m.id, DATE '2026-12-01', DATE '2026-12-31', m.id
+FROM (SELECT id FROM user_memberships ORDER BY user_id LIMIT 1) AS m;
 -- T-0117 people: one unit, one position, 5 employees (no identity numbers), their documents,
 -- contracts and HIRE events. Invented names only.
 INSERT INTO org_units (tenant_id, code, name_ar, name_en)

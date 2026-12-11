@@ -45,6 +45,55 @@ pub struct TenantTable {
 }
 
 pub const TENANT_TABLES: &[TenantTable] = &[
+    // T-0113 approvals: parents (request type, request) are created in the same statement.
+    TenantTable {
+        name: "public.approval_chains",
+        insert: with_params!(
+            ", t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    SELECT tenant_id, 'qa_chain_' || tag, 'نوع', marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps) \
+             SELECT t.tenant_id, t.id, p.marker, 0, '[{\"actor\": \"ROLE\"}]' FROM t, p"
+        ),
+    },
+    TenantTable {
+        name: "public.approval_delegations",
+        insert: with_params!(
+            "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, ends_on, \
+             created_by_membership_id) SELECT tenant_id, membership_id, membership_id, '2026-12-01', '2026-12-31', \
+             membership_id FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.approval_history",
+        insert: with_params!(
+            ", t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    SELECT tenant_id, 'qa_hist_' || tag, 'نوع', marker FROM p RETURNING tenant_id, id), \
+             r AS (INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                    chain_id, chain_version, steps, current_step, assignee_role_code) \
+                    SELECT t.tenant_id, t.id, p.membership_id, p.membership_id, gen_random_uuid(), 1, '[]', 1, 'owner' \
+                    FROM t, p RETURNING tenant_id, id) \
+             INSERT INTO approval_history (tenant_id, request_id, round, event, actor_membership_id, comment) \
+             SELECT r.tenant_id, r.id, 1, 'SUBMIT', p.membership_id, p.marker FROM r, p"
+        ),
+    },
+    TenantTable {
+        name: "public.approval_request_types",
+        insert: with_params!(
+            "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+             SELECT tenant_id, 'qa_' || tag, 'نوع', marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.approval_requests",
+        insert: with_params!(
+            ", t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    SELECT tenant_id, 'qa_req_' || tag, 'نوع', marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+             chain_id, chain_version, steps, current_step, assignee_role_code, facts) \
+             SELECT t.tenant_id, t.id, p.membership_id, p.membership_id, gen_random_uuid(), 1, '[]', 1, 'owner', \
+                    jsonb_build_object('marker', p.marker) FROM t, p"
+        ),
+    },
     TenantTable {
         name: "public.audit_events",
         insert: with_params!(
@@ -333,6 +382,10 @@ pub enum FkTarget {
     LegalEntity,
     /// A job of B (T-0110: the ledger and schedules point at jobs).
     Job,
+    /// An approval request type of B (T-0113).
+    ApprovalRequestType,
+    /// An approval request of B (T-0113).
+    ApprovalRequest,
     /// T-0117 people targets.
     OrgUnit,
     Position,
@@ -353,6 +406,65 @@ pub struct FkProbe {
 }
 
 pub const FK_PROBES: &[FkProbe] = &[
+    // T-0113 approvals. A probe that needs a valid A parent next to the attacked FK creates it in
+    // the same statement (its code derives from $1, so both runs get their own).
+    FkProbe {
+        constraint: "public.approval_chains.approval_chains_request_type_fk",
+        target: FkTarget::ApprovalRequestType,
+        statement: "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps) \
+                    VALUES ($2, $1::uuid, 'probe', 0, '[{}]')",
+    },
+    FkProbe {
+        constraint: "public.approval_delegations.approval_delegations_from_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, \
+                    ends_on, created_by_membership_id) VALUES ($2, $1::uuid, $3, '2026-12-01', '2026-12-02', $3)",
+    },
+    FkProbe {
+        constraint: "public.approval_delegations.approval_delegations_request_type_fk",
+        target: FkTarget::ApprovalRequestType,
+        statement: "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, request_type_id, \
+                    starts_on, ends_on, created_by_membership_id) \
+                    VALUES ($2, $3, $3, $1::uuid, '2026-12-01', '2026-12-02', $3)",
+    },
+    FkProbe {
+        constraint: "public.approval_delegations.approval_delegations_to_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, \
+                    ends_on, created_by_membership_id) VALUES ($2, $3, $1::uuid, '2026-12-01', '2026-12-02', $3)",
+    },
+    FkProbe {
+        constraint: "public.approval_history.approval_history_actor_fk",
+        target: FkTarget::Membership,
+        statement: "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    VALUES ($2, 'probe_' || md5($1), 'x', 'x') RETURNING id), \
+                    r AS (INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                    chain_id, chain_version, steps, current_step, assignee_role_code) \
+                    SELECT $2, t.id, $3, $3, gen_random_uuid(), 1, '[]', 1, 'owner' FROM t RETURNING id) \
+                    INSERT INTO approval_history (tenant_id, request_id, round, event, actor_membership_id) \
+                    SELECT $2, r.id, 1, 'SUBMIT', $1::uuid FROM r",
+    },
+    FkProbe {
+        constraint: "public.approval_history.approval_history_request_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "INSERT INTO approval_history (tenant_id, request_id, round, event) VALUES ($2, $1::uuid, 1, 'SUBMIT')",
+    },
+    FkProbe {
+        constraint: "public.approval_requests.approval_requests_request_type_fk",
+        target: FkTarget::ApprovalRequestType,
+        statement: "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                    chain_id, chain_version, steps, current_step, assignee_role_code) \
+                    VALUES ($2, $1::uuid, $3, $3, gen_random_uuid(), 1, '[]', 1, 'owner')",
+    },
+    FkProbe {
+        constraint: "public.approval_requests.approval_requests_requester_fk",
+        target: FkTarget::Membership,
+        statement: "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    VALUES ($2, 'probe_' || md5($1), 'x', 'x') RETURNING id) \
+                    INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                    chain_id, chain_version, steps, current_step, assignee_role_code) \
+                    SELECT $2, t.id, $1::uuid, $3, gen_random_uuid(), 1, '[]', 1, 'owner' FROM t",
+    },
     // T-0117 people FKs. The employee probes use A's own seeded legal entity for the other FK.
     FkProbe {
         constraint: "public.contracts.contracts_tenant_id_employee_id_fkey",

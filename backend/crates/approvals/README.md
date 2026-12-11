@@ -1,0 +1,25 @@
+# approvals — layer 2: the request & approval engine
+
+Change map (entry points, invariants, how to change safely, guarding tests): [AREA.md](AREA.md).
+
+Purpose: one engine every module uses for anything that needs approval (leave, loans, letters, custody …). Spec
+`ai-workspace/specs/approvals-engine.md` v1.0 + `ai-workspace/specs/approvals-engine-design-delta.md`. A PostgreSQL
+state machine (migration 0016) — no workflow engine (T-0101).
+
+How a request flows:
+1. HR configures a **request type** and its **chains** (`config`): priority, a safe **condition** (`condition`: JSON
+   `all` / `any` / `{field, op, value}` over `request.*` and `employee.*` facts — no eval) and 1–20 **steps**
+   (`chain::StepSpec`: PERSON / ROLE / DIRECT_MANAGER L1–3 / DEPARTMENT_HEAD, SLA days, on-timeout).
+2. **Submit** (`requests::submit`): the highest-priority active chain whose condition matches is chosen, its steps are
+   COPIED into the request (snapshot), step 1's actor is resolved (requester / subject excluded → HR_ADMIN → OWNER).
+3. **Decide** (`requests::decide`): APPROVE moves to the next step (or APPROVED after the last), REJECT / RETURN end
+   the round. RETURNED → the requester edits facts and **resubmits** (new round, chain chosen again, history kept).
+4. **Timeouts** (`timeout`, job `approvals.step.timeout`): AUTO_SKIP / ESCALATE / DELEGATE, idempotent by `activation`.
+5. Terminal states publish `request.approved` / `request.rejected` / `request.cancelled` through the outbox in the
+   same transaction; the owning module (payload `module`, `entity_ref`) applies the effect.
+
+People come through the `org::OrgDirectory` port (this crate may not call `people`). Until the people module exists,
+`MembershipDirectory` is used: a subject is a membership, nobody has a manager → manager steps go to HR_ADMIN.
+
+Must NOT go here: business effects of a request (the owning module applies them on the event), names or free text in
+`facts` / conditions / outbox payloads, any eval of expressions, any other workflow technology.

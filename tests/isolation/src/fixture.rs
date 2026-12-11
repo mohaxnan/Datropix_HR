@@ -34,6 +34,10 @@ pub struct Tenant {
     pub legal_entity: Uuid,
     /// A job of this tenant (max_attempts = 1), the target of the job FK probes (T-0110).
     pub job: Uuid,
+    /// An approval request type of this tenant (T-0113 FK probes).
+    pub approval_request_type: Uuid,
+    /// An approval request of this tenant, by the owner (T-0113 FK probes).
+    pub approval_request: Uuid,
     /// T-0117: an org unit, a position and an employee of this tenant (people FK probes).
     pub org_unit: Uuid,
     pub position: Uuid,
@@ -255,6 +259,15 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("job");
+    let approval_request_type: Uuid = sqlx::query_scalar(
+        "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) VALUES ($1, $2, 'نوع', $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(format!("type_{tag}"))
+    .bind(&marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("approval request type");
     let org_unit: Uuid = sqlx::query_scalar(
         "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة', $2) RETURNING id",
     )
@@ -298,6 +311,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         only_role_code,
         legal_entity,
         job,
+        approval_request_type,
+        approval_request: Uuid::nil(),
         org_unit,
         position,
         employee,
@@ -314,6 +329,20 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     }
     let bare = insert_user(pool, &format!("bare.{}", tenant.tag)).await;
     tenant.bare_membership = insert_membership(pool, &tenant, bare, None).await;
+    let mut tx = probe::begin(pool, Some(&id.to_string())).await;
+    tenant.approval_request = sqlx::query_scalar(
+        "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, chain_id, \
+         chain_version, steps, current_step, assignee_role_code, facts) \
+         VALUES ($1, $2, $3, $3, gen_random_uuid(), 1, '[]', 1, 'owner', jsonb_build_object('marker', $4::text)) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.approval_request_type)
+    .bind(tenant.owner_membership)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("approval request");
+    tx.commit().await.expect("commit approval request");
     tenant
 }
 
