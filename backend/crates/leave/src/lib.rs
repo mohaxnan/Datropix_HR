@@ -7,6 +7,7 @@
 //!   [`ensure_setup`]);
 //! - [`balances`] — per employee: accrued / adjustments / used / pending / available;
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
+//! - [`calendar`] — holidays and approved leave for the attendance module (its port, T-0120);
 //! - [`decision`] — the worker job that applies an approval decision (status; the balance on
 //!   APPROVED), subscribed to the approvals outbox events;
 //! - [`demo`] — synthetic demo data (local demo only).
@@ -16,6 +17,7 @@
 //! transaction. People data comes only through `people::directory`.
 
 pub mod balances;
+pub mod calendar;
 pub mod decision;
 pub mod demo;
 pub mod holidays;

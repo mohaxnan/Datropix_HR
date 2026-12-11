@@ -308,6 +308,12 @@
   `cargo test --config "env.TEST_DATABASE_ADMIN_URL='postgres://…:<own port>/postgres'"`. A new global table needs
   an ADR (db catalog guard) → keep reference data per tenant (seeded on first use).
 
+- 2026-12-11 (T-0120): Git Bash rewrites a leading-slash ARGUMENT (`/v1/time`) into a Windows path — pass
+  `v1/time` and prepend `/` in the script. serde `flatten` + `deny_unknown_fields` do not work together: duplicate
+  the fields. A port between two layer-3 crates goes in the crate that is depended ON (time), the impl in the
+  dependent one (leave). Scratchpad `merge-contract.mjs` (session scratchpad) splices new paths before
+  `components:` and new schemas at EOF from the `dump-openapi` JSON.
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -336,7 +342,18 @@
   (approvals `OrgDirectory` port, membership fallback) now used by api + worker. approvals got `submit_in` (in-tx
   submit) and `config::ensure_builtin_type`. Worker: job `leave.request.decided` subscribed to the 3 approvals events.
 
+## 6d. T-0120 Attendance v1 (2026-12-11, Owner via orch)
+- Branch `task/T-0120-attendance-v1`, worktree `.claude/worktrees/backend-t0120` (created under `C:/dev/Datropix_HR-wt`
+  then `git worktree move`d — shell tools refuse the -wt path), Postgres `backend-t0120-pg` on 127.0.0.1:55520.
+- New crate `backend/crates/attendance` (module code `time`; crates.io `time` is in the lock file) + migration
+  `0018_time_attendance.sql` + `/v1/time/*` (10 paths) + bin `demo-seed-time`. Leave/holidays come through the
+  port `attendance::AbsenceCalendar`, implemented by `leave::calendar::LeaveCalendar` (leave depends on time).
+  people directory: `employees_by_code`, `employee_codes`, `employees_employed_between`. Worker: job
+  `time.correction.decided` subscribed to the 3 approvals events (next to leave's).
+
 ## 7. Next steps (ordered)
+- T-0120 in REVIEW (claude-qa fast lane; claude-db sign-off on 0018 + registries; devops on demo + drill seed).
+  If another 0018 merges first: renumber to the next free number (file + AREA row + card).
 - T-0118 in REVIEW (claude-qa fast lane; claude-db sign-off on 0017 + registries; devops on demo + drill seed).
 - T-0109 in REVIEW (claude-security + claude-qa + Owner sign-off; claude-db sign-off on 0013 + db test registry,
   claude-qa on tests/isolation registry). If another 0013 migration merges first: renumber mine to the next free
@@ -362,6 +379,9 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-11 — ATTENDANCE v1 (new card T-0120, module `time`): shifts, assignments, punches (manual + CSV
+  biometric import), daily computation incl. leave/holidays, monthly summary, corrections via approvals
+  (`attendance_correction`), /v1/time/*, demo month of punches; one PR, test once, push once, do not merge.
 - 2026-12-11 — LEAVE v1 (new card T-0118): types as labour-law data, accrual from hire_date, requests through the
   approvals engine (default chain manager → HR), outbox post-approval deduction, working days (tenant weekend +
   seeded Saudi holidays), /v1/leave/*, demo seed; one PR, test once, push once, do not merge, reply in Arabic.

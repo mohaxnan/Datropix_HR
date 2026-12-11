@@ -48,6 +48,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | w113b-1 | T-0113b | web approvals | Memberships shown as "User #…" refs (approvals API has ids only, no directory) | show names once the identity directory endpoint exists (T-0096) |
 | w113b-2 | T-0113b | web approvals + people | `FormDialog` / `Badge` duplicated per module; main chunk 491.5 / 500 kB | move to `components/common`, watch the budget |
 | w113b-3 | T-0113b | web approvals | Not built: bulk approve, request-type form/test tabs, mirrored (Jisr) requests | when the API supports them (spec §6–§8) |
+| b120-1 | T-0120 | attendance shifts | shifts edited in place: past days recompute with today's hours | version shifts (`effective_from`) like leave types |
+| b120-2 | T-0120 | attendance time zone | fixed UTC+03:00; tenant `timezone` setting not read | read the setting when a non-Saudi tenant exists |
+| b120-3 | T-0120 | attendance summary | computed on read; scope check per employee (subject query each) — fine for 40, slow for thousands | materialize attendance days (job) + set-based scope filter |
+| b120-4 | T-0120 | attendance import | JSON `{csv}` body, no multipart / file upload, no per-device mapping (code ≠ employee code) | multipart upload + device user-id mapping table (connector-biometric) |
+| b120-5 | T-0120 | attendance corrections | no overtime / break rules, no correction of absence → leave, demo-up runs no worker (approved corrections stay PENDING) | overtime + breaks in v2; worker in demo-up (same as b118-3) |
 | d269-3 | #269 | approval_requests status trigger | frozen identity omits `entity_ref`, `subject_membership_id`, `chain_id` on terminal rows (grant allows UPDATE of chain_id/steps after APPROVED) | freeze all columns except `updated_at` once status is terminal |
 
 ## Log

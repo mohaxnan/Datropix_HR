@@ -634,3 +634,59 @@ async fn sick_leave_follows_the_tiers_and_rejection_releases_the_days() {
     assert_eq!(error.code, ErrorCode::NotFound);
     w.db.drop_database().await;
 }
+
+/// T-0120: the attendance calendar port sees the public holidays (seeded on first use) and only
+/// APPROVED leave that overlaps the range.
+#[tokio::test]
+async fn the_attendance_calendar_sees_holidays_and_approved_leave_only() {
+    use attendance::AbsenceCalendar;
+    let w = world().await;
+    let ymd = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let calendar = leave::calendar::LeaveCalendar;
+    let holidays = calendar
+        .holidays(&mut tx, ymd(2026, 9, 1), ymd(2026, 9, 30))
+        .await
+        .unwrap();
+    assert!(holidays.contains(&ymd(2026, 9, 23)), "National Day");
+    for (status, start, end) in [
+        ("APPROVED", ymd(2026, 10, 30), ymd(2026, 11, 2)),
+        ("PENDING", ymd(2026, 11, 10), ymd(2026, 11, 11)),
+        ("APPROVED", ymd(2026, 12, 20), ymd(2026, 12, 21)),
+    ] {
+        sqlx::query(
+            "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+             end_date, days, pay_breakdown, status, decided_at) \
+             SELECT tenant_id, $2, id, code, $3, $4, 2, '[]', $5, CASE WHEN $5 = 'PENDING' THEN NULL ELSE now() END \
+             FROM leave_types WHERE tenant_id = $1 AND code = 'annual' LIMIT 1",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(w.staff_employee)
+        .bind(start)
+        .bind(end)
+        .bind(status)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    let spans = calendar
+        .approved_leave(
+            &mut tx,
+            &[w.staff_employee, w.newbie_employee],
+            ymd(2026, 11, 1),
+            ymd(2026, 11, 30),
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(spans.len(), 1);
+    assert_eq!(
+        (
+            spans[0].employee_id,
+            spans[0].start,
+            spans[0].leave_type_code.as_str()
+        ),
+        (w.staff_employee, ymd(2026, 10, 30), "annual")
+    );
+    w.db.drop_database().await;
+}

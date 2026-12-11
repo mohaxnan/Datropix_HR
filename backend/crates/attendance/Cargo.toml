@@ -1,0 +1,40 @@
+[package]
+name = "attendance"
+description = "Layer 3 HR domain, module `time`: shifts and assignments, punches (manual + biometric CSV import), daily attendance and monthly summary, corrections through the approvals engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Derives utoipa schemas for the DTOs used in the published API contract.
+openapi = ["dep:utoipa", "kernel/openapi"]
+
+[dependencies]
+access = { workspace = true }
+approvals = { workspace = true }
+audit = { workspace = true }
+chrono = { workspace = true }
+# The biometric export file (T-0120): a maintained CSV reader instead of hand-split lines.
+csv = { workspace = true }
+db = { workspace = true }
+jobs = { workspace = true }
+kernel = { workspace = true }
+people = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tenancy = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true, optional = true, features = ["uuid"] }
+uuid = { workspace = true }
+
+[dev-dependencies]
+access = { workspace = true, features = ["test-util"] }
+db = { workspace = true, features = ["test-util"] }
+kernel = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true }
+
+[lints]
+workspace = true
