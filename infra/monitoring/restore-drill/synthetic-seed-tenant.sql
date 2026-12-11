@@ -110,6 +110,36 @@ SELECT :'tenant'::uuid,
        CASE WHEN i % 2 = 0 THEN 1 ELSE 3 END
 FROM generate_series(1, 25 * :n) AS i;
 
+-- Secrets (T-0109, migration 0014): the tenant KEK reference through its door (the runtime cannot
+-- write tenant_keks directly), a rotated field_enc key (v1 decrypt_only, v2 active), one blind_index
+-- key, and one named secret with a revoked older version. Key bytes and ciphertexts are SYNTHETIC
+-- digests (deterministic, not real key material, nothing decrypts).
+SELECT secrets_register_tenant_kek('alias/drill-synthetic-tenant-' || :'n') AS kek \gset
+INSERT INTO tenant_data_keys (tenant_id, purpose, version, status, kek_id, wrapped_key)
+VALUES (:'tenant'::uuid, 'field_enc', 1, 'active', :'kek',
+        sha256(convert_to('synthetic-dek-' || :n || '-field_enc-1', 'UTF8'))
+        || sha256(convert_to('synthetic-dek-pad-' || :n || '-1', 'UTF8'))),
+       (:'tenant'::uuid, 'blind_index', 1, 'active', :'kek',
+        sha256(convert_to('synthetic-dek-' || :n || '-blind_index-1', 'UTF8'))
+        || sha256(convert_to('synthetic-dek-pad-' || :n || '-b', 'UTF8')));
+UPDATE tenant_data_keys SET status = 'decrypt_only', encryptions = 7 * :n
+WHERE purpose = 'field_enc' AND version = 1;
+INSERT INTO tenant_data_keys (tenant_id, purpose, version, status, kek_id, wrapped_key)
+VALUES (:'tenant'::uuid, 'field_enc', 2, 'active', :'kek',
+        sha256(convert_to('synthetic-dek-' || :n || '-field_enc-2', 'UTF8'))
+        || sha256(convert_to('synthetic-dek-pad-' || :n || '-2', 'UTF8')));
+
+INSERT INTO tenant_secrets (tenant_id, name, version, status, ciphertext)
+VALUES (:'tenant'::uuid, 'connector.synthetic.session', 1, 'active',
+        sha256(convert_to('synthetic-secret-' || :n || '-1', 'UTF8'))
+        || sha256(convert_to('synthetic-secret-pad-' || :n || '-1', 'UTF8')) || '\x00'::bytea);
+UPDATE tenant_secrets SET status = 'revoked', ciphertext = NULL, revoked_at = now()
+WHERE name = 'connector.synthetic.session' AND version = 1;
+INSERT INTO tenant_secrets (tenant_id, name, version, status, ciphertext)
+VALUES (:'tenant'::uuid, 'connector.synthetic.session', 2, 'active',
+        sha256(convert_to('synthetic-secret-' || :n || '-2', 'UTF8'))
+        || sha256(convert_to('synthetic-secret-pad-' || :n || '-2', 'UTF8')) || '\x00'::bytea);
+
 -- T-0110 job runtime (migration 0013). Deterministic values; nothing becomes due.
 -- External-write ledger: one attempt for every 5th run-once 'sync.pull' job (the ledger accepts
 -- only max_attempts = 1 jobs); action ids derived from tenant number + job seq.

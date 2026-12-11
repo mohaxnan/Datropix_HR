@@ -7,7 +7,7 @@
 //!   Exception: a key whose LAST segment names a policy value about a credential (`…_min_length`,
 //!   `…_minutes`, `…_policy`, see `POLICY_SUFFIXES`), e.g. `security.password_min_length`.
 //!   PII-class values do not belong in `before`/`after` at all: they go to the encrypted columns
-//!   (ADR-0013) once the crypto crate exists; until then callers must not pass personal data.
+//!   (ADR-0013) through [`crate::pii::record_with_pii`], which applies these same rules first.
 
 use serde_json::{Map, Value};
 

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0110)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0109 restore-drill seed + renumber 0014)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -11,6 +11,21 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 IN REVIEW: T-0109 `secrets` crate (branch task/T-0109-secrets-crate from main c83d99f; worktree
+  C:\dev\Datropix_HR\.claude\worktrees\backend-t0109; Postgres 127.0.0.1:55509). `Keyring` (seal/open field with
+  AAD tenant+table+column+row+version, blind index under its own key, rotate, shred_tenant), `LocalKek`,
+  `aws::AwsKmsKek` (feature aws-kms, aws-sdk-kms no default features), migration 0013 `tenant_data_keys` (written by
+  me: no claude-db PR open; lifecycle trigger), audit port `audit::pii::PiiCipher` + `record_with_pii`/`read_pii`.
+  Registered in both isolation registries. Follow-ups: issue 2026-12-11_T-0109-kek-wiring-kms-iac-reencrypt
+  (bin wiring + env var, KMS IaC, re-encrypt job, named secrets).
+  2026-12-12 FIX ROUND (claude-security H1/H2/M1 on PR #247): KMS key PER TENANT (`tenant_keks`, Kek trait
+  create/schedule-deletion, AwsKmsKek alias per tenant), shred only via door `secrets_shred_tenant` (app_worker,
+  active owner requester, audited in the door; runtime has no UPDATE of wrapped_key/destroyed_at), honest backup
+  wording (backups dead only after KMS waiting period), secrets store `tenant_secrets` + put/get/revoke, api
+  `SECRETS_KEK` guard + binary startup test, request_id in audit PII binding, shred advisory lock (L1).
+  Migration 0013 clashes with #249's 0013: second to merge renumbers to 0014.
+  2026-12-12: #249 merged first → renamed to 0014_secrets_tenant_data_keys.sql; restore-drill seed rows for
+  tenant_keks / tenant_data_keys / tenant_secrets (drill refuses vacuous per-tenant checks; devops sign-off asked).
 - 2026-12-12 T-0093 PART 1 FIX ROUND 1 pushed (PR #246): the OIDC protocol is now the `openidconnect` crate (jws.rs
   gone; keycloak.rs = typed openidconnect client with KeycloakClaims {sid, identity_provider, nbf}; id_token.rs =
   verifier + hooks); B1 prompt=login+max_age=0 for no-session LOGIN; G2 `api::throttle` (governor, per source,
@@ -38,6 +53,7 @@
   `--manifest-path tests/isolation/Cargo.toml`), built-in `jobs.schedule.advance` enqueued by jobs_recover_stale (M1),
   heartbeat AbortOnDrop guard (M2), QA probes adopted as tests/kill_recovery.rs. Migration stays 0013 (gapless test!)
   — PR #247 also has 0013: second to merge renumbers to 0014; if #247 lands first, I renumber.
+  → #249 (T-0110) merged first; #247 renumbered to 0014 on 2026-12-12.
 - 2026-12-11 IN REVIEW: T-0107 audit of REFUSED role changes (branch task/T-0107-audit-denied-role-changes from main
   1ebd7cc; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0107). `access::ChangeLog::record_denial` +
   `AccessDenial`/`DenialReason`; roles.rs writes `security_alert.role_assignment.denied` in a fresh tx on 403 / 409
@@ -140,6 +156,14 @@
 - The lints deny unwrap/expect/print outside tests (clippy.toml allows them in #[test]; test helper modules need an explicit allow).
 
 ## 5. Lessons learned
+- T-0109 review: never write "shred covers backups" unless the key that unwraps the backup copy is destroyed too.
+  A column GRANT is a capability: if a runtime role can UPDATE the column that destroys data, it CAN destroy data
+  (H1). Destructive lifecycle steps go through one definer door with the permission check + audit inside it.
+  And never silently cut ACs: deviations are recorded as "stub + follow-up" or "deviation accepted by X".
+- Python is blocked in my Bash session; heredocs with `{'…'}` are blocked too: use Edit/Write for code changes.
+- The isolation static scan flags `sqlx::query_as(if a { X } else { Y })`: branch around two `query_as(CONST)` calls.
+- A new RLS tenant table also needs seed rows in infra/monitoring/restore-drill/synthetic-seed-tenant.sql, or the
+  restore drill fails "no seed rows … (vacuous check)".
 - 2026-12-11 (T-0110 fix): a new tenant table is NOT covered until it is in `tests/isolation/src/registry.rs` — the
   db crate guard is not the CI `isolation` job. Run the isolation crate itself before claiming "isolation green".
   `db::migrations` enforces gapless numbering, so a migration can't be pre-renumbered past an unmerged PR.
@@ -232,6 +256,12 @@
   (when free) so no env var is needed; postgres:17 needs ~20 s to init — check `docker logs` for "ready to accept".
 - C:/dev/Datropix_HR-wt was blocked in the T-0107 session: worktrees go under C:/dev/Datropix_HR/.claude/worktrees/.
 
+- 2026-12-11 (T-0109): catalog guard S3 forbids runtime INSERT of `id` on tenant tables → a ciphertext cannot be
+  bound to a DB-generated row id before the insert; bind to stable skeleton fields instead. GCM: put the ciphertext
+  HEADER (format + version) into the AAD too — a pure-cipher test flipping every byte caught the unauthenticated
+  version byte. `UPDATE … SET x = x + 0 RETURNING` still takes a row lock: use SELECT for read paths.
+  aws-sdk-kms with `default-features = false` compiles without aws-lc/HTTP client on Windows. Bash: `( … )` groups and
+  `cd && … > file` are refused; use `--manifest-path` and redirect inside the worktree.
 - 2026-12-11 (T-0093): a crate's unit tests can use its own `test-util` module via a self dev-dependency.
   axum here has no `form` feature: parse form bodies with `url::form_urlencoded`. Session layer = `route_layer`
   INSIDE the documented-route guard (needs MatchedPath + AppState). Test layers that insert a Principal from outside
@@ -262,6 +292,9 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
+- T-0109 in REVIEW (claude-security + claude-qa + Owner sign-off; claude-db sign-off on 0013 + db test registry,
+  claude-qa on tests/isolation registry). If another 0013 migration merges first: renumber mine to the next free
+  number (file + AREA row + card). Answer findings on task/T-0109-secrets-crate.
 - T-0093 part 1 fix round 1 pushed 2026-12-12 (PR #246); next: re-review answers. Then part 2
   (back-channel endpoint outside the session layer + event-feed worker job via auth_idp_event_apply) on a branch
   stacked on part 1; part 3 (invites) after. When claude-db ships the sid door: `Store::revoke_session` reads it.
@@ -283,6 +316,10 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-12 — fix restore-drill on PR #247 (seed rows, seed data only, devops sign-off note), merge main, push.
+- 2026-12-11 — T-0109 secrets crate (card on orch/batch-25, PR #241), branch from main, do not touch
+  identity (T-0093 parallel), minimal shared-file edits, migration myself only if claude-db has no open migration
+  PR, push once, do not merge, reply in Arabic.
 - 2026-12-11 — T-0093 reduced by ADR-0017, deliver in parts (1 = BFF login + session + logout + CSRF; 2 = back-channel
   + event feed; 3 = invites), one PR per part, open PR for part 1 and stop; test against the T-0104 realm; push once,
   do not merge, do not edit BOARD.md, reply in Arabic.

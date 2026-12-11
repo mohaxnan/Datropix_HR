@@ -57,6 +57,38 @@ fn missing_database_url_stops_the_api_before_it_listens() {
     }
 }
 
+/// T-0109 guard (ADR-0013): the binary refuses the local dev key-encryption key in staging and
+/// production, before it listens (local/test acceptance: `config::tests`).
+#[test]
+fn the_local_kek_stops_the_api_in_staging_and_production() {
+    let url = "postgres://app_user:placeholder-password@127.0.0.1:1/datropix";
+    for app_env in ["production", "staging"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_api"));
+        let output = command
+            .env("APP_ENV", app_env)
+            .env("LOG_LEVEL", "info")
+            .env("API_BIND_ADDR", free_addr())
+            .env("DATABASE_URL", url)
+            .env("SECRETS_KEK", "local")
+            .env("SECRETS_LOCAL_KEK_FILE", "does-not-matter.key")
+            .output()
+            .expect("api binary runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success(),
+            "APP_ENV={app_env}: must refuse the local KEK"
+        );
+        assert!(
+            stderr.contains("SECRETS_KEK local is not allowed in staging or production"),
+            "APP_ENV={app_env}: unclear error: {stderr}"
+        );
+        assert!(
+            !String::from_utf8_lossy(&output.stdout).contains("api listening"),
+            "APP_ENV={app_env}: it must stop before binding"
+        );
+    }
+}
+
 #[test]
 fn an_invalid_database_url_is_rejected_without_echoing_it() {
     let output = run_api(

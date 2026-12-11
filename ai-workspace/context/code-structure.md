@@ -21,6 +21,7 @@ Last updated: 2026-12-07 by claude-db (T-0009; previous: claude-backend T-0010).
 | `crates/access` | 1 | Permission seam (T-0092): `Principal` (from authentication only), `Permission` codes, `AccessControl` (+ `Caller::require` inside the tenant tx), `DenyAll` default. Roles/scopes: T-0094 |
 | `crates/audit` | 1 | Append-only audit log (T-0092): `record` in the caller's `TenantTx` (changed fields only, credential deny-list), `list` with filters + keyset cursor, `security_alert.*` action category |
 | `crates/identity` | 1 | Empty until T-0093 (users, sessions, MFA) |
+| `crates/secrets` | 1 | Per-tenant data keys wrapped by a KEK (`LocalKek` dev/test, AWS KMS feature `aws-kms`), AES-256-GCM fields with AAD, blind index, rotation, crypto-shred; implements `audit::pii::PiiCipher` (T-0109, migration 0014) |
 | `crates/jobs` | 1 | Postgres job queue (T-0110, ADR-0010): `enqueue` / `upsert_schedule` / `publish` / `enqueue_external_write` in the caller's `TenantTx`; `Registry` + `Worker` (claim SKIP LOCKED, per-tenant run, backoff, dead-letter, heartbeat, stale recovery, graceful stop, system tasks). Migration 0013 |
 | `crates/tenancy` | 1 | Company profile (settings keys `company.*`), legal entities, typed settings registry (`current_settings`), feature flags (`is_enabled`); API services check permission first and audit in the same tx (T-0092) |
 

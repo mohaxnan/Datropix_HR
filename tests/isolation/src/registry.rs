@@ -117,6 +117,39 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             "INSERT INTO roles (tenant_id, code, name_ar, name_en) SELECT tenant_id, 'qa_' || tag, 'دور', marker FROM p"
         ),
     },
+    // T-0109: one active key per (tenant, purpose) → demote the active one first (a rotation), then
+    // insert the next version. Reading `d` in the INSERT forces the UPDATE to finish first (sibling
+    // CTE statements have no defined order otherwise). With B's id the UPDATE sees nothing (RLS) and
+    // WITH CHECK refuses the INSERT.
+    TenantTable {
+        name: "public.tenant_data_keys",
+        insert: with_params!(
+            ", d AS (UPDATE tenant_data_keys k SET status = 'decrypt_only' FROM p \
+                    WHERE k.tenant_id = p.tenant_id AND k.purpose = 'field_enc' AND k.status = 'active' RETURNING k.version) \
+             INSERT INTO tenant_data_keys (tenant_id, purpose, version, status, kek_id, wrapped_key) \
+             SELECT p.tenant_id, 'field_enc', \
+                    1 + coalesce((SELECT max(k.version) FROM tenant_data_keys k WHERE k.tenant_id = p.tenant_id), 0), \
+                    'active', coalesce((SELECT k.kek_ref FROM tenant_keks k WHERE k.tenant_id = p.tenant_id), 'qa-' || p.tag), \
+                    sha512(convert_to(p.marker, 'UTF8')) FROM p \
+             WHERE (SELECT count(*) FROM d) >= 0"
+        ),
+    },
+    // T-0109: written only through the secrets_* doors (no runtime INSERT: the own-tenant control
+    // expects 42501). One row per tenant, seeded by the owner.
+    TenantTable {
+        name: "public.tenant_keks",
+        insert: with_params!(
+            "INSERT INTO tenant_keks (tenant_id, kek_ref) SELECT tenant_id, 'qa-kek/' || tag FROM p"
+        ),
+    },
+    // T-0109: one active version per (tenant, name) → the name carries `p.tag`.
+    TenantTable {
+        name: "public.tenant_secrets",
+        insert: with_params!(
+            "INSERT INTO tenant_secrets (tenant_id, name, version, status, ciphertext) \
+             SELECT tenant_id, 'qa.' || tag, 1, 'active', sha512(convert_to(marker, 'UTF8')) FROM p"
+        ),
+    },
     TenantTable {
         name: "public.tenant_settings",
         insert: with_params!(

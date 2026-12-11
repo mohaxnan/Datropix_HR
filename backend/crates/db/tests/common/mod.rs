@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 14] = [
+pub const TENANT_TABLES: [TenantTable; 17] = [
     TenantTable {
         name: "audit_events",
         insert: "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type) \
@@ -85,6 +85,38 @@ pub const TENANT_TABLES: [TenantTable; 14] = [
     TenantTable {
         name: "roles",
         insert: "INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, 'fixture_role', 'دور', 'Fixture role')",
+    },
+    // T-0109: one active key per (tenant, purpose) → the fixture first demotes the active one (a
+    // rotation), then inserts the next version (reading `d` forces the UPDATE to run first). With B's
+    // tenant id the UPDATE sees nothing (RLS) and
+    // WITH CHECK refuses the INSERT.
+    TenantTable {
+        name: "tenant_data_keys",
+        insert: "WITH d AS (UPDATE tenant_data_keys SET status = 'decrypt_only' \
+                 WHERE tenant_id = $1 AND purpose = 'field_enc' AND status = 'active' RETURNING version) \
+                 INSERT INTO tenant_data_keys (tenant_id, purpose, version, status, kek_id, wrapped_key) \
+                 SELECT $1, 'field_enc', 1 + coalesce((SELECT max(version) FROM tenant_data_keys WHERE tenant_id = $1), 0), \
+                        'active', coalesce((SELECT kek_ref FROM tenant_keks WHERE tenant_id = $1), 'fixture-kek'), \
+                        sha512(convert_to($1::text, 'UTF8')) \
+                 WHERE (SELECT count(*) FROM d) >= 0",
+    },
+    // T-0109: written only through the secrets_* doors, so the runtime roles have no INSERT at all
+    // (the own-tenant control expects 42501, like user_memberships). One row per tenant.
+    TenantTable {
+        name: "tenant_keks",
+        insert: "INSERT INTO tenant_keks (tenant_id, kek_ref) VALUES ($1, 'fixture-kek/' || $2::text)",
+    },
+    // T-0109: one active version per (tenant, name) → revoke the active one first, then insert the
+    // next version (reading `d` forces the UPDATE to run first).
+    TenantTable {
+        name: "tenant_secrets",
+        insert: "WITH d AS (UPDATE tenant_secrets SET status = 'revoked', ciphertext = NULL, revoked_at = clock_timestamp() \
+                 WHERE tenant_id = $1 AND name = 'fixture.secret' AND status = 'active' RETURNING version) \
+                 INSERT INTO tenant_secrets (tenant_id, name, version, status, ciphertext) \
+                 SELECT $1, 'fixture.secret', 1 + coalesce((SELECT max(version) FROM tenant_secrets \
+                        WHERE tenant_id = $1 AND name = 'fixture.secret'), 0), \
+                        'active', sha512(convert_to($1::text, 'UTF8')) \
+                 WHERE (SELECT count(*) FROM d) >= 0",
     },
     TenantTable {
         name: "tenant_settings",
@@ -257,6 +289,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'platform.fixture.read' FROM roles WHERE code = 'owner'",
         "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type, after_data) \
          VALUES ($1, 'USER', $2, $3, 'platform.seed.create', 'seed', '{\"step\": 1}')",
+        "INSERT INTO tenant_keks (tenant_id, kek_ref) VALUES ($1, 'seed-kek')",
+        "INSERT INTO tenant_data_keys (tenant_id, purpose, version, status, kek_id, wrapped_key) \
+         VALUES ($1, 'blind_index', 1, 'active', 'seed-kek', sha512(convert_to('seed-' || $1::text, 'UTF8')))",
+        "INSERT INTO tenant_secrets (tenant_id, name, version, status, ciphertext) \
+         VALUES ($1, 'seed.secret', 1, 'active', sha512(convert_to('seed-secret-' || $1::text, 'UTF8')))",
         "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id) \
          VALUES ($1, 'seed-invitee-' || $1::text || '@example.test', ARRAY['owner'], \
                  sha256(convert_to('seed-invite-' || $1::text || $2::text, 'UTF8')), clock_timestamp() + interval '1 hour', $3)",
