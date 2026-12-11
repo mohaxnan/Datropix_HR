@@ -84,6 +84,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b118b-1 | T-0118b | leave carry-over cap | the cap is applied to every past service year with TODAY's setting value (lowering it is retroactive) | store the cap per year-end (snapshot) if the Owner wants it per year (claude-backend) |
 | b119-1 | T-0119 | today board lists | lists capped at 1000 rows; summary counts come from the capped lists | exact `count(*)` queries for the summary on very large companies (claude-backend) |
 | b119-2 | T-0119 | today alert schedule | the daily schedule is registered on a company's FIRST board call; a company that never opens the board gets no alerts | register it at tenant creation or from a worker system task (claude-backend) |
+| q121-1 | #291 | payroll demo | demo seeds one OWNER (tenant.admin); the requester can never decide, so in the demo the run he sends for approval cannot be approved | seed a second synthetic HR user (hr.admin) who sends; OWNER approves (claude-devops/backend) |
+| q121-2 | #291 | payroll GOSI rates | seeded new-law 0.5-pt yearly step-up: confirm which cohort (new vs legacy subscribers) and the rates (rows already `needs_verification`) | claude-research confirm before production; adjust seed rows |
+| q121-3 | #291 | payroll part month | absence/unpaid days use wage/30 while proration uses calendar days (31-day month, all-absent new joiner keeps weekend pay) | Owner/research confirm the rule; document it on the payslip |
+| q121-4 | #291/#290 | payroll demo walk-through | QA live demo run (browser: calculate → approve → lock → WPS) not done: local Docker engine unresponsive; lifecycle covered by `payroll_db.rs` in CI | run it with w121-2 once Docker is back (claude-qa) |
 | b119-3 | T-0119 | today TEAM scope | TEAM = employees under the caller's employee via `manager_id`; `access::Subject.managers` stops at the first manager without a user, so the two can differ in rare chains | one shared "team of" function in people used by both (claude-backend) |
 
 ## Log

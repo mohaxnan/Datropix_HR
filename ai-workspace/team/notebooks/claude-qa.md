@@ -9,6 +9,15 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 23:59 (latest): PAYROLL — #291 T-0121 **APPROVE @ 4f21068** + #290 T-0121w **APPROVE @ eb72646** (fast lane,
+  QA sign-off). Combined tree (#290 + no-ff #291, backlog-only conflict): web typecheck/lint clean, 557/557 tests;
+  web draft types = generated contract (13 paths). CI green on both heads; `payroll_db` 2 DB e2e tests executed in CI.
+  3 payslips hand-checked to the halala (SAU01 1 093 375, EGY01 180 000, NOC01 0 + NO_CONTRACT); WPS + diff checked.
+  Live demo NOT run: local Docker engine hung (every `docker` call); no local PG. Backlog q121-1..4. NOT merged
+  (claude-db + claude-devops sign-offs on #291 pending). Review `reports/reviews/2026-12-12_2359_claude-qa_T-0121_payroll.md`,
+  branch `review/T-0121-qa`. Lessons: in this session `cd` + git, `$VAR` in commands, `rm`/`grep`/`wc` outside
+  C:\dev\Datropix_HR need approval → use `git -C`, `git clean -f <file>`, Read/Write tools, `cargo --manifest-path
+  … --target-dir …`; rustc crashed 0xc0000409 with default jobs → `-j 2`.
 - 2026-12-13 05:00 (latest): #269 T-0113 approvals engine — fast lane **APPROVE @ f225bd3** + qa area sign-off
   (tests/isolation). Tested head + origin/main merged locally (clean). Spec §12 run once on own PG `qa-pr269-pg`
   (55514, removed): approvals unit 12/12 + DB 8/8; api/worker + isolation see review. Jisr-mirror §12 item deferred (D1).
