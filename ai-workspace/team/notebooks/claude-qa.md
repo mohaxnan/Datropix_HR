@@ -470,6 +470,11 @@
   Scripts: scratchpad mkcopy.mjs / mutate.mjs / liveprobe.mjs (session-only; recreate from the review file).
   Bash cannot run a .sh from scratchpad or a `until` loop with quotes (needs approval); `docker events --until 240s`
   works as a wait; the `compose up --wait` background task notifies when healthy.
+- 2026-12-11 (#232 delta @006aff6) → **APPROVE**: static 23/23, my static mutations 38/38 caught, live 27/27 on own
+  stack `qa-kct232d` (58591–58593 via the `KCT_*` knobs in the gitignored `.env`, removed), my live drift probes 10/10.
+  Nit N1: realm default-default/optional client scopes not covered by KC-8. Lessons: Keycloak MERGES
+  `authenticationFlowBindingOverrides` on client PUT — clear with `{browser: ""}`; `DELETE default-default-client-scopes/<id>`
+  also removes an OPTIONAL default. Check `docker ps` for port owners first (devops ran `devops-kct232r3` on 58481/2).
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
@@ -483,6 +488,8 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+00000. (2026-12-11) PR #232 (T-0104) delta @006aff6: **APPROVE** (record `2026-12-11_1400_claude-qa_PR232_T-0104-delta.md`).
+   Not merged: Owner §7 + claude-devops re-check; AC3 (CI job) open → card stays in review/.
 0000. (2026-12-13) PR #226 (T-0091) delta @2dd99a9: **APPROVE** (record `2026-12-13_0400_claude-qa_PR226_T-0091-delta.md`).
    Merge only after Owner §7 + security re-check + backend/devops sign-offs on the current head. My follow-up (T-0041):
    replace the privilege-derived positive control (sql2 + db isolation.rs) with an explicit no-INSERT allow-list (N2).
