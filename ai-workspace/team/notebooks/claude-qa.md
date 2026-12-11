@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 (latest): #224 T-0103 delta re-check **APPROVE @ 5b20686** (docs only, finding 1 fixed; security sign-off
+  @ b1885a1 kept — docs delta records its own items) → ci-gate green (21/21) → **merged 6cad3cb** (noreply). Card still
+  in review/ → orch to done + open devops P2/P3 follow-up card wired with issue 0230 to activation. Records PR from
+  `records/claude-qa-pr224-recheck` (not merged by me). Lesson: PowerShell tool refuses `gh`/`git` lines here → use
+  Bash with `git -C <path>` (no `cd`, no shell vars).
 - 2026-12-11 09:00: #235 orch batch 24 (docs) **APPROVE @ 1da3771** + merged `fcf9454` (no-ff, noreply) onto main
   after #226/#236/#237 (trial merge clean). Review `reports/reviews/2026-12-11_0900_claude-qa_PR235_orch-batch-24.md`;
   N1–N3 to orch (add #226 sign-off to STATUS #32 + T-0091 card → done; QA #226 delta N3 event-feed note → T-0093).
