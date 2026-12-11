@@ -44,6 +44,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | w113b-2 | T-0113b | web approvals + people | `FormDialog` / `Badge` duplicated per module; main chunk 491.5 / 500 kB | move to `components/common`, watch the budget |
 | w113b-3 | T-0113b | web approvals | Not built: bulk approve, request-type form/test tabs, mirrored (Jisr) requests | when the API supports them (spec §6–§8) |
 | d269-3 | #269 | approval_requests status trigger | frozen identity omits `entity_ref`, `subject_membership_id`, `chain_id` on terminal rows (grant allows UPDATE of chain_id/steps after APPROVED) | freeze all columns except `updated_at` once status is terminal |
+| q275-1 | #275 | leave API tests | no committed HTTP-level test of submit → manager → HR → decision job → balance (+ self-approve / step-skip / cross-tenant probes); only crate-level DB tests | add an `api` integration test (template in review 2026-12-11_2145_claude-qa_T-0118) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
