@@ -1,0 +1,64 @@
+import type { DependencyList } from 'react';
+import { useCallback, useState } from 'react';
+import { type ApiFailure, type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
+
+type Page<T> = { items: T[]; page: { has_more: boolean; next_cursor?: string | null } };
+
+/**
+ * A cursor-paged list: the first page through `useApiLoad` (loading / failed / ready), then
+ * "show more" appends the next pages. `replace` / `remove` update rows after a save without a refetch.
+ */
+export function usePaged<T>(load: (cursor?: string) => Promise<ClientResult<Page<T>>>, deps: DependencyList) {
+  const first = useApiLoad(() => load(), deps);
+  const [more, setMore] = useState<{ items: T[]; cursor: string | null; hasMore: boolean } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailure, setMoreFailure] = useState<ApiFailure | null>(null);
+  const [edits, setEdits] = useState<{ map: (items: T[]) => T[] } | null>(null);
+
+  // A new first page (reload / inputs changed) starts over.
+  const [seen, setSeen] = useState(first.state);
+  if (seen !== first.state) {
+    setSeen(first.state);
+    setMore(null);
+    setEdits(null);
+    setMoreFailure(null);
+  }
+
+  const base = first.state.status === 'ready' ? [...first.state.data.items, ...(more?.items ?? [])] : [];
+  const items = edits ? edits.map(base) : base;
+  const hasMore = more ? more.hasMore : first.state.status === 'ready' && first.state.data.page.has_more;
+  const cursor = more ? more.cursor : first.state.status === 'ready' ? (first.state.data.page.next_cursor ?? null) : null;
+
+  const loadMore = useCallback(async () => {
+    if (!cursor) return;
+    setLoadingMore(true);
+    setMoreFailure(null);
+    const outcome = await callApi(() => load(cursor));
+    setLoadingMore(false);
+    if (!outcome.ok) {
+      setMoreFailure(outcome.failure);
+      return;
+    }
+    setMore((prev) => ({
+      items: [...(prev?.items ?? []), ...outcome.data.items],
+      cursor: outcome.data.page.next_cursor ?? null,
+      hasMore: outcome.data.page.has_more,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` follows the caller's deps
+  }, [cursor, ...deps]);
+
+  const update = useCallback((map: (items: T[]) => T[]) => {
+    setEdits((prev) => ({ map: (items: T[]) => map(prev ? prev.map(items) : items) }));
+  }, []);
+
+  return {
+    state: first.state,
+    reload: first.reload,
+    items,
+    hasMore,
+    loadMore,
+    loadingMore,
+    moreFailure,
+    update,
+  };
+}

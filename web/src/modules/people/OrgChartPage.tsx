@@ -1,12 +1,16 @@
-import { ChevronDownIcon, NetworkIcon, UsersIcon } from 'lucide-react';
+import { ChevronDownIcon, NetworkIcon, PencilIcon, PlusIcon, UsersIcon } from 'lucide-react';
 import { useState } from 'react';
 import { usePeopleTranslation } from './usePeopleTranslation';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { OrgUnitDialog } from './OrgDialogs';
 import { peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
 import type { OrgUnit } from './peopleTypes';
@@ -32,15 +36,37 @@ export function buildOrgTree(units: readonly OrgUnit[]): OrgNode[] {
   return roots;
 }
 
+/** What the unit dialog is doing: add (optionally under a parent) or edit. */
+type UnitEdit = { unit: OrgUnit | null; parentId?: string };
+
 /** `/people/org` — departments as an expandable tree (a native `<ul>` tree with disclosure buttons). */
 export function OrgChartPage() {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
+  const { can } = usePermissions();
   const { state, reload } = useApiLoad(() => peopleApi.listOrgUnits(client), [client]);
+  const [editing, setEditing] = useState<UnitEdit | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const mayWrite = can(PERMISSION.employeeWrite);
+  const units = state.status === 'ready' ? state.data.items : [];
+
+  const addButton = mayWrite ? (
+    <Button onClick={() => setEditing({ unit: null })}>
+      <PlusIcon aria-hidden="true" />
+      {t('orgForm.addUnit')}
+    </Button>
+  ) : null;
 
   return (
     <>
-      <PageHeader title={t('org.title')} subtitle={t('org.subtitle')} />
+      <PageHeader title={t('org.title')} subtitle={t('org.subtitle')} actions={state.status === 'ready' ? addButton : null} />
+      <div role="status" aria-live="polite">
+        {notice ? (
+          <InlineMessage tone="success" className="mb-4">
+            {notice}
+          </InlineMessage>
+        ) : null}
+      </div>
       {state.status === 'loading' ? (
         <LoadingState lines={5} />
       ) : state.status === 'failed' ? (
@@ -50,15 +76,28 @@ export function OrgChartPage() {
       ) : (
         <ul aria-label={t('org.tree')} className="flex flex-col gap-2">
           {buildOrgTree(state.data.items).map((node) => (
-            <OrgBranch key={node.unit.id} node={node} depth={0} />
+            <OrgBranch key={node.unit.id} node={node} depth={0} onEdit={mayWrite ? setEditing : null} />
           ))}
         </ul>
       )}
+      {editing ? (
+        <OrgUnitDialog
+          unit={editing.unit}
+          parentId={editing.parentId}
+          units={units}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setNotice(t(editing.unit ? 'orgForm.unitUpdated' : 'orgForm.unitCreated'));
+            setEditing(null);
+            reload();
+          }}
+        />
+      ) : null}
     </>
   );
 }
 
-function OrgBranch({ node, depth }: { node: OrgNode; depth: number }) {
+function OrgBranch({ node, depth, onEdit }: { node: OrgNode; depth: number; onEdit: ((edit: UnitEdit) => void) | null }) {
   const { t } = usePeopleTranslation();
   const { pick, other, otherLang } = useBilingual();
   const [open, setOpen] = useState(depth < 2);
@@ -96,11 +135,25 @@ function OrgBranch({ node, depth }: { node: OrgNode; depth: number }) {
           <span aria-hidden="true">{t('org.employees', { n: node.unit.active_employee_count })}</span>
           <span className="sr-only">{t('org.showEmployees', { name })}</span>
         </Link>
+        {onEdit ? (
+          <div className="flex gap-1">
+            <Button variant="ghost" size="sm" onClick={() => onEdit({ unit: null, parentId: node.unit.id })}>
+              <PlusIcon aria-hidden="true" />
+              <span aria-hidden="true">{t('orgForm.addChild')}</span>
+              <span className="sr-only">{t('orgForm.addChildOf', { name })}</span>
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => onEdit({ unit: node.unit })}>
+              <PencilIcon aria-hidden="true" />
+              <span aria-hidden="true">{t('common.edit')}</span>
+              <span className="sr-only">{t('orgForm.editNamed', { name })}</span>
+            </Button>
+          </div>
+        ) : null}
       </div>
       {hasChildren && open ? (
         <ul id={childrenId} className="flex flex-col gap-2 border-s-2 border-border ps-6">
           {node.children.map((child) => (
-            <OrgBranch key={child.unit.id} node={child} depth={depth + 1} />
+            <OrgBranch key={child.unit.id} node={child} depth={depth + 1} onEdit={onEdit} />
           ))}
         </ul>
       ) : null}

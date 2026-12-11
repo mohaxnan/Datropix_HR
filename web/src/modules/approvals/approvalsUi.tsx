@@ -1,0 +1,331 @@
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CircleMinusIcon,
+  CircleXIcon,
+  ClockIcon,
+  type LucideIcon,
+  Undo2Icon,
+} from 'lucide-react';
+import { type FormEvent, type ReactNode, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { currentLocale } from '@/app/i18n';
+import { SaveFailureMessage } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
+import { InlineMessage } from '@/components/ui/field';
+import type { ApiFailure } from '@/lib/apiResult';
+import { cn } from '@/lib/utils';
+import { useOptionalSession } from '@/modules/auth/session';
+import { shortRef } from './approvalsForms';
+import type { RequestStatus, RoleView, StepSpec } from './approvalsTypes';
+import { useApprovalsTranslation } from './useApprovalsTranslation';
+
+export const thClasses = 'px-4 py-3 text-start font-medium';
+export const tdClasses = 'px-4 py-3 text-start align-top';
+
+/** The membership the signed-in user acts as (null before the session is known, e.g. in isolated tests). */
+export function useMyMembershipId(): string | null {
+  const session = useOptionalSession();
+  return session?.state.status === 'signed-in' ? session.state.session.membership_id : null;
+}
+
+/**
+ * How a membership is shown. The approvals API carries membership ids only (names come with the
+ * identity directory, T-0096) → "You" for the signed-in user, else a short reference.
+ */
+export function useMemberLabel() {
+  const { t } = useApprovalsTranslation();
+  const me = useMyMembershipId();
+  return (id: string | null | undefined): string => {
+    if (!id) return t('common.system');
+    if (me && id === me) return t('common.you');
+    return t('common.member', { ref: shortRef(id) });
+  };
+}
+
+/** Picks the Arabic or English value for the active language. */
+export function usePick() {
+  const { i18n } = useTranslation();
+  const locale = currentLocale(i18n);
+  return (ar: string, en: string) => (locale === 'ar' ? ar || en : en || ar);
+}
+
+type Tone = 'success' | 'warning' | 'danger' | 'muted' | 'info';
+
+const toneClasses: Record<Tone, string> = {
+  success: 'border-success-border bg-success-bg text-success-fg',
+  warning: 'border-warning-border bg-warning-bg text-warning-fg',
+  danger: 'border-danger-border bg-danger-bg text-danger-fg',
+  info: 'border-info-border bg-info-bg text-info-fg',
+  muted: 'border-border bg-muted text-muted-foreground',
+};
+
+/** A badge = icon SHAPE + text (never colour alone, WCAG 1.4.1). */
+export function Badge({ tone, icon: Icon, children }: { tone: Tone; icon: LucideIcon; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-badge border px-2 py-0.5 text-xs font-medium',
+        toneClasses[tone],
+      )}
+    >
+      <Icon className="size-3.5" aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+const STATUS_LOOK: Record<RequestStatus, { tone: Tone; icon: LucideIcon }> = {
+  IN_APPROVAL: { tone: 'info', icon: ClockIcon },
+  APPROVED: { tone: 'success', icon: CircleCheckIcon },
+  REJECTED: { tone: 'danger', icon: CircleXIcon },
+  RETURNED: { tone: 'warning', icon: Undo2Icon },
+  CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
+};
+
+export function StatusBadge({ status }: { status: RequestStatus }) {
+  const { t } = useApprovalsTranslation();
+  const look = STATUS_LOOK[status] ?? STATUS_LOOK.IN_APPROVAL;
+  return (
+    <Badge tone={look.tone} icon={look.icon}>
+      {t(`status.${status}`)}
+    </Badge>
+  );
+}
+
+export function OverdueBadge() {
+  const { t } = useApprovalsTranslation();
+  return (
+    <Badge tone="danger" icon={CircleAlertIcon}>
+      {t('detail.overdue')}
+    </Badge>
+  );
+}
+
+/** True when a step's due time has passed. */
+export function isOverdue(dueAt: string | null | undefined, now: number = Date.now()): boolean {
+  return !!dueAt && Date.parse(dueAt) < now;
+}
+
+/** "Direct manager", "Role: HR admin", "User #1A2B3C4D"… for a chain step. */
+export function useStepActorLabel(roles?: readonly RoleView[] | null) {
+  const { t } = useApprovalsTranslation();
+  const member = useMemberLabel();
+  const pick = usePick();
+  return (step: StepSpec): string => {
+    switch (step.actor) {
+      case 'PERSON':
+        return member(step.membership_id);
+      case 'ROLE': {
+        const role = roles?.find((r) => r.code === step.role_code);
+        return t('actor.roleNamed', { role: role ? pick(role.name_ar, role.name_en) : (step.role_code ?? '') });
+      }
+      case 'DIRECT_MANAGER':
+        return (step.manager_level ?? 1) >= 3
+          ? t('actor.DIRECT_MANAGER_3')
+          : (step.manager_level ?? 1) === 2
+            ? t('actor.DIRECT_MANAGER_2')
+            : t('actor.DIRECT_MANAGER');
+      default:
+        return t('actor.DEPARTMENT_HEAD');
+    }
+  };
+}
+
+/** "—" for a missing value, read out as "Not set". */
+export function NotSet() {
+  const { t } = useApprovalsTranslation();
+  return (
+    <span className="text-muted-foreground">
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">{t('common.notSet')}</span>
+    </span>
+  );
+}
+
+/** A code / reference shown left-to-right inside Arabic text. */
+export function Ltr({ children }: { children: ReactNode }) {
+  return (
+    <bdi dir="ltr" className="font-mono tabular-nums">
+      {children}
+    </bdi>
+  );
+}
+
+/** A polite live region for "saved" / "decided" confirmations. */
+export function Notice({ text }: { text: string | null }) {
+  return (
+    <div role="status" aria-live="polite">
+      {text ? (
+        <InlineMessage tone="success" className="mb-4">
+          {text}
+        </InlineMessage>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The shell of every approvals form dialog: title, error summary or save failure, fields,
+ * Save / Cancel. Closing is blocked while saving. After a failed check, focus moves to the first
+ * invalid field. `wide` = the drawer layout (chain editor).
+ */
+export function FormDialog({
+  title,
+  description,
+  saving,
+  failure,
+  hasErrors,
+  onClose,
+  onSubmit,
+  submitLabel,
+  submitVariant = 'default',
+  wide = false,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  saving: boolean;
+  failure: ApiFailure | null;
+  hasErrors: boolean;
+  onClose: () => void;
+  /** Returns true when the form had errors (focus then moves to the first one). */
+  onSubmit: () => Promise<boolean> | boolean;
+  submitLabel?: string;
+  submitVariant?: 'default' | 'destructive';
+  wide?: boolean;
+  children?: ReactNode;
+}) {
+  const { t } = useApprovalsTranslation();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const invalid = await onSubmit();
+    if (invalid) {
+      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => (!open && !saving ? onClose() : undefined)}>
+      <DialogContent closeLabel={t('common.close')} className={wide ? 'max-w-3xl' : undefined}>
+        <DialogTitle>{title}</DialogTitle>
+        {description ? <DialogDescription>{description}</DialogDescription> : null}
+        <form ref={formRef} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+          {hasErrors ? (
+            <InlineMessage tone="danger" role="alert">
+              {t('form.summary')}
+            </InlineMessage>
+          ) : failure ? (
+            <SaveFailureMessage failure={failure} />
+          ) : null}
+          {children}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" variant={submitVariant} disabled={saving}>
+              {saving ? t('common.saving') : (submitLabel ?? t('common.save'))}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** "Show more" under a cursor-paged table (with the failure of the last attempt, if any). */
+export function LoadMore({
+  hasMore,
+  loading,
+  failure,
+  onClick,
+}: {
+  hasMore: boolean;
+  loading: boolean;
+  failure: ApiFailure | null;
+  onClick: () => void;
+}) {
+  const { t } = useApprovalsTranslation();
+  if (!hasMore) return null;
+  return (
+    <div className="mt-4 flex flex-col items-center gap-2">
+      {failure ? <SaveFailureMessage failure={failure} /> : null}
+      <Button type="button" variant="outline" onClick={onClick} disabled={loading}>
+        {loading ? t('common.loadingMore') : t('common.loadMore')}
+      </Button>
+    </div>
+  );
+}
+
+/** A table in a focusable, labelled scroll region (narrow screens scroll the table, not the page). */
+export function TableRegion({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div
+      className="overflow-x-auto rounded-card border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Tabs as a row of buttons with `aria-pressed` (simple filters over one list, not separate panels). */
+export function FilterTabs<K extends string>({
+  label,
+  tabs,
+  value,
+  onChange,
+}: {
+  label: string;
+  tabs: ReadonlyArray<{ key: K; label: string }>;
+  value: K;
+  onChange: (key: K) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="mb-4 flex flex-wrap gap-2">
+      {tabs.map((tab) => (
+        <Button
+          key={tab.key}
+          type="button"
+          size="sm"
+          variant={tab.key === value ? 'secondary' : 'ghost'}
+          aria-pressed={tab.key === value}
+          onClick={() => onChange(tab.key)}
+        >
+          {tab.label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+/** A labelled on/off checkbox row. */
+export function CheckboxField({
+  label,
+  checked,
+  onChange,
+  name,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  name: string;
+}) {
+  return (
+    <label className="flex min-h-(--control-height) items-center gap-2 text-sm font-medium">
+      <input
+        type="checkbox"
+        name={name}
+        className="size-4 accent-primary"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      {label}
+    </label>
+  );
+}

@@ -1,0 +1,471 @@
+import { daysBetween } from '@datropix/date-utils';
+import { toLatinDigits } from '@/lib/digits';
+import type {
+  Chain,
+  ChainInput,
+  Facts,
+  OnTimeout,
+  RequestType,
+  RequestTypeInput,
+  StepActor,
+  StepSpec,
+  SubmitMode,
+} from './approvalsTypes';
+import { asApiObject } from './approvalsTypes';
+
+/**
+ * Form models and checks for the approvals screens. They mirror the server's rules (T-0113:
+ * `config.rs`, `chain.rs`, `condition.rs`) so most mistakes are caught before saving; the server
+ * still checks everything and its field errors are mapped back with `serverFieldErrors`.
+ */
+
+export const NAME_MAX = 200;
+export const COMMENT_MAX = 2000;
+export const MAX_STEPS = 20;
+export const MAX_SLA_DAYS = 90;
+export const MAX_PRIORITY = 10_000;
+export const MAX_DELEGATION_DAYS = 366;
+export const MAX_FACTS = 50;
+export const MAX_FACT_TEXT = 200;
+
+const CODE_PATTERN = /^[a-z][a-z0-9_.]{0,62}$/;
+const FACT_KEY_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
+const FIELD_PATTERN = /^(request|employee)\.[a-z][a-z0-9_]{0,62}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const INTEGER_PATTERN = /^-?[0-9]{1,15}$/;
+
+const REQUIRED = 'approvals:form.required';
+const TOO_LONG = 'approvals:form.tooLong';
+const INVALID = 'approvals:form.invalid';
+
+export type Errors<K extends string> = Partial<Record<K, string>>;
+
+export function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value.trim());
+}
+
+/**
+ * A short, readable reference for a record id (no request numbers in the API yet). The LAST 8 hex
+ * digits: time-ordered ids (UUIDv7) share their first digits for records made close together.
+ */
+export function shortRef(id: string): string {
+  return `#${id.replace(/-/g, '').slice(-8).toUpperCase()}`;
+}
+
+function nameError(value: string): string | undefined {
+  const text = value.trim();
+  if (!text) return REQUIRED;
+  if (text.length > NAME_MAX) return TOO_LONG;
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fact values (submit facts, condition values): integer | true/false | text.
+
+/** Typed text → a fact scalar: whole numbers become integers, `true`/`false` booleans, else text. */
+export function parseScalar(raw: string): string | number | boolean {
+  const text = toLatinDigits(raw.trim());
+  if (INTEGER_PATTERN.test(text)) return Number(text);
+  if (text === 'true') return true;
+  if (text === 'false') return false;
+  return raw.trim();
+}
+
+export function formatScalar(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+export interface FactRow {
+  name: string;
+  value: string;
+}
+
+export type FactRowErrors = Array<{ name?: string; value?: string }>;
+
+export function factsToRows(facts: Record<string, unknown> | null | undefined): FactRow[] {
+  return Object.entries(facts ?? {}).map(([name, value]) => ({ name, value: formatScalar(value) }));
+}
+
+/** Rows → facts (empty rows dropped) and per-row errors. */
+export function rowsToFacts(rows: readonly FactRow[]): { facts: Facts; errors: FactRowErrors; hasErrors: boolean } {
+  const facts: Facts = {};
+  const errors: FactRowErrors = rows.map(() => ({}));
+  const seen = new Set<string>();
+  let hasErrors = false;
+  rows.forEach((row, index) => {
+    const name = row.name.trim();
+    const value = row.value.trim();
+    if (!name && !value) return;
+    const error = errors[index]!;
+    if (!FACT_KEY_PATTERN.test(name)) error.name = 'approvals:submit.factNameInvalid';
+    else if (seen.has(name)) error.name = 'approvals:submit.factDuplicate';
+    if (!value) error.value = REQUIRED;
+    else if (value.length > MAX_FACT_TEXT) error.value = TOO_LONG;
+    if (error.name || error.value) {
+      hasErrors = true;
+      return;
+    }
+    seen.add(name);
+    facts[name] = parseScalar(value);
+  });
+  return { facts, errors, hasErrors };
+}
+
+export function commentError(comment: string, required: boolean): string | undefined {
+  const text = comment.trim();
+  if (required && !text) return REQUIRED;
+  if (text.length > COMMENT_MAX) return 'approvals:form.commentTooLong';
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Request types.
+
+export interface TypeValues {
+  code: string;
+  name_ar: string;
+  name_en: string;
+  submit_mode: SubmitMode;
+  enabled: boolean;
+}
+export type TypeErrors = Errors<'code' | 'name_ar' | 'name_en' | 'submit_mode'>;
+
+export function typeValues(type: RequestType | null): TypeValues {
+  return type
+    ? { code: type.code, name_ar: type.name_ar, name_en: type.name_en, submit_mode: type.submit_mode, enabled: type.enabled }
+    : { code: '', name_ar: '', name_en: '', submit_mode: 'SELF', enabled: true };
+}
+
+export function validateType(values: TypeValues, isNew: boolean): TypeErrors {
+  const errors: TypeErrors = {};
+  if (isNew) {
+    const code = values.code.trim();
+    if (!code) errors.code = REQUIRED;
+    else if (!CODE_PATTERN.test(code)) errors.code = 'approvals:types.codeInvalid';
+  }
+  const ar = nameError(values.name_ar);
+  if (ar) errors.name_ar = ar;
+  const en = nameError(values.name_en);
+  if (en) errors.name_en = en;
+  return errors;
+}
+
+export function toTypeInput(values: TypeValues): RequestTypeInput {
+  return {
+    code: values.code.trim(),
+    name_ar: values.name_ar.trim(),
+    name_en: values.name_en.trim(),
+    submit_mode: values.submit_mode,
+    enabled: values.enabled,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chain conditions: the editor handles ONE level (all AND or all OR) of `{field, op, value}` rows
+// (ux/05-approvals.md §2). A deeper condition from the API is kept as-is and shown read-only.
+
+export const CONDITION_OPS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in', 'is_set', 'is_not_set'] as const;
+export type ConditionOp = (typeof CONDITION_OPS)[number];
+const LIST_OPS: ReadonlySet<ConditionOp> = new Set(['in', 'not_in']);
+const NO_VALUE_OPS: ReadonlySet<ConditionOp> = new Set(['is_set', 'is_not_set']);
+const ORDER_OPS: ReadonlySet<ConditionOp> = new Set(['gt', 'gte', 'lt', 'lte']);
+
+export function opTakesValue(op: ConditionOp): boolean {
+  return !NO_VALUE_OPS.has(op);
+}
+
+export interface ConditionRow {
+  field: string;
+  op: ConditionOp;
+  value: string;
+}
+
+export type ConditionModel =
+  | { kind: 'simple'; join: 'all' | 'any'; rows: ConditionRow[] }
+  /** Nested groups the simple editor can't show: kept unchanged unless the user replaces it. */
+  | { kind: 'complex'; raw: Record<string, unknown> };
+
+type Leaf = { field: string; op: string; value?: unknown };
+
+function isLeaf(value: unknown): value is Leaf {
+  return !!value && typeof value === 'object' && typeof (value as Leaf).field === 'string' && typeof (value as Leaf).op === 'string';
+}
+
+function leafToRow(leaf: Leaf): ConditionRow | null {
+  if (!(CONDITION_OPS as readonly string[]).includes(leaf.op)) return null;
+  const op = leaf.op as ConditionOp;
+  const value = NO_VALUE_OPS.has(op)
+    ? ''
+    : Array.isArray(leaf.value)
+      ? leaf.value.map(formatScalar).join(', ')
+      : formatScalar(leaf.value);
+  return { field: leaf.field, op, value };
+}
+
+/** API condition (or null) → editor model. */
+export function conditionModel(condition: Record<string, unknown> | null | undefined): ConditionModel {
+  if (!condition) return { kind: 'simple', join: 'all', rows: [] };
+  if (isLeaf(condition)) {
+    const row = leafToRow(condition);
+    return row ? { kind: 'simple', join: 'all', rows: [row] } : { kind: 'complex', raw: condition };
+  }
+  const keys = Object.keys(condition);
+  const join = keys.length === 1 && (keys[0] === 'all' || keys[0] === 'any') ? (keys[0] as 'all' | 'any') : null;
+  const items = join ? (condition[join] as unknown) : null;
+  if (join && Array.isArray(items) && items.every(isLeaf)) {
+    const rows = items.map(leafToRow);
+    if (rows.every((row): row is ConditionRow => row !== null)) return { kind: 'simple', join, rows };
+  }
+  return { kind: 'complex', raw: condition };
+}
+
+export type ConditionRowErrors = Array<{ field?: string; value?: string }>;
+
+function rowValue(row: ConditionRow): { value?: unknown; error?: string } {
+  if (NO_VALUE_OPS.has(row.op)) return {};
+  const text = row.value.trim();
+  if (!text) return { error: REQUIRED };
+  if (LIST_OPS.has(row.op)) {
+    const parts = text.split(/[,،]/).map((part) => part.trim()).filter(Boolean);
+    if (parts.length === 0) return { error: REQUIRED };
+    if (parts.length > 100 || parts.some((part) => part.length > MAX_FACT_TEXT)) return { error: INVALID };
+    return { value: parts.map(parseScalar) };
+  }
+  if (text.length > MAX_FACT_TEXT) return { error: TOO_LONG };
+  const value = parseScalar(text);
+  if (ORDER_OPS.has(row.op) && typeof value === 'boolean') return { error: 'approvals:chains.valueNumber' };
+  return { value };
+}
+
+/** Editor model → API condition (null = no condition) with per-row errors. */
+export function toCondition(model: ConditionModel): {
+  condition: Record<string, unknown> | null;
+  errors: ConditionRowErrors;
+  hasErrors: boolean;
+} {
+  if (model.kind === 'complex') return { condition: model.raw, errors: [], hasErrors: false };
+  let hasErrors = false;
+  const leaves: Leaf[] = [];
+  const errors: ConditionRowErrors = model.rows.map((row) => {
+    const error: { field?: string; value?: string } = {};
+    const field = row.field.trim();
+    if (!FIELD_PATTERN.test(field)) error.field = field ? 'approvals:chains.fieldInvalid' : REQUIRED;
+    const { value, error: valueError } = rowValue(row);
+    if (valueError) error.value = valueError;
+    if (error.field || error.value) hasErrors = true;
+    else leaves.push(NO_VALUE_OPS.has(row.op) ? { field, op: row.op } : { field, op: row.op, value });
+    return error;
+  });
+  if (hasErrors || leaves.length === 0) return { condition: null, errors, hasErrors };
+  return { condition: { [model.join]: leaves }, errors, hasErrors };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chain steps.
+
+export interface StepValues {
+  actor: StepActor;
+  membership_id: string;
+  role_code: string;
+  manager_level: string;
+  sla_days: string;
+  on_timeout: OnTimeout;
+}
+export type StepErrors = Errors<'membership_id' | 'role_code' | 'manager_level' | 'sla_days'>;
+
+export function newStep(): StepValues {
+  return { actor: 'DIRECT_MANAGER', membership_id: '', role_code: '', manager_level: '1', sla_days: '2', on_timeout: 'ESCALATE' };
+}
+
+export function stepValues(step: StepSpec): StepValues {
+  return {
+    actor: step.actor,
+    membership_id: step.membership_id ?? '',
+    role_code: step.role_code ?? '',
+    manager_level: String(step.manager_level ?? 1),
+    sla_days: String(step.sla_days),
+    on_timeout: step.on_timeout,
+  };
+}
+
+function intIn(text: string, min: number, max: number): number | null {
+  const latin = toLatinDigits(text.trim());
+  if (!/^[0-9]{1,6}$/.test(latin)) return null;
+  const value = Number(latin);
+  return value >= min && value <= max ? value : null;
+}
+
+const ROLE_PATTERN = /^[a-z][a-z0-9_.]{0,62}$/;
+
+export function validateStep(step: StepValues): StepErrors {
+  const errors: StepErrors = {};
+  if (step.actor === 'PERSON') {
+    if (!step.membership_id.trim()) errors.membership_id = REQUIRED;
+    else if (!isUuid(step.membership_id)) errors.membership_id = 'approvals:picker.uuidInvalid';
+  }
+  if (step.actor === 'ROLE') {
+    if (!step.role_code.trim()) errors.role_code = REQUIRED;
+    else if (!ROLE_PATTERN.test(step.role_code.trim())) errors.role_code = 'approvals:picker.roleInvalid';
+  }
+  if (step.actor === 'DIRECT_MANAGER' && intIn(step.manager_level, 1, 3) === null) errors.manager_level = INVALID;
+  if (intIn(step.sla_days, 0, MAX_SLA_DAYS) === null) errors.sla_days = 'approvals:chains.slaInvalid';
+  return errors;
+}
+
+/** Only the fields that belong to the actor are sent (the server refuses the others). */
+export function toStepSpec(step: StepValues): StepSpec {
+  const spec: StepSpec = {
+    actor: step.actor,
+    sla_days: intIn(step.sla_days, 0, MAX_SLA_DAYS) ?? 0,
+    on_timeout: step.on_timeout,
+  };
+  if (step.actor === 'PERSON') spec.membership_id = step.membership_id.trim().toLowerCase();
+  if (step.actor === 'ROLE') spec.role_code = step.role_code.trim();
+  if (step.actor === 'DIRECT_MANAGER') spec.manager_level = intIn(step.manager_level, 1, 3) ?? 1;
+  return spec;
+}
+
+/** Moves the item at `from` by `delta` (−1 earlier, +1 later); out of range → unchanged. */
+export function moveItem<T>(items: readonly T[], from: number, delta: -1 | 1): T[] {
+  const to = from + delta;
+  if (to < 0 || to >= items.length) return [...items];
+  const next = [...items];
+  [next[from], next[to]] = [next[to]!, next[from]!];
+  return next;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chains.
+
+export interface ChainValues {
+  name: string;
+  priority: string;
+  active: boolean;
+  condition: ConditionModel;
+  steps: StepValues[];
+}
+
+export interface ChainErrors {
+  name?: string;
+  priority?: string;
+  steps?: string;
+  conditionRows: ConditionRowErrors;
+  stepErrors: StepErrors[];
+}
+
+/** New chains default to a priority above every existing one, so they are tried first. */
+export function chainValues(chain: Chain | null, existing: readonly Chain[] = []): ChainValues {
+  if (chain) {
+    return {
+      name: chain.name,
+      priority: String(chain.priority),
+      active: chain.active,
+      condition: conditionModel(chain.condition as Record<string, unknown> | null),
+      steps: chain.steps.map(stepValues),
+    };
+  }
+  const top = existing.reduce((max, c) => Math.max(max, c.priority), 0);
+  return {
+    name: '',
+    priority: String(existing.length === 0 ? 100 : Math.min(top + 10, MAX_PRIORITY)),
+    active: true,
+    condition: { kind: 'simple', join: 'all', rows: [] },
+    steps: [newStep()],
+  };
+}
+
+export function chainHasErrors(errors: ChainErrors): boolean {
+  return (
+    !!errors.name ||
+    !!errors.priority ||
+    !!errors.steps ||
+    errors.conditionRows.some((row) => row.field || row.value) ||
+    errors.stepErrors.some((step) => Object.values(step).some(Boolean))
+  );
+}
+
+export function validateChain(values: ChainValues): { errors: ChainErrors; input: ChainInput | null } {
+  const errors: ChainErrors = { conditionRows: [], stepErrors: [] };
+  const name = nameError(values.name);
+  if (name) errors.name = name;
+  const priority = intIn(values.priority, 0, MAX_PRIORITY);
+  if (priority === null) errors.priority = 'approvals:chains.priorityInvalid';
+  if (values.steps.length === 0) errors.steps = 'approvals:chains.needStep';
+  else if (values.steps.length > MAX_STEPS) errors.steps = 'approvals:chains.tooManySteps';
+  const condition = toCondition(values.condition);
+  errors.conditionRows = condition.errors;
+  errors.stepErrors = values.steps.map(validateStep);
+  if (chainHasErrors(errors) || priority === null) return { errors, input: null };
+  return {
+    errors,
+    input: {
+      name: values.name.trim(),
+      priority,
+      active: values.active,
+      condition: condition.condition ? asApiObject(condition.condition) : null,
+      steps: values.steps.map(toStepSpec),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Delegations.
+
+export interface DelegationValues {
+  to_membership_id: string;
+  request_type_id: string;
+  starts_on: string;
+  ends_on: string;
+}
+export type DelegationErrors = Errors<keyof DelegationValues>;
+
+export function validateDelegation(values: DelegationValues, me: string | null): DelegationErrors {
+  const errors: DelegationErrors = {};
+  const to = values.to_membership_id.trim();
+  if (!to) errors.to_membership_id = REQUIRED;
+  else if (!isUuid(to)) errors.to_membership_id = 'approvals:picker.uuidInvalid';
+  else if (me && to.toLowerCase() === me.toLowerCase()) errors.to_membership_id = 'approvals:delegations.sameAsFrom';
+  if (!values.starts_on) errors.starts_on = REQUIRED;
+  if (!values.ends_on) errors.ends_on = REQUIRED;
+  if (values.starts_on && values.ends_on) {
+    const days = daysBetween(values.starts_on, values.ends_on);
+    if (days < 0) errors.ends_on = 'approvals:delegations.endBeforeStart';
+    else if (days > MAX_DELEGATION_DAYS) errors.ends_on = 'approvals:delegations.tooLong';
+  }
+  return errors;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Server field errors → form errors.
+
+const SERVER_CODES: Record<string, string> = {
+  REQUIRED,
+  EMPTY: REQUIRED,
+  TOO_LONG,
+  DUPLICATE: 'approvals:types.duplicate',
+  NOT_FOUND: 'approvals:form.notFound',
+  SAME_AS_FROM: 'approvals:delegations.sameAsFrom',
+  NO_MATCHING_CHAIN: 'approvals:submit.noChain',
+  SUBMIT_MODE_NOT_ALLOWED: 'approvals:submit.modeNotAllowed',
+  FIELDS_DO_NOT_MATCH_ACTOR: 'approvals:chains.actorMismatch',
+};
+
+/** Server `details` → `{ field: message key }` for the fields a form shows (others are ignored). */
+export function serverFieldErrors<F extends string>(
+  details: ReadonlyArray<{ field: string; code: string }>,
+  fields: readonly F[],
+  overrides: Partial<Record<string, string>> = {},
+): Errors<F> {
+  const errors: Errors<F> = {};
+  for (const { field, code } of details) {
+    if (!(fields as readonly string[]).includes(field)) continue;
+    errors[field as F] = overrides[`${field}:${code}`] ?? SERVER_CODES[code] ?? INVALID;
+  }
+  return errors;
+}
+
+/** `steps[2].role_code` → `{ index: 2, field: 'role_code' }`. */
+export function stepErrorPath(field: string): { index: number; field: string } | null {
+  const match = /^steps\[(\d+)\]\.([a-z_]+)$/.exec(field);
+  return match ? { index: Number(match[1]), field: match[2]! } : null;
+}

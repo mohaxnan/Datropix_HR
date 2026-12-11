@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 17:30: #266 T-0117b (web people part 2) **CHANGES REQUESTED @ eb24bb8**, NOT merged. Only blocker: CI `node`
+  red — racy `toHaveFocus()` at peopleEdit.test.tsx:61 (focus moves in rAF) → needs `waitFor`. Local typecheck/lint/
+  419 tests/build green. Backlog q266-1/2. Next: delta check on new head → APPROVE + local no-ff merge (Owner signed batch).
 - 2026-12-11 (latest): #256 orch batch 26 (T-0114 pentest readiness, T-0115 UAT, STATUS #33) **APPROVE @ fc36eca** →
   merged `434bd8b` (no-ff, noreply; first push lost a race with #255 → redo on the new main). N1: STATUS row 33 sits
   before ~~30~~ (cosmetic). #254 ADR-0013 A3 (per-tenant KMS key) **CHANGES REQUESTED @ f6dbd66**: B1 relies on
@@ -695,6 +698,7 @@
    (55498) if still running.
 
 ## 8. Messages from orch
+- 2026-12-11 17:00: fast-lane review #266 (T-0117b); merge locally if APPROVE + green; records PR only on findings.
 - 2026-12-11 19:00: fast-lane review #259 (T-0095 part B web sign-in; UI only) → merge locally if APPROVE + green.
   Result: CHANGES REQUESTED (B1: CI e2e 5/10 fail — guard needs /v1/auth/session, no API in Playwright run); no merge.
   Merged origin/main into the PR (card/notebook conflicts) as b45cae3; 4 items → T-0116 (q259-1..4).

@@ -15,6 +15,12 @@
       "org": "Organization chart",
       "positions": "Positions",
       "expiring": "Expiring documents"
+    },
+    "approvals": {
+      "group": "Requests",
+      "mine": "My requests",
+      "inbox": "Approvals",
+      "types": "Request types"
     }
   },
   "language": {
