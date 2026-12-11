@@ -22,7 +22,14 @@ their roles.
 | `DATROPIX_PLATFORM_REDIRECT_URI` | the one exact redirect URI of `datropix-platform-api` |
 | `DATROPIX_SMTP_HOST`, `DATROPIX_SMTP_PORT`, `DATROPIX_SMTP_FROM` | tenant-realm mail (verify e-mail, reset, invite actions) |
 | `DATROPIX_SMTP_SSL`, `DATROPIX_SMTP_STARTTLS`, `DATROPIX_SMTP_AUTH` | mail transport security, `"true"`/`"false"`. Only the local test/dev sink uses `false`; **staging and production set STARTTLS (or SSL) and AUTH to `true`** (static test: the file never hard-codes them) |
-| `DATROPIX_WEB_ORIGIN` | reserved (the BFF client has no web origins) |
+| `DATROPIX_WEB_ORIGIN` | origin (scheme://host[:port], no path, no wildcard) of `DATROPIX_API_REDIRECT_URI`; the only extra source in the tenant realm CSP `form-action` (the BFF client itself still has no web origins) |
+| `DATROPIX_PLATFORM_WEB_ORIGIN` | origin of `DATROPIX_PLATFORM_REDIRECT_URI`; the only extra source in the platform realm CSP `form-action` |
+
+**Why `form-action` lists the app origin:** Chromium applies `form-action` to the redirect that follows a form POST.
+Keycloak answers the final login POST with a 302 to the client's redirect URI (another origin), so `'self'` alone
+silently blocks every login. Both values must equal the origin of the matching redirect URI (static + live test).
+If a variable is unset, Keycloak keeps the literal `${…}`, which the browser ignores → `'self'` only (login breaks,
+nothing opens up).
 
 Production SMTP: TLS + auth via the variables above. The SMTP user and password are added by the deployment as a
 Keycloak vault reference (`${vault.…}`), never in git; KC-8 never compares or prints the password.
@@ -56,7 +63,7 @@ required actions.
 | Admin model | fine-grained admin permissions v2 **off** (`adminPermissionsEnabled: false`) in both realms; no groups; no custom roles |
 | Platform realm | OTP enrolment is a default action; delete-credential, recovery codes, profile update off; every user-profile attribute admin-only |
 | Events | user + admin events on, admin events **without** representations, kept 7 days |
-| Headers | Referrer-Policy `no-referrer`, CSP `object-src 'none'`, nosniff, HSTS; `frame-ancestors 'self'` + `SAMEORIGIN` (tenant, account console), `frame-ancestors 'none'` + `DENY` (platform) |
+| Headers | Referrer-Policy `no-referrer`, CSP `object-src 'none'`, `form-action 'self'` + the realm's app callback origin, nosniff, HSTS; `frame-ancestors 'self'` + `SAMEORIGIN` (tenant, account console), `frame-ancestors 'none'` + `DENY` (platform) |
 
 ## Facts verified on Keycloak 26.8.2 (live suite, 2026-12-11)
 | Question | Answer |

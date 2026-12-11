@@ -41,6 +41,7 @@ export const TEST_ENV = {
   DATROPIX_WEB_ORIGIN: 'http://localhost:5173',
   DATROPIX_BACKCHANNEL_LOGOUT_URL: `http://host.docker.internal:${STACK.receiverPort}/v1/auth/backchannel-logout`,
   DATROPIX_PLATFORM_REDIRECT_URI: 'http://localhost:5174/platform/auth/callback',
+  DATROPIX_PLATFORM_WEB_ORIGIN: 'http://localhost:5174',
   DATROPIX_SMTP_HOST: 'mailpit',
   DATROPIX_SMTP_PORT: '1025',
   DATROPIX_SMTP_FROM: 'no-reply@kct.datropix.invalid',
