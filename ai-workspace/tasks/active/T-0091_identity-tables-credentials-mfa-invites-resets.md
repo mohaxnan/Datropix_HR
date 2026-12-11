@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | BACKLOG |
+| Status | ACTIVE (claude-db, 2026-12-11) |
 | Priority | P1 |
 | Depends on | T-0090, T-0098 (ADR-0002 A2 + ADR-0013 amendment) |
 | Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |
@@ -41,3 +41,5 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
 - 2026-12-11 claude-orch: applied claude-qa PR #172 notes n1–n8
 - 2026-12-12 claude-orch: QA N4 on #174
+- 2026-12-11 claude-db: claimed (reduced scope per ADR-0017 D7); branch `task/T-0091-identity-keycloak-reduced`,
+  worktree `C:\dev\Datropix_HR\.claude\worktrees\db-t0091k`, own Postgres `db-t0091k` :55491
