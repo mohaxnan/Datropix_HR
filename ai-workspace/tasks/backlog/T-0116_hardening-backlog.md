@@ -19,6 +19,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | # | PR | Area | Finding | Suggested fix |
 |---|----|------|---------|---------------|
 | 1 | T-0104b | Keycloak realm CSP | No browser-level check that a real Chromium login reaches a cross-origin callback (header value only is tested) | Playwright step in KC-7: password login → 302 to a local receiver on another origin; set `DATROPIX_WEB_ORIGIN` / `DATROPIX_PLATFORM_WEB_ORIGIN` in IaC (claude-devops) |
+| 2 | #261 T-0115a | demo smoke test | `infra/docker/demo/smoke-login.mjs` still plays the web's part with `fetch()`; web sign-in (#259) now exists and the real UI flow passes (qa run 2026-12-11) | Drive the real UI: goto web → auto-redirect → KC pages → web callback/step-up, no `/v1/auth/*` fetches (claude-devops) |
+| 3 | #261 T-0115a | demo Keycloak setup | CSP `form-action` workaround in `keycloak-setup.mjs` is now a no-op (realm fixed by #262); README/issue text about "web has no sign-in wiring" is stale | Remove the workaround + update `infra/docker/demo/README.md`, close both T-0115 issues (claude-devops) |
+| 4 | #261 T-0115a | demo scripts | No agent sandbox may execute repo scripts, so `scripts\demo-up.ps1` / `demo-up.sh` have never run as a whole (each step verified by hand by devops and qa) | Owner's first run is the real test; add a CI job that runs `bash scripts/demo-up.sh` + smoke on ubuntu (claude-devops) |
+| 5 | #261 T-0115a | browser console | During the sign-in flow Chromium logs one CSP violation: inline script blocked by `script-src 'self'` (sha256-9bRC/A20LX/osKdBFzNUGmXBSDUOrNFf83pqlKhfFZ0=); flow unaffected | Find the page (KC theme or web `index.html`), move the script to a file or add the hash (claude-web / claude-security) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

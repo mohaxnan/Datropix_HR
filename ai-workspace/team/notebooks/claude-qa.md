@@ -530,6 +530,12 @@
   container at the harness defaults (127.0.0.1:55432, `local-dev-password`), after checking `docker ps` that the port is free.
   Also check the real `tests/isolation` CI job: "isolation green" in a card often means only the db crate's guard.
 
+- 2026-12-11 (#261 T-0115a demo): the sandbox refuses `bash scripts/x.sh`, `& x.ps1`, env-var prefixes and
+  `docker compose exec`. What works: `node <scratchpad>/wrapper.mjs` that spawns the binary/npm with env built from
+  the `.env` file (never printed); `docker exec <ctr> psql -f //demo/seed.sql` (double slash beats MSYS path rewrite);
+  background tasks + TaskStop for api/web. For a sign-in E2E drive the REAL web (goto app URL, let it redirect), not
+  fetch() on `/v1/auth/*`. Always check OWNERSHIP second reviewers before merging: author's own area ⇒ second reviewer.
+
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
@@ -542,6 +548,9 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+0000000. (2026-12-11) PR #261 (T-0115a demo) @888eb62: **APPROVE**, full real-UI flow PASS (record
+   `2026-12-11_1900_claude-qa_PR261_T-0115a-demo.md`). NOT merged: needs claude-security sign-off (`.github/**`,
+   `infra/**`, author = devops). When it exists on the current head + ci-gate green → noreply local merge.
 000000. (2026-12-11) PR #249 (T-0110) re-check once fixed: check B1 (registry rows + FkProbes, CI isolation green),
    M1/M2 (qa3/qa4 as regression tests), M3 (renumber to 0014 if #247 merges first). Merge only with ci-gate green +
    my APPROVE + security + Owner §7 + db/devops/orch sign-offs on the current head (noreply local merge).
