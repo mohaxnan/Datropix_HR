@@ -21,6 +21,9 @@
   - Job queue: lease token per claim (`jobs_finish(job_id, lease_token, …)`), finite run_at clamped to now, `max_attempts DEFAULT 1`.
   - Catalog guard (`tests/catalog.rs`): all non-system schemas, `DEFINER_READ_POLICIES` allow-list, tenant_id NOT NULL + FK, FK pairing, mutation tests.
   - 43 db tests (36 on real Postgres); `TENANT_TABLES` entries carry insert fixtures → write isolation automatic.
+- 2026-12-11: area sign-off **PR #269** (T-0113 approvals, migration 0016) → **APPROVED** on f225bd3 (fast lane);
+  backlog d269-1 (missing composite FKs on assignee/chain/etc. uuids), d269-2 (history append-only by grants only),
+  d269-3 (terminal request columns not frozen). https://github.com/mohaxnan/Datropix_HR/pull/269#issuecomment-7628314779
 - Fix round 1 DONE (S1/S4/S5/S6 + QA 1–6), card back in review. Deferred by orch: S2, S3, S7, S8 (→ T-0036). /health AC → T-0035.
 - 2026-12-10: co-author review of **PR #174** (T-0098, ADR-0002 A2 + ADR-0013 A1) → **CHANGES REQUESTED** on af0cad92
   (B1 MFA-policy column has no home · B2 caller-chosen user_id vs 0007 S3 · B3 revoke runtime INSERT on user_memberships
