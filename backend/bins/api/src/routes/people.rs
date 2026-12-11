@@ -1,0 +1,695 @@
+//! `/v1/people/*`: employees, org units, positions, identity documents, contracts and employment
+//! history (T-0117). Thin HTTP layer: every rule (permission first, validation, encryption, audit
+//! in the same transaction) lives in the `people` crate. Every endpoint needs an authenticated
+//! caller (401) and `people.employee.read` / `people.employee.write` (403).
+
+use access::Caller;
+use axum::extract::State;
+use axum::http::StatusCode;
+use kernel::PageRequest;
+use people::contracts::{Contract, ContractInput, ContractList};
+use people::documents::{
+    ExpiringDocumentPage, IdentityDocument, IdentityDocumentInput, IdentityDocumentList,
+};
+use people::employees::{
+    DeactivateInput, Employee, EmployeeFilter, EmployeeInput, EmployeePage, EmployeeStatus,
+};
+use people::events::EmploymentEventList;
+use people::org_units::{OrgUnit, OrgUnitInput, OrgUnitList};
+use people::positions::{Position, PositionInput, PositionList};
+use serde::Deserialize;
+use utoipa::IntoParams;
+use uuid::Uuid;
+
+use crate::auth::{Authenticated, Meta};
+use crate::error::{ApiError, ErrorResponse};
+use crate::extract::{ApiJson, ApiPath, ApiQuery};
+use crate::routes::AppState;
+
+fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
+    Caller {
+        principal,
+        access: state.access.as_ref(),
+    }
+}
+
+fn ctx<'a>(state: &'a AppState, caller: &'a Caller<'a>) -> people::Ctx<'a> {
+    people::Ctx {
+        database: &state.database,
+        keyring: state.keyring.as_deref(),
+        caller,
+    }
+}
+
+/// Filters and paging of the employee list. Every filter is optional (combined with AND).
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct EmployeeQuery {
+    /// Part of a name (Arabic or English) or of the employee code, 1–100 characters. A 10-digit
+    /// national ID or iqama number matches that employee exactly.
+    pub q: Option<String>,
+    /// Only employees of this legal entity.
+    pub legal_entity_id: Option<Uuid>,
+    /// Only employees of this org unit or any unit below it.
+    pub org_unit_id: Option<Uuid>,
+    /// Only employees with this status.
+    #[param(inline)]
+    pub status: Option<EmployeeStatus>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+/// Window and paging of the expiry list.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ExpiringQuery {
+    /// Documents expiring within this many days from today (1–365, default 60); already expired
+    /// documents are always included.
+    #[param(minimum = 1, maximum = 365)]
+    pub within_days: Option<u32>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct EmployeePath {
+    pub employee_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct DocumentPath {
+    pub employee_id: Uuid,
+    pub document_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct ContractPath {
+    pub employee_id: Uuid,
+    pub contract_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct OrgUnitPath {
+    pub org_unit_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct PositionPath {
+    pub position_id: Uuid,
+}
+
+// --- employees ------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees",
+    tag = "people",
+    operation_id = "listEmployees",
+    params(EmployeeQuery),
+    responses(
+        (status = 200, description = "A page of employees, by employee code.", body = EmployeePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_employees(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<EmployeeQuery>,
+) -> Result<ApiJson<EmployeePage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = EmployeeFilter {
+        q: query.q,
+        legal_entity_id: query.legal_entity_id,
+        org_unit_id: query.org_unit_id,
+        status: query.status,
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::employees::list(&ctx(&state, &caller), &filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employees",
+    tag = "people",
+    operation_id = "createEmployee",
+    request_body = EmployeeInput,
+    responses(
+        (status = 201, description = "The created employee.", body = Employee),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_employee(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<EmployeeInput>,
+) -> Result<(StatusCode, ApiJson<Employee>), ApiError> {
+    let caller = caller(&state, principal);
+    let employee = people::employees::create(&ctx(&state, &caller), &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(employee)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees/{employee_id}",
+    tag = "people",
+    operation_id = "getEmployee",
+    params(EmployeePath),
+    responses(
+        (status = 200, description = "The employee.", body = Employee),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_employee(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<EmployeePath>,
+) -> Result<ApiJson<Employee>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::employees::get(&ctx(&state, &caller), path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/employees/{employee_id}",
+    tag = "people",
+    operation_id = "updateEmployee",
+    params(EmployeePath),
+    request_body = EmployeeInput,
+    responses(
+        (status = 200, description = "The updated employee.", body = Employee),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_employee(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeePath>,
+    ApiJson(input): ApiJson<EmployeeInput>,
+) -> Result<ApiJson<Employee>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::employees::update(&ctx(&state, &caller), &meta, path.employee_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employees/{employee_id}/deactivate",
+    tag = "people",
+    operation_id = "deactivateEmployee",
+    params(EmployeePath),
+    request_body = DeactivateInput,
+    responses(
+        (status = 200, description = "The deactivated employee.", body = Employee),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn deactivate_employee(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeePath>,
+    ApiJson(input): ApiJson<DeactivateInput>,
+) -> Result<ApiJson<Employee>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::employees::deactivate(&ctx(&state, &caller), &meta, path.employee_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees/{employee_id}/events",
+    tag = "people",
+    operation_id = "listEmploymentEvents",
+    params(EmployeePath),
+    responses(
+        (status = 200, description = "The employment history, newest first.", body = EmploymentEventList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_employment_events(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<EmployeePath>,
+) -> Result<ApiJson<EmploymentEventList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::events::list(&ctx(&state, &caller), path.employee_id).await?,
+    ))
+}
+
+// --- identity documents ---------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees/{employee_id}/documents",
+    tag = "people",
+    operation_id = "listIdentityDocuments",
+    params(EmployeePath),
+    responses(
+        (status = 200, description = "The employee's identity documents, soonest expiry first.", body = IdentityDocumentList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_documents(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<EmployeePath>,
+) -> Result<ApiJson<IdentityDocumentList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::documents::list(&ctx(&state, &caller), path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employees/{employee_id}/documents",
+    tag = "people",
+    operation_id = "createIdentityDocument",
+    params(EmployeePath),
+    request_body = IdentityDocumentInput,
+    responses(
+        (status = 201, description = "The created identity document.", body = IdentityDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_document(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeePath>,
+    ApiJson(input): ApiJson<IdentityDocumentInput>,
+) -> Result<(StatusCode, ApiJson<IdentityDocument>), ApiError> {
+    let caller = caller(&state, principal);
+    let document =
+        people::documents::create(&ctx(&state, &caller), &meta, path.employee_id, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(document)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/employees/{employee_id}/documents/{document_id}",
+    tag = "people",
+    operation_id = "updateIdentityDocument",
+    params(DocumentPath),
+    request_body = IdentityDocumentInput,
+    responses(
+        (status = 200, description = "The updated identity document.", body = IdentityDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_document(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DocumentPath>,
+    ApiJson(input): ApiJson<IdentityDocumentInput>,
+) -> Result<ApiJson<IdentityDocument>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::documents::update(
+            &ctx(&state, &caller),
+            &meta,
+            path.employee_id,
+            path.document_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/people/employees/{employee_id}/documents/{document_id}",
+    tag = "people",
+    operation_id = "deleteIdentityDocument",
+    params(DocumentPath),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_document(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DocumentPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    people::documents::delete(
+        &ctx(&state, &caller),
+        &meta,
+        path.employee_id,
+        path.document_id,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/documents/expiring",
+    tag = "people",
+    operation_id = "listExpiringDocuments",
+    params(ExpiringQuery),
+    responses(
+        (status = 200, description = "Documents of active employees expiring soon or expired, soonest first.", body = ExpiringDocumentPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_expiring_documents(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<ExpiringQuery>,
+) -> Result<ApiJson<ExpiringDocumentPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::documents::expiring(&ctx(&state, &caller), query.within_days, &page).await?,
+    ))
+}
+
+// --- contracts ------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees/{employee_id}/contracts",
+    tag = "people",
+    operation_id = "listContracts",
+    params(EmployeePath),
+    responses(
+        (status = 200, description = "The employee's contracts, newest start first.", body = ContractList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_contracts(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<EmployeePath>,
+) -> Result<ApiJson<ContractList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::contracts::list(&ctx(&state, &caller), path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employees/{employee_id}/contracts",
+    tag = "people",
+    operation_id = "createContract",
+    params(EmployeePath),
+    request_body = ContractInput,
+    responses(
+        (status = 201, description = "The created contract.", body = Contract),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_contract(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeePath>,
+    ApiJson(input): ApiJson<ContractInput>,
+) -> Result<(StatusCode, ApiJson<Contract>), ApiError> {
+    let caller = caller(&state, principal);
+    let contract =
+        people::contracts::create(&ctx(&state, &caller), &meta, path.employee_id, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(contract)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/employees/{employee_id}/contracts/{contract_id}",
+    tag = "people",
+    operation_id = "updateContract",
+    params(ContractPath),
+    request_body = ContractInput,
+    responses(
+        (status = 200, description = "The updated contract.", body = Contract),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_contract(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ContractPath>,
+    ApiJson(input): ApiJson<ContractInput>,
+) -> Result<ApiJson<Contract>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::contracts::update(
+            &ctx(&state, &caller),
+            &meta,
+            path.employee_id,
+            path.contract_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+// --- org units ------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/org-units",
+    tag = "people",
+    operation_id = "listOrgUnits",
+    responses(
+        (status = 200, description = "Every org unit (flat; build the tree from parent_id).", body = OrgUnitList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_org_units(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<OrgUnitList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(people::org_units::list(&ctx(&state, &caller)).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/org-units",
+    tag = "people",
+    operation_id = "createOrgUnit",
+    request_body = OrgUnitInput,
+    responses(
+        (status = 201, description = "The created org unit.", body = OrgUnit),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_org_unit(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<OrgUnitInput>,
+) -> Result<(StatusCode, ApiJson<OrgUnit>), ApiError> {
+    let caller = caller(&state, principal);
+    let unit = people::org_units::create(&ctx(&state, &caller), &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(unit)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/org-units/{org_unit_id}",
+    tag = "people",
+    operation_id = "getOrgUnit",
+    params(OrgUnitPath),
+    responses(
+        (status = 200, description = "The org unit.", body = OrgUnit),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_org_unit(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<OrgUnitPath>,
+) -> Result<ApiJson<OrgUnit>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::org_units::get(&ctx(&state, &caller), path.org_unit_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/org-units/{org_unit_id}",
+    tag = "people",
+    operation_id = "updateOrgUnit",
+    params(OrgUnitPath),
+    request_body = OrgUnitInput,
+    responses(
+        (status = 200, description = "The updated org unit.", body = OrgUnit),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_org_unit(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<OrgUnitPath>,
+    ApiJson(input): ApiJson<OrgUnitInput>,
+) -> Result<ApiJson<OrgUnit>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::org_units::update(&ctx(&state, &caller), &meta, path.org_unit_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/people/org-units/{org_unit_id}",
+    tag = "people",
+    operation_id = "deleteOrgUnit",
+    params(OrgUnitPath),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_org_unit(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<OrgUnitPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    people::org_units::delete(&ctx(&state, &caller), &meta, path.org_unit_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- positions ------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/positions",
+    tag = "people",
+    operation_id = "listPositions",
+    responses(
+        (status = 200, description = "Every position, by English title.", body = PositionList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_positions(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<PositionList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(people::positions::list(&ctx(&state, &caller)).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/positions",
+    tag = "people",
+    operation_id = "createPosition",
+    request_body = PositionInput,
+    responses(
+        (status = 201, description = "The created position.", body = Position),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_position(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<PositionInput>,
+) -> Result<(StatusCode, ApiJson<Position>), ApiError> {
+    let caller = caller(&state, principal);
+    let position = people::positions::create(&ctx(&state, &caller), &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(position)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/positions/{position_id}",
+    tag = "people",
+    operation_id = "getPosition",
+    params(PositionPath),
+    responses(
+        (status = 200, description = "The position.", body = Position),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_position(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PositionPath>,
+) -> Result<ApiJson<Position>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::positions::get(&ctx(&state, &caller), path.position_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/positions/{position_id}",
+    tag = "people",
+    operation_id = "updatePosition",
+    params(PositionPath),
+    request_body = PositionInput,
+    responses(
+        (status = 200, description = "The updated position.", body = Position),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_position(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PositionPath>,
+    ApiJson(input): ApiJson<PositionInput>,
+) -> Result<ApiJson<Position>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::positions::update(&ctx(&state, &caller), &meta, path.position_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/people/positions/{position_id}",
+    tag = "people",
+    operation_id = "deletePosition",
+    params(PositionPath),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_position(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PositionPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    people::positions::delete(&ctx(&state, &caller), &meta, path.position_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

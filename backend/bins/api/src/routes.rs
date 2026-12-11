@@ -11,6 +11,7 @@
 pub mod audit;
 pub mod auth;
 pub mod health;
+pub mod people;
 pub mod roles;
 pub mod tenancy;
 
@@ -26,6 +27,7 @@ use axum::response::{IntoResponse, Response};
 use db::Database;
 use identity::Identity;
 use kernel::AppError;
+use secrets::Keyring;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -49,6 +51,9 @@ pub struct AppState {
     pub identity: Option<Arc<Identity>>,
     /// Per-source limit of the anonymous sign-in routes.
     pub sign_in_throttle: SignInThrottle,
+    /// The tenant keyring (field encryption, ADR-0013). `None` = not configured: requests that
+    /// read or write encrypted fields answer 500.
+    pub keyring: Option<Arc<Keyring>>,
 }
 
 /// The permission declarations of every module the api serves. A new module adds its
@@ -57,6 +62,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     access::PERMISSIONS,
     ::tenancy::PERMISSIONS,
     ::audit::PERMISSIONS,
+    ::people::PERMISSIONS,
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -89,6 +95,27 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::get_session))
         .routes(routes!(auth::switch_company))
         .routes(routes!(auth::logout))
+        .routes(routes!(people::list_employees, people::create_employee))
+        .routes(routes!(people::get_employee, people::update_employee))
+        .routes(routes!(people::deactivate_employee))
+        .routes(routes!(people::list_employment_events))
+        .routes(routes!(people::list_documents, people::create_document))
+        .routes(routes!(people::update_document, people::delete_document))
+        .routes(routes!(people::list_expiring_documents))
+        .routes(routes!(people::list_contracts, people::create_contract))
+        .routes(routes!(people::update_contract))
+        .routes(routes!(people::list_org_units, people::create_org_unit))
+        .routes(routes!(
+            people::get_org_unit,
+            people::update_org_unit,
+            people::delete_org_unit
+        ))
+        .routes(routes!(people::list_positions, people::create_position))
+        .routes(routes!(
+            people::get_position,
+            people::update_position,
+            people::delete_position
+        ))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the
@@ -138,13 +165,25 @@ pub fn finish_with_access(
 
 /// [`finish_with_access`] with sign-in configured: the session layer
 /// ([`crate::middleware::session`]) resolves the session cookie on every route.
-#[allow(clippy::disallowed_methods)]
 pub fn finish_with(
     routes: OpenApiRouter<AppState>,
     database: Database,
     access: Arc<dyn AccessControl>,
     identity: Option<Arc<Identity>>,
     sign_in_throttle: SignInThrottle,
+) -> Router {
+    finish_full(routes, database, access, identity, sign_in_throttle, None)
+}
+
+/// [`finish_with`] with the tenant keyring (field encryption) configured or not.
+#[allow(clippy::disallowed_methods)]
+pub fn finish_full(
+    routes: OpenApiRouter<AppState>,
+    database: Database,
+    access: Arc<dyn AccessControl>,
+    identity: Option<Arc<Identity>>,
+    sign_in_throttle: SignInThrottle,
+    keyring: Option<Arc<Keyring>>,
 ) -> Router {
     let (router, document) = routes.split_for_parts();
     let operations = Arc::new(DocumentedOperations::of(&document));
@@ -155,6 +194,7 @@ pub fn finish_with(
         registry: PERMISSION_REGISTRY,
         identity,
         sign_in_throttle,
+        keyring,
     };
     router
         // Inner: runs after the documented-route guard, with the matched route known.

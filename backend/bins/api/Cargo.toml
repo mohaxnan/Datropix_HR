@@ -26,6 +26,7 @@ db = { workspace = true }
 governor = "0.10.4"
 identity = { path = "../../crates/identity", features = ["openapi"] }
 kernel = { workspace = true, features = ["openapi"] }
+people = { workspace = true, features = ["openapi"] }
 runtime = { workspace = true }
 # The tenant key-encryption key guard at startup (T-0109); no aws-kms feature yet.
 secrets = { workspace = true }
@@ -49,6 +50,7 @@ db ={ workspace = true, features = ["test-util"] }
 http-body-util = { workspace = true }
 kernel = { workspace = true, features = ["openapi", "test-util"] }
 runtime = { workspace = true, features = ["test-util"] }
+secrets = { workspace = true, features = ["test-util"] }
 sqlx = { workspace = true }
 tokio = { workspace = true, features = ["io-util"] }
 tower = { workspace = true }

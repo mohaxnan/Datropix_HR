@@ -293,6 +293,214 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/documents/expiring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listExpiringDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmployees"];
+        put?: never;
+        post: operations["createEmployee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployee"];
+        put: operations["updateEmployee"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/contracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listContracts"];
+        put?: never;
+        post: operations["createContract"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/contracts/{contract_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateContract"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["deactivateEmployee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listIdentityDocuments"];
+        put?: never;
+        post: operations["createIdentityDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateIdentityDocument"];
+        post?: never;
+        delete: operations["deleteIdentityDocument"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmploymentEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/org-units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listOrgUnits"];
+        put?: never;
+        post: operations["createOrgUnit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/org-units/{org_unit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrgUnit"];
+        put: operations["updateOrgUnit"];
+        post?: never;
+        delete: operations["deleteOrgUnit"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPositions"];
+        put?: never;
+        post: operations["createPosition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/positions/{position_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPosition"];
+        put: operations["updatePosition"];
+        post?: never;
+        delete: operations["deletePosition"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenancy/company-profile": {
         parameters: {
             query?: never;
@@ -519,6 +727,195 @@ export interface components {
         CompanySettingsUpdate: {
             changes: components["schemas"]["SettingChange"][];
         };
+        /** @description A contract. */
+        Contract: {
+            basic_salary: components["schemas"]["Money"];
+            contract_type: components["schemas"]["ContractType"];
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            employee_id: string;
+            end_date: components["schemas"]["CivilDate"] | null;
+            housing_allowance: components["schemas"]["Money"];
+            /** Format: uuid */
+            id: string;
+            other_allowances: components["schemas"]["Money"];
+            probation_end_date: components["schemas"]["CivilDate"] | null;
+            start_date: components["schemas"]["CivilDate"];
+            /** @description basic + housing + other. */
+            total_salary: components["schemas"]["Money"];
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            weekly_hours: number;
+        };
+        /** @description The writable fields of a contract (create and full replace). */
+        ContractInput: {
+            /** @description Monthly basic salary in halalas, ≥ 0. */
+            basic_salary: components["schemas"]["Money"];
+            contract_type: components["schemas"]["ContractType"];
+            end_date?: components["schemas"]["CivilDate"] | null;
+            /** @description Monthly housing allowance in halalas, ≥ 0. */
+            housing_allowance: components["schemas"]["Money"];
+            /** @description Other monthly allowances in halalas, ≥ 0. */
+            other_allowances: components["schemas"]["Money"];
+            probation_end_date?: components["schemas"]["CivilDate"] | null;
+            start_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description 1–72.
+             */
+            weekly_hours: number;
+        };
+        /** @description An employee's contracts, newest start first. */
+        ContractList: {
+            items: components["schemas"]["Contract"][];
+        };
+        /** @enum {string} */
+        ContractType: "FIXED" | "INDEFINITE";
+        /** @description Body of deactivate. */
+        DeactivateInput: {
+            /** @description Last working day (not before the hire date). */
+            end_date: components["schemas"]["CivilDate"];
+            /** @description Optional reason, 1–200 characters (kept in the employment history). */
+            reason?: string | null;
+        };
+        /** @enum {string} */
+        DocumentType: "NATIONAL_ID" | "IQAMA" | "PASSPORT" | "BORDER_NUMBER" | "WORK_PERMIT" | "DRIVING_LICENSE" | "HEALTH_CERTIFICATE" | "OTHER";
+        /** @description An employee with every field (identity numbers and IBAN decrypted for the reader). */
+        Employee: {
+            birth_date: components["schemas"]["RecordedDate"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            employee_code: string;
+            end_date: components["schemas"]["CivilDate"] | null;
+            family_name_ar: string;
+            family_name_en: string;
+            first_name_ar: string;
+            first_name_en: string;
+            /** @description First + second + third + family name (Arabic). */
+            full_name_ar: string;
+            full_name_en: string;
+            gender: components["schemas"]["Gender"];
+            hire_date: components["schemas"]["CivilDate"];
+            iban: string | null;
+            /** Format: uuid */
+            id: string;
+            iqama_number: string | null;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** Format: uuid */
+            manager_id: string | null;
+            mobile: string | null;
+            national_id: string | null;
+            nationality: string;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            passport_number: string | null;
+            /** Format: uuid */
+            position_id: string | null;
+            second_name_ar: string | null;
+            second_name_en: string | null;
+            status: components["schemas"]["EmployeeStatus"];
+            third_name_ar: string | null;
+            third_name_en: string | null;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /**
+         * @description The writable fields of an employee (create and full replace). Status changes only through
+         *     deactivate. Optional fields may be omitted or null; an empty string is invalid.
+         */
+        EmployeeInput: {
+            birth_date?: components["schemas"]["RecordedDate"] | null;
+            /** @description Display code, unique within the company: letters, digits, `_`, `-` (1–30). */
+            employee_code: string;
+            /** @description 1–100 characters. */
+            family_name_ar: string;
+            /** @description 1–100 characters. */
+            family_name_en: string;
+            /** @description 1–100 characters. */
+            first_name_ar: string;
+            /** @description 1–100 characters. */
+            first_name_en: string;
+            gender: components["schemas"]["Gender"];
+            hire_date: components["schemas"]["CivilDate"];
+            /** @description Saudi IBAN `SA` + 22 digits (spaces allowed on input). Stored encrypted. */
+            iban?: string | null;
+            /** @description Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted. */
+            iqama_number?: string | null;
+            /**
+             * Format: uuid
+             * @description The ONE legal entity that employs the person.
+             */
+            legal_entity_id: string;
+            /**
+             * Format: uuid
+             * @description The direct manager (another employee of the company).
+             */
+            manager_id?: string | null;
+            /** @description 8–15 digits, optional leading `+`. */
+            mobile?: string | null;
+            /** @description Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted. */
+            national_id?: string | null;
+            /** @description ISO 3166-1 alpha-3 code, e.g. `SAU`. */
+            nationality: string;
+            /** Format: uuid */
+            org_unit_id?: string | null;
+            /** @description Passport number, 5–20 letters/digits (stored upper case, encrypted). */
+            passport_number?: string | null;
+            /** Format: uuid */
+            position_id?: string | null;
+            second_name_ar?: string | null;
+            second_name_en?: string | null;
+            third_name_ar?: string | null;
+            third_name_en?: string | null;
+        };
+        /** @description A page of employees, by employee code. */
+        EmployeePage: {
+            items: components["schemas"]["EmployeeSummary"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        EmployeeStatus: "ACTIVE" | "INACTIVE";
+        /** @description An employee as listed (no identity numbers, no IBAN), with display names of unit and position. */
+        EmployeeSummary: {
+            employee_code: string;
+            end_date: components["schemas"]["CivilDate"] | null;
+            full_name_ar: string;
+            full_name_en: string;
+            gender: components["schemas"]["Gender"];
+            hire_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** Format: uuid */
+            manager_id: string | null;
+            nationality: string;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            org_unit_name_ar: string | null;
+            org_unit_name_en: string | null;
+            /** Format: uuid */
+            position_id: string | null;
+            position_title_ar: string | null;
+            position_title_en: string | null;
+            status: components["schemas"]["EmployeeStatus"];
+        };
+        /** @description One entry of an employee's employment history. */
+        EmploymentEvent: {
+            changes: components["schemas"]["FieldChange"][];
+            created_at: components["schemas"]["Timestamp"];
+            effective_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            event_type: components["schemas"]["EmploymentEventType"];
+            /** Format: uuid */
+            id: string;
+        };
+        /** @description An employee's history, newest first. */
+        EmploymentEventList: {
+            items: components["schemas"]["EmploymentEvent"][];
+        };
+        /** @enum {string} */
+        EmploymentEventType: "HIRE" | "TRANSFER" | "POSITION_CHANGE" | "MANAGER_CHANGE" | "SALARY_CHANGE" | "CONTRACT_CHANGE" | "TERMINATION";
         ErrorBody: {
             /** @description Stable machine code; the UI translates it (ADR-0005 rule 8). */
             code: components["schemas"]["ErrorCode"];
@@ -540,6 +937,28 @@ export interface components {
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
         };
+        /** @description A document in the expiry list (no number). */
+        ExpiringDocument: {
+            /**
+             * Format: int32
+             * @description Days from today (Asia/Riyadh) to the expiry date; negative = already expired.
+             */
+            days_left: number;
+            /** Format: uuid */
+            document_id: string;
+            document_type: components["schemas"]["DocumentType"];
+            employee_code: string;
+            employee_full_name_ar: string;
+            employee_full_name_en: string;
+            /** Format: uuid */
+            employee_id: string;
+            expiry_date: components["schemas"]["RecordedDate"];
+        };
+        /** @description A page of the expiry list, soonest first. */
+        ExpiringDocumentPage: {
+            items: components["schemas"]["ExpiringDocument"][];
+            page: components["schemas"]["PageInfo"];
+        };
         FeatureFlagsResponse: {
             flags: components["schemas"]["FeatureFlagView"][];
         };
@@ -547,6 +966,12 @@ export interface components {
             enabled: boolean;
             key: string;
             source: components["schemas"]["FlagSource"];
+        };
+        /** @description One changed field of an event. Values are display strings (ids, dates, halalas). */
+        FieldChange: {
+            after: string | null;
+            before: string | null;
+            field: string;
         };
         /** @description One field-level problem. `field` is a schema field path (never a client-chosen key or value); `code` is UPPER_SNAKE. */
         FieldError: {
@@ -558,6 +983,8 @@ export interface components {
          * @enum {string}
          */
         FlagSource: "DEFAULT" | "PLAN" | "TENANT";
+        /** @enum {string} */
+        Gender: "MALE" | "FEMALE";
         HealthResponse: {
             /** @description The database answered the health query (an unavailable database is a 503, not a value here). */
             database: components["schemas"]["HealthStatus"];
@@ -575,6 +1002,34 @@ export interface components {
          * @example 1448-09-23
          */
         HijriDate: string;
+        /** @description An identity document (number decrypted for the reader). */
+        IdentityDocument: {
+            created_at: components["schemas"]["Timestamp"];
+            document_type: components["schemas"]["DocumentType"];
+            /** Format: uuid */
+            employee_id: string;
+            expiry_date: components["schemas"]["RecordedDate"] | null;
+            /** Format: uuid */
+            id: string;
+            issue_date: components["schemas"]["RecordedDate"] | null;
+            issue_place: string | null;
+            number: string;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The writable fields of an identity document (create and full replace). */
+        IdentityDocumentInput: {
+            document_type: components["schemas"]["DocumentType"];
+            expiry_date?: components["schemas"]["RecordedDate"] | null;
+            issue_date?: components["schemas"]["RecordedDate"] | null;
+            /** @description 1–100 characters. */
+            issue_place?: string | null;
+            /** @description 1–30 letters, digits or `-` (stored upper case, encrypted). */
+            number: string;
+        };
+        /** @description An employee's documents, by expiry (soonest first, no expiry last). */
+        IdentityDocumentList: {
+            items: components["schemas"]["IdentityDocument"][];
+        };
         /** @description A legal entity (establishment) of the company. */
         LegalEntity: {
             address_additional_no: string | null;
@@ -698,6 +1153,41 @@ export interface components {
          * @example 150050
          */
         Money: number;
+        /** @description An org unit. */
+        OrgUnit: {
+            /**
+             * Format: int64
+             * @description Employees directly in this unit (ACTIVE only).
+             */
+            active_employee_count: number;
+            code: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            /** Format: uuid */
+            parent_id: string | null;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The writable fields of an org unit (create and full replace). */
+        OrgUnitInput: {
+            /** @description Optional short code, unique within the company: letters, digits, `_`, `-` (1–30). */
+            code?: string | null;
+            /** @description 1–200 characters. */
+            name_ar: string;
+            /** @description 1–200 characters. */
+            name_en: string;
+            /**
+             * Format: uuid
+             * @description The parent unit; null for a top-level unit. A unit cannot be its own ancestor.
+             */
+            parent_id?: string | null;
+        };
+        /** @description Every org unit of the company (flat; build the tree from `parent_id`). */
+        OrgUnitList: {
+            items: components["schemas"]["OrgUnit"][];
+        };
         /** @description The `page` object of every list response. */
         PageInfo: {
             /** @description True if another page exists after this one. */
@@ -716,6 +1206,34 @@ export interface components {
             /** @description English description; the UI shows a translated label by code. */
             description: string;
             module: string;
+        };
+        /** @description A position. */
+        Position: {
+            /**
+             * Format: int64
+             * @description Employees holding this position (ACTIVE only).
+             */
+            active_employee_count: number;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            ssco_code: string | null;
+            title_ar: string;
+            title_en: string;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The writable fields of a position (create and full replace). */
+        PositionInput: {
+            /** @description Saudi Standard Classification of Occupations code, 4–10 digits. */
+            ssco_code?: string | null;
+            /** @description 1–200 characters. */
+            title_ar: string;
+            /** @description 1–200 characters. */
+            title_en: string;
+        };
+        /** @description Every position of the company, by English title. */
+        PositionList: {
+            items: components["schemas"]["Position"][];
         };
         /** @description A civil date from a document. The Gregorian value always; the Hijri value as written when calendar_source is HIJRI, null otherwise. */
         RecordedDate: {
@@ -1258,6 +1776,803 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AuthResult"];
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listExpiringDocuments: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /**
+                 * @description Documents expiring within this many days from today (1–365, default 60); already expired
+                 *     documents are always included.
+                 */
+                within_days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Documents of active employees expiring soon or expired, soonest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiringDocumentPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmployees: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Only employees of this legal entity. */
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only employees of this org unit or any unit below it. */
+                org_unit_id?: string;
+                /**
+                 * @description Part of a name (Arabic or English) or of the employee code, 1–100 characters. A 10-digit
+                 *     national ID or iqama number matches that employee exactly.
+                 */
+                q?: string;
+                /** @description Only employees with this status. */
+                status?: "ACTIVE" | "INACTIVE";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of employees, by employee code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmployee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeInput"];
+            };
+        };
+        responses: {
+            /** @description The created employee. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Employee"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Employee"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeInput"];
+            };
+        };
+        responses: {
+            /** @description The updated employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Employee"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listContracts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's contracts, newest start first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createContract: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractInput"];
+            };
+        };
+        responses: {
+            /** @description The created contract. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Contract"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateContract: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractInput"];
+            };
+        };
+        responses: {
+            /** @description The updated contract. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Contract"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deactivateEmployee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeactivateInput"];
+            };
+        };
+        responses: {
+            /** @description The deactivated employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Employee"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listIdentityDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's identity documents, soonest expiry first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityDocumentList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createIdentityDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityDocumentInput"];
+            };
+        };
+        responses: {
+            /** @description The created identity document. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateIdentityDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityDocumentInput"];
+            };
+        };
+        responses: {
+            /** @description The updated identity document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteIdentityDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmploymentEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employment history, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmploymentEventList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOrgUnits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every org unit (flat; build the tree from parent_id). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnitList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createOrgUnit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgUnitInput"];
+            };
+        };
+        responses: {
+            /** @description The created org unit. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnit"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getOrgUnit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The org unit. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnit"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateOrgUnit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgUnitInput"];
+            };
+        };
+        responses: {
+            /** @description The updated org unit. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnit"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteOrgUnit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPositions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every position, by English title. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPosition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PositionInput"];
+            };
+        };
+        responses: {
+            /** @description The created position. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Position"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPosition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                position_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The position. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Position"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePosition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                position_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PositionInput"];
+            };
+        };
+        responses: {
+            /** @description The updated position. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Position"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePosition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                position_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {
