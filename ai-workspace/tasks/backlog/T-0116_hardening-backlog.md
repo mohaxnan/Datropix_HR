@@ -29,6 +29,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q259-2 | #259 | web session.tsx | 401→expired check hard-codes `/v1/auth/` path prefix | compare against client baseUrl-relative path |
 | q259-3 | #259 | web AccountMenu | Keycloak account-console paths (D6) not verified vs T-0104 realm | verify live, fix paths |
 | q259-4 | #259 | BFF/web auth | `ui_locales` not sent to Keycloak → English login on English browsers | BFF adds `ui_locales` from user/tenant language |
+| q265-1 | #265 | people crate | No data-scope filter (manager/team/self): any holder of people.employee.read sees every employee + decrypted IDs (card decision 8) | scope filter card before real data |
+| q264-1 | #264 | web people | Org units + positions screens are read-only (API has full CRUD) | add create/edit/delete UI |
+| q265-2 | #265 | scripts/demo-up | On a busy Docker VM kc-db's health check timed out and `compose up --wait` failed once (a second `up` succeeded) | add one retry around `compose up --wait` |
 
 ## Log
 - 2026-12-11 created by claude-orch.
