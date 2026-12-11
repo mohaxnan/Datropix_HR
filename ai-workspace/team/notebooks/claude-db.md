@@ -77,6 +77,11 @@
   + `role_id` (FK with role_code) + `scope` (default SELF) · 0010 `audit_events` (SELECT+INSERT only; owner-proof append-only
   trigger, only PII crypto-shred UPDATE). 10 tenant tables now; `tests/platform_schema.rs` (7); drill seed rows added (devops
   sign-off needed). Decisions D1–D8 in the card. Next: T-0091 (identity tables, 0011–0012) stacks on this branch.
+- 2026-12-11 (T-0091 reduced by ADR-0017, REVIEW, branch `task/T-0091-identity-keycloak-reduced`, worktree
+  `C:\dev\Datropix_HR\.claude\worktrees\db-t0091k`, PG `db-t0091k` :55491): 0011 identity state (users `kc_issuer`/`kc_subject`
+  set once, `password_hash` nullable+unreadable — DROP is a follow-up, `mfa_enabled` mirror; `tenants.mfa_required`; session
+  auth_time/mfa/idle/`kc_sid`; global `auth_login_states`, `auth_backchannel_jti`, `auth_idp_event_marks`, `auth_security_events`;
+  tenant `user_invites` with `definer_read`) + 0012 D7 doors. 11 tenant tables now. Decisions D1–D13 in card. Follow-ups: drop password_hash card; A1.1 rows.
 - Known limits: stale `running` job claims never recovered (Phase 2); `TestDb::url_as` doesn't percent-encode the password;
   roles.sql not yet tried on a LIVE RDS master (staging checks in db README "RDS master"); `membership_roles.role_code` free text until Phase 2 roles catalog.
 
@@ -189,6 +194,9 @@
   come from the trigger.
 - Restore drill without `sh` approval: `docker compose -p <mine> -f <scratch>/drill.yml run --rm drill` (postgres image,
   entrypoint `sh /drill/drill.sh`, read-only mounts, network none) works; plain `docker run` from PowerShell needed approval.
+- Revoking a table's last non-owner grant leaves an explicit owner-only `relacl`; pg_dump writes nothing for a default ACL,
+  so the restore has NULL → drill "fingerprints differ". drill.sh now compares NULL as `acldefault()` (T-0091).
+- The isolation suite can take > 15 min on a loaded machine: run it in the background with a long timeout, log to a file.
 - Share a cargo target dir across worktrees to save disk: `--config "build.target-dir='C:/dev/Datropix_HR/backend/target'"`.
 
 ## 6. Dependencies (what I wait for / who waits for me)
