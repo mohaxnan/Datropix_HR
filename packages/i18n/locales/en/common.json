@@ -8,7 +8,7 @@
     "label": "Main navigation",
     "openMenu": "Menu",
     "close": "Close",
-    "home": "Home",
+    "home": "Today",
     "people": {
       "group": "People",
       "employees": "Employees",
@@ -38,10 +38,6 @@
   },
   "today": {
     "label": "Today's date:"
-  },
-  "home": {
-    "title": "Welcome",
-    "subtitle": "Your daily work will appear here soon."
   },
   "error": {
     "title": "Something went wrong",

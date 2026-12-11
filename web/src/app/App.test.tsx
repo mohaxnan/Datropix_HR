@@ -37,7 +37,7 @@ describe('App shell — Arabic first', () => {
     await renderApp();
     expect(document.documentElement).toHaveAttribute('lang', 'ar');
     expect(document.documentElement).toHaveAttribute('dir', 'rtl');
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('أهلاً وسهلاً');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('اليوم');
     expect(screen.getByRole('navigation', { name: 'القائمة الرئيسية' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'تخطَّ إلى المحتوى الرئيسي' })).toHaveAttribute('href', '#main-content');
     expect(document.title).toBe('Datropix HR');
@@ -57,7 +57,7 @@ describe('App shell — Arabic first', () => {
 
     expect(document.documentElement).toHaveAttribute('lang', 'en');
     expect(document.documentElement).toHaveAttribute('dir', 'ltr');
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Welcome');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Today');
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
   });
 
@@ -68,7 +68,7 @@ describe('App shell — Arabic first', () => {
 
     await switchLanguage(user, 'English', 'العربية');
     expect(document.documentElement).toHaveAttribute('dir', 'rtl');
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('أهلاً وسهلاً');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('اليوم');
   });
 
   it('shows the API connection status in the top bar (T-0026)', async () => {
@@ -85,7 +85,7 @@ describe('App shell — Arabic first', () => {
 
   it('gives nav links one style with a visible focus ring and marks the current page', async () => {
     await renderApp();
-    const home = within(screen.getByTestId('side-nav')).getByRole('link', { name: 'الرئيسية' });
+    const home = within(screen.getByTestId('side-nav')).getByRole('link', { name: 'اليوم' });
     expect(home).toHaveAttribute('aria-current', 'page');
     expect(home.className).toMatch(/focus-visible:ring-2/);
     expect(home.className).toMatch(/focus-visible:ring-ring/);
@@ -196,7 +196,7 @@ describe('Mobile navigation drawer (UX review finding 1)', () => {
     const { user } = await renderApp();
     await user.click(menuButton('القائمة'));
     let drawer = await screen.findByRole('dialog');
-    await user.click(within(drawer).getByRole('link', { name: 'الرئيسية' }));
+    await user.click(within(drawer).getByRole('link', { name: 'اليوم' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await user.click(menuButton('القائمة'));

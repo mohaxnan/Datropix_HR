@@ -1,0 +1,88 @@
+{
+  "page": {
+    "title": "Today",
+    "subtitle": "What needs your attention today, in one place.",
+    "refresh": "Refresh all",
+    "sections": "Today board sections"
+  },
+  "card": {
+    "viewAll": "View all",
+    "count": "Count: {{n}}",
+    "asOf": "As of {{time}}",
+    "more": "and {{n}} more"
+  },
+  "alerts": {
+    "title": "Alerts",
+    "unread": "Unread: {{n}}",
+    "empty": "No alerts. Anything that needs your attention will show here.",
+    "emptyTitle": "No alerts",
+    "markRead": "Mark as read",
+    "dismiss": "Dismiss",
+    "readMark": "Read",
+    "dismissed": "Alert dismissed.",
+    "open": "Open",
+    "severity": {
+      "INFO": "Info",
+      "WARNING": "Warning",
+      "CRITICAL": "Urgent"
+    }
+  },
+  "documents": {
+    "title": "Documents expiring soon",
+    "window": "Expiry window",
+    "windowOption": "Within {{n}} days",
+    "expired": "Expired: {{n}}",
+    "empty": "No documents expire within {{n}} days.",
+    "caption": "Documents expired or expiring within {{n}} days"
+  },
+  "contracts": {
+    "title": "Contracts and probation ending",
+    "empty": "No contracts or probation periods end within {{n}} days.",
+    "kind": {
+      "CONTRACT_END": "Contract ends",
+      "PROBATION_END": "Probation ends"
+    },
+    "endsOn": "{{kind}} on {{date}}",
+    "inDays": "In {{n}} days",
+    "inOneDay": "Tomorrow",
+    "todayLabel": "Today",
+    "passed": "Ended {{n}} days ago"
+  },
+  "approvals": {
+    "title": "Waiting for my approval",
+    "pending": "Waiting for me: {{n}}",
+    "overdue": "Overdue: {{n}}",
+    "overdueBadge": "Overdue",
+    "from": "From {{name}}",
+    "waiting": "Waiting since {{time}}",
+    "empty": "No requests are waiting for your approval.",
+    "open": "Approvals inbox"
+  },
+  "leave": {
+    "title": "On leave",
+    "today": "Today: {{n}}",
+    "laterThisWeek": "Later this week: {{n}}",
+    "todayHeading": "Today",
+    "weekHeading": "Later this week",
+    "range": "{{type}}: {{from}} – {{to}}",
+    "empty": "Nobody is on leave today or this week.",
+    "noneToday": "Nobody is on leave today.",
+    "noneWeek": "No leave starts later this week."
+  },
+  "hires": {
+    "title": "New hires",
+    "subtitle": "Joined in the last {{n}} days",
+    "joined": "Joined {{date}}",
+    "empty": "Nobody joined in the last {{n}} days."
+  },
+  "headcount": {
+    "title": "Headcount",
+    "total": "Active employees: {{n}}",
+    "byEntity": "By legal entity",
+    "byUnit": "By org unit",
+    "groupBy": "Group by",
+    "chartLabel": "Headcount {{group}}",
+    "row": "{{name}}: {{n}} employees",
+    "empty": "No active employees yet. Add employees to see the split here."
+  }
+}

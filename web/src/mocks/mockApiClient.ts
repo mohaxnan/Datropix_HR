@@ -2,6 +2,7 @@ import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import { createApprovalsHandlers } from './approvalsHandlers';
 import { createPeopleHandlers } from './peopleHandlers';
+import { createTodayHandlers } from './todayHandlers';
 
 /**
  * The REAL generated client with MSW handlers as its network layer (no service worker needed).
@@ -50,6 +51,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ),
     ...createPeopleHandlers(),
     ...createApprovalsHandlers(),
+    ...createTodayHandlers(),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }

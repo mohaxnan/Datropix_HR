@@ -202,6 +202,19 @@
   disable it). Arbitrary `grid-cols-[…]` fails the token lint → flex / `grid-cols-N`.
 - Next: names for memberships when the identity directory lands; FormDialog/Badge to components/common.
 
+## 7e. Session 2026-12-11 — T-0119w web ("Today" board = home `/`), PR open
+- Card `tasks/review/T-0119w_web-today-board.md`; worktree `.claude/worktrees/web-t0119`, branch `task/T-0119-web-today-board`.
+- `web/src/modules/today/**`: `TodayPage` (route `/`, HomePage deleted), `TodayCards.tsx` (6 cards), `AlertsCard.tsx`,
+  `todayUi.tsx` (`TodayCard` with per-card states + stale, `BarList` CSS chart), lazy `today` i18n namespace.
+- Backend `/v1/today/*` was NOT on origin → DRAFT contract `todayContract.ts` in generated-`paths` form, used via
+  `client as unknown as Client<TodayPaths>` (same client instance). `checked()` turns a wrong-shaped 2xx into a card error.
+  MSW `web/src/mocks/todayHandlers.ts`. NEXT: align with the real contract, delete the draft file.
+- Lessons: a hand-written `paths` type must NOT intersect `{get?: never} & {get: Op}` (→ `never`); copy the generated
+  item shape incl. `headers`. `healthyApiClient` answers every unknown route 200 `{status}` → screens must guard shape.
+  Inline `style` with a custom prop needs `declare module 'react' { interface CSSProperties { '--x'?: string } }`.
+  Run vitest via `npm --prefix web run test -- <path>` (npm exec runs from the main repo and picks up ALL worktrees).
+  Full suite under load → 5 s timeouts in people/approvals tests; re-run those files alone before suspecting a change.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only, no card claimed).
 - 2026-12-07 T-0011 assigned: worktree only, placeholder home, no API calls, PR but do NOT merge.
