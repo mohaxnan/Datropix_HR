@@ -9,7 +9,15 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
-- 2026-12-13 05:00 (latest): #269 T-0113 approvals engine — fast lane **APPROVE @ f225bd3** + qa area sign-off
+- 2026-12-12 01:00 (latest): #281 T-0118b **CHANGES REQUESTED @ 8b38435** and #282 T-0119 **CHANGES REQUESTED @ 8fc6835**,
+  both ONLY for B1 = web mock `leaveHandlers.ts` lacks `forfeited_x100` (CI node/build red). #282 demo PASS (probe
+  through the real router, counts = seed, job 5→0, cross-tenant OK); isolation-registry sign-off APPROVED. Backlog
+  q281-1..3, q282-1..3. Not merged. Records branch `records/claude-qa-pr281-pr282`.
+  Lessons: shared target `C:/dev/Datropix_HR/backend/target` can be locked by other sessions for 20+ min and OOM
+  (paging file) with many parallel rustc → own target with `profile.*.debug=0`, `-j 3` (cold ~6 min). Reading a
+  FORCE-RLS table via `db.migrator()` returns no rows — read inside `begin_tenant`. Do not make the review worktree
+  the session cwd (it cannot be deleted afterwards).
+- 2026-12-13 05:00: #269 T-0113 approvals engine — fast lane **APPROVE @ f225bd3** + qa area sign-off
   (tests/isolation). Tested head + origin/main merged locally (clean). Spec §12 run once on own PG `qa-pr269-pg`
   (55514, removed): approvals unit 12/12 + DB 8/8; api/worker + isolation see review. Jisr-mirror §12 item deferred (D1).
   Backlog q269-1..5 (inbox ignores role scope; MembershipDirectory still wired; 403 vs 409 on decided; missing
