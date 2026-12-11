@@ -539,6 +539,9 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 11:52 — Delta re-check: PR #232 (T-0104) APPROVED @ 006aff6 (B1 Mailpit pin fixed + digest rule in
+  static test; S1 OTP reuse replays r1's exact code early in window). static 23/23, live 27/27 ×2 on own stack
+  `devops-kct232r3` (knobs via gitignored .env), down -v. Open: keycloak-config CI job card; blacklist baked into image.
 - 2026-12-11 23:30 — Review only: PR #232 (T-0104 Keycloak realm baseline) CHANGES REQUESTED @ 2e7c7da. B1: test
   compose Mailpit v1.28.0 ≠ dev (T-0103) v1.34.1 → static 17/18 on merged tree (CI doesn't run it). S1: live OTP
   reuse test flaky (no TOTP window alignment). Before prod: SMTP TLS placeholders, bake blacklist into image.
