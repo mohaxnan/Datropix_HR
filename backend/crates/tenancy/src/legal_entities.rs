@@ -171,6 +171,40 @@ pub async fn names(tx: &mut TenantTx) -> Result<Vec<(Uuid, String, String)>, App
     .map_err(query_failed("list legal entity names"))
 }
 
+/// What a payroll bank file needs to know about one legal entity (card T-0121): English name, MHRSD
+/// establishment number (`<office>-<sequence>`) and the SARIE id of the payroll bank. `None` for an
+/// unknown entity. No permission check: the caller checks its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PayrollHeader {
+    pub id: Uuid,
+    pub name_en: String,
+    pub mhrsd_establishment_no: Option<String>,
+    pub payroll_bank_sarie_id: Option<String>,
+}
+
+pub async fn payroll_header(
+    tx: &mut TenantTx,
+    id: Uuid,
+) -> Result<Option<PayrollHeader>, AppError> {
+    let row: Option<(Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT id, name_en, mhrsd_establishment_no, payroll_bank_sarie_id FROM legal_entities \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read legal entity payroll header"))?;
+    Ok(row.map(
+        |(id, name_en, mhrsd_establishment_no, payroll_bank_sarie_id)| PayrollHeader {
+            id,
+            name_en,
+            mhrsd_establishment_no,
+            payroll_bank_sarie_id,
+        },
+    ))
+}
+
 /// Needs `platform.company.read`.
 pub async fn list(
     database: &Database,

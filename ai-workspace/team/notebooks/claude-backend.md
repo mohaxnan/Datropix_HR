@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0118b carry-over cap, T-0119 Today board)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0121 payroll v1)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -367,7 +367,19 @@
   people directory: `employees_by_code`, `employee_codes`, `employees_employed_between`. Worker: job
   `time.correction.decided` subscribed to the 3 approvals events (next to leave's).
 
+## 6e. T-0121 Payroll v1 (2026-12-12, Owner via orch)
+- Branch `task/T-0121-payroll-v1`, worktree `.claude/worktrees/backend-t0121`, Postgres `datropix-backend-t0121-pg`
+  on 127.0.0.1:55521 (stopped after), shared target dir `C:/dev/Datropix_HR/backend/target` (disk ~2–6 GB free).
+- New crate `backend/crates/payroll` + migration `0020_payroll.sql` + `/v1/payroll/*` (14 paths, 18 ops) + bin
+  `demo-seed-payroll` + worker job `payroll.run.decided`. Helpers: `people::payroll` (employees_for_period with the
+  month's contract; bank_details decrypts IBAN + national id/iqama for the WPS file only), `leave::payroll::unpaid_days`,
+  `tenancy::legal_entities::payroll_header`, settings group PAYROLL (`payroll.late_deduction`,
+  `payroll.late_allowance_minutes`). Isolation registry got `FkTarget::PayrollRun` + `Tenant.payroll_run`.
+- Contract block generated with the scratchpad `merge-contract.mjs` (server dump → text splice before `components:`
+  + schemas at EOF); `git diff --patience --numstat` proves only additions.
+
 ## 7. Next steps (ordered)
+- T-0121 in REVIEW (claude-qa fast lane; claude-db sign-off on 0020 + registries; devops on demo + drill seed).
 - T-0120 in REVIEW, approved (QA + claude-db). 2026-12-12: merged main (#281, #282) in, migration renamed to
   `0019_time_attendance.sql`; PR #283 waits for orch's merge.
 - Sandbox 2026-12-12: python scripts, sed redirections, env prefixes and `cd && git` need approval → resolve
@@ -398,6 +410,10 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-12 — PAYROLL v1 (new card T-0121): components from contracts, monthly run per legal entity DRAFT →
+  CALCULATED → REVIEWED → APPROVED (approvals) → LOCKED, attendance / unpaid leave / overtime Art. 107 / one-offs,
+  GOSI as data (verify flag), payslips, WPS SIF export only, comparison with last month, /v1/payroll/*, demo seed;
+  one PR, test once, push once, do not merge, noreply identity, reply in Arabic.
 - 2026-12-11 — ATTENDANCE v1 (new card T-0120, module `time`): shifts, assignments, punches (manual + CSV
   biometric import), daily computation incl. leave/holidays, monthly summary, corrections via approvals
   (`attendance_correction`), /v1/time/*, demo month of punches; one PR, test once, push once, do not merge.
