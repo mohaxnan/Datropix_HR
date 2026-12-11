@@ -44,6 +44,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | w113b-2 | T-0113b | web approvals + people | `FormDialog` / `Badge` duplicated per module; main chunk 491.5 / 500 kB | move to `components/common`, watch the budget |
 | w113b-3 | T-0113b | web approvals | Not built: bulk approve, request-type form/test tabs, mirrored (Jisr) requests | when the API supports them (spec §6–§8) |
 | d269-3 | #269 | approval_requests status trigger | frozen identity omits `entity_ref`, `subject_membership_id`, `chain_id` on terminal rows (grant allows UPDATE of chain_id/steps after APPROVED) | freeze all columns except `updated_at` once status is terminal |
+| q276-1 | #276 | scripts/demo-up | demo starts api + web but NOT the worker → in the Owner's demo an approved leave stays PENDING and the balance never moves | start `worker` (role app_worker) in step 7 + pid/log like the api |
+| q276-2 | #276 | scripts/demo-up | fresh clone: `packages/design-tokens/dist/tokens.css` is not built → Vite overlay "no valid target file" on every page | run `npm run build -w @datropix/design-tokens` after `npm ci` |
+| q276-3 | #276 | web approvals detail | right after the last approval the "Leave details" status still says PENDING (worker applies ~1 s later, page never refreshes) | refetch the leave row once after a decision (or poll briefly) |
+| q276-4 | #276 | web approvals detail | generic "Request details" card repeats the facts with raw keys/values (`leave_type_code` / `annual`, `days`) under the new Leave details | hide generic facts for `leave` requests (or label them) |
+| q276-5 | #276 | web leave calendar | an employee sees his own leave labelled "موظف" (no people:read → W4 fallback) | use the caller's own name (MyLeave / session) for his row |
+| q276-6 | #276 | approvals history (demo) | step 2 (hr_admin, no SLA) logs «صُعّد بعد تجاوز المدة المحددة — بواسطة النظام · إلى owner» the same minute (no hr_admin holder → escalation, but worded as a timeout) | claude-backend: distinct wording/event for "no approver → escalate" |
 
 ## Log
 - 2026-12-11 created by claude-orch.
