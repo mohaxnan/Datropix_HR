@@ -2,10 +2,12 @@
 -- variable :n = tenant number (1..3). Ids of tenant-owned rows come from the database defaults
 -- (column grants never include `id`, migration 0007). One transaction = one simulated request.
 
+-- Members: primary members of this tenant + every 5th user whose second tenant this is. Written as
+-- the owner (still under RLS: FORCE + tenant context): no runtime role may INSERT a membership, only
+-- the invite accept door does (ADR-0002 A2.4 rule 1, migration 0011).
+\connect datropix app_migrator
 BEGIN;
 SELECT set_config('app.tenant_id', '00000000-0000-4000-a000-' || lpad(:'n', 12, '0'), true) AS tenant \gset
-
--- Members: primary members of this tenant + every 5th user whose second tenant this is.
 INSERT INTO user_memberships (tenant_id, user_id, status)
 SELECT :'tenant'::uuid,
        ('00000000-0000-4000-b000-' || lpad(g::text, 12, '0'))::uuid,
@@ -13,6 +15,11 @@ SELECT :'tenant'::uuid,
 FROM generate_series(1, 60) AS g
 WHERE ((g - 1) % 3) + 1 = :n
    OR (g % 5 = 0 AND (g % 3) + 1 = :n);
+COMMIT;
+
+\connect datropix app_user
+BEGIN;
+SELECT set_config('app.tenant_id', :'tenant', true) AS tenant \gset
 
 -- The five default roles first: membership_roles.role_code is a composite FK to roles (0009).
 INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system)

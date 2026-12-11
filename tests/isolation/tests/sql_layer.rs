@@ -110,17 +110,32 @@ async fn sql2_insert_with_tenant_b_fails_42501_and_writes_nothing_positive_contr
             );
 
             // Positive control: the same fixture with A's own tenant works, so the 42501 above is RLS.
+            // A table the role may not insert into at all (user_memberships: accept door only, ADR-0002
+            // A2.4 rule 1, T-0091) must refuse its own tenant too, with the same 42501.
             let user = world.fresh_user().await;
             let mut tx = probe::begin(pool, Some(&a.id.to_string())).await;
+            let can_insert: bool = sqlx::query_scalar(
+                "SELECT has_any_column_privilege(current_user, $1::regclass, 'INSERT')",
+            )
+            .bind(name)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
             let written = world
                 .insert(&mut tx, table, a.id, user, a.owner_membership, a)
-                .await
-                .unwrap_or_else(|e| panic!("{role} {name}: positive control failed: {e}"));
-            assert!(
-                written >= 1,
-                "{role} {name}: positive control wrote nothing"
-            );
-            tx.rollback().await.unwrap();
+                .await;
+            if can_insert {
+                let written = written
+                    .unwrap_or_else(|e| panic!("{role} {name}: positive control failed: {e}"));
+                assert!(
+                    written >= 1,
+                    "{role} {name}: positive control wrote nothing"
+                );
+            } else {
+                let error = written.expect_err(&format!("{role} {name}: insert without privilege"));
+                assert_eq!(failure(&error).code, "42501", "{role} {name}");
+            }
+            tx.rollback().await.ok();
         }
     }
     close(pools).await;
@@ -382,44 +397,41 @@ async fn sql7_a_real_b_parent_and_a_random_id_give_the_same_fk_error() {
     world.drop().await;
 }
 
-/// EXPECTED-FAIL, tracked: `user_memberships.user_id` references the GLOBAL `users` table (not a
-/// composite FK), so A can tell an existing user id from a random one — and can even add B's user to
-/// A by id. Closed by the invite/accept path (T-0093: no runtime INSERT of a foreign user id). This
-/// test runs (not ignored) and asserts TODAY's behaviour; when T-0093 lands it fails: flip it to
-/// assert identical errors, like the composite FKs above.
+/// I-SQL-7 for `user_memberships.user_id` (a single FK to the GLOBAL `users` table). It was an
+/// existence oracle + "add B's user to A by id" while runtime roles could INSERT memberships; since
+/// T-0091 (migration 0011, ADR-0002 A2.4 rule 1, {USERS_FK_TRACKING_CARD} invite/accept path) only the
+/// accept door creates memberships, so a real and a random user id get the SAME refusal (42501,
+/// privilege) for every runtime role — nothing to tell apart, nothing written.
 #[tokio::test]
-async fn sql7_expected_fail_users_fk_is_an_existence_oracle_until_t0093() {
+async fn sql7_users_fk_is_no_existence_oracle_runtime_cannot_insert_memberships() {
     let world = World::create().await;
     let (a, b) = (&world.a, &world.b);
-    let pool = world.db.raw_pool_as("app_user").await;
     let insert = "INSERT INTO user_memberships (tenant_id, user_id) VALUES ($1, $2)";
-
-    let mut tx = probe::begin(&pool, Some(&a.id.to_string())).await;
-    let real = sqlx::query(insert)
-        .bind(a.id)
-        .bind(b.only_user)
-        .execute(&mut *tx)
-        .await;
-    tx.rollback().await.ok();
-    let mut tx = probe::begin(&pool, Some(&a.id.to_string())).await;
-    let random = sqlx::query(insert)
-        .bind(a.id)
-        .bind(Uuid::now_v7())
-        .execute(&mut *tx)
-        .await;
-    tx.rollback().await.ok();
-
-    let known_today = real.is_ok()
-        && random
-            .as_ref()
-            .err()
-            .is_some_and(|e| failure(e).code == "23503");
-    assert!(
-        known_today,
-        "users-FK oracle behaviour changed (real: {real:?}, random: {random:?}). If {USERS_FK_TRACKING_CARD} \
-         landed, flip this expected-fail test into a normal identical-error test (T-0041 I-SQL-7)."
-    );
-    pool.close().await;
+    for role in RUNTIME_ROLES {
+        let pool = world.db.raw_pool_as(role).await;
+        let mut outcomes = Vec::new();
+        for user in [b.only_user, Uuid::now_v7()] {
+            let mut tx = probe::begin(&pool, Some(&a.id.to_string())).await;
+            let error = sqlx::query(insert)
+                .bind(a.id)
+                .bind(user)
+                .execute(&mut *tx)
+                .await
+                .expect_err(&format!(
+                    "{role}: a membership insert succeeded ({USERS_FK_TRACKING_CARD})"
+                ));
+            tx.rollback().await.ok();
+            let error = failure(&error);
+            assert_eq!(error.code, "42501", "{role}: {error:?}");
+            assert_no_leak(b, &error, &format!("{role} user_memberships insert"));
+            outcomes.push((error.code.clone(), error.message.clone()));
+        }
+        assert_eq!(
+            outcomes[0], outcomes[1],
+            "{role}: real and random user id must fail alike"
+        );
+        pool.close().await;
+    }
     world.drop().await;
 }
 
