@@ -46,6 +46,8 @@ pub struct Tenant {
     pub leave_type: Uuid,
     /// T-0120: a shift of this tenant (attendance FK probes).
     pub shift: Uuid,
+    /// T-0119: a Today-board alert of this tenant (receipt FK probe).
+    pub today_alert: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -322,6 +324,15 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("shift");
+    let today_alert: Uuid = sqlx::query_scalar(
+        "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, due_date) \
+         VALUES ($1, 'CONTRACT_ENDING', 30, $2, gen_random_uuid(), DATE '2027-01-01') RETURNING id",
+    )
+    .bind(id)
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("today alert");
     tx.commit().await.expect("commit roles");
 
     let mut tenant = Tenant {
@@ -342,6 +353,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         employee,
         leave_type,
         shift,
+        today_alert,
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {

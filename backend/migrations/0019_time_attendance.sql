@@ -23,8 +23,9 @@ CREATE TABLE time_shifts (
     -- Late arrival / early leave within the grace is not counted; beyond it the full minutes are.
     grace_minutes  integer     NOT NULL DEFAULT 0 CHECK (grace_minutes BETWEEN 0 AND 240),
     -- ISO weekdays (1 = Monday … 7 = Sunday) the shift works; the other days are the weekend.
-    work_days      smallint[]  NOT NULL CHECK (cardinality(work_days) BETWEEN 1 AND 7
-                                               AND work_days <@ ARRAY[1, 2, 3, 4, 5, 6, 7]::smallint[]),
+    -- Two separate checks: a nested AND deparses differently after pg_dump/restore (restore-drill fingerprint).
+    work_days      smallint[]  NOT NULL CHECK (cardinality(work_days) BETWEEN 1 AND 7)
+                                        CHECK (work_days <@ ARRAY[1, 2, 3, 4, 5, 6, 7]::smallint[]),
     -- The shift of every employee without an assignment (at most one per company).
     is_default     boolean     NOT NULL DEFAULT false,
     active         boolean     NOT NULL DEFAULT true,

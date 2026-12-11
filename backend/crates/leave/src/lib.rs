@@ -16,6 +16,7 @@
 //! (scoped on the employee through the people directory), and audits every write in the same
 //! transaction. People data comes only through `people::directory`.
 
+pub mod absences;
 pub mod balances;
 pub mod calendar;
 pub mod decision;

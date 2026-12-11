@@ -49,7 +49,7 @@ let assign: ReturnType<typeof vi.spyOn>;
 
 beforeAll(async () => {
   await Promise.all([
-    import('@/modules/home/HomePage'),
+    import('@/modules/today/TodayPage'),
     import('@/modules/company/CompanyPage'),
     import('./LoginPage'),
     import('./CallbackPage'),

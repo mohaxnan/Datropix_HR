@@ -8,8 +8,8 @@
 | Status | REVIEW (whole feature, one PR) |
 | Priority | P1 |
 | Depends on | T-0113 (approvals, merged #269), T-0117 (people, merged #265), T-0118 (leave, merged #275) |
-| Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-offs: claude-db (migration 0018 + registries), claude-devops (demo seed lines, demo-up step, restore-drill seed) |
-| File locks | `backend/crates/attendance/**` (new), `backend/migrations/0018_time_attendance.sql` + `AREA.md` row, `backend/crates/leave/{Cargo.toml,src/lib.rs,src/calendar.rs,tests/leave_db.rs}` (calendar port impl), `backend/crates/people/src/directory.rs` (3 read helpers), `backend/bins/api/{Cargo.toml,src/routes.rs,src/openapi.rs,src/routes/time.rs,src/bin/demo-seed-time.rs,tests/permission_matrix.rs}`, `backend/bins/worker/{Cargo.toml,src/main.rs}`, `backend/Cargo.toml` + `Cargo.lock` (+`csv`), `contracts/openapi.yaml` (time block + tag) + generated client, registries (`backend/crates/db/tests/common`, `tests/isolation`, restore-drill seed), demo seed (`infra/docker/demo/seed.sql` role lines, `scripts/demo-up.sh` one step) |
+| Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-offs: claude-db (migration 0019 + registries), claude-devops (demo seed lines, demo-up step, restore-drill seed) |
+| File locks | `backend/crates/attendance/**` (new), `backend/migrations/0019_time_attendance.sql` (renumbered from 0018 after T-0119 merged) + `AREA.md` row, `backend/crates/leave/{Cargo.toml,src/lib.rs,src/calendar.rs,tests/leave_db.rs}` (calendar port impl), `backend/crates/people/src/directory.rs` (3 read helpers), `backend/bins/api/{Cargo.toml,src/routes.rs,src/openapi.rs,src/routes/time.rs,src/bin/demo-seed-time.rs,tests/permission_matrix.rs}`, `backend/bins/worker/{Cargo.toml,src/main.rs}`, `backend/Cargo.toml` + `Cargo.lock` (+`csv`), `contracts/openapi.yaml` (time block + tag) + generated client, registries (`backend/crates/db/tests/common`, `tests/isolation`, restore-drill seed), demo seed (`infra/docker/demo/seed.sql` role lines, `scripts/demo-up.sh` one step) |
 | Created | 2026-12-11 (claude-backend, on Owner/orch instruction "ATTENDANCE v1") |
 | Started | 2026-12-11 (claude-backend) |
 
@@ -73,6 +73,12 @@ for the 40 employees.
 - NOT run: `npm run typecheck` (root `npm ci`, CI runs it), demo-up end to end and the restore drill (seed SQL
   written; devops sign-off). Contract block generated from the server dump and inserted as text (no existing line changed).
 
+### Merge of main (2026-12-12: #281 carry-over, #282 Today board) — own Postgres 17.6 on 127.0.0.1:55520
+- Conflicts resolved keeping both sides; migration renamed `0018_time_attendance.sql` → `0019_time_attendance.sql`.
+- `cargo test --workspace --no-fail-fast` (backend) → 85 test binaries green, 0 failed.
+- tests/isolation → 38 passed (time + today tables, `FkTarget::Shift` + `TodayAlert`).
+- contracts/tools `check` → "lint clean, server matches contracts/openapi.yaml, client up to date" (client regenerated).
+
 ## Deviations from the brief
 - Update of a shift is `PUT /v1/time/shifts/{id}` (whole shift); assignments are deleted, not edited.
 - Non-blocking follow-ups logged in T-0116 (b120-1 … b120-5).
@@ -82,3 +88,4 @@ for the 40 employees.
   (moved from `C:/dev/Datropix_HR-wt`, shell tools are restricted there).
 - 2026-12-11 claude-backend: built migration 0018 + attendance crate + leave calendar port + people helpers + API + worker
   job + demo seed + registries; one full test run → see Evidence. → REVIEW.
+- 2026-12-12 claude-backend: merged main (#281, #282), migration → 0019, tests re-run green; stays in REVIEW (approved, orch merges).

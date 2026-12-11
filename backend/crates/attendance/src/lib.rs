@@ -1,5 +1,5 @@
 //! Layer 3 module `time` (architecture/module-boundaries.md), crate `attendance` (the crates.io
-//! `time` crate already has that name in the lock file). Card T-0120, migration 0018.
+//! `time` crate already has that name in the lock file). Card T-0120, migration 0019.
 //!
 //! - [`shifts`] — the company's shifts (hours, grace, work days) and their assignment to employees
 //!   or org units; [`shifts::resolve`] finds the shift of an employee on a date;
@@ -62,7 +62,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0018.
+/// descriptions equal the catalog rows of migration 0019.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: ATTENDANCE_READ,

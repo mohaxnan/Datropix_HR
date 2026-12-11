@@ -9,7 +9,8 @@
     "./people": "./src/people.ts",
     "./approvals": "./src/approvals.ts",
     "./leave": "./src/leave.ts",
-    "./time": "./src/time.ts"
+    "./time": "./src/time.ts",
+    "./today": "./src/today.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

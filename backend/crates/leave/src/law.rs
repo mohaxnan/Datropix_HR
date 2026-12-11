@@ -393,6 +393,65 @@ pub fn tiers_total(tiers: &[PayTier]) -> i64 {
     tiers.iter().map(|tier| i64::from(tier.days)).sum()
 }
 
+/// The accrual parameters of one ACCRUAL type version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Accrual {
+    pub per_year: i32,
+    pub per_year_after: i32,
+    pub threshold_years: i32,
+}
+
+/// Days (hundredths) lost to the carry-over cap (card T-0118b): the leave year is the SERVICE year
+/// (hire date + k years, Art. 109 counts per year of service). At the end of every completed
+/// service year up to `until`, whatever the employee still holds above `cap_x100` is forfeited.
+///
+/// - `opening_x100` counts at the hire date (adjustments, and used days that no request explains);
+/// - `approved` = (start date, counted days) of approved requests; a request belongs to the
+///   service year its start date falls in;
+/// - a negative balance is never raised, only a positive one above the cap is cut.
+pub fn forfeited_x100(
+    hire_date: NaiveDate,
+    until: NaiveDate,
+    accrual: Accrual,
+    cap_x100: i64,
+    opening_x100: i64,
+    approved: &[(NaiveDate, i64)],
+) -> i64 {
+    let accrued_to = |date: NaiveDate| {
+        accrued_x100(
+            hire_date,
+            date,
+            accrual.per_year,
+            accrual.per_year_after,
+            accrual.threshold_years,
+        )
+    };
+    let mut held = opening_x100;
+    let mut forfeited = 0;
+    let mut year_start = hire_date;
+    for years in 1u32.. {
+        let Some(year_end) = hire_date.checked_add_months(Months::new(years.saturating_mul(12)))
+        else {
+            break;
+        };
+        if year_end > until {
+            break;
+        }
+        let used: i64 = approved
+            .iter()
+            .filter(|(start, _)| *start >= year_start && *start < year_end)
+            .map(|(_, days)| days * 100)
+            .sum();
+        held += accrued_to(year_end) - accrued_to(year_start) - used;
+        if held > cap_x100 {
+            forfeited += held - cap_x100;
+            held = cap_x100;
+        }
+        year_start = year_end;
+    }
+    forfeited
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,5 +591,43 @@ mod tests {
         let dates: BTreeSet<_> = holidays.iter().map(|h| h.date).collect();
         assert_eq!(dates.len(), holidays.len(), "no duplicate date");
         assert!(dates.contains(&(2026, 3, 22)) && dates.contains(&(2026, 9, 23)));
+    }
+
+    #[test]
+    fn carry_over_cap_cuts_at_each_service_year_end() {
+        let annual = Accrual {
+            per_year: 21,
+            per_year_after: 30,
+            threshold_years: 5,
+        };
+        let hire = date(2021, 1, 1);
+        let until = date(2023, 6, 1);
+        // Before the first anniversary nothing is lost.
+        assert_eq!(
+            forfeited_x100(hire, date(2021, 12, 31), annual, 0, 0, &[]),
+            0
+        );
+        // Two full years at 21 days = 42 held at the end of year 2; cap 30 → 12 lost.
+        assert_eq!(forfeited_x100(hire, until, annual, 3000, 0, &[]), 1200);
+        // The cap is checked at EVERY year end: cap 0 loses both years.
+        assert_eq!(forfeited_x100(hire, until, annual, 0, 0, &[]), 4200);
+        // Days taken in year 2 reduce what is held.
+        let taken = [(date(2022, 3, 1), 10)];
+        assert_eq!(forfeited_x100(hire, until, annual, 3000, 0, &taken), 200);
+        // A request starting ON the anniversary belongs to the new year.
+        let on_anniversary = [(date(2022, 1, 1), 5)];
+        assert_eq!(
+            forfeited_x100(hire, date(2022, 6, 1), annual, 1000, 0, &on_anniversary),
+            1100
+        );
+        assert_eq!(
+            forfeited_x100(hire, date(2023, 1, 1), annual, 1000, 0, &on_anniversary),
+            1100 + (1000 + 2100 - 500 - 1000)
+        );
+        // The opening balance counts from the hire date; a negative balance is never raised.
+        assert_eq!(forfeited_x100(hire, until, annual, 3000, 1000, &[]), 2200);
+        assert_eq!(forfeited_x100(hire, until, annual, 3000, -5000, &[]), 0);
+        // A big cap loses nothing.
+        assert_eq!(forfeited_x100(hire, until, annual, 36_600, 0, &[]), 0);
     }
 }

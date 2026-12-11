@@ -14,6 +14,7 @@ members = [
     "crates/people",
     "crates/leave",
     "crates/attendance",
+    "crates/today",
     "bins/api",
     "bins/worker",
     "bins/bootstrap-migrate",
@@ -40,6 +41,7 @@ approvals = { path = "crates/approvals" }
 people = { path = "crates/people" }
 leave = { path = "crates/leave" }
 attendance = { path = "crates/attendance" }
+today = { path = "crates/today" }
 
 # HTTP
 # default-features = false drops `tracing` and `tower-log`: axum's built-in rejection events

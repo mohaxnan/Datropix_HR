@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 36] = [
+pub const TENANT_TABLES: [TenantTable; 38] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -244,6 +244,20 @@ pub const TENANT_TABLES: [TenantTable; 36] = [
         insert: "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
                  VALUES ($1, 'FX_' || upper(left(md5($2::text), 12)), 'وردية', 'Fixture shift', TIME '08:00', \
                  TIME '17:00', '{1,2,3}')",
+    },
+    // T-0119 today tables: the subject derives from the user id (one alert per runtime role); the
+    // receipt's alert is created in the same statement.
+    TenantTable {
+        name: "today_alert_receipts",
+        insert: "WITH a AS (INSERT INTO today_alerts (tenant_id, kind, threshold_days, subject_id, due_date) \
+                 VALUES ($1, 'APPROVAL_OVERDUE', 0, gen_random_uuid(), DATE '2026-12-01') RETURNING id) \
+                 INSERT INTO today_alert_receipts (tenant_id, alert_id, membership_id, read_at) \
+                 SELECT $1, a.id, $3, now() FROM a",
+    },
+    TenantTable {
+        name: "today_alerts",
+        insert: "INSERT INTO today_alerts (tenant_id, kind, threshold_days, subject_id, due_date) \
+                 VALUES ($1, 'APPROVAL_OVERDUE', 0, $2, DATE '2026-12-01')",
     },
     // E-mail and token derive from the user id: one open invite per (tenant, e-mail) (T-0091).
     TenantTable {
@@ -475,6 +489,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, TIMESTAMPTZ '2026-03-03 05:00Z', 'IN', 'MANUAL', $3 FROM employees WHERE tenant_id = $1",
         "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_out_at, reason, requested_by_membership_id) \
          SELECT $1, id, DATE '2026-03-03', TIMESTAMPTZ '2026-03-03 14:00Z', 'Seed', $3 FROM employees WHERE tenant_id = $1",
+        // T-0119 today tables: one alert about the employee and the owner's receipt of it.
+        "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date) \
+         SELECT $1, 'DOCUMENT_EXPIRING', 30, e.id, d.id, d.document_type, d.expiry_date \
+         FROM identity_documents d JOIN employees e ON e.tenant_id = d.tenant_id AND e.id = d.employee_id \
+         WHERE d.tenant_id = $1",
+        "INSERT INTO today_alert_receipts (tenant_id, alert_id, membership_id, read_at) \
+         SELECT $1, id, $3, now() FROM today_alerts WHERE tenant_id = $1",
     ] {
         sqlx::query(statement)
             .bind(tenant)
