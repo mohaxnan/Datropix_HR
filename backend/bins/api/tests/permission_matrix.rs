@@ -50,6 +50,20 @@ struct Fixture {
     time: TimeIds,
     /// T-0119: a Today-board alert about the fixture employee (read / dismiss).
     today_alert: Uuid,
+    /// T-0121: payroll runs in each state the cases need, an entry and a component to delete.
+    payroll: PayrollIds,
+}
+
+#[derive(Clone, Copy)]
+struct PayrollIds {
+    /// DRAFT (2026-10) with one entry.
+    draft: Uuid,
+    entry: Uuid,
+    /// CALCULATED (2026-09): to send for approval.
+    calculated: Uuid,
+    /// APPROVED (2026-08): to export and lock.
+    approved: Uuid,
+    component: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -202,6 +216,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     // Leave first: the people cases deactivate the fixture employee.
     cases.extend(leave_cases(fixture));
     cases.extend(time_cases(fixture));
+    cases.extend(payroll_cases(fixture));
     cases.extend(today_cases(fixture));
     cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
@@ -343,6 +358,254 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             HR,
         ),
     ]
+}
+
+/// T-0121: `/v1/payroll/*`. Company-wide (scope ALL): reads `payroll.run.read` (owner, hr_admin,
+/// hr_officer); every write `payroll.run.manage` / `.lock` / `.export` / `payroll.component.manage`
+/// (owner, hr_admin). Order matters: the entry is deleted before the draft is calculated, the
+/// approved run is exported before it is locked.
+fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
+    let employee = fixture.employee_id;
+    let entity = fixture.legal_entity_id;
+    let PayrollIds {
+        draft,
+        entry,
+        calculated,
+        approved,
+        component,
+    } = fixture.payroll;
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    vec![
+        case(
+            "GET",
+            "/v1/payroll/employees/{employee_id}/pay",
+            format!("/v1/payroll/employees/{employee}/pay"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/employees/{employee_id}/pay",
+            format!("/v1/payroll/employees/{employee}/pay"),
+            Some(json!({
+                "code": "FOOD", "name_ar": "بدل طعام", "name_en": "Food allowance", "amount": 30000,
+                "effective_from": "2026-01-01"
+            })),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/payroll/pay-components/{component_id}",
+            format!("/v1/payroll/pay-components/{component}"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/gosi-rates",
+            "/v1/payroll/gosi-rates".into(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/gosi-rates",
+            "/v1/payroll/gosi-rates".into(),
+            Some(json!({
+                "regime": "NON_SAUDI", "effective_from": "2031-01-01", "employee_rate_bp": 0,
+                "employer_rate_bp": 200, "min_wage": 40000, "max_wage": 4500000
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs",
+            "/v1/payroll/runs".into(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs",
+            "/v1/payroll/runs".into(),
+            Some(json!({"legal_entity_id": entity, "month": "2026-07"})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}",
+            format!("/v1/payroll/runs/{draft}"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/entries",
+            format!("/v1/payroll/runs/{draft}/entries"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/entries",
+            format!("/v1/payroll/runs/{draft}/entries"),
+            Some(json!({"employee_id": employee, "kind": "OVERTIME", "overtime_minutes": 60})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/payroll/runs/{run_id}/entries/{entry_id}",
+            format!("/v1/payroll/runs/{draft}/entries/{entry}"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/calculate",
+            format!("/v1/payroll/runs/{draft}/calculate"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/payslips",
+            format!("/v1/payroll/runs/{calculated}/payslips"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/payslips/{employee_id}",
+            format!("/v1/payroll/runs/{calculated}/payslips/{employee}"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/comparison",
+            format!("/v1/payroll/runs/{calculated}/comparison"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/review",
+            format!("/v1/payroll/runs/{calculated}/review"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/wps-file",
+            format!("/v1/payroll/runs/{approved}/wps-file"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/lock",
+            format!("/v1/payroll/runs/{approved}/lock"),
+            None,
+            ADMINS,
+        ),
+    ]
+}
+
+/// Payroll runs in three states for the fixture employee's legal entity, an entry on the draft and
+/// a recurring component, written through the payroll services by a separate owner (the approved
+/// run is moved as the decision job would move it).
+async fn payroll_ids(
+    db: &TestDb,
+    tenant: TenantContext,
+    entity: Uuid,
+    employee_id: Uuid,
+) -> PayrollIds {
+    static ACCESS: access::RoleAccess = access::RoleAccess;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let as_owner = access::Caller {
+        principal: owner,
+        access: &ACCESS,
+    };
+    let module = payroll::Payroll::new(
+        db.app_user().clone(),
+        std::sync::Arc::new(kernel::SystemClock),
+        std::sync::Arc::new(attendance::NoAbsences),
+        None,
+    );
+    let meta = audit::RequestMeta::default();
+    let run = |month: &str| payroll::runs::PayrollRunInput {
+        legal_entity_id: entity,
+        month: month.to_owned(),
+    };
+    let draft = payroll::runs::create(&module, &as_owner, &meta, &run("2026-10"))
+        .await
+        .unwrap();
+    let entry = payroll::runs::add_entry(
+        &module,
+        &as_owner,
+        &meta,
+        draft.id,
+        &payroll::runs::RunEntryInput {
+            employee_id,
+            kind: payroll::runs::EntryKind::Addition,
+            code: Some("BONUS".into()),
+            amount: Some(kernel::Money::from_halalas(10_000)),
+            overtime_minutes: None,
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    let mut runs = Vec::new();
+    for month in ["2026-09", "2026-08"] {
+        let created = payroll::runs::create(&module, &as_owner, &meta, &run(month))
+            .await
+            .unwrap();
+        payroll::runs::calculate_run(&module, &as_owner, &meta, created.id)
+            .await
+            .unwrap();
+        runs.push(created.id);
+    }
+    let approved = runs[1];
+    payroll::runs::review(&module, &as_owner, &meta, approved)
+        .await
+        .unwrap();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1")
+        .bind(approved)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let component = payroll::components::create(
+        &module,
+        &as_owner,
+        &meta,
+        employee_id,
+        &payroll::components::PayComponentInput {
+            code: "TRANSPORT".into(),
+            name_ar: "بدل نقل".into(),
+            name_en: "Transport".into(),
+            amount: kernel::Money::from_halalas(50_000),
+            effective_from: kernel::CivilDate::from_ymd(2026, 1, 1).unwrap(),
+            effective_to: None,
+        },
+    )
+    .await
+    .unwrap();
+    PayrollIds {
+        draft: draft.id,
+        entry: entry.id,
+        calculated: runs[0],
+        approved,
+        component: component.id,
+    }
 }
 
 /// T-0117: `/v1/people/*`. Reads and writes: owner, hr_admin, hr_officer. Order matters inside one
@@ -923,6 +1186,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     let approvals = approval_ids(db, tenant, target).await;
     let leave = leave_ids(db, tenant, employee_id).await;
     let time = time_ids(db, tenant, employee_id).await;
+    let payroll = payroll_ids(db, tenant, legal_entity_id, employee_id).await;
     (
         tenant,
         Fixture {
@@ -937,6 +1201,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             leave,
             time,
             today_alert,
+            payroll,
         },
     )
 }
@@ -1191,6 +1456,13 @@ fn the_matrix_lists_every_documented_operation() {
             shift: Uuid::nil(),
             assignment: Uuid::nil(),
             correction: Uuid::nil(),
+        },
+        payroll: PayrollIds {
+            draft: Uuid::nil(),
+            entry: Uuid::nil(),
+            calculated: Uuid::nil(),
+            approved: Uuid::nil(),
+            component: Uuid::nil(),
         },
         target: Principal {
             tenant: TenantContext {

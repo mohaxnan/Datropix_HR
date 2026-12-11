@@ -70,6 +70,12 @@ const MonthlySummaryPage = lazy(() =>
   import('@/modules/time/MonthlySummaryPage').then((module) => ({ default: module.MonthlySummaryPage })),
 );
 const ShiftsPage = lazy(() => import('@/modules/time/ShiftsPage').then((module) => ({ default: module.ShiftsPage })));
+const PayrollRunsPage = lazy(() =>
+  import('@/modules/payroll/PayrollRunsPage').then((module) => ({ default: module.PayrollRunsPage })),
+);
+const PayrollRoutePage = lazy(() =>
+  import('@/modules/payroll/PayrollRoutePage').then((module) => ({ default: module.PayrollRoutePage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -106,6 +112,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/time/punches': PunchesPage,
   '/time/summary': MonthlySummaryPage,
   '/admin/time': ShiftsPage,
+  '/payroll': PayrollRunsPage,
+  '/payroll/runs': PayrollRunsPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */
@@ -113,6 +121,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/people/employees/', page: EmployeeRoutePage },
   { prefix: '/requests/', page: RequestRoutePage },
   { prefix: '/admin/request-types/', page: RequestTypeRoutePage },
+  { prefix: '/payroll/runs/', page: PayrollRoutePage },
 ];
 
 /** Sign-in pages (T-0095): no app shell. `guarded` pages still need a session. */

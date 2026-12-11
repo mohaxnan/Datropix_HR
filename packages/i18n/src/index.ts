@@ -1,7 +1,5 @@
 import arCommon from '../locales/ar/common.json' with { type: 'json' };
 import enCommon from '../locales/en/common.json' with { type: 'json' };
-import arAdmin from '../locales/ar/admin.json' with { type: 'json' };
-import enAdmin from '../locales/en/admin.json' with { type: 'json' };
 import arAuth from '../locales/ar/auth.json' with { type: 'json' };
 import enAuth from '../locales/en/auth.json' with { type: 'json' };
 
@@ -12,21 +10,22 @@ export type Direction = 'rtl' | 'ltr';
 /** Arabic first: the default regardless of the browser language. */
 export const DEFAULT_LOCALE: Locale = 'ar';
 
-/** Namespaces: one per product module (+ `common` for the shell). */
-export const NAMESPACES = ['common', 'admin', 'auth'] as const;
+/** Namespaces bundled with the app shell (`common` + sign-in). */
+export const NAMESPACES = ['common', 'auth'] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 export const DEFAULT_NAMESPACE: Namespace = 'common';
 
 export const resources = {
-  ar: { common: arCommon, admin: arAdmin, auth: arAuth },
-  en: { common: enCommon, admin: enAdmin, auth: enAuth },
+  ar: { common: arCommon, auth: arAuth },
+  en: { common: enCommon, auth: enAuth },
 } as const satisfies Record<Locale, Record<Namespace, unknown>>;
 
 /**
  * Namespaces NOT bundled in `resources`: imported from their own entry (`@datropix/i18n/people`) by
  * the module's lazy screens, so their strings load with those screens, not with the app shell.
+ * `admin` moved here in T-0121w (the shell bundle hit its 500 kB budget).
  */
-export const LAZY_NAMESPACES = ['people', 'approvals', 'leave', 'time', 'today'] as const;
+export const LAZY_NAMESPACES = ['people', 'approvals', 'leave', 'time', 'today', 'admin', 'payroll'] as const;
 export type LazyNamespace = (typeof LAZY_NAMESPACES)[number];
 
 export function isSupportedLocale(value: unknown): value is Locale {

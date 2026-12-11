@@ -1,0 +1,501 @@
+//! Payslips of a run and the comparison with the previous month (card T-0121). A payslip carries
+//! self-describing lines (code, kind, amount, quantity + unit, rate) and the facts it was calculated
+//! from; it never contains names or identity numbers (the employee is referenced by id + code).
+
+use std::collections::{BTreeSet, HashMap};
+
+use access::Caller;
+use chrono::{Months, NaiveDate};
+use db::TenantTx;
+use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest};
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::calc::{LineKind, PayLine};
+use crate::gosi::GosiRegime;
+use crate::runs::{PayrollRun, load};
+use crate::{Payroll, RUN_READ, invalid, query_failed};
+
+macro_rules! payslip_columns {
+    () => {
+        "id, run_id, employee_id, employee_code, gosi_regime, days_in_period, employed_days, gross_amount, \
+         deduction_amount, net_amount, employer_contribution, lines, facts, warnings"
+    };
+}
+
+/// What a payslip was calculated from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipFacts {
+    /// Absent work days of the month (attendance).
+    pub absent_days: i64,
+    /// Late minutes of the month (attendance).
+    pub late_minutes: i64,
+    /// Approved unpaid leave days in the month (leave).
+    pub unpaid_leave_days: i64,
+    /// Overtime minutes entered on the run.
+    pub overtime_minutes: i64,
+    /// The last day attendance was counted for (yesterday for a running month); null when none.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub attendance_computed_to: Option<CivilDate>,
+}
+
+/// One employee's payslip in a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Payslip {
+    pub id: Uuid,
+    pub run_id: Uuid,
+    pub employee_id: Uuid,
+    /// The employee code when the run was calculated.
+    pub employee_code: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub gosi_regime: Option<GosiRegime>,
+    pub days_in_period: i32,
+    /// Days of the month inside the employment.
+    pub employed_days: i32,
+    pub gross_amount: Money,
+    pub deduction_amount: Money,
+    /// gross − deductions (may be negative: warning NET_NEGATIVE).
+    pub net_amount: Money,
+    /// GOSI employer share (not paid to the employee).
+    pub employer_contribution: Money,
+    pub lines: Vec<PayLine>,
+    pub facts: PayslipFacts,
+    /// NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL.
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipPage {
+    /// By employee code.
+    pub items: Vec<Payslip>,
+    pub page: PageInfo,
+}
+
+/// Needs `payroll.run.read`. 404 unknown run. Paged by employee code.
+pub async fn list(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+    page: &PageRequest,
+) -> Result<PayslipPage, AppError> {
+    let after = page.cursor.clone();
+    if after
+        .as_deref()
+        .is_some_and(|c| c.is_empty() || c.len() > 30)
+    {
+        return Err(invalid("cursor", "INVALID_VALUE"));
+    }
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        payslip_columns!(),
+        " FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 \
+           AND ($3::text IS NULL OR employee_code > $3) ORDER BY employee_code LIMIT $4"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(after)
+    .bind(i64::from(page.limit) + 1)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list payslips"))?;
+    tx.commit().await?;
+    let mut items = rows
+        .iter()
+        .map(to_payslip)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode payslip"))?;
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let page = if items.len() > limit {
+        items.truncate(limit);
+        match items.last() {
+            Some(last) => {
+                PageInfo::more(last.employee_code.clone()).map_err(|_| AppError::internal())?
+            }
+            None => PageInfo::last(),
+        }
+    } else {
+        PageInfo::last()
+    };
+    Ok(PayslipPage { items, page })
+}
+
+/// Needs `payroll.run.read`. 404 unknown run or no payslip of that employee.
+pub async fn get(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> Result<Payslip, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    let all = payslips_of(&mut tx, run_id, Some(employee_id)).await?;
+    tx.commit().await?;
+    all.into_iter().next().ok_or_else(AppError::not_found)
+}
+
+pub(crate) async fn payslips_of(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employee_id: Option<Uuid>,
+) -> Result<Vec<Payslip>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        payslip_columns!(),
+        " FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 \
+           AND ($3::uuid IS NULL OR employee_id = $3) ORDER BY employee_code"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(employee_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read payslips"))?;
+    rows.iter()
+        .map(to_payslip)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode payslip"))
+}
+
+fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
+    let decode = |what: &str| sqlx::Error::Decode(format!("bad {what}").into());
+    let regime: Option<String> = row.try_get("gosi_regime")?;
+    let lines: serde_json::Value = row.try_get("lines")?;
+    let facts: serde_json::Value = row.try_get("facts")?;
+    let money = |column: &str| -> Result<Money, sqlx::Error> {
+        Ok(Money::from_halalas(row.try_get(column)?))
+    };
+    Ok(Payslip {
+        id: row.try_get("id")?,
+        run_id: row.try_get("run_id")?,
+        employee_id: row.try_get("employee_id")?,
+        employee_code: row.try_get("employee_code")?,
+        gosi_regime: regime.as_deref().and_then(GosiRegime::from_db),
+        days_in_period: row.try_get("days_in_period")?,
+        employed_days: row.try_get("employed_days")?,
+        gross_amount: money("gross_amount")?,
+        deduction_amount: money("deduction_amount")?,
+        net_amount: money("net_amount")?,
+        employer_contribution: money("employer_contribution")?,
+        lines: serde_json::from_value(lines).map_err(|_| decode("lines"))?,
+        facts: serde_json::from_value(facts).map_err(|_| decode("facts"))?,
+        warnings: row.try_get("warnings")?,
+    })
+}
+
+// --- comparison ---------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ComparisonChange {
+    /// Paid this month, not in the previous run.
+    New,
+    /// In the previous run, not this month.
+    Removed,
+    Changed,
+    Same,
+}
+
+/// One employee in the comparison.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ComparisonItem {
+    pub employee_id: Uuid,
+    pub employee_code: String,
+    pub change: ComparisonChange,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub previous_net: Option<Money>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub current_net: Option<Money>,
+    /// current − previous (a missing side counts 0).
+    pub net_difference: Money,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub previous_gross: Option<Money>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub current_gross: Option<Money>,
+    /// The line codes whose amount differs, sorted.
+    pub changed_codes: Vec<String>,
+}
+
+/// This run against the same legal entity's run of the previous month.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunComparison {
+    pub run_id: Uuid,
+    /// Null when the previous month has no run (every employee is NEW).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub previous_run_id: Option<Uuid>,
+    /// `YYYY-MM` of the previous month.
+    pub previous_month: String,
+    pub previous_net_total: Money,
+    pub current_net_total: Money,
+    pub net_difference: Money,
+    /// Every employee of either run, changed ones first (largest absolute difference), then by code.
+    pub items: Vec<ComparisonItem>,
+}
+
+/// Needs `payroll.run.read`. 404 unknown run.
+pub async fn comparison(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+) -> Result<RunComparison, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    let run = load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let previous_start = previous_month(run.period_start.as_naive());
+    let previous_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.legal_entity_id)
+    .bind(previous_start)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("find previous run"))?;
+    let current = payslips_of(&mut tx, run_id, None).await?;
+    let previous = match previous_id {
+        Some(id) => payslips_of(&mut tx, id, None).await?,
+        None => Vec::new(),
+    };
+    tx.commit().await?;
+    Ok(compare(
+        &run,
+        previous_id,
+        previous_start,
+        &previous,
+        &current,
+    ))
+}
+
+fn previous_month(start: NaiveDate) -> NaiveDate {
+    start.checked_sub_months(Months::new(1)).unwrap_or(start)
+}
+
+/// The pure comparison of two payslip sets.
+pub fn compare(
+    run: &PayrollRun,
+    previous_run_id: Option<Uuid>,
+    previous_start: NaiveDate,
+    previous: &[Payslip],
+    current: &[Payslip],
+) -> RunComparison {
+    let before: HashMap<Uuid, &Payslip> = previous.iter().map(|p| (p.employee_id, p)).collect();
+    let now: HashMap<Uuid, &Payslip> = current.iter().map(|p| (p.employee_id, p)).collect();
+    let ids: BTreeSet<Uuid> = before.keys().chain(now.keys()).copied().collect();
+    let mut items: Vec<ComparisonItem> = ids
+        .into_iter()
+        .map(|id| {
+            let (old, new) = (before.get(&id).copied(), now.get(&id).copied());
+            let net = |p: Option<&Payslip>| p.map_or(0, |p| p.net_amount.halalas());
+            let difference = net(new) - net(old);
+            let changed_codes = changed_codes(old, new);
+            let change = match (old, new) {
+                (None, _) => ComparisonChange::New,
+                (_, None) => ComparisonChange::Removed,
+                _ if difference != 0 || !changed_codes.is_empty() => ComparisonChange::Changed,
+                _ => ComparisonChange::Same,
+            };
+            let code = new
+                .or(old)
+                .map_or_else(String::new, |p| p.employee_code.clone());
+            ComparisonItem {
+                employee_id: id,
+                employee_code: code,
+                change,
+                previous_net: old.map(|p| p.net_amount),
+                current_net: new.map(|p| p.net_amount),
+                net_difference: Money::from_halalas(difference),
+                previous_gross: old.map(|p| p.gross_amount),
+                current_gross: new.map(|p| p.gross_amount),
+                changed_codes,
+            }
+        })
+        .collect();
+    items.sort_by(|a, b| {
+        let rank = |i: &ComparisonItem| i.change == ComparisonChange::Same;
+        rank(a)
+            .cmp(&rank(b))
+            .then(
+                b.net_difference
+                    .halalas()
+                    .abs()
+                    .cmp(&a.net_difference.halalas().abs()),
+            )
+            .then(a.employee_code.cmp(&b.employee_code))
+    });
+    let total = |set: &[Payslip]| set.iter().map(|p| p.net_amount.halalas()).sum::<i64>();
+    let (previous_total, current_total) = (total(previous), total(current));
+    RunComparison {
+        run_id: run.id,
+        previous_run_id,
+        previous_month: previous_start.format("%Y-%m").to_string(),
+        previous_net_total: Money::from_halalas(previous_total),
+        current_net_total: Money::from_halalas(current_total),
+        net_difference: Money::from_halalas(current_total - previous_total),
+        items,
+    }
+}
+
+fn changed_codes(old: Option<&Payslip>, new: Option<&Payslip>) -> Vec<String> {
+    let sums = |p: Option<&Payslip>| -> HashMap<(String, bool), i64> {
+        let mut map = HashMap::new();
+        for line in p.map_or(&[][..], |p| p.lines.as_slice()) {
+            *map.entry((line.code.clone(), line.kind == LineKind::Employer))
+                .or_default() += line.amount;
+        }
+        map
+    };
+    let (a, b) = (sums(old), sums(new));
+    let mut codes: BTreeSet<String> = BTreeSet::new();
+    for key in a.keys().chain(b.keys()) {
+        if a.get(key) != b.get(key) {
+            codes.insert(key.0.clone());
+        }
+    }
+    codes.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runs::RunStatus;
+    use kernel::Timestamp;
+
+    fn run() -> PayrollRun {
+        let start = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
+        PayrollRun {
+            id: Uuid::from_u128(1),
+            legal_entity_id: Uuid::from_u128(2),
+            month: "2026-11".to_owned(),
+            period_start: CivilDate::from_naive(start),
+            period_end: CivilDate::from_naive(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            status: RunStatus::Calculated,
+            approval_request_id: None,
+            employee_count: 0,
+            gross_total: Money::from_halalas(0),
+            deduction_total: Money::from_halalas(0),
+            net_total: Money::from_halalas(0),
+            employer_contribution_total: Money::from_halalas(0),
+            warning_count: 0,
+            calculated_at: None,
+            reviewed_at: None,
+            approved_at: None,
+            locked_at: None,
+            created_at: Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
+        }
+    }
+
+    fn slip(employee: u128, code: &str, basic: i64, absence: i64) -> Payslip {
+        let mut lines = vec![PayLine {
+            code: "BASIC".to_owned(),
+            kind: LineKind::Earning,
+            amount: basic,
+            quantity: None,
+            unit: None,
+            rate_bp: None,
+        }];
+        if absence > 0 {
+            lines.push(PayLine {
+                code: "ABSENCE".to_owned(),
+                kind: LineKind::Deduction,
+                amount: absence,
+                quantity: None,
+                unit: None,
+                rate_bp: None,
+            });
+        }
+        Payslip {
+            id: Uuid::from_u128(employee + 100),
+            run_id: Uuid::nil(),
+            employee_id: Uuid::from_u128(employee),
+            employee_code: code.to_owned(),
+            gosi_regime: None,
+            days_in_period: 30,
+            employed_days: 30,
+            gross_amount: Money::from_halalas(basic),
+            deduction_amount: Money::from_halalas(absence),
+            net_amount: Money::from_halalas(basic - absence),
+            employer_contribution: Money::from_halalas(0),
+            lines,
+            facts: PayslipFacts {
+                absent_days: 0,
+                late_minutes: 0,
+                unpaid_leave_days: 0,
+                overtime_minutes: 0,
+                attendance_computed_to: None,
+            },
+            warnings: vec![],
+        }
+    }
+
+    #[test]
+    fn the_comparison_lists_new_removed_changed_and_same() {
+        let previous = vec![
+            slip(1, "E001", 500_000, 0),
+            slip(2, "E002", 400_000, 0),
+            slip(3, "E003", 300_000, 0),
+        ];
+        let current = vec![
+            slip(1, "E001", 500_000, 0),
+            slip(2, "E002", 400_000, 20_000),
+            slip(4, "E004", 600_000, 0),
+        ];
+        let start = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+        let result = compare(&run(), Some(Uuid::from_u128(9)), start, &previous, &current);
+        assert_eq!(result.previous_month, "2026-10");
+        assert_eq!(result.previous_net_total.halalas(), 1_200_000);
+        assert_eq!(result.current_net_total.halalas(), 1_480_000);
+        assert_eq!(result.net_difference.halalas(), 280_000);
+        let by_code: Vec<(&str, ComparisonChange, i64)> = result
+            .items
+            .iter()
+            .map(|i| {
+                (
+                    i.employee_code.as_str(),
+                    i.change,
+                    i.net_difference.halalas(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            by_code,
+            vec![
+                ("E004", ComparisonChange::New, 600_000),
+                ("E003", ComparisonChange::Removed, -300_000),
+                ("E002", ComparisonChange::Changed, -20_000),
+                ("E001", ComparisonChange::Same, 0),
+            ]
+        );
+        assert_eq!(result.items[2].changed_codes, vec!["ABSENCE".to_owned()]);
+    }
+
+    #[test]
+    fn previous_month_of_january_is_december() {
+        let jan = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        assert_eq!(
+            previous_month(jan),
+            NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()
+        );
+    }
+}

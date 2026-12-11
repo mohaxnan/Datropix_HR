@@ -31,3 +31,11 @@
     -webkit-font-smoothing: antialiased;
   }
 }
+
+/* Printing (payslips, T-0121w): one A4 page, the app shell hidden by `print:hidden` on its parts. */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+}

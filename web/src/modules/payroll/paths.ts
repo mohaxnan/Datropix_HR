@@ -1,0 +1,24 @@
+/** Payroll screen paths (one place; the app routes and every link use these). */
+export const PAYROLL_PATHS = {
+  runs: '/payroll/runs',
+  run: (runId: string) => `/payroll/runs/${encodeURIComponent(runId)}`,
+  payslip: (runId: string, employeeId: string) =>
+    `/payroll/runs/${encodeURIComponent(runId)}/payslips/${encodeURIComponent(employeeId)}`,
+} as const;
+
+const ID = '[0-9a-f-]{36}';
+
+/** `/payroll/runs/<run>` or `/payroll/runs/<run>/payslips/<employee>` → the ids (null when the path is neither). */
+export function readPayrollPath(pathname: string): { runId: string; employeeId: string | null } | null {
+  const path = pathname.replace(/\/+$/, '');
+  const payslip = new RegExp(`^/payroll/runs/(${ID})/payslips/(${ID})$`, 'i').exec(path);
+  if (payslip) return { runId: payslip[1]!, employeeId: payslip[2]! };
+  const run = new RegExp(`^/payroll/runs/(${ID})$`, 'i').exec(path);
+  return run ? { runId: run[1]!, employeeId: null } : null;
+}
+
+/** `?entity=<id>` of the runs list (the chosen legal entity stays in the URL). */
+export function readRunsQuery(search: string): { entity: string | null } {
+  const entity = new URLSearchParams(search).get('entity');
+  return { entity: entity && new RegExp(`^${ID}$`, 'i').test(entity) ? entity : null };
+}

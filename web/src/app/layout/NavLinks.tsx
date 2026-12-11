@@ -21,6 +21,7 @@ import {
   SettingsIcon,
   UsersIcon,
   WalletCardsIcon,
+  BanknoteIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, isCurrentPath } from '../router';
@@ -83,14 +84,18 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    labelKey: 'admin:nav.group',
+    labelKey: 'nav.payroll.group',
+    items: [{ href: '/payroll/runs', labelKey: 'nav.payroll.runs', icon: BanknoteIcon }],
+  },
+  {
+    labelKey: 'nav.admin.group',
     items: [
-      { href: '/admin/company', labelKey: 'admin:nav.company', icon: Building2Icon },
-      { href: '/admin/settings', labelKey: 'admin:nav.settings', icon: SettingsIcon },
+      { href: '/admin/company', labelKey: 'nav.admin.company', icon: Building2Icon },
+      { href: '/admin/settings', labelKey: 'nav.admin.settings', icon: SettingsIcon },
       { href: '/admin/request-types', labelKey: 'nav.approvals.types', icon: ListChecksIcon },
       { href: '/admin/leave', labelKey: 'nav.leave.admin', icon: CalendarCogIcon },
       { href: '/admin/time', labelKey: 'nav.time.shifts', icon: TimerIcon },
-      { href: '/admin/audit', labelKey: 'admin:nav.audit', icon: ScrollTextIcon },
+      { href: '/admin/audit', labelKey: 'nav.admin.audit', icon: ScrollTextIcon },
     ],
   },
 ];

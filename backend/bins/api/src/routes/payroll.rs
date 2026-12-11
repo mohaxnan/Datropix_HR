@@ -1,0 +1,525 @@
+//! `/v1/payroll/*`: pay components, GOSI rates, monthly runs (entries, calculate, review = send for
+//! approval, lock), payslips, the comparison with the previous month and the WPS bank file
+//! (T-0121). Thin HTTP layer: every rule (permission first, state machine, the approvals request in
+//! the same transaction, audit) lives in the `payroll` crate. The approval decision itself goes
+//! through `/v1/approvals/requests/{approval_request_id}`. Every endpoint needs an authenticated
+//! caller.
+
+use std::sync::Arc;
+
+use access::Caller;
+use axum::extract::State;
+use axum::http::StatusCode;
+use kernel::{PageRequest, SystemClock};
+use payroll::Payroll;
+use payroll::components::{EmployeePay, PayComponent, PayComponentInput};
+use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
+use payroll::payslips::{Payslip, PayslipPage, RunComparison};
+use payroll::runs::{
+    PayrollRun, PayrollRunInput, PayrollRunPage, RunEntry, RunEntryInput, RunEntryList, RunFilter,
+    RunStatus,
+};
+use payroll::wps::WpsFile;
+use serde::Deserialize;
+use utoipa::IntoParams;
+use uuid::Uuid;
+
+use crate::auth::{Authenticated, Meta};
+use crate::error::{ApiError, ErrorResponse};
+use crate::extract::{ApiJson, ApiPath, ApiQuery};
+use crate::routes::AppState;
+
+fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
+    Caller {
+        principal,
+        access: state.access.as_ref(),
+    }
+}
+
+/// The module with the leave calendar and the tenant keyring (bank file).
+fn module(state: &AppState) -> Payroll {
+    Payroll::new(
+        state.database.clone(),
+        Arc::new(SystemClock),
+        Arc::new(leave::calendar::LeaveCalendar),
+        state.keyring.clone(),
+    )
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct PayrollEmployeePath {
+    pub employee_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct PayComponentPath {
+    pub component_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct PayrollRunPath {
+    pub run_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct PayrollEntryPath {
+    pub run_id: Uuid,
+    pub entry_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct PayslipPath {
+    pub run_id: Uuid,
+    pub employee_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayrollRunQuery {
+    pub legal_entity_id: Option<Uuid>,
+    #[param(inline)]
+    pub status: Option<RunStatus>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayslipQuery {
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+// --- pay components -------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/employees/{employee_id}/pay",
+    tag = "payroll",
+    operation_id = "getEmployeePay",
+    params(PayrollEmployeePath),
+    responses(
+        (status = 200, description = "The employee's contract components in force today and his recurring components.", body = EmployeePay),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_employee_pay(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollEmployeePath>,
+) -> Result<ApiJson<EmployeePay>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::components::employee_pay(&module(&state), &caller, path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/employees/{employee_id}/pay",
+    tag = "payroll",
+    operation_id = "createPayComponent",
+    params(PayrollEmployeePath),
+    request_body = PayComponentInput,
+    responses(
+        (status = 201, description = "The created recurring component.", body = PayComponent),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_pay_component(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollEmployeePath>,
+    ApiJson(input): ApiJson<PayComponentInput>,
+) -> Result<(StatusCode, ApiJson<PayComponent>), ApiError> {
+    let caller = caller(&state, principal);
+    let created =
+        payroll::components::create(&module(&state), &caller, &meta, path.employee_id, &input)
+            .await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/payroll/pay-components/{component_id}",
+    tag = "payroll",
+    operation_id = "deletePayComponent",
+    params(PayComponentPath),
+    responses(
+        (status = 204, description = "Deleted (calculated payslips keep their lines)."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_pay_component(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayComponentPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    payroll::components::delete(&module(&state), &caller, &meta, path.component_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- GOSI rates -----------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/gosi-rates",
+    tag = "payroll",
+    operation_id = "listGosiRates",
+    responses(
+        (status = 200, description = "Every GOSI rate version, by regime then newest first.", body = GosiRateList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_gosi_rates(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<GosiRateList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::gosi::list(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/gosi-rates",
+    tag = "payroll",
+    operation_id = "createGosiRate",
+    request_body = GosiRateInput,
+    responses(
+        (status = 201, description = "The new rate version.", body = GosiRate),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_gosi_rate(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<GosiRateInput>,
+) -> Result<(StatusCode, ApiJson<GosiRate>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = payroll::gosi::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+// --- runs -----------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs",
+    tag = "payroll",
+    operation_id = "listPayrollRuns",
+    params(PayrollRunQuery),
+    responses(
+        (status = 200, description = "A page of payroll runs, newest month first.", body = PayrollRunPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_payroll_runs(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<PayrollRunQuery>,
+) -> Result<ApiJson<PayrollRunPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = RunFilter {
+        legal_entity_id: query.legal_entity_id,
+        status: query.status,
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::runs::list(&module(&state), &caller, filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs",
+    tag = "payroll",
+    operation_id = "createPayrollRun",
+    request_body = PayrollRunInput,
+    responses(
+        (status = 201, description = "The new DRAFT run.", body = PayrollRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_payroll_run(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<PayrollRunInput>,
+) -> Result<(StatusCode, ApiJson<PayrollRun>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = payroll::runs::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}",
+    tag = "payroll",
+    operation_id = "getPayrollRun",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The run with its totals.", body = PayrollRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payroll_run(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<PayrollRun>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::runs::get(&module(&state), &caller, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/entries",
+    tag = "payroll",
+    operation_id = "listPayrollEntries",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The run's one-off entries, oldest first.", body = RunEntryList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_payroll_entries(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<RunEntryList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::runs::list_entries(&module(&state), &caller, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/entries",
+    tag = "payroll",
+    operation_id = "createPayrollEntry",
+    params(PayrollRunPath),
+    request_body = RunEntryInput,
+    responses(
+        (status = 201, description = "The entry (counted at the next calculation).", body = RunEntry),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_payroll_entry(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<RunEntryInput>,
+) -> Result<(StatusCode, ApiJson<RunEntry>), ApiError> {
+    let caller = caller(&state, principal);
+    let created =
+        payroll::runs::add_entry(&module(&state), &caller, &meta, path.run_id, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/payroll/runs/{run_id}/entries/{entry_id}",
+    tag = "payroll",
+    operation_id = "deletePayrollEntry",
+    params(PayrollEntryPath),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_payroll_entry(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollEntryPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    payroll::runs::delete_entry(&module(&state), &caller, &meta, path.run_id, path.entry_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/calculate",
+    tag = "payroll",
+    operation_id = "calculatePayrollRun",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The run, CALCULATED, with fresh payslips and totals.", body = PayrollRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn calculate_payroll_run(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<PayrollRun>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::runs::calculate_run(&module(&state), &caller, &meta, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/review",
+    tag = "payroll",
+    operation_id = "reviewPayrollRun",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The run, REVIEWED and waiting in its approval chain (approval_request_id).", body = PayrollRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn review_payroll_run(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<PayrollRun>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::runs::review(&module(&state), &caller, &meta, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/lock",
+    tag = "payroll",
+    operation_id = "lockPayrollRun",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The run, LOCKED (the manual payroll confirmation).", body = PayrollRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn lock_payroll_run(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<PayrollRun>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::runs::lock(&module(&state), &caller, &meta, path.run_id).await?,
+    ))
+}
+
+// --- outputs --------------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/payslips",
+    tag = "payroll",
+    operation_id = "listPayslips",
+    params(PayrollRunPath, PayslipQuery),
+    responses(
+        (status = 200, description = "A page of the run's payslips, by employee code.", body = PayslipPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_payslips(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<PayslipQuery>,
+) -> Result<ApiJson<PayslipPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::payslips::list(&module(&state), &caller, path.run_id, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/payslips/{employee_id}",
+    tag = "payroll",
+    operation_id = "getPayslip",
+    params(PayslipPath),
+    responses(
+        (status = 200, description = "One employee's payslip in the run.", body = Payslip),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payslip(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayslipPath>,
+) -> Result<ApiJson<Payslip>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::payslips::get(&module(&state), &caller, path.run_id, path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/comparison",
+    tag = "payroll",
+    operation_id = "getPayrollComparison",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The run against the same legal entity's run of the previous month, per employee.", body = RunComparison),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payroll_comparison(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<RunComparison>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::payslips::comparison(&module(&state), &caller, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/wps-file",
+    tag = "payroll",
+    operation_id = "exportWpsFile",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The WPS bank file of an APPROVED or LOCKED run (export only: never sent anywhere; contains IBANs and identity numbers).", body = WpsFile),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn export_wps_file(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<WpsFile>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::wps::export(&module(&state), &caller, &meta, path.run_id).await?,
+    ))
+}
