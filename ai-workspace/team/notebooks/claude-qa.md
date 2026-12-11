@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 09:00: #235 orch batch 24 (docs) **APPROVE @ 1da3771** + merged `fcf9454` (no-ff, noreply) onto main
+  after #226/#236/#237 (trial merge clean). Review `reports/reviews/2026-12-11_0900_claude-qa_PR235_orch-batch-24.md`;
+  N1–N3 to orch (add #226 sign-off to STATUS #32 + T-0091 card → done; QA #226 delta N3 event-feed note → T-0093).
 - 2026-12-11 (late): #224 T-0103 Keycloak runtime **CHANGES REQUESTED @ b1885a1** (1 Major docs-only: security P2/P3 +
   issue 0230 not recorded as gates on the card / module README first-apply checklist). Code + tests fine (static 15/0,
   live all ok in project `qa-pr224-kc`, CI tftest 19/0). Not merged. Next: re-check docs delta → merge if green.
