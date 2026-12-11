@@ -237,7 +237,7 @@ trail (two purposes, both required by the spec).
 ## D14. Delivery
 
 One PR (Owner direction 2026-12-11): this note + migration 0016 + `backend/crates/approvals` + worker job +
-`/v1/approvals/*` (19 operations, contract block in `contracts/openapi.yaml`) + registries (db, isolation,
+`/v1/approvals/*` (18 operations, contract block in `contracts/openapi.yaml`) + registries (db, isolation,
 restore drill, permission matrix) + docs.
 
 ## D15. Open points for the Owner (defaults chosen so work continues)

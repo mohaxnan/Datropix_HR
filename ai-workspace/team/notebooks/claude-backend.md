@@ -16,7 +16,7 @@
   C:\dev\Datropix_HR\.claude\worktrees\backend-t0113; Postgres 127.0.0.1:55513 `datropix-backend-t0113-pg`.
   Design delta `ai-workspace/specs/approvals-engine-design-delta.md`. Migration 0016 (renumbered: people T-0117 = 0015, merges first; PR stacked on #265;
   second to merge rebases). Crate `crates/approvals` (condition AST, chain selection, engine/state machine, requests,
-  delegations, timeout job), `/v1/approvals/*` 19 operations (contract block at the end of paths + schemas),
+  delegations, timeout job), `/v1/approvals/*` 18 operations (contract block at the end of paths + schemas),
   worker registers `approvals.step.timeout`. `OrgDirectory` port: `MembershipDirectory` until people lands
   (people must implement it + add the `subject_ref` FK). Registries: db tests/common, tests/isolation (2 new
   FkTargets), restore-drill seed, permission matrix. Area-owner sign-offs needed: claude-db (0015 + db test
