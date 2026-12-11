@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./people": "./src/people.ts",
     "./approvals": "./src/approvals.ts",
+    "./leave": "./src/leave.ts",
     "./today": "./src/today.ts"
   },
   "scripts": {

@@ -8,8 +8,8 @@ import {
   ContractEndingsCard,
   ExpiringDocumentsCard,
   HeadcountCard,
-  NewHiresCard,
   OnLeaveCard,
+  PeopleEventsCard,
 } from './TodayCards';
 import { useTodayTranslation } from './useTodayTranslation';
 
@@ -39,7 +39,7 @@ export function TodayPage() {
         <ExpiringDocumentsCard refreshKey={refreshKey} />
         <ContractEndingsCard refreshKey={refreshKey} />
         <OnLeaveCard refreshKey={refreshKey} />
-        <NewHiresCard refreshKey={refreshKey} />
+        <PeopleEventsCard refreshKey={refreshKey} />
         <HeadcountCard refreshKey={refreshKey} className="md:col-span-2 xl:col-span-2" />
       </div>
     </>

@@ -46,6 +46,8 @@ struct Fixture {
     approvals: ApprovalIds,
     /// T-0118: a holiday to delete and a leave request (for the fixture employee) to read.
     leave: LeaveIds,
+    /// T-0119: a Today-board alert about the fixture employee (read / dismiss).
+    today_alert: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -190,6 +192,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     ];
     // Leave first: the people cases deactivate the fixture employee.
     cases.extend(leave_cases(fixture));
+    cases.extend(today_cases(fixture));
     cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
     cases
@@ -500,6 +503,50 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
     ]
 }
 
+/// T-0119: `/v1/today/*` needs `today.board.read` (owner, hr_admin, hr_officer, manager). The
+/// fixture alert is about the fixture employee, who is in no manager's team: read / dismiss of it
+/// is refused (403) for the manager.
+fn today_cases(fixture: &Fixture) -> Vec<Case> {
+    const BOARD: &[&str] = &["owner", "hr_admin", "hr_officer", "manager"];
+    let alert = fixture.today_alert;
+    let get = |template: &'static str, uri: &str| Case {
+        method: "GET",
+        template,
+        uri: uri.into(),
+        body: None,
+        allowed: BOARD,
+    };
+    let mut cases = vec![
+        get("/v1/today/summary", "/v1/today/summary"),
+        get(
+            "/v1/today/documents",
+            "/v1/today/documents?within_days=60&document_type=NATIONAL_ID",
+        ),
+        get("/v1/today/contracts", "/v1/today/contracts?within_days=30"),
+        get("/v1/today/absences", "/v1/today/absences"),
+        get("/v1/today/people-events", "/v1/today/people-events"),
+        get("/v1/today/headcount", "/v1/today/headcount"),
+        get(
+            "/v1/today/alerts",
+            "/v1/today/alerts?unread_only=true&limit=10",
+        ),
+    ];
+    for action in ["read", "dismiss"] {
+        cases.push(Case {
+            method: "POST",
+            template: if action == "read" {
+                "/v1/today/alerts/{alert_id}/read"
+            } else {
+                "/v1/today/alerts/{alert_id}/dismiss"
+            },
+            uri: format!("/v1/today/alerts/{alert}/{action}"),
+            body: None,
+            allowed: HR,
+        });
+    }
+    cases
+}
+
 /// T-0113. Request endpoints have no single permission: every one needs `approvals.type.read`
 /// (module gate), then the rule of the operation (requester / assignee / HR scope).
 fn approval_cases(fixture: &Fixture) -> Vec<Case> {
@@ -709,6 +756,15 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    // As the daily job would write it (the job itself is tested in the today crate).
+    let today_alert = one(
+        "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date) \
+         SELECT $1, 'DOCUMENT_EXPIRING', 30, employee_id, id, document_type, expiry_date \
+         FROM identity_documents WHERE tenant_id = $1 RETURNING id",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let target = member(
         db.migrator(),
@@ -731,6 +787,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             contract_id,
             approvals,
             leave,
+            today_alert,
         },
     )
 }
@@ -903,6 +960,7 @@ fn the_matrix_lists_every_documented_operation() {
             returned: Uuid::nil(),
             delegation: Uuid::nil(),
         },
+        today_alert: Uuid::nil(),
         leave: LeaveIds {
             holiday: Uuid::nil(),
             request: Uuid::nil(),

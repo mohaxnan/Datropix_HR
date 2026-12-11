@@ -1,26 +1,33 @@
-import type { ApiClient } from '@datropix/api-client';
-import type { Client } from 'openapi-fetch';
-import type { ExpiryWindow, TodayPaths } from './todayContract';
+import type { ApiClient, Schemas } from '@datropix/api-client';
 
-/**
- * The generated client, seen with the draft `/v1/today/*` paths (todayContract.ts). Same instance,
- * so requests keep the base URL, session cookie and CSRF header of every other call.
- */
-function today(client: ApiClient): Client<TodayPaths> {
-  return client as unknown as Client<TodayPaths>;
-}
+export type TodaySummary = Schemas['TodaySummary'];
+export type TodayAlert = Schemas['Alert'];
+export type TodayAlertPage = Schemas['AlertPage'];
+export type TodayAbsence = Schemas['AbsenceItem'];
+export type TodayEmployeeRef = Schemas['EmployeeRef'];
+export type TodayDocument = Schemas['ExpiringDocument'];
 
-/** How many rows each board card shows; the card links to the full list for more. */
+/** The expiry windows the documents card offers (days from today; the API takes 1–365). */
+export const EXPIRY_WINDOWS = [30, 60, 90] as const;
+export type ExpiryWindow = (typeof EXPIRY_WINDOWS)[number];
+
+/** Contract and probation ends shown on the board: the same 90-day horizon as the summary counter. */
+export const CONTRACT_WINDOW_DAYS = 90;
+/** How many rows a board card lists; the rest is "and N more" + the card's "View all" link. */
 export const TODAY_CARD_LIMIT = 8;
-export const NEW_HIRE_WINDOW_DAYS = 30;
-export const CONTRACT_ENDING_WINDOW_DAYS = 30;
 export const ALERTS_PAGE_SIZE = 20;
 
 type Result<T> = { data?: T; error?: unknown; response: Response };
 
+/** A 204 has no body: success is the status alone (reported as `data: true` for `callApi`). */
+async function noContent(call: Promise<{ error?: unknown; response: Response }>): Promise<Result<true>> {
+  const result = await call;
+  return result.response.ok ? { data: true, response: result.response } : { error: result.error, response: result.response };
+}
+
 /**
- * The board is built on a DRAFT contract: a 2xx body without the fields a card reads is turned into
- * a failed call (the card shows its error state) instead of crashing the page.
+ * Each card is its own call: a 2xx body without the fields the card reads (a proxy page, an older API)
+ * becomes that card's error state instead of an exception that takes the whole board down.
  */
 async function checked<T>(call: Promise<Result<T>>, ...keys: string[]): Promise<Result<T>> {
   const result = await call;
@@ -33,59 +40,37 @@ async function checked<T>(call: Promise<Result<T>>, ...keys: string[]): Promise<
   };
 }
 
-/** Every "Today" call (PROTOCOL §4: through the generated client). */
+/** Every "Today" call (`/v1/today/*`, T-0119), through the generated client (PROTOCOL §4). */
 export const todayApi = {
-  expiringDocuments: (client: ApiClient, withinDays: ExpiryWindow) =>
-    checked(
-      today(client).GET('/v1/today/expiring-documents', {
-        params: { query: { within_days: withinDays, limit: TODAY_CARD_LIMIT } },
-      }),
-      'counts',
-      'items',
-    ),
-  contractEndings: (client: ApiClient) =>
-    checked(
-      today(client).GET('/v1/today/contract-endings', {
-        params: { query: { within_days: CONTRACT_ENDING_WINDOW_DAYS, limit: TODAY_CARD_LIMIT } },
-      }),
-      'items',
-    ),
-  approvals: (client: ApiClient) =>
-    checked(
-      today(client).GET('/v1/today/approvals', { params: { query: { limit: TODAY_CARD_LIMIT } } }),
-      'pending_count',
-      'overdue_count',
-      'items',
-    ),
-  onLeave: (client: ApiClient) => checked(today(client).GET('/v1/today/on-leave'), 'today', 'later_this_week'),
-  newHires: (client: ApiClient) =>
-    checked(
-      today(client).GET('/v1/today/new-hires', {
-        params: { query: { within_days: NEW_HIRE_WINDOW_DAYS, limit: TODAY_CARD_LIMIT } },
-      }),
-      'items',
-    ),
-  headcount: (client: ApiClient) =>
-    checked(today(client).GET('/v1/today/headcount'), 'total', 'by_legal_entity', 'by_org_unit'),
+  summary: (client: ApiClient) => checked(client.GET('/v1/today/summary'), 'as_of', 'approvals'),
+  documents: (client: ApiClient, withinDays: ExpiryWindow) =>
+    checked(client.GET('/v1/today/documents', { params: { query: { within_days: withinDays } } }), 'items'),
+  contracts: (client: ApiClient) =>
+    checked(client.GET('/v1/today/contracts', { params: { query: { within_days: CONTRACT_WINDOW_DAYS } } }), 'items'),
+  absences: (client: ApiClient) => checked(client.GET('/v1/today/absences'), 'as_of', 'today', 'this_week'),
+  peopleEvents: (client: ApiClient) =>
+    checked(client.GET('/v1/today/people-events'), 'new_hires', 'birthdays', 'birthdays_enabled'),
+  headcount: (client: ApiClient) => checked(client.GET('/v1/today/headcount'), 'total', 'by_legal_entity', 'by_org_unit'),
   alerts: (client: ApiClient, cursor?: string) =>
     checked(
-      today(client).GET('/v1/today/alerts', {
+      client.GET('/v1/today/alerts', {
         params: { query: cursor ? { limit: ALERTS_PAGE_SIZE, cursor } : { limit: ALERTS_PAGE_SIZE } },
       }),
-      'unread_count',
       'items',
       'page',
     ),
   markAlertRead: (client: ApiClient, alertId: string) =>
-    checked(
-      today(client).POST('/v1/today/alerts/{alert_id}/read', { params: { path: { alert_id: alertId } } }),
-      'alert_id',
-    ),
-  /** 204 has no body: success is the status alone (reported as `data: true` for `callApi`). */
-  dismissAlert: async (client: ApiClient, alertId: string): Promise<Result<true>> => {
-    const result = await today(client).POST('/v1/today/alerts/{alert_id}/dismiss', {
-      params: { path: { alert_id: alertId } },
-    });
-    return result.response.ok ? { data: true, response: result.response } : { error: result.error, response: result.response };
-  },
+    noContent(client.POST('/v1/today/alerts/{alert_id}/read', { params: { path: { alert_id: alertId } } })),
+  dismissAlert: (client: ApiClient, alertId: string) =>
+    noContent(client.POST('/v1/today/alerts/{alert_id}/dismiss', { params: { path: { alert_id: alertId } } })),
 };
+
+/** An `ExpiringDocument` carries its employee flat; the board's rows take an `EmployeeRef`. */
+export function documentEmployee(row: TodayDocument): TodayEmployeeRef {
+  return {
+    id: row.employee_id,
+    employee_code: row.employee_code,
+    full_name_ar: row.employee_full_name_ar,
+    full_name_en: row.employee_full_name_en,
+  };
+}

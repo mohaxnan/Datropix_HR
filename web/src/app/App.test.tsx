@@ -37,7 +37,8 @@ describe('App shell — Arabic first', () => {
     await renderApp();
     expect(document.documentElement).toHaveAttribute('lang', 'ar');
     expect(document.documentElement).toHaveAttribute('dir', 'rtl');
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('اليوم');
+    // The first test pays the cold import of the lazy page chunk: allow it more than the 1 s default.
+    expect(await screen.findByRole('heading', { level: 1 }, { timeout: 4000 })).toHaveTextContent('اليوم');
     expect(screen.getByRole('navigation', { name: 'القائمة الرئيسية' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'تخطَّ إلى المحتوى الرئيسي' })).toHaveAttribute('href', '#main-content');
     expect(document.title).toBe('Datropix HR');

@@ -21,6 +21,16 @@
     "readMark": "Read",
     "dismissed": "Alert dismissed.",
     "open": "Open",
+    "document": "Document",
+    "due": "Due {{date}}",
+    "kind": {
+      "DOCUMENT_EXPIRING": "{{doc}} of {{name}} expires soon",
+      "DOCUMENT_EXPIRED": "{{doc}} of {{name}} has expired",
+      "CONTRACT_ENDING": "The contract of {{name}} is ending",
+      "PROBATION_ENDING": "The probation of {{name}} is ending",
+      "APPROVAL_OVERDUE": "A request waiting for approval is overdue",
+      "APPROVAL_OVERDUE_FOR": "A request for {{name}} is overdue for approval"
+    },
     "severity": {
       "INFO": "Info",
       "WARNING": "Warning",
@@ -37,6 +47,7 @@
   },
   "contracts": {
     "title": "Contracts and probation ending",
+    "subtitle": "Within the next {{n}} days",
     "empty": "No contracts or probation periods end within {{n}} days.",
     "kind": {
       "CONTRACT_END": "Contract ends",
@@ -46,34 +57,38 @@
     "inDays": "In {{n}} days",
     "inOneDay": "Tomorrow",
     "todayLabel": "Today",
-    "passed": "Ended {{n}} days ago"
+    "passed": "{{n}} days ago"
   },
   "approvals": {
     "title": "Waiting for my approval",
     "pending": "Waiting for me: {{n}}",
     "overdue": "Overdue: {{n}}",
-    "overdueBadge": "Overdue",
-    "from": "From {{name}}",
-    "waiting": "Waiting since {{time}}",
+    "waitingCount": "{{n}} requests are waiting for your decision.",
+    "waitingOverdue": "{{n}} requests are waiting for your decision, {{overdue}} of them overdue.",
     "empty": "No requests are waiting for your approval.",
     "open": "Approvals inbox"
   },
   "leave": {
     "title": "On leave",
     "today": "Today: {{n}}",
-    "laterThisWeek": "Later this week: {{n}}",
+    "laterThisWeek": "Rest of the week: {{n}}",
     "todayHeading": "Today",
-    "weekHeading": "Later this week",
+    "weekHeading": "Rest of the week",
     "range": "{{type}}: {{from}} – {{to}}",
     "empty": "Nobody is on leave today or this week.",
     "noneToday": "Nobody is on leave today.",
-    "noneWeek": "No leave starts later this week."
+    "noneWeek": "No other leave this week."
   },
   "hires": {
-    "title": "New hires",
-    "subtitle": "Joined in the last {{n}} days",
+    "title": "New hires and birthdays",
+    "count": "New: {{n}}",
+    "birthdaysCount": "Birthdays: {{n}}",
+    "newHiresHeading": "Joined this week",
+    "birthdaysHeading": "Birthdays this week",
     "joined": "Joined {{date}}",
-    "empty": "Nobody joined in the last {{n}} days."
+    "noneHires": "Nobody joined this week.",
+    "noneBirthdays": "No birthdays this week.",
+    "empty": "No new hires or birthdays this week."
   },
   "headcount": {
     "title": "Headcount",
@@ -83,6 +98,7 @@
     "groupBy": "Group by",
     "chartLabel": "Headcount {{group}}",
     "row": "{{name}}: {{n}} employees",
+    "noUnit": "No org unit",
     "empty": "No active employees yet. Add employees to see the split here."
   }
 }

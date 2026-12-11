@@ -1,20 +1,54 @@
-import type { LucideIcon } from 'lucide-react';
+import { CalendarClockIcon, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState, StaleNotice } from '@/components/states';
 import type { LoadState } from '@/lib/apiResult';
+import { useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
-import { Ltr, useBilingual } from '@/modules/people/peopleUi';
-import type { TodayEmployeeRef } from './todayContract';
+import { Badge, Ltr, useBilingual } from '@/modules/people/peopleUi';
+import { TODAY_CARD_LIMIT, type TodayEmployeeRef } from './todayApi';
 import { useTodayTranslation } from './useTodayTranslation';
 
-/** Data older than this is flagged as stale on its card (spec §5: never show stale data without saying so). */
-export const STALE_AFTER_MS = 15 * 60 * 1000;
+/**
+ * The board's `as_of` is the server's civil day (Asia/Riyadh). A card is stale when that day is not
+ * today any more, i.e. the page was left open past midnight (spec §5: never show stale data silently).
+ */
+export function isStale(asOf: string, today: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(asOf) && asOf !== today;
+}
 
-export function isStale(asOf: string, now: number = Date.now()): boolean {
-  const time = Date.parse(asOf);
-  return Number.isFinite(time) && now - time > STALE_AFTER_MS;
+/** Start of a civil day in Saudi time, as the instant `StaleNotice` formats. */
+function startOfDay(civil: string): string {
+  return `${civil}T00:00:00+03:00`;
+}
+
+/** "In 4 days" / "Tomorrow" / "Today" / "4 days ago": urgent (≤ 7 days or passed) in the danger tone. */
+export function DaysLeft({ days }: { days: number }) {
+  const { t } = useTodayTranslation();
+  const text =
+    days < 0
+      ? t('contracts.passed', { n: -days })
+      : days === 0
+        ? t('contracts.todayLabel')
+        : days === 1
+          ? t('contracts.inOneDay')
+          : t('contracts.inDays', { n: days });
+  return (
+    <Badge tone={days <= 7 ? 'danger' : 'warning'} icon={CalendarClockIcon}>
+      {text}
+    </Badge>
+  );
+}
+
+/** The first `TODAY_CARD_LIMIT` rows; the card says how many more the full list has. */
+export function firstRows<T>(rows: T[]): { shown: T[]; more: number } {
+  return { shown: rows.slice(0, TODAY_CARD_LIMIT), more: Math.max(0, rows.length - TODAY_CARD_LIMIT) };
+}
+
+export function MoreRows({ n }: { n: number }) {
+  const { t } = useTodayTranslation();
+  return n > 0 ? <p className="text-xs text-muted-foreground">{t('card.more', { n })}</p> : null;
 }
 
 export const linkClasses =
@@ -51,7 +85,7 @@ interface TodayCardProps<T> {
   controls?: ReactNode;
   isEmpty: (data: T) => boolean;
   emptyText: string;
-  /** `as_of` of the data, for the stale flag. */
+  /** `as_of` (civil date) of the data, for the stale flag. */
   asOf?: (data: T) => string;
   viewAll?: { href: string; label?: string };
   className?: string;
@@ -78,6 +112,7 @@ export function TodayCard<T>({
   children,
 }: TodayCardProps<T>) {
   const { t } = useTodayTranslation();
+  const today = useTodayCivilDate();
   const headingId = `today-${id}-title`;
   return (
     <section
@@ -100,7 +135,9 @@ export function TodayCard<T>({
           <ApiFailureState failure={state.failure} onRetry={onRetry} headingLevel={3} />
         ) : (
           <>
-            {asOf && isStale(asOf(state.data)) ? <StaleNotice asOf={asOf(state.data)} onRefresh={onRetry} /> : null}
+            {asOf && isStale(asOf(state.data), today) ? (
+              <StaleNotice asOf={startOfDay(asOf(state.data))} onRefresh={onRetry} />
+            ) : null}
             {isEmpty(state.data) ? (
               <EmptyState icon={Icon} title={title} description={emptyText} headingLevel={3} className="py-6" />
             ) : (
@@ -143,8 +180,8 @@ export function EmployeeName({ employee }: { employee: TodayEmployeeRef }) {
   const { pick } = useBilingual();
   return (
     <span className="flex min-w-0 flex-col">
-      <Link href={PEOPLE_PATHS.employee(employee.employee_id)} className={cn(linkClasses, 'truncate font-medium')}>
-        {pick(employee.employee_full_name_ar, employee.employee_full_name_en)}
+      <Link href={PEOPLE_PATHS.employee(employee.id)} className={cn(linkClasses, 'truncate font-medium')}>
+        {pick(employee.full_name_ar, employee.full_name_en)}
       </Link>
       <span className="text-xs text-muted-foreground">
         <Ltr>{employee.employee_code}</Ltr>

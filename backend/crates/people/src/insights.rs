@@ -1,0 +1,463 @@
+//! Read-only people views for the Today board (card T-0119), read inside the caller's tenant
+//! transaction (module-boundaries rule 2: other modules never query the people tables). The caller
+//! (the `today` crate) checks its own permission first and passes the [`EmployeeScope`] its grants
+//! cover; every function here only returns employees inside that scope, ACTIVE ones only.
+//!
+//! Names are returned for display; identity numbers never are.
+
+use access::{DataScope, Grants, Principal};
+use chrono::{Datelike, NaiveDate};
+use db::TenantTx;
+use kernel::{AppError, CivilDate};
+use serde::Serialize;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::common::query_failed;
+use crate::documents::{DocumentType, ExpiringDocument, to_expiring};
+use crate::employees::full_name;
+
+/// The most rows one list returns (the board shows the first ones; counts are exact).
+pub const MAX_ROWS: i64 = 1000;
+/// The manager chain is followed at most this deep for a TEAM scope.
+const MAX_TEAM_DEPTH: i32 = 10;
+
+/// The employees a caller may see on the board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EmployeeScope {
+    /// Company-wide grant.
+    All,
+    /// Exactly these employees (possibly none).
+    Only(Vec<Uuid>),
+}
+
+impl EmployeeScope {
+    /// `None` = no filter (bind as `$n::uuid[] IS NULL OR id = ANY($n)`).
+    pub fn ids(&self) -> Option<Vec<Uuid>> {
+        match self {
+            EmployeeScope::All => None,
+            EmployeeScope::Only(ids) => Some(ids.clone()),
+        }
+    }
+
+    pub fn is_all(&self) -> bool {
+        matches!(self, EmployeeScope::All)
+    }
+
+    pub fn covers(&self, employee_id: Uuid) -> bool {
+        match self {
+            EmployeeScope::All => true,
+            EmployeeScope::Only(ids) => ids.contains(&employee_id),
+        }
+    }
+}
+
+/// An employee as a board row shows him.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EmployeeRef {
+    pub id: Uuid,
+    pub employee_code: String,
+    pub full_name_ar: String,
+    pub full_name_en: String,
+}
+
+/// Which contract date a [`ContractDate`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ContractDateKind {
+    ContractEnd,
+    ProbationEnd,
+}
+
+/// The end of a fixed-term contract or of a probation period, of the employee's LATEST contract.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ContractDate {
+    pub contract_id: Uuid,
+    pub employee: EmployeeRef,
+    pub kind: ContractDateKind,
+    pub date: CivilDate,
+    /// Days from today (Asia/Riyadh); negative = already passed.
+    pub days_left: i32,
+}
+
+/// An employee with a date (hire date, birthday this year).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PersonDate {
+    pub employee: EmployeeRef,
+    pub date: CivilDate,
+}
+
+/// (org unit or `None` = no unit, Arabic name, English name, count).
+pub type OrgUnitCount = (Option<Uuid>, Option<String>, Option<String>, i64);
+
+/// ACTIVE employees per legal entity and per org unit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeadcountRows {
+    pub total: i64,
+    pub by_legal_entity: Vec<(Uuid, i64)>,
+    /// (org unit or `None` = no unit, Arabic name, English name, count).
+    pub by_org_unit: Vec<OrgUnitCount>,
+}
+
+macro_rules! name_columns {
+    () => {
+        "e.id AS employee_id, e.employee_code, e.first_name_ar, e.second_name_ar, e.third_name_ar, \
+         e.family_name_ar, e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en"
+    };
+}
+
+/// The employees covered by `grants` (of the caller's permission): LEGAL_ENTITY → its employees,
+/// ORG_UNIT → the unit and every unit below it, TEAM → the employees under the caller's own
+/// employee record (manager chain, 10 levels), SELF → the caller's own employee.
+pub async fn scope_of(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    grants: &Grants,
+) -> Result<EmployeeScope, AppError> {
+    if grants.has_all() {
+        return Ok(EmployeeScope::All);
+    }
+    let scopes = grants.scopes();
+    let entities: Vec<Uuid> = scopes.iter().filter_map(|s| s.legal_entity_id()).collect();
+    let units: Vec<Uuid> = scopes.iter().filter_map(|s| s.org_unit_id()).collect();
+    let team = scopes.contains(&DataScope::Team);
+    let own = scopes.contains(&DataScope::OwnSelf);
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "WITH RECURSIVE units (id) AS ( \
+           SELECT id FROM org_units WHERE tenant_id = $1 AND id = ANY($3) \
+           UNION \
+           SELECT o.id FROM org_units o JOIN units u ON o.parent_id = u.id WHERE o.tenant_id = $1), \
+         me AS (SELECT id FROM employees WHERE tenant_id = $1 AND membership_id = $4), \
+         team (id, depth) AS ( \
+           SELECT e.id, 1 FROM employees e JOIN me ON e.manager_id = me.id WHERE e.tenant_id = $1 AND $5 \
+           UNION ALL \
+           SELECT e.id, t.depth + 1 FROM employees e JOIN team t ON e.manager_id = t.id \
+           WHERE e.tenant_id = $1 AND t.depth < $7) \
+         SELECT id FROM employees WHERE tenant_id = $1 \
+           AND (legal_entity_id = ANY($2) OR org_unit_id IN (SELECT id FROM units) \
+                OR id IN (SELECT id FROM team) OR ($6 AND membership_id = $4)) \
+         ORDER BY id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&entities)
+    .bind(&units)
+    .bind(principal.membership_id)
+    .bind(team)
+    .bind(own)
+    .bind(MAX_TEAM_DEPTH)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("resolve board scope"))?;
+    Ok(EmployeeScope::Only(ids))
+}
+
+/// Documents of ACTIVE employees in scope that expire on or before `today + within_days`
+/// (already expired ones included), soonest first, optionally of one type.
+pub async fn expiring_documents(
+    tx: &mut TenantTx,
+    scope: &EmployeeScope,
+    today: NaiveDate,
+    within_days: i32,
+    document_type: Option<DocumentType>,
+) -> Result<Vec<ExpiringDocument>, AppError> {
+    let rows = sqlx::query(
+        "SELECT d.id, d.employee_id, d.document_type, d.expiry_date, d.expiry_date_hijri, \
+           e.employee_code, e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar, \
+           e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en \
+         FROM identity_documents d \
+         JOIN employees e ON e.tenant_id = d.tenant_id AND e.id = d.employee_id \
+         WHERE d.tenant_id = $1 AND e.status = 'ACTIVE' AND d.expiry_date IS NOT NULL \
+           AND d.expiry_date <= $2::date + $3::integer \
+           AND ($4::uuid[] IS NULL OR e.id = ANY($4)) \
+           AND ($5::text IS NULL OR d.document_type = $5) \
+         ORDER BY d.expiry_date, d.id LIMIT $6",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(today)
+    .bind(within_days)
+    .bind(scope.ids())
+    .bind(document_type.map(DocumentType::db_value))
+    .bind(MAX_ROWS)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list expiring documents"))?;
+    rows.iter()
+        .map(|row| to_expiring(row, today))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("read expiring document"))
+}
+
+/// Contract ends and probation ends between `from` and `to` (inclusive) of the LATEST contract
+/// of each ACTIVE employee in scope, soonest first.
+pub async fn contract_dates(
+    tx: &mut TenantTx,
+    scope: &EmployeeScope,
+    today: NaiveDate,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<ContractDate>, AppError> {
+    let rows = sqlx::query(concat!(
+        "WITH latest AS ( \
+           SELECT c.id, c.employee_id, c.end_date, c.probation_end_date FROM contracts c \
+           WHERE c.tenant_id = $1 AND NOT EXISTS (SELECT 1 FROM contracts n \
+             WHERE n.tenant_id = c.tenant_id AND n.employee_id = c.employee_id \
+               AND (n.start_date, n.id) > (c.start_date, c.id))), \
+         dates AS ( \
+           SELECT id, employee_id, 'CONTRACT_END' AS kind, end_date AS due FROM latest WHERE end_date IS NOT NULL \
+           UNION ALL \
+           SELECT id, employee_id, 'PROBATION_END', probation_end_date FROM latest \
+           WHERE probation_end_date IS NOT NULL) \
+         SELECT d.id AS contract_id, d.kind, d.due, ",
+        name_columns!(),
+        " FROM dates d JOIN employees e ON e.tenant_id = $1 AND e.id = d.employee_id \
+         WHERE e.status = 'ACTIVE' AND d.due BETWEEN $2 AND $3 \
+           AND ($4::uuid[] IS NULL OR e.id = ANY($4)) \
+         ORDER BY d.due, d.id, d.kind LIMIT $5"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(from)
+    .bind(to)
+    .bind(scope.ids())
+    .bind(MAX_ROWS)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list contract dates"))?;
+    rows.iter()
+        .map(|row| {
+            let kind: String = row.try_get("kind")?;
+            let due: NaiveDate = row.try_get("due")?;
+            Ok(ContractDate {
+                contract_id: row.try_get("contract_id")?,
+                employee: to_ref(row)?,
+                kind: if kind == "CONTRACT_END" {
+                    ContractDateKind::ContractEnd
+                } else {
+                    ContractDateKind::ProbationEnd
+                },
+                date: CivilDate::from_naive(due),
+                days_left: days_between(today, due),
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(query_failed("read contract date"))
+}
+
+/// ACTIVE employees in scope hired between `from` and `to` (inclusive), by hire date.
+pub async fn new_hires(
+    tx: &mut TenantTx,
+    scope: &EmployeeScope,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<PersonDate>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT e.hire_date AS day, ",
+        name_columns!(),
+        " FROM employees e WHERE e.tenant_id = $1 AND e.status = 'ACTIVE' \
+           AND e.hire_date BETWEEN $2 AND $3 AND ($4::uuid[] IS NULL OR e.id = ANY($4)) \
+         ORDER BY e.hire_date, e.employee_code LIMIT $5"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(from)
+    .bind(to)
+    .bind(scope.ids())
+    .bind(MAX_ROWS)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list new hires"))?;
+    rows.iter()
+        .map(|row| {
+            Ok(PersonDate {
+                employee: to_ref(row)?,
+                date: CivilDate::from_naive(row.try_get("day")?),
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(query_failed("read new hire"))
+}
+
+/// ACTIVE employees in scope whose birthday falls between `from` and `to` (inclusive, at most a
+/// year apart), by that day. A 29 February birthday is on 28 February in other years.
+pub async fn birthdays(
+    tx: &mut TenantTx,
+    scope: &EmployeeScope,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<PersonDate>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT e.birth_date, ",
+        name_columns!(),
+        " FROM employees e WHERE e.tenant_id = $1 AND e.status = 'ACTIVE' AND e.birth_date IS NOT NULL \
+           AND ($2::uuid[] IS NULL OR e.id = ANY($2))"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(scope.ids())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list birthdays"))?;
+    let mut out = Vec::new();
+    for row in &rows {
+        let born: NaiveDate = row
+            .try_get("birth_date")
+            .map_err(query_failed("read birthday"))?;
+        if let Some(day) = birthday_between(born, from, to) {
+            out.push(PersonDate {
+                employee: to_ref(row).map_err(query_failed("read birthday"))?,
+                date: CivilDate::from_naive(day),
+            });
+        }
+    }
+    out.sort_by(|a, b| {
+        (a.date, &a.employee.employee_code).cmp(&(b.date, &b.employee.employee_code))
+    });
+    Ok(out)
+}
+
+/// ACTIVE employees in scope per legal entity and per org unit (largest first).
+pub async fn headcount(
+    tx: &mut TenantTx,
+    scope: &EmployeeScope,
+) -> Result<HeadcountRows, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let by_legal_entity: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT legal_entity_id, count(*) FROM employees \
+         WHERE tenant_id = $1 AND status = 'ACTIVE' AND ($2::uuid[] IS NULL OR id = ANY($2)) \
+         GROUP BY legal_entity_id ORDER BY count(*) DESC, legal_entity_id",
+    )
+    .bind(tenant)
+    .bind(scope.ids())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("count by legal entity"))?;
+    let by_org_unit: Vec<OrgUnitCount> = sqlx::query_as(
+        "SELECT e.org_unit_id, u.name_ar, u.name_en, count(*) FROM employees e \
+         LEFT JOIN org_units u ON u.tenant_id = e.tenant_id AND u.id = e.org_unit_id \
+         WHERE e.tenant_id = $1 AND e.status = 'ACTIVE' AND ($2::uuid[] IS NULL OR e.id = ANY($2)) \
+         GROUP BY e.org_unit_id, u.name_ar, u.name_en ORDER BY count(*) DESC, e.org_unit_id",
+    )
+    .bind(tenant)
+    .bind(scope.ids())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("count by org unit"))?;
+    Ok(HeadcountRows {
+        total: by_legal_entity.iter().map(|(_, count)| count).sum(),
+        by_legal_entity,
+        by_org_unit,
+    })
+}
+
+/// The display refs of `ids` (unknown ids are left out), by employee code.
+pub async fn employee_refs(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<EmployeeRef>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        name_columns!(),
+        " FROM employees e WHERE e.tenant_id = $1 AND e.id = ANY($2) ORDER BY e.employee_code"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read employee refs"))?;
+    rows.iter()
+        .map(to_ref)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("read employee ref"))
+}
+
+/// The day of the birthday between `from` and `to` (inclusive), if any.
+pub fn birthday_between(born: NaiveDate, from: NaiveDate, to: NaiveDate) -> Option<NaiveDate> {
+    (from.year()..=to.year())
+        .filter_map(|year| {
+            NaiveDate::from_ymd_opt(year, born.month(), born.day())
+                .or_else(|| NaiveDate::from_ymd_opt(year, 2, 28))
+        })
+        .find(|day| *day >= from && *day <= to)
+}
+
+fn days_between(today: NaiveDate, day: NaiveDate) -> i32 {
+    i32::try_from((day - today).num_days()).unwrap_or(i32::MAX)
+}
+
+fn to_ref(row: &sqlx::postgres::PgRow) -> Result<EmployeeRef, sqlx::Error> {
+    let names = |columns: [&str; 4]| -> Result<String, sqlx::Error> {
+        let mut parts: Vec<Option<String>> = Vec::with_capacity(4);
+        for column in columns {
+            parts.push(row.try_get(column)?);
+        }
+        Ok(full_name([
+            parts[0].as_deref(),
+            parts[1].as_deref(),
+            parts[2].as_deref(),
+            parts[3].as_deref(),
+        ]))
+    };
+    Ok(EmployeeRef {
+        id: row.try_get("employee_id")?,
+        employee_code: row.try_get("employee_code")?,
+        full_name_ar: names([
+            "first_name_ar",
+            "second_name_ar",
+            "third_name_ar",
+            "family_name_ar",
+        ])?,
+        full_name_en: names([
+            "first_name_en",
+            "second_name_en",
+            "third_name_en",
+            "family_name_en",
+        ])?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn birthdays_in_a_window() {
+        let born = date(1990, 12, 14);
+        assert_eq!(
+            birthday_between(born, date(2026, 12, 13), date(2026, 12, 19)),
+            Some(date(2026, 12, 14))
+        );
+        assert_eq!(
+            birthday_between(born, date(2026, 12, 15), date(2026, 12, 21)),
+            None
+        );
+        // A week across the new year.
+        let new_year = date(1985, 1, 2);
+        assert_eq!(
+            birthday_between(new_year, date(2026, 12, 27), date(2027, 1, 2)),
+            Some(date(2027, 1, 2))
+        );
+        // 29 February → 28 February in a common year.
+        let leap = date(2000, 2, 29);
+        assert_eq!(
+            birthday_between(leap, date(2027, 2, 28), date(2027, 3, 6)),
+            Some(date(2027, 2, 28))
+        );
+        assert_eq!(
+            birthday_between(leap, date(2028, 2, 27), date(2028, 3, 4)),
+            Some(date(2028, 2, 29))
+        );
+    }
+
+    #[test]
+    fn scope_filter() {
+        let id = Uuid::now_v7();
+        assert!(EmployeeScope::All.covers(id));
+        assert_eq!(EmployeeScope::All.ids(), None);
+        let only = EmployeeScope::Only(vec![id]);
+        assert!(only.covers(id) && !only.covers(Uuid::now_v7()));
+        assert_eq!(only.ids(), Some(vec![id]));
+        assert!(!EmployeeScope::Only(Vec::new()).is_all());
+    }
+}

@@ -1,0 +1,102 @@
+import { createContext, type ReactNode, useContext, useId } from 'react';
+import { LoadingState } from '@/components/states';
+import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { NotSet, usePick } from '@/modules/approvals/approvalsUi';
+import { peopleApi } from '@/modules/people/peopleApi';
+import { leaveFacts, payPercent } from './leaveModel';
+import { leaveApi } from './leaveApi';
+import { LEAVE_APPROVAL_TYPE_CODE } from './leaveTypes';
+import { LeaveStatusBadge, useLeaveTypes } from './leaveUi';
+import { useLeaveTranslation } from './useLeaveTranslation';
+
+/** True for an approvals request that a leave request created. */
+export function isLeaveApproval(request: { request_type_code: string }): boolean {
+  return request.request_type_code === LEAVE_APPROVAL_TYPE_CODE;
+}
+
+const LeaveTypeNames = createContext<(code: string) => string>((code) => code);
+
+/** Loads the leave type names once for a list (render it only when the list holds leave requests). */
+export function LeaveTypeNamesProvider({ children }: { children: ReactNode }) {
+  const { name } = useLeaveTypes();
+  return <LeaveTypeNames.Provider value={name}>{children}</LeaveTypeNames.Provider>;
+}
+
+/** Inbox line under a leave request: "Annual leave · 5 days" (from the request's facts). */
+export function LeaveFactsLine({ facts }: { facts: unknown }) {
+  const { t } = useLeaveTranslation();
+  const name = useContext(LeaveTypeNames);
+  const { leaveTypeCode, days } = leaveFacts(facts);
+  if (!leaveTypeCode) return null;
+  return (
+    <span className="block text-xs font-normal text-muted-foreground">
+      {name(leaveTypeCode)}
+      {days !== null ? ` · ${t('common.days', { n: days })}` : ''}
+    </span>
+  );
+}
+
+/** The employee's name when the reader may see the employee record (a manager may not: then "—"). */
+function EmployeeName({ id }: { id: string }) {
+  const client = useApiClient();
+  const pick = usePick();
+  const { state } = useApiLoad(() => peopleApi.getEmployee(client, id), [client, id]);
+  if (state.status !== 'ready') return <NotSet />;
+  return <>{pick(state.data.full_name_ar, state.data.full_name_en)}</>;
+}
+
+/**
+ * Request detail: the leave behind an approvals request — employee, type, dates in both calendars,
+ * counted days, pay, note. Shown to the requester, the approvers and HR.
+ */
+export function LeaveApprovalDetails({ leaveRequestId }: { leaveRequestId: string }) {
+  const { t } = useLeaveTranslation();
+  const client = useApiClient();
+  const dates = useDateFormatters();
+  const leaveTypes = useLeaveTypes();
+  const headingId = useId();
+  const { state } = useApiLoad(() => leaveApi.getRequest(client, leaveRequestId), [client, leaveRequestId]);
+
+  let body: ReactNode;
+  if (state.status === 'loading') body = <LoadingState lines={3} />;
+  else if (state.status === 'failed') body = <InlineMessage tone="warning">{t('approval.unavailable')}</InlineMessage>;
+  else {
+    const request = state.data;
+    const name = <EmployeeName id={request.employee_id} />;
+    const pay = request.pay_breakdown
+      .map((tier) => t('approval.payTier', { days: tier.days, pay: payPercent(tier.pay_bp) }))
+      .join(' · ');
+    const items: Array<{ label: string; value: ReactNode }> = [
+      { label: t('col.employee'), value: name },
+      { label: t('col.type'), value: leaveTypes.name(request.leave_type_code) },
+      { label: t('col.from'), value: dates.civil(request.start_date) },
+      { label: t('col.to'), value: dates.civil(request.end_date) },
+      { label: t('col.days'), value: t('common.days', { n: request.days }) },
+      { label: t('approval.pay'), value: pay || null },
+      { label: t('col.status'), value: <LeaveStatusBadge status={request.status} /> },
+      { label: t('request.field.note'), value: request.note },
+    ];
+    body = (
+      <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
+        {items.map(({ label, value }) => (
+          <div key={label} className="flex flex-col gap-1">
+            <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+            <dd className="text-sm">{value ?? <NotSet />}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="mb-6 rounded-card border border-border bg-card p-4 sm:p-6">
+      <h2 id={headingId} className="mb-4 text-base font-semibold">
+        {t('approval.title')}
+      </h2>
+      {body}
+    </section>
+  );
+}

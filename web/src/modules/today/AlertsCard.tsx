@@ -11,31 +11,59 @@ import { cn } from '@/lib/utils';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { Badge, useBilingual } from '@/modules/people/peopleUi';
-import { todayApi } from './todayApi';
-import type { AlertSeverity, TodayAlert, TodayAlerts } from './todayContract';
-import { CardRow, CountChip, TodayCard, linkClasses } from './todayUi';
+import { usePeopleTranslation } from '@/modules/people/usePeopleTranslation';
+import { type TodayAlert, type TodayAlertPage, todayApi } from './todayApi';
+import { CardRow, CountChip, DaysLeft, TodayCard, linkClasses } from './todayUi';
 import { useTodayTranslation } from './useTodayTranslation';
 
-const SEVERITY_LOOK: Record<AlertSeverity, { tone: 'info' | 'warning' | 'danger'; icon: LucideIcon }> = {
+type Urgency = 'INFO' | 'WARNING' | 'CRITICAL';
+
+/** The API has no severity: passed or within 7 days is urgent, within 30 a warning, the rest info. */
+export function alertUrgency(alert: Pick<TodayAlert, 'days_left'>): Urgency {
+  if (alert.days_left <= 7) return 'CRITICAL';
+  if (alert.days_left <= 30) return 'WARNING';
+  return 'INFO';
+}
+
+const URGENCY_LOOK: Record<Urgency, { tone: 'info' | 'warning' | 'danger'; icon: LucideIcon }> = {
   INFO: { tone: 'info', icon: InfoIcon },
   WARNING: { tone: 'warning', icon: TriangleAlertIcon },
   CRITICAL: { tone: 'danger', icon: CircleAlertIcon },
 };
 
 function alertHref(alert: TodayAlert): string | null {
-  if (!alert.link) return null;
-  return alert.link.kind === 'EMPLOYEE' ? PEOPLE_PATHS.employee(alert.link.id) : APPROVALS_PATHS.request(alert.link.id);
+  if (alert.kind === 'APPROVAL_OVERDUE') return APPROVALS_PATHS.request(alert.subject_id);
+  return alert.employee ? PEOPLE_PATHS.employee(alert.employee.id) : null;
+}
+
+/** The alert's sentence, from its kind (the API sends codes, the UI owns the words). */
+function useAlertTitle() {
+  const { t } = useTodayTranslation();
+  const { t: tp } = usePeopleTranslation();
+  const { pick } = useBilingual();
+  return (alert: TodayAlert): string => {
+    const name = alert.employee ? pick(alert.employee.full_name_ar, alert.employee.full_name_en) : '';
+    if (alert.kind === 'DOCUMENT_EXPIRING') {
+      const doc = alert.detail_code ? tp(`docType.${alert.detail_code}`) : t('alerts.document');
+      return alert.days_left < 0 ? t('alerts.kind.DOCUMENT_EXPIRED', { doc, name }) : t('alerts.kind.DOCUMENT_EXPIRING', { doc, name });
+    }
+    if (alert.kind === 'APPROVAL_OVERDUE') {
+      return name ? t('alerts.kind.APPROVAL_OVERDUE_FOR', { name }) : t('alerts.kind.APPROVAL_OVERDUE');
+    }
+    return t(`alerts.kind.${alert.kind}`, { name });
+  };
 }
 
 /**
- * Alerts for the current user, newest first: mark read, dismiss (leaves the board; the server keeps it
- * for the audit trail), open the linked record. Each action is one call; the list updates on success.
+ * Alerts in the user's scope, soonest due date first: mark read, dismiss (for this user only), open
+ * the record. Each action is one call; the list updates on success. The unread count is of the loaded
+ * pages (the API has no total).
  */
 export function AlertsCard({ refreshKey, className }: { refreshKey: number; className?: string }) {
   const { t } = useTodayTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
-  const { pick } = useBilingual();
+  const title = useAlertTitle();
   const { state, reload, setData } = useApiLoad(() => todayApi.alerts(client), [client, refreshKey]);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -43,44 +71,35 @@ export function AlertsCard({ refreshKey, className }: { refreshKey: number; clas
   const [loadingMore, setLoadingMore] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
 
-  function update(next: TodayAlerts) {
-    setData(next);
+  async function act(alert: TodayAlert, call: () => ReturnType<typeof todayApi.markAlertRead>, next: (d: TodayAlertPage) => TodayAlertPage) {
+    if (state.status !== 'ready') return false;
+    setBusy(alert.id);
+    setFailure(null);
+    const outcome = await callApi(call);
+    setBusy(null);
+    if (!outcome.ok) {
+      setFailure(outcome.failure);
+      return false;
+    }
+    setData(next(state.data));
+    return true;
   }
 
   async function markRead(alert: TodayAlert) {
-    if (state.status !== 'ready') return;
-    setBusy(alert.alert_id);
-    setFailure(null);
-    const outcome = await callApi(() => todayApi.markAlertRead(client, alert.alert_id));
-    setBusy(null);
-    if (!outcome.ok) {
-      setFailure(outcome.failure);
-      return;
-    }
-    const data = state.data;
-    update({
-      ...data,
-      unread_count: Math.max(0, data.unread_count - (alert.read_at ? 0 : 1)),
-      items: data.items.map((item) => (item.alert_id === alert.alert_id ? outcome.data : item)),
-    });
+    await act(
+      alert,
+      () => todayApi.markAlertRead(client, alert.id),
+      (d) => ({ ...d, items: d.items.map((item) => (item.id === alert.id ? { ...item, read: true } : item)) }),
+    );
   }
 
   async function dismiss(alert: TodayAlert) {
-    if (state.status !== 'ready') return;
-    setBusy(alert.alert_id);
-    setFailure(null);
-    const outcome = await callApi(() => todayApi.dismissAlert(client, alert.alert_id));
-    setBusy(null);
-    if (!outcome.ok) {
-      setFailure(outcome.failure);
-      return;
-    }
-    const data = state.data;
-    update({
-      ...data,
-      unread_count: Math.max(0, data.unread_count - (alert.read_at ? 0 : 1)),
-      items: data.items.filter((item) => item.alert_id !== alert.alert_id),
-    });
+    const done = await act(
+      alert,
+      () => todayApi.dismissAlert(client, alert.id),
+      (d) => ({ ...d, items: d.items.filter((item) => item.id !== alert.id) }),
+    );
+    if (!done) return;
     setAnnouncement(t('alerts.dismissed'));
     // The focused button is gone with its row: keep keyboard users in the list, not at the page top.
     listRef.current?.focus();
@@ -96,12 +115,7 @@ export function AlertsCard({ refreshKey, className }: { refreshKey: number; clas
       setFailure(outcome.failure);
       return;
     }
-    const withId = (rows: TodayAlert[]) => rows.map((row) => ({ ...row, id: row.alert_id }));
-    update({
-      unread_count: outcome.data.unread_count,
-      items: appendUnique(withId(state.data.items), withId(outcome.data.items)),
-      page: outcome.data.page,
-    });
+    setData({ items: appendUnique(state.data.items, outcome.data.items), page: outcome.data.page });
   }
 
   return (
@@ -112,7 +126,10 @@ export function AlertsCard({ refreshKey, className }: { refreshKey: number; clas
       state={state}
       onRetry={reload}
       className={className}
-      summary={(d) => <CountChip tone={d.unread_count ? 'warning' : 'muted'}>{t('alerts.unread', { n: d.unread_count })}</CountChip>}
+      summary={(d) => {
+        const unread = d.items.filter((item) => !item.read).length;
+        return <CountChip tone={unread ? 'warning' : 'muted'}>{t('alerts.unread', { n: unread })}</CountChip>;
+      }}
       isEmpty={(d) => d.items.length === 0}
       emptyText={t('alerts.empty')}
     >
@@ -129,57 +146,49 @@ export function AlertsCard({ refreshKey, className }: { refreshKey: number; clas
             className="flex flex-col divide-y divide-border rounded-input outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {d.items.map((alert) => {
-              const look = SEVERITY_LOOK[alert.severity] ?? SEVERITY_LOOK.INFO;
-              const title = pick(alert.title_ar, alert.title_en);
+              const urgency = alertUrgency(alert);
+              const look = URGENCY_LOOK[urgency];
+              const text = title(alert);
               const href = alertHref(alert);
-              const unread = alert.read_at === null;
+              const unread = !alert.read;
               return (
                 <CardRow
-                  key={alert.alert_id}
+                  key={alert.id}
                   aside={
                     <div className="flex flex-wrap gap-1.5">
                       {unread ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy === alert.alert_id}
-                          onClick={() => void markRead(alert)}
-                        >
+                        <Button size="sm" variant="outline" disabled={busy === alert.id} onClick={() => void markRead(alert)}>
                           <CheckIcon aria-hidden="true" />
                           {t('alerts.markRead')}
-                          <span className="sr-only">: {title}</span>
+                          <span className="sr-only">: {text}</span>
                         </Button>
                       ) : null}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy === alert.alert_id}
-                        onClick={() => void dismiss(alert)}
-                      >
+                      <Button size="sm" variant="ghost" disabled={busy === alert.id} onClick={() => void dismiss(alert)}>
                         <XIcon aria-hidden="true" />
                         {t('alerts.dismiss')}
-                        <span className="sr-only">: {title}</span>
+                        <span className="sr-only">: {text}</span>
                       </Button>
                     </div>
                   }
                 >
                   <span className="flex flex-wrap items-center gap-2">
                     <Badge tone={look.tone} icon={look.icon}>
-                      {t(`alerts.severity.${alert.severity}`)}
+                      {t(`alerts.severity.${urgency}`)}
                     </Badge>
+                    {alert.kind === 'APPROVAL_OVERDUE' ? null : <DaysLeft days={alert.days_left} />}
                     {unread ? null : <span className="text-xs text-muted-foreground">{t('alerts.readMark')}</span>}
                   </span>
                   <span className={cn('text-sm', unread ? 'font-semibold' : 'text-muted-foreground')}>
                     {href ? (
                       <Link href={href} className={linkClasses}>
-                        {title}
+                        {text}
                       </Link>
                     ) : (
-                      title
+                      text
                     )}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    <time dateTime={alert.created_at}>{dates.instant(alert.created_at)}</time>
+                    {t('alerts.due', { date: dates.civil(alert.due_date) })}
                   </span>
                 </CardRow>
               );

@@ -1,26 +1,23 @@
-import {
-  BarChart3Icon,
-  CalendarClockIcon,
-  CalendarOffIcon,
-  FileWarningIcon,
-  InboxIcon,
-  TriangleAlertIcon,
-  UserPlusIcon,
-} from 'lucide-react';
+import { BarChart3Icon, CakeIcon, CalendarClockIcon, CalendarOffIcon, FileWarningIcon, InboxIcon, UserPlusIcon } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
-import { cn } from '@/lib/utils';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
+import { useLeaveTypes } from '@/modules/leave/leaveUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
-import { Badge, ExpiryBadge, useBilingual } from '@/modules/people/peopleUi';
+import { ExpiryBadge, useBilingual } from '@/modules/people/peopleUi';
 import { usePeopleTranslation } from '@/modules/people/usePeopleTranslation';
-import { CONTRACT_ENDING_WINDOW_DAYS, NEW_HIRE_WINDOW_DAYS, todayApi } from './todayApi';
-import { EXPIRY_WINDOWS, type ExpiryWindow, type TodayAbsence } from './todayContract';
-import { BarList, CardList, CardRow, CountChip, EmployeeName, TodayCard, linkClasses } from './todayUi';
+import {
+  CONTRACT_WINDOW_DAYS,
+  documentEmployee,
+  EXPIRY_WINDOWS,
+  type ExpiryWindow,
+  type TodayAbsence,
+  todayApi,
+} from './todayApi';
+import { BarList, CardList, CardRow, CountChip, DaysLeft, EmployeeName, firstRows, MoreRows, TodayCard } from './todayUi';
 import { useTodayTranslation } from './useTodayTranslation';
 
 /** Every card reloads when `refreshKey` changes (the board's "Refresh all"). */
@@ -65,7 +62,7 @@ export function ExpiringDocumentsCard({ refreshKey, className }: CardProps) {
   const client = useApiClient();
   const dates = useDateFormatters();
   const [windowDays, setWindowDays] = useState<ExpiryWindow>(30);
-  const { state, reload } = useApiLoad(() => todayApi.expiringDocuments(client, windowDays), [client, windowDays, refreshKey]);
+  const { state, reload } = useApiLoad(() => todayApi.documents(client, windowDays), [client, windowDays, refreshKey]);
   return (
     <TodayCard
       id="documents"
@@ -74,13 +71,15 @@ export function ExpiringDocumentsCard({ refreshKey, className }: CardProps) {
       state={state}
       onRetry={reload}
       className={className}
-      asOf={(d) => d.as_of}
-      summary={(d) => (
-        <>
-          {d.counts.expired > 0 ? <CountChip tone="danger">{t('documents.expired', { n: d.counts.expired })}</CountChip> : null}
-          <CountChip tone="warning">{t('card.count', { n: d.counts[`within_${windowDays}`] })}</CountChip>
-        </>
-      )}
+      summary={(d) => {
+        const expired = d.items.filter((row) => row.days_left < 0).length;
+        return (
+          <>
+            {expired > 0 ? <CountChip tone="danger">{t('documents.expired', { n: expired })}</CountChip> : null}
+            <CountChip tone="warning">{t('card.count', { n: d.items.length - expired })}</CountChip>
+          </>
+        );
+      }}
       controls={
         <Segmented
           label={t('documents.window')}
@@ -93,36 +92,25 @@ export function ExpiringDocumentsCard({ refreshKey, className }: CardProps) {
       emptyText={t('documents.empty', { n: windowDays })}
       viewAll={{ href: PEOPLE_PATHS.expiring }}
     >
-      {(d) => (
-        <CardList label={t('documents.caption', { n: windowDays })}>
-          {d.items.map((row) => (
-            <CardRow key={row.document_id} aside={<ExpiryBadge daysLeft={row.days_left} />}>
-              <EmployeeName employee={row} />
-              <span className="text-xs text-muted-foreground">
-                {tp(`docType.${row.document_type}`)} · {dates.civil(row.expiry_date)}
-              </span>
-            </CardRow>
-          ))}
-        </CardList>
-      )}
+      {(d) => {
+        const { shown, more } = firstRows(d.items);
+        return (
+          <>
+            <CardList label={t('documents.caption', { n: windowDays })}>
+              {shown.map((row) => (
+                <CardRow key={row.document_id} aside={<ExpiryBadge daysLeft={row.days_left} />}>
+                  <EmployeeName employee={documentEmployee(row)} />
+                  <span className="text-xs text-muted-foreground">
+                    {tp(`docType.${row.document_type}`)} · {dates.civil(row.expiry_date.gregorian)}
+                  </span>
+                </CardRow>
+              ))}
+            </CardList>
+            <MoreRows n={more} />
+          </>
+        );
+      }}
     </TodayCard>
-  );
-}
-
-function DaysLeft({ days }: { days: number }) {
-  const { t } = useTodayTranslation();
-  const text =
-    days < 0
-      ? t('contracts.passed', { n: -days })
-      : days === 0
-        ? t('contracts.todayLabel')
-        : days === 1
-          ? t('contracts.inOneDay')
-          : t('contracts.inDays', { n: days });
-  return (
-    <Badge tone={days <= 7 ? 'danger' : 'warning'} icon={CalendarClockIcon}>
-      {text}
-    </Badge>
   );
 }
 
@@ -130,7 +118,7 @@ export function ContractEndingsCard({ refreshKey, className }: CardProps) {
   const { t } = useTodayTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
-  const { state, reload } = useApiLoad(() => todayApi.contractEndings(client), [client, refreshKey]);
+  const { state, reload } = useApiLoad(() => todayApi.contracts(client), [client, refreshKey]);
   return (
     <TodayCard
       id="contracts"
@@ -139,34 +127,42 @@ export function ContractEndingsCard({ refreshKey, className }: CardProps) {
       state={state}
       onRetry={reload}
       className={className}
-      asOf={(d) => d.as_of}
       summary={(d) => <CountChip tone={d.items.length ? 'warning' : 'muted'}>{t('card.count', { n: d.items.length })}</CountChip>}
+      controls={<p className="text-xs text-muted-foreground">{t('contracts.subtitle', { n: CONTRACT_WINDOW_DAYS })}</p>}
       isEmpty={(d) => d.items.length === 0}
-      emptyText={t('contracts.empty', { n: CONTRACT_ENDING_WINDOW_DAYS })}
+      emptyText={t('contracts.empty', { n: CONTRACT_WINDOW_DAYS })}
       viewAll={{ href: PEOPLE_PATHS.employees }}
     >
-      {(d) => (
-        <CardList label={t('contracts.title')}>
-          {d.items.map((row) => (
-            <CardRow key={`${row.contract_id}-${row.kind}`} aside={<DaysLeft days={row.days_left} />}>
-              <EmployeeName employee={row} />
-              <span className="text-xs text-muted-foreground">
-                {t('contracts.endsOn', { kind: t(`contracts.kind.${row.kind}`), date: dates.civil(row.end_date) })}
-              </span>
-            </CardRow>
-          ))}
-        </CardList>
-      )}
+      {(d) => {
+        const { shown, more } = firstRows(d.items);
+        return (
+          <>
+            <CardList label={t('contracts.title')}>
+              {shown.map((row) => (
+                <CardRow key={`${row.contract_id}-${row.kind}`} aside={<DaysLeft days={row.days_left} />}>
+                  <EmployeeName employee={row.employee} />
+                  <span className="text-xs text-muted-foreground">
+                    {t('contracts.endsOn', { kind: t(`contracts.kind.${row.kind}`), date: dates.civil(row.date) })}
+                  </span>
+                </CardRow>
+              ))}
+            </CardList>
+            <MoreRows n={more} />
+          </>
+        );
+      }}
     </TodayCard>
   );
 }
 
+/**
+ * Counts only (the API gives `pending_for_me` / `overdue_for_me` in `/v1/today/summary`); the list
+ * itself is the approvals inbox, one click away.
+ */
 export function ApprovalsCard({ refreshKey, className }: CardProps) {
   const { t } = useTodayTranslation();
   const client = useApiClient();
-  const dates = useDateFormatters();
-  const { pick } = useBilingual();
-  const { state, reload } = useApiLoad(() => todayApi.approvals(client), [client, refreshKey]);
+  const { state, reload } = useApiLoad(() => todayApi.summary(client), [client, refreshKey]);
   return (
     <TodayCard
       id="approvals"
@@ -178,37 +174,22 @@ export function ApprovalsCard({ refreshKey, className }: CardProps) {
       asOf={(d) => d.as_of}
       summary={(d) => (
         <>
-          <CountChip>{t('approvals.pending', { n: d.pending_count })}</CountChip>
-          {d.overdue_count > 0 ? <CountChip tone="danger">{t('approvals.overdue', { n: d.overdue_count })}</CountChip> : null}
+          <CountChip>{t('approvals.pending', { n: d.approvals.pending_for_me })}</CountChip>
+          {d.approvals.overdue_for_me > 0 ? (
+            <CountChip tone="danger">{t('approvals.overdue', { n: d.approvals.overdue_for_me })}</CountChip>
+          ) : null}
         </>
       )}
-      isEmpty={(d) => d.items.length === 0}
+      isEmpty={(d) => d.approvals.pending_for_me === 0}
       emptyText={t('approvals.empty')}
       viewAll={{ href: APPROVALS_PATHS.inbox, label: t('approvals.open') }}
     >
       {(d) => (
-        <CardList label={t('approvals.title')}>
-          {d.items.map((row) => (
-            <CardRow
-              key={row.request_id}
-              aside={
-                row.overdue ? (
-                  <Badge tone="danger" icon={TriangleAlertIcon}>
-                    {t('approvals.overdueBadge')}
-                  </Badge>
-                ) : null
-              }
-            >
-              <Link href={APPROVALS_PATHS.request(row.request_id)} className={cn(linkClasses, 'font-medium')}>
-                {pick(row.request_type_name_ar, row.request_type_name_en)}
-              </Link>
-              <span className="text-xs text-muted-foreground">
-                {t('approvals.from', { name: pick(row.requester_name_ar, row.requester_name_en) })} ·{' '}
-                {t('approvals.waiting', { time: dates.instant(row.waiting_since) })}
-              </span>
-            </CardRow>
-          ))}
-        </CardList>
+        <p className="text-sm">
+          {d.approvals.overdue_for_me > 0
+            ? t('approvals.waitingOverdue', { n: d.approvals.pending_for_me, overdue: d.approvals.overdue_for_me })
+            : t('approvals.waitingCount', { n: d.approvals.pending_for_me })}
+        </p>
       )}
     </TodayCard>
   );
@@ -217,7 +198,7 @@ export function ApprovalsCard({ refreshKey, className }: CardProps) {
 function AbsenceRows({ rows, heading, none }: { rows: TodayAbsence[]; heading: string; none: string }) {
   const { t } = useTodayTranslation();
   const dates = useDateFormatters();
-  const { pick } = useBilingual();
+  const leaveTypes = useLeaveTypes();
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold text-muted-foreground">{heading}</h3>
@@ -227,10 +208,10 @@ function AbsenceRows({ rows, heading, none }: { rows: TodayAbsence[]; heading: s
         <CardList label={heading}>
           {rows.map((row) => (
             <CardRow key={row.leave_request_id}>
-              <EmployeeName employee={row} />
+              <EmployeeName employee={row.employee} />
               <span className="text-xs text-muted-foreground">
                 {t('leave.range', {
-                  type: pick(row.leave_type_name_ar, row.leave_type_name_en),
+                  type: leaveTypes.name(row.leave_type_code),
                   from: dates.civil(row.start_date),
                   to: dates.civil(row.end_date),
                 })}
@@ -246,7 +227,12 @@ function AbsenceRows({ rows, heading, none }: { rows: TodayAbsence[]; heading: s
 export function OnLeaveCard({ refreshKey, className }: CardProps) {
   const { t } = useTodayTranslation();
   const client = useApiClient();
-  const { state, reload } = useApiLoad(() => todayApi.onLeave(client), [client, refreshKey]);
+  const { state, reload } = useApiLoad(() => todayApi.absences(client), [client, refreshKey]);
+  /** `this_week` includes today's leave; the second list is the rest of the week. */
+  const restOfWeek = (d: { today: TodayAbsence[]; this_week: TodayAbsence[] }) => {
+    const todayIds = new Set(d.today.map((row) => row.leave_request_id));
+    return d.this_week.filter((row) => !todayIds.has(row.leave_request_id));
+  };
   return (
     <TodayCard
       id="leave"
@@ -259,28 +245,28 @@ export function OnLeaveCard({ refreshKey, className }: CardProps) {
       summary={(d) => (
         <>
           <CountChip>{t('leave.today', { n: d.today.length })}</CountChip>
-          <CountChip>{t('leave.laterThisWeek', { n: d.later_this_week.length })}</CountChip>
+          <CountChip>{t('leave.laterThisWeek', { n: restOfWeek(d).length })}</CountChip>
         </>
       )}
-      isEmpty={(d) => d.today.length === 0 && d.later_this_week.length === 0}
+      isEmpty={(d) => d.this_week.length === 0 && d.today.length === 0}
       emptyText={t('leave.empty')}
     >
       {(d) => (
         <>
           <AbsenceRows rows={d.today} heading={t('leave.todayHeading')} none={t('leave.noneToday')} />
-          <AbsenceRows rows={d.later_this_week} heading={t('leave.weekHeading')} none={t('leave.noneWeek')} />
+          <AbsenceRows rows={restOfWeek(d)} heading={t('leave.weekHeading')} none={t('leave.noneWeek')} />
         </>
       )}
     </TodayCard>
   );
 }
 
-export function NewHiresCard({ refreshKey, className }: CardProps) {
+/** New hires of this week and, when the company enabled them, this week's birthdays. */
+export function PeopleEventsCard({ refreshKey, className }: CardProps) {
   const { t } = useTodayTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
-  const { pick } = useBilingual();
-  const { state, reload } = useApiLoad(() => todayApi.newHires(client), [client, refreshKey]);
+  const { state, reload } = useApiLoad(() => todayApi.peopleEvents(client), [client, refreshKey]);
   return (
     <TodayCard
       id="hires"
@@ -289,25 +275,54 @@ export function NewHiresCard({ refreshKey, className }: CardProps) {
       state={state}
       onRetry={reload}
       className={className}
-      asOf={(d) => d.as_of}
-      summary={(d) => <CountChip>{t('card.count', { n: d.items.length })}</CountChip>}
-      controls={<p className="text-xs text-muted-foreground">{t('hires.subtitle', { n: NEW_HIRE_WINDOW_DAYS })}</p>}
-      isEmpty={(d) => d.items.length === 0}
-      emptyText={t('hires.empty', { n: NEW_HIRE_WINDOW_DAYS })}
+      summary={(d) => (
+        <>
+          <CountChip>{t('hires.count', { n: d.new_hires.length })}</CountChip>
+          {d.birthdays_enabled ? <CountChip>{t('hires.birthdaysCount', { n: d.birthdays.length })}</CountChip> : null}
+        </>
+      )}
+      isEmpty={(d) => d.new_hires.length === 0 && d.birthdays.length === 0}
+      emptyText={t('hires.empty')}
       viewAll={{ href: PEOPLE_PATHS.employees }}
     >
       {(d) => (
-        <CardList label={t('hires.title')}>
-          {d.items.map((row) => (
-            <CardRow key={row.employee_id}>
-              <EmployeeName employee={row} />
-              <span className="text-xs text-muted-foreground">
-                {t('hires.joined', { date: dates.civil(row.hire_date) })}
-                {row.org_unit_name_ar && row.org_unit_name_en ? ` · ${pick(row.org_unit_name_ar, row.org_unit_name_en)}` : ''}
-              </span>
-            </CardRow>
-          ))}
-        </CardList>
+        <>
+          <div className="flex flex-col gap-2">
+            <h3 className="text-sm font-semibold text-muted-foreground">{t('hires.newHiresHeading')}</h3>
+            {d.new_hires.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t('hires.noneHires')}</p>
+            ) : (
+              <CardList label={t('hires.newHiresHeading')}>
+                {d.new_hires.map((row) => (
+                  <CardRow key={row.employee.id}>
+                    <EmployeeName employee={row.employee} />
+                    <span className="text-xs text-muted-foreground">{t('hires.joined', { date: dates.civil(row.date) })}</span>
+                  </CardRow>
+                ))}
+              </CardList>
+            )}
+          </div>
+          {d.birthdays_enabled ? (
+            <div className="flex flex-col gap-2">
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
+                <CakeIcon aria-hidden="true" className="size-4" />
+                {t('hires.birthdaysHeading')}
+              </h3>
+              {d.birthdays.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t('hires.noneBirthdays')}</p>
+              ) : (
+                <CardList label={t('hires.birthdaysHeading')}>
+                  {d.birthdays.map((row) => (
+                    <CardRow key={row.employee.id}>
+                      <EmployeeName employee={row.employee} />
+                      <span className="text-xs text-muted-foreground">{dates.civil(row.date)}</span>
+                    </CardRow>
+                  ))}
+                </CardList>
+              )}
+            </div>
+          ) : null}
+        </>
       )}
     </TodayCard>
   );
@@ -330,7 +345,6 @@ export function HeadcountCard({ refreshKey, className }: CardProps) {
       state={state}
       onRetry={reload}
       className={className}
-      asOf={(d) => d.as_of}
       summary={(d) => <CountChip>{t('headcount.total', { n: d.total })}</CountChip>}
       controls={
         <Segmented
@@ -348,14 +362,18 @@ export function HeadcountCard({ refreshKey, className }: CardProps) {
       viewAll={{ href: PEOPLE_PATHS.org }}
     >
       {(d) => {
-        const groups = grouping === 'entity' ? d.by_legal_entity : d.by_org_unit;
-        const data = [...groups]
-          .sort((a, b) => b.count - a.count)
-          .map((g) => ({ id: g.id, label: pick(g.name_ar, g.name_en), value: g.count }));
+        const groups =
+          grouping === 'entity'
+            ? d.by_legal_entity.map((g) => ({ id: g.legal_entity_id, label: pick(g.name_ar, g.name_en), value: g.count }))
+            : d.by_org_unit.map((g) => ({
+                id: g.org_unit_id ?? 'none',
+                label: g.name_ar !== null && g.name_en !== null ? pick(g.name_ar, g.name_en) : t('headcount.noUnit'),
+                value: g.count,
+              }));
         return (
           <BarList
             label={t('headcount.chartLabel', { group: groupLabel })}
-            data={data}
+            data={[...groups].sort((a, b) => b.value - a.value)}
             rowText={(row) => t('headcount.row', { name: row.label, n: row.value })}
           />
         );

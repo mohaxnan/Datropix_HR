@@ -21,6 +21,16 @@
     "readMark": "مقروء",
     "dismissed": "أُخفي التنبيه.",
     "open": "فتح",
+    "document": "وثيقة",
+    "due": "الموعد {{date}}",
+    "kind": {
+      "DOCUMENT_EXPIRING": "{{doc}} للموظف {{name}} تنتهي قريباً",
+      "DOCUMENT_EXPIRED": "{{doc}} للموظف {{name}} منتهية",
+      "CONTRACT_ENDING": "عقد {{name}} يقترب من نهايته",
+      "PROBATION_ENDING": "فترة تجربة {{name}} تقترب من نهايتها",
+      "APPROVAL_OVERDUE": "طلب بانتظار الموافقة تأخر",
+      "APPROVAL_OVERDUE_FOR": "طلب يخص {{name}} تأخرت الموافقة عليه"
+    },
     "severity": {
       "INFO": "للعلم",
       "WARNING": "تنبيه",
@@ -37,6 +47,7 @@
   },
   "contracts": {
     "title": "عقود وفترات تجربة تنتهي",
+    "subtitle": "خلال {{n}} يوماً القادمة",
     "empty": "لا عقود ولا فترات تجربة تنتهي خلال {{n}} يوماً.",
     "kind": {
       "CONTRACT_END": "نهاية العقد",
@@ -46,34 +57,38 @@
     "inDays": "بعد {{n}} يوم",
     "inOneDay": "غداً",
     "todayLabel": "اليوم",
-    "passed": "انتهت منذ {{n}} يوم"
+    "passed": "منذ {{n}} يوم"
   },
   "approvals": {
     "title": "طلبات بانتظار موافقتي",
     "pending": "بانتظاري: {{n}}",
     "overdue": "متأخرة: {{n}}",
-    "overdueBadge": "متأخر",
-    "from": "من {{name}}",
-    "waiting": "ينتظر منذ {{time}}",
+    "waitingCount": "{{n}} طلبات بانتظار قرارك.",
+    "waitingOverdue": "{{n}} طلبات بانتظار قرارك، منها {{overdue}} متأخرة.",
     "empty": "لا طلبات بانتظار موافقتك.",
     "open": "صندوق الموافقات"
   },
   "leave": {
     "title": "في إجازة",
     "today": "اليوم: {{n}}",
-    "laterThisWeek": "لاحقاً هذا الأسبوع: {{n}}",
+    "laterThisWeek": "بقية الأسبوع: {{n}}",
     "todayHeading": "اليوم",
-    "weekHeading": "لاحقاً هذا الأسبوع",
+    "weekHeading": "بقية الأسبوع",
     "range": "{{type}} من {{from}} إلى {{to}}",
     "empty": "لا أحد في إجازة اليوم أو هذا الأسبوع.",
     "noneToday": "لا أحد في إجازة اليوم.",
-    "noneWeek": "لا إجازات تبدأ لاحقاً هذا الأسبوع."
+    "noneWeek": "لا إجازات أخرى هذا الأسبوع."
   },
   "hires": {
-    "title": "موظفون جدد",
-    "subtitle": "انضموا خلال آخر {{n}} يوماً",
+    "title": "موظفون جدد وأعياد ميلاد",
+    "count": "جدد: {{n}}",
+    "birthdaysCount": "أعياد ميلاد: {{n}}",
+    "newHiresHeading": "انضموا هذا الأسبوع",
+    "birthdaysHeading": "أعياد ميلاد هذا الأسبوع",
     "joined": "انضم في {{date}}",
-    "empty": "لم ينضم أحد خلال آخر {{n}} يوماً."
+    "noneHires": "لم ينضم أحد هذا الأسبوع.",
+    "noneBirthdays": "لا أعياد ميلاد هذا الأسبوع.",
+    "empty": "لا موظفين جدد ولا أعياد ميلاد هذا الأسبوع."
   },
   "headcount": {
     "title": "عدد الموظفين",
@@ -83,6 +98,7 @@
     "groupBy": "التجميع",
     "chartLabel": "عدد الموظفين {{group}}",
     "row": "{{name}}: {{n}} موظف",
+    "noUnit": "بدون وحدة تنظيمية",
     "empty": "لا موظفين نشطين بعد. أضف موظفين ليظهر التوزيع هنا."
   }
 }

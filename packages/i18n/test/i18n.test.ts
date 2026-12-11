@@ -10,6 +10,7 @@ import {
   resources,
 } from '../src/index.ts';
 import { approvalsResources } from '../src/approvals.ts';
+import { leaveResources } from '../src/leave.ts';
 import { peopleResources } from '../src/people.ts';
 import { todayResources } from '../src/today.ts';
 
@@ -33,7 +34,12 @@ describe('resources', () => {
     expect(ar).toEqual(en);
   });
 
-  const lazy = { people: peopleResources, approvals: approvalsResources, today: todayResources } as const;
+  const lazy = {
+    people: peopleResources,
+    approvals: approvalsResources,
+    leave: leaveResources,
+    today: todayResources,
+  } as const;
 
   it.each(Object.keys(lazy) as Array<keyof typeof lazy>)(
     'lazy namespace "%s" has identical keys in ar and en, non-empty, Arabic in ar',

@@ -1,0 +1,386 @@
+import {
+  addDays,
+  civilDateToHijri,
+  daysBetween,
+  formatHijriParts,
+  hijriToCivilDate,
+  isCivilDate,
+  isExistingHijriDate,
+  parseCivilDate,
+} from '@datropix/date-utils';
+import { toLatinDigits } from '@/lib/digits';
+import type {
+  BalanceRule,
+  DayCount,
+  HolidayInput,
+  LeaveRequest,
+  LeaveRequestInput,
+  LeaveType,
+  LeaveTypeVersionInput,
+  PayTier,
+} from './leaveTypes';
+
+/** Form errors: field → i18n key (`leave:…`). */
+export type Errors<F extends string> = Partial<Record<F, string>>;
+
+const REQUIRED = 'leave:form.required';
+const INVALID = 'leave:form.invalid';
+
+// --- numbers -------------------------------------------------------------------------------------
+
+/** Hundredths of a day → "21", "12.5", "-3.25" (Western digits, at most two decimals). */
+export function formatDaysX100(x100: number): string {
+  const sign = x100 < 0 ? '-' : '';
+  const abs = Math.abs(Math.trunc(x100));
+  const whole = Math.floor(abs / 100);
+  const rest = abs % 100;
+  if (rest === 0) return `${sign}${whole}`;
+  const decimals = String(rest).padStart(2, '0').replace(/0$/, '');
+  return `${sign}${whole}.${decimals}`;
+}
+
+/** "2.5", "-1", "٣" → hundredths of a day; null when not a number with at most two decimals. */
+export function parseDaysX100(text: string): number | null {
+  const value = toLatinDigits(text.trim()).replace(/[٫,]/, '.');
+  if (!/^[-+]?\d{1,3}(\.\d{1,2})?$/.test(value)) return null;
+  const negative = value.startsWith('-');
+  const [whole, fraction = ''] = value.replace(/^[-+]/, '').split('.');
+  const x100 = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+  return negative ? -x100 : x100;
+}
+
+/** Pay in basis points → percent (10000 → 100). */
+export function payPercent(payBp: number): number {
+  return Math.round(payBp) / 100;
+}
+
+/** Optional whole number from a text box: '' → null, else the integer, or NaN when not one. */
+function optionalInt(text: string): number | null {
+  const value = toLatinDigits(text.trim());
+  if (value === '') return null;
+  return /^\d{1,4}$/.test(value) ? Number(value) : Number.NaN;
+}
+
+// --- dates ---------------------------------------------------------------------------------------
+
+export type CalendarChoice = 'GREGORIAN' | 'HIJRI';
+
+/** A typed date in the chosen calendar → civil (Gregorian) date, or null when it is not a real date. */
+export function toCivil(value: string, calendar: CalendarChoice): string | null {
+  const typed = toLatinDigits(value.trim());
+  if (!typed) return null;
+  if (calendar === 'HIJRI') return isExistingHijriDate(typed) ? hijriToCivilDate(typed) : null;
+  return isCivilDate(typed) ? typed : null;
+}
+
+/** Re-types a date for the other calendar (keeps what it cannot read). */
+export function convertTyped(value: string, from: CalendarChoice, to: CalendarChoice): string {
+  if (from === to) return value;
+  const civil = toCivil(value, from);
+  if (!civil) return value;
+  return to === 'HIJRI' ? formatHijriParts(civilDateToHijri(civil)) : civil;
+}
+
+/** True when the leave `[start, end]` shares at least one day with `[from, to]`. */
+export function overlaps(request: Pick<LeaveRequest, 'start_date' | 'end_date'>, from: string, to: string): boolean {
+  return request.start_date <= to && request.end_date >= from;
+}
+
+/** `YYYY-MM` of a civil date. */
+export function monthOf(civilDate: string): string {
+  return civilDate.slice(0, 7);
+}
+
+/** First and last civil date of a `YYYY-MM` month. */
+export function monthRange(month: string): { from: string; to: string } {
+  const from = `${month}-01`;
+  const parts = parseCivilDate(from)!;
+  const nextMonth = parts.month === 12 ? `${parts.year + 1}-01-01` : `${parts.year}-${String(parts.month + 1).padStart(2, '0')}-01`;
+  return { from, to: addDays(nextMonth, -1) };
+}
+
+/** Every civil date of a `YYYY-MM` month. */
+export function monthDays(month: string): string[] {
+  const { from, to } = monthRange(month);
+  const count = daysBetween(from, to) + 1;
+  return Array.from({ length: count }, (_, i) => addDays(from, i));
+}
+
+/** `YYYY-MM` moved by `delta` months. */
+export function shiftMonth(month: string, delta: number): string {
+  const [year, mon] = month.split('-').map(Number) as [number, number];
+  const index = year * 12 + (mon - 1) + delta;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+/** Day of week of a civil date, 0 = Sunday … 6 = Saturday. */
+export function weekday(civilDate: string): number {
+  const parts = parseCivilDate(civilDate)!;
+  return new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+}
+
+/** Saudi default weekend (Friday + Saturday) until the tenant setting is exposed to the web. */
+export const DEFAULT_WEEKEND: readonly number[] = [5, 6];
+
+// --- leave types ---------------------------------------------------------------------------------
+
+/** Types an employee may pick: enabled and not limited to the other gender. */
+export function requestableTypes(types: readonly LeaveType[], gender?: string | null): LeaveType[] {
+  return types.filter((type) => type.enabled && (!type.gender || !gender || type.gender === gender));
+}
+
+/** The approvals facts of a leave request (`{ leave_type_code, days }`), when present. */
+export function leaveFacts(facts: unknown): { leaveTypeCode: string | null; days: number | null } {
+  const record = (facts && typeof facts === 'object' ? facts : {}) as Record<string, unknown>;
+  return {
+    leaveTypeCode: typeof record.leave_type_code === 'string' ? record.leave_type_code : null,
+    days: typeof record.days === 'number' ? record.days : null,
+  };
+}
+
+// --- request form --------------------------------------------------------------------------------
+
+export interface LeaveFormValues {
+  leave_type_code: string;
+  calendar: CalendarChoice;
+  start_date: string;
+  end_date: string;
+  note: string;
+}
+
+export type LeaveFormField = 'leave_type_code' | 'start_date' | 'end_date' | 'note';
+
+export const EMPTY_LEAVE_FORM: LeaveFormValues = {
+  leave_type_code: '',
+  calendar: 'GREGORIAN',
+  start_date: '',
+  end_date: '',
+  note: '',
+};
+
+export const NOTE_MAX = 500;
+
+/** The civil date range the form describes, when both dates are valid and in order. */
+export function formRange(values: LeaveFormValues): { start: string; end: string } | null {
+  const start = toCivil(values.start_date, values.calendar);
+  const end = toCivil(values.end_date, values.calendar);
+  if (!start || !end || end < start) return null;
+  return { start, end };
+}
+
+export function validateLeaveForm(values: LeaveFormValues): Errors<LeaveFormField> {
+  const errors: Errors<LeaveFormField> = {};
+  if (!values.leave_type_code) errors.leave_type_code = REQUIRED;
+  const dateError = values.calendar === 'HIJRI' ? 'leave:form.hijriInvalid' : 'leave:form.dateInvalid';
+  const start = toCivil(values.start_date, values.calendar);
+  const end = toCivil(values.end_date, values.calendar);
+  if (!values.start_date.trim()) errors.start_date = REQUIRED;
+  else if (!start) errors.start_date = dateError;
+  if (!values.end_date.trim()) errors.end_date = REQUIRED;
+  else if (!end) errors.end_date = dateError;
+  else if (start && end < start) errors.end_date = 'leave:error.BEFORE_START_DATE';
+  else if (start && daysBetween(start, end) > 365) errors.end_date = 'leave:error.SPAN_TOO_LONG';
+  if (values.note.length > NOTE_MAX) errors.note = 'leave:form.noteTooLong';
+  return errors;
+}
+
+export function toLeaveRequestInput(values: LeaveFormValues, employeeId?: string | null): LeaveRequestInput {
+  const range = formRange(values)!;
+  const note = values.note.trim();
+  return {
+    leave_type_code: values.leave_type_code,
+    start_date: range.start,
+    end_date: range.end,
+    note: note || null,
+    ...(employeeId ? { employee_id: employeeId } : {}),
+  };
+}
+
+/** Server `details` → `{ field: message key }` for the fields a form shows (others are ignored). */
+export function serverFieldErrors<F extends string>(
+  details: ReadonlyArray<{ field: string; code: string }>,
+  fields: readonly F[],
+): Errors<F> {
+  const errors: Errors<F> = {};
+  for (const { field, code } of details) {
+    if (!(fields as readonly string[]).includes(field)) continue;
+    errors[field as F] = KNOWN_CODES.has(code) ? `leave:error.${code}` : INVALID;
+  }
+  return errors;
+}
+
+/** Validation codes the leave API answers with that have their own message. */
+export const KNOWN_CODES: ReadonlySet<string> = new Set([
+  'NOT_LINKED',
+  'INACTIVE',
+  'ABOVE_MAX_DAYS',
+  'BELOW_MIN_DAYS',
+  'AFTER_EMPLOYMENT_END',
+  'BEFORE_START_DATE',
+  'BEFORE_HIRE_DATE',
+  'NO_LEAVE_DAYS',
+  'SPAN_TOO_LONG',
+  'ALREADY_TAKEN',
+  'INSUFFICIENT_BALANCE',
+  'NOT_ELIGIBLE',
+  'NOT_FOUND',
+  'SERVICE_TOO_SHORT',
+  'OVERLAPS',
+  'DUPLICATE',
+  'OUT_OF_RANGE',
+  'NOT_ADJUSTABLE',
+  'FIELDS_DO_NOT_MATCH_RULE',
+  'GREATER_THAN_MAX',
+  'INVALID_FORMAT',
+]);
+
+// --- balance adjustment --------------------------------------------------------------------------
+
+export const ADJUST_MAX_X100 = 36_600;
+
+export interface AdjustValues {
+  leave_type_code: string;
+  days: string;
+}
+
+export function validateAdjust(values: AdjustValues): Errors<'leave_type_code' | 'days'> {
+  const errors: Errors<'leave_type_code' | 'days'> = {};
+  if (!values.leave_type_code) errors.leave_type_code = REQUIRED;
+  const x100 = parseDaysX100(values.days);
+  if (!values.days.trim()) errors.days = REQUIRED;
+  else if (x100 === null) errors.days = 'leave:adjust.daysInvalid';
+  else if (x100 === 0 || Math.abs(x100) > ADJUST_MAX_X100) errors.days = 'leave:adjust.daysRange';
+  return errors;
+}
+
+// --- holidays ------------------------------------------------------------------------------------
+
+export interface HolidayValues {
+  holiday_date: string;
+  code: string;
+  name_ar: string;
+  name_en: string;
+}
+
+export const HOLIDAY_CODE = /^[A-Z][A-Z0-9_]{0,40}$/;
+
+export function validateHoliday(values: HolidayValues): Errors<keyof HolidayValues> {
+  const errors: Errors<keyof HolidayValues> = {};
+  if (!values.holiday_date) errors.holiday_date = REQUIRED;
+  else if (!isCivilDate(values.holiday_date)) errors.holiday_date = 'leave:form.dateInvalid';
+  if (!values.code.trim()) errors.code = REQUIRED;
+  else if (!HOLIDAY_CODE.test(values.code.trim())) errors.code = 'leave:holidays.codeInvalid';
+  if (!values.name_ar.trim()) errors.name_ar = REQUIRED;
+  if (!values.name_en.trim()) errors.name_en = REQUIRED;
+  return errors;
+}
+
+export function toHolidayInput(values: HolidayValues): HolidayInput {
+  return {
+    holiday_date: values.holiday_date,
+    code: values.code.trim(),
+    name_ar: values.name_ar.trim(),
+    name_en: values.name_en.trim(),
+  };
+}
+
+// --- leave type version --------------------------------------------------------------------------
+
+export interface TypeVersionValues {
+  effective_from: string;
+  name_ar: string;
+  name_en: string;
+  enabled: boolean;
+  balance_rule: BalanceRule;
+  day_count: DayCount;
+  annual_days: string;
+  annual_days_after: string;
+  threshold_years: string;
+  pay_percent: string;
+  min_days: string;
+  max_days: string;
+  once_per_employment: boolean;
+  min_service_days: string;
+  gender: '' | 'MALE' | 'FEMALE';
+  /** SICK_TIERS only: kept as they are (editing tiers is not offered in v1). */
+  pay_tiers: PayTier[] | null;
+}
+
+export type TypeVersionField = Exclude<keyof TypeVersionValues, 'enabled' | 'once_per_employment' | 'pay_tiers'>;
+
+const text = (value: number | null | undefined) => (value === null || value === undefined ? '' : String(value));
+
+/** A type's current version → form values for its next version (effective from `today`). */
+export function typeToVersionValues(type: LeaveType, today: string): TypeVersionValues {
+  return {
+    effective_from: today,
+    name_ar: type.name_ar,
+    name_en: type.name_en,
+    enabled: type.enabled,
+    balance_rule: type.balance_rule,
+    day_count: type.day_count,
+    annual_days: text(type.annual_days),
+    annual_days_after: text(type.annual_days_after),
+    threshold_years: text(type.threshold_years),
+    pay_percent: String(payPercent(type.pay_bp)),
+    min_days: text(type.min_days),
+    max_days: text(type.max_days),
+    once_per_employment: type.once_per_employment,
+    min_service_days: String(type.min_service_days),
+    gender: type.gender === 'MALE' || type.gender === 'FEMALE' ? type.gender : '',
+    pay_tiers: type.pay_tiers ?? null,
+  };
+}
+
+export function validateTypeVersion(values: TypeVersionValues): Errors<TypeVersionField> {
+  const errors: Errors<TypeVersionField> = {};
+  if (!values.effective_from) errors.effective_from = REQUIRED;
+  else if (!isCivilDate(values.effective_from)) errors.effective_from = 'leave:form.dateInvalid';
+  if (!values.name_ar.trim()) errors.name_ar = REQUIRED;
+  if (!values.name_en.trim()) errors.name_en = REQUIRED;
+  const numbers: Array<[TypeVersionField, string]> = [
+    ['annual_days', values.annual_days],
+    ['annual_days_after', values.annual_days_after],
+    ['threshold_years', values.threshold_years],
+    ['min_days', values.min_days],
+    ['max_days', values.max_days],
+  ];
+  for (const [field, value] of numbers) if (Number.isNaN(optionalInt(value))) errors[field] = 'leave:types.wholeNumber';
+  if (values.balance_rule === 'ACCRUAL') {
+    if (!values.annual_days.trim()) errors.annual_days ??= REQUIRED;
+  }
+  const min = optionalInt(values.min_days);
+  const max = optionalInt(values.max_days);
+  if (min !== null && max !== null && !Number.isNaN(min) && !Number.isNaN(max) && min > max) {
+    errors.min_days = 'leave:error.GREATER_THAN_MAX';
+  }
+  const service = optionalInt(values.min_service_days);
+  if (service === null) errors.min_service_days = REQUIRED;
+  else if (Number.isNaN(service)) errors.min_service_days = 'leave:types.wholeNumber';
+  const pay = Number(toLatinDigits(values.pay_percent.trim()));
+  if (!values.pay_percent.trim()) errors.pay_percent = REQUIRED;
+  else if (!Number.isFinite(pay) || pay < 0 || pay > 100) errors.pay_percent = 'leave:types.payRange';
+  return errors;
+}
+
+export function toTypeVersionInput(values: TypeVersionValues): LeaveTypeVersionInput {
+  const accrual = values.balance_rule === 'ACCRUAL';
+  return {
+    effective_from: values.effective_from,
+    name_ar: values.name_ar.trim(),
+    name_en: values.name_en.trim(),
+    enabled: values.enabled,
+    balance_rule: values.balance_rule,
+    day_count: values.day_count,
+    annual_days: accrual ? optionalInt(values.annual_days) : null,
+    annual_days_after: accrual ? optionalInt(values.annual_days_after) : null,
+    threshold_years: accrual ? optionalInt(values.threshold_years) : null,
+    pay_bp: Math.round(Number(toLatinDigits(values.pay_percent.trim())) * 100),
+    pay_tiers: values.balance_rule === 'SICK_TIERS' ? values.pay_tiers : null,
+    min_days: optionalInt(values.min_days),
+    max_days: optionalInt(values.max_days),
+    once_per_employment: values.once_per_employment,
+    min_service_days: optionalInt(values.min_service_days) ?? 0,
+    gender: values.gender || null,
+  };
+}
