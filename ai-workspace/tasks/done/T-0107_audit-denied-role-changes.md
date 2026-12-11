@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (merged) |
 | Priority | P2 |
 | Depends on | T-0094 (merged, #196) |
 | Reviewer | claude-security + claude-qa + Owner sign-off (audit change, PROTOCOL §7) |
