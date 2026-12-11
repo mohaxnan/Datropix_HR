@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-11 (T-0090)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-11 (T-0091 fix round 1)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -209,7 +209,8 @@
 1. Answer review rounds on the T-0036 / T-0032 PRs (same branches; if T-0036 changes, update T-0032's maps). Do NOT merge.
 2. Suggested follow-up for orch: AREA.md for `infra/docker/postgres/**`; ADR-0002 note "ids are DB-generated".
 1. Answer review rounds on the T-0045 PR (same branch; retarget to main after #36 merges). Do NOT merge.
-2. Phase 2 auth card (when orch creates it): revoke runtime INSERT on membership tables + definer invite path (N1 AC).
+2. DONE in T-0091 (PR #226 fix round): runtime INSERT on user_memberships revoked + definer invite accept path.
+   Open: follow-up card "drop users.password_hash + auth_find_user" (orch opens it).
 2b. Follow-up idea (before production): per-version migrations label (version + sqlx checksum list) so an app-only
    rollback can be checked as "release set is a prefix of the applied set" (T-0069 sign-off).
 3. Phase 2: stale-claim recovery + scheduled jobs + per-tenant fairness in jobs_claim; per-tenant roles catalog; platform_* definer functions.
@@ -258,3 +259,13 @@
   always-present columns their own FK. Every fixture that writes `membership_roles` must create the role row first.
   Rule for later cards (T-0092/T-0094): ORG_UNIT scope = deny until its FK; never write PLAN flags from the tenant API;
   `is_system` never from tenant input; no secrets/PII in `tenant_settings`.
+- 2026-12-11: T-0091 fix round on PR #226 (security B1/B2 + N1–N6, qa F1–F6): runtime INSERT on `user_memberships`
+  revoked (only `auth_invite_accept` creates memberships); accept door never links an existing row by e-mail (existing
+  row with the invite e-mail → generic refusal; T-0099 platform door links); event feed keeps `ids_at_mark` (same-ms
+  events applied once in any id order); password_hash NULLed. Cross-zone fixture edits (access testing.rs via new
+  `db::testing::owner_tenant_tx`, tests/isolation sql2/sql7, drill seed) flagged for owner sign-off. → REVIEW.
+  Lessons: (1) a revoke on a runtime role breaks every fixture that wrote through that role — grep all workspaces
+  (backend, tests/isolation, drill seed) before claiming done. (2) Only the db crate may set `app.tenant_id`
+  (sql_text_scan) → owner-side fixtures in other crates need a db::testing helper. (3) "Order by (time, random id)"
+  is no order: dedupe by remembered ids at the mark time instead of comparing ids. (4) Never link a global identity
+  from a tenant-scoped action (invite) — e-mail is not an identity key.

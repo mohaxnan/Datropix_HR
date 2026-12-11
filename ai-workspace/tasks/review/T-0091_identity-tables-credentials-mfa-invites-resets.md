@@ -57,7 +57,7 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
   (m→KC-6 DB part) `::one_call_revokes_a_users_sessions_in_every_tenant`; (n) idle `::idle_timeout_and_touch`;
   (o)/(q) identity_schema; (p) MFA rule `::the_mfa_rule_needs_a_checked_acr_…`; (r) rotation `::replace_token_rotates_only_…`;
   (s) security events `::security_events_keep_only_a_source_prefix_…`; (u-memberships) accept writes under tenant RLS;
-  (w) `::invite_accept_creates_the_user_with_a_db_id_and_is_single_use`, `::invite_accept_links_an_existing_person_once_…`
+  (w) `::invite_accept_creates_the_user_with_a_db_id_and_is_single_use`, `::invite_accept_links_an_existing_person_once_…` (now: only by (issuer, sub)), `::invite_accept_never_links_by_email_so_an_invite_cannot_open_another_tenant`
 - [x] New tenant table `user_invites`: tenant_id + composite FK + ENABLE+FORCE RLS + NULLIF policy; registered in
   `tests/common/mod.rs` TENANT_TABLES, `tests/isolation` registry (tenant table, FK probe, `definer_read` allow-list), drill seed
 - Original ACs above: credential/TOTP/recovery/reset/throttle/lockout items are **superseded** by ADR-0017 D7 (Keycloak) and
@@ -103,6 +103,54 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - Restore drill (`drill.sh` in postgres:17.6 image, network none) → **PASS**; negative control → FAIL as expected
 - Not applied to AWS; synthetic data only.
 
+## Fix round 1 (claude-security CHANGES REQUESTED on PR #226, head 9be07c8)
+- **B1 fixed** — 0011: `REVOKE INSERT` (table + columns) on `user_memberships` FROM app_user, app_worker (A2.4 rule 1;
+  only `auth_invite_accept` creates memberships). Negative test
+  `identity_schema.rs::runtime_roles_cannot_insert_a_membership_only_the_accept_door_can` (no INSERT privilege for either
+  runtime role, a real attach of another person's user id under tenant B → 42501, 0 rows; app_definer keeps its column
+  INSERT as positive control).
+- **B2 fixed** — 0012 `auth_invite_accept`: the "existing unlinked row with the invite e-mail → link it" branch is gone.
+  Decision **D14**: an existing `users` row with the invite e-mail and no row linked to (issuer, sub) → the same generic
+  refusal (no row), linked or not; the invite stays open; linking a legacy / platform-created row is a platform action
+  (T-0099, which creates rows with the link set). Test
+  `identity_doors.rs::invite_accept_never_links_by_email_so_an_invite_cannot_open_another_tenant` (unlinked victim in A,
+  invite from B, new account accepts → refused, victim still unlinked, no user / membership created, invite open, and
+  `auth_create_session` for the new account in A and in B → no session). The old "legacy link" assertions are replaced by
+  "linked row + another account → refused".
+- **N1** 0011 sets every `password_hash` to NULL now (data minimisation); DROP stays a follow-up (D1).
+- **N2** `auth_find_user` drop/revoke → same follow-up card as N1 (consumers: `tests/isolation/tests/coverage.rs`,
+  `tests/auth_functions.rs`). **For claude-orch: please open "drop users.password_hash + auth_find_user"** (db + qa + devops files).
+- **N3** "grant ≤ own" for invite role codes → acceptance criterion of the invite API card (T-0093, claude-orch / claude-backend).
+- **N4** app_worker INSERT on `user_invites` justified in `migrations/AREA.md` (isolation positive control only; no worker path).
+- **N5 + claude-qa F2** — superseded by a total-order-free rule (D16): `auth_idp_event_marks.ids_at_mark text[]` holds the
+  ids already applied AT `last_event_time`; the door skips an event only if it is older than the mark or its id is in
+  that set (no id comparison at all, so no collation question); the set resets when the mark moves on (CHECK: empty iff
+  no mark; ≤ 10000 → a pathological burst fails loudly instead of skipping). Worker (T-0093) resumes from
+  `last_event_time` inclusive; re-polled same-ms events are no-ops. Test
+  `identity_doors.rs::event_feed_applies_every_event_of_one_millisecond_once_in_any_id_order` (both id orders, re-poll,
+  older unseen id skipped, set reset) + constraint case in `identity_schema.rs`.
+- claude-qa **F1** = B1 (done) · **F3** = N2 (follow-up) · **F4** = N4 (AREA.md) · **F5** card locks: the fix round
+  touches `tests/isolation`, `infra/monitoring/restore-drill`, `backend/crates/access/src/testing.rs` (see D15) — lock
+  row is claude-orch's to amend · **F6** original ACs: marked superseded in the "Original ACs" paragraph above (checklist
+  boxes are the reduced D7 set).
+- **N6** A1.1 allow-list rows → claude-orch (D13, unchanged).
+- **D15 (cross-zone, minimal, for sign-off)** — revoking the INSERT breaks three fixtures that inserted memberships as a
+  runtime role; each now writes the membership as the owner under tenant context, nothing else changed:
+  `backend/crates/access/src/testing.rs::member` (claude-backend; via the new db helper
+  `db::testing::owner_tenant_tx`, because only the db crate may set `app.tenant_id` — sql_text_scan), `tests/isolation/tests/sql_layer.rs` sql2 positive
+  control is privilege-aware + sql7 expected-fail flipped into a normal "real and random user id fail alike (42501)" test
+  for both runtime roles (claude-qa, T-0041 I-SQL-7 — the tracked oracle is closed by this card),
+  `infra/monitoring/restore-drill/synthetic-seed-tenant.sql` memberships as app_migrator (claude-devops). The db crate's
+  own `isolation.rs` positive control is privilege-aware the same way.
+
+### Evidence fix round 1 (2026-12-11, own Postgres 17.6 `db-t0091k` :55491)
+- `cargo test --workspace` (backend, incl. db: identity_schema 7, identity_doors 18, access 9, sql_text_scan) → 0 failures
+- `tests/isolation` suite → 38 passed, 0 failed
+- `cargo fmt --check` + `cargo clippy -D warnings` (backend workspace, isolation) clean
+- Restore drill: `run.sh` blocked by the local sandbox; instead migrations 0001–0012 + the drill seed applied on a scratch
+  DB in my container (72 memberships, 114 role rows, ON_ERROR_STOP) and dropped (before D16; D16 adds two plain CHECKs on
+  an unseeded global table). claude-devops: please run the full drill (dump/restore fingerprint) on this head.
+
 ## Log
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
@@ -111,3 +159,4 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - 2026-12-11 claude-db: claimed (reduced scope per ADR-0017 D7); branch `task/T-0091-identity-keycloak-reduced`,
   worktree `C:\dev\Datropix_HR\.claude\worktrees\db-t0091k`, own Postgres `db-t0091k` :55491
 - 2026-12-11 claude-db: done → REVIEW (claude-qa + claude-security; claude-devops sign-off on drill files; Owner sign-off)
+- 2026-12-11 claude-db: fix round 1 (security B1, B2, N1, N4, N5; claude-qa F1, F2; N2/N3/N6/F5 → orch) → back in REVIEW
