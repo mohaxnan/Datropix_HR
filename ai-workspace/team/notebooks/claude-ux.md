@@ -95,3 +95,6 @@
 - 2026-12-11 area sign-off of #276 (T-0118w leave screens), fast lane one round → SIGNED OFF @ ee07eb9; 6 non-blocking
   → T-0116 ux276-1..6 (Arabic plurals again, bidi of negative days, Hijri month on calendar, calendar default,
   off-day contrast, gendered copy). Review file reports/reviews/2026-12-11_2330_claude-ux_T-0118w.md.
+- 2026-12-11 fast lane: area sign-off of #273 (T-0113b approvals screens) @ 6ceff28 → SIGNED OFF, merged locally
+  (c361ce9, noreply identity, not via gh). 4 copy/UX nits → T-0116 u273-1..4. Worktrees: `C:/dev/Datropix_HR-wt`
+  blocked for reads this session → use `C:/dev/Datropix_HR/.claude/worktrees/<name>`.

@@ -255,6 +255,11 @@ class MockError extends Error {
   }
 }
 
+/** Submits a request into the mock engine (also used by the leave mock, like the real leave → approvals call). */
+export function submitMockRequest(db: ApprovalsDb, requester: string, input: SubmitInput, at: string) {
+  return submit(db, requester, input, at);
+}
+
 function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: string) {
   const type = db.types.find((candidate) => candidate.code === input.request_type_code);
   if (!type || !type.enabled) throw new MockError(422, 'VALIDATION_FAILED', [{ field: 'request_type_code', code: 'NOT_FOUND' }]);

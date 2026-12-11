@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use config::WorkerProcessConfig;
-use jobs::{JobOptions, JobsError, Registry, Worker, WorkerConfig};
+use jobs::{JobOptions, JobsError, Registry, Retry, Worker, WorkerConfig};
 use runtime::config::ProcessEnv;
 use uuid::Uuid;
 
@@ -53,10 +53,11 @@ async fn main() -> ExitCode {
 /// the logic). Built-in kinds (outbox dispatch, external read-back) need no registration.
 fn registry(database: &db::Database) -> Result<Registry, JobsError> {
     let mut registry = Registry::new();
-    // Approvals (T-0113): step timeouts. Until the people module exists a subject is a membership.
+    // Approvals (T-0113): step timeouts. A subject is an employee (people directory, T-0118); a
+    // subject that is not an employee is still read as a membership.
     let approvals = approvals::Approvals::new(
         database.clone(),
-        Arc::new(approvals::MembershipDirectory),
+        Arc::new(people::directory::PeopleDirectory),
         Arc::new(kernel::SystemClock),
     );
     registry.register_job(
@@ -64,6 +65,19 @@ fn registry(database: &db::Database) -> Result<Registry, JobsError> {
         approvals::timeout::StepTimeoutHandler::new(approvals),
         JobOptions::default(),
     )?;
+    // Leave (T-0118): every approvals decision is applied to its leave request (idempotent job).
+    registry.register_job(
+        leave::decision::DECISION_JOB,
+        leave::decision::DecisionHandler,
+        JobOptions::default(),
+    )?;
+    for event in [
+        approvals::REQUEST_APPROVED,
+        approvals::REQUEST_REJECTED,
+        approvals::REQUEST_CANCELLED,
+    ] {
+        registry.subscribe(event, leave::decision::DECISION_JOB, Retry::UpTo(10))?;
+    }
     Ok(registry)
 }
 

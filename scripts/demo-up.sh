@@ -74,14 +74,16 @@ fi
 
 # --- 2. binaries -----------------------------------------------------------------------------------------------------
 say "building api + migrate (first run: several minutes)"
-cargo build --quiet --manifest-path "$root/backend/Cargo.toml" -p api --bin api --bin demo-seed-people -p db --bin migrate
+cargo build --quiet --manifest-path "$root/backend/Cargo.toml" -p api --bin api --bin demo-seed-people --bin demo-seed-leave -p db --bin migrate
 target="${CARGO_TARGET_DIR:-$root/backend/target}"
 exe=""
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
 api_bin="$target/debug/api$exe"
 migrate_bin="$target/debug/migrate$exe"
 people_seed_bin="$target/debug/demo-seed-people$exe"
-[ -x "$api_bin" ] && [ -x "$migrate_bin" ] && [ -x "$people_seed_bin" ] || die "built binaries not found under $target/debug"
+leave_seed_bin="$target/debug/demo-seed-leave$exe"
+[ -x "$api_bin" ] && [ -x "$migrate_bin" ] && [ -x "$people_seed_bin" ] && [ -x "$leave_seed_bin" ] ||
+  die "built binaries not found under $target/debug"
 
 # Local dev key-encryption key (T-0117: identity numbers are field-encrypted, ADR-0013). Generated once into
 # the gitignored state folder; local only (the api refuses SECRETS_KEK=local outside local/test).
@@ -119,6 +121,11 @@ say "seeding 40 synthetic employees (T-0117)"
 APP_ENV=local DEMO_TENANT_ID=d3000000-0000-4000-a000-000000000001 SECRETS_LOCAL_KEK_FILE="$kek_file" \
   DATABASE_URL="postgres://app_user:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix" \
   "$people_seed_bin" || die "people seed failed"
+say "seeding leave: balances, past and pending requests (T-0118)"
+APP_ENV=local DEMO_TENANT_ID=d3000000-0000-4000-a000-000000000001 \
+  DEMO_ADMIN_USER_ID=d3000000-0000-4000-b000-000000000001 DEMO_EMPLOYEE_USER_ID=d3000000-0000-4000-b000-000000000002 \
+  DATABASE_URL="postgres://app_user:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix" \
+  "$leave_seed_bin" || die "leave seed failed"
 
 # --- 7. api + web (background) ---------------------------------------------------------------------------------------
 stop_pid() { # pid file → stop that process tree (Windows: taskkill /T; else kill)

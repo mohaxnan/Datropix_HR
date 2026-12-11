@@ -1,0 +1,203 @@
+import { CalendarDaysIcon, PlusIcon, UserRoundXIcon } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from '@/app/router';
+import { PageHeader } from '@/components/common/PageHeader';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { FilterTabs, LoadMore, Notice, NotSet, TableRegion } from '@/modules/approvals/approvalsUi';
+import { APPROVALS_PATHS } from '@/modules/approvals/paths';
+import { usePaged } from '@/modules/approvals/usePaged';
+import { requestableTypes } from './leaveModel';
+import { leaveApi } from './leaveApi';
+import type { LeaveRequest, LeaveStatus } from './leaveTypes';
+import { BalanceCards, LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
+import { RequestLeaveDialog } from './RequestLeaveDialog';
+import { useLeaveTranslation } from './useLeaveTranslation';
+
+type Tab = 'all' | 'PENDING' | 'APPROVED' | 'closed';
+
+export function matchesTab(status: LeaveStatus, tab: Tab): boolean {
+  if (tab === 'all') return true;
+  if (tab === 'closed') return status === 'REJECTED' || status === 'CANCELLED';
+  return status === tab;
+}
+
+/** `/leave` — my balances per type, "Request leave", my requests with their approval status. */
+export function MyLeavePage() {
+  const { t } = useLeaveTranslation();
+  const client = useApiClient();
+  const me = useApiLoad(() => leaveApi.me(client), [client]);
+
+  return (
+    <>
+      <PageHeader title={t('my.title')} subtitle={t('my.subtitle')} />
+      {me.state.status === 'loading' ? (
+        <LoadingState lines={6} />
+      ) : me.state.status === 'failed' ? (
+        <ApiFailureState failure={me.state.failure} onRetry={me.reload} />
+      ) : me.state.data.employee_id ? (
+        <MyLeaveBody employeeId={me.state.data.employee_id} />
+      ) : (
+        <EmptyState icon={UserRoundXIcon} title={t('my.notLinkedTitle')} description={t('my.notLinked')} />
+      )}
+    </>
+  );
+}
+
+function MyLeaveBody({ employeeId }: { employeeId: string }) {
+  const { t } = useLeaveTranslation();
+  const client = useApiClient();
+  const permissions = usePermissions();
+  const leaveTypes = useLeaveTypes();
+  const balances = useApiLoad(() => leaveApi.balances(client, employeeId), [client, employeeId]);
+  const list = usePaged((cursor) => leaveApi.listRequests(client, { employee_id: employeeId, cursor }), [client, employeeId]);
+  const [tab, setTab] = useState<Tab>('all');
+  const [requesting, setRequesting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const balanceItems = balances.state.status === 'ready' ? balances.state.data.items : [];
+  const offered = requestableTypes(leaveTypes.list);
+  const canRequest = permissions.can(PERMISSION.leaveSubmit) && offered.length > 0;
+
+  function submitted(request: LeaveRequest) {
+    setRequesting(false);
+    setNotice(t('request.submitted'));
+    list.update((items) => [request, ...items]);
+    balances.reload();
+    setTab('all');
+  }
+
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">{t('my.balances')}</h2>
+        {canRequest ? (
+          <Button type="button" onClick={() => setRequesting(true)}>
+            <PlusIcon aria-hidden="true" />
+            {t('my.request')}
+          </Button>
+        ) : null}
+      </div>
+      <Notice text={notice} />
+      {balances.state.status === 'loading' ? (
+        <LoadingState lines={3} />
+      ) : balances.state.status === 'failed' ? (
+        <ApiFailureState failure={balances.state.failure} onRetry={balances.reload} />
+      ) : balanceItems.length === 0 ? (
+        <EmptyState icon={CalendarDaysIcon} title={t('my.noBalancesTitle')} description={t('my.noBalances')} />
+      ) : (
+        <BalanceCards items={balanceItems} typeName={leaveTypes.name} />
+      )}
+
+      <h2 className="mb-4 mt-8 text-base font-semibold">{t('my.requests')}</h2>
+      {list.state.status === 'loading' ? (
+        <LoadingState lines={5} />
+      ) : list.state.status === 'failed' ? (
+        <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
+      ) : (
+        <>
+          <FilterTabs
+            label={t('my.requests')}
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { key: 'all', label: t('tab.all') },
+              { key: 'PENDING', label: t('status.PENDING') },
+              { key: 'APPROVED', label: t('status.APPROVED') },
+              { key: 'closed', label: t('tab.closed') },
+            ]}
+          />
+          <LeaveRequestTable
+            requests={list.items.filter((request) => matchesTab(request.status, tab))}
+            typeName={leaveTypes.name}
+            caption={t('my.requests')}
+            emptyText={tab === 'all' ? t('my.noRequests') : t('my.noRequestsTab')}
+          />
+          <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
+        </>
+      )}
+      {requesting ? (
+        <RequestLeaveDialog
+          types={offered}
+          balances={balanceItems}
+          onClose={() => setRequesting(false)}
+          onSubmitted={submitted}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Leave requests: type, dates (both calendars), days, status, link to the approval path. */
+export function LeaveRequestTable({
+  requests,
+  typeName,
+  caption,
+  emptyText,
+  employeeName,
+}: {
+  requests: readonly LeaveRequest[];
+  typeName: (code: string) => string;
+  caption: string;
+  emptyText: string;
+  /** When set, an employee column is shown (HR lists). */
+  employeeName?: (employeeId: string) => string;
+}) {
+  const { t } = useLeaveTranslation();
+  const dates = useDateFormatters();
+  if (requests.length === 0) {
+    return <EmptyState icon={CalendarDaysIcon} title={t('my.noRequestsTitle')} description={emptyText} />;
+  }
+  return (
+    <TableRegion label={caption}>
+      <table className="w-full text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead className="bg-muted text-muted-foreground">
+          <tr>
+            {employeeName ? <th scope="col" className={leaveThClasses}>{t('col.employee')}</th> : null}
+            <th scope="col" className={leaveThClasses}>{t('col.type')}</th>
+            <th scope="col" className={leaveThClasses}>{t('col.from')}</th>
+            <th scope="col" className={leaveThClasses}>{t('col.to')}</th>
+            <th scope="col" className={leaveThClasses}>{t('col.days')}</th>
+            <th scope="col" className={leaveThClasses}>{t('col.status')}</th>
+            <th scope="col" className={leaveThClasses}>{t('col.approval')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {requests.map((request) => (
+            <tr key={request.id} className="border-t border-border">
+              {employeeName ? <td className={leaveTdClasses}>{employeeName(request.employee_id)}</td> : null}
+              <th scope="row" className={leaveThClasses}>
+                {typeName(request.leave_type_code)}
+                {request.note ? <span className="block text-xs font-normal text-muted-foreground">{request.note}</span> : null}
+              </th>
+              <td className={leaveTdClasses}>{dates.civil(request.start_date)}</td>
+              <td className={leaveTdClasses}>{dates.civil(request.end_date)}</td>
+              <td className={`${leaveTdClasses} tabular-nums`}>{request.days}</td>
+              <td className={leaveTdClasses}>
+                <LeaveStatusBadge status={request.status} />
+              </td>
+              <td className={leaveTdClasses}>
+                {request.approval_request_id ? (
+                  <Link
+                    href={APPROVALS_PATHS.request(request.approval_request_id)}
+                    className="text-primary underline-offset-4 hover:underline"
+                    aria-label={t('col.approvalLink', { type: typeName(request.leave_type_code), from: dates.civil(request.start_date) })}
+                  >
+                    {t('col.approvalView')}
+                  </Link>
+                ) : (
+                  <NotSet />
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableRegion>
+  );
+}

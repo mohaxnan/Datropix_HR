@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 28] = [
+pub const TENANT_TABLES: [TenantTable; 32] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -118,6 +118,31 @@ pub const TENANT_TABLES: [TenantTable; 28] = [
     TenantTable {
         name: "jobs",
         insert: "INSERT INTO jobs (tenant_id, kind) VALUES ($1, 'demo.echo')",
+    },
+    // T-0118 leave tables: parents come from the attacker's own seeded rows (no tenant filter), and
+    // codes / dates derive from the user id so the fixture can run once per runtime role.
+    TenantTable {
+        name: "leave_balances",
+        insert: "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
+                 SELECT $1, id, 'fx_' || left(md5($2::text), 12), 100 FROM employees LIMIT 1",
+    },
+    TenantTable {
+        name: "leave_holidays",
+        insert: "INSERT INTO leave_holidays (tenant_id, holiday_date, code, name_ar, name_en) \
+                 VALUES ($1, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), \
+                 'FIXTURE', 'عطلة', 'Fixture holiday')",
+    },
+    TenantTable {
+        name: "leave_requests",
+        insert: "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, \
+                 end_date, days, pay_breakdown) \
+                 SELECT $1, e.id, t.id, t.code, DATE '2026-02-01', DATE '2026-02-01', 1, '[]' \
+                 FROM employees e, leave_types t LIMIT 1",
+    },
+    TenantTable {
+        name: "leave_types",
+        insert: "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
+                 VALUES ($1, 'fx_' || left(md5($2::text), 12), DATE '2026-01-01', 'نوع', 'Fixture type', 'NONE', 'CALENDAR')",
     },
     TenantTable {
         name: "legal_entities",
@@ -400,6 +425,17 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 500000 FROM employees WHERE tenant_id = $1",
         "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
          SELECT $1, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
+        // T-0118 leave tables: one type, one holiday, one balance and one request.
+        "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count) \
+         VALUES ($1, 'seed', DATE '2026-01-01', 'نوع تجريبي', 'Seed type', 'NONE', 'CALENDAR')",
+        "INSERT INTO leave_holidays (tenant_id, holiday_date, code, name_ar, name_en) \
+         VALUES ($1, DATE '2026-09-23', 'NATIONAL_DAY', 'اليوم الوطني', 'National Day')",
+        "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
+         SELECT $1, id, 'seed', 500 FROM employees WHERE tenant_id = $1",
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+           days, pay_breakdown, requested_by_membership_id) \
+         SELECT $1, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[]', $3 \
+         FROM employees e JOIN leave_types t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
     ] {
         sqlx::query(statement)
             .bind(tenant)

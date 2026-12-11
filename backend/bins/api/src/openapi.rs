@@ -44,7 +44,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "access", description = "Roles, permissions, role assignments and the company's users."),
         (name = "auth", description = "Sign-in through Keycloak, the session, company switch and sign-out."),
         (name = "approvals", description = "Request types, approval chains, requests, decisions, delegations and approval history."),
-        (name = "people", description = "Employees, org units, positions, identity documents, contracts and employment history.")
+        (name = "people", description = "Employees, org units, positions, identity documents, contracts and employment history."),
+        (name = "leave", description = "Leave types (labour-law parameters), public holidays, balances and leave requests.")
     ),
     modifiers(&SecuritySchemes)
 )]

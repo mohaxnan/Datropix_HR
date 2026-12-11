@@ -44,6 +44,14 @@ struct Fixture {
     contract_id: Uuid,
     /// T-0113: ids the approvals cases point at (requests and delegation by `target`).
     approvals: ApprovalIds,
+    /// T-0118: a holiday to delete and a leave request (for the fixture employee) to read.
+    leave: LeaveIds,
+}
+
+#[derive(Clone, Copy)]
+struct LeaveIds {
+    holiday: Uuid,
+    request: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -180,6 +188,8 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             OWNER,
         ),
     ];
+    // Leave first: the people cases deactivate the fixture employee.
+    cases.extend(leave_cases(fixture));
     cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
     cases
@@ -373,6 +383,119 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/positions/{position_id}",
             format!("/v1/people/positions/{position}"),
             None,
+        ),
+        // T-0118: the employee ↔ user link.
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/user-link",
+            format!("/v1/people/employees/{employee}/user-link"),
+            Some(json!({"membership_id": fixture.target.membership_id})),
+        ),
+    ]
+}
+
+/// T-0118: `/v1/leave/*`. Reads of the company's leave data: everyone; an employee's balances and
+/// requests: HR scope (the fixture employee is nobody's own and in no team); configuration and
+/// adjustments: `leave.type.manage` (owner, hr_admin); a request for the employee: HR (on behalf).
+fn leave_cases(fixture: &Fixture) -> Vec<Case> {
+    let employee = fixture.employee_id;
+    let (holiday, request) = (fixture.leave.holiday, fixture.leave.request);
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    let version = json!({
+        "effective_from": "2027-01-01", "name_ar": "إجازة سنوية", "name_en": "Annual leave", "enabled": true,
+        "balance_rule": "ACCRUAL", "day_count": "WORKING", "annual_days": 21, "annual_days_after": 30,
+        "threshold_years": 5, "pay_tiers": null, "pay_bp": 10000, "min_days": null, "max_days": null,
+        "once_per_employment": false, "min_service_days": 0, "gender": null
+    });
+    vec![
+        case(
+            "GET",
+            "/v1/leave/types",
+            "/v1/leave/types".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/leave/types/{leave_type_code}/versions",
+            "/v1/leave/types/annual/versions".into(),
+            Some(version),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/leave/holidays",
+            "/v1/leave/holidays?year=2026".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/leave/holidays",
+            "/v1/leave/holidays".into(),
+            Some(
+                json!({"holiday_date": "2026-12-31", "code": "COMPANY_DAY", "name_ar": "يوم الشركة", "name_en": "Company day"}),
+            ),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/leave/holidays/{holiday_id}",
+            format!("/v1/leave/holidays/{holiday}"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/leave/employees/{employee_id}/balances",
+            format!("/v1/leave/employees/{employee}/balances?as_of=2026-12-01"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/leave/employees/{employee_id}/balance-adjustments",
+            format!("/v1/leave/employees/{employee}/balance-adjustments"),
+            Some(json!({"leave_type_code": "annual", "days_x100": 250})),
+            ADMINS,
+        ),
+        case("GET", "/v1/leave/me", "/v1/leave/me".into(), None, EVERYONE),
+        case(
+            "GET",
+            "/v1/leave/day-count",
+            "/v1/leave/day-count?leave_type_code=annual&start_date=2027-01-03&end_date=2027-01-09"
+                .into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/leave/requests",
+            "/v1/leave/requests".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/leave/requests",
+            "/v1/leave/requests".into(),
+            Some(
+                json!({"employee_id": employee, "leave_type_code": "exam", "start_date": "2027-01-04", "end_date": "2027-01-04"}),
+            ),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/leave/requests/{leave_request_id}",
+            format!("/v1/leave/requests/{request}"),
+            None,
+            HR,
         ),
     ]
 }
@@ -595,6 +718,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     )
     .await;
     let approvals = approval_ids(db, tenant, target).await;
+    let leave = leave_ids(db, tenant, employee_id).await;
     (
         tenant,
         Fixture {
@@ -606,8 +730,56 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             document_id,
             contract_id,
             approvals,
+            leave,
         },
     )
+}
+
+/// The company's leave data (seeded on first use) plus one extra holiday and one leave request for
+/// the fixture employee, written through the leave services by a separate owner.
+async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> LeaveIds {
+    static ACCESS: access::RoleAccess = access::RoleAccess;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let as_owner = access::Caller {
+        principal: owner,
+        access: &ACCESS,
+    };
+    let module = leave::Leave::new(
+        db.app_user().clone(),
+        std::sync::Arc::new(kernel::SystemClock),
+    );
+    let meta = audit::RequestMeta::default();
+    let holiday = leave::holidays::create(
+        &module,
+        &as_owner,
+        &meta,
+        &leave::holidays::HolidayInput {
+            holiday_date: kernel::CivilDate::from_ymd(2026, 12, 30).unwrap(),
+            code: "MATRIX_DAY".into(),
+            name_ar: "يوم".into(),
+            name_en: "Matrix day".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let request = leave::requests::submit(
+        &module,
+        &as_owner,
+        &meta,
+        &leave::requests::LeaveRequestInput {
+            employee_id: Some(employee_id),
+            leave_type_code: "exam".into(),
+            start_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
+            end_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    LeaveIds {
+        holiday: holiday.id,
+        request: request.id,
+    }
 }
 
 /// A request type `matrix` with a fallback chain (one step: the `owner` role), three requests by
@@ -730,6 +902,10 @@ fn the_matrix_lists_every_documented_operation() {
             to_cancel: Uuid::nil(),
             returned: Uuid::nil(),
             delegation: Uuid::nil(),
+        },
+        leave: LeaveIds {
+            holiday: Uuid::nil(),
+            request: Uuid::nil(),
         },
         target: Principal {
             tenant: TenantContext {

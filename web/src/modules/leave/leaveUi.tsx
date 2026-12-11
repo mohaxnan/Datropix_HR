@@ -1,0 +1,86 @@
+import { CircleCheckIcon, CircleMinusIcon, CircleXIcon, ClockIcon, type LucideIcon } from 'lucide-react';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { Badge, usePick } from '@/modules/approvals/approvalsUi';
+import { formatDaysX100 } from './leaveModel';
+import { leaveApi } from './leaveApi';
+import type { LeaveBalance, LeaveStatus, LeaveType } from './leaveTypes';
+import { useLeaveTranslation } from './useLeaveTranslation';
+
+export const leaveThClasses = 'px-4 py-3 text-start font-medium';
+export const leaveTdClasses = 'px-4 py-3 text-start align-top';
+
+const STATUS_LOOK: Record<LeaveStatus, { tone: 'info' | 'success' | 'danger' | 'muted'; icon: LucideIcon }> = {
+  PENDING: { tone: 'info', icon: ClockIcon },
+  APPROVED: { tone: 'success', icon: CircleCheckIcon },
+  REJECTED: { tone: 'danger', icon: CircleXIcon },
+  CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
+};
+
+/** A leave status = icon shape + text (never colour alone). */
+export function LeaveStatusBadge({ status }: { status: LeaveStatus }) {
+  const { t } = useLeaveTranslation();
+  const look = STATUS_LOOK[status] ?? STATUS_LOOK.PENDING;
+  return (
+    <Badge tone={look.tone} icon={look.icon}>
+      {t(`status.${status}`)}
+    </Badge>
+  );
+}
+
+/** The tenant's leave types (version in force today) + a code → name lookup. Failure leaves the codes shown. */
+export function useLeaveTypes() {
+  const client = useApiClient();
+  const pick = usePick();
+  const types = useApiLoad(() => leaveApi.listTypes(client), [client]);
+  const list: LeaveType[] = types.state.status === 'ready' ? types.state.data.items : [];
+  const name = (code: string | null | undefined): string => {
+    if (!code) return '';
+    const type = list.find((candidate) => candidate.code === code);
+    return type ? pick(type.name_ar, type.name_en) : code;
+  };
+  return { types, list, name };
+}
+
+/** "21 days" with the number left-to-right inside Arabic text. */
+export function Days({ x100, value }: { x100?: number; value?: number }) {
+  const { t } = useLeaveTranslation();
+  const shown = x100 !== undefined ? formatDaysX100(x100) : String(value ?? 0);
+  return <>{t('common.days', { n: shown })}</>;
+}
+
+/** One card per balance: available big, then entitled / adjustments / used / pending. */
+export function BalanceCards({ items, typeName }: { items: readonly LeaveBalance[]; typeName: (code: string) => string }) {
+  const { t } = useLeaveTranslation();
+  return (
+    <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {items.map((balance) => {
+        const rows: Array<[string, number]> = [
+          [balance.balance_rule === 'SICK_TIERS' ? t('balance.sickTotal') : t('balance.entitled'), balance.entitled_x100],
+          [t('balance.adjustment'), balance.adjustment_x100],
+          [t('balance.used'), balance.used_x100],
+          [t('balance.pending'), balance.pending_x100],
+        ];
+        return (
+          <li key={balance.leave_type_code} className="rounded-card border border-border bg-card p-4">
+            <h3 className="text-sm font-semibold">{typeName(balance.leave_type_code)}</h3>
+            <p className="mt-2 text-2xl font-semibold tabular-nums">
+              <Days x100={balance.available_x100} />
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {balance.balance_rule === 'SICK_TIERS' ? t('balance.sickAvailableHint') : t('balance.availableHint')}
+            </p>
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+              {rows.map(([label, value]) => (
+                <div key={label} className="contents">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="text-end tabular-nums">{formatDaysX100(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

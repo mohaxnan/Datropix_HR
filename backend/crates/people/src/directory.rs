@@ -1,0 +1,314 @@
+//! What other modules may know about an employee (T-0118), read inside the caller's tenant
+//! transaction — modules never query the people tables themselves (module-boundaries rule 2):
+//! - [`PeopleDirectory`] implements the approvals [`OrgDirectory`] port: a request's subject is an
+//!   EMPLOYEE (`subject_ref` = employee id), the manager chain is the chain of managers' own users.
+//!   A `subject_ref` that is not an employee keeps the old meaning (a membership), so requests made
+//!   before the people module still work;
+//! - [`employee_facts`], [`employee_of_membership`], [`active_employees`] for the leave module;
+//! - [`link_user`]: links an employee to his own user in this company (self-service, approvals).
+
+use access::Subject;
+use approvals::condition::Facts;
+use approvals::org::{MembershipDirectory, OrgDirectory, OrgFuture};
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::NaiveDate;
+use db::TenantTx;
+use kernel::AppError;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::common::{query_failed, write_failed};
+use crate::{Ctx, EMPLOYEE_WRITE};
+
+pub const EMPLOYEE_LINK_USER: Action = Action::new("people.employee.link_user");
+/// The manager chain is followed at most this deep (a cycle cannot loop forever).
+const MAX_MANAGER_DEPTH: i32 = 10;
+
+/// The facts of one employee other modules work with (no names, no identity numbers).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmployeeFacts {
+    pub id: Uuid,
+    pub membership_id: Option<Uuid>,
+    pub legal_entity_id: Uuid,
+    pub org_unit_id: Option<Uuid>,
+    pub manager_id: Option<Uuid>,
+    pub active: bool,
+    pub hire_date: NaiveDate,
+    pub end_date: Option<NaiveDate>,
+    /// `MALE` / `FEMALE` (leave types restricted by gender).
+    pub gender: String,
+}
+
+/// `None` = no such employee in this tenant.
+pub async fn employee_facts(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<Option<EmployeeFacts>, AppError> {
+    let row = sqlx::query(
+        "SELECT id, membership_id, legal_entity_id, org_unit_id, manager_id, status, hire_date, end_date, gender \
+         FROM employees WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read employee facts"))?;
+    row.as_ref()
+        .map(to_facts)
+        .transpose()
+        .map_err(query_failed("decode employee facts"))
+}
+
+/// Every ACTIVE employee of the tenant, oldest hire first (demo seed, batch jobs).
+pub async fn active_employees(tx: &mut TenantTx) -> Result<Vec<EmployeeFacts>, AppError> {
+    let rows = sqlx::query(
+        "SELECT id, membership_id, legal_entity_id, org_unit_id, manager_id, status, hire_date, end_date, gender \
+         FROM employees WHERE tenant_id = $1 AND status = 'ACTIVE' ORDER BY hire_date, employee_code",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list active employees"))?;
+    rows.iter()
+        .map(to_facts)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode employee facts"))
+}
+
+/// The employee linked to `membership_id`, if any.
+pub async fn employee_of_membership(
+    tx: &mut TenantTx,
+    membership_id: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    sqlx::query_scalar("SELECT id FROM employees WHERE tenant_id = $1 AND membership_id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(membership_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("find employee of membership"))
+}
+
+/// The employee as the access crate scopes him: own user, legal entity, org unit + every unit
+/// above it, the manager chain as users (direct manager first; the chain stops at the first
+/// manager without a user, so level N always means the N-th manager).
+pub async fn subject_of_employee(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<Option<Subject>, AppError> {
+    let Some(facts) = employee_facts(tx, employee_id).await? else {
+        return Ok(None);
+    };
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let org_units: Vec<Uuid> = match facts.org_unit_id {
+        Some(unit) => sqlx::query_scalar(
+            "WITH RECURSIVE up AS ( \
+               SELECT id, parent_id, 1 AS depth FROM org_units WHERE tenant_id = $1 AND id = $2 \
+               UNION ALL \
+               SELECT o.id, o.parent_id, up.depth + 1 FROM org_units o JOIN up ON o.tenant_id = $1 AND o.id = up.parent_id \
+               WHERE up.depth < 50) \
+             SELECT id FROM up ORDER BY depth",
+        )
+        .bind(tenant)
+        .bind(unit)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("read org unit chain"))?,
+        None => Vec::new(),
+    };
+    let chain: Vec<Option<Uuid>> = sqlx::query_scalar(
+        "WITH RECURSIVE chain AS ( \
+           SELECT manager_id AS id, 1 AS depth FROM employees WHERE tenant_id = $1 AND id = $2 AND manager_id IS NOT NULL \
+           UNION ALL \
+           SELECT e.manager_id, chain.depth + 1 FROM chain JOIN employees e ON e.tenant_id = $1 AND e.id = chain.id \
+           WHERE chain.depth < $3 AND e.manager_id IS NOT NULL) \
+         SELECT e.membership_id FROM chain JOIN employees e ON e.tenant_id = $1 AND e.id = chain.id ORDER BY chain.depth",
+    )
+    .bind(tenant)
+    .bind(employee_id)
+    .bind(MAX_MANAGER_DEPTH)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read manager chain"))?;
+    let managers = chain
+        .into_iter()
+        .map_while(|membership| membership)
+        .collect();
+    Ok(Some(Subject {
+        membership_id: facts.membership_id,
+        legal_entity_id: Some(facts.legal_entity_id),
+        org_units,
+        managers,
+    }))
+}
+
+fn to_facts(row: &sqlx::postgres::PgRow) -> Result<EmployeeFacts, sqlx::Error> {
+    let status: String = row.try_get("status")?;
+    Ok(EmployeeFacts {
+        id: row.try_get("id")?,
+        membership_id: row.try_get("membership_id")?,
+        legal_entity_id: row.try_get("legal_entity_id")?,
+        org_unit_id: row.try_get("org_unit_id")?,
+        manager_id: row.try_get("manager_id")?,
+        active: status == "ACTIVE",
+        hire_date: row.try_get("hire_date")?,
+        end_date: row.try_get("end_date")?,
+        gender: row.try_get("gender")?,
+    })
+}
+
+/// The approvals org directory backed by the people module.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PeopleDirectory;
+
+impl OrgDirectory for PeopleDirectory {
+    fn subject_of_membership<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        membership_id: Uuid,
+    ) -> OrgFuture<'a, Option<Uuid>> {
+        Box::pin(async move {
+            match employee_of_membership(tx, membership_id).await? {
+                Some(employee) => Ok(Some(employee)),
+                None => {
+                    MembershipDirectory
+                        .subject_of_membership(tx, membership_id)
+                        .await
+                }
+            }
+        })
+    }
+
+    fn subject<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        subject_ref: Uuid,
+    ) -> OrgFuture<'a, Option<Subject>> {
+        Box::pin(async move {
+            match subject_of_employee(tx, subject_ref).await? {
+                Some(subject) => Ok(Some(subject)),
+                None => MembershipDirectory.subject(tx, subject_ref).await,
+            }
+        })
+    }
+
+    fn department_head<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _subject_ref: Uuid,
+    ) -> OrgFuture<'a, Option<Uuid>> {
+        // Org units have no head yet (T-0117): a DEPARTMENT_HEAD step falls back to HR_ADMIN.
+        Box::pin(async { Ok(None) })
+    }
+
+    fn facts<'a>(&'a self, tx: &'a mut TenantTx, subject_ref: Uuid) -> OrgFuture<'a, Facts> {
+        Box::pin(async move {
+            let mut facts = Facts::new();
+            if let Some(employee) = employee_facts(tx, subject_ref).await? {
+                facts.insert(
+                    "legal_entity_id".to_owned(),
+                    Value::String(employee.legal_entity_id.to_string()),
+                );
+                if let Some(unit) = employee.org_unit_id {
+                    facts.insert("org_unit_id".to_owned(), Value::String(unit.to_string()));
+                }
+            }
+            Ok(facts)
+        })
+    }
+}
+
+// --- the user link --------------------------------------------------------------------------------
+
+/// SEEDS ONLY (local demo, tests): links without a permission check or audit, in the caller's
+/// transaction. The API uses [`link_user`].
+pub async fn seed_user_link(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    membership_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE employees SET membership_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee_id)
+        .bind(membership_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("seed employee user link"))?;
+    Ok(())
+}
+
+/// Link (or with `null`, unlink) the employee's own user in this company.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct UserLinkInput {
+    /// A membership of this company (`/v1/platform/users`); null removes the link.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub membership_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UserLink {
+    pub employee_id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub membership_id: Option<Uuid>,
+}
+
+/// Needs `people.employee.write`. 404 unknown employee; 400 `membership_id` NOT_FOUND for a
+/// membership that is not an active member of this company; 409 DUPLICATE when that user is
+/// already linked to another employee. Audited.
+pub async fn link_user(
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &UserLinkInput,
+) -> Result<UserLink, AppError> {
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
+    ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
+    let before = employee_facts(&mut tx, employee_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if let Some(membership) = input.membership_id
+        && !approvals::org::is_active_member(&mut tx, membership).await?
+    {
+        return Err(AppError::validation(vec![crate::common::field_error(
+            "membership_id",
+            "NOT_FOUND",
+        )]));
+    }
+    sqlx::query("UPDATE employees SET membership_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee_id)
+        .bind(input.membership_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(write_failed(
+            "link employee user",
+            &[("membership", "membership_id")],
+        ))?;
+    if before.membership_id != input.membership_id {
+        audit::record(
+            &mut tx,
+            &Actor::from_principal(&ctx.caller.principal),
+            meta,
+            AuditEvent {
+                action: EMPLOYEE_LINK_USER,
+                entity_type: "employee",
+                entity_id: Some(employee_id),
+                before: Some(json!({ "membership_id": before.membership_id })),
+                after: Some(json!({ "membership_id": input.membership_id })),
+            },
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(UserLink {
+        employee_id,
+        membership_id: input.membership_id,
+    })
+}

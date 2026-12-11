@@ -300,6 +300,50 @@ pub async fn update_type(
     Ok(after)
 }
 
+/// A module's built-in request type and its default chain (e.g. `leave`, card T-0118).
+#[derive(Debug, Clone)]
+pub struct BuiltinType {
+    pub code: &'static str,
+    pub module: &'static str,
+    pub name_ar: &'static str,
+    pub name_en: &'static str,
+    /// Steps of the fallback chain (priority 0, no condition) created with the type.
+    pub default_steps: Vec<StepSpec>,
+}
+
+/// Creates the built-in type with its default chain in the caller's transaction the first time
+/// the owning module needs it (idempotent, safe under concurrency: the unique code decides). An
+/// existing type is never touched — the company edits it like any other (`approvals.type.manage`).
+pub async fn ensure_builtin_type(tx: &mut TenantTx, builtin: &BuiltinType) -> Result<(), AppError> {
+    validate_steps(&builtin.default_steps)?;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let created: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, code) DO NOTHING RETURNING id",
+    )
+    .bind(tenant)
+    .bind(builtin.code)
+    .bind(builtin.name_ar)
+    .bind(builtin.name_en)
+    .bind(builtin.module)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("insert built-in request type"))?;
+    if let Some(request_type_id) = created {
+        sqlx::query(
+            "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps) \
+             VALUES ($1, $2, 'Default', 0, $3)",
+        )
+        .bind(tenant)
+        .bind(request_type_id)
+        .bind(steps_json(&builtin.default_steps)?)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("insert built-in chain"))?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn find_type(
     tx: &mut TenantTx,
     id: Uuid,
