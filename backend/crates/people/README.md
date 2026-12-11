@@ -1,7 +1,7 @@
 # people — core HR (layer 2, T-0117)
 
 Employees, org units (tree), positions, identity documents, contracts and the employment history of
-ONE tenant. Tables: migration `0016_people_core.sql`. API: `/v1/people/*` (`bins/api/src/routes/people.rs`,
+ONE tenant. Tables: migration `0015_people_core.sql`. API: `/v1/people/*` (`bins/api/src/routes/people.rs`,
 contract block in `contracts/openapi.yaml`).
 
 ## Rules

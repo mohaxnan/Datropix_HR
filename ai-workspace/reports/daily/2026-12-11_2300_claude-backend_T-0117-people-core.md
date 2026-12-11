@@ -8,7 +8,7 @@ Short Title: People core backend — schema, encrypted identity fields, /v1/peop
 
 ## What Was Done
 Goal in one line: the employees module backend, end to end, with 40 synthetic employees for the demo.
-- Migration `0016_people_core.sql`: org_units, positions, employees, identity_documents, contracts, employment_events
+- Migration `0015_people_core.sql`: org_units, positions, employees, identity_documents, contracts, employment_events
   (RLS, composite FKs, column grants, append-only history); permission codes `people.employee.read/write`.
 - New crate `backend/crates/people`: services with permission check first, audit in the same transaction, national ID /
   iqama / passport / IBAN / document number sealed through the secrets keyring (ciphertext + blind index).
@@ -19,7 +19,7 @@ Goal in one line: the employees module backend, end to end, with 40 synthetic em
 - One test run; fixed the one bug it showed (cursor separator not URL-safe).
 
 ## Files Changed
-backend/migrations/0016_people_core.sql + AREA.md · backend/crates/people/** · backend/Cargo.toml/.lock ·
+backend/migrations/0015_people_core.sql + AREA.md · backend/crates/people/** · backend/Cargo.toml/.lock ·
 backend/bins/api/{Cargo.toml, src/{lib,main,openapi,routes}.rs, src/routes/people.rs, src/bin/demo-seed-people.rs,
 tests/permission_matrix.rs, tests/common/matrix.rs} · backend/crates/db/tests/common/mod.rs ·
 tests/isolation/{src/registry.rs, src/fixture.rs, tests/sql_layer.rs} · infra/monitoring/restore-drill/synthetic-seed-tenant.sql ·

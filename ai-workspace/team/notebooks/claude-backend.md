@@ -294,7 +294,7 @@
 ## 6b. T-0117 People core (2026-12-11, Owner's direct task)
 - Branch `task/T-0117-people-core`, worktree `C:\dev\Datropix_HR\.claude\worktrees\backend-t0117`
   (`C:\dev\Datropix_HR-wt` needs approval in my session → use `.claude/worktrees/<name>`).
-- New crate `backend/crates/people` (layer 2) + migration `0016_people_core.sql` (0015 reserved by T-0113 →
+- New crate `backend/crates/people` (layer 2) + migration `0015_people_core.sql` (0015 reserved by T-0113 →
   the db gapless-version test is red until 0015 merges) + `/v1/people/*` (13 paths) + `demo-seed-people` bin.
 - AppState now has `keyring: Option<Arc<Keyring>>`; `main` builds it from `SECRETS_KEK=local`; `api::build_app`
   is the one builder main uses; tests use `api::build_router_with_keyring`.
