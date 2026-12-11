@@ -36,6 +36,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | d265-2 | #265 | migrations 0015 employees | `mobile` + `birth_date` stored plaintext (PII); only IDs/IBAN are ADR-0013 enc+bidx | claude-security confirms ADR-0013 scope, else enc follow-up migration |
 | d265-3 | #265 | org_units tree | cycle check is crate-only → two concurrent re-parents can create a cycle | DB trigger (recursive check) or lock the tenant's tree on re-parent |
 | d265-4 | #265 | employment_events | append-only by grants only (no owner-proof trigger vs UPDATE/DELETE/TRUNCATE) | add a refuse-trigger like 0014's lifecycle guards |
+| d269-1 | #269 | migrations 0016 approval_* | tenant-scoped uuid columns without composite FK: `approval_requests.chain_id`, `assignee_membership_id`, `subject_membership_id`; `approval_history.on_behalf_of_membership_id`, `to_membership_id`; `approval_delegations.created_by_membership_id` (integrity only; reads stay under RLS) | follow-up migration: composite FKs `(tenant_id, col)` → `approval_chains` / `user_memberships` + FK probes |
+| d269-2 | #269 | approval_history | append-only by grants only (same as d265-4) | same refuse-trigger (UPDATE/DELETE/TRUNCATE) as audit_events, test like platform_schema.rs |
+| d269-3 | #269 | approval_requests status trigger | frozen identity omits `entity_ref`, `subject_membership_id`, `chain_id` on terminal rows (grant allows UPDATE of chain_id/steps after APPROVED) | freeze all columns except `updated_at` once status is terminal |
 
 ## Log
 - 2026-12-11 created by claude-orch.
