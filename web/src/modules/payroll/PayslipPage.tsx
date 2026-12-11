@@ -1,0 +1,218 @@
+import { PrinterIcon } from 'lucide-react';
+import { Link } from '@/app/router';
+import { ApiFailureState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { usePick } from '@/modules/approvals/approvalsUi';
+import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { PAYROLL_PATHS } from './paths';
+import { payrollApi } from './payrollApi';
+import { formatHours, linesOfKind } from './payrollModel';
+import type { PayLine } from './payrollTypes';
+import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
+import { usePayrollTranslation } from './usePayrollTranslation';
+
+/**
+ * `/payroll/runs/<run>/payslips/<employee>` — one employee's payslip, laid out to print on one A4
+ * page (the app shell and the buttons are hidden in print). Arabic RTL first; amounts in SAR.
+ */
+export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: string }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const dates = useDateFormatters();
+  const monthLabel = useMonthLabel();
+  const entities = useLegalEntities();
+  const directory = useEmployeeDirectory();
+  const lineLabel = useLineLabel();
+  const run = useApiLoad(() => payrollApi.getRun(client, runId), [client, runId]);
+  const payslip = useApiLoad(() => payrollApi.getPayslip(client, runId, employeeId), [client, runId, employeeId]);
+
+  if (run.state.status === 'loading' || payslip.state.status === 'loading') return <LoadingState lines={10} />;
+  if (run.state.status === 'failed') return <ApiFailureState failure={run.state.failure} onRetry={run.reload} />;
+  if (payslip.state.status === 'failed') return <ApiFailureState failure={payslip.state.failure} onRetry={payslip.reload} />;
+  const current = run.state.data;
+  const slip = payslip.state.data;
+  const employee = directory.byId.get(employeeId);
+  const name = employee ? pick(employee.full_name_ar, employee.full_name_en) : t('common.unknownEmployee');
+  const earnings = linesOfKind(slip.lines, 'EARNING');
+  const deductions = linesOfKind(slip.lines, 'DEDUCTION');
+  const employer = linesOfKind(slip.lines, 'EMPLOYER');
+  const draft = current.status !== 'APPROVED' && current.status !== 'LOCKED';
+
+  const quantity = (line: PayLine) =>
+    line.quantity === null || line.unit === null
+      ? null
+      : line.unit === 'DAYS'
+        ? t('payslip.days', { n: line.quantity })
+        : t('payslip.hours', { h: formatHours(line.quantity) });
+
+  const section = (title: string, lines: PayLine[], total: number | null) => (
+    <section className="break-inside-avoid">
+      <h2 className="mb-2 text-sm font-semibold">{title}</h2>
+      <table className="w-full text-sm">
+        <caption className="sr-only">{title}</caption>
+        <thead className="border-b border-border text-muted-foreground">
+          <tr>
+            <th scope="col" className="py-1.5 text-start font-medium">{t('payslip.item')}</th>
+            <th scope="col" className="py-1.5 text-start font-medium">{t('payslip.quantity')}</th>
+            <th scope="col" className="py-1.5 text-end font-medium">{t('payslip.amount')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.length === 0 ? (
+            <tr>
+              <td colSpan={3} className="py-1.5 text-muted-foreground">
+                {t('payslip.none')}
+              </td>
+            </tr>
+          ) : (
+            lines.map((line, index) => (
+              <tr key={`${line.code}-${index}`} className="border-b border-border">
+                <th scope="row" className="py-1.5 text-start font-normal">
+                  {lineLabel(line.code)}
+                  {line.rate_bp !== null ? (
+                    <span className="text-muted-foreground"> ({t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })})</span>
+                  ) : null}
+                </th>
+                <td className="py-1.5 text-muted-foreground">{quantity(line) ?? '—'}</td>
+                <td className="py-1.5 text-end">
+                  <Sar halalas={line.amount} />
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+        {total !== null ? (
+          <tfoot className="font-semibold">
+            <tr>
+              <th scope="row" colSpan={2} className="py-1.5 text-start">
+                {t('payslip.total')}
+              </th>
+              <td className="py-1.5 text-end">
+                <Sar halalas={total} unit />
+              </td>
+            </tr>
+          </tfoot>
+        ) : null}
+      </table>
+    </section>
+  );
+
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <Link href={PAYROLL_PATHS.run(runId)} className="text-sm text-primary underline-offset-4 hover:underline">
+          {t('payslip.back')}
+        </Link>
+        <Button type="button" variant="outline" onClick={() => window.print()}>
+          <PrinterIcon aria-hidden="true" />
+          {t('payslip.print')}
+        </Button>
+      </div>
+      {draft ? (
+        <InlineMessage tone="warning" role="status" className="mb-4">
+          {t('payslip.draft')}
+        </InlineMessage>
+      ) : null}
+      <article
+        aria-labelledby="payslip-title"
+        className="mx-auto flex max-w-3xl flex-col gap-6 rounded-card border border-border bg-card p-6 print:max-w-none print:border-0 print:p-0"
+      >
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
+          <div>
+            <p className="text-sm text-muted-foreground">{entities.name(current.legal_entity_id)}</p>
+            <h1 id="payslip-title" className="text-xl font-semibold">
+              {t('payslip.title', { month: monthLabel(current.month) })}
+            </h1>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {t('payslip.period', { from: dates.civil(current.period_start), to: dates.civil(current.period_end) })}
+          </p>
+        </header>
+
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
+          <div>
+            <dt className="text-muted-foreground">{t('payslip.employee')}</dt>
+            <dd className="font-medium">{name}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">{t('payslip.code')}</dt>
+            <dd className="font-medium">
+              <bdi dir="ltr" className="font-mono">{slip.employee_code}</bdi>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">{t('payslip.daysWorked')}</dt>
+            <dd className="font-medium tabular-nums">
+              {t('payslip.daysOf', { n: slip.employed_days, of: slip.days_in_period })}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">{t('payslip.gosi')}</dt>
+            <dd className="font-medium">{slip.gosi_regime ? t(`gosi.${slip.gosi_regime}`) : '—'}</dd>
+          </div>
+        </dl>
+
+        <div className="grid gap-6 md:grid-cols-2 print:grid-cols-2">
+          {section(t('payslip.earnings'), earnings, slip.gross_amount)}
+          {section(t('payslip.deductions'), deductions, slip.deduction_amount)}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-muted p-4">
+          <span className="text-base font-semibold">{t('payslip.net')}</span>
+          <span className="text-xl font-bold">
+            <Sar halalas={slip.net_amount} unit />
+          </span>
+        </div>
+
+        <section className="break-inside-avoid">
+          <h2 className="mb-2 text-sm font-semibold">{t('payslip.facts')}</h2>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
+            <div>
+              <dt className="text-muted-foreground">{t('fact.absent')}</dt>
+              <dd className="tabular-nums">{slip.facts.absent_days}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t('fact.late')}</dt>
+              <dd className="tabular-nums">{slip.facts.late_minutes}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t('fact.unpaid')}</dt>
+              <dd className="tabular-nums">{slip.facts.unpaid_leave_days}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t('fact.overtime')}</dt>
+              <dd className="tabular-nums">
+                <bdi dir="ltr">{formatHours(slip.facts.overtime_minutes)}</bdi>
+              </dd>
+            </div>
+          </dl>
+          {slip.facts.attendance_computed_to ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('fact.computedTo', { date: dates.civil(slip.facts.attendance_computed_to) })}
+            </p>
+          ) : null}
+        </section>
+
+        {employer.length > 0 ? section(t('payslip.employer'), employer, slip.employer_contribution) : null}
+
+        {slip.warnings.length > 0 ? (
+          <section className="print:hidden">
+            <h2 className="mb-2 text-sm font-semibold">{t('payslip.warnings')}</h2>
+            <ul className="list-disc ps-5 text-sm text-warning-fg">
+              {slip.warnings.map((warning) => (
+                <li key={warning}>{t(`warning.${warning}`, { defaultValue: warning })}</li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <footer className="border-t border-border pt-3 text-xs text-muted-foreground">{t('payslip.footer')}</footer>
+      </article>
+    </>
+  );
+}

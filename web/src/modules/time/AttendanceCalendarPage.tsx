@@ -1,0 +1,378 @@
+import { PencilLineIcon, UserRoundXIcon } from 'lucide-react';
+import { useState } from 'react';
+import { Link, navigate, useLocationSearch } from '@/app/router';
+import { PageHeader } from '@/components/common/PageHeader';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Field, InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { Notice, NotSet, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import { APPROVALS_PATHS } from '@/modules/approvals/paths';
+import { monthDays, monthOf, monthRange } from '@/modules/leave/leaveModel';
+import { useLeaveTypes } from '@/modules/leave/leaveUi';
+import { peopleApi } from '@/modules/people/peopleApi';
+import { CorrectionDialog } from './CorrectionDialog';
+import { TIME_PATHS, readAttendanceQuery } from './paths';
+import { ISO_WEEK_ORDER, formatDuration, isCorrectable, monthWeeks } from './timeModel';
+import { timeApi } from './timeApi';
+import type { AttendanceCorrection, AttendanceDay, AttendanceTotals } from './timeTypes';
+import {
+  Clock,
+  CorrectionStatusBadge,
+  DayStatusBadge,
+  EmployeeSelect,
+  MonthNav,
+  timeTdClasses,
+  timeThClasses,
+  useEmployeeDirectory,
+  useMonthLabel,
+  useMyEmployee,
+  useShifts,
+} from './timeUi';
+import { useTimeTranslation } from './useTimeTranslation';
+
+/**
+ * `/time/attendance` — one employee's month as a calendar (status, in / out, late minutes), the
+ * month's totals, "Request correction" on a day, and the employee's corrections. Without
+ * `?employee=` it is my own month; HR / managers pick someone (`?employee=<id>&month=YYYY-MM`).
+ */
+export function AttendanceCalendarPage() {
+  const { t } = useTimeTranslation();
+  const query = readAttendanceQuery(useLocationSearch());
+  const me = useMyEmployee();
+  const today = useTodayCivilDate();
+  const month = query.month && query.month <= monthOf(today) ? query.month : monthOf(today);
+  const myId = me.state.status === 'ready' ? me.state.data.employee_id : null;
+  const employeeId = query.employee ?? myId;
+
+  const go = (next: { employee?: string | null; month?: string }) => {
+    const employee = next.employee === undefined ? query.employee : next.employee;
+    const target = next.month ?? month;
+    navigate(employee ? TIME_PATHS.employeeMonth(employee, target) : `${TIME_PATHS.attendance}?month=${target}`, { replace: true });
+  };
+
+  return (
+    <>
+      <PageHeader title={t('calendar.title')} subtitle={t('calendar.subtitle')} />
+      <EmployeePicker value={query.employee ?? ''} myId={myId} onChange={(id) => go({ employee: id || null })} />
+      {!query.employee && me.state.status === 'loading' ? (
+        <LoadingState lines={8} />
+      ) : !query.employee && me.state.status === 'failed' ? (
+        <ApiFailureState failure={me.state.failure} onRetry={me.reload} />
+      ) : employeeId ? (
+        <EmployeeMonth
+          key={`${employeeId}|${month}`}
+          employeeId={employeeId}
+          isMe={employeeId === myId}
+          month={month}
+          today={today}
+          onMonth={(next) => go({ month: next })}
+        />
+      ) : (
+        <EmptyState icon={UserRoundXIcon} title={t('calendar.notLinkedTitle')} description={t('calendar.notLinked')} />
+      )}
+    </>
+  );
+}
+
+/** HR / managers: whose month. Hidden when the people list is not readable (403) — own month only. */
+function EmployeePicker({ value, myId, onChange }: { value: string; myId: string | null; onChange: (id: string) => void }) {
+  const { t } = useTimeTranslation();
+  const directory = useEmployeeDirectory();
+  if (directory.people.state.status !== 'ready' || directory.list.length === 0) return null;
+  return (
+    <div className="mb-4 max-w-md">
+      <Field label={t('calendar.employee')}>
+        {(control) => (
+          <EmployeeSelect
+            control={control}
+            employees={directory.list}
+            value={value}
+            onChange={onChange}
+            placeholder={myId ? t('calendar.myself') : t('common.chooseEmployee')}
+            name="employee"
+          />
+        )}
+      </Field>
+    </div>
+  );
+}
+
+function EmployeeName({ id }: { id: string }) {
+  const client = useApiClient();
+  const pick = usePick();
+  const { state } = useApiLoad(() => peopleApi.getEmployee(client, id), [client, id]);
+  return state.status === 'ready' ? <>{pick(state.data.full_name_ar, state.data.full_name_en)}</> : null;
+}
+
+function EmployeeMonth({
+  employeeId,
+  isMe,
+  month,
+  today,
+  onMonth,
+}: {
+  employeeId: string;
+  isMe: boolean;
+  month: string;
+  today: string;
+  onMonth: (month: string) => void;
+}) {
+  const { t } = useTimeTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const permissions = usePermissions();
+  const monthLabel = useMonthLabel();
+  const dates = useDateFormatters();
+  const { from, to: monthEnd } = monthRange(month);
+  const to = monthEnd > today ? today : monthEnd;
+  const attendance = useApiLoad(() => timeApi.employeeAttendance(client, employeeId, from, to), [client, employeeId, from, to]);
+  const corrections = useApiLoad(() => timeApi.listCorrections(client, { employee_id: employeeId }), [client, employeeId]);
+  const person = useApiLoad(() => peopleApi.getEmployee(client, employeeId), [client, employeeId]);
+  const [correcting, setCorrecting] = useState<{ date: string; day: AttendanceDay | null } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const name = person.state.status === 'ready' ? pick(person.state.data.full_name_ar, person.state.data.full_name_en) : undefined;
+  const canCorrect = isMe ? permissions.can(PERMISSION.timeCorrectionSubmit) : permissions.can(PERMISSION.timeCorrectionSubmitOnBehalf);
+
+  return (
+    <>
+      {!isMe ? (
+        <p className="mb-2 text-sm font-medium">
+          <EmployeeName id={employeeId} />
+        </p>
+      ) : null}
+      <MonthNav month={month} today={today} onChange={onMonth} />
+      <Notice text={notice} />
+      {attendance.state.status === 'loading' ? (
+        <LoadingState lines={8} />
+      ) : attendance.state.status === 'failed' ? (
+        <ApiFailureState failure={attendance.state.failure} onRetry={attendance.reload} />
+      ) : (
+        <>
+          {attendance.state.data.computed_to === null || attendance.state.data.computed_to < to ? (
+            <InlineMessage tone="info" className="mb-4">
+              {attendance.state.data.computed_to
+                ? t('calendar.computedTo', { date: dates.civil(attendance.state.data.computed_to) })
+                : t('calendar.nothingComputed')}
+            </InlineMessage>
+          ) : null}
+          <MonthGrid
+            month={month}
+            label={monthLabel(month)}
+            days={attendance.state.data.days}
+            canCorrect={canCorrect}
+            onCorrect={(date, day) => setCorrecting({ date, day })}
+          />
+          <TotalsList totals={attendance.state.data.totals} />
+        </>
+      )}
+      <h2 className="mb-3 mt-8 text-base font-semibold">{t('corrections.title')}</h2>
+      {corrections.state.status === 'loading' ? (
+        <LoadingState lines={3} />
+      ) : corrections.state.status === 'failed' ? (
+        <ApiFailureState failure={corrections.state.failure} onRetry={corrections.reload} />
+      ) : corrections.state.data.items.length === 0 ? (
+        <EmptyState icon={PencilLineIcon} title={t('corrections.emptyTitle')} description={t('corrections.empty')} />
+      ) : (
+        <CorrectionTable items={corrections.state.data.items} />
+      )}
+      {correcting ? (
+        <CorrectionDialog
+          workDate={correcting.date}
+          day={correcting.day}
+          employeeId={isMe ? undefined : employeeId}
+          employeeName={isMe ? undefined : name}
+          onClose={() => setCorrecting(null)}
+          onSubmitted={() => {
+            setCorrecting(null);
+            setNotice(t('correction.submitted'));
+            corrections.reload();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** The month as a Sunday-first calendar table; each day cell = status + times + late minutes. */
+function MonthGrid({
+  month,
+  label,
+  days,
+  canCorrect,
+  onCorrect,
+}: {
+  month: string;
+  label: string;
+  days: readonly AttendanceDay[];
+  canCorrect: boolean;
+  onCorrect: (date: string, day: AttendanceDay | null) => void;
+}) {
+  const { t } = useTimeTranslation();
+  const dates = useDateFormatters();
+  const leaveTypes = useLeaveTypes();
+  const shifts = useShifts();
+  const byDate = new Map(days.map((day) => [day.date, day]));
+  const weeks = monthWeeks(monthDays(month));
+  return (
+    <TableRegion label={t('calendar.caption', { month: label })}>
+      <table className="w-full min-w-3xl table-fixed border-collapse text-xs">
+        <caption className="sr-only">{t('calendar.caption', { month: label })}</caption>
+        <thead className="bg-muted text-muted-foreground">
+          <tr>
+            {ISO_WEEK_ORDER.map((day) => (
+              <th key={day} scope="col" className="px-2 py-2 text-start font-medium">
+                {t(`weekday.${day}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {weeks.map((week, index) => (
+            <tr key={index} className="border-t border-border align-top">
+              {week.map((date, cell) => {
+                if (!date) return <td key={cell} className="bg-muted p-2" />;
+                const day = byDate.get(date) ?? null;
+                return (
+                  <td key={date} className="h-28 border-s border-border p-2">
+                    <div className="flex items-start justify-between gap-1">
+                      <span className="font-semibold tabular-nums" aria-label={dates.civil(date)}>
+                        {Number(date.slice(8))}
+                      </span>
+                      {day?.corrected ? <span className="text-muted-foreground">{t('day.corrected')}</span> : null}
+                    </div>
+                    {day ? (
+                      <div className="mt-1 flex flex-col gap-1">
+                        <DayStatusBadge day={day} />
+                        {day.status === 'ON_LEAVE' && day.leave_type_code ? (
+                          <span className="text-muted-foreground">{leaveTypes.name(day.leave_type_code)}</span>
+                        ) : null}
+                        {day.check_in || day.check_out ? (
+                          <span>
+                            <Clock instant={day.check_in} /> – <Clock instant={day.check_out} />
+                          </span>
+                        ) : null}
+                        {day.late_minutes > 0 ? (
+                          <span className="font-medium text-warning-fg">{t('calendar.lateBy', { n: day.late_minutes })}</span>
+                        ) : null}
+                        {day.early_leave_minutes > 0 ? (
+                          <span className="text-muted-foreground">{t('calendar.earlyBy', { n: day.early_leave_minutes })}</span>
+                        ) : null}
+                        {day.missing_punch ? <span className="text-muted-foreground">{t('day.missingPunch')}</span> : null}
+                        {day.shift_id && day.status === 'PRESENT' ? (
+                          <span className="sr-only">{t('calendar.shift', { name: shifts.name(day.shift_id) })}</span>
+                        ) : null}
+                        {canCorrect && isCorrectable(day.status) ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-auto self-start px-1 py-0.5 text-xs"
+                            onClick={() => onCorrect(date, day)}
+                            aria-label={t('calendar.correctDay', { date: dates.civil(date) })}
+                          >
+                            {t('calendar.correct')}
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <span className="mt-1 block text-muted-foreground">{t('calendar.notComputed')}</span>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableRegion>
+  );
+}
+
+function TotalsList({ totals }: { totals: AttendanceTotals }) {
+  const { t } = useTimeTranslation();
+  const items: Array<[string, string | number]> = [
+    [t('totals.present_days'), totals.present_days],
+    [t('totals.absent_days'), totals.absent_days],
+    [t('totals.leave_days'), totals.leave_days],
+    [t('totals.late_days'), totals.late_days],
+    [t('totals.late_minutes'), totals.late_minutes],
+    [t('totals.early_leave_minutes'), totals.early_leave_minutes],
+    [t('totals.missing_punch_days'), totals.missing_punch_days],
+    [t('totals.worked_hours'), formatDuration(totals.worked_minutes)],
+  ];
+  return (
+    <section aria-labelledby="month-totals" className="mt-6">
+      <h2 id="month-totals" className="mb-3 text-base font-semibold">
+        {t('totals.title')}
+      </h2>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {items.map(([label, value]) => (
+          <div key={label} className="rounded-card border border-border bg-card p-3">
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="mt-1 text-xl font-semibold tabular-nums">
+              <bdi dir="ltr">{value}</bdi>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+export function CorrectionTable({ items }: { items: readonly AttendanceCorrection[] }) {
+  const { t } = useTimeTranslation();
+  const dates = useDateFormatters();
+  return (
+    <TableRegion label={t('corrections.title')}>
+      <table className="w-full text-sm">
+        <caption className="sr-only">{t('corrections.title')}</caption>
+        <thead className="bg-muted text-muted-foreground">
+          <tr>
+            <th scope="col" className={timeThClasses}>{t('corrections.col.date')}</th>
+            <th scope="col" className={timeThClasses}>{t('col.in')}</th>
+            <th scope="col" className={timeThClasses}>{t('col.out')}</th>
+            <th scope="col" className={timeThClasses}>{t('corrections.col.reason')}</th>
+            <th scope="col" className={timeThClasses}>{t('col.status')}</th>
+            <th scope="col" className={timeThClasses}>{t('corrections.col.approval')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((correction) => (
+            <tr key={correction.id} className="border-t border-border">
+              <th scope="row" className={timeThClasses}>
+                {dates.civil(correction.work_date)}
+              </th>
+              <td className={timeTdClasses}>
+                <Clock instant={correction.check_in_at} />
+              </td>
+              <td className={timeTdClasses}>
+                <Clock instant={correction.check_out_at} />
+              </td>
+              <td className={timeTdClasses}>{correction.reason}</td>
+              <td className={timeTdClasses}>
+                <CorrectionStatusBadge status={correction.status} />
+              </td>
+              <td className={timeTdClasses}>
+                {correction.approval_request_id ? (
+                  <Link
+                    href={APPROVALS_PATHS.request(correction.approval_request_id)}
+                    className="text-primary underline-offset-4 hover:underline"
+                    aria-label={t('corrections.approvalLink', { date: dates.civil(correction.work_date) })}
+                  >
+                    {t('corrections.approvalView')}
+                  </Link>
+                ) : (
+                  <NotSet />
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableRegion>
+  );
+}

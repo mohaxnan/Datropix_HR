@@ -1,0 +1,511 @@
+//! The pure payroll arithmetic of one employee in one month (card T-0121). No I/O: the run service
+//! gathers the inputs, this module turns them into payslip lines. Money is integer halalas; every
+//! ratio is computed as an exact fraction in `i128` and rounded ONCE per line, half away from zero
+//! (D3). The rules (decisions D2–D8 of the card):
+//! - fixed components (contract basic / housing / other + recurring components) are paid in full
+//!   for a full month and pro rata `employed days / days in the month` otherwise;
+//! - the daily wage is the full monthly wage / 30 (Saudi practice); absence days and unpaid leave
+//!   days are deducted at the daily wage;
+//! - the minute wage is the monthly wage / (30 × daily minutes), daily minutes = contract weekly
+//!   hours × 60 / work days per week; late minutes above the monthly allowance are deducted at it
+//!   when the company chose `MINUTE_RATE`;
+//! - overtime (Labour Law Art. 107): per hour the hourly wage PLUS 50 % of the hourly BASIC wage;
+//! - GOSI: contribution wage = basic + housing, bounded by the regime's minimum / maximum, pro rata
+//!   for a part month; employee share deducted, employer share reported (not paid to the employee).
+
+use serde::{Deserialize, Serialize};
+
+/// Days of the month the daily wage divides by (Saudi practice, D2).
+pub const DAYS_PER_MONTH_BASIS: i128 = 30;
+
+/// Kind of a payslip line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LineKind {
+    /// Paid to the employee (part of gross).
+    Earning,
+    /// Taken from the employee's pay.
+    Deduction,
+    /// Paid by the employer on top (GOSI employer share): not part of gross or net.
+    Employer,
+}
+
+/// The unit of a line's `quantity`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LineUnit {
+    Days,
+    Minutes,
+}
+
+/// One self-describing payslip line (ADR-0005).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayLine {
+    /// Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
+    /// UNPAID_LEAVE, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off entry.
+    pub code: String,
+    pub kind: LineKind,
+    /// Halalas, ≥ 0 (the kind gives the direction).
+    pub amount: i64,
+    /// Days or minutes the amount is for, when it is counted.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub quantity: Option<i64>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub unit: Option<LineUnit>,
+    /// The rate applied, in basis points (GOSI).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub rate_bp: Option<i32>,
+}
+
+/// One GOSI rate version as the calculation needs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GosiTerms {
+    pub employee_rate_bp: i32,
+    pub employer_rate_bp: i32,
+    pub min_wage: i64,
+    pub max_wage: i64,
+}
+
+/// Everything the calculation needs about one employee in one month.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmployeeMonth {
+    pub days_in_period: i64,
+    /// Days of the month inside the employment (hire date … end date).
+    pub employed_days: i64,
+    pub basic: i64,
+    pub housing: i64,
+    pub other: i64,
+    /// (code, monthly amount) of the recurring components valid in the month.
+    pub recurring: Vec<(String, i64)>,
+    pub weekly_hours: i64,
+    pub work_days_per_week: i64,
+    pub absent_days: i64,
+    pub late_minutes: i64,
+    pub unpaid_leave_days: i64,
+    pub overtime_minutes: i64,
+    /// (code, amount) one-off additions.
+    pub additions: Vec<(String, i64)>,
+    /// (code, amount) one-off deductions.
+    pub deductions: Vec<(String, i64)>,
+    pub gosi: Option<GosiTerms>,
+    pub late_rule: LateRule,
+}
+
+/// How late minutes are deducted (company settings `payroll.late_deduction` +
+/// `payroll.late_allowance_minutes`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LateRule {
+    pub by_minute: bool,
+    pub allowance_minutes: i64,
+}
+
+/// A calculated payslip body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Calculated {
+    pub lines: Vec<PayLine>,
+    pub gross: i64,
+    pub deductions: i64,
+    pub net: i64,
+    pub employer: i64,
+    /// NET_NEGATIVE when the deductions exceed the gross pay.
+    pub warnings: Vec<&'static str>,
+}
+
+/// `value × numerator / denominator`, rounded half away from zero. A zero denominator gives 0.
+pub fn mul_div(value: i128, numerator: i128, denominator: i128) -> i64 {
+    if denominator == 0 {
+        return 0;
+    }
+    let product = value * numerator;
+    let half = denominator.abs() / 2;
+    let rounded = if (product >= 0) == (denominator > 0) {
+        (product.abs() + half) / denominator.abs()
+    } else {
+        -((product.abs() + half) / denominator.abs())
+    };
+    i64::try_from(rounded).unwrap_or(if rounded > 0 { i64::MAX } else { i64::MIN })
+}
+
+fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
+    PayLine {
+        code: code.to_owned(),
+        kind,
+        amount,
+        quantity: None,
+        unit: None,
+        rate_bp: None,
+    }
+}
+
+fn counted(code: &str, kind: LineKind, amount: i64, quantity: i64, unit: LineUnit) -> PayLine {
+    PayLine {
+        quantity: Some(quantity),
+        unit: Some(unit),
+        ..line(code, kind, amount)
+    }
+}
+
+impl EmployeeMonth {
+    /// The full monthly wage: every fixed component.
+    pub fn monthly_wage(&self) -> i64 {
+        self.basic
+            + self.housing
+            + self.other
+            + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
+    }
+
+    fn prorate(&self, amount: i64) -> i64 {
+        if self.employed_days >= self.days_in_period {
+            amount
+        } else {
+            mul_div(
+                i128::from(amount),
+                i128::from(self.employed_days.max(0)),
+                i128::from(self.days_in_period),
+            )
+        }
+    }
+
+    /// Minutes of one work day (contract weekly hours spread over the company's work days).
+    fn minutes_per_month_basis(&self) -> i128 {
+        // 30 days × daily minutes = 30 × weekly_hours × 60 / work_days  → kept as a fraction.
+        DAYS_PER_MONTH_BASIS * i128::from(self.weekly_hours.max(1)) * 60
+    }
+
+    /// The amount of `minutes` at the minute wage of `wage` (exact fraction, one rounding).
+    fn minutes_at(&self, wage: i128, minutes: i64) -> i64 {
+        mul_div(
+            wage,
+            i128::from(minutes) * i128::from(self.work_days_per_week.max(1)),
+            self.minutes_per_month_basis(),
+        )
+    }
+}
+
+/// Calculates one employee's month.
+pub fn calculate(input: &EmployeeMonth) -> Calculated {
+    let mut lines = Vec::new();
+    let wage = i128::from(input.monthly_wage());
+
+    // Earnings: fixed components (pro rata), overtime, one-off additions.
+    let fixed = [
+        ("BASIC", input.basic),
+        ("HOUSING", input.housing),
+        ("OTHER", input.other),
+    ];
+    for (code, amount) in fixed
+        .iter()
+        .map(|(code, amount)| (*code, *amount))
+        .chain(input.recurring.iter().map(|(c, a)| (c.as_str(), *a)))
+    {
+        let paid = input.prorate(amount);
+        if paid > 0 || code == "BASIC" {
+            lines.push(counted(
+                code,
+                LineKind::Earning,
+                paid,
+                input.employed_days,
+                LineUnit::Days,
+            ));
+        }
+    }
+    if input.overtime_minutes > 0 {
+        // Art. 107: hourly wage + 50 % of the hourly basic wage = (wage + basic / 2) per hour.
+        let amount = mul_div(
+            wage * 2 + i128::from(input.basic),
+            i128::from(input.overtime_minutes) * i128::from(input.work_days_per_week.max(1)),
+            input.minutes_per_month_basis() * 2,
+        );
+        lines.push(counted(
+            "OVERTIME",
+            LineKind::Earning,
+            amount,
+            input.overtime_minutes,
+            LineUnit::Minutes,
+        ));
+    }
+    for (code, amount) in &input.additions {
+        lines.push(line(code, LineKind::Earning, *amount));
+    }
+
+    // Deductions: absence, unpaid leave, late, one-off deductions, GOSI employee share.
+    if input.absent_days > 0 {
+        let amount = mul_div(wage, i128::from(input.absent_days), DAYS_PER_MONTH_BASIS);
+        lines.push(counted(
+            "ABSENCE",
+            LineKind::Deduction,
+            amount,
+            input.absent_days,
+            LineUnit::Days,
+        ));
+    }
+    if input.unpaid_leave_days > 0 {
+        let amount = mul_div(
+            wage,
+            i128::from(input.unpaid_leave_days),
+            DAYS_PER_MONTH_BASIS,
+        );
+        lines.push(counted(
+            "UNPAID_LEAVE",
+            LineKind::Deduction,
+            amount,
+            input.unpaid_leave_days,
+            LineUnit::Days,
+        ));
+    }
+    let chargeable = (input.late_minutes - input.late_rule.allowance_minutes.max(0)).max(0);
+    if input.late_rule.by_minute && chargeable > 0 {
+        lines.push(counted(
+            "LATE",
+            LineKind::Deduction,
+            input.minutes_at(wage, chargeable),
+            chargeable,
+            LineUnit::Minutes,
+        ));
+    }
+    for (code, amount) in &input.deductions {
+        lines.push(line(code, LineKind::Deduction, *amount));
+    }
+    if let Some(gosi) = input.gosi {
+        let base =
+            (input.basic + input.housing).clamp(gosi.min_wage, gosi.max_wage.max(gosi.min_wage));
+        let base = i128::from(input.prorate(base));
+        let employee = mul_div(base, i128::from(gosi.employee_rate_bp), 10_000);
+        let employer = mul_div(base, i128::from(gosi.employer_rate_bp), 10_000);
+        if employee > 0 {
+            lines.push(PayLine {
+                rate_bp: Some(gosi.employee_rate_bp),
+                ..line("GOSI_EMPLOYEE", LineKind::Deduction, employee)
+            });
+        }
+        if employer > 0 {
+            lines.push(PayLine {
+                rate_bp: Some(gosi.employer_rate_bp),
+                ..line("GOSI_EMPLOYER", LineKind::Employer, employer)
+            });
+        }
+    }
+
+    let sum = |kind: LineKind| -> i64 {
+        lines
+            .iter()
+            .filter(|l| l.kind == kind)
+            .map(|l| l.amount)
+            .sum()
+    };
+    let gross = sum(LineKind::Earning);
+    let deductions = sum(LineKind::Deduction);
+    let employer = sum(LineKind::Employer);
+    let net = gross - deductions;
+    let mut warnings = Vec::new();
+    if net < 0 {
+        warnings.push("NET_NEGATIVE");
+    }
+    Calculated {
+        lines,
+        gross,
+        deductions,
+        net,
+        employer,
+        warnings,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 10 000 SAR basic, 2 500 housing, 500 other, 48 h over 6 days, 31-day month, no GOSI.
+    fn month() -> EmployeeMonth {
+        EmployeeMonth {
+            days_in_period: 31,
+            employed_days: 31,
+            basic: 1_000_000,
+            housing: 250_000,
+            other: 50_000,
+            recurring: vec![],
+            weekly_hours: 48,
+            work_days_per_week: 6,
+            absent_days: 0,
+            late_minutes: 0,
+            unpaid_leave_days: 0,
+            overtime_minutes: 0,
+            additions: vec![],
+            deductions: vec![],
+            gosi: None,
+            late_rule: LateRule::default(),
+        }
+    }
+
+    fn amount(result: &Calculated, code: &str) -> Option<i64> {
+        result
+            .lines
+            .iter()
+            .find(|l| l.code == code)
+            .map(|l| l.amount)
+    }
+
+    #[test]
+    fn rounding_is_half_away_from_zero() {
+        assert_eq!(mul_div(5, 1, 2), 3);
+        assert_eq!(mul_div(4, 1, 2), 2);
+        assert_eq!(mul_div(-5, 1, 2), -3);
+        assert_eq!(mul_div(1, 1, 3), 0);
+        assert_eq!(mul_div(2, 1, 3), 1);
+        assert_eq!(mul_div(7, 3, 0), 0);
+    }
+
+    #[test]
+    fn a_full_month_pays_every_component_in_full() {
+        let result = calculate(&month());
+        assert_eq!(amount(&result, "BASIC"), Some(1_000_000));
+        assert_eq!(amount(&result, "HOUSING"), Some(250_000));
+        assert_eq!(amount(&result, "OTHER"), Some(50_000));
+        assert_eq!(result.gross, 1_300_000);
+        assert_eq!(result.deductions, 0);
+        assert_eq!(result.net, 1_300_000);
+        assert!(result.warnings.is_empty());
+    }
+
+    #[test]
+    fn zero_components_are_left_out_but_basic_stays() {
+        let mut input = month();
+        input.basic = 0;
+        input.other = 0;
+        let result = calculate(&input);
+        assert_eq!(amount(&result, "BASIC"), Some(0));
+        assert_eq!(amount(&result, "OTHER"), None);
+    }
+
+    #[test]
+    fn a_part_month_is_paid_pro_rata_by_calendar_days() {
+        let mut input = month();
+        input.employed_days = 10;
+        let result = calculate(&input);
+        // 1 000 000 × 10 / 31 = 322 580.645… → 322 581
+        assert_eq!(amount(&result, "BASIC"), Some(322_581));
+        // 250 000 × 10 / 31 = 80 645.16… → 80 645
+        assert_eq!(amount(&result, "HOUSING"), Some(80_645));
+        assert_eq!(result.lines[0].quantity, Some(10));
+    }
+
+    #[test]
+    fn recurring_components_are_paid_and_count_in_the_daily_wage() {
+        let mut input = month();
+        input.recurring = vec![("TRANSPORT".to_owned(), 60_000)];
+        input.absent_days = 1;
+        let result = calculate(&input);
+        assert_eq!(amount(&result, "TRANSPORT"), Some(60_000));
+        // (1 300 000 + 60 000) / 30 = 45 333.33 → 45 333
+        assert_eq!(amount(&result, "ABSENCE"), Some(45_333));
+    }
+
+    #[test]
+    fn absence_and_unpaid_leave_are_deducted_at_the_daily_wage() {
+        let mut input = month();
+        input.absent_days = 2;
+        input.unpaid_leave_days = 3;
+        let result = calculate(&input);
+        // daily wage 1 300 000 / 30 = 43 333.33
+        assert_eq!(amount(&result, "ABSENCE"), Some(86_667));
+        assert_eq!(amount(&result, "UNPAID_LEAVE"), Some(130_000));
+        assert_eq!(result.deductions, 216_667);
+        assert_eq!(result.net, 1_300_000 - 216_667);
+    }
+
+    #[test]
+    fn late_minutes_follow_the_company_rule() {
+        let mut input = month();
+        input.late_minutes = 90;
+        // NONE (default): nothing deducted.
+        assert_eq!(amount(&calculate(&input), "LATE"), None);
+        // MINUTE_RATE with 30 minutes allowance: 60 minutes at the minute wage.
+        input.late_rule = LateRule {
+            by_minute: true,
+            allowance_minutes: 30,
+        };
+        let result = calculate(&input);
+        // minute wage = 1 300 000 × 6 / (30 × 48 × 60) = 90.277…; × 60 = 5 416.67 → 5 417
+        assert_eq!(amount(&result, "LATE"), Some(5_417));
+        assert_eq!(result.lines.last().map(|l| l.quantity), Some(Some(60)));
+        // Within the allowance: nothing.
+        input.late_minutes = 30;
+        assert_eq!(amount(&calculate(&input), "LATE"), None);
+    }
+
+    #[test]
+    fn overtime_is_the_hourly_wage_plus_half_the_hourly_basic() {
+        let mut input = month();
+        input.overtime_minutes = 120;
+        let result = calculate(&input);
+        // daily hours 8 → hourly wage 1 300 000 / 240 = 5 416.67; half hourly basic 1 000 000 / 480
+        // = 2 083.33; per hour 7 500.00; 2 hours = 15 000.
+        assert_eq!(amount(&result, "OVERTIME"), Some(15_000));
+        assert_eq!(result.gross, 1_315_000);
+    }
+
+    #[test]
+    fn one_off_entries_are_added_and_deducted() {
+        let mut input = month();
+        input.additions = vec![("BONUS".to_owned(), 100_000)];
+        input.deductions = vec![("ADVANCE".to_owned(), 30_000)];
+        let result = calculate(&input);
+        assert_eq!(result.gross, 1_400_000);
+        assert_eq!(result.deductions, 30_000);
+        assert_eq!(result.net, 1_370_000);
+    }
+
+    #[test]
+    fn gosi_uses_basic_plus_housing_within_the_bounds() {
+        let mut input = month();
+        input.gosi = Some(GosiTerms {
+            employee_rate_bp: 975,
+            employer_rate_bp: 1175,
+            min_wage: 150_000,
+            max_wage: 4_500_000,
+        });
+        let result = calculate(&input);
+        // base 1 250 000 × 9.75 % = 121 875; × 11.75 % = 146 875
+        assert_eq!(amount(&result, "GOSI_EMPLOYEE"), Some(121_875));
+        assert_eq!(amount(&result, "GOSI_EMPLOYER"), Some(146_875));
+        assert_eq!(result.employer, 146_875);
+        assert_eq!(result.net, 1_300_000 - 121_875);
+        // Capped at the maximum contribution wage.
+        input.basic = 5_000_000;
+        let result = calculate(&input);
+        assert_eq!(amount(&result, "GOSI_EMPLOYEE"), Some(438_750));
+        // Raised to the minimum.
+        input.basic = 50_000;
+        input.housing = 0;
+        let result = calculate(&input);
+        assert_eq!(amount(&result, "GOSI_EMPLOYEE"), Some(14_625));
+    }
+
+    #[test]
+    fn non_saudi_gosi_is_employer_only() {
+        let mut input = month();
+        input.gosi = Some(GosiTerms {
+            employee_rate_bp: 0,
+            employer_rate_bp: 200,
+            min_wage: 40_000,
+            max_wage: 4_500_000,
+        });
+        let result = calculate(&input);
+        assert_eq!(amount(&result, "GOSI_EMPLOYEE"), None);
+        assert_eq!(amount(&result, "GOSI_EMPLOYER"), Some(25_000));
+        assert_eq!(result.net, 1_300_000);
+    }
+
+    #[test]
+    fn deductions_above_the_pay_are_flagged() {
+        let mut input = month();
+        input.employed_days = 5;
+        input.absent_days = 20;
+        let result = calculate(&input);
+        assert!(result.net < 0);
+        assert_eq!(result.warnings, vec!["NET_NEGATIVE"]);
+    }
+}

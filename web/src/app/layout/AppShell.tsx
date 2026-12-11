@@ -22,9 +22,14 @@ export function AppShell({ children, currentPath = window.location.pathname }: A
       >
         {t('app.skipToContent')}
       </a>
-      <SideNav currentPath={currentPath} />
+      {/* Not printed: a printed page (payslip) is the content only. */}
+      <div className="contents print:hidden">
+        <SideNav currentPath={currentPath} />
+      </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar currentPath={currentPath} />
+        <div className="contents print:hidden">
+          <TopBar currentPath={currentPath} />
+        </div>
         <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 p-4 outline-none md:p-6">
           <div className="mx-auto w-full max-w-(--content-max-width)">{children}</div>
         </main>

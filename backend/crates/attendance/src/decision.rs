@@ -1,0 +1,96 @@
+//! The post-approval action (card T-0120): the approvals engine publishes `request.approved` /
+//! `request.rejected` / `request.cancelled` in the deciding transaction; the worker fans each one
+//! out to the job [`DECISION_JOB`], which moves the correction to APPROVED / REJECTED / CANCELLED.
+//! An APPROVED correction is read by the day computation from then on (nothing else changes).
+//!
+//! Idempotent: a correction that is no longer PENDING is left alone (the row is locked while the
+//! job decides). Events of other modules, and events whose request is not a correction of this
+//! tenant, are ignored.
+
+use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::MODULE;
+use crate::corrections::CorrectionStatus;
+
+/// The job every approvals decision event is fanned out to.
+pub const DECISION_JOB: JobKind = JobKind::from_static("time.correction.decided");
+
+#[derive(Debug, Deserialize)]
+struct Payload {
+    event_type: String,
+    event: Event,
+}
+
+#[derive(Debug, Deserialize)]
+struct Event {
+    request_id: Uuid,
+    module: Option<String>,
+    entity_ref: Option<Uuid>,
+}
+
+/// What a decision event did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    Decided(CorrectionStatus),
+    /// Not an attendance event, unknown correction, or already decided.
+    Ignored,
+}
+
+/// The [`DECISION_JOB`] handler (registered and subscribed in `bins/worker`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DecisionHandler;
+
+impl JobHandler for DecisionHandler {
+    fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
+        Box::pin(async move { apply(job).await.map(|_| ()) })
+    }
+}
+
+/// Applies one decision event (see the module docs).
+pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
+    let payload: Payload = job.payload_as()?;
+    let status = match payload.event_type.as_str() {
+        "request.approved" => CorrectionStatus::Approved,
+        "request.rejected" => CorrectionStatus::Rejected,
+        "request.cancelled" => CorrectionStatus::Cancelled,
+        _ => return Ok(Applied::Ignored),
+    };
+    let (Some(MODULE), Some(correction_id)) =
+        (payload.event.module.as_deref(), payload.event.entity_ref)
+    else {
+        return Ok(Applied::Ignored);
+    };
+    let mut tx = job.begin().await?;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let current: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM time_corrections WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 \
+         FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(correction_id)
+    .bind(payload.event.request_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(failed)?;
+    if current.as_deref() != Some(CorrectionStatus::Pending.db_value()) {
+        return Ok(Applied::Ignored);
+    }
+    sqlx::query(
+        "UPDATE time_corrections SET status = $3, decided_at = now() WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(correction_id)
+    .bind(status.db_value())
+    .execute(&mut *tx)
+    .await
+    .map_err(failed)?;
+    tx.commit().await?;
+    tracing::info!(correction_id = %correction_id, status = status.db_value(), "attendance correction decided");
+    Ok(Applied::Decided(status))
+}
+
+fn failed(error: sqlx::Error) -> JobFailure {
+    db::DbError::from(error).into()
+}

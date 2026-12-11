@@ -17,6 +17,9 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
   default chain direct manager (3 days, escalate) → `hr_admin`.
 - People data only through `people::directory` (facts, scope subject, user link). The approvals engine gets the
   `PeopleDirectory` (subject = employee; manager chain = managers' users).
+- Carry-over cap (T-0118b) = company setting `leave.annual_carry_over_max_days` (default 30, 0–366): at the end of
+  every completed SERVICE year (hire date + k years) annual days held above the cap are forfeited
+  (`forfeited_x100` on the balance). Approved requests count in the service year they start in.
 - Weekend = company setting `work.weekend_days` (tenancy); WORKING types skip weekend days and holidays.
 - Permissions: `leave.request.read` (everyone, scoped on the employee), `leave.request.submit` (everyone, self),
   `leave.request.submit_on_behalf` (HR), `leave.type.manage` (hr_admin). Approvals permissions apply as well.

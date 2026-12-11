@@ -5,6 +5,7 @@
 //!   A `subject_ref` that is not an employee keeps the old meaning (a membership), so requests made
 //!   before the people module still work;
 //! - [`employee_facts`], [`employee_of_membership`], [`active_employees`] for the leave module;
+//!   [`employees_by_code`], [`employee_codes`], [`employees_employed_between`] for attendance;
 //! - [`link_user`]: links an employee to his own user in this company (self-service, approvals).
 
 use access::Subject;
@@ -71,6 +72,63 @@ pub async fn active_employees(tx: &mut TenantTx) -> Result<Vec<EmployeeFacts>, A
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list active employees"))?;
+    rows.iter()
+        .map(to_facts)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode employee facts"))
+}
+
+/// The ids of the employees with these codes (attendance file import, T-0120); unknown codes are
+/// missing from the map.
+pub async fn employees_by_code(
+    tx: &mut TenantTx,
+    codes: &[String],
+) -> Result<std::collections::HashMap<String, Uuid>, AppError> {
+    let rows: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT employee_code, id FROM employees WHERE tenant_id = $1 AND employee_code = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(codes)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find employees by code"))?;
+    Ok(rows.into_iter().collect())
+}
+
+/// The codes of these employees (demo seed, reports).
+pub async fn employee_codes(
+    tx: &mut TenantTx,
+    ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, String>, AppError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, employee_code FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read employee codes"))?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Every employee employed at some point in `from..=to` (hire date on or before `to`, no end date
+/// or one on or after `from`), whatever the status, oldest hire first (attendance summary).
+pub async fn employees_employed_between(
+    tx: &mut TenantTx,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<EmployeeFacts>, AppError> {
+    let rows = sqlx::query(
+        "SELECT id, membership_id, legal_entity_id, org_unit_id, manager_id, status, hire_date, end_date, gender \
+         FROM employees WHERE tenant_id = $1 AND hire_date <= $3 AND (end_date IS NULL OR end_date >= $2) \
+         AND (status = 'ACTIVE' OR end_date IS NOT NULL) ORDER BY hire_date, employee_code",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(from)
+    .bind(to)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list employees employed between"))?;
     rows.iter()
         .map(to_facts)
         .collect::<Result<Vec<_>, _>>()

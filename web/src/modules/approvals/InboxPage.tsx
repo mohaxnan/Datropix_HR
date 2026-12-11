@@ -2,6 +2,7 @@ import { InboxIcon, PartyPopperIcon } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { LeaveFactsLine, LeaveTypeNamesProvider, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
+import { CorrectionFactsLine, isCorrectionApproval } from '@/modules/time/CorrectionApprovalDetails';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -143,6 +144,7 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
                         {typeName(request)}
                       </Link>
                       {isLeaveApproval(request) ? <LeaveFactsLine facts={request.facts} /> : null}
+                      {isCorrectionApproval(request) ? <CorrectionFactsLine facts={request.facts} /> : null}
                       <span className="block text-xs font-normal text-muted-foreground">
                         <Ltr>{number}</Ltr>
                         {request.current_step ? ` · ${t('detail.stepLabel', { n: request.current_step })}` : ''}

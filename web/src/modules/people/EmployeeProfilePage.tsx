@@ -1,6 +1,6 @@
 import { ArrowRightIcon, FileTextIcon, HistoryIcon, PencilIcon, PlusIcon, Trash2Icon, UserMinusIcon, UserXIcon } from 'lucide-react';
 import { Tabs } from 'radix-ui';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, Suspense, lazy, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
@@ -26,7 +26,10 @@ import { usePeopleTranslation } from './usePeopleTranslation';
 const tabTriggerClasses =
   'inline-flex h-(--control-height) shrink-0 items-center border-b-2 border-transparent px-4 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[state=active]:border-primary data-[state=active]:text-foreground';
 
-const TABS = ['personal', 'documents', 'contract', 'history', 'org'] as const;
+const TABS = ['personal', 'documents', 'contract', 'pay', 'history', 'org'] as const;
+
+// The pay tab is the payroll module's screen: its own chunk, loaded when the tab opens.
+const PayTab = lazy(() => import('@/modules/payroll/PayTab').then((module) => ({ default: module.PayTab })));
 type Tab = (typeof TABS)[number];
 
 const linkClasses = 'rounded-input text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
@@ -128,6 +131,11 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         </Tabs.Content>
         <Tabs.Content value="contract" className={cn('rounded-card', focusRingClasses)}>
           <ContractTab employee={employee} mayWrite={mayWrite} />
+        </Tabs.Content>
+        <Tabs.Content value="pay" className={cn('rounded-card', focusRingClasses)}>
+          <Suspense fallback={<LoadingState lines={4} />}>
+            <PayTab employeeId={employee.id} />
+          </Suspense>
         </Tabs.Content>
         <Tabs.Content value="history" className={cn('rounded-card', focusRingClasses)}>
           <HistoryTab employeeId={employee.id} />

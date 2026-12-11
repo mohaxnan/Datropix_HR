@@ -101,7 +101,22 @@ JOIN (VALUES ('owner', 'platform.company.read'), ('owner', 'platform.company.upd
              ('manager', 'leave.request.read'), ('manager', 'leave.request.submit'),
              ('employee', 'approvals.type.read'), ('employee', 'approvals.request.submit'),
              ('employee', 'approvals.delegation.manage_own'),
-             ('employee', 'leave.request.read'), ('employee', 'leave.request.submit'))
+             ('employee', 'leave.request.read'), ('employee', 'leave.request.submit'),
+             -- T-0120 attendance (catalog rows from migration 0019), as attendance::PERMISSIONS declares them.
+             ('owner', 'time.attendance.read'), ('owner', 'time.punch.manage'), ('owner', 'time.shift.manage'),
+             ('owner', 'time.correction.submit'), ('owner', 'time.correction.submit_on_behalf'),
+             ('hr_admin', 'time.attendance.read'), ('hr_admin', 'time.punch.manage'), ('hr_admin', 'time.shift.manage'),
+             ('hr_admin', 'time.correction.submit'), ('hr_admin', 'time.correction.submit_on_behalf'),
+             ('hr_officer', 'time.attendance.read'), ('hr_officer', 'time.punch.manage'),
+             ('hr_officer', 'time.correction.submit'), ('hr_officer', 'time.correction.submit_on_behalf'),
+             ('manager', 'time.attendance.read'), ('manager', 'time.correction.submit'),
+             ('employee', 'time.attendance.read'), ('employee', 'time.correction.submit'),
+             -- T-0121 payroll (catalog rows from migration 0020), as payroll::PERMISSIONS declares them.
+             ('owner', 'payroll.run.read'), ('owner', 'payroll.run.manage'), ('owner', 'payroll.run.lock'),
+             ('owner', 'payroll.run.export'), ('owner', 'payroll.component.manage'),
+             ('hr_admin', 'payroll.run.read'), ('hr_admin', 'payroll.run.manage'), ('hr_admin', 'payroll.run.lock'),
+             ('hr_admin', 'payroll.run.export'), ('hr_admin', 'payroll.component.manage'),
+             ('hr_officer', 'payroll.run.read'))
   AS g(role_code, code) ON g.role_code = r.code;
 
 -- tenant.admin = OWNER over the whole company; employee.demo = EMPLOYEE (own data only).
