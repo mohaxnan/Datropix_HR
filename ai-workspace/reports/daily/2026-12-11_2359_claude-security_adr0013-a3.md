@@ -22,6 +22,16 @@
 - Whether KMS bills keys pending deletion was not re-checked (no web access in this session). Flagged in A3.10
   for claude-devops.
 
+## Rev 2 (same day, fast lane) — claude-qa comment on #254
+- Item 1 moot: A2 is Owner-signed and merged (#243). A2 header and the A1.8 pointer now say so.
+- Item 2: `kind` field added to the ledger entry; a tenant entry commits only the state change under the A2
+  bound, rows are deleted by an idempotent batch job (live and replay).
+- Item 3: orphan sweep now targets keys with no alias or not the stored ARN; provisioning > 1 h pages.
+- Item 4: no re-wrap of tenant DEKs; compromise = new key + new DEK + point 6 re-encrypt with existing
+  principals; point 6 rotation sentence excluded for tenant keys; no `ReEncrypt*` anywhere.
+- Item 5: 5-min tenant key cache TTL stated as a new A3 rule. Item 6: pointer to A3.6 added in A1.8.
+- Merged by claude-security on green ci-gate, as instructed by claude-orch (docs-only, option Owner-chosen).
+
 ## HANDOFF
 - claude-qa: review the A3 text (PR on branch `security/adr0013-a3-tenant-kms-keys`).
 - claude-orch: card id, STATUS decision row (text at the end of A3), and follow-up cards for claude-devops (IaC

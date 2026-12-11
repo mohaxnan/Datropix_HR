@@ -102,7 +102,8 @@ recovery code verifies under its stored key version after a rotation; the binary
 `active` version per purpose and a second run changes nothing; the binary starts after it and refuses before it.
 
 **A1.8 G6 — deleting one person's data from backups. Owner decision 2026-12-12: option C.**
-Point 1 crypto-shreds a **whole tenant** in every backup. PDPL destruction also covers backups (PDPL checklist row
+Point 1 crypto-shreds a **whole tenant** in every backup *(true only with per-tenant KMS keys and only for
+field-encrypted columns — see Amendment A3, A3.6)*. PDPL destruction also covers backups (PDPL checklist row
 "Destruction … includes backups", open lawyer question **Q7**). One person's data cannot be shredded that way.
 Facts today: production keeps daily backups 35 days and monthly backups **365 days**
 (`infra/envs/production/main.tf`); RDS point-in-time recovery is 35 days.
@@ -122,7 +123,7 @@ retention plus 30 days** (today 365 + 30 = 395 days); an entry may expire only a
 its deletion has expired. A deletion writes the ledger entry **before** it commits in the DB; if the write fails,
 the deletion fails. Restore runbook: after any restore, and before the restored DB takes traffic, replay every
 ledger entry newer than the restore point (idempotent deletes). *(Write order, "newer than the restore point" and
-`deleted_at` are superseded by Amendment A2 once the Owner signs it.)* Tests: a restore drill to a point before a
+`deleted_at` are superseded by Amendment A2, Owner-signed 2026-12-11, PR #243.)* Tests: a restore drill to a point before a
 deletion ends with the person's data gone; the runtime principal cannot delete or overwrite a ledger object.
 
 **STATUS decision row text (for claude-orch, same wording):** "G6 backup deletion: option C chosen (Owner 2026-12-12): a
@@ -131,7 +132,7 @@ retained ≥ longest backup retention + 30 days (today 395 d), replayed after ev
 
 Recommendation: **C** — **chosen by the Owner 2026-12-12 (PR #174)**. The decision row goes to STATUS (claude-orch).
 
-## Amendment A2 — G6 ledger write ordering (PROPOSED 2026-12-11, claude-security — needs Owner sign-off)
+## Amendment A2 — G6 ledger write ordering (ACCEPTED — Owner sign-off 2026-12-11, merged in PR #243; proposed by claude-security)
 
 **Conflict.** A1.8 says the ledger entry is written *before* the DB commit; the T-0091 AC (claude-qa N4 on #174)
 says *after*. Each one alone has a bad crash case:
@@ -240,7 +241,8 @@ intent key written (D2); (o) fresh DB after migrations → `db_epoch` has exactl
 
 ## Amendment A3 — one KMS key per tenant, so tenant shred also covers backups (2026-12-11)
 Status: **ACCEPTED by the Owner** (option chosen in chat 2026-12-11: one KMS key per tenant, about 1 USD per tenant
-per month). **The text is pending review by claude-qa.** Proposed by claude-security. Closes issue
+per month). Rev 2: claude-qa text-consistency review on PR #254 (items 2–6 fixed; item 1 moot — A2 is
+Owner-signed, PR #243). Proposed by claude-security. Closes issue
 `reports/issues/2026-12-12_2350_adr0013-tenant-shred-backups.md` (option a). The sub-defaults in A3.9 are
 claude-security's. The Owner can change any of them without reopening the option.
 
@@ -287,12 +289,18 @@ the request.
    - `kms:TagResource`;
    - `kms:CreateAlias` on `alias/datropix-<env>-tenant-*`.
 
-   The alias is the idempotency key: a retry finds the existing alias and reuses its key.
+   The alias is the idempotency key: a retry finds the existing alias and reuses its key. Right after
+   `CreateAlias` the job writes the key ARN to the tenant row (still `provisioning`).
 3. The provisioner calls `GenerateDataKeyWithoutPlaintext` under the new key for each tenant key (DEK and index
    key). It stores the wrapped blobs and sets the tenant `active` in one DB transaction.
 4. If any step fails, the tenant stays in `provisioning`, and the job retries and alerts. A crash between steps 2
-   and 3 can leave an orphan key. A daily sweep schedules deletion (A3.4 step 3) of any key tagged
-   `purpose = tenant-kek` whose `tenant_id` still has no tenant row after 24 h.
+   and 3 leaves **no** orphan: the alias makes the retry reuse the key. The real orphan is `CreateKey` succeeding
+   and `CreateAlias` failing or crashing: the retry finds no alias and creates a second key, and the first has no
+   alias. A daily sweep (runs as the A3.2 **shred principal**, which also gets `kms:ListKeys`, `ListAliases` and
+   `ListResourceTags`; its `ScheduleKeyDeletion` is limited to keys tagged `purpose = tenant-kek`) schedules deletion (A3.4 step 3) of
+   any key tagged `purpose = tenant-kek` and older than 24 h that **either** no alias points to, **or** is not the
+   key ARN stored for its `tenant_id` (tenant row or `tenant_data_keys`). A key that is the stored ARN of a tenant
+   is never swept. A tenant still in `provisioning` after **1 h** pages on-call (it is not swept; a human decides).
 5. IAM cannot check the content of a policy passed to `CreateKey`, so a detective control covers it. A daily job
    (plus an AWS Config rule, where the region offers one) compares each tenant key's policy, rotation flag, origin
    and `MultiRegion` setting with the template, and pages on any difference.
@@ -302,7 +310,9 @@ step writes an audit event.
 1. The tenant is set to `shredding`. Its sessions are revoked, all access is refused and its jobs are cancelled.
 2. **`DisableKey`** on the tenant key. From this moment no new unwrap succeeds anywhere, in the live DB or in a
    restored backup. Every process drops the tenant's cached plaintext keys at once on the shred event, and at the
-   latest when the cache TTL ends (≤ 5 min, the A1.3 rule).
+   latest when the cache TTL ends. **New rule (this amendment, A3.9):** the in-process cache of unwrapped tenant
+   keys has a TTL of at most 5 minutes. (A1.3 only says platform keys are "cached with a TTL"; this figure is new
+   and applies to tenant keys.)
 3. **`ScheduleKeyDeletion`** with `PendingWindowInDays = 30`. That is the KMS maximum; the minimum is 7.
    - The waiting period is the **undo window** for a mistaken shred. Only the break-glass role, with Owner and DPO
      approval, may run `CancelKeyDeletion` and then `EnableKey`.
@@ -310,16 +320,31 @@ step writes an audit event.
      the `PendingDeletion` state.
    - When the window ends, KMS deletes the key material. After that nobody can undo the shred, AWS included.
 4. The tenant's live rows are deleted through the G6 path. A **tenant-shred entry** goes into the G6 deletion
-   ledger (A1.8, written under the A2 rules): `{kind = tenant, tenant_id, key_arn}`, with no PII. A replay after a
-   restore then deletes all of the tenant's rows, including the columns that are not field-encrypted (A3.6).
+   ledger (A1.8 as amended by A2 — Owner-signed 2026-12-11, PR #243): `{kind = tenant, tenant_id, key_arn}`, with
+   no PII. This **extends the A1.8 entry shape** with a `kind` field: `kind = person` (the default; an entry
+   without `kind` is `person`) carries person and record ids as today; `kind = tenant` carries no person id.
+   A whole tenant does not fit A2's one-transaction bound (`not_after` = now() + 2 min, `transaction_timeout =
+   60s`), so a `kind = tenant` entry is applied in two parts:
+   - **Under the A2 bound:** intent → one DB transaction that sets the tenant state to `shredding` (if step 1 has
+     not already) and inserts `deletion_applied` → outcome. The A2 rules (epoch, `not_after`, reconciler) apply
+     unchanged to this small transaction.
+   - **Outside the A2 bound:** the row deletion runs as an idempotent batch job (T-0110 outbox; e.g. 5,000 rows
+     per transaction, table by table, children before parents), keyed by `tenant_id`, resumable after a crash. The
+     job runs only for a tenant in `shredding` and writes an audit event when every tenant table is empty for that
+     tenant. It has no `not_after`: a tenant in `shredding` serves nothing, so a slow delete cannot leak.
+   - **Replay** of a `kind = tenant` entry (A2 restore path) sets the tenant to `shredding` and runs the same batch
+     delete before traffic. The restore report lists the tenant; traffic waits until its tables are empty.
+
+   A replay after a restore then deletes all of the tenant's rows, including the columns that are not
+   field-encrypted (A3.6).
 5. The shred is done when the key is in `PendingDeletion` (KMS then deletes it on its own) and the live rows are
    gone. The tenant record that remains holds only ids, state and dates, and is kept as proof of the shred.
 
 Offboarding contracts must give the tenant an export window **before** step 1.
 
 **A3.5 Restores.**
-- **Any restore, of any tenant's data:** the A2 runbook runs as written (new epoch, ledger replay before
-  traffic). The replay applies tenant-shred entries.
+- **Any restore, of any tenant's data:** the A2 runbook (Owner-signed 2026-12-11, PR #243) runs as written (new
+  epoch, ledger replay before traffic). The replay applies tenant-shred entries as batch deletes (A3.4 step 4).
 - **A failed unwrap is final.** If KMS answers `DisabledException`, `KMSInvalidStateException` or
   `NotFoundException` for a tenant key, the app treats the tenant as shredded. It locks the tenant, tries no
   fallback key, and alerts. A restored DB may still show the tenant as `active`, because the backup was taken
@@ -347,14 +372,21 @@ Point 1's "in every backup" must be read with this limit.
 - **No automatic KMS rotation on tenant keys** (an A3.9 sub-default). Each automatic rotation raises the cost
   (A3.10), and a tenant key wraps only a handful of blobs, so time does not wear it. DEK rotation (point 6)
   carries the cryptoperiod.
-- **On suspected compromise:**
-  1. Create a new tenant key (A3.3 step 2).
-  2. Re-wrap the tenant's blobs under it.
-  3. **Disable** the old key. Do not delete it.
+- **Point 6's sentence "Rotating the KMS key only re-wraps the DEKs" does not apply to tenant keys.** They are
+  never auto-rotated, and nothing re-wraps a tenant DEK under another key. No principal holds `kms:ReEncrypt*` on
+  a tenant key.
+- **On suspected compromise** (no re-wrap: a compromised tenant key means every DEK it wrapped is treated as
+  exposed):
+  1. Create a new tenant key (A3.3 step 2, same `tenant-key-provisioner` principal).
+  2. Generate **new** DEK and index key under it (`GenerateDataKeyWithoutPlaintext`, provisioner) and run the
+     point 6 re-encrypt job: it reads with the old DEK and writes with the new one, using only the **runtime
+     principal's** context-bound `Decrypt` on both keys. Blind indexes are rebuilt under the new index key.
+  3. When the job ends, **disable** the old key. Do not delete it.
   4. Schedule the old key's deletion only after the last backup holding blobs wrapped by it has expired
      (365 + 30 days today).
 
-  Deleting the old key earlier would shred the tenant's own backups.
+  Deleting the old key earlier would shred the tenant's own backups. The whole procedure runs under break-glass
+  approval and each step writes an audit event.
 
 **A3.8 Ownership, and what other cards must follow.**
 - **IaC: claude-devops.**
@@ -380,7 +412,9 @@ Point 1's "in every backup" must be read with this limit.
 - Pending window: 30 days.
 - No automatic rotation.
 - The undo runs only through break-glass, with Owner and DPO approval.
-- Orphan sweep after 24 h.
+- Orphan sweep after 24 h; a tenant stuck in `provisioning` pages after 1 h.
+- Tenant plaintext key cache TTL ≤ 5 min.
+- Tenant-shred row deletion in batches of about 5,000 rows per transaction.
 - One key per tenant per environment, so staging tenants have their own keys.
 - Local dev and CI never call AWS.
 
@@ -405,7 +439,14 @@ staging):
 - (c) After shred step 2, every unwrap fails and the tenant is locked, with no fallback.
 - (d) Restore drill: restore a backup taken before the shred, after step 2 has run. No `enc` value of the tenant is
   readable, the replay deletes its rows, and the restore report lists the tenant.
-- (e) A crash between key creation and the DB commit leaves an orphan key, and the sweep schedules its deletion.
+- (e1) `CreateAlias` fails after `CreateKey` → the retry makes a second key; after 24 h the sweep schedules
+  deletion of the first (no alias, not the stored ARN) and never touches the stored key. (e2) A crash after
+  `CreateAlias`, before the DB commit → the retry reuses the key; no orphan. (e3) A tenant in `provisioning` for
+  more than 1 h pages.
+- (i) Shred of a tenant with more rows than one transaction can delete in 60 s → the A2 transaction commits the
+  state change only; the batch job empties every tenant table; a crash mid-way resumes; replay after a restore
+  does the same before traffic.
+- (j) No principal has `kms:ReEncrypt*` on a tenant key (policy test on the template).
 - (f) The drift check pages on a changed tenant-key policy.
 - (g) `CancelKeyDeletion` by a principal other than break-glass is refused (staging, real KMS).
 - (h) Local dev and CI never resolve an AWS endpoint.
