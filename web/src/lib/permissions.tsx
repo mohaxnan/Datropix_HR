@@ -41,4 +41,10 @@ export const PERMISSION = {
   // People (T-0117 contract).
   employeeRead: 'people.employee.read',
   employeeWrite: 'people.employee.write',
+  // Approvals (T-0113 contract).
+  approvalsUse: 'approvals.type.read',
+  approvalsTypeManage: 'approvals.type.manage',
+  approvalsSubmit: 'approvals.request.submit',
+  approvalsSubmitOnBehalf: 'approvals.request.submit_on_behalf',
+  approvalsDelegateOwn: 'approvals.delegation.manage_own',
 } as const;

@@ -186,6 +186,21 @@
   sr-only suffix needs `{' '}` OUTSIDE the span (again). user.upload drops files not matching `accept` → fireEvent.
   `erasableSyntaxOnly` forbids constructor parameter properties.
 - Next: verify Jisr header words against a real anonymised export; org-unit/position delete.
+- 2026-12-11 (later): #266 fixed (focus assert after rAF → `await waitFor`), ci-gate green, MERGED locally with the
+  noreply identity (9381d79), worktree `web-t0117b` left on disk (delete needs approval — remove later).
+
+## 7d. Session 2026-12-11 — T-0113b web (approvals screens), PR open
+- Card `tasks/review/T-0113b_web-approvals-screens.md`; worktree `.claude/worktrees/web-t0113b`, branch `task/T-0113b-web-approvals`.
+- Built `web/src/modules/approvals/**`: `/requests`, `/requests/:id`, `/approvals` (pending/overdue/decided/delegations),
+  `/admin/request-types`, `/admin/request-types/:id` (chains + ChainDialog). Lazy `approvals` i18n namespace.
+  MSW in-memory engine `web/src/mocks/approvalsHandlers.ts` (chain choice, activation guard, return/resubmit).
+- Patterns: `usePaged` (first page via useApiLoad + "show more" + local `update`); pure rules in `approvalsForms.ts`;
+  `asApiObject` is the ONE cast for contract free-form objects (`facts`, `condition` are `Record<string, never>`).
+  Screens needing "me" are tested inside the real `SessionProvider` with a mocked `/v1/auth/session`.
+- Lessons: a short ref from the FIRST 8 hex of a UUIDv7 collides (time prefix) → use the last 8. Tab switches
+  re-create tables → re-query, don't hold element refs. `react/no-array-index-key` is not configured here (don't
+  disable it). Arbitrary `grid-cols-[…]` fails the token lint → flex / `grid-cols-N`.
+- Next: names for memberships when the identity directory lands; FormDialog/Badge to components/common.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only, no card claimed).
