@@ -2,7 +2,9 @@
 //!
 //! ADR-0017: Keycloak authenticates (passwords, MFA, lockout, reset live there — no credential
 //! code here); this crate is the BFF side (D2): the only OIDC client of the web app
-//! (authorization code + PKCE S256, confidential), the ID-token checks, OUR sessions (`__Host-`
+//! (authorization code + PKCE S256, confidential). The OIDC protocol work (authorize URL, code
+//! exchange, PKCE, JWKS, ID-token signature and claim checks) is the `openidconnect` crate
+//! ([`keycloak`], [`id_token`]); this crate owns OUR sessions (`__Host-`
 //! cookie, SHA-256-hashed 256-bit token, one tenant per session, idle + absolute timeouts from the
 //! tenant settings, absolute counted from `auth_time`), the CSRF token + Origin rule, company
 //! switch, step-up / re-auth (`acr`, `max_age`, `prompt=login`) and logout.
@@ -18,7 +20,6 @@
 pub mod config;
 pub mod crypto;
 pub mod id_token;
-pub mod jws;
 pub mod keycloak;
 pub mod service;
 pub mod store;

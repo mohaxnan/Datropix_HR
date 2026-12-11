@@ -44,18 +44,23 @@ impl Attempt {
 }
 
 impl Identity {
-    /// Starts an authorize round trip (D2.4). `pre_session_token` = the browser's current
-    /// pre-session cookie, reused when well-formed so parallel tabs keep working.
+    /// Starts an authorize round trip (D2.4) with a NEW pre-session value (never one the browser
+    /// presents: security review m3).
+    ///
+    /// A login without a live session of ours always asks Keycloak for fresh credentials
+    /// (`prompt=login`, `max_age=0`): otherwise a still-alive Keycloak SSO session (realm SSO idle
+    /// 60 min) would answer silently and undo the tenant's shorter idle timeout (security review
+    /// B1). A login WITH a live session may reuse the SSO session (it only re-enters, bounded by
+    /// the session's absolute end).
     pub async fn start(
         &self,
         purpose: Purpose,
-        pre_session_token: Option<&str>,
         session: Option<&CurrentSession>,
         force_login: bool,
     ) -> Result<LoginStart, AppError> {
         let now = self.clock.now();
         let (attempt, acr, max_age, prompt_login) = match (purpose, session) {
-            (Purpose::Login, None) => (Attempt::First, Loa::Password, MAX_ABSOLUTE, force_login),
+            (Purpose::Login, None) => (Attempt::First, Loa::Password, TimeDelta::zero(), true),
             (Purpose::Login, Some(session)) => (
                 Attempt::First,
                 Loa::Password,
@@ -86,10 +91,12 @@ impl Identity {
                 ));
             }
         };
-        self.begin_round_trip(pre_session_token, attempt, acr, max_age, prompt_login)
+        self.begin_round_trip(None, attempt, acr, max_age, prompt_login)
             .await
     }
 
+    /// `pre_session_token` is `Some` only for a redirect out of a callback, whose pre-session
+    /// value the server has just checked (CSRF + login state).
     async fn begin_round_trip(
         &self,
         pre_session_token: Option<&str>,
@@ -99,8 +106,8 @@ impl Identity {
         prompt_login: bool,
     ) -> Result<LoginStart, AppError> {
         let random = |_| AppError::internal();
-        let pre_session_token = match pre_session_token.filter(|t| is_token_shape(t)) {
-            Some(existing) => existing.to_owned(),
+        let pre_session_token = match pre_session_token {
+            Some(checked) => checked.to_owned(),
             None => crypto::random_token().map_err(random)?,
         };
         let state = crypto::random_token().map_err(random)?;
@@ -119,49 +126,19 @@ impl Identity {
                 attempt.flow(),
             )
             .await?;
-        let authorize_url = self.authorize_url(
-            &state,
-            &nonce,
-            &verifier,
-            acr,
-            max_age.num_seconds().max(0),
+        let authorize_url = self.keycloak.authorize_url(&AuthorizeRequest {
+            state: &state,
+            nonce: &nonce,
+            code_verifier: &verifier,
+            acr: acr.acr_value(),
+            max_age: max_age.to_std().unwrap_or_default(),
             prompt_login,
-        );
+        });
         Ok(LoginStart {
             authorize_url,
             csrf_token: csrf_token_for(&pre_session_token),
             pre_session_token,
         })
-    }
-
-    fn authorize_url(
-        &self,
-        state: &str,
-        nonce: &str,
-        verifier: &str,
-        acr: Loa,
-        max_age_seconds: i64,
-        prompt_login: bool,
-    ) -> String {
-        let mut url: Url = self.config.oidc_endpoint("auth");
-        {
-            let mut query = url.query_pairs_mut();
-            query
-                .append_pair("response_type", "code")
-                .append_pair("client_id", &self.config.login_client.client_id)
-                .append_pair("redirect_uri", self.config.redirect_uri.as_str())
-                .append_pair("scope", "openid")
-                .append_pair("state", state)
-                .append_pair("nonce", nonce)
-                .append_pair("code_challenge", &crypto::pkce_challenge(verifier))
-                .append_pair("code_challenge_method", "S256")
-                .append_pair("acr_values", acr.acr_value())
-                .append_pair("max_age", &max_age_seconds.to_string());
-            if prompt_login {
-                query.append_pair("prompt", "login");
-            }
-        }
-        url.into()
     }
 
     /// The callback POST (D2.5–D2.9). Any refusal is the same generic 401, recorded as a security
@@ -252,8 +229,8 @@ impl Identity {
             &self.keycloak,
             &id_token,
             &Expected {
-                issuer: self.config.issuer_str(),
-                client_id: &self.config.login_client.client_id,
+                issuer: self.keycloak.issuer(),
+                client_id: self.keycloak.client_id(),
                 nonce: &state.nonce,
                 now,
             },

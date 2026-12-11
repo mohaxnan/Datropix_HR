@@ -20,22 +20,18 @@ use chrono::{DateTime, TimeDelta, Utc};
 use db::Database;
 use kernel::{AppError, Clock, ErrorCode, TenantContext, TenantId, UserId};
 use serde_json::json;
-use url::Url;
 use uuid::Uuid;
 
 use crate::config::IdentityConfig;
 use crate::crypto::{self, csrf_matches, csrf_token_for, is_token_shape, sha256};
 use crate::id_token::{self, Expected, Loa};
-use crate::keycloak::{Keycloak, KeycloakError};
+use crate::keycloak::{AuthorizeRequest, Keycloak, KeycloakError};
 use crate::store::{CreateSession, MembershipRow, NewSession, SecurityEventKind, Store};
 
 /// D2.8: a login that leaves less than this before the absolute bound gets no session.
 pub const MIN_REMAINING: TimeDelta = TimeDelta::minutes(5);
 /// D2.9 / AC-M5: a re-authentication counts when `auth_time` is at most this old.
 pub const REAUTH_MAX_AGE: TimeDelta = TimeDelta::minutes(5);
-/// `max_age` of a login with no session of ours: the platform's largest absolute bound (the
-/// tenant is not known yet; the callback checks the chosen tenant's bound, D2.8).
-pub const MAX_ABSOLUTE: TimeDelta = TimeDelta::hours(24);
 
 pub const SESSION_CREATE: Action = Action::new("identity.session.create");
 pub const SESSION_SWITCH: Action = Action::new("identity.session.switch");
@@ -240,7 +236,6 @@ impl Identity {
         &self,
         session: &CurrentSession,
         target: TenantId,
-        pre_session_token: Option<&str>,
         info: RequestInfo,
     ) -> Result<Outcome, AppError> {
         let memberships = self.store.list_memberships(session.user_id).await?;
@@ -264,9 +259,7 @@ impl Identity {
         let Some(created) = switched else {
             drop(tx);
             if membership.mfa_required {
-                let start = self
-                    .start(Purpose::StepUp, pre_session_token, Some(session), false)
-                    .await?;
+                let start = self.start(Purpose::StepUp, Some(session), false).await?;
                 return Ok(Outcome::Redirect(start));
             }
             return Err(AppError::not_found());
@@ -322,7 +315,10 @@ impl Identity {
         let tenant = TenantContext {
             tenant_id: session.tenant_id,
         };
+        // The revoke first, then its audit row, in ONE transaction: the row exists only when the
+        // session really ended (QA m2, security m4).
         let mut tx = self.store.database().begin_tenant(&tenant).await?;
+        let kc_sid = Store::revoke_session_in(&mut tx, &session.token_hash).await?;
         audit::record(
             &mut tx,
             &Actor::User {
@@ -340,7 +336,6 @@ impl Identity {
         )
         .await?;
         tx.commit().await?;
-        let kc_sid = self.store.revoke_session(&session.token_hash).await?;
         let Some(kc_sid) = kc_sid else {
             tracing::warn!(
                 "keycloak session not ended at logout: its sid is not readable (issue 2026-12-11_T-0093-logout-sid-door)"

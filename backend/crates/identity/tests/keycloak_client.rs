@@ -6,8 +6,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use identity::id_token::{self, Expected, TokenError};
-use identity::jws::JwsError;
+use identity::id_token::{self, Expected, IdClaims, TokenError};
 use identity::keycloak::Keycloak;
 use identity::testing::{FakeKeycloak, SigningKey};
 use serde_json::json;
@@ -20,13 +19,15 @@ fn claims(kc: &FakeKeycloak, nonce: &str) -> serde_json::Value {
     })
 }
 
-fn expected<'a>(kc: &'a FakeKeycloak, nonce: &'a str) -> Expected<'a> {
-    Expected {
-        issuer: kc.issuer.as_str(),
+async fn validate(client: &Keycloak, token: &str) -> Result<IdClaims, TokenError> {
+    let token = token.parse().map_err(|_| TokenError::Malformed)?;
+    let expected = Expected {
+        issuer: client.issuer(),
         client_id: "datropix-api",
-        nonce,
+        nonce: "n.1",
         now: Utc::now(),
-    }
+    };
+    id_token::validate(client, &token, &expected).await
 }
 
 #[tokio::test]
@@ -34,9 +35,7 @@ async fn id_token_signed_by_the_realm_key_is_accepted() {
     let kc = FakeKeycloak::start().await;
     let client = Keycloak::new(Arc::new(kc.config())).unwrap();
     let token = kc.key().sign(&claims(&kc, "n.1"));
-    let accepted = id_token::validate(&client, &token, &expected(&kc, "n.1"))
-        .await
-        .unwrap();
+    let accepted = validate(&client, &token).await.unwrap();
     assert_eq!(accepted.subject, "s");
     // The issuer from the config has no trailing slash, like Keycloak's `iss`.
     assert!(!kc.issuer.as_str().ends_with('/'));
@@ -49,20 +48,14 @@ async fn unknown_kid_refreshes_the_jwks_at_most_once_per_minute() {
     let forger = SigningKey::generate("not-published");
     for _ in 0..5 {
         let token = forger.sign(&claims(&kc, "n.1"));
-        let error = id_token::validate(&client, &token, &expected(&kc, "n.1"))
-            .await
-            .unwrap_err();
-        assert_eq!(error, TokenError::Signature(JwsError::UnknownKey));
+        let error = validate(&client, &token).await.unwrap_err();
+        assert_eq!(error, TokenError::UnknownKey);
     }
     assert_eq!(kc.jwks_fetches(), 1, "forged kids must not hammer Keycloak");
 
     // A known kid is served from the cache.
     let token = kc.key().sign(&claims(&kc, "n.1"));
-    assert!(
-        id_token::validate(&client, &token, &expected(&kc, "n.1"))
-            .await
-            .is_ok()
-    );
+    assert!(validate(&client, &token).await.is_ok());
     assert_eq!(kc.jwks_fetches(), 1);
 }
 
@@ -70,13 +63,17 @@ async fn unknown_kid_refreshes_the_jwks_at_most_once_per_minute() {
 async fn forged_signature_with_the_published_kid_is_refused() {
     let kc = FakeKeycloak::start().await;
     let client = Keycloak::new(Arc::new(kc.config())).unwrap();
+    // Load the real key first, so the forgery meets it (not an unknown-key miss).
+    assert!(
+        validate(&client, &kc.key().sign(&claims(&kc, "n.1")))
+            .await
+            .is_ok()
+    );
     let forger = SigningKey::generate(kc.key().kid());
     let token = forger.sign(&claims(&kc, "n.1"));
     assert_eq!(
-        id_token::validate(&client, &token, &expected(&kc, "n.1"))
-            .await
-            .unwrap_err(),
-        TokenError::Signature(JwsError::BadSignature)
+        validate(&client, &token).await.unwrap_err(),
+        TokenError::BadSignature
     );
     // `alg: none` and HMAC never reach a key.
     for alg in ["none", "HS256"] {
@@ -84,12 +81,13 @@ async fn forged_signature_with_the_published_kid_is_refused() {
             &json!({"alg": alg, "kid": kc.key().kid()}),
             &claims(&kc, "n.1"),
         );
-        assert_eq!(
-            id_token::validate(&client, &token, &expected(&kc, "n.1"))
-                .await
-                .unwrap_err(),
-            TokenError::Signature(JwsError::AlgorithmNotAllowed),
-            "{alg}"
+        let error = validate(&client, &token).await.unwrap_err();
+        assert!(
+            matches!(
+                error,
+                TokenError::AlgorithmNotAllowed | TokenError::Malformed
+            ),
+            "{alg}: {error:?}"
         );
     }
 }

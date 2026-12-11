@@ -216,19 +216,13 @@ pub async fn start_login(
         LoginPurpose::StepUp => Purpose::StepUp,
         LoginPurpose::Reauth => Purpose::Reauth,
     };
-    let pre_session = cookie_value(&headers, PRE_SESSION_COOKIE);
     let force_login = cookie_value(&headers, FORCE_LOGIN_COOKIE).is_some();
     let LoginStart {
         authorize_url,
         pre_session_token,
         csrf_token,
     } = identity
-        .start(
-            purpose,
-            pre_session.as_deref(),
-            session.as_ref(),
-            force_login,
-        )
+        .start(purpose, session.as_ref(), force_login)
         .await?;
     let mut response = ApiJson(LoginStartResponse {
         authorize_url,
@@ -312,19 +306,12 @@ pub async fn switch_company(
     State(state): State<AppState>,
     MaybeSession(session): MaybeSession,
     meta: Meta,
-    headers: HeaderMap,
     ApiJson(request): ApiJson<SwitchRequest>,
 ) -> Result<Response, ApiError> {
     let identity = identity(&state)?;
     let session = session.ok_or_else(unauthenticated)?;
-    let pre_session = cookie_value(&headers, PRE_SESSION_COOKIE);
     let outcome = identity
-        .switch(
-            &session,
-            TenantId::from_uuid(request.tenant_id),
-            pre_session.as_deref(),
-            info(&meta),
-        )
+        .switch(&session, TenantId::from_uuid(request.tenant_id), info(&meta))
         .await?;
     Ok(outcome_response(outcome))
 }
@@ -335,7 +322,7 @@ pub async fn switch_company(
     tag = "auth",
     operation_id = "logout",
     responses(
-        (status = 204, description = "Signed out: the session is ended and its cookie cleared."),
+        (status = 204, description = "Signed out: the session is ended and its cookie cleared. Also 204 when the session had already ended (idle, expired, revoked): the cookie is cleared and the next sign-in from this browser asks for credentials."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -345,8 +332,11 @@ pub async fn logout(
     meta: Meta,
 ) -> Result<Response, ApiError> {
     let identity = identity(&state)?;
-    let session = session.ok_or_else(unauthenticated)?;
-    let keycloak_session_ended = identity.logout(&session, info(&meta)).await?;
+    let keycloak_session_ended = match session {
+        Some(session) => identity.logout(&session, info(&meta)).await?,
+        // Nothing of ours to end; the Keycloak session may still be alive.
+        None => false,
+    };
     let mut response = StatusCode::NO_CONTENT.into_response();
     clear_cookie(&mut response, SESSION_COOKIE);
     if !keycloak_session_ended {

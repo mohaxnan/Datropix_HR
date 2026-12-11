@@ -3,10 +3,11 @@
 //! every documented route.
 
 use std::any::Any;
+use std::net::SocketAddr;
 use std::time::Instant;
 
 use axum::Router;
-use axum::extract::{MatchedPath, Request, State};
+use axum::extract::{ConnectInfo, MatchedPath, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -86,7 +87,10 @@ pub const PRE_SESSION_ROUTES: [&str; 2] = ["/v1/auth/login", "/v1/auth/callback"
 ///
 /// A request without our cookies cannot be a cross-site forgery of a signed-in user, so it passes
 /// unchanged (and is unauthenticated). Without sign-in configured the layer does nothing.
-pub async fn session(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+///
+/// Also: the pre-session routes are rate limited per source ([`crate::throttle`], 429), and every
+/// `/v1/auth/*` answer carries `Cache-Control: no-store` (it may carry a CSRF token).
+pub async fn session(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let Some(identity) = state.identity.clone() else {
         return next.run(request).await;
     };
@@ -95,7 +99,38 @@ pub async fn session(State(state): State<AppState>, mut request: Request, next: 
         .get::<MatchedPath>()
         .map(|path| path.as_str().to_owned())
         .unwrap_or_default();
-    let pre_session_route = PRE_SESSION_ROUTES.contains(&route.as_str());
+    let mut response = guarded(&state, &identity, &route, request, next).await;
+    if route.starts_with("/v1/auth/") {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
+}
+
+async fn guarded(
+    state: &AppState,
+    identity: &identity::Identity,
+    route: &str,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let pre_session_route = PRE_SESSION_ROUTES.contains(&route);
+    if pre_session_route {
+        let peer = request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ConnectInfo(address)| address.ip());
+        if !state.sign_in_throttle.allow(peer, request.headers()) {
+            // The address is personal data: not logged.
+            tracing::warn!(route = %route, "sign-in request refused: rate limit");
+            return ApiError(AppError::new(
+                ErrorCode::RateLimited,
+                "Too many sign-in attempts. Wait a minute and try again.",
+            ))
+            .into_response();
+        }
+    }
     let headers = request.headers();
     let session_token = cookie_value(headers, identity::SESSION_COOKIE);
     let has_our_cookie =

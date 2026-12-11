@@ -32,6 +32,7 @@ use utoipa_axum::routes;
 
 use crate::error::{self, ApiError};
 use crate::openapi::{self, ApiDoc};
+use crate::throttle::SignInThrottle;
 
 /// Shared state every handler can extract with `State<AppState>`.
 #[derive(Clone)]
@@ -46,6 +47,8 @@ pub struct AppState {
     pub registry: Registry,
     /// Sign-in and sessions (ADR-0017). `None` = not configured: nobody can sign in.
     pub identity: Option<Arc<Identity>>,
+    /// Per-source limit of the anonymous sign-in routes.
+    pub sign_in_throttle: SignInThrottle,
 }
 
 /// The permission declarations of every module the api serves. A new module adds its
@@ -100,8 +103,18 @@ pub fn router_with_access(database: Database, access: Arc<dyn AccessControl>) ->
 }
 
 /// [`router`] with sign-in (Keycloak) configured.
-pub fn router_with_identity(database: Database, identity: Arc<Identity>) -> Router {
-    finish_with(documented(), database, Arc::new(RoleAccess), Some(identity))
+pub fn router_with_identity(
+    database: Database,
+    identity: Arc<Identity>,
+    throttle: SignInThrottle,
+) -> Router {
+    finish_with(
+        documented(),
+        database,
+        Arc::new(RoleAccess),
+        Some(identity),
+        throttle,
+    )
 }
 
 /// Turns documented routes into the served router (role-based permission check); see
@@ -120,7 +133,7 @@ pub fn finish_with_access(
     database: Database,
     access: Arc<dyn AccessControl>,
 ) -> Router {
-    finish_with(routes, database, access, None)
+    finish_with(routes, database, access, None, SignInThrottle::new(0))
 }
 
 /// [`finish_with_access`] with sign-in configured: the session layer
@@ -131,6 +144,7 @@ pub fn finish_with(
     database: Database,
     access: Arc<dyn AccessControl>,
     identity: Option<Arc<Identity>>,
+    sign_in_throttle: SignInThrottle,
 ) -> Router {
     let (router, document) = routes.split_for_parts();
     let operations = Arc::new(DocumentedOperations::of(&document));
@@ -140,6 +154,7 @@ pub fn finish_with(
         access,
         registry: PERMISSION_REGISTRY,
         identity,
+        sign_in_throttle,
     };
     router
         // Inner: runs after the documented-route guard, with the matched route known.

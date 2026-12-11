@@ -214,7 +214,9 @@ export interface paths {
          *     web origin (else 403). Stores a single-use login state (10 minutes) bound to the pre-session
          *     cookie, which this response sets. Send the browser to `authorize_url`; Keycloak returns it to the
          *     web callback route with `code` and `state`, which the web app POSTs to `/v1/auth/callback`.
-         *     `REAUTH` always asks Keycloak for the credentials again (`prompt=login`, `max_age=0`).
+         *     `REAUTH`, and `LOGIN` without a live session, always ask Keycloak for the credentials again
+         *     (`prompt=login`, `max_age=0`). Every call issues a new pre-session cookie. Rate limited per
+         *     source together with `/v1/auth/callback` (429 RATE_LIMITED). Answers are `Cache-Control: no-store`.
          */
         post: operations["startLogin"];
         delete?: never;
@@ -234,10 +236,12 @@ export interface paths {
         put?: never;
         /**
          * Sign out.
-         * @description Needs a session, its CSRF token and `Origin`. Ends the session and clears its cookie; the
-         *     Keycloak session is ended server-side when possible, otherwise the next sign-in from this
-         *     browser asks for the credentials again. Audited (`identity.session.revoke`). The web app then
-         *     shows its own signed-out page (never Keycloak's logout page).
+         * @description Needs its CSRF token and `Origin` when the browser still holds a session cookie. Ends the
+         *     session and clears its cookie; the Keycloak session is ended server-side when possible,
+         *     otherwise the next sign-in from this browser asks for the credentials again. Audited
+         *     (`identity.session.revoke`, written together with the revoke). A session that had already
+         *     ended (idle, expired, revoked) also gets 204: the cookie is cleared and the next sign-in asks
+         *     for credentials. The web app then shows its own signed-out page (never Keycloak's logout page).
          */
         post: operations["logout"];
         delete?: never;
@@ -1186,7 +1190,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Signed out: the session is ended and its cookie cleared. */
+            /** @description Signed out: the session is ended and its cookie cleared. Also 204 when the session had already ended (idle, expired, revoked): the cookie is cleared and the next sign-in from this browser asks for credentials. */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -9,6 +9,7 @@ pub mod middleware;
 pub mod openapi;
 pub mod routes;
 pub mod server;
+pub mod throttle;
 
 use axum::Router;
 use db::Database;
@@ -19,12 +20,14 @@ pub fn build_router(database: Database) -> Router {
     middleware::apply(routes::router(database))
 }
 
-/// [`build_router`] with sign-in (Keycloak, ADR-0017) configured.
+/// [`build_router`] with sign-in (Keycloak, ADR-0017) configured; `throttle` limits the anonymous
+/// sign-in routes per source.
 pub fn build_router_with_identity(
     database: Database,
     identity: std::sync::Arc<identity::Identity>,
+    throttle: throttle::SignInThrottle,
 ) -> Router {
-    middleware::apply(routes::router_with_identity(database, identity))
+    middleware::apply(routes::router_with_identity(database, identity, throttle))
 }
 
 /// [`build_router`] with another permission check than the role-based default

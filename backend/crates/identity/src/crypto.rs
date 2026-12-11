@@ -1,4 +1,4 @@
-//! Random tokens, SHA-256, PKCE and the CSRF token derivation.
+//! Random tokens, SHA-256 and the CSRF token derivation (PKCE is done by `openidconnect`).
 //!
 //! Tokens are 256-bit (AC-S2, T-0040 G7) from the OS CSPRNG, base64url without padding (43 chars).
 //! The database only ever sees their SHA-256.
@@ -29,11 +29,6 @@ pub fn sha256(input: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     out.copy_from_slice(digest::digest(&digest::SHA256, input).as_ref());
     out
-}
-
-/// RFC 7636 S256 code challenge of `verifier`.
-pub fn pkce_challenge(verifier: &str) -> String {
-    URL_SAFE_NO_PAD.encode(sha256(verifier.as_bytes()))
 }
 
 /// The CSRF token that belongs to a cookie token (session or pre-session): SHA-256 over a fixed
@@ -82,14 +77,6 @@ mod tests {
         assert!(is_token_shape(&a));
         assert_ne!(a, b);
         assert_eq!(URL_SAFE_NO_PAD.decode(&a).unwrap().len(), 32);
-    }
-
-    #[test]
-    fn pkce_matches_rfc7636_appendix_b() {
-        assert_eq!(
-            pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
-            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-        );
     }
 
     #[test]

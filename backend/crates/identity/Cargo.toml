@@ -21,6 +21,7 @@ base64 = "0.22.1"
 chrono = { workspace = true }
 db = { workspace = true }
 kernel = { workspace = true }
+openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls"] }
 # HTTPS client for the Keycloak token, JWKS and Admin API calls (ADR-0017 D2.1). rustls on ring,
 # the TLS stack sqlx already uses; no system OpenSSL.
 reqwest = { version = "0.12.24", default-features = false, features = ["rustls-tls", "json"] }

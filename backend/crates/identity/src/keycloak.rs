@@ -1,17 +1,29 @@
-//! The outbound calls to Keycloak: code exchange, realm JWKS, Admin API session delete.
+//! The outbound calls to Keycloak, through the `openidconnect` crate: authorize URL, code
+//! exchange (PKCE S256), realm JWKS, and the Admin API session delete (plain HTTPS).
 //!
-//! Every URL comes from [`IdentityConfig`] (ADR-0017 D2.1, AC-I5); redirects are never followed;
-//! response bodies are never logged (they hold tokens). Errors carry only a kind and an HTTP status.
+//! Every URL comes from [`IdentityConfig`] (ADR-0017 D2.1, AC-I5; no discovery document);
+//! redirects are never followed; response bodies are never logged (they hold tokens). Errors carry
+//! only a kind and an HTTP status.
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
-use tokio::sync::Mutex;
+use openidconnect::core::{
+    CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreErrorResponseType,
+    CoreGenderClaim, CoreJsonWebKey, CoreJsonWebKeySet, CoreJweContentEncryptionAlgorithm,
+    CoreJwsSigningAlgorithm, CoreRevocableToken, CoreRevocationErrorResponse,
+    CoreTokenIntrospectionResponse, CoreTokenType,
+};
+use openidconnect::{
+    AdditionalClaims, AuthUrl, AuthenticationContextClass, AuthorizationCode, Client, ClientId,
+    ClientSecret, CsrfToken, EmptyExtraTokenFields, EndpointNotSet, EndpointSet, IdToken,
+    IdTokenFields, IssuerUrl, JsonWebKeySetUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, RequestTokenError, StandardErrorResponse,
+    StandardTokenResponse, TokenResponse, TokenUrl,
+};
+use serde::{Deserialize, Serialize};
 
 use crate::config::{ClientCredentials, IdentityConfig};
-use crate::jws::Jwk;
 
 /// Timeout of one Keycloak call.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -31,30 +43,85 @@ pub enum KeycloakError {
     BadResponse,
 }
 
+/// The Keycloak claims beyond the OIDC standard ones that we read (D2.2).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KeycloakClaims {
+    /// Keycloak user-session id (back-channel logout and Admin API logout).
+    pub sid: Option<String>,
+    /// Alias of the customer IdP that brokered the login, if any (D4.3).
+    pub identity_provider: Option<String>,
+    /// Not-before (seconds since the epoch); not an OIDC ID-token claim, checked when present.
+    pub nbf: Option<i64>,
+}
+
+impl AdditionalClaims for KeycloakClaims {}
+
+/// An ID token of the realm (signature not verified yet).
+pub type KeycloakIdToken = IdToken<
+    KeycloakClaims,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJwsSigningAlgorithm,
+>;
+
+type TokenAnswer = StandardTokenResponse<
+    IdTokenFields<
+        KeycloakClaims,
+        EmptyExtraTokenFields,
+        CoreGenderClaim,
+        CoreJweContentEncryptionAlgorithm,
+        CoreJwsSigningAlgorithm,
+    >,
+    CoreTokenType,
+>;
+
+/// An OIDC client with the authorize and token endpoints set.
+type OidcClient = Client<
+    KeycloakClaims,
+    CoreAuthDisplay,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJsonWebKey,
+    CoreAuthPrompt,
+    StandardErrorResponse<CoreErrorResponseType>,
+    TokenAnswer,
+    CoreTokenIntrospectionResponse,
+    CoreRevocableToken,
+    CoreRevocationErrorResponse,
+    EndpointSet,
+    EndpointNotSet,
+    EndpointNotSet,
+    EndpointNotSet,
+    EndpointSet,
+    EndpointNotSet,
+>;
+
+/// What one authorize URL asks Keycloak for.
+pub struct AuthorizeRequest<'a> {
+    pub state: &'a str,
+    pub nonce: &'a str,
+    pub code_verifier: &'a str,
+    pub acr: &'a str,
+    pub max_age: Duration,
+    pub prompt_login: bool,
+}
+
 /// HTTP client for one realm.
 pub struct Keycloak {
     http: reqwest::Client,
     config: Arc<IdentityConfig>,
+    login: OidcClient,
+    provisioning: OidcClient,
+    issuer: IssuerUrl,
+    jwks_url: JsonWebKeySetUrl,
     jwks: Mutex<JwksCache>,
-    admin_token: Mutex<Option<(String, Instant)>>,
+    admin_token: tokio::sync::Mutex<Option<(String, Instant)>>,
 }
 
 #[derive(Default)]
 struct JwksCache {
-    keys: HashMap<String, Jwk>,
+    keys: CoreJsonWebKeySet,
     fetched_at: Option<Instant>,
-}
-
-#[derive(Deserialize)]
-struct TokenResponse {
-    id_token: Option<String>,
-    access_token: Option<String>,
-    expires_in: Option<u64>,
-}
-
-#[derive(Deserialize)]
-struct JwkSet {
-    keys: Vec<Jwk>,
 }
 
 impl Keycloak {
@@ -65,12 +132,66 @@ impl Keycloak {
             .https_only(config.issuer.scheme() == "https")
             .build()
             .map_err(|_| KeycloakError::Unreachable)?;
+        let bad = |_| KeycloakError::BadResponse;
+        let issuer = IssuerUrl::new(config.issuer_str().to_owned()).map_err(bad)?;
+        let auth_url = AuthUrl::from_url(config.oidc_endpoint("auth"));
+        let token_url = TokenUrl::from_url(config.oidc_endpoint("token"));
+        let redirect = RedirectUrl::from_url(config.redirect_uri.clone());
+        let client = |credentials: &ClientCredentials| {
+            Client::new(
+                ClientId::new(credentials.client_id.clone()),
+                issuer.clone(),
+                CoreJsonWebKeySet::default(),
+            )
+            .set_client_secret(ClientSecret::new(
+                credentials.client_secret.expose().to_owned(),
+            ))
+            .set_auth_uri(auth_url.clone())
+            .set_token_uri(token_url.clone())
+            .set_redirect_uri(redirect.clone())
+        };
         Ok(Keycloak {
+            login: client(&config.login_client),
+            provisioning: client(&config.provisioning_client),
+            jwks_url: JsonWebKeySetUrl::from_url(config.oidc_endpoint("certs")),
+            issuer,
             http,
             config,
             jwks: Mutex::new(JwksCache::default()),
-            admin_token: Mutex::new(None),
+            admin_token: tokio::sync::Mutex::new(None),
         })
+    }
+
+    pub fn issuer(&self) -> &IssuerUrl {
+        &self.issuer
+    }
+
+    pub fn client_id(&self) -> &str {
+        &self.config.login_client.client_id
+    }
+
+    /// The Keycloak authorize URL (code flow, PKCE S256, `acr_values`, `max_age`, optional
+    /// `prompt=login`).
+    pub fn authorize_url(&self, request: &AuthorizeRequest<'_>) -> String {
+        let state = request.state.to_owned();
+        let nonce = request.nonce.to_owned();
+        let challenge = PkceCodeChallenge::from_code_verifier_sha256(&PkceCodeVerifier::new(
+            request.code_verifier.to_owned(),
+        ));
+        let mut authorize = self
+            .login
+            .authorize_url(
+                CoreAuthenticationFlow::AuthorizationCode,
+                move || CsrfToken::new(state),
+                move || Nonce::new(nonce),
+            )
+            .set_pkce_challenge(challenge)
+            .add_auth_context_value(AuthenticationContextClass::new(request.acr.to_owned()))
+            .set_max_age(request.max_age);
+        if request.prompt_login {
+            authorize = authorize.add_prompt(CoreAuthPrompt::Login);
+        }
+        authorize.url().0.into()
     }
 
     /// Authorization code → ID token (the access token in the answer is dropped unread, D2.2).
@@ -78,48 +199,55 @@ impl Keycloak {
         &self,
         code: &str,
         code_verifier: &str,
-    ) -> Result<String, KeycloakError> {
-        let client = &self.config.login_client;
-        let form = [
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("redirect_uri", self.config.redirect_uri.as_str()),
-            ("code_verifier", code_verifier),
-            ("client_id", client.client_id.as_str()),
-        ];
-        let response = self.token_request(client, &form).await?;
-        response.id_token.ok_or(KeycloakError::BadResponse)
+    ) -> Result<KeycloakIdToken, KeycloakError> {
+        let answer = self
+            .login
+            .exchange_code(AuthorizationCode::new(code.to_owned()))
+            .set_pkce_verifier(PkceCodeVerifier::new(code_verifier.to_owned()))
+            .request_async(&self.http)
+            .await
+            .map_err(token_error)?;
+        answer
+            .id_token()
+            .cloned()
+            .ok_or(KeycloakError::BadResponse)
     }
 
-    /// The realm key for `kid`. A miss refetches the JWKS, at most once per
-    /// [`JWKS_REFRESH_INTERVAL`]; otherwise it answers `None`.
-    pub async fn signing_key(&self, kid: &str) -> Result<Option<Jwk>, KeycloakError> {
-        let mut cache = self.jwks.lock().await;
-        if let Some(key) = cache.keys.get(kid) {
-            return Ok(Some(key.clone()));
-        }
-        if cache
-            .fetched_at
-            .is_some_and(|at| at.elapsed() < JWKS_REFRESH_INTERVAL)
+    /// The cached realm keys (empty before the first fetch).
+    pub fn cached_keys(&self) -> CoreJsonWebKeySet {
+        self.jwks
+            .lock()
+            .map(|cache| cache.keys.clone())
+            .unwrap_or_default()
+    }
+
+    /// Refetches the JWKS after a key miss, at most once per [`JWKS_REFRESH_INTERVAL`] (`None` =
+    /// not allowed yet). The lock is not held during the call.
+    pub async fn refresh_keys(&self) -> Result<Option<CoreJsonWebKeySet>, KeycloakError> {
         {
-            return Ok(None);
+            let mut cache = self.jwks.lock().map_err(|_| KeycloakError::BadResponse)?;
+            if cache
+                .fetched_at
+                .is_some_and(|at| at.elapsed() < JWKS_REFRESH_INTERVAL)
+            {
+                return Ok(None);
+            }
+            // Counted before the call: a failing Keycloak is not retried faster either.
+            cache.fetched_at = Some(Instant::now());
         }
-        // Counted before the call: a failing Keycloak is not retried faster either.
-        cache.fetched_at = Some(Instant::now());
-        let url = self.config.oidc_endpoint("certs");
-        let response = self
-            .http
-            .get(url)
-            .send()
+        let keys = CoreJsonWebKeySet::fetch_async(&self.jwks_url, &self.http)
             .await
-            .map_err(|_| KeycloakError::Unreachable)?;
-        let set: JwkSet = json(response).await?;
-        cache.keys = set
-            .keys
-            .into_iter()
-            .filter_map(|key| key.kid.clone().map(|kid| (kid, key)))
-            .collect();
-        Ok(cache.keys.get(kid).cloned())
+            .map_err(|error| match error {
+                openidconnect::DiscoveryError::Request(_) => KeycloakError::Unreachable,
+                openidconnect::DiscoveryError::Response(status, ..) => {
+                    KeycloakError::Status(status.as_u16())
+                }
+                _ => KeycloakError::BadResponse,
+            })?;
+        if let Ok(mut cache) = self.jwks.lock() {
+            cache.keys = keys.clone();
+        }
+        Ok(Some(keys))
     }
 
     /// Ends one Keycloak user session through the Admin API (D2.10). An already gone session
@@ -159,45 +287,31 @@ impl Keycloak {
         {
             return Ok(token.clone());
         }
-        let client = &self.config.provisioning_client;
-        let form = [
-            ("grant_type", "client_credentials"),
-            ("client_id", client.client_id.as_str()),
-        ];
-        let response = self.token_request(client, &form).await?;
-        let token = response.access_token.ok_or(KeycloakError::BadResponse)?;
-        let lifetime = Duration::from_secs(response.expires_in.unwrap_or(60));
+        let answer = self
+            .provisioning
+            .exchange_client_credentials()
+            .request_async(&self.http)
+            .await
+            .map_err(token_error)?;
+        let token = answer.access_token().secret().clone();
+        let lifetime = answer.expires_in().unwrap_or(Duration::from_secs(60));
         let valid_until = Instant::now() + lifetime.saturating_sub(ADMIN_TOKEN_MARGIN);
         *cached = Some((token.clone(), valid_until));
         Ok(token)
     }
-
-    async fn token_request(
-        &self,
-        client: &ClientCredentials,
-        form: &[(&str, &str)],
-    ) -> Result<TokenResponse, KeycloakError> {
-        let response = self
-            .http
-            .post(self.config.oidc_endpoint("token"))
-            .basic_auth(&client.client_id, Some(client.client_secret.expose()))
-            .form(form)
-            .send()
-            .await
-            .map_err(|_| KeycloakError::Unreachable)?;
-        json(response).await
-    }
 }
 
-async fn json<T: serde::de::DeserializeOwned>(
-    response: reqwest::Response,
-) -> Result<T, KeycloakError> {
-    let status = response.status();
-    if !status.is_success() {
-        return Err(KeycloakError::Status(status.as_u16()));
+/// A token-endpoint failure as a kind: an OAuth error answer is the client's problem
+/// (`invalid_client` → 401, anything else → 400), a transport failure is `Unreachable`.
+fn token_error<E: std::error::Error + 'static>(
+    error: RequestTokenError<E, StandardErrorResponse<CoreErrorResponseType>>,
+) -> KeycloakError {
+    match error {
+        RequestTokenError::ServerResponse(answer) => match answer.error() {
+            CoreErrorResponseType::InvalidClient => KeycloakError::Status(401),
+            _ => KeycloakError::Status(400),
+        },
+        RequestTokenError::Request(_) => KeycloakError::Unreachable,
+        RequestTokenError::Parse(..) | RequestTokenError::Other(_) => KeycloakError::BadResponse,
     }
-    response
-        .json()
-        .await
-        .map_err(|_| KeycloakError::BadResponse)
 }

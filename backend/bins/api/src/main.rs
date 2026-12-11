@@ -40,9 +40,11 @@ async fn main() -> ExitCode {
         Some(identity_config) => {
             let clock: Arc<dyn kernel::Clock> = Arc::new(kernel::SystemClock);
             match identity::Identity::new(identity_config, database.clone(), clock) {
-                Ok(identity) => {
-                    api::build_router_with_identity(database.clone(), Arc::new(identity))
-                }
+                Ok(identity) => api::build_router_with_identity(
+                    database.clone(),
+                    Arc::new(identity),
+                    api::throttle::SignInThrottle::new(config.trusted_proxy_hops),
+                ),
                 Err(error) => {
                     tracing::error!(%error, "cannot build the Keycloak client");
                     return ExitCode::FAILURE;

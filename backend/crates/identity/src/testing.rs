@@ -18,12 +18,11 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+use openidconnect::{PkceCodeChallenge, PkceCodeVerifier};
 use serde_json::{Value, json};
 use url::Url;
 
 use crate::config::{ClientCredentials, IdentityConfig, Secret};
-use crate::crypto::pkce_challenge;
-use crate::jws::Jwk;
 
 pub const REALM: &str = "datropix";
 pub const LOGIN_CLIENT: &str = "datropix-api";
@@ -55,19 +54,14 @@ impl SigningKey {
         &self.kid
     }
 
-    pub fn jwk(&self) -> Jwk {
+    /// The public key as a JWK (JSON, as Keycloak publishes it).
+    pub fn jwk(&self) -> Value {
         let point = self.pair.public_key().as_ref();
-        Jwk {
-            kid: Some(self.kid.clone()),
-            kty: "EC".into(),
-            alg: Some("ES256".into()),
-            key_use: Some("sig".into()),
-            n: None,
-            e: None,
-            crv: Some("P-256".into()),
-            x: Some(URL_SAFE_NO_PAD.encode(&point[1..33])),
-            y: Some(URL_SAFE_NO_PAD.encode(&point[33..65])),
-        }
+        json!({
+            "kid": self.kid, "kty": "EC", "alg": "ES256", "use": "sig", "crv": "P-256",
+            "x": URL_SAFE_NO_PAD.encode(&point[1..33]),
+            "y": URL_SAFE_NO_PAD.encode(&point[33..65]),
+        })
     }
 
     pub fn sign(&self, claims: &Value) -> String {
@@ -135,7 +129,7 @@ pub struct FakeKeycloak {
     pub issuer: Url,
     key: SigningKey,
     state: Arc<Mutex<FakeState>>,
-    jwks: Arc<Mutex<Vec<Jwk>>>,
+    jwks: Arc<Mutex<Vec<Value>>>,
 }
 
 impl FakeKeycloak {
@@ -182,7 +176,7 @@ impl FakeKeycloak {
     }
 
     /// Replaces the published keys (key rotation tests).
-    pub fn publish_keys(&self, keys: Vec<Jwk>) {
+    pub fn publish_keys(&self, keys: Vec<Value>) {
         *self.jwks.lock().unwrap() = keys;
     }
 
@@ -262,7 +256,7 @@ pub fn query(url: &str) -> HashMap<String, String> {
 #[derive(Clone)]
 struct Shared {
     state: Arc<Mutex<FakeState>>,
-    jwks: Arc<Mutex<Vec<Jwk>>>,
+    jwks: Arc<Mutex<Vec<Value>>>,
 }
 
 #[allow(clippy::disallowed_methods)] // A fake server, not the api: no OpenAPI registration.
@@ -286,25 +280,27 @@ fn router(shared: Shared) -> Router {
 
 async fn certs(State(shared): State<Shared>) -> Response {
     shared.state.lock().unwrap().jwks_fetches += 1;
-    let keys: Vec<Value> = shared
-        .jwks
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|k| {
-            json!({"kid": k.kid, "kty": k.kty, "alg": k.alg, "use": k.key_use,
-                   "crv": k.crv, "x": k.x, "y": k.y})
-        })
-        .collect();
+    let keys = shared.jwks.lock().unwrap().clone();
     axum::Json(json!({ "keys": keys })).into_response()
 }
 
+/// `client_secret_basic`: both parts are form-urlencoded before base64 (RFC 6749 §2.3.1).
 fn basic_client(headers: &HeaderMap) -> Option<(String, String)> {
     let value = headers.get("authorization")?.to_str().ok()?;
     let decoded = STANDARD.decode(value.strip_prefix("Basic ")?).ok()?;
     let text = String::from_utf8(decoded).ok()?;
     let (id, secret) = text.split_once(':')?;
-    Some((id.to_owned(), secret.to_owned()))
+    let unescape = |part: &str| {
+        url::form_urlencoded::parse(format!("x={part}").as_bytes())
+            .next()
+            .map(|(_, value)| value.into_owned())
+    };
+    Some((unescape(id)?, unescape(secret)?))
+}
+
+/// An OAuth error answer, as Keycloak sends it.
+fn oauth_error(status: StatusCode, error: &str) -> Response {
+    (status, axum::Json(json!({ "error": error }))).into_response()
 }
 
 async fn token(
@@ -317,22 +313,24 @@ async fn token(
     match form.get("grant_type").map(String::as_str) {
         Some("authorization_code") => {
             if client != Some((LOGIN_CLIENT.into(), LOGIN_SECRET.into())) {
-                return StatusCode::UNAUTHORIZED.into_response();
+                return oauth_error(StatusCode::UNAUTHORIZED, "invalid_client");
             }
             if form.get("redirect_uri").map(String::as_str) != Some(REDIRECT_URI) {
-                return StatusCode::BAD_REQUEST.into_response();
+                return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant");
             }
             let pending = form
                 .get("code")
                 .and_then(|code| shared.state.lock().unwrap().codes.remove(code));
             let Some(pending) = pending else {
-                return StatusCode::BAD_REQUEST.into_response();
+                return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant");
             };
-            let verifier_ok = form
-                .get("code_verifier")
-                .is_some_and(|v| pkce_challenge(v) == pending.challenge);
+            let verifier_ok = form.get("code_verifier").is_some_and(|v| {
+                PkceCodeChallenge::from_code_verifier_sha256(&PkceCodeVerifier::new(v.clone()))
+                    .as_str()
+                    == pending.challenge
+            });
             if !verifier_ok {
-                return StatusCode::BAD_REQUEST.into_response();
+                return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant");
             }
             axum::Json(json!({
                 "id_token": pending.id_token,
@@ -344,13 +342,17 @@ async fn token(
         }
         Some("client_credentials") => {
             if client != Some((PROVISIONING_CLIENT.into(), PROVISIONING_SECRET.into())) {
-                return StatusCode::UNAUTHORIZED.into_response();
+                return oauth_error(StatusCode::UNAUTHORIZED, "invalid_client");
             }
             shared.state.lock().unwrap().admin_tokens_issued += 1;
-            axum::Json(json!({"access_token": "synthetic-admin-token", "expires_in": 300}))
-                .into_response()
+            axum::Json(json!({
+                "access_token": "synthetic-admin-token",
+                "token_type": "Bearer",
+                "expires_in": 300,
+            }))
+            .into_response()
         }
-        _ => StatusCode::BAD_REQUEST.into_response(),
+        _ => oauth_error(StatusCode::BAD_REQUEST, "unsupported_grant_type"),
     }
 }
 

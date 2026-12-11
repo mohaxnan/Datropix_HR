@@ -30,13 +30,28 @@ pub struct ApiConfig {
     /// 401 and `/v1/auth/*` answers 503; `main` logs a warning outside `local`/`test`). The deploy
     /// IaC adds the variables (claude-devops follow-up). `Debug` redacts secrets.
     pub identity: Option<IdentityConfig>,
+    /// How many proxies of ours stand in front of the api (`API_TRUSTED_PROXY_HOPS`, 0–3): 0 =
+    /// the TCP peer is the client; 1 = behind the AWS ALB (client = right-most
+    /// `X-Forwarded-For` entry). Used for the per-source sign-in rate limit.
+    pub trusted_proxy_hops: usize,
 }
+
+/// Name of the variable holding [`ApiConfig::trusted_proxy_hops`].
+pub const TRUSTED_PROXY_HOPS_VAR: &str = "API_TRUSTED_PROXY_HOPS";
 
 impl ApiConfig {
     pub fn from_env(env: &impl EnvSource) -> Result<Self, ConfigError> {
+        let trusted_proxy_hops: usize = read_or(env, TRUSTED_PROXY_HOPS_VAR, 0)?;
+        if trusted_proxy_hops > 3 {
+            return Err(ConfigError {
+                name: TRUSTED_PROXY_HOPS_VAR,
+                reason: "must be between 0 and 3",
+            });
+        }
         Ok(ApiConfig {
             runtime: RuntimeConfig::from_env(env)?,
             identity: identity_from_env(env)?,
+            trusted_proxy_hops,
             bind_addr: read_or(
                 env,
                 "API_BIND_ADDR",

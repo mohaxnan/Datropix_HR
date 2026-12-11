@@ -45,7 +45,11 @@ async fn sign_in_logs_no_secret_and_no_email() {
     let kc = FakeKeycloak::start().await;
     let identity =
         Identity::new(kc.config(), db.app_user().clone(), Arc::new(SystemClock)).unwrap();
-    let app = api::build_router_with_identity(db.app_user().clone(), Arc::new(identity));
+    let app = api::build_router_with_identity(
+        db.app_user().clone(),
+        Arc::new(identity),
+        api::throttle::SignInThrottle::new(0),
+    );
     let tenant = access::testing::tenant_with_roles(
         db.migrator(),
         db.app_user(),

@@ -416,6 +416,20 @@ impl Store {
         Ok(None)
     }
 
+    /// [`Self::revoke_session`] inside a tenant transaction, so the revoke and its audit row
+    /// commit together (logout).
+    pub async fn revoke_session_in(
+        tx: &mut TenantTx,
+        token_hash: &[u8; 32],
+    ) -> Result<Option<String>, AppError> {
+        sqlx::query("SELECT auth_revoke_session($1)")
+            .bind(token_hash.as_slice())
+            .execute(&mut **tx)
+            .await
+            .map_err(db_error("auth_revoke_session"))?;
+        Ok(None)
+    }
+
     /// Writes one pre-tenant security event. Failure is logged, never fatal for the request: the
     /// event is evidence, not a gate.
     pub async fn security_event(

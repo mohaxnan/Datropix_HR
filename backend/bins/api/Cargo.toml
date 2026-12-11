@@ -21,6 +21,7 @@ access = { workspace = true, features = ["openapi"] }
 audit = { workspace = true, features = ["openapi"] }
 axum = { workspace = true }
 db = { workspace = true }
+governor = "0.10"
 identity = { path = "../../crates/identity", features = ["openapi"] }
 kernel = { workspace = true, features = ["openapi"] }
 runtime = { workspace = true }

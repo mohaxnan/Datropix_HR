@@ -10,6 +10,7 @@ mod common;
 use std::sync::Arc;
 
 use access::{DefaultRole, Principal};
+use api::throttle::SignInThrottle;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, Response, StatusCode, header};
@@ -27,12 +28,23 @@ struct Env {
 }
 
 impl Env {
+    /// In-process requests have no TCP peer: they all share one rate-limit key, so the normal
+    /// tests get a budget they never reach (the limit has its own test).
     async fn new() -> Self {
+        Self::with_throttle(SignInThrottle::with_quota(
+            std::num::NonZeroU32::new(10_000).unwrap(),
+            std::time::Duration::from_millis(1),
+            0,
+        ))
+        .await
+    }
+
+    async fn with_throttle(throttle: SignInThrottle) -> Self {
         let db = TestDb::create().await;
         let kc = FakeKeycloak::start().await;
         let identity =
             Identity::new(kc.config(), db.app_user().clone(), Arc::new(SystemClock)).unwrap();
-        let app = api::build_router_with_identity(db.app_user().clone(), Arc::new(identity));
+        let app = api::build_router_with_identity(db.app_user().clone(), Arc::new(identity), throttle);
         Env { db, kc, app }
     }
 
@@ -246,12 +258,11 @@ async fn sign_in_session_and_logout() {
     let started = env.start("LOGIN", "").await;
     let params = query(&started.authorize_url);
     assert_eq!(params["acr_values"], "loa1");
-    assert_eq!(
-        params["max_age"], "86400",
-        "every authorize carries max_age (KC-3)"
-    );
+    // No session of ours: fresh credentials, never a silent Keycloak SSO answer (security B1).
+    assert_eq!(params["prompt"], "login");
+    assert_eq!(params["max_age"], "0");
     assert_eq!(params["scope"], "openid");
-    assert!(!params.contains_key("prompt"));
+    assert_eq!(params["code_challenge_method"], "S256");
     let pre_line = set_cookie_line(
         &env.call(post(
             "/v1/auth/login",
@@ -352,6 +363,26 @@ async fn sign_in_session_and_logout() {
         .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(env.live_sessions().await, 0);
+    // The revoke and its audit row commit together (QA m2).
+    assert_eq!(env.audited(tenant, "identity.session.revoke").await, 1);
+
+    // Logout with the now dead cookie: still 204, the cookie is cleared and the next sign-in
+    // asks for credentials (QA m3, security B1 minimum). No second audit row.
+    let response = env
+        .call(post(
+            "/v1/auth/logout",
+            json!({}),
+            &session_cookie(&token),
+            Some(&csrf),
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(set_cookie(&response, identity::SESSION_COOKIE).unwrap(), "");
+    assert_eq!(
+        set_cookie(&response, identity::FORCE_LOGIN_COOKIE).unwrap(),
+        "1"
+    );
+    assert_eq!(env.audited(tenant, "identity.session.revoke").await, 1);
 
     let started = env
         .start("LOGIN", &format!("{}=1", identity::FORCE_LOGIN_COOKIE))
@@ -866,6 +897,192 @@ async fn token_email_is_never_copied() {
         .unwrap();
     assert_ne!(email, "changed@example.test");
     assert_eq!(env.security_events("email_mismatch").await, 1);
+    env.db.drop_database().await;
+}
+
+/// The session's idle end as stored.
+async fn idle_expires_at(env: &Env) -> chrono::DateTime<chrono::Utc> {
+    sqlx::query_scalar("SELECT idle_expires_at FROM sessions WHERE revoked_at IS NULL")
+        .fetch_one(env.db.migrator())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn idle_timeout_is_extended_per_request_and_enforced() {
+    let env = Env::new().await;
+    let tenant = env.tenant().await;
+    env.member(tenant, DefaultRole::Employee, "kc-idle").await;
+    let (token, _) = env.sign_in(&FakeLogin::new("kc-idle", "loa1")).await;
+    let cookie = session_cookie(&token);
+
+    // QA M1 (AC N5): the last request was 2 min ago and the idle end is 1 min away. One
+    // authenticated request moves it forward by the tenant's idle timeout (default 30 min).
+    sqlx::query(
+        "UPDATE sessions SET last_seen_at = now() - interval '2 minutes', \
+         idle_expires_at = now() + interval '1 minute' WHERE revoked_at IS NULL",
+    )
+    .execute(env.db.migrator())
+    .await
+    .unwrap();
+    let before = idle_expires_at(&env).await;
+    let response = env.call(get_with("/v1/auth/session", &cookie)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let after = idle_expires_at(&env).await;
+    assert!(
+        (after - before).num_minutes() >= 25,
+        "the request must extend the idle end: {before} -> {after}"
+    );
+    let body = json_body(response).await;
+    let answered = chrono::DateTime::parse_from_rfc3339(body["idle_expires_at"].as_str().unwrap())
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    assert!((answered - after).num_seconds().abs() <= 1, "{answered} vs {after}");
+
+    // A live session may re-enter through Keycloak SSO (no forced prompt).
+    let started = env.start("LOGIN", &cookie).await;
+    assert!(!query(&started.authorize_url).contains_key("prompt"));
+
+    // Idle end passed: the cookie is dead.
+    sqlx::query("UPDATE sessions SET idle_expires_at = now() - interval '1 second'")
+        .execute(env.db.migrator())
+        .await
+        .unwrap();
+    let response = env.call(get_with("/v1/auth/session", &cookie)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    // Security B1: signing in again with that dead cookie must not be answered silently by the
+    // still-alive Keycloak SSO session — fresh credentials, max_age=0.
+    let started = env.start("LOGIN", &cookie).await;
+    let params = query(&started.authorize_url);
+    assert_eq!(params["prompt"], "login");
+    assert_eq!(params["max_age"], "0");
+    env.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn every_state_changing_route_needs_origin_and_csrf() {
+    let env = Env::new().await;
+    let tenant = env.tenant().await;
+    env.member(tenant, DefaultRole::Employee, "kc-routes").await;
+    let (token, _) = env.sign_in(&FakeLogin::new("kc-routes", "loa1")).await;
+    let cookie = session_cookie(&token);
+    let csrf = crypto::csrf_token_for(&token);
+
+    // QA m1: every documented operation that is not GET, read from the OpenAPI document.
+    let (_, document) = api::routes::documented().split_for_parts();
+    let operations = api::routes::DocumentedOperations::of(&document);
+    let mut checked = 0;
+    for (method, template) in operations.iter() {
+        if matches!(*method, axum::http::Method::GET | axum::http::Method::HEAD) {
+            continue;
+        }
+        // Path parameters filled with a random id (the refusal happens before any lookup).
+        let path: String = template
+            .split('/')
+            .map(|segment| {
+                if segment.starts_with('{') {
+                    uuid::Uuid::now_v7().to_string()
+                } else {
+                    segment.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        for (origin, csrf_header, case) in [
+            (Some(WEB_ORIGIN), None, "missing CSRF token"),
+            (None, Some(csrf.as_str()), "missing Origin"),
+            (
+                Some("https://evil.example"),
+                Some(csrf.as_str()),
+                "foreign Origin",
+            ),
+        ] {
+            // The pre-session routes check their own CSRF token (tested above): only the Origin
+            // rule of the session layer applies there.
+            if api::middleware::PRE_SESSION_ROUTES.contains(&template.as_str())
+                && origin == Some(WEB_ORIGIN)
+            {
+                continue;
+            }
+            let mut request = Request::builder()
+                .method(method.clone())
+                .uri(&path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, &cookie);
+            if let Some(origin) = origin {
+                request = request.header(header::ORIGIN, origin);
+            }
+            if let Some(value) = csrf_header {
+                request = request.header(identity::CSRF_HEADER, value);
+            }
+            let response = env
+                .call(request.body(Body::from("{}")).unwrap())
+                .await;
+            assert_eq!(
+                response.status(),
+                StatusCode::FORBIDDEN,
+                "{method} {template}: {case}"
+            );
+            assert_eq!(
+                json_body(response).await["error"]["message"],
+                "The request was refused.",
+                "{method} {template}: {case}"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked >= 20, "only {checked} checks ran");
+    assert_eq!(env.live_sessions().await, 1, "nothing was changed");
+    env.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn sign_in_routes_are_rate_limited_per_source() {
+    let env = Env::with_throttle(SignInThrottle::with_quota(
+        std::num::NonZeroU32::new(3).unwrap(),
+        std::time::Duration::from_secs(60),
+        0,
+    ))
+    .await;
+    for _ in 0..3 {
+        let response = env
+            .call(post("/v1/auth/login", json!({"purpose": "LOGIN"}), "", None))
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        // Security m1: no cache may keep an auth answer (it carries a CSRF token).
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM auth_login_states")
+        .fetch_one(env.db.migrator())
+        .await
+        .unwrap();
+    // Security G2: the fourth start from the same source writes nothing.
+    let response = env
+        .call(post("/v1/auth/login", json!({"purpose": "LOGIN"}), "", None))
+        .await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(json_body(response).await["error"]["code"], "RATE_LIMITED");
+    let response = env
+        .call(post(
+            "/v1/auth/callback",
+            json!({"code": "c", "state": "s"}),
+            "",
+            None,
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM auth_login_states")
+        .fetch_one(env.db.migrator())
+        .await
+        .unwrap();
+    assert_eq!(after, rows);
+    // Other routes are not limited.
+    let response = env
+        .call(get_with("/v1/auth/session", &session_cookie(&"a".repeat(43))))
+        .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     env.db.drop_database().await;
 }
 

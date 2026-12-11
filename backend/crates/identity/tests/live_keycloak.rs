@@ -7,7 +7,8 @@
 //!     --config 'env.LIVE_KC_ENV_FILE="<path of the stack .env holding KCT_ADMIN_PASSWORD>"'
 //!
 //! It creates a synthetic user through the master admin, signs in through the real login form
-//! (authorization code + PKCE S256, `acr_values=loa1`), exchanges the code with the crate's client,
+//! (the crate's authorize URL: code + PKCE S256, `acr_values=loa1`, `prompt=login`, `max_age=0`),
+//! exchanges the code with the crate's client,
 //! validates the RS256 ID token with the crate's checks, ends the Keycloak session through the
 //! provisioning client (Admin API, D2.10) and proves it is gone (KC-12, server side). The user is
 //! deleted at the end. The admin password is read from a file, never from the command line.
@@ -18,9 +19,9 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use identity::config::{ClientCredentials, IdentityConfig, Secret};
-use identity::crypto::{pkce_challenge, random_token};
+use identity::crypto::random_token;
 use identity::id_token::{self, Expected, Loa};
-use identity::keycloak::{Keycloak, KeycloakError};
+use identity::keycloak::{AuthorizeRequest, Keycloak, KeycloakError};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -166,26 +167,19 @@ async fn live_login_token_checks_and_admin_logout() {
         .unwrap()
         .to_owned();
 
-    // Authorize exactly as the crate does (code + PKCE S256, nonce, acr_values, max_age).
+    // The crate's own authorize URL for a login without a session of ours (code + PKCE S256,
+    // nonce, acr_values, prompt=login, max_age=0: security review B1).
     let state = random_token().unwrap();
     let nonce = format!("n.{}", random_token().unwrap());
     let verifier = random_token().unwrap();
-    let mut authorize = Url::parse(&format!(
-        "{base}/realms/datropix/protocol/openid-connect/auth"
-    ))
-    .unwrap();
-    authorize
-        .query_pairs_mut()
-        .append_pair("response_type", "code")
-        .append_pair("client_id", "datropix-api")
-        .append_pair("redirect_uri", REDIRECT_URI)
-        .append_pair("scope", "openid")
-        .append_pair("state", &state)
-        .append_pair("nonce", &nonce)
-        .append_pair("code_challenge", &pkce_challenge(&verifier))
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("acr_values", "loa1")
-        .append_pair("max_age", "86400");
+    let authorize = keycloak.authorize_url(&AuthorizeRequest {
+        state: &state,
+        nonce: &nonce,
+        code_verifier: &verifier,
+        acr: "loa1",
+        max_age: std::time::Duration::ZERO,
+        prompt_login: true,
+    });
     let mut jar = HashMap::new();
     let page = admin.http.get(authorize.as_str()).send().await.unwrap();
     assert_eq!(page.status(), 200, "login page");
@@ -229,7 +223,7 @@ async fn live_login_token_checks_and_admin_logout() {
         &keycloak,
         &id_token,
         &Expected {
-            issuer: config.issuer.as_str().trim_end_matches('/'),
+            issuer: keycloak.issuer(),
             client_id: "datropix-api",
             nonce: &nonce,
             now: Utc::now(),
@@ -256,7 +250,7 @@ async fn live_login_token_checks_and_admin_logout() {
             &keycloak,
             &id_token,
             &Expected {
-                issuer: config.issuer.as_str().trim_end_matches('/'),
+                issuer: keycloak.issuer(),
                 client_id: "datropix-api",
                 nonce: "n.other",
                 now: Utc::now(),
