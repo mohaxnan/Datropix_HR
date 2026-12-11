@@ -32,6 +32,8 @@ ALTER TABLE users ALTER COLUMN id SET DEFAULT gen_random_uuid();
 -- Superseded (ADR-0017 D7, A2.1): Keycloak keeps password hashes. Step 1 of "made nullable then
 -- dropped": nothing writes it any more and app_definer can no longer read it (column grants below).
 ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+-- Data minimisation until the DROP (security N1): nothing reads the column any more.
+UPDATE users SET password_hash = NULL WHERE password_hash IS NOT NULL;
 
 ALTER TABLE users
     -- The realm issuer exactly as the ID token's `iss` (D2.3) and the Keycloak `sub`. Never the e-mail.
@@ -171,9 +173,17 @@ CREATE TABLE auth_idp_event_marks (
     feed             text        NOT NULL CHECK (feed IN ('user_events', 'admin_events')),
     last_event_time  timestamptz,
     last_event_id    text        CHECK (char_length(last_event_id) BETWEEN 1 AND 255),
+    -- Every event id already applied AT last_event_time (QA F2): Keycloak ids are random, so two
+    -- events of the same millisecond have no order; the door skips an event only when it is older
+    -- than the mark or its id is in this set — never by comparing ids. Reset when the mark moves on.
+    -- 10000 = far above any real burst inside one millisecond (a larger burst makes the door fail
+    -- loudly, never skip silently).
+    ids_at_mark      text[]      NOT NULL DEFAULT '{}'
+                                 CHECK (cardinality(ids_at_mark) <= 10000),
     polled_at        timestamptz NOT NULL,
     PRIMARY KEY (issuer, feed),
-    CHECK ((last_event_time IS NULL) = (last_event_id IS NULL))
+    CHECK ((last_event_time IS NULL) = (last_event_id IS NULL)),
+    CHECK ((last_event_time IS NULL) = (cardinality(ids_at_mark) = 0))
 );
 COMMENT ON TABLE auth_idp_event_marks IS
     'Global (ADR-0017 D2.12). Keycloak event-feed high-water mark. Definer doors only.';
@@ -219,6 +229,12 @@ GRANT SELECT, INSERT, UPDATE ON auth_idp_event_marks TO app_definer;
 
 GRANT SELECT, DELETE ON auth_security_events TO app_definer;
 GRANT INSERT (kind, user_id, source_prefix, request_id) ON auth_security_events TO app_definer;
+
+-- ADR-0002 A2.4 rule 1 (kept by ADR-0017 D7): a membership is created ONLY by the accept door. The
+-- runtime roles lose the 0007 INSERT (else a tenant could attach any known global user id to itself,
+-- without consent, and block that person's real invite). Table and column level both revoked.
+REVOKE INSERT ON user_memberships FROM app_user, app_worker;
+REVOKE INSERT (tenant_id, user_id, status) ON user_memberships FROM app_user, app_worker;
 
 -- The accept door writes the membership and its roles under the invite tenant's RLS context (A2.4
 -- rule 3) and checks the invite's role codes exist there first (composite FK, 0009).

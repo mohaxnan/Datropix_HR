@@ -902,6 +902,64 @@ async fn event_feed_revokes_everywhere_sets_the_mirror_and_never_replays_an_old_
     w.finish().await;
 }
 
+#[tokio::test]
+async fn event_feed_applies_every_event_of_one_millisecond_once_in_any_id_order() {
+    // claude-qa F2 (PR #226): Keycloak event ids are random; two events with the SAME time must both
+    // be applied whatever their id order, and a re-poll of either must not apply it again.
+    let w = world().await;
+    let t = Utc::now() - Duration::minutes(1);
+    for (first, second) in [("e-b", "e-a"), ("e-c", "e-d")] {
+        let at = if first == "e-b" {
+            t
+        } else {
+            t + Duration::seconds(1)
+        };
+        // A higher id first, then a lower one (and the reverse in the second round).
+        let mut login = w.login("sub-member", w.tenant_a);
+        login.mfa = true;
+        let s1 = w.create(&login).await.unwrap().0;
+        let (applied, revoked) = w
+            .apply_event(at, first, Some("sub-member"), true, None)
+            .await;
+        assert!(applied && revoked >= 1, "{first}");
+        assert!(!w.resolves(&s1).await);
+        let s2 = w.create(&login).await.unwrap().0;
+        assert_eq!(
+            w.apply_event(at, second, Some("sub-member"), true, None)
+                .await,
+            (true, 1),
+            "{second} at the same time must not be skipped"
+        );
+        assert!(!w.resolves(&s2).await, "the revoke of {second} was lost");
+
+        // Re-poll of the same millisecond: both already applied, a newer login survives.
+        let s3 = w.create(&login).await.unwrap().0;
+        for id in [first, second] {
+            assert_eq!(
+                w.apply_event(at, id, Some("sub-member"), true, None).await,
+                (false, 0),
+                "{id} applied twice"
+            );
+        }
+        assert!(w.resolves(&s3).await);
+    }
+    // An event older than the mark is skipped even with an unseen id.
+    assert_eq!(
+        w.apply_event(t, "e-z", Some("sub-member"), true, None)
+            .await,
+        (false, 0)
+    );
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT unnest(ids_at_mark) FROM auth_idp_event_marks WHERE issuer = $1 AND feed = 'user_events' ORDER BY 1",
+    )
+    .bind(ISS)
+    .fetch_all(w.owner())
+    .await
+    .unwrap();
+    assert_eq!(ids, ["e-c", "e-d"], "the set resets when the mark moves on");
+    w.finish().await;
+}
+
 // Invites ---------------------------------------------------------------------------------------
 
 #[tokio::test]
@@ -1053,24 +1111,13 @@ async fn invite_accept_links_an_existing_person_once_and_refuses_every_mismatch(
         .unwrap();
     assert_eq!(user, w.user);
 
-    // Existing person from before Keycloak (no link yet): the accept sets the link, once.
-    let legacy = insert_user(pool, "legacy@example.test").await;
-    let token = w
-        .invite(w.tenant_a, "legacy@example.test", &["employee"])
-        .await;
-    let (linked, _, _) = w
-        .accept(&token, "sub-legacy", "legacy@example.test")
-        .await
-        .unwrap();
-    assert_eq!(linked, legacy);
-    // The same e-mail can never be taken over by a second Keycloak account.
-    let token = w
-        .invite(w.tenant_b, "legacy@example.test", &["employee"])
-        .await;
+    // The same e-mail can never be taken over by a second Keycloak account: a linked row refuses.
+    let token = w.invite(third, "member@example.test", &["employee"]).await;
     assert_eq!(
-        w.accept(&token, "sub-legacy-2", "legacy@example.test")
+        w.accept(&token, "sub-member-2", "member@example.test")
             .await,
-        None
+        None,
+        "linked row, other account"
     );
 
     // E-mail mismatch; invite e-mail differs from the linked user's e-mail; already a member;
@@ -1146,12 +1193,83 @@ async fn invite_accept_links_an_existing_person_once_and_refuses_every_mismatch(
 
     // Nothing above created a user for a refused accept.
     let refused_users: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM users WHERE kc_subject IN ('sub-intruder', 'sub-legacy-2', 'sub-someone', 'sub-norole', 'sub-late', 'sub-susp')",
+        "SELECT count(*) FROM users WHERE kc_subject IN ('sub-intruder', 'sub-member-2', 'sub-someone', 'sub-norole', 'sub-late', 'sub-susp')",
     )
     .fetch_one(pool)
     .await
     .unwrap();
     assert_eq!(refused_users, 0);
+    w.finish().await;
+}
+
+#[tokio::test]
+async fn invite_accept_never_links_by_email_so_an_invite_cannot_open_another_tenant() {
+    // Security B2 (PR #226), ADR-0017 D4.1 + D4.7: a users row without a Keycloak link (legacy or
+    // platform-created) is NEVER linked by an invite's e-mail. Victim: unlinked, active member of A.
+    // Tenant B invites the victim's e-mail and a NEW Keycloak account accepts it.
+    let w = world().await;
+    let pool = w.owner();
+    let victim = insert_user(pool, "victim@example.test").await;
+    insert_membership(pool, w.tenant_a, victim, &["employee"]).await;
+    let token = w
+        .invite(w.tenant_b, "victim@example.test", &["employee"])
+        .await;
+
+    // Same generic refusal as every other mismatch (no row, no RAISE).
+    assert_eq!(
+        w.accept(&token, "sub-new-account", "victim@example.test")
+            .await,
+        None,
+        "an unlinked row must not be linked by e-mail"
+    );
+
+    // Nothing changed: the victim stays unlinked, no user for the new account, no membership in B,
+    // and the invite is still open (the platform door T-0099 decides, not the tenant).
+    let (issuer, subject): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT kc_issuer, kc_subject FROM users WHERE id = $1")
+            .bind(victim)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!((issuer, subject), (None, None), "victim got linked");
+    let new_account: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM users WHERE kc_subject = 'sub-new-account'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(new_account, 0);
+    let mut tx = owner_tx(pool, w.tenant_b).await;
+    let in_b: i64 = sqlx::query_scalar("SELECT count(*) FROM user_memberships WHERE user_id = $1")
+        .bind(victim)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let open: bool =
+        sqlx::query_scalar("SELECT accepted_at IS NULL FROM user_invites WHERE token_hash = $1")
+            .bind(&token)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(in_b, 0, "membership in B created");
+    assert!(open, "a refused accept closed the invite");
+
+    // The new account opens no session: not in A (the victim's tenant, never named by the invite),
+    // not in B (the inviting tenant).
+    for tenant in [w.tenant_a, w.tenant_b] {
+        assert!(
+            w.create(&w.login("sub-new-account", tenant))
+                .await
+                .is_none(),
+            "an invite of B opened a session in {tenant}"
+        );
+    }
+    assert_eq!(
+        w.accept(&token, "sub-new-account", "victim@example.test")
+            .await,
+        None,
+        "a retry must not change the answer"
+    );
     w.finish().await;
 }
 

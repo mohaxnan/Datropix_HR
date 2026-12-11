@@ -341,7 +341,10 @@ SELECT migration_assign_definer('auth_backchannel_jti_use(bytea, timestamptz)', 
 -- The worker applies ONE polled event at a time, in order. It may only: revoke the subject's sessions
 -- in every tenant, set the mfa_enabled mirror, and advance the high-water mark (nothing else, D7).
 -- An event at or before the mark is not applied again (a re-poll must not revoke sessions opened
--- after it). p_event_time NULL = heartbeat: a poll that found nothing new only sets polled_at.
+-- after it). Order = event time only: an event is skipped when it is older than the mark, or has the
+-- mark's time and its id is already in ids_at_mark (QA F2: Keycloak ids are random, two events of
+-- the same millisecond arrive in any order and both are applied, each exactly once). The worker
+-- resumes from last_event_time inclusive (T-0093); re-polled events of that millisecond are no-ops. p_event_time NULL = heartbeat: a poll that found nothing new only sets polled_at.
 -- Unknown subject: only the mark moves. Returns applied + the number of sessions revoked.
 CREATE FUNCTION auth_idp_event_apply(p_issuer text, p_feed text, p_event_time timestamptz, p_event_id text,
                                      p_subject text, p_revoke boolean, p_mfa_enabled boolean)
@@ -368,8 +371,8 @@ BEGIN
         RETURN;
     END IF;
     IF p_event_id IS NULL
-       OR (v_mark.last_event_time IS NOT NULL
-           AND (p_event_time, p_event_id) <= (v_mark.last_event_time, v_mark.last_event_id)) THEN
+       OR p_event_time < v_mark.last_event_time
+       OR (p_event_time = v_mark.last_event_time AND p_event_id = ANY (v_mark.ids_at_mark)) THEN
         RETURN QUERY SELECT false, 0;
         RETURN;
     END IF;
@@ -388,7 +391,9 @@ BEGIN
         END IF;
     END IF;
     UPDATE public.auth_idp_event_marks AS k
-    SET last_event_time = p_event_time, last_event_id = p_event_id, polled_at = v_now
+    SET ids_at_mark = CASE WHEN k.last_event_time = p_event_time THEN k.ids_at_mark || p_event_id
+                           ELSE ARRAY[p_event_id] END,
+        last_event_time = p_event_time, last_event_id = p_event_id, polled_at = v_now
     WHERE k.issuer = p_issuer AND k.feed = p_feed;
     RETURN QUERY SELECT true, v_revoked;
 END
@@ -451,7 +456,10 @@ SELECT migration_assign_definer('auth_invite_lookup(bytea)', ARRAY['app_user']);
 -- Invite acceptance after a validated Keycloak login (D7 "changed", D4.5). p_verified_email is the
 -- e-mail the crate accepted as verified under the D4.5 rule; it must equal the invite e-mail.
 --   * a user linked to (issuer, sub) exists → it must be active and its e-mail must equal the invite's;
---   * else a user with the invite e-mail exists and has NO link yet → the link is set (once);
+--   * else ANY users row with the invite e-mail exists (linked to another account, or not linked at
+--     all: a legacy / platform-created row) → refused. A link is NEVER made by e-mail (D4.1): one
+--     tenant's invite must not decide a global identity that reaches the person's other tenants
+--     (D4.7). Linking such a row is a platform action (T-0099), which creates rows with the link set;
 --   * else the users row is created with a DB-generated id (Input rule; A2.5 (w)).
 -- Then, under the invite tenant's RLS context (A2.4 rule 3, like jobs_finish): every role code must
 -- exist in that tenant, the user must not be a member yet, the membership + roles are written and
@@ -470,7 +478,6 @@ DECLARE
     v_user_id uuid;
     v_status text;
     v_email text;
-    v_linked boolean;
     v_membership uuid;
 BEGIN
     IF p_issuer IS NULL OR p_subject IS NULL OR p_verified_email IS NULL THEN
@@ -506,25 +513,23 @@ BEGIN
             RETURN;
         END IF;
     ELSE
-        SELECT u.id, u.status, u.kc_issuer IS NOT NULL INTO v_user_id, v_status, v_linked
-        FROM public.users AS u WHERE u.email = v_invite.email FOR UPDATE;
+        -- Never link by e-mail (D4.1): an existing row with this e-mail, linked or not, refuses.
+        -- (The INSERT below would also hit users.email UNIQUE; the explicit check keeps the rule
+        -- visible and independent of that constraint.)
+        PERFORM 1 FROM public.users AS u WHERE u.email = v_invite.email;
         IF FOUND THEN
-            IF v_status <> 'active' OR v_linked THEN
-                PERFORM set_config('app.tenant_id', coalesce(v_previous_tenant, ''), true);
-                RETURN;
-            END IF;
-            UPDATE public.users AS u SET kc_issuer = p_issuer, kc_subject = p_subject WHERE u.id = v_user_id;
-        ELSE
-            BEGIN
-                INSERT INTO public.users AS u (email, kc_issuer, kc_subject)
-                VALUES (v_invite.email, p_issuer, p_subject)
-                RETURNING u.id INTO v_user_id;
-            EXCEPTION WHEN unique_violation THEN
-                -- A parallel accept for the same e-mail or the same (issuer, sub) won the race.
-                PERFORM set_config('app.tenant_id', coalesce(v_previous_tenant, ''), true);
-                RETURN;
-            END;
+            PERFORM set_config('app.tenant_id', coalesce(v_previous_tenant, ''), true);
+            RETURN;
         END IF;
+        BEGIN
+            INSERT INTO public.users AS u (email, kc_issuer, kc_subject)
+            VALUES (v_invite.email, p_issuer, p_subject)
+            RETURNING u.id INTO v_user_id;
+        EXCEPTION WHEN unique_violation THEN
+            -- A parallel accept for the same e-mail or the same (issuer, sub) won the race.
+            PERFORM set_config('app.tenant_id', coalesce(v_previous_tenant, ''), true);
+            RETURN;
+        END;
     END IF;
 
     IF EXISTS (SELECT 1 FROM public.user_memberships AS m

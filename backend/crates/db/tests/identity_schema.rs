@@ -33,6 +33,7 @@ const IDENTITY_COLUMNS: &[(&str, &[(&str, &str)])] = &[
         "auth_idp_event_marks",
         &[
             ("feed", "text"),
+            ("ids_at_mark", "text[]"),
             ("issuer", "text"),
             ("last_event_id", "text"),
             ("last_event_time", TS),
@@ -216,6 +217,71 @@ async fn runtime_roles_have_no_privilege_on_identity_tables() {
     db.drop_database().await;
 }
 
+/// Security B1 (PR #226), ADR-0002 A2.4 rule 1 kept by ADR-0017 D7: a membership is created ONLY by
+/// the accept door. No runtime role may INSERT into user_memberships (table or any column), and a
+/// real attempt — tenant B attaching another person's known global user id to itself — is refused
+/// with 42501 and writes nothing.
+#[tokio::test]
+async fn runtime_roles_cannot_insert_a_membership_only_the_accept_door_can() {
+    let db = TestDb::create().await;
+    let admin = db.admin_pool().await;
+    for role in [roles::USER, roles::WORKER] {
+        let any: bool = sqlx::query_scalar(
+            "SELECT has_table_privilege($1, 'public.user_memberships', 'INSERT')
+                 OR has_any_column_privilege($1, 'public.user_memberships', 'INSERT')",
+        )
+        .bind(role)
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+        assert!(!any, "{role} can INSERT into user_memberships");
+    }
+    // The accept door's owner keeps its column INSERT (positive control of the probe above).
+    let definer: bool = sqlx::query_scalar(
+        "SELECT has_any_column_privilege('app_definer', 'public.user_memberships', 'INSERT')",
+    )
+    .fetch_one(&admin)
+    .await
+    .unwrap();
+    assert!(definer, "app_definer lost the accept door's INSERT");
+
+    let a = seed_tenant(&db, "a").await;
+    let b = insert_tenant(db.migrator(), "b").await;
+    for role in [roles::USER, roles::WORKER] {
+        let pool = db.raw_pool_as(role).await;
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(b.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let attach = sqlx::query(
+            "INSERT INTO user_memberships (tenant_id, user_id, status) VALUES ($1, $2, 'active')",
+        )
+        .bind(b)
+        .bind(a.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| DbError::from(e).sqlstate().unwrap_or_default());
+        tx.rollback().await.unwrap();
+        pool.close().await;
+        assert_eq!(
+            attach.err().as_deref(),
+            Some("42501"),
+            "{role}: membership attached"
+        );
+    }
+    let rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM user_memberships WHERE tenant_id = $1")
+            .bind(b)
+            .fetch_one(&admin)
+            .await
+            .unwrap();
+    assert_eq!(rows, 0);
+    admin.close().await;
+    db.drop_database().await;
+}
+
 /// ADR-0017 D7 "A2.4 rule 1 … column grants changed": app_definer UPDATEs only the mfa_enabled mirror
 /// and the (issuer, sub) link, INSERTs only e-mail + link (DB-generated id), and cannot read, write
 /// or return the superseded password hash. Never email / status writes.
@@ -264,7 +330,7 @@ async fn identity_constraints_refuse_malformed_rows() {
     let db = TestDb::create().await;
     let pool = db.migrator();
     let user = insert_user(pool, "constraints@example.test").await;
-    let cases: [(&str, &str, &str); 12] = [
+    let cases: [(&str, &str, &str); 13] = [
         (
             "link half set",
             "UPDATE users SET kc_issuer = 'https://auth.example.test/realms/datropix' WHERE email = 'constraints@example.test'",
@@ -317,6 +383,11 @@ async fn identity_constraints_refuse_malformed_rows() {
         (
             "event mark id without time",
             "INSERT INTO auth_idp_event_marks (issuer, feed, last_event_id, polled_at) VALUES ('https://auth.example.test/realms/x', 'user_events', 'e1', now())",
+            "23514",
+        ),
+        (
+            "event mark time without the ids applied at it",
+            "INSERT INTO auth_idp_event_marks (issuer, feed, last_event_time, last_event_id, polled_at) VALUES ('https://auth.example.test/realms/x', 'user_events', now(), 'e1', now())",
             "23514",
         ),
         (
