@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-12 (PR #246 T-0093 p1 review: changes requested)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (PR #248 T-0095 A review: approved + merged)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -618,3 +618,15 @@
 - Live suite not run (sandbox refuses env-prefixed commands); not in CI yet. Playwright login check → T-0116 backlog.
 - Lesson: a CSP directive on an IdP page must be tested with a real browser flow, not only by reading the header —
   `form-action` covers redirects after a POST in Chromium.
+
+## 7z4. 2026-12-11 — PR #248 T-0095 part A (Keycloak login theme) fast-lane review
+- APPROVE (as a comment; GitHub blocks a formal approve from the author account). Realm diff = `loginTheme` only.
+  R8: auto-escape on, `?no_esc` only on `kcSanitize`, no inline script/style, strict meta CSP. Merged locally
+  (noreply, --no-ff) → main e0065aa. T-0116 #1–#2 logged (info.ftl summary sanitize, frame-src vs front-channel).
+- Check list for later theme PRs: grep `?no_esc` without kcSanitize, `innerHTML`, `on*=`, `style=`, `<script>`,
+  unsafe-inline in the CSP meta.
+
+## 7z5. 2026-12-11 — PR #261 T-0115a demo: area sign-off (.github + infra) + merges
+- APPROVE (fast lane). Passwords `${VAR:?}` + urandom/umask 077 into gitignored `.env`; db/KC/mailpit on
+  127.0.0.1; kc-db internal net; api 127.0.0.1; synthetic seed (*.example.test); CI = static test + `bash -n`.
+- Merged locally (noreply, --no-ff): #261, records #263, #258, #260; notebook/backlog conflicts kept both sides.

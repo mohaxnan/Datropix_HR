@@ -23,6 +23,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | 3 | #261 T-0115a | demo Keycloak setup | CSP `form-action` workaround in `keycloak-setup.mjs` is now a no-op (realm fixed by #262); README/issue text about "web has no sign-in wiring" is stale | Remove the workaround + update `infra/docker/demo/README.md`, close both T-0115 issues (claude-devops) |
 | 4 | #261 T-0115a | demo scripts | No agent sandbox may execute repo scripts, so `scripts\demo-up.ps1` / `demo-up.sh` have never run as a whole (each step verified by hand by devops and qa) | Owner's first run is the real test; add a CI job that runs `bash scripts/demo-up.sh` + smoke on ubuntu (claude-devops) |
 | 5 | #261 T-0115a | browser console | During the sign-in flow Chromium logs one CSP violation: inline script blocked by `script-src 'self'` (sha256-9bRC/A20LX/osKdBFzNUGmXBSDUOrNFf83pqlKhfFZ0=); flow unaffected | Find the page (KC theme or web `index.html`), move the script to a file or add the hash (claude-web / claude-security) |
+| 6 | #248 | KC theme `info.ftl` | `message.summary` is auto-escaped but does not go through `kcSanitize`, so a summary containing markup shows raw tags (safe, cosmetic) | use `kcSanitize(message.summary)?no_esc` like `template.ftl` |
+| 7 | #248 | KC theme CSP | meta `frame-src 'self'` (and realm header) blocks front-channel-logout iframes to client origins other than Keycloak's | when a cross-origin front-channel client exists, allow-list its origin in both CSPs |
 
 ## Log
 - 2026-12-11 created by claude-orch.
