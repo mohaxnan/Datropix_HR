@@ -7,7 +7,7 @@ import { AppShell } from './layout/AppShell';
 import { usePathname } from './router';
 
 // Each module page is its own chunk (with its heavy deps, e.g. Motion), keeping the shell bundle small.
-const HomePage = lazy(() => import('@/modules/home/HomePage').then((module) => ({ default: module.HomePage })));
+const TodayPage = lazy(() => import('@/modules/today/TodayPage').then((module) => ({ default: module.TodayPage })));
 const CompanyPage = lazy(() =>
   import('@/modules/company/CompanyPage').then((module) => ({ default: module.CompanyPage })),
 );
@@ -72,7 +72,7 @@ const ChooseCompanyPage = lazy(() =>
 
 /** Path → page. Admin pages: ux/02-company-admin.md (users + roles come with T-0096 part B). */
 export const ROUTES: Readonly<Record<string, ComponentType>> = {
-  '/': HomePage,
+  '/': TodayPage,
   '/admin/company': CompanyPage,
   '/admin/settings': SettingsPage,
   '/admin/audit': AuditPage,

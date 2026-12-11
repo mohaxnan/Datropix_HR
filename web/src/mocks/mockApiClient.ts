@@ -4,6 +4,7 @@ import { createApprovalsDb, createApprovalsHandlers } from './approvalsHandlers'
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPeopleHandlers } from './peopleHandlers';
+import { createTodayHandlers } from './todayHandlers';
 
 /**
  * The REAL generated client with MSW handlers as its network layer (no service worker needed).
@@ -55,6 +56,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createPeopleHandlers(people),
     ...createApprovalsHandlers(approvals),
     ...createLeaveHandlers(createLeaveDb({ employees: people.employees, approvals })),
+    ...createTodayHandlers(),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }
