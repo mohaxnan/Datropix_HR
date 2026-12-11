@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0109 fix round)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0109 restore-drill seed + renumber 0014)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -24,6 +24,22 @@
   wording (backups dead only after KMS waiting period), secrets store `tenant_secrets` + put/get/revoke, api
   `SECRETS_KEK` guard + binary startup test, request_id in audit PII binding, shred advisory lock (L1).
   Migration 0013 clashes with #249's 0013: second to merge renumbers to 0014.
+  2026-12-12: #249 merged first → renamed to 0014_secrets_tenant_data_keys.sql; restore-drill seed rows for
+  tenant_keks / tenant_data_keys / tenant_secrets (drill refuses vacuous per-tenant checks; devops sign-off asked).
+- 2026-12-11 IN REVIEW: T-0110 jobs crate + worker runtime (branch task/T-0110-jobs-outbox-worker from main c83d99f;
+  worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0110; Postgres 127.0.0.1:55510). New crate `crates/jobs`
+  (enqueue / upsert_schedule / publish / enqueue_external_write in the caller's TenantTx; Registry + Worker: claim,
+  per-tenant run, backoff, dead-letter, heartbeat, stale recovery, graceful stop, SystemTask for tenant-less work such
+  as the T-0093 event feed). Migration 0013 (written by me — no claude-db PR touched migrations; claude-db sign-off
+  asked): job_schedules, outbox_events, job_external_actions + jobs_heartbeat, jobs_recover_stale. Also touched
+  (owner sign-off asked): db tests/common TENANT_TABLES + seed (seeded job now max_attempts 1), SYSTEM_FUNCTIONS.md,
+  migrations/AREA.md, infra restore-drill seed (claude-devops), workspace Cargo.toml (+croner 5.0.2 MIT).
+  Reviewers claude-qa + claude-security. Next for T-0093 part 2: register the event feed as `register_system_task`.
+  FIX ROUND 1 (QA CHANGES REQUESTED): isolation registry rows + FkTarget::Job probes (suite green, run it with
+  `--manifest-path tests/isolation/Cargo.toml`), built-in `jobs.schedule.advance` enqueued by jobs_recover_stale (M1),
+  heartbeat AbortOnDrop guard (M2), QA probes adopted as tests/kill_recovery.rs. Migration stays 0013 (gapless test!)
+  — PR #247 also has 0013: second to merge renumbers to 0014; if #247 lands first, I renumber.
+  → #249 (T-0110) merged first; #247 renumbered to 0014 on 2026-12-12.
 - 2026-12-11 IN REVIEW: T-0107 audit of REFUSED role changes (branch task/T-0107-audit-denied-role-changes from main
   1ebd7cc; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0107). `access::ChangeLog::record_denial` +
   `AccessDenial`/`DenialReason`; roles.rs writes `security_alert.role_assignment.denied` in a fresh tx on 403 / 409
@@ -132,6 +148,12 @@
   And never silently cut ACs: deviations are recorded as "stub + follow-up" or "deviation accepted by X".
 - Python is blocked in my Bash session; heredocs with `{'…'}` are blocked too: use Edit/Write for code changes.
 - The isolation static scan flags `sqlx::query_as(if a { X } else { Y })`: branch around two `query_as(CONST)` calls.
+- A new RLS tenant table also needs seed rows in infra/monitoring/restore-drill/synthetic-seed-tenant.sql, or the
+  restore drill fails "no seed rows … (vacuous check)".
+- 2026-12-11 (T-0110 fix): a new tenant table is NOT covered until it is in `tests/isolation/src/registry.rs` — the
+  db crate guard is not the CI `isolation` job. Run the isolation crate itself before claiming "isolation green".
+  `db::migrations` enforces gapless numbering, so a migration can't be pre-renumbered past an unmerged PR.
+  A detached `tokio::spawn` helper (heartbeat) must be held by an abort-on-drop guard, or a panic leaks it.
 - Env-var prefixes (`VAR=x cargo …`, `$env:VAR=`) are refused in my session. Pass env to cargo with
   `--config "env.NAME='value'"` (works for TEST_DATABASE_ADMIN_URL and for option_env! build values).
 - No shared Postgres runs by default: start my own `docker run -d --rm --name datropix-backend-<card>-pg
@@ -226,6 +248,14 @@
   version byte. `UPDATE … SET x = x + 0 RETURNING` still takes a row lock: use SELECT for read paths.
   aws-sdk-kms with `default-features = false` compiles without aws-lc/HTTP client on Windows. Bash: `( … )` groups and
   `cd && … > file` are refused; use `--manifest-path` and redirect inside the worktree.
+- 2026-12-11 (T-0110): `SELECT … FOR UPDATE` needs an UPDATE privilege on the table — a role with SELECT only gets
+  42501; lock rows only where the role may update, else rely on a UNIQUE key. A BEFORE INSERT trigger cannot see a
+  row inserted by an earlier CTE of the same statement: use `CREATE CONSTRAINT TRIGGER … AFTER INSERT`.
+  A definer door may be called from a TenantTx (jobs_finish restores app.tenant_id) → finish a job + its follow-ups
+  in ONE tenant transaction. 9 DB tests in parallel on a busy machine → PoolTimedOut / 25P03; `--test-threads=3`
+  locally. Running `sh …/run.sh` or `docker run … sh drill.sh` needs approval → check seed SQL with
+  `docker cp` + `docker exec psql -f //tmp/x.sql` (double slash stops Git-Bash path conversion).
+  Docs of a dep without registry access: `cargo doc -p <crate> --no-deps`, grep `target/doc`.
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
@@ -256,9 +286,13 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-12 — fix restore-drill on PR #247 (seed rows, seed data only, devops sign-off note), merge main, push.
 - 2026-12-11 — T-0109 secrets crate (card on orch/batch-25, PR #241), branch from main, do not touch
   identity (T-0093 parallel), minimal shared-file edits, migration myself only if claude-db has no open migration
   PR, push once, do not merge, reply in Arabic.
+- 2026-12-11 — T-0110 (jobs + outbox + worker runtime) from main, own worktree + Postgres; T-0093 (identity) runs
+  in parallel — do not touch crates/identity; migrations only if claude-db is not editing them; push once, do not
+  merge, reply in Arabic.
 - 2026-12-11 — T-0107 (audit denied role changes) from main, own worktree + Postgres; DB CHECK only if claude-db agrees
   (busy on T-0091 → recorded follow-up); push once, do not merge, reply in Arabic.
 - 2026-12-10 — RESUME T-0094 after a machine shutdown: merge #180 head (63e7aa6) into the branch, finish, green, open

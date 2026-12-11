@@ -4,7 +4,7 @@ Change map (entry points, invariants, how to change safely, guarding tests): [AR
 
 Purpose: the tenant keys of ADR-0013 (with its 2026-12-11 amendment: **one KMS key per tenant**) and everything
 built directly on them. Card T-0109; threat model T-0040 (TM-41…TM-45, AC-K1…K5); migration
-`0013_secrets_tenant_data_keys.sql`.
+`0014_secrets_tenant_data_keys.sql`.
 
 How it works:
 - Each tenant has its own **key-encryption key (KEK)**, registered in `tenant_keks` (reference only, never key

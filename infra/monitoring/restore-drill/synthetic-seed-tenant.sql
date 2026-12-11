@@ -110,7 +110,7 @@ SELECT :'tenant'::uuid,
        CASE WHEN i % 2 = 0 THEN 1 ELSE 3 END
 FROM generate_series(1, 25 * :n) AS i;
 
--- Secrets (T-0109, migration 0013): the tenant KEK reference through its door (the runtime cannot
+-- Secrets (T-0109, migration 0014): the tenant KEK reference through its door (the runtime cannot
 -- write tenant_keks directly), a rotated field_enc key (v1 decrypt_only, v2 active), one blind_index
 -- key, and one named secret with a revoked older version. Key bytes and ciphertexts are SYNTHETIC
 -- digests (deterministic, not real key material, nothing decrypts).
@@ -139,4 +139,22 @@ INSERT INTO tenant_secrets (tenant_id, name, version, status, ciphertext)
 VALUES (:'tenant'::uuid, 'connector.synthetic.session', 2, 'active',
         sha256(convert_to('synthetic-secret-' || :n || '-2', 'UTF8'))
         || sha256(convert_to('synthetic-secret-pad-' || :n || '-2', 'UTF8')) || '\x00'::bytea);
+
+-- T-0110 job runtime (migration 0013). Deterministic values; nothing becomes due.
+-- External-write ledger: one attempt for every 5th run-once 'sync.pull' job (the ledger accepts
+-- only max_attempts = 1 jobs); action ids derived from tenant number + job seq.
+INSERT INTO job_external_actions (tenant_id, action_request_id, attempt, job_id)
+SELECT j.tenant_id,
+       ('00000000-0000-4000-c' || lpad(:'n', 3, '0') || '-' || lpad(j.payload->>'seq', 12, '0'))::uuid,
+       1, j.id
+FROM jobs AS j
+WHERE j.kind = 'sync.pull' AND (j.payload->>'seq')::int % 10 = 0;
+-- Schedules without a queued occurrence (next_job_id NULL): a restore never adds due jobs.
+INSERT INTO job_schedules (tenant_id, name, kind, payload, cron, enabled)
+VALUES (:'tenant'::uuid, 'seed.nightly_report', 'report.build', '{"synthetic": true}', '0 2 * * *', true),
+       (:'tenant'::uuid, 'seed.weekly_sync', 'sync.pull', '{"synthetic": true}', '30 6 * * 0', false);
+-- Outbox: unpublished domain events (ids and codes only; only app_worker may set published_at).
+INSERT INTO outbox_events (tenant_id, event_type, payload)
+SELECT :'tenant'::uuid, 'seed.thing.created', jsonb_build_object('synthetic', true, 'seq', i)
+FROM generate_series(1, 5 * :n) AS i;
 COMMIT;

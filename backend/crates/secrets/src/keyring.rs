@@ -1,4 +1,4 @@
-//! [`Keyring`]: the tenant data keys in `tenant_data_keys` (migration 0013) — create on first use,
+//! [`Keyring`]: the tenant data keys in `tenant_data_keys` (migration 0014) — create on first use,
 //! wrap/unwrap through the [`Kek`], rotate, crypto-shred — and the field operations on top of them.
 //!
 //! Every call runs in the CALLER'S tenant transaction (RLS: a tenant only ever sees its own keys), so

@@ -2,7 +2,7 @@
 //! keys)"; card T-0109 AC "put/get/revoke(tenant, name)").
 //!
 //! A secret is a named value of one tenant (a connector session, an API credential), stored in
-//! `tenant_secrets` (migration 0013) sealed with the tenant's `field_enc` data key, AAD = tenant +
+//! `tenant_secrets` (migration 0014) sealed with the tenant's `field_enc` data key, AAD = tenant +
 //! table + column + name + version. Every operation runs in the caller's tenant transaction and is
 //! audited (spec platform-core §10 "secret create/read/revoke"); the audit row names the secret,
 //! never its value. A crypto-shred makes every stored secret unreadable with the rest of the data.

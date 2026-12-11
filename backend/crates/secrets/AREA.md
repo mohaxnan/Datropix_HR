@@ -1,7 +1,7 @@
 # AREA — backend/crates/secrets (ADR-0014 change map)
 
 Owner: **claude-backend** · second reviewer: **claude-security** (+ claude-qa) · bible: ADR-0013 (points 1–6 and
-the 2026-12-11 amendment "one KMS key per tenant"), T-0040 threat model (TM-41…TM-46, AC-K1…K5), migration 0013,
+the 2026-12-11 amendment "one KMS key per tenant"), T-0040 threat model (TM-41…TM-46, AC-K1…K5), migration 0014,
 specs/platform-core.md §6 "Secrets".
 Human intro: [README.md](README.md).
 
@@ -21,7 +21,7 @@ named-secrets store built on them.
 | `DataKey`, `KeyPurpose` | `src/key.rs` | zeroize on drop, redacted `Debug` |
 | `impl audit::pii::PiiCipher for Keyring` | `src/audit_pii.rs` | the audit crate's PII hook |
 | `SecretsError` (+ `kind()`, `From<SecretsError> for AppError`) | `src/lib.rs` | API sees a 500 (403 for `Forbidden`); the log gets the kind only |
-| DB doors `secrets_register_tenant_kek`, `secrets_shred_tenant`, `secrets_record_kek_deletion` | migration 0013, `crates/db/SYSTEM_FUNCTIONS.md` | the only writers of `tenant_keks` and of destroyed keys |
+| DB doors `secrets_register_tenant_kek`, `secrets_shred_tenant`, `secrets_record_kek_deletion` | migration 0014, `crates/db/SYSTEM_FUNCTIONS.md` | the only writers of `tenant_keks` and of destroyed keys |
 
 ## 3. Invariants
 | # | Invariant | Guarded by |
@@ -41,7 +41,7 @@ named-secrets store built on them.
 ## 4. How to change safely
 - Never change the v1 ciphertext or AAD layout: add format `0x02` and keep v1 readable.
 - A new key purpose: migration (CHECK list) + `KeyPurpose` + a test that it is not shared with another purpose.
-- Lifecycle rules live twice on purpose: in `keyring.rs` (good errors) and in the 0013 triggers/doors (owner-proof).
+- Lifecycle rules live twice on purpose: in `keyring.rs` (good errors) and in the 0014 triggers/doors (owner-proof).
 - A new path that destroys keys or writes `tenant_keks` = a change of a door (new migration, SYSTEM_FUNCTIONS.md
   row, claude-security review). Never grant `wrapped_key`/`destroyed_at` UPDATE to a runtime role.
 

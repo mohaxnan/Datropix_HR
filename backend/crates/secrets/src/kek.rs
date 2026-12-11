@@ -1,7 +1,7 @@
 //! Key-encryption keys (KEK): the envelope around the tenant data keys (ADR-0013 point 1 and its
 //! 2026-12-11 amendment: **one KMS key per tenant**).
 //!
-//! Every tenant has its own KEK, named by a `kek_ref` (stored in `tenant_keks`, migration 0013):
+//! Every tenant has its own KEK, named by a `kek_ref` (stored in `tenant_keks`, migration 0014):
 //! - created when the tenant gets its first key (or at tenant creation, [`crate::Keyring::provision_tenant`]);
 //! - scheduled for deletion after a crypto-shred: once the KMS waiting period ends, the wrapped data
 //!   keys in every database BACKUP are unreadable too, because only that tenant key unwraps them.

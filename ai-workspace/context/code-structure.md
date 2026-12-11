@@ -15,13 +15,14 @@ Last updated: 2026-12-07 by claude-db (T-0009; previous: claude-backend T-0010).
 | `crates/kernel` | 0 | PURE shared types: Money (i64 halalas), typed IDs (`typed_id!`, UUIDv7, no `Default`), CivilDate / HijriDate / CalendarSource / RecordedDate, Timestamp, PageInfo / PageRequest, RequestId / RequestContext / TenantContext, AppError / ErrorCode / FieldError, Clock (+ FakeClock with `test-util`), `Pii<T>` + pii field-name rule. No I/O, no logging setup. |
 | `crates/runtime` | 0 | Process runtime, used ONLY by bins (and later infra crates like `db`): env config (`RuntimeConfig`), JSON logging + PII redaction (`telemetry`), shutdown signal. Orchestrator decision PR #6. |
 | `bins/api` | top | Axum server: routes, middleware, extractors (`ApiJson`/`ApiPath`/`ApiQuery`), error rendering, `/openapi.json`, graceful shutdown; bin `dump-openapi` (prints the generated document, used by the contract check) |
-| `bins/worker` | top | Job runner skeleton (no jobs until the `jobs` crate, Phase 2) |
+| `bins/worker` | top | Job runner: `registry()` composition root + `jobs::Worker` (T-0110); `DATABASE_URL` as `app_worker` |
 | `crates/db` | 0 | Infra (T-0009, claude-db): `Database` pool per runtime role, `TenantTx` (transaction-local `app.tenant_id`), `SystemTx` (definer calls), `DbError`, embedded migrations + `migrate` bin, `testing::TestDb` (feature `test-util`). Uses `runtime` for config. Details: `backend/crates/db/README.md` |
 | `migrations/` | — | `NNNN_<module>_<what>.sql`, linear, never edited after merge. Roles come first from `crates/db/bootstrap/roles.sql` |
 | `crates/access` | 1 | Permission seam (T-0092): `Principal` (from authentication only), `Permission` codes, `AccessControl` (+ `Caller::require` inside the tenant tx), `DenyAll` default. Roles/scopes: T-0094 |
 | `crates/audit` | 1 | Append-only audit log (T-0092): `record` in the caller's `TenantTx` (changed fields only, credential deny-list), `list` with filters + keyset cursor, `security_alert.*` action category |
 | `crates/identity` | 1 | Empty until T-0093 (users, sessions, MFA) |
-| `crates/secrets` | 1 | Per-tenant data keys wrapped by a KEK (`LocalKek` dev/test, AWS KMS feature `aws-kms`), AES-256-GCM fields with AAD, blind index, rotation, crypto-shred; implements `audit::pii::PiiCipher` (T-0109) |
+| `crates/secrets` | 1 | Per-tenant data keys wrapped by a KEK (`LocalKek` dev/test, AWS KMS feature `aws-kms`), AES-256-GCM fields with AAD, blind index, rotation, crypto-shred; implements `audit::pii::PiiCipher` (T-0109, migration 0014) |
+| `crates/jobs` | 1 | Postgres job queue (T-0110, ADR-0010): `enqueue` / `upsert_schedule` / `publish` / `enqueue_external_write` in the caller's `TenantTx`; `Registry` + `Worker` (claim SKIP LOCKED, per-tenant run, backoff, dead-letter, heartbeat, stale recovery, graceful stop, system tasks). Migration 0013 |
 | `crates/tenancy` | 1 | Company profile (settings keys `company.*`), legal entities, typed settings registry (`current_settings`), feature flags (`is_enabled`); API services check permission first and audit in the same tx (T-0092) |
 
 Domain and platform crates depend on `kernel` (and emit `tracing` events) but never on `runtime`.
