@@ -539,6 +539,11 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 23:30 — Review only: PR #232 (T-0104 Keycloak realm baseline) CHANGES REQUESTED @ 2e7c7da. B1: test
+  compose Mailpit v1.28.0 ≠ dev (T-0103) v1.34.1 → static 17/18 on merged tree (CI doesn't run it). S1: live OTP
+  reuse test flaky (no TOTP window alignment). Before prod: SMTP TLS placeholders, bake blacklist into image.
+  Mine next: `keycloak-config` CI job (needs card; static on every non-docs PR). Lesson: review against
+  `origin/main` merge tree, not only the PR head — a sibling card can break a cross-file pin test.
 - 2026-12-11 — T-0106 (REVIEW, stacked on #191): job `isolation` (tests/isolation, parallel to rust, own cache,
   timeout 20, in ci-gate); `md-build-inputs.mjs` makes include_str!'d .md (SYSTEM_FUNCTIONS.md) non-docs (fail
   closed); cargo-deny on tests/isolation lock. Proofs = 2 throwaway PRs (md-only → heavy + red; planted definer →
