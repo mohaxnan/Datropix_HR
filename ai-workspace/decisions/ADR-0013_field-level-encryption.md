@@ -121,7 +121,8 @@ id, person id, record ids, deleted_at — no names, no other PII. Retention: **a
 retention plus 30 days** (today 365 + 30 = 395 days); an entry may expire only after every backup taken before
 its deletion has expired. A deletion writes the ledger entry **before** it commits in the DB; if the write fails,
 the deletion fails. Restore runbook: after any restore, and before the restored DB takes traffic, replay every
-ledger entry newer than the restore point (idempotent deletes). Tests: a restore drill to a point before a
+ledger entry newer than the restore point (idempotent deletes). *(Write order, "newer than the restore point" and
+`deleted_at` are superseded by Amendment A2 once the Owner signs it.)* Tests: a restore drill to a point before a
 deletion ends with the person's data gone; the runtime principal cannot delete or overwrite a ledger object.
 
 **STATUS decision row text (for claude-orch, same wording):** "G6 backup deletion: option C chosen (Owner 2026-12-12): a
@@ -140,30 +141,66 @@ says *after*. Each one alone has a bad crash case:
 | Ledger **after** commit | DB commits, process dies before the ledger write | No entry. A later restore brings the person back **silently and forever** — the PDPL failure G6 exists to stop |
 | Ledger **before** commit | Ledger written, DB transaction then fails (error, legal-hold check, crash) | Entry for data that was never deleted. A later replay deletes a person the system did not delete (N4) |
 
-**Proposed rule: intent before, outcome after (two-phase ledger).** If signed, it replaces the A1.8 sentence
-"A deletion writes the ledger entry before it commits … the deletion fails" and the T-0091 AC "only AFTER".
+**Proposed rule: intent before, one outcome after (two-phase ledger).** Rev 2 (after claude-qa CHANGES
+REQUESTED on #243: M1–M3, m4–m9). If signed, it **supersedes** in A1.8: (i) "A deletion writes the ledger entry
+before it commits … the deletion fails", (ii) "replay every ledger entry newer than the restore point", (iii) the
+entry field `deleted_at` (moved to the outcome, see 3); and the T-0091 AC "only AFTER".
 
-1. **Intent** — before the DB transaction, put `<deletion_id>/intent` (ids only, as A1.8). Put fails → deletion fails.
-2. **DB transaction** — the delete and an insert into `deletion_applied(deletion_id)` commit together. The
-   transaction has a hard upper bound (`SET LOCAL transaction_timeout`, PG ≥ 17, or an equal bound) of 60 s.
-3. **Outcome** — after the commit, put `<deletion_id>/confirmed`. If the process dies first, a reconciler job
-   finishes it: for every `intent` older than 10 min with no outcome object, it writes `confirmed` if the
-   `deletion_applied` row exists in the live DB, and `aborted` if it does not (the transaction can no longer be
-   running). A job that fails is retried and alerts; an `intent` left with no outcome for more than 1 h pages on-call.
-4. **No overwrites** — each object is a new key, written with `If-None-Match: *`; Object Lock as in A1.8.
+**Keys (m9).** `intent/<yyyy-mm-dd>/<deletion_id>` and `outcome/<yyyy-mm-dd>/<deletion_id>` — the date is the
+intent's (UTC), so both keys of one deletion share a date prefix. **One** outcome key per deletion (M2).
 
-**Restore and replay.** Before traffic, replay **every** entry still in the ledger (not only the ones "newer than the
-restore point": the full set is small, and replaying all of it removes clock-skew and boundary errors):
-- `confirmed` → apply. `aborted` → skip.
-- `intent` with no outcome (only possible when a crash and a restore fall in the same reconciler window) → apply,
-  failing toward privacy, and list it in the restore report for DPO review.
-- "Apply" = call the same deletion function, which is idempotent: if `deletion_id` is already in `deletion_applied`
-  or the ids no longer exist → no-op; if a **legal hold** covers the person in the restored DB → do not delete,
-  raise an alert for the DPO. So replaying an id that was never deleted cannot delete anything the live path
-  would refuse to delete.
+**DB epoch (M1).** A one-row global table `db_epoch(epoch uuid)` — added to the ADR-0002 A1.1 global list by this
+amendment; no PII; readable by the runtime roles, written only by the restore principal. The restore runbook sets
+a **new random** epoch as its first step on every restored DB (snapshot or point-in-time), so a DB that may have lost
+committed deletions never carries the epoch those deletions were written under.
 
-**Tests (added to T-0112 / the restore drill).** Kill the process (a) after `intent`, before commit → reconciler
-writes `aborted`, replay skips it; (b) after commit, before `confirmed` → reconciler writes `confirmed`; (c) after
-commit, then restore to before the deletion → data gone after replay; (d) replay twice → second run changes
-nothing; (e) entry for a person under legal hold → not deleted, alert raised; (f) second put to an existing
-key → refused.
+1. **Intent** — before the DB transaction, put the intent: tenant id, person id, record ids, `requested_at`, the
+   current `epoch`, and `not_after` = DB `now()` + 2 min. Put fails → the deletion fails, the DB is untouched.
+2. **DB transaction** — the delete and an insert into `deletion_applied(deletion_id, applied_at)` commit together.
+   As its **last statement before COMMIT** it checks, on the DB clock, `clock_timestamp() <= not_after` and
+   `db_epoch.epoch = intent.epoch`; either check fails → rollback. Hard bound `SET LOCAL transaction_timeout = 60s`
+   (PG 17.6 has it). So no delete can commit after `not_after`, or on a DB other than the one the intent names.
+3. **Outcome** — the live path puts `outcome = confirmed` (with `applied_at`, the only "deleted_at") right after
+   COMMIT, or `outcome = aborted` right after a rollback or refusal (legal hold, validation, timeout) (m4). Every
+   outcome put uses `If-None-Match: *`: first writer wins. A 412 counts as success **only** if the stored value is the
+   same; a different stored value is an invariant break → page on-call.
+4. **Reconciler** — scans only the date prefixes of the last 7 days (m9). For an intent with no outcome, once DB
+   `now()` > `not_after` + 60 s + 5 min margin (commit, clock skew):
+   - `deletion_applied` row present → `confirmed` (a row exists only if the delete committed — safe in any epoch);
+   - row absent **and** intent epoch = live epoch → `aborted` (the transaction can no longer commit, and this DB
+     has not been restored since the intent);
+   - row absent and epoch differs → write **nothing**; the intent stays unresolved for replay + DPO list (M1).
+   A failed run is retried and alerts; an intent unresolved > 1 h pages on-call. The restore runbook **pauses** the
+   reconciler from the start of a restore until replay ends.
+   Principal (m8): `ledger-reconciler` (worker task role): ledger `List`/`Get` on both prefixes, `Put` on
+   `outcome/*` only; DB: `app_worker` executing one definer function `platform_deletion_status(deletion_id)` →
+   (`applied_at`, live epoch) — listed in SYSTEM_FUNCTIONS.md like the other A1.3 doors (claude-db).
+5. **No overwrites** — Object Lock as in A1.8, and the bucket policy **denies** any `PutObject` without the
+   `s3:if-none-match` condition key (m8).
+
+**Restore and replay.** Runbook order: pause reconciler → set new epoch → replay **all** ledger entries (the full
+set; no "newer than the restore point" cut, so no clock or boundary errors) → restore report → resume reconciler →
+traffic.
+- `confirmed` → delete **without** the legal-hold recheck: the live path already checked holds when it deleted, and
+  the restored DB may show a hold released before the deletion (M3).
+- `aborted` → skip.
+- intent with no outcome → delete **with** the legal-hold recheck (hold → keep, alert DPO); list every one in the
+  restore report for DPO review.
+- "Delete" is idempotent: `deletion_id` already in `deletion_applied`, or the ids no longer exist → no-op.
+
+**Residual risk for the Owner to sign (m5).** An intent left unresolved across a restore (crash or reconciler
+outage, then a restore within that window) is **applied**. If that deletion had in fact been refused for a reason
+other than a legal hold, replay deletes data the live system kept — an **irreversible over-delete**, limited to a
+person whose deletion was requested, and listed for the DPO. The alternative (skip) risks restoring a deleted
+person, which is the PDPL failure G6 exists to stop.
+
+**Tests (T-0112 + restore drill).** Kill the process (a) after intent, before commit → reconciler writes `aborted`,
+replay skips; (b) after commit, before outcome → reconciler writes `confirmed`; (c) after commit, restore to before
+the deletion → data gone after replay; (d) replay twice → second run changes nothing; (e1) unresolved intent + hold
+in the restored DB → kept, alert; (e2) `confirmed` + stale hold in the restored DB → deleted; (f) second put to an
+existing key → refused, run against a **real Object-Lock bucket** in staging (conditional writes not verifiable
+locally); (g) commit, crash before outcome, restore (new epoch), reconciler runs → never writes `aborted`, replay
+deletes; (h) transaction delayed past `not_after` → rolls back, nothing deleted, outcome `aborted`; (i) unresolved
+intent at restore → applied and listed in the restore report; (j) intent put fails → deletion fails, DB unchanged;
+(k) reconciler error → retried, alert, page at 1 h; (l) two concurrent outcome writers → exactly one outcome,
+a conflicting value pages.

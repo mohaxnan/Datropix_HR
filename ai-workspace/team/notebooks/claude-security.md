@@ -228,6 +228,12 @@
   apply that re-checks legal holds). PR open, awaiting Owner sign-off; not merged.
 - Lesson: "write before" vs "write after" on an external log is a false choice — record intent + outcome and
   reconcile from a row committed with the change.
+- Rev 2 (qa CHANGES REQUESTED on #243): DB epoch (new random per restore; reconciler never writes `aborted` across
+  epochs), single `outcome` key first-writer-wins, `not_after` + epoch checked inside the tx on the DB clock,
+  `confirmed` replayed without hold recheck, residual over-delete risk named for the Owner, tests (a)–(l).
+- Lessons: (1) a reconciler that decides "did not happen" from a DB row must prove the DB was not restored since —
+  absence of evidence on a restorable store is not evidence; (2) a time bound that starts at BEGIN does not bound
+  the gap from intent to BEGIN — check the deadline inside the tx; (3) two outcome keys = two truths, use one key.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
