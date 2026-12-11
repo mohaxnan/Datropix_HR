@@ -9,6 +9,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 (newest): PR #259 (T-0095 part B, claude-web) — e2e red because the shell is now behind the session
+  guard and the suite runs without the API. Added `tests/e2e/fixtures/session.ts`: auto fixture routes
+  `GET /v1/auth/session` → synthetic `SessionView` (same values as web/src/test/apiStub.ts); spec imports `test`
+  from it; the own-context test calls `stubSignedInSession(context)`. Local 10/10 chromium. Pushed 29794ef to
+  `T-0095-web-auth`. Not merged (claude-web checks + merges). Rule for new specs: import `test` from
+  `../fixtures/session`, not `@playwright/test`.
 - 2026-12-11 (latest): #224 T-0103 delta re-check **APPROVE @ 5b20686** (docs only, finding 1 fixed; security sign-off
   @ b1885a1 kept — docs delta records its own items) → ci-gate green (21/21) → **merged 6cad3cb** (noreply). Card still
   in review/ → orch to done + open devops P2/P3 follow-up card wired with issue 0230 to activation. Records PR from
