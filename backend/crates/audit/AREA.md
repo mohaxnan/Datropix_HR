@@ -13,7 +13,8 @@ Write and read the append-only audit log of one tenant.
 | `record`, `Actor`, `RequestMeta`, `AuditEvent`, `Action`, `SECURITY_ALERT` | `src/lib.rs` | in the caller's `TenantTx`; error → caller must not commit |
 | `redact::{prepare, is_denied_key, REDACTED, CHANGED}` | `src/redact.rs` | changed fields only; credential deny-list on key segments |
 | `list`, `AuditFilter`, `AuditEventView`, `AuditEventPage`, `AUDIT_READ`, `PERMISSIONS` | `src/query.rs` | static SQL with optional filters, keyset cursor `(occurred_at, id)`; `PERMISSIONS` = registry declaration (T-0094) |
-| `AccessChangeLog` | `src/access_log.rs` | implements `access::ChangeLog` (T-0094): each role change → its audit row + a `security_alert.*` row; unit test keeps the codes equal to `access::AccessAction` |
+| `AccessChangeLog` | `src/access_log.rs` | implements `access::ChangeLog` (T-0094): each role change → its audit row + a `security_alert.*` row; unit test keeps the codes equal to `access::AccessAction`. `record_denial` (T-0107): a refused change → one `security_alert.role_assignment.denied` row (`outcome`, `reason`, `attempts_in_window`), through the limiter |
+| `DenialLimiter` | `src/denial_limit.rs` | per (tenant, actor), 10-minute window: rows at the 1st/10th/100th… refusal with the count; in-process (restart forgets, per instance) |
 
 ## 3. Invariants
 | # | Invariant | Guarded by |
@@ -24,6 +25,8 @@ Write and read the append-only audit log of one tenant.
 | 4 | The actor comes from the authenticated principal only (security N1) | `Actor::from_principal`; api `auth.rs` (principal only from a request extension) |
 | 5 | Reads stay inside the tenant and need `platform.audit.read` | `tests/audit_db.rs::list_filters_paginates_and_stays_inside_the_tenant`, `…::reading_the_log_needs_the_permission` |
 | 6 | Invalid events (non-object before/after, bad entity type) are refused before any write | `tests/audit_db.rs::an_invalid_event_is_refused_and_nothing_is_written` |
+| 7 | A refused role change leaves a committed alert row; the change itself is not written (T-0107) | `tests/denied_role_changes.rs::every_kind_of_refusal_is_recorded_in_its_own_transaction`, `access/tests/access_db.rs` (reasons) |
+| 8 | A flood of refusals costs at most 1 + log10(N) rows per actor and window | `src/denial_limit.rs::tests::*`, `tests/denied_role_changes.rs::a_flood_of_refusals_collapses_into_counted_rows` |
 
 ## 4. How to change safely
 - New action: `const X: Action = Action::new("module.resource.verb")` (checked at compile time).

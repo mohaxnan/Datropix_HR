@@ -8,8 +8,9 @@ use access::testing::{
 };
 use access::users::{self, MembershipStatus};
 use access::{
-    AccessAction, AccessChange, Caller, ChangeLog, DataScope, DefaultRole, Permission,
-    PermissionDef, Principal, RecordFuture, Registry, RoleAccess, ScopeKind, Subject, Target,
+    AccessAction, AccessChange, AccessDenial, Caller, ChangeLog, DataScope, DefaultRole,
+    DenialReason, Permission, PermissionDef, Principal, RecordFuture, Registry, RoleAccess,
+    ScopeKind, Subject, Target,
 };
 use db::testing::TestDb;
 use db::{Database, TenantTx};
@@ -373,10 +374,23 @@ async fn role_escalation_matrix() {
                     "{assigner_code} → {target_role}"
                 );
                 assert!(log.changes().is_empty());
+                // T-0107: every refusal is recorded once, with its reason.
+                let reason = match (*assigner_code, target_role) {
+                    ("role_admin", "owner") => DenialReason::OwnerOnly,
+                    ("role_admin", _) => DenialReason::ExceedsHeld,
+                    _ => DenialReason::MissingPermission,
+                };
+                let denials = log.denials();
+                assert_eq!(denials.len(), 1, "{assigner_code} → {target_role}");
+                assert_eq!(denials[0].reason, reason, "{assigner_code} → {target_role}");
+                assert_eq!(denials[0].attempted, AccessAction::AssignmentCreate);
+                assert_eq!(denials[0].membership_id, target.membership_id);
+                assert_eq!(denials[0].target["role_code"], target_role);
             } else {
                 let changes = log.changes();
                 assert_eq!(changes.len(), 1);
                 assert_eq!(changes[0].action, AccessAction::AssignmentCreate);
+                assert!(log.denials().is_empty());
             }
         }
     }
@@ -451,6 +465,8 @@ async fn assignment_rules_and_errors() {
         assert_eq!(error.code, code, "{body:?}");
         assert_eq!(detail(&error), details, "{body:?}");
     }
+    // Validation errors, conflicts and unknown targets are not security events.
+    assert!(log.denials().is_empty());
 
     // Users list shows the membership with its role; paging works.
     let page = users::list_members(
@@ -526,6 +542,24 @@ async fn the_last_owner_cannot_be_removed() {
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // T-0107: two LAST_OWNER refusals, then MISSING_PERMISSION; all deletes.
+    let reasons: Vec<DenialReason> = log.denials().iter().map(|d| d.reason).collect();
+    assert_eq!(
+        reasons,
+        [
+            DenialReason::LastOwner,
+            DenialReason::LastOwner,
+            DenialReason::MissingPermission
+        ]
+    );
+    assert!(
+        log.denials()
+            .iter()
+            .all(|d| d.attempted == AccessAction::AssignmentDelete)
+    );
+    assert_eq!(log.denials()[0].target["scope"], "ALL");
+    assert_eq!(log.denials()[2].membership_id, second.membership_id);
     db.drop_database().await;
 }
 
@@ -696,6 +730,21 @@ async fn scoped_escalation_stays_inside_the_held_scope() {
         .await
         .unwrap();
     assert_eq!(log.changes().len(), 3);
+    // T-0107: the 4 scope escalations and the removal are recorded as EXCEEDS_HELD.
+    let denials = log.denials();
+    assert_eq!(denials.len(), 5);
+    assert!(
+        denials
+            .iter()
+            .all(|d| d.reason == DenialReason::ExceedsHeld)
+    );
+    assert_eq!(denials[0].target["scope"], "LEGAL_ENTITY");
+    assert_eq!(
+        denials[0].target["legal_entity_id"],
+        serde_json::json!(entity_b)
+    );
+    assert_eq!(denials[4].attempted, AccessAction::AssignmentDelete);
+    assert_eq!(denials[4].membership_id, wide.membership_id);
     db.drop_database().await;
 }
 
@@ -706,6 +755,35 @@ impl ChangeLog for FailingLog {
     fn record<'a>(&'a self, _tx: &'a mut TenantTx, _change: AccessChange) -> RecordFuture<'a> {
         Box::pin(async { Err(AppError::internal()) })
     }
+
+    fn record_denial<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _denial: AccessDenial,
+    ) -> RecordFuture<'a> {
+        Box::pin(async { Err(AppError::internal()) })
+    }
+}
+
+#[tokio::test]
+async fn a_failed_denial_write_keeps_the_refusal() {
+    // T-0107: the alert write failing never turns a refusal into a 500 or into an allowed change.
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let app = db.app_user();
+    let employee = member_with_role(db.migrator(), app, tenant, DefaultRole::Employee).await;
+    let target = member(db.migrator(), app, tenant, &[]).await;
+    let error = roles::assign_role(
+        app,
+        &caller(employee),
+        &FailingLog,
+        target.membership_id,
+        &input("manager", ScopeKind::Team, None),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    db.drop_database().await;
 }
 
 #[tokio::test]

@@ -14,22 +14,39 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    AccessChange, ChangeLog, DataScope, DefaultRole, Principal, RecordFuture, Registry, roles,
+    AccessChange, AccessDenial, ChangeLog, DataScope, DefaultRole, Principal, RecordFuture,
+    Registry, roles,
 };
 
-/// A [`ChangeLog`] that keeps every change in memory.
+/// A [`ChangeLog`] that keeps every change and every denial in memory.
 #[derive(Debug, Default)]
-pub struct CollectingLog(Mutex<Vec<AccessChange>>);
+pub struct CollectingLog {
+    changes: Mutex<Vec<AccessChange>>,
+    denials: Mutex<Vec<AccessDenial>>,
+}
 
 impl CollectingLog {
     pub fn changes(&self) -> Vec<AccessChange> {
-        self.0.lock().expect("log lock").clone()
+        self.changes.lock().expect("log lock").clone()
+    }
+
+    pub fn denials(&self) -> Vec<AccessDenial> {
+        self.denials.lock().expect("log lock").clone()
     }
 }
 
 impl ChangeLog for CollectingLog {
     fn record<'a>(&'a self, _tx: &'a mut TenantTx, change: AccessChange) -> RecordFuture<'a> {
-        self.0.lock().expect("log lock").push(change);
+        self.changes.lock().expect("log lock").push(change);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn record_denial<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        denial: AccessDenial,
+    ) -> RecordFuture<'a> {
+        self.denials.lock().expect("log lock").push(denial);
         Box::pin(async { Ok(()) })
     }
 }

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0092)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0107)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -11,6 +11,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 IN REVIEW: T-0107 audit of REFUSED role changes (branch task/T-0107-audit-denied-role-changes from main
+  1ebd7cc; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0107). `access::ChangeLog::record_denial` +
+  `AccessDenial`/`DenialReason`; roles.rs writes `security_alert.role_assignment.denied` in a fresh tx on 403 / 409
+  LAST_OWNER; `audit::DenialLimiter` (in-process, per tenant+actor, 10-min window, rows at 1/10/100…). Owner-scope DB
+  CHECK → issue 2026-12-11_T-0107-owner-scope-db-check (claude-db). S4 → design note in roles.rs + access README.
 - 2026-12-12 IN REVIEW: T-0094 access crate (branch task/T-0094-access-crate, STACKED on task/T-0092-tenancy-audit-crates
   / PR #180; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0094; Postgres 127.0.0.1:55494). Registry
   (`PermissionDef` per crate, api `PERMISSION_REGISTRY`), `AccessControl::grants` → `Grants` of `DataScope`,
@@ -190,6 +195,12 @@
   Shell env prefixes/exports are refused here; pass the test DB URL with
   `cargo test --config env.TEST_DATABASE_ADMIN_URL=\"postgres://…@127.0.0.1:<own port>/postgres\"`.
 
+- FORCE RLS applies to the table owner too: in DB tests read tenant tables through `app_user().begin_tenant`, never
+  the migrator pool (it silently sees zero rows).
+- `VAR=x cmd` and PowerShell `$env:` need approval here. Run my own test Postgres on the DEFAULT port 127.0.0.1:55432
+  (when free) so no env var is needed; postgres:17 needs ~20 s to init — check `docker logs` for "ready to accept".
+- C:/dev/Datropix_HR-wt was blocked in the T-0107 session: worktrees go under C:/dev/Datropix_HR/.claude/worktrees/.
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -198,6 +209,7 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
+- T-0107 in REVIEW (claude-security + claude-qa + Owner sign-off): answer findings on its own branch.
 - T-0094 in REVIEW, fix round 1 pushed (2026-12-11: OWNER scope ALL only, scoped-escalation DB tests, matrix 2xx);
   waiting on qa + security re-check; S3 (audit denied changes) deferred to a new card. When #180 merges, retarget.
 - T-0092 in REVIEW (qa + security): answer findings on branch task/T-0092-tenancy-audit-crates; rebase onto the
@@ -215,6 +227,8 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-11 — T-0107 (audit denied role changes) from main, own worktree + Postgres; DB CHECK only if claude-db agrees
+  (busy on T-0091 → recorded follow-up); push once, do not merge, reply in Arabic.
 - 2026-12-10 — RESUME T-0094 after a machine shutdown: merge #180 head (63e7aa6) into the branch, finish, green, open
   PR (base main, "stacked on #180"), push once, do not merge. ADR-0017 (Keycloak) accepted — T-0094 unchanged.
 - 2026-12-12 — fix round on #180 (T-0092) after claude-security CHANGES REQUESTED: B1 idle bound 5–60 + boundary
