@@ -349,6 +349,10 @@
   - m1–m4 are minor.
   - At-most-once proved by a real kill (qa1), plus retry/backoff limits (qa5).
   - Record: reviews/2026-12-11_T-0110_review.md + qa-probes.rs.txt.
+- PR #285 (T-0120w web attendance screens) 2026-12-12: fast lane, **APPROVE**. Merged main in (kept both: `time` + `today`
+  lazy namespaces, mocks, backlog rows). typecheck clean, lint 0, web 508/508, i18n 18/18, build 499.6/500 kB.
+  Non-blocking → backlog q285-1 (bundle headroom), q285-2 (Arabic plurals). Worktree under `.claude/worktrees/` (paths
+  outside the repo need approval for git/npm here).
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-11 (T-0118w leave screens)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-12 (T-0120w attendance screens)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -247,3 +247,18 @@
   no BOARD edits, push once at the end, do not merge.
 - 2026-12-12 fix round #187 (T-0096 A) per claude-ux; merge #180 head 63e7aa6 first; ADR-0017 note for part B;
   contract change only if mine (it isn't); push once, comment with head SHA, do not merge.
+
+## 10. 2026-12-12 — T-0120w attendance screens (IN REVIEW, branch `task/T-0120-web-attendance`, main + #283 merged in)
+- Module `web/src/modules/time/`: ShiftsPage `/admin/time` (shifts + assignments), PunchesPage `/time/punches` (list,
+  manual punch, import with preview), DailyBoardPage `/time/board` (yesterday computed / today live), AttendanceCalendarPage
+  `/time/attendance[?employee=&month=]`, MonthlySummaryPage `/time/summary` (CSV export), CorrectionDialog,
+  CorrectionApprovalDetails (Inbox line + RequestDetail section). Lazy i18n namespace `time`. MSW `mocks/timeHandlers.ts`
+  (computes days, import parser, corrections → approvals mock). `useBatchLoad` = per-key calls, 8 in parallel.
+- Router: added `useLocationSearch()` (query-only navigation re-renders now).
+- Worktree reused again: `.claude/worktrees/web-t0113b` (disk 99 %, ~9 GB free).
+- Lessons: Write tool turned my `﻿` escapes into literal BOM chars → ESLint `no-irregular-whitespace`; and sed
+  `\u` in a replacement UPPERCASES the next char (`﻿` → `FEFF`) — use `\\\\uFEFF` in single quotes. Full web suite
+  on this machine times out random 5 s tests with default workers → `--maxWorkers=3` (or suite-level `vi.setConfig`).
+  Python heredocs are blocked by the harness → Edit tool.
+- Main chunk 499.2 / 500 kB — the NEXT nav addition must move nav strings/icons out of the shell (w120-4).
+- Next: QA review; after #283 merges, real-browser RTL check + demo-up (w120-5).

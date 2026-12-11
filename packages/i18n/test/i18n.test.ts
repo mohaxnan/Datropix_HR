@@ -12,6 +12,7 @@ import {
 import { approvalsResources } from '../src/approvals.ts';
 import { leaveResources } from '../src/leave.ts';
 import { peopleResources } from '../src/people.ts';
+import { timeResources } from '../src/time.ts';
 import { todayResources } from '../src/today.ts';
 
 function flattenKeys(value: unknown, prefix = ''): Map<string, unknown> {
@@ -38,6 +39,7 @@ describe('resources', () => {
     people: peopleResources,
     approvals: approvalsResources,
     leave: leaveResources,
+    time: timeResources,
     today: todayResources,
   } as const;
 

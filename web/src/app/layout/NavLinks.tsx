@@ -1,6 +1,11 @@
 import { cva } from 'class-variance-authority';
 import {
   BriefcaseIcon,
+  CalendarCheckIcon,
+  ClipboardListIcon,
+  ClockIcon,
+  FingerprintIcon,
+  TimerIcon,
   Building2Icon,
   CalendarClockIcon,
   CalendarCogIcon,
@@ -69,12 +74,22 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    labelKey: 'nav.time.group',
+    items: [
+      { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
+      { href: '/time/board', labelKey: 'nav.time.board', icon: ClockIcon },
+      { href: '/time/punches', labelKey: 'nav.time.punches', icon: FingerprintIcon },
+      { href: '/time/summary', labelKey: 'nav.time.summary', icon: ClipboardListIcon },
+    ],
+  },
+  {
     labelKey: 'admin:nav.group',
     items: [
       { href: '/admin/company', labelKey: 'admin:nav.company', icon: Building2Icon },
       { href: '/admin/settings', labelKey: 'admin:nav.settings', icon: SettingsIcon },
       { href: '/admin/request-types', labelKey: 'nav.approvals.types', icon: ListChecksIcon },
       { href: '/admin/leave', labelKey: 'nav.leave.admin', icon: CalendarCogIcon },
+      { href: '/admin/time', labelKey: 'nav.time.shifts', icon: TimerIcon },
       { href: '/admin/audit', labelKey: 'admin:nav.audit', icon: ScrollTextIcon },
     ],
   },

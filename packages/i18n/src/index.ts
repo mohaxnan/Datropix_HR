@@ -26,7 +26,7 @@ export const resources = {
  * Namespaces NOT bundled in `resources`: imported from their own entry (`@datropix/i18n/people`) by
  * the module's lazy screens, so their strings load with those screens, not with the app shell.
  */
-export const LAZY_NAMESPACES = ['people', 'approvals', 'leave', 'today'] as const;
+export const LAZY_NAMESPACES = ['people', 'approvals', 'leave', 'time', 'today'] as const;
 export type LazyNamespace = (typeof LAZY_NAMESPACES)[number];
 
 export function isSupportedLocale(value: unknown): value is Locale {
