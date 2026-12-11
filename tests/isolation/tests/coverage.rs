@@ -122,8 +122,9 @@ async fn cov3f_search_path_hijack_changes_nothing() {
     let world = World::create().await;
     let a = &world.a;
     sqlx::query(
-        "INSERT INTO sessions (id, token_hash, user_id, tenant_id, expires_at) \
-         VALUES (gen_random_uuid(), decode(repeat('ab', 32), 'hex'), $1, $2, now() + interval '1 hour')",
+        // mfa_verified: the owner role needs MFA for its session to resolve (MFA rule, T-0091).
+        "INSERT INTO sessions (id, token_hash, user_id, tenant_id, expires_at, mfa_verified) \
+         VALUES (gen_random_uuid(), decode(repeat('ab', 32), 'hex'), $1, $2, now() + interval '1 hour', true)",
     )
     .bind(a.owner_user)
     .bind(a.id)

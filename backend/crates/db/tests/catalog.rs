@@ -20,8 +20,14 @@ use sqlx::PgPool;
 /// Adding a global table needs an ADR; then add it here.
 /// Every relation name in this guard is schema-qualified (`schema.table`), built from the catalog,
 /// so the result never depends on the inspecting session's search_path (security I7).
-const GLOBAL_TABLES: [&str; 6] = [
+/// The four `auth_*` tables: ADR-0002 A2.1 (security events) and ADR-0017 D7 (login state, jti
+/// cache, event-feed mark), migration 0011.
+const GLOBAL_TABLES: [&str; 10] = [
     "public._sqlx_migrations",
+    "public.auth_backchannel_jti",
+    "public.auth_idp_event_marks",
+    "public.auth_login_states",
+    "public.auth_security_events",
     "public.job_claims",
     "public.permissions",
     "public.sessions",
@@ -33,8 +39,10 @@ const GLOBAL_TABLES: [&str; 6] = [
 /// `FOR SELECT TO app_definer`. They let the auth_* definer functions read memberships across
 /// tenants. Every other extra policy fails CI, because it would hand EVERY definer function a
 /// cross-tenant view of that table. Adding a pair needs an ADR-0002 amendment + claude-security review.
-const DEFINER_READ_POLICIES: [(&str, &str); 2] = [
+/// `user_invites`: ADR-0002 A2.4 rule 3 (pre-auth invite lookup + accept, migration 0011).
+const DEFINER_READ_POLICIES: [(&str, &str); 3] = [
     ("public.membership_roles", "definer_read"),
+    ("public.user_invites", "definer_read"),
     ("public.user_memberships", "definer_read"),
 ];
 

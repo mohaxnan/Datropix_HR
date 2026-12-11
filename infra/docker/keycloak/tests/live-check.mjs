@@ -1,16 +1,23 @@
-// Live checks against the running local Keycloak spike (T-0102). Never prints a password.
-// Changes state: 5 wrong logins for employee.demo, then unlocks it again through the admin API.
+// Live checks against the running local Keycloak dev stack (T-0102 spike, T-0103). Never prints a password.
+// Changes state: 5 wrong logins for employee.demo, then unlocks it again through the admin API; sends one
+// verify-email mail to employee.demo (caught by the local mail catcher, then deleted there).
+// Ports: KC_DEV_PORT / KC_DEV_MAIL_PORT from the environment or the .env file (defaults 58080 / 58025).
 //   node infra/docker/keycloak/tests/live-check.mjs infra/docker/keycloak/.env
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 const envFile = process.argv[2];
 const env = Object.fromEntries(readFileSync(envFile, 'utf8').split('\n').filter((l) => /^\w+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()]));
-const B = 'http://localhost:58080';
+const PORT = Number(process.env.KC_DEV_PORT ?? env.KC_DEV_PORT ?? 58080);
+const MAIL = `http://localhost:${process.env.KC_DEV_MAIL_PORT ?? env.KC_DEV_MAIL_PORT ?? 58025}`;
+const B = `http://localhost:${PORT}`;
 let fail = 0;
 const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) fail = 1; };
 const form = (o) => new URLSearchParams(o).toString();
-async function token(realm, user, pw) {
-  const r = await fetch(`${B}/realms/${realm}/protocol/openid-connect/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ grant_type: 'password', client_id: 'admin-cli', username: user, password: pw }) });
+// Master realm: admin-cli (the console's own CLI client). Tenant realm: the DEV-ONLY confidential test client
+// datropix-dev-test, because admin-cli has the password grant OFF there (security #199 / ADR-0017 KC-7).
+const tenantClient = () => ({ client_id: 'datropix-dev-test', client_secret: env.KC_DEV_TEST_CLIENT_SECRET });
+async function token(realm, user, pw, client = realm === 'master' ? { client_id: 'admin-cli' } : tenantClient()) {
+  const r = await fetch(`${B}/realms/${realm}/protocol/openid-connect/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ grant_type: 'password', ...client, username: user, password: pw }) });
   return { status: r.status, body: await r.json() };
 }
 
@@ -34,6 +41,8 @@ ok(realm.passwordPolicy?.startsWith('length(12) and maxLength(64)'), `passwordPo
 ok(realm.bruteForceProtected && !realm.permanentLockout && realm.failureFactor === 5 && realm.maxFailureWaitSeconds === 900, 'brute force 5 -> 900 s, not permanent');
 ok(realm.otpPolicyCodeReusable === false && realm.otpPolicyPeriod === 30, 'OTP 30 s, reuse off');
 ok(realm.defaultLocale === 'ar' && realm.eventsEnabled && realm.adminEventsEnabled && !realm.adminEventsDetailsEnabled, 'locale ar, events on, admin details off');
+ok(realm.eventsExpiration >= 86400 && Number(realm.attributes?.adminEventsExpiration) >= 86400, `events kept: login ${realm.eventsExpiration} s, admin ${realm.attributes?.adminEventsExpiration} s`);
+ok(realm.smtpServer?.host === 'mail' && realm.smtpServer?.port === '1025', `SMTP = local mail catcher (${realm.smtpServer?.host}:${realm.smtpServer?.port})`);
 
 // 3. users
 const users = await (await api('/users?briefRepresentation=false')).json();
@@ -41,7 +50,11 @@ const admin = users.find((u) => u.username === 'tenant.admin');
 const emp = users.find((u) => u.username === 'employee.demo');
 ok(admin?.requiredActions?.includes('CONFIGURE_TOTP'), 'tenant.admin required action CONFIGURE_TOTP');
 const empOk = await token('datropix-demo', 'employee.demo', env.KC_DEMO_EMPLOYEE_PASSWORD);
-ok(empOk.status === 200, `employee.demo logs in with the .env password (${empOk.status})`);
+ok(empOk.status === 200, `employee.demo logs in with the .env password via datropix-dev-test (${empOk.status})`);
+const cli = await token('datropix-demo', 'employee.demo', env.KC_DEMO_EMPLOYEE_PASSWORD, { client_id: 'admin-cli' });
+ok(cli.status === 400 && cli.body.error === 'unauthorized_client', `admin-cli password grant refused in the tenant realm (${cli.status} ${cli.body.error})`);
+const noSecret = await token('datropix-demo', 'employee.demo', env.KC_DEMO_EMPLOYEE_PASSWORD, { client_id: 'datropix-dev-test' });
+ok(noSecret.status === 401, `test client without its secret refused (${noSecret.status} ${noSecret.body.error})`);
 const admTry = await token('datropix-demo', 'tenant.admin', env.KC_DEMO_ADMIN_PASSWORD);
 ok(admTry.status === 400 && /not fully set up/i.test(admTry.body.error_description ?? ''), `tenant.admin blocked until TOTP set up: ${admTry.body.error_description}`);
 
@@ -64,10 +77,23 @@ ok(change.status === 400 && empAfter.email === emp.email, `user e-mail change re
 
 // 3c. impersonation feature off; Host header ignored (fixed hostname).
 const imp = await api(`/users/${emp.id}/impersonation`, { method: 'POST' });
-ok(imp.status !== 200, `impersonation refused (${imp.status})`);
+ok(imp.status === 501 || imp.status === 404, `impersonation feature off (${imp.status}, want 501/404)`);
 // fetch() overrides Host, so use node:http to send a forged one.
-const evil = await new Promise((res, rej) => http.get({ host: '127.0.0.1', port: 58080, path: '/realms/datropix-demo/.well-known/openid-configuration', headers: { host: 'evil.example:58080' } }, (r) => { let d = ''; r.on('data', (c) => (d += c)); r.on('end', () => res(JSON.parse(d))); }).on('error', rej));
+const evil = await new Promise((res, rej) => http.get({ host: '127.0.0.1', port: PORT, path: '/realms/datropix-demo/.well-known/openid-configuration', headers: { host: `evil.example:${PORT}` } }, (r) => { let d = ''; r.on('data', (c) => (d += c)); r.on('end', () => res(JSON.parse(d))); }).on('error', rej));
 ok(evil.issuer === `${B}/realms/datropix-demo`, `issuer ignores Host header: ${evil.issuer}`);
+
+// 3d. SMTP = local mail catcher: a verify-email action mail reaches the catcher (and nothing else).
+await fetch(`${MAIL}/api/v1/messages`, { method: 'DELETE' });
+const send = await api(`/users/${emp.id}/execute-actions-email?lifespan=300`, { method: 'PUT', body: JSON.stringify(['VERIFY_EMAIL']) });
+ok(send.status === 204, `verify-email action mail sent (${send.status})`);
+let caught;
+for (let i = 0; i < 20 && !caught; i++) {
+  const m = await (await fetch(`${MAIL}/api/v1/messages`)).json();
+  caught = m.messages?.find((x) => x.To?.some((t) => t.Address === emp.email));
+  if (!caught) await new Promise((r) => setTimeout(r, 500));
+}
+ok(caught && /@demo\.datropix\.invalid$/.test(caught.From?.Address ?? ''), `mail caught locally: to ${caught?.To?.[0]?.Address} from ${caught?.From?.Address}`);
+await fetch(`${MAIL}/api/v1/messages`, { method: 'DELETE' });
 
 // 4. password policy: 11 chars refused
 const short = await api(`/users/${emp.id}/reset-password`, { method: 'PUT', body: JSON.stringify({ type: 'password', value: 'Short11char', temporary: false }) });

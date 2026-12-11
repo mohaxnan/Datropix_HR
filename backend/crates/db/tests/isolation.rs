@@ -102,14 +102,26 @@ async fn assert_cannot_write_into_another_tenant(role_db: &Database, a: &Tenant,
     for table in TENANT_TABLES {
         let name = table.name;
         // Positive control: the same INSERT for A's own tenant works (so the refusal below is RLS,
-        // not a missing privilege). B's user is not a member of A yet.
+        // not a missing privilege). B's user is not a member of A yet. A table the role may not
+        // insert into at all (user_memberships: only the accept door, A2.4 rule 1) is refused alike.
+        let can_insert = has_privilege(
+            &mut tx,
+            "has_any_column_privilege(current_user, $1::regclass, 'INSERT')",
+            name,
+        )
+        .await;
         let own = attempt(
             &mut tx,
             table.insert.to_owned(),
             (a.id, b.user_id, a.membership_id),
         )
         .await;
-        assert_eq!(own, Ok(1), "{name}: insert for the own tenant must work");
+        let expected_own = if can_insert {
+            Ok(1)
+        } else {
+            Err(RLS_VIOLATION.to_owned())
+        };
+        assert_eq!(own, expected_own, "{name}: insert for the own tenant");
         let insert = attempt(&mut tx, table.insert.to_owned(), binds).await;
         assert_eq!(
             insert,

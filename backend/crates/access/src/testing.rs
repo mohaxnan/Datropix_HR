@@ -107,15 +107,21 @@ pub async fn member(
     .execute(migrator)
     .await
     .expect("insert user");
-    let mut tx = app_user.begin_tenant(&tenant).await.expect("begin");
+    // Memberships are created only by the invite accept door (ADR-0002 A2.4 rule 1, migration 0011):
+    // no runtime role may INSERT them, so the fixture writes it as the owner under tenant context.
+    let mut owner = db::testing::owner_tenant_tx(migrator, &tenant)
+        .await
+        .expect("begin owner");
     let membership_id: Uuid = sqlx::query_scalar(
         "INSERT INTO user_memberships (tenant_id, user_id, status) VALUES ($1, $2, 'active') RETURNING id",
     )
     .bind(tenant.tenant_id.as_uuid())
     .bind(user_id.as_uuid())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *owner)
     .await
     .expect("insert membership");
+    owner.commit().await.expect("commit membership");
+    let mut tx = app_user.begin_tenant(&tenant).await.expect("begin");
     for (role_code, scope) in assignments {
         sqlx::query(
             "INSERT INTO membership_roles (tenant_id, membership_id, role_code, scope, \

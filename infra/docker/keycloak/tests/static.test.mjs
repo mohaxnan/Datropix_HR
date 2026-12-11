@@ -1,4 +1,4 @@
-// Static checks for the local Keycloak spike (T-0102, ADR-0017). No Docker needed.
+// Static checks for the local Keycloak dev stack (T-0102 spike, T-0103; ADR-0017). No Docker needed.
 //   node --test infra/docker/keycloak/tests/static.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -80,30 +80,66 @@ test('D4.2: e-mail editable by admin only, verification on, no self-service acco
 
 test('compose: impersonation disabled, fixed hostname', () => {
   assert.match(compose, /\n\s+KC_FEATURES_DISABLED: [^\n]*\bimpersonation\b/);
-  assert.match(compose, /\n\s+KC_HOSTNAME: http:\/\/localhost:58080\s*\n/);
+  assert.match(compose, /\n\s+KC_HOSTNAME: http:\/\/localhost:\$\{KC_DEV_PORT:-58080\}\s*\n/);
   assert.doesNotMatch(compose, /KC_FEATURES:[^\n]*update-email/);
 });
 
 test('images pinned by digest; Keycloak >= 26.8.2', () => {
   const images = lines.filter((l) => /^\s*image:/.test(l));
-  assert.equal(images.length, 2);
+  assert.equal(images.length, 3);
   for (const l of images) assert.match(l, /:[\w.-]+@sha256:[0-9a-f]{64}\s*$/, l);
   const kc = images.find((l) => l.includes('keycloak'));
   const [maj, min, pat] = /keycloak:(\d+)\.(\d+)\.(\d+)@/.exec(kc).slice(1).map(Number);
   assert.ok(maj > 26 || (maj === 26 && (min > 8 || (min === 8 && pat >= 2))), kc);
 });
 
-test('only loopback ports; Postgres not published; DB network internal', () => {
+test('only loopback ports; Postgres + SMTP not published; DB and mail networks internal', () => {
   const ports = lines.filter((l) => /^\s*-\s*"[^"]*:\d+"\s*$/.test(l) && !l.includes('/'));
-  assert.deepEqual(ports.map((l) => l.trim()), ['- "127.0.0.1:58080:8080"']);
-  const pg = compose.split(/\n  keycloak:\n/)[0];
+  assert.deepEqual(ports.map((l) => l.trim()), [
+    '- "127.0.0.1:${KC_DEV_MAIL_PORT:-58025}:8025"',
+    '- "127.0.0.1:${KC_DEV_PORT:-58080}:8080"',
+  ]);
+  const pg = compose.split(/\n  mail:\n/)[0];
   assert.doesNotMatch(pg, /\n\s+ports:/);
   assert.match(compose, /kc-db:\n\s+internal: true/);
+  assert.match(compose, /kc-mail:\n\s+internal: true/);
+  assert.doesNotMatch(compose, /:1025"/, 'SMTP port never published');
 });
 
-test('no default password: every *PASSWORD comes from .env with :? (fail if missing)', () => {
-  const pw = lines.filter((l) => /PASSWORD:/.test(l));
-  assert.ok(pw.length >= 5);
+test('#199 note: admin-cli password grant OFF in the tenant realm; only the dev test client has it', () => {
+  const byId = Object.fromEntries((realm.clients ?? []).map((c) => [c.clientId, c]));
+  assert.equal(byId['admin-cli']?.directAccessGrantsEnabled, false, 'admin-cli must be declared with ROPC off');
+  assert.equal(byId['admin-cli'].publicClient, true);
+  const ropc = (realm.clients ?? []).filter((c) => c.directAccessGrantsEnabled !== false);
+  assert.deepEqual(ropc.map((c) => c.clientId), ['datropix-dev-test']);
+  const t = byId['datropix-dev-test'];
+  assert.equal(t.publicClient, false, 'test client is confidential');
+  assert.equal(t.secret, '${KC_DEV_TEST_CLIENT_SECRET}', 'test client secret is an env placeholder');
+  assert.equal(t.standardFlowEnabled, false);
+  assert.equal(t.serviceAccountsEnabled, false, 'no service account (no admin API rights)');
+  assert.match(t.name, /DEV ONLY/);
+});
+
+test('#199 note: SMTP = local mail catcher only (mail:1025, sender on .invalid, never relayed)', () => {
+  const m = realm.smtpServer;
+  assert.equal(m.host, 'mail');
+  assert.equal(m.port, '1025');
+  assert.match(m.from, /@demo\.datropix\.invalid$/);
+  assert.equal(m.auth, 'false');
+  assert.equal(m.password, undefined, 'no SMTP password in the realm');
+  const mail = lines.join('\n').split(/\n  mail:\n/)[1].split(/\n  keycloak:\n/)[0];
+  assert.match(mail, /image: axllent\/mailpit:/);
+  assert.doesNotMatch(mail, /MP_SMTP_RELAY/, 'the catcher must never relay mail onward');
+});
+
+test('event retention: login + admin events kept >= 1 day (event-feed poll 60 s + replay window)', () => {
+  assert.ok(realm.eventsExpiration >= 86400, `eventsExpiration ${realm.eventsExpiration}`);
+  assert.ok(Number(realm.attributes?.adminEventsExpiration) >= 86400, 'adminEventsExpiration >= 1 day');
+});
+
+test('no default password: every *PASSWORD / *SECRET comes from .env with :? (fail if missing)', () => {
+  const pw = lines.filter((l) => /(PASSWORD|SECRET):/.test(l));
+  assert.ok(pw.length >= 6);
   for (const l of pw) assert.match(l, /\$\{KC_[A-Z_]+:\?[^}]*\}/, l);
 });
 
@@ -112,6 +148,6 @@ test('.env is gitignored, .env.example is tracked and has no values', () => {
   assert.ok(ignored !== undefined); // throws (exit 1) if not ignored
   const ex = readFileSync(join(dir, '.env.example'), 'utf8');
   for (const l of ex.split('\n')) {
-    if (/PASSWORD=/.test(l)) assert.match(l, /PASSWORD=$/, l);
+    if (/(PASSWORD|SECRET)=/.test(l)) assert.match(l, /(PASSWORD|SECRET)=$/, l);
   }
 });

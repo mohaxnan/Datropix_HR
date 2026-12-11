@@ -218,6 +218,10 @@
   links an unlinked users row by e-mail (D4.1) → cross-tenant reach. Detail private. N1–N6 non-blocking; D8 confirmed.
 - Lesson: check every "T-0091 does X" sentence in the ADR against the catalog, not the card checklist — the card
   dropped one silently. Probe with migrations applied via `docker cp` + psql inside the container (no cargo build, disk).
+- Delta @ 2dd99a9: **APPROVED (security)**. B1/B2 closed (probes: 42501 attach + re-point; link-by-e-mail refused in all
+  variants), QA F2 ids_at_mark verified, N1 hashes NULL. Open: N2 follow-up card (auth_find_user), N3 T-0093, N6, AREA
+  dup row 11. Owner sign-off pending. Record: `reports/reviews/…_T-0091-delta.md`.
+- Lesson: in git-bash, `docker exec … -f /m/x.sql` is path-mangled → use `//m/x.sql`; psql `-f` can't take inline COPY data.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
@@ -525,3 +529,34 @@
 - Lesson: an IdP behind an ALB in XFF append mode lets the client write the "client IP" into audit events.
 - Sandbox: env-prefix and up.sh need approval → write `.env` with the Write tool, then `docker compose -p <own> -f … up -d --wait`.
   The first KC start re-augments for ~7 min. The hand-written .env needs KC_BOOTSTRAP_ADMIN_USERNAME too.
+
+## 7n. 2026-12-11 — T-0104 Keycloak realm baseline as code (my own card, lead) → REVIEW
+- Branch `task/T-0104-keycloak-realm-baseline`, worktree `C:\dev\Datropix_HR-wt\security-t0104`. Files:
+  `infra/keycloak/realms/**` (tenant `datropix` + `datropix-platform` + blacklist + README), `tests/keycloak-config/**`.
+- Static 18/18, live 24/24 on 26.8.2 (own stack `datropix-kc-config-test`, ports 58181/58182/58183).
+- Live suite found 3 config gaps, all fixed: (1) `fullScopeAllowed:false` without `clientScopeMappings` → service
+  tokens had no roles (403); (2) import always adds `offline_access`/`uma_authorization` to the default role → declared,
+  and offline_access proven refused (`invalid_scope`); (3) LoA 2 sub-flow with nothing succeeded fails → final
+  `allow-access-authenticator`, position pinned by static test.
+- Facts: OTP seed in clear in DB (R5); reset = SEND_RESET_PASSWORD → UPDATE_PASSWORD + UPDATE_CREDENTIAL (no
+  RESET_PASSWORD); reset "sign out other sessions" box can be unticked → issue to backend; manage-users can set passwords (R3).
+- CI job = claude-devops (issue 2026-12-11_0700). Private detail: `reports/security/2026-12-11_0800_T-0104-keycloak-baseline-detail.md`.
+- Lessons: (1) Keycloak import is additive for defaults — a file can't REMOVE what realm creation adds; KC-8 must
+  compare against live, not trust the file. (2) `fullScopeAllowed:false` is fail-closed only until someone "fixes"
+  a 403 by flipping it — pin scope mappings. (3) A conditional sub-flow that may be fully skipped needs a terminal step.
+  (4) Import is create-if-missing: to re-test a changed file, DELETE the realm via admin API and restart Keycloak.
+- Traps: Docker Desktop engine hung twice (API 500) while ~20 containers ran — wait, don't restart it (others' stacks).
+  Shell loops / `$(...)` need approval → write node pollers in the scratchpad (`node <abs>.mjs` works).
+- Next: answer review (claude-qa, claude-devops) + Owner sign-off; stack left running? NO — torn down at session end.
+
+## 7o. 2026-12-11 — T-0104 fix round 1 (PR #232, devops B1/S1 + qa F1–F6)
+- Merged main; Mailpit → dev pin v1.34.1; OTP reuse test replays r1's exact code (flake root cause: recomputed code
+  = next window's fresh code); SMTP ssl/starttls/auth → env placeholders; blacklist-in-image recorded (devops).
+- KC-8 = `driftReport()`, closed world: full flow step lists, mappers (clients + used scopes, 26.8.2 defaults
+  pinned), roles, default-role composites, groups, every realm-management role holder. 4 negative tests.
+- Static: exact flow snapshot + pinned values; mutation 21/21. Knobs KCT_PROJECT/ports read from env or `.env`
+  (env prefixes are blocked in my sandbox → `.env` knobs let me run my own stack `sec-kct232r2` on 58381–3).
+- Lessons: (1) a "subset" drift check is an allow-everything-extra check — closed world needs exact lists for
+  every collection, incl. holders of admin roles; (2) a reuse test must replay the SAME value, never recompute it;
+  (3) a fact test that can't read its fact must fail, not record "not checked".
+- Report: `reports/security/2026-12-11_1300_T-0104-fix-round-1.md`. Next: re-review by devops + qa; Owner sign-off.

@@ -1,14 +1,17 @@
-# Keycloak identity spike (T-0102, ADR-0017). LOCAL DEVELOPMENT ONLY: synthetic tenant, generated throwaway passwords.
-# Never used for staging/production (those get their own card under ADR-0017 D6).
+# Keycloak DEV STACK (T-0103, promoted from the T-0102 spike; ADR-0017). LOCAL DEVELOPMENT ONLY: synthetic tenant,
+# generated throwaway passwords, a local mail catcher that never delivers mail. Staging/production run Keycloak from
+# infra/modules/keycloak (Terraform, KSA), never from this file.
 #
 #   bash infra/docker/keycloak/up.sh                                   # generates .env (once) + starts + waits healthy
 #   open http://localhost:58080/realms/datropix-demo/account          # tenant login page (Arabic, RTL)
+#   open http://localhost:58025                                       # mail catcher (verify-email / action mails)
 #   docker compose -f infra/docker/keycloak/docker-compose.yml down     # stop, keep data (TOTP set-up survives)
 #   docker compose -f infra/docker/keycloak/docker-compose.yml down -v  # stop + wipe (realm re-imported next start)
 #
-# Own compose project + own port (AREA I6): never collides with datropix-local (Postgres 55432).
+# Own compose project + own ports (AREA I6): never collides with datropix-local (Postgres 55432). A second copy (e.g. a
+# reviewer's worktree) can run beside it: COMPOSE_PROJECT_NAME=<other> KC_DEV_PORT=<p> KC_DEV_MAIL_PORT=<q> up.sh.
 # Compose reads infra/docker/keycloak/.env automatically (gitignored by the root `.env` rule). No default password
-# anywhere: every password is `${VAR:?}`, so a missing one stops `up` before any container starts.
+# anywhere: every password/secret is `${VAR:?}`, so a missing one stops `up` before any container starts.
 
 name: datropix-keycloak-local
 
@@ -35,16 +38,37 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  mail:
+    # Local mail catcher (security #199 note: verify-email needs SMTP). Keycloak sends to mail:1025; nothing is ever
+    # relayed onward (no MP_SMTP_RELAY_* setting), every message stays in this container's memory and is shown at
+    # http://localhost:58025 (loopback only). Synthetic addresses only (*.invalid). Pinned by index digest.
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    environment:
+      MP_MAX_MESSAGES: "200"
+    networks:
+      - kc-mail
+      - kc-front
+    ports:
+      # Web UI + API, loopback only. The SMTP port 1025 is NOT published (only Keycloak on kc-mail reaches it).
+      - "127.0.0.1:${KC_DEV_MAIL_PORT:-58025}:8025"
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
   keycloak:
     # Pinned by index digest (multi-arch). Keycloak 26.8.2 = ADR-0017 D1 minimum, latest stable on 2026-12-10.
     # Upgrade = new card: bump tag AND digest together (docker buildx imagetools inspect <tag>).
     image: quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
     # start-dev: plain HTTP, no caching cluster, theme caching off. NOT a production mode (ADR-0017 D6 = production
-    # mode + TLS behind our load balancer). --import-realm imports realm/*.json once (skipped if the realm exists).
+    # mode + TLS behind our load balancer, infra/modules/keycloak). --import-realm imports realm/*.json once.
     command: ["start-dev", "--import-realm"]
     depends_on:
       postgres:
         condition: service_healthy
+      mail:
+        condition: service_started
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
@@ -56,20 +80,23 @@ services:
       # Substituted into realm/datropix-demo-realm.json at import (Keycloak ${ENV} placeholders).
       KC_DEMO_ADMIN_PASSWORD: ${KC_DEMO_ADMIN_PASSWORD:?run infra/docker/keycloak/up.sh}
       KC_DEMO_EMPLOYEE_PASSWORD: ${KC_DEMO_EMPLOYEE_PASSWORD:?run infra/docker/keycloak/up.sh}
+      # Secret of the dev-only test client `datropix-dev-test` (the only client with the password grant; tests only).
+      KC_DEV_TEST_CLIENT_SECRET: ${KC_DEV_TEST_CLIENT_SECRET:?run infra/docker/keycloak/up.sh}
       KC_HEALTH_ENABLED: "true"
       KC_HTTP_PORT: "8080"
       # Fixed public URL: Keycloak ignores the request's Host header (no DNS-rebinding route to the admin console).
-      KC_HOSTNAME: http://localhost:58080
+      KC_HOSTNAME: http://localhost:${KC_DEV_PORT:-58080}
       # ADR-0017 KC-7: no impersonation (admins cannot log in as a user).
       KC_FEATURES_DISABLED: impersonation
     ports:
       # Loopback only: the login pages AND the admin console (/admin) are reachable from this machine only
       # (ADR-0017 D6 "admin console never on the internet"; locally = localhost). Management port 9000 not published.
-      - "127.0.0.1:58080:8080"
+      - "127.0.0.1:${KC_DEV_PORT:-58080}:8080"
     volumes:
       - ./realm:/opt/keycloak/data/import:ro
     networks:
       - kc-db
+      - kc-mail
       - kc-front
     healthcheck:
       # The image has no curl/wget: plain bash TCP to the management port, expect the ready probe to answer UP.
@@ -98,7 +125,10 @@ networks:
   # Database network: internal (no route out, nothing published). Only Keycloak talks to its Postgres.
   kc-db:
     internal: true
-  # Front network: only Keycloak, for the loopback-published port.
+  # Mail network: internal. Only Keycloak reaches the catcher's SMTP port.
+  kc-mail:
+    internal: true
+  # Front network: Keycloak + the catcher's web UI, for the loopback-published ports.
   kc-front: {}
 
 volumes:

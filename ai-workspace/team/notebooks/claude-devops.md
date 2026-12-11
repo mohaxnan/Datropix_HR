@@ -1,7 +1,15 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 18:00
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0102)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0103)
+
+## 0v. Quick state (2026-12-11, T-0103 Keycloak runtime — newest)
+- Worktree `.claude/worktrees/devops-t0103`, branch `task/T-0103-keycloak-runtime`, one PR, card REVIEW, not merged,
+  nothing applied. Session resumed after a subscription error (work was uncommitted, all kept).
+- Dev stack = same compose project `datropix-keycloak-local` + Mailpit (internal SMTP, UI 127.0.0.1:58025); ports
+  overridable `KC_DEV_PORT`/`KC_DEV_MAIL_PORT`. Tenant realm: admin-cli ROPC off, test client `datropix-dev-test`.
+- KSA IaC = `infra/modules/keycloak` + `infra/envs/production/keycloak.tf`, OFF by default (`keycloak_enabled`).
+  Tests: static 15, up.sh 24, live 29, production tftest 19, staging 14. CI `iac` runs static + up.sh tests.
+- Open issue 2026-12-11_0230 (secret_read_by_human alarm on Keycloak start + worker read of event-feed secret).
 
 ## 0u. Quick state (2026-12-10 later, T-0102 Keycloak spike resumed — newest)
 - Renumbered T-0101 → T-0102 (T-0101 = research). Branch `task/T-0102-keycloak-local-spike`, one squashed commit on
@@ -531,6 +539,14 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 11:52 — Delta re-check: PR #232 (T-0104) APPROVED @ 006aff6 (B1 Mailpit pin fixed + digest rule in
+  static test; S1 OTP reuse replays r1's exact code early in window). static 23/23, live 27/27 ×2 on own stack
+  `devops-kct232r3` (knobs via gitignored .env), down -v. Open: keycloak-config CI job card; blacklist baked into image.
+- 2026-12-11 23:30 — Review only: PR #232 (T-0104 Keycloak realm baseline) CHANGES REQUESTED @ 2e7c7da. B1: test
+  compose Mailpit v1.28.0 ≠ dev (T-0103) v1.34.1 → static 17/18 on merged tree (CI doesn't run it). S1: live OTP
+  reuse test flaky (no TOTP window alignment). Before prod: SMTP TLS placeholders, bake blacklist into image.
+  Mine next: `keycloak-config` CI job (needs card; static on every non-docs PR). Lesson: review against
+  `origin/main` merge tree, not only the PR head — a sibling card can break a cross-file pin test.
 - 2026-12-11 — T-0106 (REVIEW, stacked on #191): job `isolation` (tests/isolation, parallel to rust, own cache,
   timeout 20, in ci-gate); `md-build-inputs.mjs` makes include_str!'d .md (SYSTEM_FUNCTIONS.md) non-docs (fail
   closed); cargo-deny on tests/isolation lock. Proofs = 2 throwaway PRs (md-only → heavy + red; planted definer →

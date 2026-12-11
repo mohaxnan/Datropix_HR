@@ -96,6 +96,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, 'qa.' || tag, 'string', to_jsonb(marker) FROM p"
         ),
     },
+    // T-0091: one open invite per (tenant, e-mail) → the e-mail carries `p.tag`.
+    TenantTable {
+        name: "public.user_invites",
+        insert: with_params!(
+            "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id) \
+             SELECT tenant_id, 'qa-' || tag || '@example.test', ARRAY['owner'], sha256(convert_to(tag || marker, 'UTF8')), \
+                    clock_timestamp() + interval '1 hour', membership_id FROM p"
+        ),
+    },
     // `p.user_id` is always a fresh user (the fixture creates one per call).
     TenantTable {
         name: "public.user_memberships",
@@ -112,8 +121,8 @@ pub const FIXTURE_PERMISSION: &str = "qa.isolation.read";
 /// and no runtime role holds ANY privilege on it, table or column level (A1.1, A1.7). A global
 /// reference table that the runtime may read gets `runtime_select: true` (none yet).
 ///
-/// Waiting for T-0091 (ADR-0002 A2, claude-qa PR #169 review): the global identity tables (reset
-/// tokens, throttle counters, pre-tenant events, credentials …) are added in part 2 under their real names.
+/// T-0091 (reduced by ADR-0017 D7, migration 0011) added the four `auth_*` identity tables: login
+/// state, back-channel jti cache, event-feed mark, pre-tenant security events.
 #[derive(Debug, Clone, Copy)]
 pub struct GlobalTable {
     pub name: &'static str,
@@ -125,6 +134,26 @@ pub struct GlobalTable {
 pub const GLOBAL_TABLES: &[GlobalTable] = &[
     GlobalTable {
         name: "public._sqlx_migrations",
+        runtime_select: false,
+        has_tenant_id: false,
+    },
+    GlobalTable {
+        name: "public.auth_backchannel_jti",
+        runtime_select: false,
+        has_tenant_id: false,
+    },
+    GlobalTable {
+        name: "public.auth_idp_event_marks",
+        runtime_select: false,
+        has_tenant_id: false,
+    },
+    GlobalTable {
+        name: "public.auth_login_states",
+        runtime_select: false,
+        has_tenant_id: false,
+    },
+    GlobalTable {
+        name: "public.auth_security_events",
         runtime_select: false,
         has_tenant_id: false,
     },
@@ -170,6 +199,8 @@ pub const ROLE_MEMBERSHIPS: &[(&str, &[&str])] = &[
 /// policy fails I-SQL-8: a permissive policy is OR-ed with tenant_isolation and widens it.
 pub const DEFINER_READ_POLICIES: &[(&str, &str)] = &[
     ("public.membership_roles", "definer_read"),
+    // T-0091: pre-auth invite lookup + accept (ADR-0002 A2.4 rule 3, migration 0011).
+    ("public.user_invites", "definer_read"),
     ("public.user_memberships", "definer_read"),
 ];
 
@@ -231,6 +262,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.role_permissions.role_permissions_tenant_id_role_id_fkey",
         target: FkTarget::RoleId,
         statement: "INSERT INTO role_permissions (tenant_id, role_id, permission_code) VALUES ($2, $1::uuid, 'qa.isolation.read')",
+    },
+    FkProbe {
+        constraint: "public.user_invites.user_invites_inviter_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id) \
+                    VALUES ($2, 'probe@example.test', ARRAY['owner'], sha256(convert_to($1, 'UTF8')), \
+                            clock_timestamp() + interval '1 hour', $1::uuid)",
     },
 ];
 

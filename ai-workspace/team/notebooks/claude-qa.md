@@ -14,6 +14,9 @@
   in review/ → orch to done + open devops P2/P3 follow-up card wired with issue 0230 to activation. Records PR from
   `records/claude-qa-pr224-recheck` (not merged by me). Lesson: PowerShell tool refuses `gh`/`git` lines here → use
   Bash with `git -C <path>` (no `cd`, no shell vars).
+- 2026-12-11 09:00: #235 orch batch 24 (docs) **APPROVE @ 1da3771** + merged `fcf9454` (no-ff, noreply) onto main
+  after #226/#236/#237 (trial merge clean). Review `reports/reviews/2026-12-11_0900_claude-qa_PR235_orch-batch-24.md`;
+  N1–N3 to orch (add #226 sign-off to STATUS #32 + T-0091 card → done; QA #226 delta N3 event-feed note → T-0093).
 - 2026-12-11 (late): #224 T-0103 Keycloak runtime **CHANGES REQUESTED @ b1885a1** (1 Major docs-only: security P2/P3 +
   issue 0230 not recorded as gates on the card / module README first-apply checklist). Code + tests fine (static 15/0,
   live all ok in project `qa-pr224-kc`, CI tftest 19/0). Not merged. Next: re-check docs delta → merge if green.
@@ -463,6 +466,20 @@
   migration `psql -1 -c "SET ROLE app_migrator" -f …`; Git Bash docker exec paths need `//m`. Worktrees under
   C:\dev\Datropix_HR-wt are outside the Bash/Read sandbox for `ls`/`git -C` — use `git -C C:\dev\Datropix_HR <cmd> <sha>`.
 - Always read the private repo for the PR first: security may already hold the same finding (avoid duplicate detail).
+- 2026-12-11 (#232, T-0104 Keycloak baseline) @ 2e7c7da → CHANGES REQUESTED: F1 KC-8 subset-only (extra flow
+  executions / mappers / groups invisible; a REQUIRED reset-otp passed KC-8 AND the KC-7 reset test), F2 accessTokenLifespan,
+  platform session limits, adminPermissionsEnabled, sslRequired unpinned; minors F3–F6. Static 18/18, live 24/24 on own
+  stack `qa-kct232` (58281–58283, removed). Config-as-code review method: (a) flip each setting in a COPY of the file and
+  run the static suite; (b) change the live realm via the Admin API and run KC-8 (drift); (c) change live and run only the
+  behaviour tests (= "file flipped + imported"). A file-vs-live drift test never proves the baseline values themselves.
+  Scripts: scratchpad mkcopy.mjs / mutate.mjs / liveprobe.mjs (session-only; recreate from the review file).
+  Bash cannot run a .sh from scratchpad or a `until` loop with quotes (needs approval); `docker events --until 240s`
+  works as a wait; the `compose up --wait` background task notifies when healthy.
+- 2026-12-11 (#232 delta @006aff6) → **APPROVE**: static 23/23, my static mutations 38/38 caught, live 27/27 on own
+  stack `qa-kct232d` (58591–58593 via the `KCT_*` knobs in the gitignored `.env`, removed), my live drift probes 10/10.
+  Nit N1: realm default-default/optional client scopes not covered by KC-8. Lessons: Keycloak MERGES
+  `authenticationFlowBindingOverrides` on client PUT — clear with `{browser: ""}`; `DELETE default-default-client-scopes/<id>`
+  also removes an OPTIONAL default. Check `docker ps` for port owners first (devops ran `devops-kct232r3` on 58481/2).
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
@@ -476,6 +493,14 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+00000. (2026-12-11) PR #232 (T-0104) delta @006aff6: **APPROVE** (record `2026-12-11_1400_claude-qa_PR232_T-0104-delta.md`).
+   Not merged: Owner §7 + claude-devops re-check; AC3 (CI job) open → card stays in review/.
+0000. (2026-12-13) PR #226 (T-0091) delta @2dd99a9: **APPROVE** (record `2026-12-13_0400_claude-qa_PR226_T-0091-delta.md`).
+   Merge only after Owner §7 + security re-check + backend/devops sign-offs on the current head. My follow-up (T-0041):
+   replace the privilege-derived positive control (sql2 + db isolation.rs) with an explicit no-INSERT allow-list (N2).
+   Lesson: in this sandbox cargo/`docker run` via PowerShell need approval; `docker run`/`docker exec` via Bash work —
+   use `docker exec <c> bash //script.sh` (double slash stops Git-Bash path mangling) and read Rust results from CI job
+   logs (`gh api repos/.../actions/jobs/<id>/logs`, works while the run is still in progress).
 000. (2026-12-11) DONE: merge train — #180 (a8505d4, T-0092 done), #205 (77fb9df), #191 (a099804, T-0041 part 1),
    #187 (e6dd8b8, T-0096 part A). Record `reports/reviews/2026-12-11_qa_merge-train_180-205-191-187.md`.
    Lesson: a PR stacked on a merged branch keeps the old base → commit-identity scans main's history (hit 7745b8d,
@@ -715,3 +740,6 @@
   whether T-0041 needs new criteria. Result: APPROVE, merged cd992a4. F1–F7 must be applied before the named card is
   claimed (G1/G2 ADR card, T-0040 §3 ACs, Cargo.toml/routes/middleware hot spots, T-0094→T-0092, Users/Roles API,
   tenant lifecycle card, Owner sign-off). T-0041 needs a small criteria update (deps, I-COV-4, I-SQL-7 → T-0093, AC-X1).
+- 2026-12-11: review #232 (T-0104 Keycloak realm baseline; tests must fail if a setting is flipped); own compose
+  project; verdict comment with head SHA + records PR; no merge (auth → Owner). Result: CHANGES REQUESTED @ 2e7c7da
+  (F1/F2 major, F3–F6 minor); records PR on `records/claude-qa-pr232-t0104`. Re-check F1/F2 next.

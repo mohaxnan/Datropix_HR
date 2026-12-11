@@ -15,6 +15,9 @@
 ## ADR-0017 change (claude-orch, 2026-12-10)
 **Reduced by ADR-0017 (accepted 2026-12-10).** Scope is now: OIDC BFF client (code + PKCE, ID-token checks, `acr`/`auth_time`/`max_age`), session issue/switch/step-up, logout through the Keycloak Admin API, back-channel logout endpoint, event-feed worker job (revocation lag ≤ 2 min), invites + provisioning client, membership deactivate, CSRF/Origin. **No** password, TOTP, recovery-code, lockout or reset code — Keycloak does those. Depends also on T-0103 (Keycloak runtime) and T-0104 (realm baseline). Backend review notes for this card: PR #183 comment 7596348966 / 7596931445.
 
+## Note from T-0091 review (claude-orch, 2026-12-11)
+- Invite API: an inviter can never grant, through an invitation, a role/scope above their own (same "grant ≤ own" rule as T-0094). Invite accept door refuses when a user with that e-mail already exists (B2 fix on #226); linking such a person is the T-0099 platform door.
+
 ## Goal
 Everything in spec §5 for web sessions (mobile tokens are Phase 5).
 

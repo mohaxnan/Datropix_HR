@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-11 (T-0090)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-11 (T-0091 fix round 1)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -77,6 +77,11 @@
   + `role_id` (FK with role_code) + `scope` (default SELF) · 0010 `audit_events` (SELECT+INSERT only; owner-proof append-only
   trigger, only PII crypto-shred UPDATE). 10 tenant tables now; `tests/platform_schema.rs` (7); drill seed rows added (devops
   sign-off needed). Decisions D1–D8 in the card. Next: T-0091 (identity tables, 0011–0012) stacks on this branch.
+- 2026-12-11 (T-0091 reduced by ADR-0017, REVIEW, branch `task/T-0091-identity-keycloak-reduced`, worktree
+  `C:\dev\Datropix_HR\.claude\worktrees\db-t0091k`, PG `db-t0091k` :55491): 0011 identity state (users `kc_issuer`/`kc_subject`
+  set once, `password_hash` nullable+unreadable — DROP is a follow-up, `mfa_enabled` mirror; `tenants.mfa_required`; session
+  auth_time/mfa/idle/`kc_sid`; global `auth_login_states`, `auth_backchannel_jti`, `auth_idp_event_marks`, `auth_security_events`;
+  tenant `user_invites` with `definer_read`) + 0012 D7 doors. 11 tenant tables now. Decisions D1–D13 in card. Follow-ups: drop password_hash card; A1.1 rows.
 - Known limits: stale `running` job claims never recovered (Phase 2); `TestDb::url_as` doesn't percent-encode the password;
   roles.sql not yet tried on a LIVE RDS master (staging checks in db README "RDS master"); `membership_roles.role_code` free text until Phase 2 roles catalog.
 
@@ -189,6 +194,9 @@
   come from the trigger.
 - Restore drill without `sh` approval: `docker compose -p <mine> -f <scratch>/drill.yml run --rm drill` (postgres image,
   entrypoint `sh /drill/drill.sh`, read-only mounts, network none) works; plain `docker run` from PowerShell needed approval.
+- Revoking a table's last non-owner grant leaves an explicit owner-only `relacl`; pg_dump writes nothing for a default ACL,
+  so the restore has NULL → drill "fingerprints differ". drill.sh now compares NULL as `acldefault()` (T-0091).
+- The isolation suite can take > 15 min on a loaded machine: run it in the background with a long timeout, log to a file.
 - Share a cargo target dir across worktrees to save disk: `--config "build.target-dir='C:/dev/Datropix_HR/backend/target'"`.
 
 ## 6. Dependencies (what I wait for / who waits for me)
@@ -201,7 +209,8 @@
 1. Answer review rounds on the T-0036 / T-0032 PRs (same branches; if T-0036 changes, update T-0032's maps). Do NOT merge.
 2. Suggested follow-up for orch: AREA.md for `infra/docker/postgres/**`; ADR-0002 note "ids are DB-generated".
 1. Answer review rounds on the T-0045 PR (same branch; retarget to main after #36 merges). Do NOT merge.
-2. Phase 2 auth card (when orch creates it): revoke runtime INSERT on membership tables + definer invite path (N1 AC).
+2. DONE in T-0091 (PR #226 fix round): runtime INSERT on user_memberships revoked + definer invite accept path.
+   Open: follow-up card "drop users.password_hash + auth_find_user" (orch opens it).
 2b. Follow-up idea (before production): per-version migrations label (version + sqlx checksum list) so an app-only
    rollback can be checked as "release set is a prefix of the applied set" (T-0069 sign-off).
 3. Phase 2: stale-claim recovery + scheduled jobs + per-tenant fairness in jobs_claim; per-tenant roles catalog; platform_* definer functions.
@@ -250,3 +259,13 @@
   always-present columns their own FK. Every fixture that writes `membership_roles` must create the role row first.
   Rule for later cards (T-0092/T-0094): ORG_UNIT scope = deny until its FK; never write PLAN flags from the tenant API;
   `is_system` never from tenant input; no secrets/PII in `tenant_settings`.
+- 2026-12-11: T-0091 fix round on PR #226 (security B1/B2 + N1–N6, qa F1–F6): runtime INSERT on `user_memberships`
+  revoked (only `auth_invite_accept` creates memberships); accept door never links an existing row by e-mail (existing
+  row with the invite e-mail → generic refusal; T-0099 platform door links); event feed keeps `ids_at_mark` (same-ms
+  events applied once in any id order); password_hash NULLed. Cross-zone fixture edits (access testing.rs via new
+  `db::testing::owner_tenant_tx`, tests/isolation sql2/sql7, drill seed) flagged for owner sign-off. → REVIEW.
+  Lessons: (1) a revoke on a runtime role breaks every fixture that wrote through that role — grep all workspaces
+  (backend, tests/isolation, drill seed) before claiming done. (2) Only the db crate may set `app.tenant_id`
+  (sql_text_scan) → owner-side fixtures in other crates need a db::testing helper. (3) "Order by (time, random id)"
+  is no order: dedupe by remembered ids at the mark time instead of comparing ids. (4) Never link a global identity
+  from a tenant-scoped action (invite) — e-mail is not an identity key.
