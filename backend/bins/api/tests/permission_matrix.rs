@@ -17,6 +17,8 @@ use uuid::Uuid;
 const OWNER: &[&str] = &["owner"];
 const ADMINS: &[&str] = &["owner", "hr_admin"];
 const HR: &[&str] = &["owner", "hr_admin", "hr_officer"];
+const EVERYONE: &[&str] = &["owner", "hr_admin", "hr_officer", "manager", "employee"];
+const NOBODY: &[&str] = &[];
 
 /// Endpoints with no permission code: no authentication (`/health`, `/openapi.json`), or the
 /// session endpoints that start / end a session (T-0093; tested in `tests/auth_api.rs`).
@@ -40,6 +42,20 @@ struct Fixture {
     position_id: Uuid,
     document_id: Uuid,
     contract_id: Uuid,
+    /// T-0113: ids the approvals cases point at (requests and delegation by `target`).
+    approvals: ApprovalIds,
+}
+
+#[derive(Clone, Copy)]
+struct ApprovalIds {
+    request_type: Uuid,
+    chain: Uuid,
+    /// Waiting at its one step (assigned to the `owner` role), activation 1.
+    to_decide: Uuid,
+    to_cancel: Uuid,
+    /// RETURNED: only its requester (`target`) may resubmit.
+    returned: Uuid,
+    delegation: Uuid,
 }
 
 fn cases(fixture: &Fixture) -> Vec<Case> {
@@ -165,6 +181,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
         ),
     ];
     cases.extend(people_cases(fixture));
+    cases.extend(approval_cases(fixture));
     cases
 }
 
@@ -360,6 +377,169 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
     ]
 }
 
+/// T-0113. Request endpoints have no single permission: every one needs `approvals.type.read`
+/// (module gate), then the rule of the operation (requester / assignee / HR scope).
+fn approval_cases(fixture: &Fixture) -> Vec<Case> {
+    let ids = fixture.approvals;
+    let target = fixture.target.membership_id;
+    let (type_id, chain, decide, cancel, returned, delegation) = (
+        ids.request_type,
+        ids.chain,
+        ids.to_decide,
+        ids.to_cancel,
+        ids.returned,
+        ids.delegation,
+    );
+    let chain_body = json!({
+        "name": "Matrix chain",
+        "priority": 7,
+        "condition": {"field": "request.days", "op": "gt", "value": 30},
+        "steps": [{"actor": "ROLE", "role_code": "owner", "sla_days": 0, "on_timeout": "ESCALATE"}],
+        "active": true
+    });
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    vec![
+        case(
+            "GET",
+            "/v1/approvals/request-types",
+            "/v1/approvals/request-types".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/request-types",
+            "/v1/approvals/request-types".into(),
+            Some(
+                json!({"code": "matrix_new", "name_ar": "نوع", "name_en": "Type", "enabled": true, "submit_mode": "BOTH"}),
+            ),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/approvals/request-types/{request_type_id}",
+            format!("/v1/approvals/request-types/{type_id}"),
+            Some(
+                json!({"name_ar": "نوع", "name_en": "Matrix type", "enabled": true, "submit_mode": "BOTH"}),
+            ),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}/chains",
+            format!("/v1/approvals/request-types/{type_id}/chains"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/request-types/{request_type_id}/chains",
+            format!("/v1/approvals/request-types/{type_id}/chains"),
+            Some(chain_body.clone()),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/approvals/chains/{chain_id}",
+            format!("/v1/approvals/chains/{chain}"),
+            Some(json!({
+                "name": "Fallback",
+                "priority": 0,
+                "condition": null,
+                "steps": [{"actor": "ROLE", "role_code": "owner", "sla_days": 0, "on_timeout": "ESCALATE"}],
+                "active": true
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/requests",
+            "/v1/approvals/requests".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/requests",
+            "/v1/approvals/requests".into(),
+            Some(json!({"request_type_code": "matrix", "facts": {"days": 2}})),
+            EVERYONE,
+        ),
+        // `target`'s request: HR scope reads it, the `owner` role pool also may decide it.
+        case(
+            "GET",
+            "/v1/approvals/requests/{request_id}",
+            format!("/v1/approvals/requests/{decide}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/requests/{request_id}/decision",
+            format!("/v1/approvals/requests/{decide}/decision"),
+            Some(json!({"decision": "APPROVE", "activation": 1})),
+            OWNER,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/requests/{request_id}/cancel",
+            format!("/v1/approvals/requests/{cancel}/cancel"),
+            Some(json!({})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/requests/{request_id}/resubmit",
+            format!("/v1/approvals/requests/{returned}/resubmit"),
+            Some(json!({})),
+            NOBODY,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/inbox",
+            "/v1/approvals/inbox".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/history",
+            format!("/v1/approvals/history?actor_membership_id={target}"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/delegations",
+            "/v1/approvals/delegations".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/delegations",
+            "/v1/approvals/delegations".into(),
+            Some(
+                json!({"to_membership_id": target, "starts_on": "2026-12-01", "ends_on": "2026-12-31"}),
+            ),
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/delegations/{delegation_id}/revoke",
+            format!("/v1/approvals/delegations/{delegation}/revoke"),
+            None,
+            ADMINS,
+        ),
+    ]
+}
+
 /// A tenant with default roles, one legal entity, a target member and one row of each people table
 /// (the document without a number, written directly; unit and position unused, so deletable).
 async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
@@ -414,6 +594,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
         &[("manager", DataScope::Team)],
     )
     .await;
+    let approvals = approval_ids(db, tenant, target).await;
     (
         tenant,
         Fixture {
@@ -424,8 +605,113 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             position_id,
             document_id,
             contract_id,
+            approvals,
         },
     )
+}
+
+/// A request type `matrix` with a fallback chain (one step: the `owner` role), three requests by
+/// `target` (one waiting, one to cancel, one RETURNED) and a delegation by `target`. Written through
+/// the approvals services by a separate owner, so no case's caller has acted on them yet.
+async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> ApprovalIds {
+    use approvals::chain::{OnTimeout, StepActor, StepSpec};
+    use approvals::requests::{Decision, DecisionInput, SubmitInput};
+    let engine = approvals::Approvals::new(
+        db.app_user().clone(),
+        std::sync::Arc::new(approvals::MembershipDirectory),
+        std::sync::Arc::new(kernel::SystemClock),
+    );
+    static ACCESS: access::RoleAccess = access::RoleAccess;
+    let admin = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let as_admin = access::Caller {
+        principal: admin,
+        access: &ACCESS,
+    };
+    let as_target = access::Caller {
+        principal: target,
+        access: &ACCESS,
+    };
+    let meta = audit::RequestMeta::default();
+    let request_type = approvals::config::create_type(
+        &engine,
+        &as_admin,
+        &meta,
+        &approvals::config::RequestTypeInput {
+            code: "matrix".into(),
+            name_ar: "نوع".into(),
+            name_en: "Matrix".into(),
+            module: None,
+            enabled: true,
+            submit_mode: approvals::config::SubmitMode::Both,
+        },
+    )
+    .await
+    .unwrap();
+    let chain = approvals::config::create_chain(
+        &engine,
+        &as_admin,
+        &meta,
+        request_type.id,
+        &approvals::config::ChainInput {
+            name: "Fallback".into(),
+            priority: 0,
+            condition: None,
+            steps: vec![StepSpec {
+                actor: StepActor::Role,
+                membership_id: None,
+                role_code: Some("owner".into()),
+                manager_level: None,
+                sla_days: 0,
+                on_timeout: OnTimeout::Escalate,
+            }],
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    let submit = SubmitInput {
+        request_type_code: "matrix".into(),
+        subject_ref: None,
+        entity_ref: None,
+        facts: None,
+    };
+    let mut requests = Vec::new();
+    for _ in 0..3 {
+        let request = approvals::requests::submit(&engine, &as_target, &meta, &submit)
+            .await
+            .unwrap();
+        requests.push(request.id);
+    }
+    let returned = DecisionInput {
+        decision: Decision::Return,
+        activation: 1,
+        comment: None,
+    };
+    approvals::requests::decide(&engine, &as_admin, &meta, requests[2], &returned)
+        .await
+        .unwrap();
+    let delegation = approvals::delegations::create(
+        &engine,
+        &as_target,
+        &meta,
+        &approvals::delegations::DelegationInput {
+            from_membership_id: None,
+            to_membership_id: admin.membership_id,
+            request_type_id: None,
+            starts_on: kernel::CivilDate::from_ymd(2026, 12, 1).unwrap(),
+            ends_on: kernel::CivilDate::from_ymd(2026, 12, 31).unwrap(),
+        },
+    )
+    .await
+    .unwrap();
+    ApprovalIds {
+        request_type: request_type.id,
+        chain: chain.id,
+        to_decide: requests[0],
+        to_cancel: requests[1],
+        returned: requests[2],
+        delegation: delegation.id,
+    }
 }
 
 #[test]
@@ -437,6 +723,14 @@ fn the_matrix_lists_every_documented_operation() {
         position_id: Uuid::nil(),
         document_id: Uuid::nil(),
         contract_id: Uuid::nil(),
+        approvals: ApprovalIds {
+            request_type: Uuid::nil(),
+            chain: Uuid::nil(),
+            to_decide: Uuid::nil(),
+            to_cancel: Uuid::nil(),
+            returned: Uuid::nil(),
+            delegation: Uuid::nil(),
+        },
         target: Principal {
             tenant: TenantContext {
                 tenant_id: kernel::TenantId::generate(),

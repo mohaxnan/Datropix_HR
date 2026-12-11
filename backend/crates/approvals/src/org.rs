@@ -1,0 +1,101 @@
+//! What the engine needs to know about people (design delta D2). `approvals` is layer 2 and may not
+//! call `people` (layer 3), so this is a port: the composition root injects an implementation.
+//!
+//! Until the people module exists, [`MembershipDirectory`] is used: the subject reference IS a
+//! membership id of the tenant; nobody has a manager or a department, so DIRECT_MANAGER and
+//! DEPARTMENT_HEAD steps fall back to HR_ADMIN, and there are no employee facts.
+
+use std::future::Future;
+use std::pin::Pin;
+
+use access::Subject;
+use db::TenantTx;
+use kernel::AppError;
+use uuid::Uuid;
+
+use crate::condition::Facts;
+use crate::query_failed;
+
+pub type OrgFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
+
+/// The org directory, read inside the caller's tenant transaction.
+pub trait OrgDirectory: Send + Sync {
+    /// The subject reference of the person behind a membership (a request "for myself").
+    fn subject_of_membership<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        membership_id: Uuid,
+    ) -> OrgFuture<'a, Option<Uuid>>;
+
+    /// The subject as the access crate scopes it: own membership, legal entity, org units and the
+    /// manager chain (memberships, direct manager first). `None` = no such person in this tenant.
+    fn subject<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        subject_ref: Uuid,
+    ) -> OrgFuture<'a, Option<Subject>>;
+
+    /// Membership of the head of the subject's department, if any.
+    fn department_head<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        subject_ref: Uuid,
+    ) -> OrgFuture<'a, Option<Uuid>>;
+
+    /// `employee.*` condition facts (codes, integers, booleans; never names).
+    fn facts<'a>(&'a self, tx: &'a mut TenantTx, subject_ref: Uuid) -> OrgFuture<'a, Facts>;
+}
+
+/// The default directory until the people module lands: a subject is an ACTIVE membership.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MembershipDirectory;
+
+impl OrgDirectory for MembershipDirectory {
+    fn subject_of_membership<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        membership_id: Uuid,
+    ) -> OrgFuture<'a, Option<Uuid>> {
+        Box::pin(async move { Ok(Some(membership_id)) })
+    }
+
+    fn subject<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        subject_ref: Uuid,
+    ) -> OrgFuture<'a, Option<Subject>> {
+        Box::pin(async move {
+            let active = is_active_member(tx, subject_ref).await?;
+            Ok(active.then(|| Subject {
+                membership_id: Some(subject_ref),
+                legal_entity_id: None,
+                org_units: Vec::new(),
+                managers: Vec::new(),
+            }))
+        })
+    }
+
+    fn department_head<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _subject_ref: Uuid,
+    ) -> OrgFuture<'a, Option<Uuid>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn facts<'a>(&'a self, _tx: &'a mut TenantTx, _subject_ref: Uuid) -> OrgFuture<'a, Facts> {
+        Box::pin(async { Ok(Facts::new()) })
+    }
+}
+
+/// True when `membership_id` is an ACTIVE membership of the transaction's tenant.
+pub async fn is_active_member(tx: &mut TenantTx, membership_id: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM user_memberships WHERE tenant_id = $1 AND id = $2 AND status = 'active')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(membership_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check membership"))
+}

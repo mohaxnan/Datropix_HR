@@ -10,6 +10,7 @@ members = [
     "crates/jobs",
     "crates/tenancy",
     "crates/secrets",
+    "crates/approvals",
     "crates/people",
     "bins/api",
     "bins/worker",
@@ -33,6 +34,7 @@ audit = { path = "crates/audit" }
 jobs = { path = "crates/jobs" }
 tenancy = { path = "crates/tenancy" }
 secrets = { path = "crates/secrets" }
+approvals = { path = "crates/approvals" }
 people = { path = "crates/people" }
 
 # HTTP
