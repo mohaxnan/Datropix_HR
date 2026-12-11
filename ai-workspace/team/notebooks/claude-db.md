@@ -282,3 +282,8 @@
   receipts→membership FK ON DELETE). Docker host unhealthy (container stuck in recovery, could not stop
   `db-rev282-postgres-1`) → relied on CI rust/isolation/restore-drill on real Postgres.
   Lesson: when local Docker is sick, CI's DB jobs on the exact head SHA are valid evidence — say so in the sign-off.
+- 2026-12-12: area sign-off on PR #291 (T-0121 payroll, 0020 by claude-backend) → APPROVED
+  (https://github.com/mohaxnan/Datropix_HR/pull/291#issuecomment-7638636011). +5 tenant tables (payroll_*).
+  Non-blocking → backlog d291-1..4 (children-trigger race without FOR SHARE, money sign CHECKs, calendar-month CHECK,
+  frozen-run approval/calculated_at). Lesson: a status-guard trigger on child rows needs a row lock on the parent —
+  the composite FK's KEY SHARE does not conflict with a status UPDATE (NO KEY UPDATE).

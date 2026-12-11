@@ -1,7 +1,6 @@
 import { currentLocale } from '@/app/i18n';
 import { Building2Icon, CircleCheckIcon, CircleMinusIcon, PlusIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses, rowFocusClasses } from '@/components/ui/field';
@@ -12,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { LegalEntityDrawer } from './LegalEntityDrawer';
 import type { LegalEntity } from './legalEntityForm';
+import { useAdminTranslation } from '@/lib/useAdminTranslation';
 
 const PAGE_SIZE = 50;
 
@@ -24,7 +24,7 @@ type DrawerState = { mode: 'closed' } | { mode: 'create' } | { mode: 'edit'; ent
 
 /** Legal entities tab: table, cursor "load more", add/edit drawer. Entities are never deleted (status). */
 export function LegalEntitiesPanel() {
-  const { t, i18n } = useTranslation('admin');
+  const { t, i18n } = useAdminTranslation();
   const locale = currentLocale(i18n);
   const client = useApiClient();
   const { can } = usePermissions();
@@ -222,7 +222,7 @@ export function LegalEntitiesPanel() {
 }
 
 function IdentifierCell({ value }: { value: string | null }) {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   return (
     <td className="px-4 py-3 text-start">
       {value ? (
@@ -241,7 +241,7 @@ function IdentifierCell({ value }: { value: string | null }) {
 
 /** Status = icon SHAPE + text (never colour alone, WCAG 1.4.1). */
 export function StatusBadge({ status }: { status: LegalEntity['status'] }) {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   const active = status === 'ACTIVE';
   const Icon = active ? CircleCheckIcon : CircleMinusIcon;
   return (

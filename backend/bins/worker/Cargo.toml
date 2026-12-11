@@ -9,12 +9,15 @@ publish.workspace = true
 
 [dependencies]
 approvals = { workspace = true }
+attendance = { workspace = true }
 db = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 leave = { workspace = true }
+payroll = { workspace = true }
 people = { workspace = true }
 runtime = { workspace = true }
+today = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }

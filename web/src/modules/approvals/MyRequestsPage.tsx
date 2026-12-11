@@ -9,6 +9,7 @@ import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { LEAVE_APPROVAL_TYPE_CODE } from '@/modules/leave/leaveTypes';
+import { CORRECTION_APPROVAL_TYPE_CODE } from '@/modules/time/timeTypes';
 import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import { type ApprovalRequest, OPEN_STATUSES, type RequestType } from './approvalsTypes';
@@ -22,11 +23,14 @@ type Tab = 'open' | 'closed';
 
 /**
  * Types this user may submit now: enabled, and by themselves unless they may submit on behalf.
- * Leave requests start from the leave screen (they need dates, a day count and a balance check).
+ * Leave requests start from the leave screen (they need dates, a day count and a balance check);
+ * attendance corrections from the attendance calendar (they need the day and its times).
  */
+const MODULE_ONLY_TYPES: ReadonlySet<string> = new Set([LEAVE_APPROVAL_TYPE_CODE, CORRECTION_APPROVAL_TYPE_CODE]);
+
 export function submittableTypes(types: readonly RequestType[], onBehalf: boolean): RequestType[] {
   return types.filter(
-    (type) => type.enabled && type.code !== LEAVE_APPROVAL_TYPE_CODE && (type.submit_mode !== 'ON_BEHALF' || onBehalf),
+    (type) => type.enabled && !MODULE_ONLY_TYPES.has(type.code) && (type.submit_mode !== 'ON_BEHALF' || onBehalf),
   );
 }
 

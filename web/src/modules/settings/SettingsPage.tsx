@@ -1,6 +1,5 @@
 import { Tabs } from 'radix-ui';
 import { useEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -22,6 +21,7 @@ import {
   shownIsDefault,
   shownValue,
 } from './settingsModel';
+import { useAdminTranslation } from '@/lib/useAdminTranslation';
 
 const groupTriggerClasses =
   'inline-flex h-(--control-height) shrink-0 items-center rounded-input px-3 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[state=active]:bg-sidebar-accent data-[state=active]:text-sidebar-accent-foreground';
@@ -31,7 +31,7 @@ const groupTriggerClasses =
  * marker; saved per group (ux/02-company-admin.md §4). Security changes ask for confirmation first.
  */
 export function SettingsPage() {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
   const readOnly = !can(PERMISSION.settingsUpdate);
