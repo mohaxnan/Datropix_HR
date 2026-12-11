@@ -18,8 +18,17 @@ const OWNER: &[&str] = &["owner"];
 const ADMINS: &[&str] = &["owner", "hr_admin"];
 const HR: &[&str] = &["owner", "hr_admin", "hr_officer"];
 
-/// Endpoints that need no authentication.
-const PUBLIC: [(&str, &str); 2] = [("GET", "/health"), ("GET", "/openapi.json")];
+/// Endpoints with no permission code: no authentication (`/health`, `/openapi.json`), or the
+/// session endpoints that start / end a session (T-0093; tested in `tests/auth_api.rs`).
+const PUBLIC: [(&str, &str); 7] = [
+    ("GET", "/health"),
+    ("GET", "/openapi.json"),
+    ("POST", "/v1/auth/login"),
+    ("POST", "/v1/auth/callback"),
+    ("GET", "/v1/auth/session"),
+    ("POST", "/v1/auth/switch"),
+    ("POST", "/v1/auth/logout"),
+];
 
 /// Ids inside one tenant that the requests point at.
 struct Fixture {

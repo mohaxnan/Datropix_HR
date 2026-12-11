@@ -173,6 +173,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish the round trip and issue the session.
+         * @description Needs the pre-session cookie, `X-CSRF-Token` = `LoginStartResponse.csrf_token` and `Origin` =
+         *     the web origin (else 403). Every refusal (unknown, used or expired state, another browser's
+         *     state, a token that fails a check, an unknown or inactive account, no access to the company) is
+         *     the same 401 UNAUTHENTICATED. `REDIRECT` (at most once per sign-in): the company needs MFA and
+         *     the login did not have it, or the Keycloak login was too old for the company's absolute session
+         *     limit; send the browser to `authorize_url` again. A brokered (SSO) login is refused until SSO
+         *     exists (ADR-0016). Audited (`identity.session.create`).
+         */
+        post: operations["completeLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a round trip to Keycloak (sign-in, step-up to MFA, or re-authentication).
+         * @description No session needed for `LOGIN`; `STEP_UP` and `REAUTH` need one (else 401). Needs `Origin` = the
+         *     web origin (else 403). Stores a single-use login state (10 minutes) bound to the pre-session
+         *     cookie, which this response sets. Send the browser to `authorize_url`; Keycloak returns it to the
+         *     web callback route with `code` and `state`, which the web app POSTs to `/v1/auth/callback`.
+         *     `REAUTH`, and `LOGIN` without a live session, always ask Keycloak for the credentials again
+         *     (`prompt=login`, `max_age=0`). Every call issues a new pre-session cookie. Rate limited per
+         *     source together with `/v1/auth/callback` (429 RATE_LIMITED). Answers are `Cache-Control: no-store`.
+         */
+        post: operations["startLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out.
+         * @description Needs its CSRF token and `Origin` when the browser still holds a session cookie. Ends the
+         *     session and clears its cookie; the Keycloak session is ended server-side when possible,
+         *     otherwise the next sign-in from this browser asks for the credentials again. Audited
+         *     (`identity.session.revoke`, written together with the revoke). A session that had already
+         *     ended (idle, expired, revoked) also gets 204: the cookie is cleared and the next sign-in asks
+         *     for credentials. The web app then shows its own signed-out page (never Keycloak's logout page).
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current session.
+         * @description 401 when the request has no live session. Each request extends the idle timeout.
+         */
+        get: operations["getSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch to another of the user's companies (a new session; the old one ends).
+         * @description Needs a session, its CSRF token and `Origin`. 404 when the company is not one of the user's
+         *     active memberships. `REDIRECT`: that company needs MFA and this session has not got it; the
+         *     response sets the pre-session cookie, and the callback POST names the company in `tenant_id`.
+         *     Audited (`identity.session.switch`) in the target company.
+         */
+        post: operations["switchCompany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenancy/company-profile": {
         parameters: {
             query?: never;
@@ -352,11 +472,30 @@ export interface components {
             /** Format: uuid */
             request_id: string | null;
         };
+        AuthResult: {
+            authorize_url: string | null;
+            csrf_token: string | null;
+            result: components["schemas"]["AuthResultKind"];
+            session: components["schemas"]["SessionView"] | null;
+        };
+        /** @enum {string} */
+        AuthResultKind: "SIGNED_IN" | "REDIRECT";
         /**
          * @description Which calendar the source document used.
          * @enum {string}
          */
         CalendarSource: "GREGORIAN" | "HIJRI";
+        CallbackRequest: {
+            /** @description The `code` query parameter Keycloak returned to the web callback route. */
+            code: string;
+            /** @description The `state` query parameter Keycloak returned. */
+            state: string;
+            /**
+             * Format: uuid
+             * @description The company to enter (must be one of the user's). Omitted: the server chooses.
+             */
+            tenant_id?: string | null;
+        };
         /**
          * Format: date
          * @description Gregorian calendar date, YYYY-MM-DD, no time or zone.
@@ -508,6 +647,20 @@ export interface components {
          * @enum {string}
          */
         LegalEntityStatus: "ACTIVE" | "INACTIVE";
+        /**
+         * @description Why the browser starts a round trip to Keycloak.
+         * @enum {string}
+         */
+        LoginPurpose: "LOGIN" | "STEP_UP" | "REAUTH";
+        LoginRequest: {
+            purpose: components["schemas"]["LoginPurpose"];
+        };
+        LoginStartResponse: {
+            /** @description Send the browser here (Keycloak). Never build or change it. */
+            authorize_url: string;
+            /** @description Send it as `X-CSRF-Token` with the callback POST. */
+            csrf_token: string;
+        };
         /** @description One user of the company. */
         Member: {
             created_at: components["schemas"]["Timestamp"];
@@ -528,6 +681,17 @@ export interface components {
          * @enum {string}
          */
         MembershipStatus: "ACTIVE" | "SUSPENDED";
+        /** @description One company the user may enter. */
+        MembershipView: {
+            /** @description True when entering this company needs MFA (LoA 2) for this user. */
+            mfa_required: boolean;
+            /** @description The user's roles there (role codes). */
+            role_codes: string[];
+            /** Format: uuid */
+            tenant_id: string;
+            tenant_name_ar: string;
+            tenant_name_en: string;
+        };
         /**
          * Format: int64
          * @description Amount in halalas (1 SAR = 100 halalas), signed 64-bit integer. Never a decimal.
@@ -612,6 +776,26 @@ export interface components {
          * @enum {string}
          */
         ScopeKind: "ALL" | "LEGAL_ENTITY" | "ORG_UNIT" | "TEAM" | "SELF";
+        /** @description The signed-in session as the SPA sees it. */
+        SessionView: {
+            /** @description Send it as `X-CSRF-Token` on every state-changing request. Changes with the session. */
+            csrf_token: string;
+            /** @description Absolute end of the session (counted from the Keycloak `auth_time`). */
+            expires_at: components["schemas"]["Timestamp"];
+            /** @description End of the session if no request arrives before then (extended by every request). */
+            idle_expires_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            membership_id: string;
+            /** @description Every company the user may switch to (this one included). */
+            memberships: components["schemas"]["MembershipView"][];
+            /**
+             * Format: uuid
+             * @description The ONE company this session acts for.
+             */
+            tenant_id: string;
+            /** Format: uuid */
+            user_id: string;
+        };
         SettingChange: {
             key: string;
             /** @description The new value; null or absent restores the default. */
@@ -633,6 +817,13 @@ export interface components {
             /** @description The effective value (the stored one, or the default). */
             value: unknown;
             value_type: components["schemas"]["ValueType"];
+        };
+        SwitchRequest: {
+            /**
+             * Format: uuid
+             * @description The company to switch to (one of the user's memberships).
+             */
+            tenant_id: string;
         };
         /**
          * Format: date-time
@@ -911,6 +1102,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditEventPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    completeLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in (session cookie set) or continue at Keycloak. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    startLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Where to send the browser, plus the pre-session CSRF token. Sets the pre-session cookie. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginStartResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out: the session is ended and its cookie cleared. Also 204 when the session had already ended (idle, expired, revoked): the cookie is cleared and the next sign-in from this browser asks for credentials. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current session (401 when there is none). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    switchCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description A new session in that company (the old one is ended), or a step-up to MFA first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthResult"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -30,7 +30,9 @@ pub async fn serve(
     });
 
     let mut graceful_rx = stop_rx.clone();
-    let server = axum::serve(listener, router).with_graceful_shutdown(async move {
+    // The TCP peer address reaches handlers as `ConnectInfo` (sign-in rate limit).
+    let service = router.into_make_service_with_connect_info::<std::net::SocketAddr>();
+    let server = axum::serve(listener, service).with_graceful_shutdown(async move {
         let _ = graceful_rx.wait_for(|stopping| *stopping).await;
     });
 

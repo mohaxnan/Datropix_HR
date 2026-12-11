@@ -1,19 +1,22 @@
 //! The middleware stack every route gets: request ID + request span + access log, and
-//! panic-to-500 conversion.
+//! panic-to-500 conversion; plus the session layer ([`session`]) that [`crate::routes`] puts on
+//! every documented route.
 
 use std::any::Any;
+use std::net::SocketAddr;
 use std::time::Instant;
 
 use axum::Router;
-use axum::extract::{MatchedPath, Request};
-use axum::http::HeaderValue;
+use axum::extract::{ConnectInfo, MatchedPath, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use kernel::{AppError, RequestId};
+use kernel::{AppError, ErrorCode, RequestId};
 use tower_http::catch_panic::CatchPanicLayer;
 use tracing::Instrument;
 
 use crate::error::{ApiError, CURRENT_REQUEST_ID};
+use crate::routes::AppState;
 
 /// Request and response header carrying the request ID.
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
@@ -67,6 +70,130 @@ async fn request_context(mut request: Request, next: Next) -> Response {
         response.headers_mut().insert(REQUEST_ID_HEADER, value);
     }
     response
+}
+
+/// The routes that run BEFORE a session exists (login start, callback): they check the
+/// pre-session CSRF token themselves, so the session CSRF rule below does not apply to them.
+pub const PRE_SESSION_ROUTES: [&str; 2] = ["/v1/auth/login", "/v1/auth/callback"];
+
+/// Session layer (ADR-0017 D2.6; T-0040 AC-C1–C3, AC-S4/S5), on every documented route:
+/// 1. a state-changing request (not GET/HEAD/OPTIONS) that carries one of our cookies, or that
+///    targets a pre-session route, must send `Origin` equal to the configured web origin;
+/// 2. a state-changing request with a session cookie must send the session's CSRF token in
+///    `X-CSRF-Token` (except the pre-session routes, which check their own);
+/// 3. a live session cookie becomes the request's [`access::Principal`] and
+///    [`identity::CurrentSession`] (idle timeout extended); anything else adds nothing, and the
+///    `Authenticated` extractor answers 401.
+///
+/// A request without our cookies cannot be a cross-site forgery of a signed-in user, so it passes
+/// unchanged (and is unauthenticated). Without sign-in configured the layer does nothing.
+///
+/// Also: the pre-session routes are rate limited per source ([`crate::throttle`], 429), and every
+/// `/v1/auth/*` answer carries `Cache-Control: no-store` (it may carry a CSRF token).
+pub async fn session(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let Some(identity) = state.identity.clone() else {
+        return next.run(request).await;
+    };
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|path| path.as_str().to_owned())
+        .unwrap_or_default();
+    let mut response = guarded(&state, &identity, &route, request, next).await;
+    if route.starts_with("/v1/auth/") {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
+}
+
+async fn guarded(
+    state: &AppState,
+    identity: &identity::Identity,
+    route: &str,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let pre_session_route = PRE_SESSION_ROUTES.contains(&route);
+    if pre_session_route {
+        let peer = request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ConnectInfo(address)| address.ip());
+        if !state.sign_in_throttle.allow(peer, request.headers()) {
+            // The address is personal data: not logged.
+            tracing::warn!(route = %route, "sign-in request refused: rate limit");
+            return ApiError(AppError::new(
+                ErrorCode::RateLimited,
+                "Too many sign-in attempts. Wait a minute and try again.",
+            ))
+            .into_response();
+        }
+    }
+    let headers = request.headers();
+    let session_token = cookie_value(headers, identity::SESSION_COOKIE);
+    let has_our_cookie =
+        session_token.is_some() || cookie_value(headers, identity::PRE_SESSION_COOKIE).is_some();
+    let state_changing = !matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    );
+
+    if state_changing && (has_our_cookie || pre_session_route) {
+        let origin_ok = headers
+            .get(header::ORIGIN)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|origin| origin == identity.web_origin());
+        if !origin_ok {
+            tracing::warn!(route = %route, "state-changing request refused: Origin");
+            return refused();
+        }
+    }
+    if let Some(token) = &session_token
+        && state_changing
+        && !pre_session_route
+    {
+        let csrf_ok = headers
+            .get(identity::CSRF_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|csrf| identity::crypto::csrf_matches(token, csrf));
+        if !csrf_ok {
+            tracing::warn!(route = %route, "state-changing request refused: CSRF token");
+            return refused();
+        }
+    }
+    if let Some(token) = session_token {
+        match identity.authenticate(&token).await {
+            Ok(Some(session)) => {
+                request.extensions_mut().insert(session.principal());
+                request.extensions_mut().insert(session);
+            }
+            Ok(None) => {}
+            Err(error) => return ApiError(error).into_response(),
+        }
+    }
+    next.run(request).await
+}
+
+fn refused() -> Response {
+    ApiError(AppError::new(
+        ErrorCode::Forbidden,
+        "The request was refused.",
+    ))
+    .into_response()
+}
+
+/// The value of cookie `name` (the first one) from the `Cookie` headers.
+pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value.to_owned())
 }
 
 /// A handler panic becomes a normal 500 error body. The panic payload is not logged: it may

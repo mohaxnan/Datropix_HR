@@ -60,9 +60,18 @@ info:
     **Authentication and permissions** (spec platform-core §6). Every `/v1/` endpoint needs a signed-in
     caller acting for ONE company (tenant): otherwise 401 UNAUTHENTICATED. Each operation then checks one
     permission code (`module.resource.action`, named in its description) in the server: otherwise
-    403 FORBIDDEN, before any validation. Until sign-in exists (identity, T-0093) every `/v1/` call
-    answers 401; until roles exist (access, T-0094) every permission check is denied.
-    A record of another company is never visible: it answers 404 NOT_FOUND like a missing one.
+    403 FORBIDDEN, before any validation. A record of another company is never visible: it answers
+    404 NOT_FOUND like a missing one. The `/v1/auth/*` operations are the exceptions: they start and
+    end sessions (no permission code).
+
+    **Sessions** (ADR-0017, spec platform-core §5 + §14). Sign-in is a round trip to Keycloak started
+    and finished through `/v1/auth/*`; the browser never holds a Keycloak token. The session is the
+    cookie `__Host-datropix_session` (`Secure; HttpOnly; SameSite=Lax; Path=/`), bound to one company,
+    with idle and absolute timeouts from the company settings. Every state-changing request (not
+    GET/HEAD/OPTIONS) that carries a session cookie must send `Origin` equal to the web app's origin
+    and the session's CSRF token in the `X-CSRF-Token` header (`SessionView.csrf_token`); otherwise
+    403 FORBIDDEN. The login start and callback use the pre-session cookie `__Host-datropix_login` and
+    its CSRF token (`LoginStartResponse.csrf_token`) instead.
 
     **Audit**: every change made through this API is recorded in the audit log in the same
     transaction (`GET /v1/audit/events`); a change whose audit record cannot be written is not made.
@@ -75,6 +84,8 @@ tags:
     description: The append-only audit log.
   - name: access
     description: Roles, permissions, role assignments and the company's users.
+  - name: auth
+    description: Sign-in through Keycloak, the session, company switch and sign-out.
 paths:
   /health:
     get:
@@ -592,7 +603,158 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  # --- auth (T-0093 part 1, ADR-0017 D2) ----------------------------------------------------------
+  /v1/auth/login:
+    post:
+      tags: [auth]
+      operationId: startLogin
+      summary: Start a round trip to Keycloak (sign-in, step-up to MFA, or re-authentication).
+      description: |
+        No session needed for `LOGIN`; `STEP_UP` and `REAUTH` need one (else 401). Needs `Origin` = the
+        web origin (else 403). Stores a single-use login state (10 minutes) bound to the pre-session
+        cookie, which this response sets. Send the browser to `authorize_url`; Keycloak returns it to the
+        web callback route with `code` and `state`, which the web app POSTs to `/v1/auth/callback`.
+        `REAUTH`, and `LOGIN` without a live session, always ask Keycloak for the credentials again
+        (`prompt=login`, `max_age=0`). Every call issues a new pre-session cookie. Rate limited per
+        source together with `/v1/auth/callback` (429 RATE_LIMITED). Answers are `Cache-Control: no-store`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Where to send the browser, plus the pre-session CSRF token. Sets the pre-session cookie.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginStartResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/auth/callback:
+    post:
+      tags: [auth]
+      operationId: completeLogin
+      summary: Finish the round trip and issue the session.
+      description: |
+        Needs the pre-session cookie, `X-CSRF-Token` = `LoginStartResponse.csrf_token` and `Origin` =
+        the web origin (else 403). Every refusal (unknown, used or expired state, another browser's
+        state, a token that fails a check, an unknown or inactive account, no access to the company) is
+        the same 401 UNAUTHENTICATED. `REDIRECT` (at most once per sign-in): the company needs MFA and
+        the login did not have it, or the Keycloak login was too old for the company's absolute session
+        limit; send the browser to `authorize_url` again. A brokered (SSO) login is refused until SSO
+        exists (ADR-0016). Audited (`identity.session.create`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CallbackRequest"
+      responses:
+        "200":
+          description: Signed in (session cookie set) or continue at Keycloak.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/auth/session:
+    get:
+      tags: [auth]
+      operationId: getSession
+      summary: The current session.
+      description: 401 when the request has no live session. Each request extends the idle timeout.
+      responses:
+        "200":
+          description: The current session (401 when there is none).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionView"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/auth/switch:
+    post:
+      tags: [auth]
+      operationId: switchCompany
+      summary: Switch to another of the user's companies (a new session; the old one ends).
+      description: |
+        Needs a session, its CSRF token and `Origin`. 404 when the company is not one of the user's
+        active memberships. `REDIRECT`: that company needs MFA and this session has not got it; the
+        response sets the pre-session cookie, and the callback POST names the company in `tenant_id`.
+        Audited (`identity.session.switch`) in the target company.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SwitchRequest"
+      responses:
+        "200":
+          description: A new session in that company (the old one is ended), or a step-up to MFA first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Sign out.
+      description: |
+        Needs its CSRF token and `Origin` when the browser still holds a session cookie. Ends the
+        session and clears its cookie; the Keycloak session is ended server-side when possible,
+        otherwise the next sign-in from this browser asks for the credentials again. Audited
+        (`identity.session.revoke`, written together with the revoke). A session that had already
+        ended (idle, expired, revoked) also gets 204: the cookie is cleared and the next sign-in asks
+        for credentials. The web app then shows its own signed-out page (never Keycloak's logout page).
+      responses:
+        "204":
+          description: "Signed out: the session is ended and its cookie cleared. Also 204 when the session had already ended (idle, expired, revoked): the cookie is cleared and the next sign-in from this browser asks for credentials."
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-datropix_session
+      description: >-
+        The session cookie (HttpOnly; set by completeLogin / switchCompany). Every /v1 operation that
+        needs a signed-in user reads it; without a live session: 401.
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: >-
+        Required on every state-changing request (not GET/HEAD/OPTIONS) that carries the session
+        cookie: the session's csrf_token (completeLogin needs the pre-session csrf_token from
+        startLogin). Such requests must also send the web app's Origin. Missing or wrong: 403.
   schemas:
     # --- operational -------------------------------------------------------------------------
     HealthResponse:
@@ -1182,3 +1344,120 @@ components:
             $ref: "#/components/schemas/Member"
         page:
           $ref: "#/components/schemas/PageInfo"
+
+    # --- auth (T-0093) -----------------------------------------------------------------------
+    LoginPurpose:
+      type: string
+      description: Why the browser starts a round trip to Keycloak.
+      enum: [LOGIN, STEP_UP, REAUTH]
+    LoginRequest:
+      type: object
+      required: [purpose]
+      additionalProperties: false
+      properties:
+        purpose:
+          $ref: "#/components/schemas/LoginPurpose"
+    LoginStartResponse:
+      type: object
+      required: [authorize_url, csrf_token]
+      properties:
+        authorize_url:
+          type: string
+          description: Send the browser here (Keycloak). Never build or change it.
+        csrf_token:
+          type: string
+          description: Send it as `X-CSRF-Token` with the callback POST.
+    CallbackRequest:
+      type: object
+      required: [code, state]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: The `code` query parameter Keycloak returned to the web callback route.
+          minLength: 1
+          maxLength: 2048
+        state:
+          type: string
+          description: The `state` query parameter Keycloak returned.
+          minLength: 1
+          maxLength: 128
+        tenant_id:
+          type: [string, "null"]
+          format: uuid
+          description: "The company to enter (must be one of the user's). Omitted: the server chooses."
+    SwitchRequest:
+      type: object
+      required: [tenant_id]
+      additionalProperties: false
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+          description: The company to switch to (one of the user's memberships).
+    AuthResultKind:
+      type: string
+      enum: [SIGNED_IN, REDIRECT]
+    AuthResult:
+      type: object
+      required: [result, session, authorize_url, csrf_token]
+      properties:
+        result:
+          $ref: "#/components/schemas/AuthResultKind"
+        session:
+          oneOf:
+            - $ref: "#/components/schemas/SessionView"
+            - type: "null"
+        authorize_url:
+          type: [string, "null"]
+        csrf_token:
+          type: [string, "null"]
+    MembershipView:
+      type: object
+      description: One company the user may enter.
+      required: [tenant_id, tenant_name_ar, tenant_name_en, role_codes, mfa_required]
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        tenant_name_ar:
+          type: string
+        tenant_name_en:
+          type: string
+        role_codes:
+          type: array
+          description: The user's roles there (role codes).
+          items:
+            type: string
+        mfa_required:
+          type: boolean
+          description: True when entering this company needs MFA (LoA 2) for this user.
+    SessionView:
+      type: object
+      description: The signed-in session as the SPA sees it.
+      required: [user_id, tenant_id, membership_id, expires_at, idle_expires_at, csrf_token, memberships]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+          description: The ONE company this session acts for.
+        membership_id:
+          type: string
+          format: uuid
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: Absolute end of the session (counted from the Keycloak `auth_time`).
+        idle_expires_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: End of the session if no request arrives before then (extended by every request).
+        csrf_token:
+          type: string
+          description: Send it as `X-CSRF-Token` on every state-changing request. Changes with the session.
+        memberships:
+          type: array
+          description: Every company the user may switch to (this one included).
+          items:
+            $ref: "#/components/schemas/MembershipView"
