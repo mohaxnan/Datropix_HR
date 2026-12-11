@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 (latest): #256 orch batch 26 (T-0114 pentest readiness, T-0115 UAT, STATUS #33) **APPROVE @ fc36eca** →
+  merged `434bd8b` (no-ff, noreply; first push lost a race with #255 → redo on the new main). N1: STATUS row 33 sits
+  before ~~30~~ (cosmetic). #254 ADR-0013 A3 (per-tenant KMS key) **CHANGES REQUESTED @ f6dbd66**: B1 relies on
+  unsigned A2; B2 a tenant shred does not fit A2's 60 s / 2 min bound; B3 orphan sweep ("no tenant row") cannot fire
+  because the row exists from step 1, and the real orphan is CreateKey ok + CreateAlias failed; B4 no principal for
+  re-wrap (A3.7 / point 6); m5 "≤ 5 min A1.3" figure not in A1.3; m6 A1.8 line 1 overstatement. Not merged. Next:
+  delta re-check of #254. Lesson: git worktrees in C:\dev\Datropix_HR-wt work with `git -C <path>` (no `cd`, no shell vars).
 - 2026-12-11 (latest): #224 T-0103 delta re-check **APPROVE @ 5b20686** (docs only, finding 1 fixed; security sign-off
   @ b1885a1 kept — docs delta records its own items) → ci-gate green (21/21) → **merged 6cad3cb** (noreply). Card still
   in review/ → orch to done + open devops P2/P3 follow-up card wired with issue 0230 to activation. Records PR from
