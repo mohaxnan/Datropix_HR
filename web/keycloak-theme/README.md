@@ -15,6 +15,7 @@ the same design tokens and font as `web/`. Keycloak serves it; it is not part of
 | `datropix/login/resources/css/tokens.css`, `fonts.css`, `fonts/*` | **generated** by `npm run keycloak-theme -w @datropix/web` from `@datropix/design-tokens` and `@fontsource` — committed, drift-tested |
 | `datropix/login/resources/js/login.js` | the only script: show/hide password, submit-once, recovery codes copy/download/print, language menu, front-channel logout continue |
 | `theme.test.ts` | offline guards (run with the web tests) |
+| `docs/screenshots/*.jpg` | every screen from a live local Keycloak 26.8.2 (synthetic users, throwaway stack) |
 
 ## Security rules (ADR-0017 R8 — claude-security reviews every change here)
 - **No inline script**: no `<script>` without `src`, no `on*=` attributes, no `javascript:` URLs. Keycloak's base

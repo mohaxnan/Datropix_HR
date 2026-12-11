@@ -25,6 +25,23 @@ function startKeycloakSessionChecks(body) {
     });
 }
 
+/**
+ * After a form POST Keycloak injects an inline `<SCRIPT>history.replaceState(...)</SCRIPT>` that removes the one-time
+ * `session_code` from the address bar (so a reload does not re-use it). Our CSP blocks that inline script (by design),
+ * so we do the same thing here: same URL, minus `session_code`.
+ */
+export function urlWithoutSessionCode(href) {
+  const url = new URL(href);
+  if (!url.searchParams.has('session_code')) return null;
+  url.searchParams.delete('session_code');
+  return url.toString();
+}
+
+function dropSessionCodeFromAddressBar() {
+  const clean = urlWithoutSessionCode(window.location.href);
+  if (clean && typeof window.history.replaceState === 'function') window.history.replaceState({}, '', clean);
+}
+
 /** Show/hide password buttons: hidden in the HTML, revealed here so they never appear without JS. */
 function setUpPasswordToggles(root) {
   for (const button of root.querySelectorAll('[data-dtx-password-toggle]')) {
@@ -167,6 +184,7 @@ function setUpFrontChannelLogout(root) {
 }
 
 export function init(root = document) {
+  dropSessionCodeFromAddressBar();
   startKeycloakSessionChecks(root.body);
   setUpPasswordToggles(root);
   setUpSubmitOnce(root);

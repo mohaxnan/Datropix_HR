@@ -236,7 +236,7 @@ describe('styles', () => {
 });
 
 describe('login.js behaviour', () => {
-  let mod: { init: (root?: Document) => void; recoveryCodesText: (list: Element) => string; recoveryCodesFile: (box: HTMLElement, list: Element, now?: Date) => string };
+  let mod: { urlWithoutSessionCode: (href: string) => string | null; init: (root?: Document) => void; recoveryCodesText: (list: Element) => string; recoveryCodesFile: (box: HTMLElement, list: Element, now?: Date) => string };
 
   beforeAll(async () => {
     // @ts-expect-error -- plain JS theme module
@@ -318,6 +318,14 @@ describe('login.js behaviour', () => {
     await vi.waitFor(() => expect(document.getElementById('dtx-codes-status')!.textContent).toBe('Copied.'));
     expect(writeText).toHaveBeenCalledWith('1. AAAA-BBBB-CCCC');
     vi.unstubAllGlobals();
+  });
+
+  it('removes only session_code from the address (replaces Keycloak’s CSP-blocked inline replaceState)', () => {
+    const base = 'http://localhost:58195/realms/datropix/login-actions/authenticate';
+    expect(mod.urlWithoutSessionCode(`${base}?session_code=abc&execution=e1&client_id=datropix-api&tab_id=t1`)).toBe(
+      `${base}?execution=e1&client_id=datropix-api&tab_id=t1`,
+    );
+    expect(mod.urlWithoutSessionCode(`${base}?execution=e1`)).toBeNull();
   });
 
   it('language menu closes on Escape', () => {
