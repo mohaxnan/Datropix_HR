@@ -98,6 +98,19 @@ pub struct ScheduleSpec {
     pub retry: Retry,
 }
 
+/// Whether the tenant has a schedule with this name (enabled or not). Lets a module register its
+/// schedule lazily without rewriting it on every call.
+pub async fn schedule_exists(tx: &mut TenantTx, name: &ScheduleName) -> Result<bool, JobsError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM job_schedules WHERE tenant_id = $1 AND name = $2)",
+    )
+    .bind(tenant)
+    .bind(name.as_str())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 /// Creates the schedule, or updates and re-enables an existing one with the same name, in the
 /// caller's transaction. Returns the schedule id.
 ///

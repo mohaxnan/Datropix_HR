@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0109 restore-drill seed + renumber 0014)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0118b carry-over cap, T-0119 Today board)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -11,6 +11,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 IN REVIEW (stacked, one PR each, worktree `.claude/worktrees/backend-t0119`):
+  T-0118b (`task/T-0118b-leave-carry-over`): setting `leave.annual_carry_over_max_days` (default 30, group LEAVE),
+  `law::forfeited_x100` per SERVICE year, `LeaveBalance.forfeited_x100`. No migration.
+  T-0119 (`task/T-0119-today-board`, on top): crate `today` (board / alerts / generate), migration 0018
+  `today_alerts` + `today_alert_receipts`, `/v1/today/*` 9 ops, job `today.alerts.generate` + schedule
+  `today.alerts.daily` (lazy, first board call), setting `today.show_birthdays` (group TODAY). New read APIs:
+  `people::insights` (scope_of, expiring_documents, contract_dates, new_hires, birthdays, headcount, employee_refs),
+  `leave::absences::overlapping`, `approvals::requests::{waiting_counts, overdue}` (inbox rule is now the macro
+  `waiting_for_membership!`), `jobs::schedule_exists`, `tenancy::legal_entities::names`.
+  claude-web has a draft Today UI on other paths (`origin/task/T-0119-web-today-board`, MSW) → must align to 0018's contract.
 - 2026-12-11 IN REVIEW: T-0113 approvals engine, WHOLE feature in ONE PR (Owner direction via orch: delta + schema +
   engine + API, test once at the end, keep it simple). Branch task/T-0113-approvals-engine from main cd56a09; worktree
   C:\dev\Datropix_HR\.claude\worktrees\backend-t0113; Postgres 127.0.0.1:55513 `datropix-backend-t0113-pg`.
@@ -225,6 +235,12 @@
 - `git commit --no-edit` after a conflicted merge commits the markers if the Edit failed (unread file). Always grep for
   `<<<<<<<` before concluding a merge.
 - Docker Desktop may be stopped and I cannot start it from my session → DB tests then run only in CI; say so in evidence.
+- 2026-12-11 (T-0119): the contract tool runs `cargo run` with the DEFAULT profile → a full debug-info rebuild
+  (disk full). Instead dump once with my flags (`cargo run -p api --bin dump-openapi --config profile.dev.debug=0 >
+  backend/target/openapi-server.json`) and run `npm --prefix contracts/tools run check -- --server-json ...`.
+  Writing a `.cargo/config.toml` is a "sensitive file" (refused). A new YAML block: write it to a file and splice it
+  with `sed '/^components:$/{r file' -e 'd}'`; quote any description that contains ": ".
+  macro_rules! must be defined ABOVE its first use in the file. A shared SQL WHERE fragment = a macro + concat!.
 
 - 2026-12-10 (T-0072): sqlx `PgConnectOptions::new*()` reads PG* env (PGHOSTADDR/PGOPTIONS/PGSSLCERT cannot be unset
   via API) → re-exec with `env_clear` + allow-list. sqlx has no require_auth → own pre-check. Production code may NOT
