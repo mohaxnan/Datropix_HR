@@ -76,6 +76,19 @@ FROM user_memberships AS m
 JOIN tenant_settings AS s ON s.key = 'session.idle_minutes'
 CROSS JOIN generate_series(1, 3) AS i;
 
+-- Invites (T-0091): three per tenant by the first member, the third one cancelled. Expiry relative
+-- to the seed time (the column check caps it at 48 h after creation); the drill compares source
+-- and restore of the same run, so the fingerprint stays equal.
+INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id)
+SELECT :'tenant'::uuid,
+       'invitee-' || :n || '-' || i || '@example.test',
+       CASE WHEN i = 1 THEN ARRAY['hr_admin'] ELSE ARRAY['employee'] END,
+       sha256(convert_to('synthetic-invite-' || :n || '-' || i, 'UTF8')),
+       now() + interval '47 hours',
+       (SELECT m.id FROM user_memberships AS m ORDER BY m.user_id LIMIT 1)
+FROM generate_series(1, 3) AS i;
+UPDATE user_invites SET revoked_at = now() WHERE email = 'invitee-' || :n || '-3@example.test';
+
 -- Jobs: the AFTER INSERT trigger (definer) writes one job_claims row per job.
 -- run_at is FIXED and far in the future (year 2999): the seed stays deterministic (same
 -- fingerprint every run) and no seeded job ever becomes due, so drill.sh can expect

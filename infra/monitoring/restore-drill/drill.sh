@@ -91,8 +91,14 @@ SELECT 'dbsetting|' || CASE WHEN setrole = 0 THEN '*' ELSE pg_get_userbyid(setro
 FROM pg_db_role_setting WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database()) ORDER BY 1;
 SELECT 'schema|' || nspname || '|owner=' || pg_get_userbyid(nspowner) || '|' || array_to_string(ARRAY(SELECT x::text FROM unnest(nspacl) x ORDER BY 1), ' ')
 FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' ORDER BY nspname;
+-- relacl NULL = the owner's default rights: compared as acldefault(), because pg_dump writes nothing for
+-- an ACL that equals the default (e.g. every grant revoked again, T-0091 `users`) and the restore then
+-- has NULL. Same rights, different catalog text; any real difference still shows.
 SELECT 'rel|' || c.oid::regclass || '|kind=' || c.relkind::text ||' owner=' || pg_get_userbyid(c.relowner)
-       || ' rls=' || c.relrowsecurity || ' force=' || c.relforcerowsecurity || '|' || array_to_string(ARRAY(SELECT x::text FROM unnest(c.relacl) x ORDER BY 1), ' ')
+       || ' rls=' || c.relrowsecurity || ' force=' || c.relforcerowsecurity || '|' || array_to_string(ARRAY(SELECT x::text FROM unnest(
+            CASE WHEN c.relacl IS NULL AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+                 THEN acldefault(CASE WHEN c.relkind = 'S' THEN 's' ELSE 'r' END::"char", c.relowner)
+                 ELSE c.relacl END) x ORDER BY 1), ' ')
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%' ORDER BY 1;
 SELECT 'column|' || a.attrelid::regclass || '.' || a.attname || '|' || format_type(a.atttypid, a.atttypmod)
