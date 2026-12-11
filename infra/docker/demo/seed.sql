@@ -72,7 +72,11 @@ JOIN (VALUES ('owner', 'platform.company.read'), ('owner', 'platform.company.upd
              ('hr_admin', 'platform.company.read'), ('hr_admin', 'platform.company.update'),
              ('hr_admin', 'platform.settings.read'), ('hr_admin', 'platform.role.read'),
              ('hr_admin', 'platform.user.read'), ('hr_admin', 'platform.audit.read'),
-             ('hr_officer', 'platform.company.read'), ('hr_officer', 'platform.settings.read'))
+             ('hr_officer', 'platform.company.read'), ('hr_officer', 'platform.settings.read'),
+             -- T-0117 people (codes in the catalog from migration 0016).
+             ('owner', 'people.employee.read'), ('owner', 'people.employee.write'),
+             ('hr_admin', 'people.employee.read'), ('hr_admin', 'people.employee.write'),
+             ('hr_officer', 'people.employee.read'), ('hr_officer', 'people.employee.write'))
   AS g(role_code, code) ON g.role_code = r.code;
 
 -- tenant.admin = OWNER over the whole company; employee.demo = EMPLOYEE (own data only).
@@ -97,3 +101,5 @@ VALUES (:tenant::uuid, 'company.display_name_ar', 'string', '"داتروبكس �
 COMMIT;
 
 \echo 'demo seed: 1 company, 2 legal entities, 2 users (tenant.admin = owner, employee.demo = employee)'
+-- People (40 synthetic employees) are seeded next by scripts/demo-up.sh through the api's
+-- demo-seed-people binary, because identity numbers must be encrypted with the tenant keyring.

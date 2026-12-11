@@ -26,21 +26,45 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 17] = [
+pub const TENANT_TABLES: [TenantTable; 23] = [
     TenantTable {
         name: "audit_events",
         insert: "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type) \
                  VALUES ($1, 'USER', $2, $3, 'platform.fixture.create', 'fixture')",
+    },
+    // T-0117 people tables: the parent row is the attacker's own seeded one (no tenant filter), so
+    // with B's tenant id the row is (B, A's parent) and WITH CHECK refuses it.
+    TenantTable {
+        name: "contracts",
+        insert: "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
+                 SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 100000 FROM employees LIMIT 1",
     },
     TenantTable {
         name: "demo_notes",
         insert: "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($1, $3, 'x')",
     },
     TenantTable {
+        name: "employees",
+        insert: "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'FX' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1",
+    },
+    TenantTable {
+        name: "employment_events",
+        insert: "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
+                 SELECT $1, id, 'HIRE', DATE '2026-01-01' FROM employees LIMIT 1",
+    },
+    TenantTable {
         name: "feature_flags",
         insert: "INSERT INTO feature_flags (tenant_id, key, enabled) VALUES ($1, 'fixture.flag', true)",
     },
     // The ledger row needs a run-once job of the same tenant: created in the same statement (T-0110).
+    TenantTable {
+        name: "identity_documents",
+        insert: "INSERT INTO identity_documents (tenant_id, employee_id, document_type, expiry_date) \
+                 SELECT $1, id, 'PASSPORT', DATE '2027-01-01' FROM employees LIMIT 1",
+    },
     TenantTable {
         name: "job_external_actions",
         insert: "WITH j AS (INSERT INTO jobs (tenant_id, kind) VALUES ($1, 'fixture.external.push') RETURNING tenant_id, id) \
@@ -74,8 +98,16 @@ pub const TENANT_TABLES: [TenantTable; 17] = [
     // The role comes from the attacker's own tenant (RLS hides every other): with B's tenant id the
     // row is (B, A's role) and WITH CHECK refuses it before the composite FK would.
     TenantTable {
+        name: "org_units",
+        insert: "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة', 'Fixture unit')",
+    },
+    TenantTable {
         name: "outbox_events",
         insert: "INSERT INTO outbox_events (tenant_id, event_type) VALUES ($1, 'fixture.thing.created')",
+    },
+    TenantTable {
+        name: "positions",
+        insert: "INSERT INTO positions (tenant_id, title_ar, title_en) VALUES ($1, 'وظيفة', 'Fixture position')",
     },
     TenantTable {
         name: "role_permissions",
@@ -304,6 +336,20 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // exactly one seeded row.
         "INSERT INTO job_external_actions (tenant_id, action_request_id, attempt, job_id) \
          SELECT tenant_id, gen_random_uuid(), 1, id FROM jobs WHERE tenant_id = $1",
+        // T-0117 people tables (synthetic, no identity numbers).
+        "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة تجريبية', 'Synthetic unit')",
+        "INSERT INTO positions (tenant_id, title_ar, title_en) VALUES ($1, 'وظيفة تجريبية', 'Synthetic position')",
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, family_name_en, \
+           nationality, gender, hire_date, legal_entity_id, org_unit_id, position_id) \
+         SELECT $1, 'SEED-1', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'FEMALE', DATE '2026-01-01', l.id, \
+           (SELECT id FROM org_units WHERE tenant_id = $1), (SELECT id FROM positions WHERE tenant_id = $1) \
+         FROM legal_entities l WHERE l.tenant_id = $1",
+        "INSERT INTO identity_documents (tenant_id, employee_id, document_type, expiry_date) \
+         SELECT $1, id, 'NATIONAL_ID', DATE '2030-01-01' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
+         SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 500000 FROM employees WHERE tenant_id = $1",
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
+         SELECT $1, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
     ] {
         sqlx::query(statement)
             .bind(tenant)

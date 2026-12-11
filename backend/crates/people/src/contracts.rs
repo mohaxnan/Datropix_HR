@@ -106,7 +106,10 @@ pub struct ContractList {
 
 /// Needs `people.employee.read`. 404 when the employee is not one of the company's.
 pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<ContractList, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     ensure_exists(&mut tx, employee_id).await?;
     let rows = sqlx::query(concat!(
@@ -135,12 +138,24 @@ pub async fn create(
     employee_id: Uuid,
     input: &ContractInput,
 ) -> Result<Contract, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     validate(input)?;
     ensure_exists(&mut tx, employee_id).await?;
     let contract = insert(&mut tx, employee_id, input).await?;
-    record(&mut tx, ctx, meta, CONTRACT_CREATE, contract.id, None, Some(snapshot(&contract))).await?;
+    record(
+        &mut tx,
+        ctx,
+        meta,
+        CONTRACT_CREATE,
+        contract.id,
+        None,
+        Some(snapshot(&contract)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(contract)
 }
@@ -189,7 +204,10 @@ pub async fn update(
     id: Uuid,
     input: &ContractInput,
 ) -> Result<Contract, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     validate(input)?;
     let before = find(&mut tx, employee_id, id)
@@ -219,7 +237,10 @@ pub async fn update(
         let effective = today(&mut tx).await?;
         let pay = pay_changes(Some(&before), &after);
         let (kind, changes) = if pay.is_empty() {
-            (EmploymentEventType::ContractChange, terms_changes(&before, &after))
+            (
+                EmploymentEventType::ContractChange,
+                terms_changes(&before, &after),
+            )
         } else {
             (EmploymentEventType::SalaryChange, pay)
         };
@@ -239,7 +260,11 @@ pub async fn update(
     Ok(after)
 }
 
-async fn find(tx: &mut TenantTx, employee_id: Uuid, id: Uuid) -> Result<Option<Contract>, AppError> {
+async fn find(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    id: Uuid,
+) -> Result<Option<Contract>, AppError> {
     let row = sqlx::query(concat!(
         "SELECT ",
         columns!(),
@@ -288,7 +313,13 @@ pub(crate) fn validate(input: &ContractInput) -> Result<(), AppError> {
             check.fail(field, "NEGATIVE");
         }
     }
-    if total(input.basic_salary, input.housing_allowance, input.other_allowances).is_none() {
+    if total(
+        input.basic_salary,
+        input.housing_allowance,
+        input.other_allowances,
+    )
+    .is_none()
+    {
         check.fail("basic_salary", "OUT_OF_RANGE");
     }
     check.finish()
@@ -309,7 +340,11 @@ fn date_text(date: Option<CivilDate>) -> Option<String> {
 fn pay_changes(before: Option<&Contract>, after: &Contract) -> Vec<FieldChange> {
     let old = |pick: fn(&Contract) -> Money| before.map(|contract| money_text(pick(contract)));
     [
-        change("basic_salary", old(|c| c.basic_salary), Some(money_text(after.basic_salary))),
+        change(
+            "basic_salary",
+            old(|c| c.basic_salary),
+            Some(money_text(after.basic_salary)),
+        ),
         change(
             "housing_allowance",
             old(|c| c.housing_allowance),
@@ -338,7 +373,11 @@ fn terms_changes(before: &Contract, after: &Contract) -> Vec<FieldChange> {
             Some(before.start_date.to_string()),
             Some(after.start_date.to_string()),
         ),
-        change("end_date", date_text(before.end_date), date_text(after.end_date)),
+        change(
+            "end_date",
+            date_text(before.end_date),
+            date_text(after.end_date),
+        ),
         change(
             "probation_end_date",
             date_text(before.probation_end_date),

@@ -68,7 +68,10 @@ macro_rules! select {
 
 /// Needs `people.employee.read`.
 pub async fn list(ctx: &Ctx<'_>) -> Result<OrgUnitList, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     let rows = sqlx::query(concat!(select!(), " ORDER BY u.name_en, u.id"))
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -86,7 +89,10 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<OrgUnitList, AppError> {
 
 /// Needs `people.employee.read`. 404 when not one of the company's units.
 pub async fn get(ctx: &Ctx<'_>, id: Uuid) -> Result<OrgUnit, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     let unit = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     tx.commit().await?;
@@ -94,8 +100,15 @@ pub async fn get(ctx: &Ctx<'_>, id: Uuid) -> Result<OrgUnit, AppError> {
 }
 
 /// Needs `people.employee.write`. Audited.
-pub async fn create(ctx: &Ctx<'_>, meta: &RequestMeta, input: &OrgUnitInput) -> Result<OrgUnit, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+pub async fn create(
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    input: &OrgUnitInput,
+) -> Result<OrgUnit, AppError> {
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let input = validate(input)?;
     let id: Uuid = sqlx::query_scalar(
@@ -124,7 +137,10 @@ pub async fn update(
     id: Uuid,
     input: &OrgUnitInput,
 ) -> Result<OrgUnit, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let input = validate(input)?;
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
@@ -150,7 +166,16 @@ pub async fn update(
     .map_err(write_failed("update org unit", FIELDS))?;
     let after = find(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     if snapshot(&before) != snapshot(&after) {
-        record(&mut tx, ctx, meta, ORG_UNIT_UPDATE, id, Some(&before), Some(&after)).await?;
+        record(
+            &mut tx,
+            ctx,
+            meta,
+            ORG_UNIT_UPDATE,
+            id,
+            Some(&before),
+            Some(&after),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(after)
@@ -158,7 +183,10 @@ pub async fn update(
 
 /// Needs `people.employee.write`. 409 IN_USE while child units or employees reference it.
 pub async fn delete(ctx: &Ctx<'_>, meta: &RequestMeta, id: Uuid) -> Result<(), AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     sqlx::query("DELETE FROM org_units WHERE tenant_id = $1 AND id = $2")
@@ -186,7 +214,11 @@ pub(crate) async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<OrgUnit>,
 }
 
 /// True when `candidate` is `unit` or below it (walks up from the candidate).
-async fn is_descendant_or_self(tx: &mut TenantTx, candidate: Uuid, unit: Uuid) -> Result<bool, AppError> {
+async fn is_descendant_or_self(
+    tx: &mut TenantTx,
+    candidate: Uuid,
+    unit: Uuid,
+) -> Result<bool, AppError> {
     sqlx::query_scalar(
         "WITH RECURSIVE up (id, parent_id, depth) AS ( \
            SELECT id, parent_id, 0 FROM org_units WHERE tenant_id = $1 AND id = $2 \

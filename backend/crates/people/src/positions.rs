@@ -63,7 +63,10 @@ macro_rules! select {
 
 /// Needs `people.employee.read`.
 pub async fn list(ctx: &Ctx<'_>) -> Result<PositionList, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     let rows = sqlx::query(concat!(select!(), " ORDER BY p.title_en, p.id"))
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -81,7 +84,10 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<PositionList, AppError> {
 
 /// Needs `people.employee.read`. 404 when not one of the company's positions.
 pub async fn get(ctx: &Ctx<'_>, id: Uuid) -> Result<Position, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
     let position = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     tx.commit().await?;
@@ -94,7 +100,10 @@ pub async fn create(
     meta: &RequestMeta,
     input: &PositionInput,
 ) -> Result<Position, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let input = validate(input)?;
     let id: Uuid = sqlx::query_scalar(
@@ -108,7 +117,16 @@ pub async fn create(
     .await
     .map_err(write_failed("create position", &[]))?;
     let position = find(&mut tx, id).await?.ok_or_else(AppError::internal)?;
-    record(&mut tx, ctx, meta, POSITION_CREATE, id, None, Some(&position)).await?;
+    record(
+        &mut tx,
+        ctx,
+        meta,
+        POSITION_CREATE,
+        id,
+        None,
+        Some(&position),
+    )
+    .await?;
     tx.commit().await?;
     Ok(position)
 }
@@ -120,7 +138,10 @@ pub async fn update(
     id: Uuid,
     input: &PositionInput,
 ) -> Result<Position, AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let input = validate(input)?;
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
@@ -137,7 +158,16 @@ pub async fn update(
     .map_err(write_failed("update position", &[]))?;
     let after = find(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     if snapshot(&before) != snapshot(&after) {
-        record(&mut tx, ctx, meta, POSITION_UPDATE, id, Some(&before), Some(&after)).await?;
+        record(
+            &mut tx,
+            ctx,
+            meta,
+            POSITION_UPDATE,
+            id,
+            Some(&before),
+            Some(&after),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(after)
@@ -145,7 +175,10 @@ pub async fn update(
 
 /// Needs `people.employee.write`. 409 IN_USE while an employee holds it.
 pub async fn delete(ctx: &Ctx<'_>, meta: &RequestMeta, id: Uuid) -> Result<(), AppError> {
-    let mut tx = ctx.database.begin_tenant(&ctx.caller.principal.tenant).await?;
+    let mut tx = ctx
+        .database
+        .begin_tenant(&ctx.caller.principal.tenant)
+        .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     sqlx::query("DELETE FROM positions WHERE tenant_id = $1 AND id = $2")
