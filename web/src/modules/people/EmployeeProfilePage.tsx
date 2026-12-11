@@ -1,7 +1,6 @@
-import { intlLocaleTag } from '@datropix/i18n';
-import { ArrowRightIcon, FileTextIcon, HistoryIcon, PencilIcon, UserMinusIcon, UserXIcon } from 'lucide-react';
+import { ArrowRightIcon, FileTextIcon, HistoryIcon, PencilIcon, PlusIcon, Trash2Icon, UserMinusIcon, UserXIcon } from 'lucide-react';
 import { Tabs } from 'radix-ui';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
@@ -13,9 +12,13 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { ContractDialog, useMoney } from './ContractDialog';
+import { DocumentDialog } from './DocumentDialog';
+import { FormDialog } from './FormDialog';
+import { nationalityName } from './nationalities';
 import { peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
-import type { Employee } from './peopleTypes';
+import type { Contract, Employee, IdentityDocument } from './peopleTypes';
 import { DetailList, EmployeeStatusBadge, ExpiryBadge, Ltr, NotSet, tdClasses, thClasses, useBilingual } from './peopleUi';
 import { usePeopleLookups } from './usePeopleLookups';
 import { usePeopleTranslation } from './usePeopleTranslation';
@@ -121,10 +124,10 @@ export function EmployeeProfilePage({ id }: { id: string }) {
           <PersonalTab employee={employee} />
         </Tabs.Content>
         <Tabs.Content value="documents" className={cn('rounded-card', focusRingClasses)}>
-          <DocumentsTab employeeId={employee.id} />
+          <DocumentsTab employeeId={employee.id} mayWrite={mayWrite} />
         </Tabs.Content>
         <Tabs.Content value="contract" className={cn('rounded-card', focusRingClasses)}>
-          <ContractTab employeeId={employee.id} />
+          <ContractTab employee={employee} mayWrite={mayWrite} />
         </Tabs.Content>
         <Tabs.Content value="history" className={cn('rounded-card', focusRingClasses)}>
           <HistoryTab employeeId={employee.id} />
@@ -212,26 +215,11 @@ function DeactivateDialog({
   );
 }
 
-/** ISO alpha-3 nationality → its name in the active language when known (`SAU` → "السعودية"). */
-const ALPHA3_TO_ALPHA2: Record<string, string> = { SAU: 'SA', EGY: 'EG', IND: 'IN', PAK: 'PK', BGD: 'BD', PHL: 'PH', YEM: 'YE', SDN: 'SD', JOR: 'JO', SYR: 'SY', LBN: 'LB', NPL: 'NP', LKA: 'LK', IDN: 'ID', ARE: 'AE', KWT: 'KW', BHR: 'BH', QAT: 'QA', OMN: 'OM', USA: 'US', GBR: 'GB' };
-
-function useNationalityName() {
-  const { locale } = useBilingual();
-  return (code: string) => {
-    const alpha2 = ALPHA3_TO_ALPHA2[code];
-    if (!alpha2) return code;
-    try {
-      return new Intl.DisplayNames([locale], { type: 'region' }).of(alpha2) ?? code;
-    } catch {
-      return code;
-    }
-  };
-}
-
 function PersonalTab({ employee }: { employee: Employee }) {
   const { t } = usePeopleTranslation();
   const dates = useDateFormatters();
-  const nationality = useNationalityName();
+  const { locale } = useBilingual();
+  const nationality = (code: string) => nationalityName(code, locale);
   return (
     <DetailList
       items={[
@@ -253,88 +241,253 @@ function PersonalTab({ employee }: { employee: Employee }) {
   );
 }
 
-function DocumentsTab({ employeeId }: { employeeId: string }) {
+/** A tab's own action row (e.g. "Add document") and its result message, announced politely. */
+function TabToolbar({ action, notice }: { action: ReactNode; notice: string | null }) {
+  return (
+    <div className="mb-4 flex flex-col gap-3">
+      {action ? <div className="flex flex-wrap justify-end gap-2">{action}</div> : null}
+      <div role="status" aria-live="polite">
+        {notice ? <InlineMessage tone="success">{notice}</InlineMessage> : null}
+      </div>
+    </div>
+  );
+}
+
+type DocumentEdit = { kind: 'add' } | { kind: 'edit'; document: IdentityDocument } | { kind: 'delete'; document: IdentityDocument };
+
+function DocumentsTab({ employeeId, mayWrite }: { employeeId: string; mayWrite: boolean }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
   const today = useTodayCivilDate();
   const { state, reload } = useApiLoad(() => peopleApi.listDocuments(client, employeeId), [client, employeeId]);
+  const [editing, setEditing] = useState<DocumentEdit | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const done = (message: string) => {
+    setEditing(null);
+    setNotice(message);
+    reload();
+  };
+  const dialogs =
+    editing?.kind === 'delete' ? (
+      <DeleteDocumentDialog
+        employeeId={employeeId}
+        document={editing.document}
+        onClose={() => setEditing(null)}
+        onDeleted={() => done(t('docForm.deleted'))}
+      />
+    ) : editing ? (
+      <DocumentDialog
+        employeeId={employeeId}
+        document={editing.kind === 'edit' ? editing.document : null}
+        onClose={() => setEditing(null)}
+        onSaved={() => done(t(editing.kind === 'edit' ? 'docForm.updated' : 'docForm.created'))}
+      />
+    ) : null;
+  const toolbar = (
+    <TabToolbar
+      notice={notice}
+      action={
+        mayWrite ? (
+          <Button variant="outline" onClick={() => setEditing({ kind: 'add' })}>
+            <PlusIcon aria-hidden="true" />
+            {t('docForm.add')}
+          </Button>
+        ) : null
+      }
+    />
+  );
+
   if (state.status === 'loading') return <LoadingState lines={3} />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={2} />;
   if (state.data.items.length === 0) {
     return (
-      <EmptyState icon={FileTextIcon} title={t('profile.docs.emptyTitle')} description={t('profile.docs.empty')} headingLevel={2} />
+      <>
+        {toolbar}
+        <EmptyState icon={FileTextIcon} title={t('profile.docs.emptyTitle')} description={t('profile.docs.empty')} headingLevel={2} />
+        {dialogs}
+      </>
     );
   }
   return (
-    <div
-      className={cn('overflow-x-auto rounded-card border border-border', focusRingClasses)}
-      role="region"
-      aria-label={t('profile.docs.caption')}
-      tabIndex={0}
-    >
-      <table className="w-full text-sm">
-        <caption className="sr-only">{t('profile.docs.caption')}</caption>
-        <thead className="bg-muted text-muted-foreground">
-          <tr>
-            <th scope="col" className={thClasses}>{t('profile.docs.type')}</th>
-            <th scope="col" className={thClasses}>{t('profile.docs.number')}</th>
-            <th scope="col" className={thClasses}>{t('profile.docs.issue')}</th>
-            <th scope="col" className={thClasses}>{t('profile.docs.expiry')}</th>
-            <th scope="col" className={thClasses}>{t('profile.docs.state')}</th>
-            <th scope="col" className={thClasses}>{t('profile.docs.place')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {state.data.items.map((doc) => (
-            <tr key={doc.id} className="border-t border-border">
-              <th scope="row" className={thClasses}>{t(`docType.${doc.document_type}`)}</th>
-              <td className={tdClasses}>{masked(doc.number)}</td>
-              <td className={cn(tdClasses, 'whitespace-nowrap')}>{doc.issue_date ? dates.recorded(doc.issue_date) : <NotSet />}</td>
-              <td className={cn(tdClasses, 'whitespace-nowrap')}>
-                {doc.expiry_date ? dates.recorded(doc.expiry_date) : <NotSet />}
-              </td>
-              <td className={tdClasses}>
-                <ExpiryBadge expiry={doc.expiry_date?.gregorian ?? null} today={today} />
-              </td>
-              <td className={tdClasses}>{doc.issue_place ?? <NotSet />}</td>
+    <>
+      {toolbar}
+      <div
+        className={cn('overflow-x-auto rounded-card border border-border', focusRingClasses)}
+        role="region"
+        aria-label={t('profile.docs.caption')}
+        tabIndex={0}
+      >
+        <table className="w-full text-sm">
+          <caption className="sr-only">{t('profile.docs.caption')}</caption>
+          <thead className="bg-muted text-muted-foreground">
+            <tr>
+              <th scope="col" className={thClasses}>{t('profile.docs.type')}</th>
+              <th scope="col" className={thClasses}>{t('profile.docs.number')}</th>
+              <th scope="col" className={thClasses}>{t('profile.docs.issue')}</th>
+              <th scope="col" className={thClasses}>{t('profile.docs.expiry')}</th>
+              <th scope="col" className={thClasses}>{t('profile.docs.state')}</th>
+              <th scope="col" className={thClasses}>{t('profile.docs.place')}</th>
+              {mayWrite ? (
+                <th scope="col" className={thClasses}>
+                  <span className="sr-only">{t('docForm.actions')}</span>
+                </th>
+              ) : null}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {state.data.items.map((doc) => {
+              const type = t(`docType.${doc.document_type}`);
+              return (
+                <tr key={doc.id} className="border-t border-border">
+                  <th scope="row" className={thClasses}>{type}</th>
+                  <td className={tdClasses}>{masked(doc.number)}</td>
+                  <td className={cn(tdClasses, 'whitespace-nowrap')}>{doc.issue_date ? dates.recorded(doc.issue_date) : <NotSet />}</td>
+                  <td className={cn(tdClasses, 'whitespace-nowrap')}>
+                    {doc.expiry_date ? dates.recorded(doc.expiry_date) : <NotSet />}
+                  </td>
+                  <td className={tdClasses}>
+                    <ExpiryBadge expiry={doc.expiry_date?.gregorian ?? null} today={today} />
+                  </td>
+                  <td className={tdClasses}>{doc.issue_place ?? <NotSet />}</td>
+                  {mayWrite ? (
+                    <td className={cn(tdClasses, 'whitespace-nowrap')}>
+                      <div className="flex gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => setEditing({ kind: 'edit', document: doc })}>
+                          <PencilIcon aria-hidden="true" />
+                          {t('common.edit')}{' '}
+                          <span className="sr-only">{type}</span>
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setEditing({ kind: 'delete', document: doc })}>
+                          <Trash2Icon aria-hidden="true" />
+                          {t('docForm.delete')}{' '}
+                          <span className="sr-only">{type}</span>
+                        </Button>
+                      </div>
+                    </td>
+                  ) : null}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {dialogs}
+    </>
   );
 }
 
-/** Halalas → "8,000.00 ر.س." in the active language (Money is an integer number of halalas). */
-function useMoney() {
-  const { locale } = useBilingual();
-  const format = new Intl.NumberFormat(intlLocaleTag(locale), { style: 'currency', currency: 'SAR' });
-  return (halalas: number) => format.format(halalas / 100);
+function DeleteDocumentDialog({
+  employeeId,
+  document,
+  onClose,
+  onDeleted,
+}: {
+  employeeId: string;
+  document: IdentityDocument;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const { t } = usePeopleTranslation();
+  const client = useApiClient();
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  async function submit() {
+    setSaving(true);
+    setFailure(null);
+    // 204 has no body: success is the status alone.
+    const outcome = await callApi(async () => {
+      const result = await peopleApi.deleteDocument(client, employeeId, document.id);
+      return { ...result, data: result.response.ok ? true : undefined };
+    });
+    setSaving(false);
+    if (outcome.ok) onDeleted();
+    else setFailure(outcome.failure);
+    return false;
+  }
+  return (
+    <FormDialog
+      title={t('docForm.deleteTitle', { type: t(`docType.${document.document_type}`) })}
+      description={t('docForm.deleteDescription')}
+      saving={saving}
+      failure={failure}
+      hasErrors={false}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={t('docForm.delete')}
+      submitVariant="destructive"
+    />
+  );
 }
 
-function ContractTab({ employeeId }: { employeeId: string }) {
+function ContractTab({ employee, mayWrite }: { employee: Employee; mayWrite: boolean }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
   const money = useMoney();
+  const employeeId = employee.id;
   const { state, reload } = useApiLoad(() => peopleApi.listContracts(client, employeeId), [client, employeeId]);
+  const [editing, setEditing] = useState<{ contract: Contract | null } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const dialog = editing ? (
+    <ContractDialog
+      employeeId={employeeId}
+      contract={editing.contract}
+      defaultStart={employee.hire_date}
+      onClose={() => setEditing(null)}
+      onSaved={() => {
+        setNotice(t(editing.contract ? 'contractForm.updated' : 'contractForm.created'));
+        setEditing(null);
+        reload();
+      }}
+    />
+  ) : null;
+  const toolbar = (
+    <TabToolbar
+      notice={notice}
+      action={
+        mayWrite ? (
+          <Button variant="outline" onClick={() => setEditing({ contract: null })}>
+            <PlusIcon aria-hidden="true" />
+            {t('contractForm.add')}
+          </Button>
+        ) : null
+      }
+    />
+  );
+
   if (state.status === 'loading') return <LoadingState lines={3} />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={2} />;
   if (state.data.items.length === 0) {
     return (
-      <EmptyState
-        icon={FileTextIcon}
-        title={t('profile.contract.emptyTitle')}
-        description={t('profile.contract.empty')}
-        headingLevel={2}
-      />
+      <>
+        {toolbar}
+        <EmptyState
+          icon={FileTextIcon}
+          title={t('profile.contract.emptyTitle')}
+          description={t('profile.contract.empty')}
+          headingLevel={2}
+        />
+        {dialog}
+      </>
     );
   }
   return (
     <div className="flex flex-col gap-6">
+      {toolbar}
+      {dialog}
       {state.data.items.map((contract) => (
-        <section key={contract.id} className="rounded-card border border-border p-4">
+        <section key={contract.id} className="flex flex-col gap-4 rounded-card border border-border p-4">
+          {mayWrite ? (
+            <div className="flex justify-end">
+              <Button variant="ghost" size="sm" onClick={() => setEditing({ contract })}>
+                <PencilIcon aria-hidden="true" />
+                {t('contractForm.edit', { date: dates.civil(contract.start_date) })}
+              </Button>
+            </div>
+          ) : null}
           <DetailList
             items={[
               { label: t('profile.contract.type'), value: t(`contractType.${contract.contract_type}`) },
