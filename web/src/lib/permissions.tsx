@@ -58,4 +58,10 @@ export const PERMISSION = {
   timeShiftManage: 'time.shift.manage',
   timeCorrectionSubmit: 'time.correction.submit',
   timeCorrectionSubmitOnBehalf: 'time.correction.submit_on_behalf',
+  // Payroll (T-0121 contract).
+  payrollRunRead: 'payroll.run.read',
+  payrollRunManage: 'payroll.run.manage',
+  payrollRunLock: 'payroll.run.lock',
+  payrollRunExport: 'payroll.run.export',
+  payrollComponentManage: 'payroll.component.manage',
 } as const;

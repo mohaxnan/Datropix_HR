@@ -1,0 +1,267 @@
+import { toLatinDigits } from '@/lib/digits';
+import type { ComparisonItem, EntryKind, PayLine, Payslip, RunEntryInput, RunStatus } from './payrollTypes';
+
+/** Halalas per riyal. Money never becomes a floating-point number on this side either. */
+export const HALALAS_PER_SAR = 100;
+
+/**
+ * Halalas → "12,345.67" (always 2 decimals, Western digits, thousands grouped). Integer
+ * arithmetic only: riyals and halalas are split before any formatting. `signed` prefixes "+".
+ */
+export function formatSar(halalas: number, { signed = false }: { signed?: boolean } = {}): string {
+  const negative = halalas < 0;
+  const abs = Math.abs(Math.trunc(halalas));
+  const riyals = Math.floor(abs / HALALAS_PER_SAR);
+  const cents = abs % HALALAS_PER_SAR;
+  const grouped = riyals.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const sign = negative ? '-' : signed && abs > 0 ? '+' : '';
+  return `${sign}${grouped}.${cents.toString().padStart(2, '0')}`;
+}
+
+/**
+ * A typed amount in riyals ("1,250.5", "١٢٥٠٫٥٠", "1250") → halalas, or null when it is not a
+ * positive amount with at most 2 decimals (≤ 10 million SAR).
+ */
+export function parseSar(input: string): number | null {
+  const text = toLatinDigits(input).replace(/[٫]/g, '.').replace(/[,٬\s]/g, '');
+  const match = /^(\d{1,8})(?:\.(\d{1,2}))?$/.exec(text);
+  if (!match) return null;
+  const halalas = Number(match[1]) * HALALAS_PER_SAR + Number((match[2] ?? '').padEnd(2, '0'));
+  return halalas > 0 && halalas <= 1_000_000_000 ? halalas : null;
+}
+
+/** Halalas → the riyal text a form starts with ("1250.50"). */
+export function sarInputValue(halalas: number): string {
+  return `${Math.floor(halalas / HALALAS_PER_SAR)}.${(halalas % HALALAS_PER_SAR).toString().padStart(2, '0')}`;
+}
+
+/** "H:MM" or whole hours ("2", "2:30", "١:١٥") → minutes, or null (1 min … 200 h). */
+export function parseOvertime(input: string): number | null {
+  const text = toLatinDigits(input).trim();
+  const match = /^(\d{1,3})(?::([0-5]\d))?$/.exec(text);
+  if (!match) return null;
+  const minutes = Number(match[1]) * 60 + Number(match[2] ?? 0);
+  return minutes > 0 && minutes <= 200 * 60 ? minutes : null;
+}
+
+/** Minutes → "H:MM". */
+export function formatHours(minutes: number): string {
+  return `${Math.floor(minutes / 60)}:${(minutes % 60).toString().padStart(2, '0')}`;
+}
+
+// --- the run table: payslip lines in the columns the payroll team reads ----------------------------
+
+export interface PayslipColumns {
+  basic: number;
+  /** Housing, other, recurring components and one-off additions. */
+  allowances: number;
+  overtime: number;
+  /** Absence, late, unpaid leave and one-off deductions (GOSI is its own column). */
+  deductions: number;
+  gosi: number;
+  /** Employer share — shown on the payslip, not paid to the employee. */
+  employerGosi: number;
+  gross: number;
+  net: number;
+}
+
+export function payslipColumns(payslip: Pick<Payslip, 'lines' | 'gross_amount' | 'net_amount'>): PayslipColumns {
+  const out: PayslipColumns = {
+    basic: 0,
+    allowances: 0,
+    overtime: 0,
+    deductions: 0,
+    gosi: 0,
+    employerGosi: 0,
+    gross: payslip.gross_amount,
+    net: payslip.net_amount,
+  };
+  for (const line of payslip.lines) {
+    if (line.kind === 'EMPLOYER') out.employerGosi += line.amount;
+    else if (line.kind === 'DEDUCTION') {
+      if (line.code === 'GOSI_EMPLOYEE') out.gosi += line.amount;
+      else out.deductions += line.amount;
+    } else if (line.code === 'BASIC') out.basic += line.amount;
+    else if (line.code === 'OVERTIME') out.overtime += line.amount;
+    else out.allowances += line.amount;
+  }
+  return out;
+}
+
+/** Codes with their own label; any other code (a recurring component or a one-off entry) is shown as is. */
+export const KNOWN_LINE_CODES = [
+  'BASIC',
+  'HOUSING',
+  'OTHER',
+  'OVERTIME',
+  'ABSENCE',
+  'UNPAID_LEAVE',
+  'LATE',
+  'GOSI_EMPLOYEE',
+  'GOSI_EMPLOYER',
+  'ADDITION',
+  'DEDUCTION',
+] as const;
+
+export function isKnownLineCode(code: string): boolean {
+  return (KNOWN_LINE_CODES as readonly string[]).includes(code);
+}
+
+export function linesOfKind(lines: readonly PayLine[], kind: PayLine['kind']): PayLine[] {
+  return lines.filter((line) => line.kind === kind);
+}
+
+// --- status → what the user can do -----------------------------------------------------------------
+
+export type RunAction = 'calculate' | 'review' | 'lock' | 'wps' | 'entries';
+
+/** The actions a run offers in its status (the server re-checks every one). */
+export function actionsFor(status: RunStatus): RunAction[] {
+  switch (status) {
+    case 'DRAFT':
+      return ['calculate', 'entries'];
+    case 'CALCULATED':
+      return ['calculate', 'review', 'entries'];
+    case 'REVIEWED':
+      return [];
+    case 'APPROVED':
+      return ['lock', 'wps'];
+    case 'LOCKED':
+      return ['wps'];
+  }
+}
+
+/** The steps a run goes through, for the progress line on the run page. */
+export const RUN_STEPS: readonly RunStatus[] = ['DRAFT', 'CALCULATED', 'REVIEWED', 'APPROVED', 'LOCKED'];
+
+// --- comparison with the previous month ------------------------------------------------------------
+
+export function comparisonByEmployee(items: readonly ComparisonItem[] | undefined): Map<string, ComparisonItem> {
+  return new Map((items ?? []).map((item) => [item.employee_id, item]));
+}
+
+/** True when the employee's pay differs from last month (new, changed, or a net difference). */
+export function isChanged(item: ComparisonItem | undefined): boolean {
+  return !!item && (item.change === 'NEW' || item.change === 'CHANGED' || item.net_difference !== 0);
+}
+
+// --- one-off entries -----------------------------------------------------------------------------
+
+export interface EntryValues {
+  employee_id: string;
+  kind: EntryKind;
+  code: string;
+  amount: string;
+  hours: string;
+  note: string;
+}
+
+export const EMPTY_ENTRY: EntryValues = { employee_id: '', kind: 'ADDITION', code: '', amount: '', hours: '', note: '' };
+
+export type EntryErrors = Partial<Record<keyof EntryValues, string>>;
+
+/** Entry codes: upper-case English letters, digits and `_` (they appear in the WPS file and the payslip). */
+const ENTRY_CODE = /^[A-Z][A-Z0-9_]{1,29}$/;
+
+/** Client checks (the server repeats them); errors are i18n keys in the `payroll` namespace. */
+export function validateEntry(values: EntryValues): { errors: EntryErrors; body?: RunEntryInput } {
+  const errors: EntryErrors = {};
+  if (!values.employee_id) errors.employee_id = 'form.required';
+  const code = values.code.trim().toUpperCase();
+  if (code && !ENTRY_CODE.test(code)) errors.code = 'entries.error.code';
+  const note = values.note.trim();
+  if (note.length > 200) errors.note = 'form.tooLong';
+  let amount: number | null = null;
+  let minutes: number | null = null;
+  if (values.kind === 'OVERTIME') {
+    minutes = parseOvertime(values.hours);
+    if (minutes === null) errors.hours = values.hours.trim() ? 'entries.error.hours' : 'form.required';
+  } else {
+    amount = parseSar(values.amount);
+    if (amount === null) errors.amount = values.amount.trim() ? 'form.amount' : 'form.required';
+  }
+  if (Object.keys(errors).length > 0) return { errors };
+  return {
+    errors,
+    body: {
+      employee_id: values.employee_id,
+      kind: values.kind,
+      code: code || null,
+      amount,
+      overtime_minutes: minutes,
+      note: note || null,
+    },
+  };
+}
+
+// --- recurring pay components --------------------------------------------------------------------
+
+export interface ComponentValues {
+  code: string;
+  name_ar: string;
+  name_en: string;
+  amount: string;
+  effective_from: string;
+  effective_to: string;
+}
+
+export type ComponentErrors = Partial<Record<keyof ComponentValues, string>>;
+
+const CIVIL_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Reserved: the contract's own components and the lines the calculation writes. */
+const RESERVED_CODES = new Set(KNOWN_LINE_CODES);
+
+export function validateComponent(values: ComponentValues) {
+  const errors: ComponentErrors = {};
+  const code = values.code.trim().toUpperCase();
+  if (!code) errors.code = 'form.required';
+  else if (!ENTRY_CODE.test(code)) errors.code = 'entries.error.code';
+  else if (RESERVED_CODES.has(code as (typeof KNOWN_LINE_CODES)[number])) errors.code = 'pay.error.reserved';
+  for (const field of ['name_ar', 'name_en'] as const) {
+    const value = values[field].trim();
+    if (!value) errors[field] = 'form.required';
+    else if (value.length > 100) errors[field] = 'form.tooLong';
+  }
+  const amount = parseSar(values.amount);
+  if (amount === null) errors.amount = values.amount.trim() ? 'form.amount' : 'form.required';
+  if (!CIVIL_DATE.test(values.effective_from)) errors.effective_from = 'form.required';
+  if (values.effective_to && !CIVIL_DATE.test(values.effective_to)) errors.effective_to = 'form.date';
+  else if (values.effective_to && values.effective_to < values.effective_from) errors.effective_to = 'pay.error.toBeforeFrom';
+  if (Object.keys(errors).length > 0) return { errors };
+  return {
+    errors,
+    body: {
+      code,
+      name_ar: values.name_ar.trim(),
+      name_en: values.name_en.trim(),
+      amount: amount!,
+      effective_from: values.effective_from,
+      effective_to: values.effective_to || null,
+    },
+  };
+}
+
+/** Server field problems → the form's error keys. */
+export function serverErrors(details: ReadonlyArray<{ field: string; code: string }>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const { field, code } of details) {
+    const name = field.split('.').pop() ?? field;
+    out[name] = code === 'DUPLICATE' ? 'form.duplicate' : code === 'REQUIRED' ? 'form.required' : 'form.invalid';
+  }
+  return out;
+}
+
+// --- downloads -----------------------------------------------------------------------------------
+
+/** Saves text as a file in the browser (WPS SIF file). */
+export function downloadText(fileName: string, content: string, type = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}

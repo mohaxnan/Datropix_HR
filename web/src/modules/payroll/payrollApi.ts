@@ -1,0 +1,107 @@
+import type { ApiClient } from '@datropix/api-client';
+import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
+import type {
+  EmployeePay,
+  PayComponent,
+  PayComponentInput,
+  PayrollRun,
+  PayrollRunInput,
+  PayrollRunPage,
+  Payslip,
+  PayslipPage,
+  RunComparison,
+  RunEntry,
+  RunEntryInput,
+  RunEntryList,
+  RunStatus,
+  WpsFile,
+} from './payrollTypes';
+
+type Init = { params?: { path?: Record<string, string>; query?: Record<string, unknown> }; body?: unknown };
+
+/**
+ * The generated client seen through the DRAFT payroll paths (W1): the same client instance (base
+ * URL, session cookie, CSRF header, request id) — only the path typing waits for the payroll block
+ * in `contracts/openapi.yaml`. When it lands, this cast goes and the calls below type-check as is.
+ */
+interface DraftClient {
+  GET<T>(path: string, init?: Init): Promise<ClientResult<T>>;
+  POST<T>(path: string, init?: Init): Promise<ClientResult<T>>;
+  DELETE<T>(path: string, init?: Init): Promise<ClientResult<T>>;
+}
+
+const draft = (client: ApiClient) => client as unknown as DraftClient;
+
+function compact<T extends object>(query: T): T {
+  return Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined && value !== '')) as T;
+}
+
+/** A DELETE answers 204 with no body: the outcome is read from the status only. */
+export async function callDelete(run: () => Promise<ClientResult<unknown>>): Promise<CallOutcome<null>> {
+  try {
+    const result = await run();
+    return result.response.ok ? { ok: true, data: null } : { ok: false, failure: failureFromResponse(result.response, result.error) };
+  } catch {
+    return { ok: false, failure: NETWORK_FAILURE };
+  }
+}
+
+export const PAYROLL_PAGE_SIZE = 50;
+/** The largest page the API allows (exports and the run table read every page with it). */
+export const PAYROLL_MAX_PAGE = 200;
+
+const run = (runId: string) => ({ path: { run_id: runId } });
+
+/** Every payroll call (PROTOCOL §4: the generated client only). */
+export const payrollApi = {
+  employeePay: (client: ApiClient, employeeId: string) =>
+    draft(client).GET<EmployeePay>('/v1/payroll/employees/{employee_id}/pay', {
+      params: { path: { employee_id: employeeId } },
+    }),
+  addComponent: (client: ApiClient, employeeId: string, body: PayComponentInput) =>
+    draft(client).POST<PayComponent>('/v1/payroll/employees/{employee_id}/pay', {
+      params: { path: { employee_id: employeeId } },
+      body,
+    }),
+  deleteComponent: (client: ApiClient, componentId: string) =>
+    draft(client).DELETE<unknown>('/v1/payroll/pay-components/{component_id}', {
+      params: { path: { component_id: componentId } },
+    }),
+  listRuns: (
+    client: ApiClient,
+    query: { legal_entity_id?: string; status?: RunStatus; limit?: number; cursor?: string } = {},
+  ) =>
+    draft(client).GET<PayrollRunPage>('/v1/payroll/runs', {
+      params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) },
+    }),
+  createRun: (client: ApiClient, body: PayrollRunInput) => draft(client).POST<PayrollRun>('/v1/payroll/runs', { body }),
+  getRun: (client: ApiClient, runId: string) => draft(client).GET<PayrollRun>('/v1/payroll/runs/{run_id}', { params: run(runId) }),
+  calculate: (client: ApiClient, runId: string) =>
+    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', { params: run(runId) }),
+  /** Marks the run reviewed AND sends it to the approvals engine (one step on the server). */
+  review: (client: ApiClient, runId: string) =>
+    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/review', { params: run(runId) }),
+  lock: (client: ApiClient, runId: string) =>
+    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/lock', { params: run(runId) }),
+  listEntries: (client: ApiClient, runId: string) =>
+    draft(client).GET<RunEntryList>('/v1/payroll/runs/{run_id}/entries', { params: run(runId) }),
+  addEntry: (client: ApiClient, runId: string, body: RunEntryInput) =>
+    draft(client).POST<RunEntry>('/v1/payroll/runs/{run_id}/entries', { params: run(runId), body }),
+  deleteEntry: (client: ApiClient, runId: string, entryId: string) =>
+    draft(client).DELETE<unknown>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
+      params: { path: { run_id: runId, entry_id: entryId } },
+    }),
+  listPayslips: (client: ApiClient, runId: string, query: { limit?: number; cursor?: string } = {}) =>
+    draft(client).GET<PayslipPage>('/v1/payroll/runs/{run_id}/payslips', {
+      params: { ...run(runId), query: compact({ limit: PAYROLL_MAX_PAGE, ...query }) },
+    }),
+  getPayslip: (client: ApiClient, runId: string, employeeId: string) =>
+    draft(client).GET<Payslip>('/v1/payroll/runs/{run_id}/payslips/{employee_id}', {
+      params: { path: { run_id: runId, employee_id: employeeId } },
+    }),
+  comparison: (client: ApiClient, runId: string) =>
+    draft(client).GET<RunComparison>('/v1/payroll/runs/{run_id}/comparison', { params: run(runId) }),
+  /** POST: every export is audited on the server (the file holds IBANs and identity numbers). */
+  wpsFile: (client: ApiClient, runId: string) =>
+    draft(client).POST<WpsFile>('/v1/payroll/runs/{run_id}/wps-file', { params: run(runId) }),
+};
