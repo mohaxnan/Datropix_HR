@@ -20,8 +20,9 @@
 --   jobs_recover_stale    worker: a claim whose lease expired (worker crashed / was killed) goes back
 --                         to 'queued' when attempts are left, else 'dead'. A dead external write is
 --                         never re-run: `running` → `outcome_unknown` + one `jobs.external.reconcile`
---                         job (read-back); `pending` → `failed`. Same transaction, so a crash cannot
---                         lose the hand-over.
+--                         job (read-back); `pending` → `failed`. A dead queued occurrence of an
+--                         enabled schedule → one `jobs.schedule.advance` job. Same transaction, so a
+--                         crash cannot lose the hand-over.
 --
 -- No personal data in any of these columns: payloads carry ids and codes only (jobs crate rule);
 -- last_error is a safe error kind/text written by the worker.
@@ -168,6 +169,7 @@ GRANT UPDATE (status, last_error) ON job_external_actions TO app_worker;
 
 -- Stale-claim recovery writes, under the job's own tenant context (like jobs_finish).
 GRANT SELECT, UPDATE (status, last_error) ON job_external_actions TO app_definer;
+GRANT SELECT ON job_schedules TO app_definer;
 GRANT INSERT (tenant_id, kind, payload, max_attempts) ON jobs TO app_definer;
 
 -- Doors -------------------------------------------------------------------------------------------
@@ -259,6 +261,16 @@ BEGIN
                 SET status = 'failed',
                     last_error = 'worker stopped before the external write started'
                 WHERE a.tenant_id = claim.tenant_id AND a.job_id = claim.job_id;
+            END IF;
+            -- The dead job was the queued occurrence of an enabled schedule: the next occurrence is
+            -- computed from the cron text by the worker (jobs crate), so hand it one
+            -- `jobs.schedule.advance` job in this same transaction. The chain never stops.
+            IF EXISTS (SELECT 1 FROM public.job_schedules AS s
+                       WHERE s.tenant_id = claim.tenant_id AND s.next_job_id = claim.job_id
+                         AND s.enabled) THEN
+                INSERT INTO public.jobs (tenant_id, kind, payload, max_attempts)
+                VALUES (claim.tenant_id, 'jobs.schedule.advance',
+                        jsonb_build_object('job_id', claim.job_id), 10);
             END IF;
         END IF;
         PERFORM set_config('app.tenant_id', coalesce(previous_tenant, ''), true);

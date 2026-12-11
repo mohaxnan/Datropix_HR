@@ -4,18 +4,20 @@
 //! (compare-and-set): a job that runs again after a crash never doubles the schedule.
 //!
 //! Missed occurrences (worker down) are not caught up: the next run is the next cron time after
-//! the moment the previous run ended.
+//! the moment the previous run ended. An occurrence dead-lettered by stale-claim recovery (its
+//! worker died) is followed by a built-in [`SCHEDULE_ADVANCE`] job, so the chain never stops.
 
 use chrono::{DateTime, FixedOffset, Utc};
 use croner::Cron;
 use croner::parser::{CronParser, Seconds};
 use db::TenantTx;
+use serde::Deserialize;
 use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::enqueue::{check_payload, insert_job};
-use crate::{JobKind, JobsError, Retry, ScheduleName};
+use crate::{JobContext, JobFailure, JobKind, JobsError, Retry, ScheduleName};
 
 /// Saudi Arabia is UTC+03:00 all year (no daylight saving time).
 pub const SAUDI_UTC_OFFSET_MINUTES: i32 = 180;
@@ -198,6 +200,43 @@ pub async fn disable_schedule(tx: &mut TenantTx, name: &ScheduleName) -> Result<
         return Err(JobsError::NotFound);
     }
     Ok(())
+}
+
+/// Built-in job kind: advance the schedule whose queued occurrence was dead-lettered by stale-claim
+/// recovery (`jobs_recover_stale` enqueues it in the same transaction; it cannot compute cron
+/// times in SQL). Without it a scheduled run that dies with its worker would stop the chain.
+pub const SCHEDULE_ADVANCE: JobKind = JobKind::from_static("jobs.schedule.advance");
+
+#[derive(Deserialize)]
+struct AdvanceRef {
+    job_id: Uuid,
+}
+
+/// `jobs.schedule.advance`: returns the occurrence to advance from. Only a job that already reached
+/// a final state qualifies, so this kind can never double a schedule whose occurrence is still
+/// queued or running. The advance itself commits with `jobs_finish` of this job (worker `finish`),
+/// and the compare-and-set in [`advance_schedule`] makes a re-run a no-op.
+pub(crate) async fn advance_target(job: &JobContext) -> Result<Uuid, JobFailure> {
+    let AdvanceRef { job_id } = job.payload_as()?;
+    let tenant = *job.tenant.tenant_id.as_uuid();
+    let mut tx = job.begin().await?;
+    let finished: Option<bool> =
+        sqlx::query_scalar("SELECT outcome IS NOT NULL FROM jobs WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant)
+            .bind(job_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db::DbError::from)?;
+    tx.commit().await?;
+    match finished {
+        Some(true) => Ok(job_id),
+        Some(false) => Err(JobFailure::permanent(
+            "schedule advance: the occurrence is not final",
+        )),
+        None => Err(JobFailure::permanent(
+            "schedule advance: occurrence not found",
+        )),
+    }
 }
 
 /// Worker side: `finished_job` reached a final state. If it is the queued occurrence of an enabled

@@ -9,9 +9,11 @@ use uuid::Uuid;
 
 use crate::outbox::OUTBOX_DISPATCH;
 use crate::reconcile::RECONCILE;
+use crate::schedule::SCHEDULE_ADVANCE;
 use crate::{EventType, ExternalWriteHandler, JobHandler, JobKind, JobsError, Retry, SystemTask};
 
-/// Prefix reserved for the built-in kinds ([`OUTBOX_DISPATCH`], `jobs.external.reconcile`).
+/// Prefix reserved for the built-in kinds ([`OUTBOX_DISPATCH`], `jobs.external.reconcile`,
+/// `jobs.schedule.advance`).
 const RESERVED_PREFIX: &str = "jobs.";
 
 /// Exponential backoff between attempts of an internal job: `base * 2^(attempt-1)`, capped at
@@ -184,7 +186,7 @@ impl Registry {
 
     /// Every job kind the worker claims: the built-ins plus the registered ones.
     pub fn claimable_kinds(&self) -> Vec<String> {
-        let built_in = [OUTBOX_DISPATCH, RECONCILE];
+        let built_in = [OUTBOX_DISPATCH, RECONCILE, SCHEDULE_ADVANCE];
         let mut kinds: BTreeSet<&str> = built_in.iter().map(JobKind::as_str).collect();
         kinds.extend(self.internal.keys().map(JobKind::as_str));
         kinds.extend(self.external.keys().map(JobKind::as_str));
@@ -278,7 +280,8 @@ mod tests {
             [
                 "demo.echo",
                 "jobs.external.reconcile",
-                "jobs.outbox.dispatch"
+                "jobs.outbox.dispatch",
+                "jobs.schedule.advance"
             ]
         );
     }

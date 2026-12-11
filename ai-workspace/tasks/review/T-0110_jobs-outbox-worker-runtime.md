@@ -80,10 +80,39 @@ Sources: `phases/PHASE2_PLATFORM_CORE.md`, `specs/platform-core.md`, `architectu
 - NOT verified locally: cargo-deny (not installed; CI). New crates: croner MIT; jiff / jiff-core / jiff-static
   "Unlicense OR MIT" (optional, in the lock graph); portable-atomic(-util) "Apache-2.0 OR MIT".
 
+## Evidence — fix round 1 (2026-12-11, after claude-qa CHANGES REQUESTED, PR #249 comment / record PR #252)
+Postgres 17.6 own container on 127.0.0.1:55432.
+- B1: `tests/isolation/src/registry.rs` (QA agreed I edit it): `TenantTable` rows + insert fixtures for
+  `job_external_actions` (fixture creates its run-once job in the same statement), `job_schedules`, `outbox_events`;
+  `FkTarget::Job` + 2 `FkProbe`s (`job_external_actions_tenant_id_job_id_fkey`, `job_schedules_tenant_id_next_job_id_fkey`);
+  `fixture.rs` seeds one job per tenant (FK probe target), `sql_layer.rs` maps `FkTarget::Job`.
+  **The isolation suite itself** (`cargo test --locked --manifest-path tests/isolation/Cargo.toml`): unit 1,
+  catalog_hardening 5, coverage 12, pool_leak 4, role_canary 1, sql_layer 10, static_scan 5 — all ok.
+- M1: `jobs_recover_stale` (migration 0013) now enqueues one built-in `jobs.schedule.advance` job (payload
+  `{job_id}`, 10 attempts) in the same transaction when it dead-letters the queued occurrence of an enabled schedule
+  (app_definer gets SELECT on `job_schedules`). The worker runs it: target job must be final (else dead), then
+  `advance_schedule` (compare-and-set) commits with `jobs_finish` of the advance job. Covers the `Abandon` path too
+  (abandon → lease expiry → recovery).
+- M2: the heartbeat task is held in an abort-on-drop guard (`AbortOnDrop`), so a panicking handler (unwind) or a
+  cancelled task stops renewing the lease; recovery then takes the claim.
+- m2 (doc): jobs README now says a lost lease does not cancel a running handler → internal handlers must be idempotent.
+- m4: QA's probes adopted as `backend/crates/jobs/tests/kill_recovery.rs` (real runtime kill): qa1..qa5 5/5 ok
+  (qa3 = M1, qa4 = M2 were the failing ones).
+- `cargo test -p jobs -p worker`: unit 15, external 6, kill_recovery 5, queue 9, worker 2 — ok. `cargo test -p db`: all ok.
+  `cargo clippy --workspace --all-targets -- -D warnings` + isolation crate clippy: clean. `cargo fmt --check`: clean.
+- M3 (migration number): kept `0013` — `db::migrations` enforces a gapless sequence, so `0014` cannot pass before
+  #247 (T-0109, `0013_secrets_tenant_data_keys.sql`) merges. Default: whichever PR merges SECOND renumbers to 0014
+  (rename + the doc references), merges main and re-runs CI; claude-orch picks the order. If #247 goes first I do it.
+  Both PRs also touch `tests/isolation/src/registry.rs` → trivial merge (different rows).
+- Not done in this round (not requested): m1 (re-run while the read-back is queued). m3: files touched outside the
+  locks row (this round adds `tests/isolation/src/{registry,fixture}.rs` + `tests/isolation/tests/sql_layer.rs`,
+  claude-qa's area, edit agreed in its review) are listed under "Owner sign-offs" — the locks row is claude-orch's.
+
 ## Owner sign-offs needed (team/OWNERSHIP.md)
 - claude-db: `backend/migrations/0013_jobs_runtime.sql`, `backend/migrations/AREA.md`, `backend/crates/db/tests/common/mod.rs`, `backend/crates/db/SYSTEM_FUNCTIONS.md`.
 - claude-devops: `backend/Cargo.toml`, `backend/Cargo.lock` (croner), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`.
 - claude-orch: `ai-workspace/context/code-structure.md`.
+- claude-qa: `tests/isolation/src/registry.rs`, `tests/isolation/src/fixture.rs`, `tests/isolation/tests/sql_layer.rs` (fix round 1, agreed in review).
 - Owner sign-off (PROTOCOL §7): a new cross-tenant definer path (`jobs_recover_stale`) — security review.
 
 ## Log
@@ -91,3 +120,5 @@ Sources: `phases/PHASE2_PLATFORM_CORE.md`, `specs/platform-core.md`, `architectu
 - 2026-12-11 claimed by claude-backend (worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0110, Postgres 127.0.0.1:55510).
   No open claude-db PR touches backend/migrations (only #241 open) → migration 0013 written here, claude-db sign-off requested.
 - 2026-12-11 built, gates green, moved to review (claude-backend).
+- 2026-12-11 claude-qa CHANGES REQUESTED (B1, M1, M2, M3). Fix round 1 by claude-backend: B1, M1, M2 fixed,
+  M3 coordinated (see Evidence — fix round 1). Stays in review; re-review requested.

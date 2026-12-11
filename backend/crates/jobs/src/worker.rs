@@ -26,7 +26,7 @@ use crate::external::ExternalStatus;
 use crate::outbox::OUTBOX_DISPATCH;
 use crate::reconcile::{RECONCILE, RECONCILE_MAX_ATTEMPTS, dispatch, reconcile};
 use crate::registry::{Backoff, ExternalEntry, Registry};
-use crate::schedule::advance_schedule;
+use crate::schedule::{SCHEDULE_ADVANCE, advance_schedule, advance_target};
 use crate::{
     IdempotencyKey, JobContext, JobFailure, JobKind, JobsError, SystemContext, WriteOutcome,
 };
@@ -321,20 +321,22 @@ async fn process(shared: &Shared, claim: Claim) {
     let tenant = TenantContext {
         tenant_id: TenantId::from_uuid(claim.tenant_id),
     };
-    let heartbeat = tokio::spawn(heartbeat_loop(
+    // Dropped on every exit, including a panicking handler (unwind) and a cancelled task: the lease
+    // is then no longer renewed, so stale-claim recovery takes the claim over.
+    let heartbeat = AbortOnDrop(tokio::spawn(heartbeat_loop(
         shared.database.clone(),
         claim.job_id,
         claim.lease_token,
         shared.config.heartbeat_every,
-    ));
-    let (decision, followup, scheduled) = execute(shared, &claim, tenant).await;
-    heartbeat.abort();
+    )));
+    let (decision, followup, advance) = execute(shared, &claim, tenant).await;
+    drop(heartbeat);
 
     if let Decision::Abandon(reason) = decision {
         tracing::warn!(job_id = %claim.job_id, kind = %claim.kind, reason, "job left to lease recovery");
         return;
     }
-    match finish(shared, &claim, tenant, decision, followup, scheduled).await {
+    match finish(shared, &claim, tenant, decision, followup, advance).await {
         Ok(status) => tracing::info!(
             job_id = %claim.job_id,
             tenant_id = %claim.tenant_id,
@@ -395,37 +397,54 @@ async fn load(
     }))
 }
 
-/// Runs the claim; returns the decision, the follow-up writes, and whether a schedule must advance.
+/// Stops the heartbeat task when dropped (normal end, panic unwind or cancellation).
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Runs the claim; returns the decision, the follow-up writes, and the finished occurrence whose
+/// schedule must advance (this job itself, or the target of a `jobs.schedule.advance` job).
 async fn execute(
     shared: &Shared,
     claim: &Claim,
     tenant: TenantContext,
-) -> (Decision, Followup, bool) {
+) -> (Decision, Followup, Option<Uuid>) {
     let loaded = match load(shared, claim, tenant).await {
         Ok(Some(loaded)) => loaded,
-        Ok(None) => return (Decision::Dead("job row not visible"), Followup::None, false),
+        Ok(None) => return (Decision::Dead("job row not visible"), Followup::None, None),
         Err(JobsError::InvalidName(_)) => {
-            return (Decision::Dead("invalid job kind"), Followup::None, false);
+            return (Decision::Dead("invalid job kind"), Followup::None, None);
         }
         Err(_) => {
             return (
                 Decision::Abandon("loading the job failed"),
                 Followup::None,
-                false,
+                None,
             );
         }
     };
     let job = &loaded.context;
-    let scheduled = loaded.schedule_enabled == Some(true);
+    let scheduled = (loaded.schedule_enabled == Some(true)).then_some(claim.job_id);
     if loaded.schedule_enabled == Some(false) {
         tracing::info!(job_id = %job.job_id, kind = %job.kind, "skipped: its schedule is disabled");
-        return (Decision::Done, Followup::None, false);
+        return (Decision::Done, Followup::None, None);
     }
 
     let registry = &shared.registry;
     if let Some(entry) = registry.external.get(&job.kind) {
         let (decision, followup) = run_external(entry, job).await;
         return (decision, followup, scheduled);
+    }
+    if job.kind == SCHEDULE_ADVANCE {
+        let (decision, target) = match advance_target(job).await {
+            Ok(target) => (Decision::Done, Some(target)),
+            Err(failure) => (decision_for(failure, job, Backoff::default()), None),
+        };
+        return (decision, Followup::None, target);
     }
     let (result, backoff) = if job.kind == OUTBOX_DISPATCH {
         (dispatch(registry, job).await, Backoff::default())
@@ -445,13 +464,19 @@ async fn execute(
     };
     let decision = match result {
         Ok(()) => Decision::Done,
-        Err(JobFailure::Permanent(reason)) => Decision::Dead(reason),
-        Err(JobFailure::Retry(reason)) if job.attempt >= job.max_attempts => Decision::Dead(reason),
-        Err(JobFailure::Retry(reason)) => {
-            Decision::Retry(reason, backoff.delay(job.attempt, job.job_id))
-        }
+        Err(failure) => decision_for(failure, job, backoff),
     };
     (decision, Followup::None, scheduled)
+}
+
+fn decision_for(failure: JobFailure, job: &JobContext, backoff: Backoff) -> Decision {
+    match failure {
+        JobFailure::Permanent(reason) => Decision::Dead(reason),
+        JobFailure::Retry(reason) if job.attempt >= job.max_attempts => Decision::Dead(reason),
+        JobFailure::Retry(reason) => {
+            Decision::Retry(reason, backoff.delay(job.attempt, job.job_id))
+        }
+    }
 }
 
 /// An external write: mark the ledger `running` (committed BEFORE the call), call once, map the
@@ -540,7 +565,7 @@ async fn finish(
     tenant: TenantContext,
     decision: Decision,
     followup: Followup,
-    scheduled: bool,
+    advance: Option<Uuid>,
 ) -> Result<String, JobsError> {
     let (outcome, error, retry_at) = match decision {
         Decision::Done => ("done", None, None),
@@ -553,8 +578,10 @@ async fn finish(
     };
     let mut tx = shared.database.begin_tenant(&tenant).await?;
     apply_followup(&mut tx, claim, followup).await?;
-    if scheduled && retry_at.is_none() {
-        advance_schedule(&mut tx, claim.tenant_id, claim.job_id, Utc::now()).await?;
+    if let Some(occurrence) = advance
+        && retry_at.is_none()
+    {
+        advance_schedule(&mut tx, claim.tenant_id, occurrence, Utc::now()).await?;
     }
     let status: String = sqlx::query_scalar("SELECT jobs_finish($1, $2, $3, $4, $5)")
         .bind(claim.job_id)

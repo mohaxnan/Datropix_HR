@@ -17,7 +17,13 @@ Producer side (any module, inside its own `db::TenantTx`):
 
 Worker side (`bins/worker`, role `app_worker`): `Registry` (`register_job`, `register_external_write`, `subscribe`,
 `register_system_task`) + `Worker::new(database, registry, WorkerConfig)` → `run(shutdown)`.
-Built-in kinds: `jobs.outbox.dispatch`, `jobs.external.reconcile` (the `jobs.` prefix is reserved).
+Built-in kinds: `jobs.outbox.dispatch`, `jobs.external.reconcile`, `jobs.schedule.advance` (the `jobs.`
+prefix is reserved). `jobs.schedule.advance` is enqueued by stale-claim recovery when it dead-letters the
+queued occurrence of an enabled schedule, so a worker crash never stops a schedule.
+
+A handler that panics loses only its task: the heartbeat stops with it (abort on drop), the lease expires
+and recovery takes the claim. A lost lease does NOT cancel a still-running handler (e.g. after a long
+database outage), so an internal job can run twice at the same time: internal handlers must be idempotent.
 
 Example (a module's service, then the worker's composition root):
 

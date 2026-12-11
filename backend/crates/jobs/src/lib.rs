@@ -43,6 +43,7 @@ pub use outbox::{DomainEvent, OUTBOX_DISPATCH, publish, subscriber_payload};
 pub use reconcile::RECONCILE;
 pub use registry::{Backoff, JobOptions, Registry};
 pub use schedule::{
-    CronSchedule, SAUDI_UTC_OFFSET_MINUTES, ScheduleSpec, disable_schedule, upsert_schedule,
+    CronSchedule, SAUDI_UTC_OFFSET_MINUTES, SCHEDULE_ADVANCE, ScheduleSpec, disable_schedule,
+    upsert_schedule,
 };
 pub use worker::{RecoveredClaim, Worker, WorkerConfig};

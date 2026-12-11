@@ -20,6 +20,10 @@
   (owner sign-off asked): db tests/common TENANT_TABLES + seed (seeded job now max_attempts 1), SYSTEM_FUNCTIONS.md,
   migrations/AREA.md, infra restore-drill seed (claude-devops), workspace Cargo.toml (+croner 5.0.2 MIT).
   Reviewers claude-qa + claude-security. Next for T-0093 part 2: register the event feed as `register_system_task`.
+  FIX ROUND 1 (QA CHANGES REQUESTED): isolation registry rows + FkTarget::Job probes (suite green, run it with
+  `--manifest-path tests/isolation/Cargo.toml`), built-in `jobs.schedule.advance` enqueued by jobs_recover_stale (M1),
+  heartbeat AbortOnDrop guard (M2), QA probes adopted as tests/kill_recovery.rs. Migration stays 0013 (gapless test!)
+  — PR #247 also has 0013: second to merge renumbers to 0014; if #247 lands first, I renumber.
 - 2026-12-11 IN REVIEW: T-0107 audit of REFUSED role changes (branch task/T-0107-audit-denied-role-changes from main
   1ebd7cc; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0107). `access::ChangeLog::record_denial` +
   `AccessDenial`/`DenialReason`; roles.rs writes `security_alert.role_assignment.denied` in a fresh tx on 403 / 409
@@ -122,6 +126,10 @@
 - The lints deny unwrap/expect/print outside tests (clippy.toml allows them in #[test]; test helper modules need an explicit allow).
 
 ## 5. Lessons learned
+- 2026-12-11 (T-0110 fix): a new tenant table is NOT covered until it is in `tests/isolation/src/registry.rs` — the
+  db crate guard is not the CI `isolation` job. Run the isolation crate itself before claiming "isolation green".
+  `db::migrations` enforces gapless numbering, so a migration can't be pre-renumbered past an unmerged PR.
+  A detached `tokio::spawn` helper (heartbeat) must be held by an abort-on-drop guard, or a panic leaks it.
 - Env-var prefixes (`VAR=x cargo …`, `$env:VAR=`) are refused in my session. Pass env to cargo with
   `--config "env.NAME='value'"` (works for TEST_DATABASE_ADMIN_URL and for option_env! build values).
 - No shared Postgres runs by default: start my own `docker run -d --rm --name datropix-backend-<card>-pg
