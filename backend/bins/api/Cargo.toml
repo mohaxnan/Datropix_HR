@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 access = { workspace = true, features = ["openapi"] }
 approvals = { workspace = true, features = ["openapi"] }
+attendance = { workspace = true, features = ["openapi"] }
 audit = { workspace = true, features = ["openapi"] }
 axum = { workspace = true }
 db = { workspace = true }
@@ -28,6 +29,7 @@ governor = "0.10.4"
 identity = { path = "../../crates/identity", features = ["openapi"] }
 kernel = { workspace = true, features = ["openapi"] }
 leave = { workspace = true, features = ["openapi"] }
+payroll = { workspace = true, features = ["openapi"] }
 people = { workspace = true, features = ["openapi"] }
 runtime = { workspace = true }
 # The tenant key-encryption key guard at startup (T-0109); no aws-kms feature yet.
@@ -36,6 +38,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = { workspace = true }
 tenancy = { workspace = true, features = ["openapi"] }
+today = { workspace = true, features = ["openapi"] }
 tokio = { workspace = true }
 tower-http = { workspace = true }
 tracing = { workspace = true }

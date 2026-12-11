@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-11 (T-0118w leave screens)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-12 (T-0120w attendance screens)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -202,6 +202,23 @@
   disable it). Arbitrary `grid-cols-[…]` fails the token lint → flex / `grid-cols-N`.
 - Next: names for memberships when the identity directory lands; FormDialog/Badge to components/common.
 
+## 7e. Session 2026-12-11 — T-0119w web ("Today" board = home `/`), PR open
+- Card `tasks/review/T-0119w_web-today-board.md`; worktree `.claude/worktrees/web-t0119`, branch `task/T-0119-web-today-board`.
+- `web/src/modules/today/**`: `TodayPage` (route `/`, HomePage deleted), `TodayCards.tsx` (6 cards), `AlertsCard.tsx`,
+  `todayUi.tsx` (`TodayCard` with per-card states + stale, `BarList` CSS chart), lazy `today` i18n namespace.
+- Backend `/v1/today/*` was NOT on origin → DRAFT contract `todayContract.ts` in generated-`paths` form, used via
+  `client as unknown as Client<TodayPaths>` (same client instance). `checked()` turns a wrong-shaped 2xx into a card error.
+  MSW `web/src/mocks/todayHandlers.ts`. NEXT: align with the real contract, delete the draft file.
+- Lessons: a hand-written `paths` type must NOT intersect `{get?: never} & {get: Op}` (→ `never`); copy the generated
+  item shape incl. `headers`. `healthyApiClient` answers every unknown route 200 `{status}` → screens must guard shape.
+  Inline `style` with a custom prop needs `declare module 'react' { interface CSSProperties { '--x'?: string } }`.
+  Run vitest via `npm --prefix web run test -- <path>` (npm exec runs from the main repo and picks up ALL worktrees).
+  Full suite under load → 5 s timeouts in people/approvals tests; re-run those files alone before suspecting a change.
+- 2026-12-12: ALIGNED with real contract (PR #282 branch merged in). Draft file deleted; `todayApi.ts` = generated client +
+  `checked()` guard; MSW handlers use `satisfies Schemas[...]`. Contract has no approvals list, no alert title/severity
+  (UI builds text from `kind`), `as_of` is a civil date (stale = not today). Leave mock got `forfeited_x100` (T-0118b).
+  Lesson: when the backend stacks on another branch, merging it brings that branch's contract changes too → typecheck all mocks.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only, no card claimed).
 - 2026-12-07 T-0011 assigned: worktree only, placeholder home, no API calls, PR but do NOT merge.
@@ -230,3 +247,34 @@
   no BOARD edits, push once at the end, do not merge.
 - 2026-12-12 fix round #187 (T-0096 A) per claude-ux; merge #180 head 63e7aa6 first; ADR-0017 note for part B;
   contract change only if mine (it isn't); push once, comment with head SHA, do not merge.
+
+## 10. 2026-12-12 — T-0120w attendance screens (IN REVIEW, branch `task/T-0120-web-attendance`, main + #283 merged in)
+- Module `web/src/modules/time/`: ShiftsPage `/admin/time` (shifts + assignments), PunchesPage `/time/punches` (list,
+  manual punch, import with preview), DailyBoardPage `/time/board` (yesterday computed / today live), AttendanceCalendarPage
+  `/time/attendance[?employee=&month=]`, MonthlySummaryPage `/time/summary` (CSV export), CorrectionDialog,
+  CorrectionApprovalDetails (Inbox line + RequestDetail section). Lazy i18n namespace `time`. MSW `mocks/timeHandlers.ts`
+  (computes days, import parser, corrections → approvals mock). `useBatchLoad` = per-key calls, 8 in parallel.
+- Router: added `useLocationSearch()` (query-only navigation re-renders now).
+- Worktree reused again: `.claude/worktrees/web-t0113b` (disk 99 %, ~9 GB free).
+- Lessons: Write tool turned my `﻿` escapes into literal BOM chars → ESLint `no-irregular-whitespace`; and sed
+  `\u` in a replacement UPPERCASES the next char (`﻿` → `FEFF`) — use `\\\\uFEFF` in single quotes. Full web suite
+  on this machine times out random 5 s tests with default workers → `--maxWorkers=3` (or suite-level `vi.setConfig`).
+  Python heredocs are blocked by the harness → Edit tool.
+- Main chunk 499.2 / 500 kB — the NEXT nav addition must move nav strings/icons out of the shell (w120-4).
+- Next: QA review; after #283 merges, real-browser RTL check + demo-up (w120-5).
+
+## 11. 2026-12-12 — T-0121w payroll screens (IN REVIEW, branch `task/T-0121-web-payroll`, from main 5a3dc45)
+- Built: `web/src/modules/payroll/**` — runs list (`/payroll/runs`, `?entity=`), run detail (`/payroll/runs/<id>`:
+  stages, totals, actions by status + permission, table per employee with change vs last month, entries tab),
+  payslip (`…/payslips/<employee>`, A4 print), Pay tab in the employee profile (lazy `PayTab`). Mock
+  `mocks/payrollHandlers.ts`. Strings: lazy `payroll` namespace.
+- Contract: backend T-0121 was NOT pushed; I read `.claude/worktrees/backend-t0121` (Rust structs + `routes/payroll.rs`)
+  and mirrored them in `payrollTypes.ts`; `payrollApi.ts` uses the generated client through one `DraftClient` cast.
+  After T-0121 merges → switch to `Schemas[...]` (w121-1). Real paths: component create = `POST …/employees/{id}/pay`,
+  delete = `DELETE /v1/payroll/pay-components/{id}`, WPS = `POST …/wps-file` (JSON with `content`, `skipped`).
+- Bundle: shell was 499.6 / 500 kB → made `admin` a lazy namespace (`web/src/lib/useAdminTranslation.ts`), moved nav
+  + save-failure strings to `common` (`nav.admin.*`, `save.*`). Main now 481.3 kB.
+- Lessons: (again) a space INSIDE an sr-only span is trimmed by accname → "DeletePhone"; put `{' '}` before the span.
+  Harness blocks `for` loops / variables / `cd && write` in Bash → use absolute paths, one command, or a node script
+  in the scratchpad. `npm ci --ignore-scripts` in the reused worktree worked (~5 min).
+- Next: QA review; when T-0121 merges → w121-1 swap + real-browser RTL/print check (w121-2).

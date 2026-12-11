@@ -1,6 +1,13 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0115a demo)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-12 (PR #291 area sign-off)
+
+## 0y. Quick state (2026-12-12, area sign-off PR #291 T-0121 payroll — newest)
+- APPROVE posted as PR comment (issuecomment-7638722168): drill seed rows for the 5 payroll tables (grants, CHECKs,
+  DRAFT-run trigger ok), demo seed.sql permission rows, demo-up.sh + `demo-seed-payroll` (APP_ENV=local guard, idempotent).
+  CI on head all green; `restore-drill` shows payroll row counts 3/15/3/15/15 + per-tenant isolation lines. No backlog lines.
+- Lesson: for drill-seed sign-offs, read the drill job log ("row counts:" + "each tenant sees exactly its own rows") —
+  it proves the seed is non-vacuous without a local Postgres (disk-cheap).
 
 ## 0x. Quick state (2026-12-11, T-0115a one-command demo — newest)
 - Branch `task/T-0115-demo-up`, worktree `C:\dev\Datropix_HR\.claude\worktrees\devops-t0115` (the `-wt` path is outside

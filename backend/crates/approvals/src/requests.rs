@@ -28,6 +28,22 @@ pub const REQUEST_RESUBMITTED: Action = Action::new("approvals.request.resubmit"
 const ENTITY_TYPE: &str = "approval_request";
 const MAX_COMMENT: usize = 2000;
 
+/// The rule of [`inbox`] on `approval_requests r`: `$1` tenant, `$2` membership, `$3` today
+/// (Saudi civil date, for delegation windows).
+macro_rules! waiting_for_membership {
+    () => {
+        "r.tenant_id = $1 AND r.status = 'IN_APPROVAL' \
+         AND r.requester_membership_id <> $2 AND r.subject_membership_id IS DISTINCT FROM $2 \
+         AND (r.assignee_membership_id = $2 \
+              OR r.assignee_membership_id IN (SELECT d.from_membership_id FROM approval_delegations d \
+                   WHERE d.tenant_id = $1 AND d.to_membership_id = $2 AND d.revoked_at IS NULL \
+                     AND d.starts_on <= $3 AND d.ends_on >= $3 \
+                     AND (d.request_type_id IS NULL OR d.request_type_id = r.request_type_id)) \
+              OR r.assignee_role_code IN (SELECT mr.role_code FROM membership_roles mr \
+                   WHERE mr.tenant_id = $1 AND mr.membership_id = $2))"
+    };
+}
+
 macro_rules! history_columns {
     () => {
         "id, request_id, round, step, event, actor_membership_id, on_behalf_of_membership_id, \
@@ -733,29 +749,88 @@ pub async fn inbox(
         request_columns!(),
         " FROM approval_requests r JOIN approval_request_types t \
             ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
-          WHERE r.tenant_id = $1 AND r.status = 'IN_APPROVAL' \
-            AND r.requester_membership_id <> $2 AND r.subject_membership_id IS DISTINCT FROM $2 \
-            AND (r.assignee_membership_id = $2 \
-                 OR r.assignee_membership_id IN (SELECT d.from_membership_id FROM approval_delegations d \
-                      WHERE d.tenant_id = $1 AND d.to_membership_id = $2 AND d.revoked_at IS NULL \
-                        AND d.starts_on <= $6 AND d.ends_on >= $6 \
-                        AND (d.request_type_id IS NULL OR d.request_type_id = r.request_type_id)) \
-                 OR r.assignee_role_code IN (SELECT mr.role_code FROM membership_roles mr \
-                      WHERE mr.tenant_id = $1 AND mr.membership_id = $2)) \
-            AND ($3::timestamptz IS NULL OR (r.created_at, r.id) > ($3, $4)) \
-          ORDER BY r.created_at, r.id LIMIT $5"
+          WHERE ",
+        waiting_for_membership!(),
+        " AND ($4::timestamptz IS NULL OR (r.created_at, r.id) > ($4, $5)) \
+          ORDER BY r.created_at, r.id LIMIT $6"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(caller.principal.membership_id)
+    .bind(today)
     .bind(after.map(|(at, _)| at))
     .bind(after.map(|(_, id)| id))
     .bind(i64::from(page.limit) + 1)
-    .bind(today)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list inbox"))?;
     tx.commit().await?;
     request_page(&rows, page.limit)
+}
+
+/// How many requests wait for one user (the [`inbox`] rule) and how many of them are past the
+/// due time of their active step (Today board, card T-0119).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct WaitingCounts {
+    pub pending: i64,
+    pub overdue: i64,
+}
+
+/// [`WaitingCounts`] of `membership_id` at `now`, in the caller's transaction (no permission
+/// check: a user may always count his own inbox).
+pub async fn waiting_counts(
+    tx: &mut TenantTx,
+    membership_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<WaitingCounts, AppError> {
+    let (pending, overdue): (i64, i64) = sqlx::query_as(concat!(
+        "SELECT count(*), count(*) FILTER (WHERE r.step_due_at < $4) FROM approval_requests r WHERE ",
+        waiting_for_membership!()
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(membership_id)
+    .bind(saudi_date(now))
+    .bind(now)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count waiting requests"))?;
+    Ok(WaitingCounts { pending, overdue })
+}
+
+/// A request whose active step is past its due time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverdueRequest {
+    pub request_id: Uuid,
+    /// The person the request is about (an employee id, or a membership for old requests).
+    pub subject_ref: Uuid,
+    /// The Saudi civil date the step was due.
+    pub due_date: chrono::NaiveDate,
+}
+
+/// Every request of the tenant still IN_APPROVAL whose active step was due before `now`, oldest
+/// due first (at most 1000; Today-board alerts, card T-0119).
+pub async fn overdue(
+    tx: &mut TenantTx,
+    now: DateTime<Utc>,
+) -> Result<Vec<OverdueRequest>, AppError> {
+    let rows: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id, subject_ref, step_due_at FROM approval_requests \
+         WHERE tenant_id = $1 AND status = 'IN_APPROVAL' AND step_due_at < $2 \
+         ORDER BY step_due_at, id LIMIT 1000",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(now)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list overdue requests"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(request_id, subject_ref, due)| OverdueRequest {
+            request_id,
+            subject_ref,
+            due_date: saudi_date(due),
+        })
+        .collect())
 }
 
 /// Every history row an actor wrote, newest first (spec §12 "history per actor"). Your own: no

@@ -1,0 +1,1041 @@
+//! The monthly payroll run of one legal entity (card T-0121):
+//! DRAFT → CALCULATED (re-calculate as often as needed) → REVIEWED (= sent to the approvals engine,
+//! request type `payroll_run`, in the same transaction) → APPROVED (the approver's decision, applied
+//! by [`crate::decision`]) → LOCKED (a manual click by someone holding `payroll.run.lock`).
+//! A rejected or cancelled approval brings the run back to CALCULATED. The database enforces the
+//! state machine and freezes the payslips and entries of a reviewed run (migration 0020 triggers).
+//!
+//! One-off entries (additions, deductions, overtime minutes) belong to the run and change only
+//! while it is DRAFT or CALCULATED.
+
+use std::collections::HashMap;
+
+use access::Caller;
+use approvals::requests::SubmitInput;
+use attendance::compute::AttendanceTotals;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use db::TenantTx;
+use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::calc::{EmployeeMonth, LateRule, calculate};
+use crate::gosi::{GosiRegime, terms_on};
+use crate::payslips::PayslipFacts;
+use crate::{
+    APPROVAL_TYPE_CODE, Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, conflict, ensure_setup,
+    field_error, invalid, is_code, query_failed,
+};
+
+pub const RUN_CREATED: Action = Action::new("payroll.run.create");
+pub const RUN_CALCULATED: Action = Action::new("payroll.run.calculate");
+pub const RUN_REVIEWED: Action = Action::new("payroll.run.review");
+pub const RUN_LOCKED: Action = Action::new("payroll.run.lock");
+pub const ENTRY_CREATED: Action = Action::new("payroll.entry.create");
+pub const ENTRY_DELETED: Action = Action::new("payroll.entry.delete");
+const MAX_AMOUNT: i64 = 100_000_000_000;
+
+macro_rules! run_columns {
+    () => {
+        "id, legal_entity_id, period_start, period_end, status, approval_request_id, employee_count, \
+         gross_total, deduction_total, net_total, employer_contribution_total, warning_count, calculated_at, \
+         reviewed_at, approved_at, locked_at, created_at"
+    };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RunStatus {
+    Draft,
+    Calculated,
+    /// Sent for approval (frozen).
+    Reviewed,
+    Approved,
+    Locked,
+}
+
+impl RunStatus {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            RunStatus::Draft => "DRAFT",
+            RunStatus::Calculated => "CALCULATED",
+            RunStatus::Reviewed => "REVIEWED",
+            RunStatus::Approved => "APPROVED",
+            RunStatus::Locked => "LOCKED",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "DRAFT" => Some(RunStatus::Draft),
+            "CALCULATED" => Some(RunStatus::Calculated),
+            "REVIEWED" => Some(RunStatus::Reviewed),
+            "APPROVED" => Some(RunStatus::Approved),
+            "LOCKED" => Some(RunStatus::Locked),
+            _ => None,
+        }
+    }
+
+    /// Entries and payslips may still change.
+    pub const fn is_open(self) -> bool {
+        matches!(self, RunStatus::Draft | RunStatus::Calculated)
+    }
+}
+
+/// A payroll run with its totals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayrollRun {
+    pub id: Uuid,
+    pub legal_entity_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+    pub period_start: CivilDate,
+    pub period_end: CivilDate,
+    pub status: RunStatus,
+    /// The approvals request of the latest review (`/v1/approvals/requests/{id}`).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub approval_request_id: Option<Uuid>,
+    pub employee_count: i32,
+    pub gross_total: Money,
+    pub deduction_total: Money,
+    pub net_total: Money,
+    /// GOSI employer share (paid by the company on top of gross).
+    pub employer_contribution_total: Money,
+    /// Payslips with at least one warning.
+    pub warning_count: i32,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub calculated_at: Option<Timestamp>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reviewed_at: Option<Timestamp>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub approved_at: Option<Timestamp>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub locked_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayrollRunPage {
+    pub items: Vec<PayrollRun>,
+    pub page: PageInfo,
+}
+
+/// A new run.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayrollRunInput {
+    pub legal_entity_id: Uuid,
+    /// `YYYY-MM`.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
+    pub month: String,
+}
+
+/// The list filter.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RunFilter {
+    pub legal_entity_id: Option<Uuid>,
+    pub status: Option<RunStatus>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EntryKind {
+    Addition,
+    Deduction,
+    /// Overtime minutes; the amount is calculated (Art. 107).
+    Overtime,
+}
+
+impl EntryKind {
+    const fn db_value(self) -> &'static str {
+        match self {
+            EntryKind::Addition => "ADDITION",
+            EntryKind::Deduction => "DEDUCTION",
+            EntryKind::Overtime => "OVERTIME",
+        }
+    }
+
+    fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "ADDITION" => Some(EntryKind::Addition),
+            "DEDUCTION" => Some(EntryKind::Deduction),
+            "OVERTIME" => Some(EntryKind::Overtime),
+            _ => None,
+        }
+    }
+}
+
+/// A one-off entry of an employee in a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunEntry {
+    pub id: Uuid,
+    pub run_id: Uuid,
+    pub employee_id: Uuid,
+    pub kind: EntryKind,
+    pub code: String,
+    /// ADDITION / DEDUCTION: the amount (halalas); OVERTIME: null.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub amount: Option<Money>,
+    /// OVERTIME: the minutes; otherwise null.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub overtime_minutes: Option<i32>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub note: Option<String>,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunEntryList {
+    /// Oldest first.
+    pub items: Vec<RunEntry>,
+}
+
+/// A new one-off entry.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RunEntryInput {
+    /// An employee paid by this run (the run's legal entity, employed in its month).
+    pub employee_id: Uuid,
+    pub kind: EntryKind,
+    /// `^[A-Z][A-Z0-9_]{0,30}$`, e.g. BONUS, ADVANCE_RECOVERY. Ignored for OVERTIME (always OVERTIME).
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{0,30}$"))]
+    pub code: Option<String>,
+    /// ADDITION / DEDUCTION: halalas, > 0.
+    pub amount: Option<Money>,
+    /// OVERTIME: 1–20000 minutes.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
+    pub overtime_minutes: Option<i32>,
+    /// Up to 500 characters.
+    pub note: Option<String>,
+}
+
+// --- create / read ------------------------------------------------------------------------------
+
+/// Needs `payroll.run.manage`. 400 unknown legal entity or bad month; 409 when the entity already
+/// has a run for that month. Audited.
+pub async fn create(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &PayrollRunInput,
+) -> Result<PayrollRun, AppError> {
+    let (from, to) = attendance::report::parse_month(&input.month)
+        .ok_or_else(|| invalid("month", "INVALID_FORMAT"))?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    if tenancy::legal_entities::payroll_header(&mut tx, input.legal_entity_id)
+        .await?
+        .is_none()
+    {
+        return Err(invalid("legal_entity_id", "NOT_FOUND"));
+    }
+    ensure_setup(&mut tx).await?;
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, legal_entity_id, period_start) DO NOTHING RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(input.legal_entity_id)
+    .bind(from)
+    .bind(to)
+    .bind(caller.principal.membership_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("insert payroll run"))?;
+    let Some(id) = id else {
+        return Err(conflict(
+            "This legal entity already has a payroll run for that month.",
+            "month",
+            "DUPLICATE",
+        ));
+    };
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: RUN_CREATED,
+            entity_type: "payroll_run",
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({ "legal_entity_id": input.legal_entity_id, "month": input.month })),
+        },
+    )
+    .await?;
+    let created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// Needs `payroll.run.read`. Newest month first.
+pub async fn list(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    filter: RunFilter,
+    page: &PageRequest,
+) -> Result<PayrollRunPage, AppError> {
+    let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    let (after_start, after_id) = after.unzip();
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        run_columns!(),
+        " FROM payroll_runs WHERE tenant_id = $1 \
+           AND ($2::uuid IS NULL OR legal_entity_id = $2) AND ($3::text IS NULL OR status = $3) \
+           AND ($4::date IS NULL OR (period_start, id) < ($4, $5)) \
+         ORDER BY period_start DESC, id DESC LIMIT $6"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(filter.legal_entity_id)
+    .bind(filter.status.map(RunStatus::db_value))
+    .bind(after_start)
+    .bind(after_id)
+    .bind(i64::from(page.limit) + 1)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list payroll runs"))?;
+    tx.commit().await?;
+    let mut items = rows
+        .iter()
+        .map(to_run)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode payroll run"))?;
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let page = if items.len() > limit {
+        items.truncate(limit);
+        match items.last() {
+            Some(last) => PageInfo::more(format!("{}_{}", last.period_start, last.id.simple()))
+                .map_err(|_| AppError::internal())?,
+            None => PageInfo::last(),
+        }
+    } else {
+        PageInfo::last()
+    };
+    Ok(PayrollRunPage { items, page })
+}
+
+fn decode_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
+    let bad = || invalid("cursor", "INVALID_VALUE");
+    let (date, id) = cursor.split_once('_').ok_or_else(bad)?;
+    let date: CivilDate = date.parse().map_err(|_| bad())?;
+    Ok((date.as_naive(), Uuid::try_parse(id).map_err(|_| bad())?))
+}
+
+/// Needs `payroll.run.read`. 404 for an unknown run.
+pub async fn get(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+) -> Result<PayrollRun, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    let run = load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    tx.commit().await?;
+    Ok(run)
+}
+
+pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRun>, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        run_columns!(),
+        " FROM payroll_runs WHERE tenant_id = $1 AND id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find payroll run"))?;
+    row.as_ref()
+        .map(to_run)
+        .transpose()
+        .map_err(query_failed("decode payroll run"))
+}
+
+/// The run's status, row-locked for the rest of the transaction (404 unknown).
+async fn lock_status(tx: &mut TenantTx, id: Uuid) -> Result<PayrollRun, AppError> {
+    sqlx::query("SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("lock payroll run"))?;
+    load(tx, id).await?.ok_or_else(AppError::not_found)
+}
+
+fn not_open() -> AppError {
+    conflict(
+        "The payroll run is no longer open for changes.",
+        "status",
+        "RUN_NOT_OPEN",
+    )
+}
+
+fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
+    let status: String = row.try_get("status")?;
+    let start: NaiveDate = row.try_get("period_start")?;
+    let end: NaiveDate = row.try_get("period_end")?;
+    let at = |column: &str| -> Result<Option<Timestamp>, sqlx::Error> {
+        let value: Option<DateTime<Utc>> = row.try_get(column)?;
+        Ok(value.map(Timestamp::from_datetime))
+    };
+    let created: DateTime<Utc> = row.try_get("created_at")?;
+    let money = |column: &str| -> Result<Money, sqlx::Error> {
+        Ok(Money::from_halalas(row.try_get(column)?))
+    };
+    Ok(PayrollRun {
+        id: row.try_get("id")?,
+        legal_entity_id: row.try_get("legal_entity_id")?,
+        month: format!("{:04}-{:02}", start.year(), start.month()),
+        period_start: CivilDate::from_naive(start),
+        period_end: CivilDate::from_naive(end),
+        status: RunStatus::from_db(&status)
+            .ok_or_else(|| sqlx::Error::Decode("unknown run status".into()))?,
+        approval_request_id: row.try_get("approval_request_id")?,
+        employee_count: row.try_get("employee_count")?,
+        gross_total: money("gross_total")?,
+        deduction_total: money("deduction_total")?,
+        net_total: money("net_total")?,
+        employer_contribution_total: money("employer_contribution_total")?,
+        warning_count: row.try_get("warning_count")?,
+        calculated_at: at("calculated_at")?,
+        reviewed_at: at("reviewed_at")?,
+        approved_at: at("approved_at")?,
+        locked_at: at("locked_at")?,
+        created_at: Timestamp::from_datetime(created),
+    })
+}
+
+// --- entries ------------------------------------------------------------------------------------
+
+/// Needs `payroll.run.manage`. 404 unknown run; 409 RUN_NOT_OPEN; 400 for an employee the run does
+/// not pay. Audited (no note text in the audit row).
+pub async fn add_entry(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &RunEntryInput,
+) -> Result<RunEntry, AppError> {
+    let (code, amount, minutes) = check_entry(input)?;
+    let note = input
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty());
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    let run = lock_status(&mut tx, run_id).await?;
+    if !run.status.is_open() {
+        return Err(not_open());
+    }
+    let paid = people::payroll::employees_for_period(
+        &mut tx,
+        run.legal_entity_id,
+        run.period_start.as_naive(),
+        run.period_end.as_naive(),
+        Some(input.employee_id),
+    )
+    .await?;
+    if paid.is_empty() {
+        return Err(invalid("employee_id", "NOT_IN_RUN"));
+    }
+    let row = sqlx::query(
+        "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, overtime_minutes, \
+         note, created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+         RETURNING id, run_id, employee_id, kind, code, amount, overtime_minutes, note, created_at",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(input.employee_id)
+    .bind(input.kind.db_value())
+    .bind(&code)
+    .bind(amount)
+    .bind(minutes)
+    .bind(note)
+    .bind(caller.principal.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("insert payroll entry"))?;
+    let created = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: ENTRY_CREATED,
+            entity_type: "payroll_run_entry",
+            entity_id: Some(created.id),
+            before: None,
+            after: Some(json!({
+                "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
+                "amount": amount, "overtime_minutes": minutes,
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// (code, amount, minutes) of a valid entry.
+fn check_entry(input: &RunEntryInput) -> Result<(String, Option<i64>, Option<i32>), AppError> {
+    let mut problems = Vec::new();
+    let code = match input.kind {
+        EntryKind::Overtime => "OVERTIME".to_owned(),
+        _ => input.code.clone().unwrap_or_default(),
+    };
+    if !is_code(&code) {
+        problems.push(field_error("code", "INVALID_VALUE"));
+    }
+    let (amount, minutes) = match input.kind {
+        EntryKind::Overtime => {
+            if input.amount.is_some() {
+                problems.push(field_error("amount", "NOT_ALLOWED"));
+            }
+            match input.overtime_minutes {
+                Some(m) if (1..=20_000).contains(&m) => {}
+                _ => problems.push(field_error("overtime_minutes", "OUT_OF_RANGE")),
+            }
+            (None, input.overtime_minutes)
+        }
+        EntryKind::Addition | EntryKind::Deduction => {
+            if input.overtime_minutes.is_some() {
+                problems.push(field_error("overtime_minutes", "NOT_ALLOWED"));
+            }
+            match input.amount {
+                Some(a) if (1..=MAX_AMOUNT).contains(&a.halalas()) => {}
+                _ => problems.push(field_error("amount", "OUT_OF_RANGE")),
+            }
+            (input.amount.map(Money::halalas), None)
+        }
+    };
+    if input
+        .note
+        .as_deref()
+        .is_some_and(|n| n.trim().chars().count() > 500)
+    {
+        problems.push(field_error("note", "TOO_LONG"));
+    }
+    if problems.is_empty() {
+        Ok((code, amount, minutes))
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+/// Needs `payroll.run.read`. 404 unknown run.
+pub async fn list_entries(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+) -> Result<RunEntryList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let items = entries_of(&mut tx, run_id).await?;
+    tx.commit().await?;
+    Ok(RunEntryList { items })
+}
+
+/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN. Audited.
+pub async fn delete_entry(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    entry_id: Uuid,
+) -> Result<(), AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    let run = lock_status(&mut tx, run_id).await?;
+    if !run.status.is_open() {
+        return Err(not_open());
+    }
+    let row = sqlx::query(
+        "DELETE FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 AND id = $3 \
+         RETURNING id, run_id, employee_id, kind, code, amount, overtime_minutes, note, created_at",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(entry_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("delete payroll entry"))?
+    .ok_or_else(AppError::not_found)?;
+    let deleted = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: ENTRY_DELETED,
+            entity_type: "payroll_run_entry",
+            entity_id: Some(entry_id),
+            before: Some(json!({
+                "run_id": run_id, "employee_id": deleted.employee_id, "kind": deleted.kind,
+                "code": deleted.code, "amount": deleted.amount, "overtime_minutes": deleted.overtime_minutes,
+            })),
+            after: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(crate) async fn entries_of(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<RunEntry>, AppError> {
+    let rows = sqlx::query(
+        "SELECT id, run_id, employee_id, kind, code, amount, overtime_minutes, note, created_at \
+         FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2 ORDER BY created_at, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list payroll entries"))?;
+    rows.iter()
+        .map(to_entry)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode payroll entry"))
+}
+
+fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
+    let kind: String = row.try_get("kind")?;
+    let amount: Option<i64> = row.try_get("amount")?;
+    let created: DateTime<Utc> = row.try_get("created_at")?;
+    Ok(RunEntry {
+        id: row.try_get("id")?,
+        run_id: row.try_get("run_id")?,
+        employee_id: row.try_get("employee_id")?,
+        kind: EntryKind::from_db(&kind)
+            .ok_or_else(|| sqlx::Error::Decode("unknown entry kind".into()))?,
+        code: row.try_get("code")?,
+        amount: amount.map(Money::from_halalas),
+        overtime_minutes: row.try_get("overtime_minutes")?,
+        note: row.try_get("note")?,
+        created_at: Timestamp::from_datetime(created),
+    })
+}
+
+// --- calculate ----------------------------------------------------------------------------------
+
+/// Needs `payroll.run.manage`. 404 unknown run; 409 RUN_NOT_OPEN. Replaces every payslip of the run
+/// and its totals; DRAFT becomes CALCULATED. Audited (totals only).
+pub async fn calculate_run(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+) -> Result<PayrollRun, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    let run = calculate_in(module, &mut tx, run_id).await?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: RUN_CALCULATED,
+            entity_type: "payroll_run",
+            entity_id: Some(run_id),
+            before: None,
+            after: Some(json!({
+                "employee_count": run.employee_count, "gross_total": run.gross_total,
+                "deduction_total": run.deduction_total, "net_total": run.net_total,
+                "employer_contribution_total": run.employer_contribution_total,
+                "warning_count": run.warning_count,
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(run)
+}
+
+/// The calculation itself in the caller's transaction, WITHOUT permission check or audit (the API
+/// service and the demo seed call it).
+pub async fn calculate_in(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    run_id: Uuid,
+) -> Result<PayrollRun, AppError> {
+    let run = lock_status(tx, run_id).await?;
+    if !run.status.is_open() {
+        return Err(not_open());
+    }
+    ensure_setup(tx).await?;
+    let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
+    let days_in_period = (to - from).num_days() + 1;
+    let employees =
+        people::payroll::employees_for_period(tx, run.legal_entity_id, from, to, None).await?;
+    let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
+    let settings = tenancy::current_settings(tx).await?;
+    let work_days_per_week = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
+    let late_rule = LateRule {
+        by_minute: settings.late_deduction_by_minute,
+        allowance_minutes: i64::from(settings.late_allowance_minutes),
+    };
+    let rates = crate::gosi::load_all(tx).await?;
+
+    // Attendance: the days of the month up to yesterday (today is still running).
+    let today = module.today();
+    let attendance_to = to.min(today.pred_opt().unwrap_or(today));
+    let facts: Vec<_> = people::directory::employees_employed_between(tx, from, to)
+        .await?
+        .into_iter()
+        .filter(|e| ids.contains(&e.id))
+        .collect();
+    attendance::ensure_setup(tx).await?;
+    let days =
+        attendance::report::compute(&module.attendance, tx, &facts, from, attendance_to).await?;
+    let mut totals: HashMap<Uuid, AttendanceTotals> = HashMap::new();
+    for (employee, list) in &days {
+        let sum = totals.entry(*employee).or_default();
+        for day in list {
+            sum.add(&day.result);
+        }
+    }
+    let unpaid = leave::payroll::unpaid_days(tx, &ids, from, to).await?;
+    let last_days: Vec<(Uuid, NaiveDate)> = employees
+        .iter()
+        .map(|e| (e.id, e.end_date.map_or(to, |end| end.min(to))))
+        .collect();
+    let recurring = crate::components::recurring_on(tx, &last_days).await?;
+    let entries = entries_of(tx, run_id).await?;
+
+    sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("clear payslips"))?;
+
+    let (mut gross, mut deductions, mut net, mut employer, mut warned) =
+        (0i64, 0i64, 0i64, 0i64, 0i32);
+    for employee in &employees {
+        let first = employee.hire_date.max(from);
+        let last = employee.end_date.map_or(to, |end| end.min(to));
+        let employed_days = if last >= first {
+            (last - first).num_days() + 1
+        } else {
+            0
+        };
+        let regime = GosiRegime::of(&employee.nationality, employee.hire_date);
+        let attendance = totals.get(&employee.id).cloned().unwrap_or_default();
+        let mine = entries.iter().filter(|e| e.employee_id == employee.id);
+        let mut additions = Vec::new();
+        let mut minus = Vec::new();
+        let mut overtime_minutes = 0i64;
+        for entry in mine {
+            match entry.kind {
+                EntryKind::Addition => {
+                    additions.push((entry.code.clone(), entry.amount.map_or(0, Money::halalas)))
+                }
+                EntryKind::Deduction => {
+                    minus.push((entry.code.clone(), entry.amount.map_or(0, Money::halalas)));
+                }
+                EntryKind::Overtime => {
+                    overtime_minutes += i64::from(entry.overtime_minutes.unwrap_or(0));
+                }
+            }
+        }
+        let unpaid_leave_days = unpaid.get(&employee.id).copied().unwrap_or(0);
+        let facts = PayslipFacts {
+            absent_days: attendance.absent_days,
+            late_minutes: attendance.late_minutes,
+            unpaid_leave_days,
+            overtime_minutes,
+            attendance_computed_to: (attendance_to >= from)
+                .then(|| CivilDate::from_naive(attendance_to)),
+        };
+        let mut warnings: Vec<&str> = Vec::new();
+        let (lines, body) = match employee.contract {
+            None => {
+                warnings.push("NO_CONTRACT");
+                (Vec::new(), None)
+            }
+            Some(contract) => {
+                let result = calculate(&EmployeeMonth {
+                    days_in_period,
+                    employed_days,
+                    basic: contract.basic_salary,
+                    housing: contract.housing_allowance,
+                    other: contract.other_allowances,
+                    recurring: recurring.get(&employee.id).cloned().unwrap_or_default(),
+                    weekly_hours: i64::from(contract.weekly_hours),
+                    work_days_per_week,
+                    absent_days: attendance.absent_days,
+                    late_minutes: attendance.late_minutes,
+                    unpaid_leave_days,
+                    overtime_minutes,
+                    additions,
+                    deductions: minus,
+                    gosi: terms_on(&rates, regime, to),
+                    late_rule,
+                });
+                warnings.extend(result.warnings.iter().copied());
+                (result.lines.clone(), Some(result))
+            }
+        };
+        if attendance_to < to {
+            warnings.push("ATTENDANCE_PARTIAL");
+        }
+        let (g, d, n, e) = body
+            .as_ref()
+            .map_or((0, 0, 0, 0), |b| (b.gross, b.deductions, b.net, b.employer));
+        gross += g;
+        deductions += d;
+        net += n;
+        employer += e;
+        if !warnings.is_empty() {
+            warned += 1;
+        }
+        sqlx::query(
+            "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, gosi_regime, \
+             days_in_period, employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, \
+             lines, facts, warnings) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run_id)
+        .bind(employee.id)
+        .bind(&employee.employee_code)
+        .bind(regime.db_value())
+        .bind(i32::try_from(days_in_period).unwrap_or(31))
+        .bind(i32::try_from(employed_days).unwrap_or(0))
+        .bind(g)
+        .bind(d)
+        .bind(n)
+        .bind(e)
+        .bind(serde_json::to_value(&lines).map_err(|_| AppError::internal())?)
+        .bind(serde_json::to_value(&facts).map_err(|_| AppError::internal())?)
+        .bind(warnings.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>())
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("insert payslip"))?;
+    }
+    sqlx::query(
+        "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
+         deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \
+         calculated_at = now() WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(i32::try_from(employees.len()).unwrap_or(i32::MAX))
+    .bind(gross)
+    .bind(deductions)
+    .bind(net)
+    .bind(employer)
+    .bind(warned)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("update run totals"))?;
+    load(tx, run_id).await?.ok_or_else(AppError::internal)
+}
+
+// --- review / lock ------------------------------------------------------------------------------
+
+/// Needs `payroll.run.manage` (and the approvals submit permission). 409 unless CALCULATED. Moves
+/// the run to REVIEWED and submits the approvals request (`payroll_run`, entity = the run) in ONE
+/// transaction. Audited.
+pub async fn review(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+) -> Result<PayrollRun, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    let run = lock_status(&mut tx, run_id).await?;
+    if run.status != RunStatus::Calculated {
+        return Err(conflict(
+            "Only a calculated payroll run can be sent for approval.",
+            "status",
+            "NOT_CALCULATED",
+        ));
+    }
+    ensure_setup(&mut tx).await?;
+    let approval = approvals::requests::submit_in(
+        &module.attendance.approvals,
+        &mut tx,
+        caller,
+        meta,
+        &SubmitInput {
+            request_type_code: APPROVAL_TYPE_CODE.to_owned(),
+            subject_ref: None,
+            entity_ref: Some(run_id),
+            facts: Some(json!({
+                "month": run.month,
+                "employee_count": run.employee_count,
+                "net_total": run.net_total.halalas(),
+            })),
+        },
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE payroll_runs SET status = 'REVIEWED', approval_request_id = $3, reviewed_at = now() \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(approval.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("mark run reviewed"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: RUN_REVIEWED,
+            entity_type: "payroll_run",
+            entity_id: Some(run_id),
+            before: Some(json!({ "status": run.status })),
+            after: Some(json!({
+                "status": RunStatus::Reviewed, "approval_request_id": approval.id,
+                "net_total": run.net_total,
+            })),
+        },
+    )
+    .await?;
+    let updated = load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(updated)
+}
+
+/// Needs `payroll.run.lock`. 409 unless APPROVED. The manual confirmation (CONSTRAINTS: payroll
+/// confirmation stays a human click). Audited.
+pub async fn lock(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+) -> Result<PayrollRun, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_LOCK).await?;
+    let run = lock_status(&mut tx, run_id).await?;
+    if run.status != RunStatus::Approved {
+        return Err(conflict(
+            "Only an approved payroll run can be locked.",
+            "status",
+            "NOT_APPROVED",
+        ));
+    }
+    sqlx::query(
+        "UPDATE payroll_runs SET status = 'LOCKED', locked_at = now(), locked_by_membership_id = $3 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(caller.principal.membership_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("lock run"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: RUN_LOCKED,
+            entity_type: "payroll_run",
+            entity_id: Some(run_id),
+            before: Some(json!({ "status": run.status })),
+            after: Some(json!({ "status": RunStatus::Locked, "net_total": run.net_total })),
+        },
+    )
+    .await?;
+    let updated = load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(updated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(kind: EntryKind) -> RunEntryInput {
+        RunEntryInput {
+            employee_id: Uuid::nil(),
+            kind,
+            code: Some("BONUS".to_owned()),
+            amount: Some(Money::from_halalas(100)),
+            overtime_minutes: None,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn entries_are_checked_by_kind() {
+        assert!(check_entry(&entry(EntryKind::Addition)).is_ok());
+        let mut overtime = entry(EntryKind::Overtime);
+        assert!(check_entry(&overtime).is_err());
+        overtime.amount = None;
+        overtime.overtime_minutes = Some(90);
+        let (code, amount, minutes) = check_entry(&overtime).unwrap();
+        assert_eq!(
+            (code.as_str(), amount, minutes),
+            ("OVERTIME", None, Some(90))
+        );
+        let mut bad = entry(EntryKind::Deduction);
+        bad.code = Some("advance".to_owned());
+        bad.amount = Some(Money::from_halalas(0));
+        let error = check_entry(&bad).unwrap_err();
+        let fields: Vec<_> = error.details.iter().map(|d| d.field.as_str()).collect();
+        assert_eq!(fields, vec!["code", "amount"]);
+    }
+
+    #[test]
+    fn only_draft_and_calculated_runs_are_open() {
+        assert!(RunStatus::Draft.is_open());
+        assert!(RunStatus::Calculated.is_open());
+        assert!(!RunStatus::Reviewed.is_open());
+        assert!(!RunStatus::Approved.is_open());
+        assert!(!RunStatus::Locked.is_open());
+    }
+}

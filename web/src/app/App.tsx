@@ -7,7 +7,7 @@ import { AppShell } from './layout/AppShell';
 import { usePathname } from './router';
 
 // Each module page is its own chunk (with its heavy deps, e.g. Motion), keeping the shell bundle small.
-const HomePage = lazy(() => import('@/modules/home/HomePage').then((module) => ({ default: module.HomePage })));
+const TodayPage = lazy(() => import('@/modules/today/TodayPage').then((module) => ({ default: module.TodayPage })));
 const CompanyPage = lazy(() =>
   import('@/modules/company/CompanyPage').then((module) => ({ default: module.CompanyPage })),
 );
@@ -59,6 +59,23 @@ const LeaveBalancesPage = lazy(() =>
 const LeaveAdminPage = lazy(() =>
   import('@/modules/leave/LeaveAdminPage').then((module) => ({ default: module.LeaveAdminPage })),
 );
+const DailyBoardPage = lazy(() =>
+  import('@/modules/time/DailyBoardPage').then((module) => ({ default: module.DailyBoardPage })),
+);
+const AttendanceCalendarPage = lazy(() =>
+  import('@/modules/time/AttendanceCalendarPage').then((module) => ({ default: module.AttendanceCalendarPage })),
+);
+const PunchesPage = lazy(() => import('@/modules/time/PunchesPage').then((module) => ({ default: module.PunchesPage })));
+const MonthlySummaryPage = lazy(() =>
+  import('@/modules/time/MonthlySummaryPage').then((module) => ({ default: module.MonthlySummaryPage })),
+);
+const ShiftsPage = lazy(() => import('@/modules/time/ShiftsPage').then((module) => ({ default: module.ShiftsPage })));
+const PayrollRunsPage = lazy(() =>
+  import('@/modules/payroll/PayrollRunsPage').then((module) => ({ default: module.PayrollRunsPage })),
+);
+const PayrollRoutePage = lazy(() =>
+  import('@/modules/payroll/PayrollRoutePage').then((module) => ({ default: module.PayrollRoutePage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -72,7 +89,7 @@ const ChooseCompanyPage = lazy(() =>
 
 /** Path → page. Admin pages: ux/02-company-admin.md (users + roles come with T-0096 part B). */
 export const ROUTES: Readonly<Record<string, ComponentType>> = {
-  '/': HomePage,
+  '/': TodayPage,
   '/admin/company': CompanyPage,
   '/admin/settings': SettingsPage,
   '/admin/audit': AuditPage,
@@ -89,6 +106,14 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/leave/calendar': TeamCalendarPage,
   '/leave/balances': LeaveBalancesPage,
   '/admin/leave': LeaveAdminPage,
+  '/time': AttendanceCalendarPage,
+  '/time/attendance': AttendanceCalendarPage,
+  '/time/board': DailyBoardPage,
+  '/time/punches': PunchesPage,
+  '/time/summary': MonthlySummaryPage,
+  '/admin/time': ShiftsPage,
+  '/payroll': PayrollRunsPage,
+  '/payroll/runs': PayrollRunsPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */
@@ -96,6 +121,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/people/employees/', page: EmployeeRoutePage },
   { prefix: '/requests/', page: RequestRoutePage },
   { prefix: '/admin/request-types/', page: RequestTypeRoutePage },
+  { prefix: '/payroll/runs/', page: PayrollRoutePage },
 ];
 
 /** Sign-in pages (T-0095): no app shell. `guarded` pages still need a session. */
