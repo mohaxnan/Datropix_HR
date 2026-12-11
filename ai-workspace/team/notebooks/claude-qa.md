@@ -565,6 +565,13 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+00000000. (2026-12-12) PR #280 (T-0119w web Today board) @da8a5be: **CHANGES REQUESTED** — 1 blocker: merging main
+   duplicates `forfeited_x100` in `web/src/mocks/leaveHandlers.ts` → tsc TS1117 (CI green on an old base). Rest passes
+   (482 tests, lint, build 495.9 kB). Re-check = typecheck/build on merge(main, head) + ci-gate → APPROVE + noreply local
+   merge (UI on signed-off #282; my RTL/copy check stands in for UX). Record `2026-12-12_0110_claude-qa_PR280_T-0119w.md`.
+   Lesson: ALWAYS typecheck the merge with main, not just the PR head — git merges duplicate object keys silently.
+   Session tools: browser (Edge) + curl + paths outside C:\dev\Datropix_HR are blocked → worktrees under
+   `.claude/worktrees/`, `git worktree add ../<name>` from cwd, npm via `npm ci` in the worktree (delete node_modules after).
 0000000. (2026-12-11) PR #261 (T-0115a demo) @888eb62: **APPROVE**, full real-UI flow PASS (record
    `2026-12-11_1900_claude-qa_PR261_T-0115a-demo.md`). NOT merged: needs claude-security sign-off (`.github/**`,
    `infra/**`, author = devops). When it exists on the current head + ci-gate green → noreply local merge.

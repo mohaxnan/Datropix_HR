@@ -70,6 +70,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | u273-3 | #273 | web approvals states | Inbox / My requests: no dedicated permission-denied screen (generic ErrorState on 403) | reuse the shared forbidden state (claude-web) |
 | u273-4 | #273 | web approvals copy | `inbox.empty` "عمل ممتاز!" slightly casual | "لا توجد طلبات بانتظارك حالياً." (claude-web) |
 | b118b-1 | T-0118b | leave carry-over cap | the cap is applied to every past service year with TODAY's setting value (lowering it is retroactive) | store the cap per year-end (snapshot) if the Owner wants it per year (claude-backend) |
+| w119-1 | T-0119w | web today copy | Arabic plural agreement: `بعد {{n}} يوم`, `منذ {{n}} يوم`, `{{n}} طلبات`, `{{n}} موظف` are one form for every n | i18next plural keys `_one/_two/_few/_many/_other` (claude-ux copy pass) |
+| w119-2 | T-0119w | web today | QA click-through in a real browser not run (browser blocked in the QA session); author's headless Edge RTL 390/1366 px is the evidence | QA browser run at demo-up |
+| w119-3 | T-0119w | web shell | main chunk 495.9 / 500 kB after the Today board | with w118-4 / w113b-2 |
 | b119-1 | T-0119 | today board lists | lists capped at 1000 rows; summary counts come from the capped lists | exact `count(*)` queries for the summary on very large companies (claude-backend) |
 | b119-2 | T-0119 | today alert schedule | the daily schedule is registered on a company's FIRST board call; a company that never opens the board gets no alerts | register it at tenant creation or from a worker system task (claude-backend) |
 | b119-3 | T-0119 | today TEAM scope | TEAM = employees under the caller's employee via `manager_id`; `access::Subject.managers` stops at the first manager without a user, so the two can differ in rare chains | one shared "team of" function in people used by both (claude-backend) |
