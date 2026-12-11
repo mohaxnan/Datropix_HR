@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (PR #222 T-0107 review approved)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-12 (PR #246 T-0093 p1 review: changes requested)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -585,3 +585,15 @@
   every collection, incl. holders of admin roles; (2) a reuse test must replay the SAME value, never recompute it;
   (3) a fact test that can't read its fact must fail, not record "not checked".
 - Report: `reports/security/2026-12-11_1300_T-0104-fix-round-1.md`. Next: re-review by devops + qa; Owner sign-off.
+
+## 7z. 2026-12-12 — PR #246 T-0093 part 1 (OIDC BFF login) security review
+- CHANGES REQUESTED @ 8e9ef0f. B1 blocking: tenant idle timeout bypassable via silent Keycloak SSO reuse (realm SSO
+  idle 60 min > tenant idle default 30; login without a live session sends no prompt) → fix: prompt=login on every
+  login without a live session. Release gates: G1 KC-12 (no kc_sid door), G2 no per-source throttle on login/callback.
+  Minor: no-store, JWKS lock across fetch, client-chosen pre-session value, logout audit/revoke in two tx.
+- Review `reports/reviews/2026-12-12_0100_claude-security_T-0093-p1.md`; issue `reports/issues/2026-12-12_0100_T-0093-auth-throttle-and-idle.md`;
+  private detail `Datropix_HR-private/reports/security/2026-12-12_PR246_T-0093-p1_bff-login.md`.
+- Lesson: when an IdP sits behind our own session, OUR idle bound is only as strong as the IdP's SSO idle —
+  always compare the two numbers and ask "what does login do when our session just died?".
+- Lesson (env): this sandbox blocks env-var prefixes and redirects; `cargo test --config "env.X='…'"` + `| tail` works.
+- Next: re-check the B1 fix (test: idle-expired cookie → prompt=login), then Owner sign-off.
