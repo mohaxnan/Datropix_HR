@@ -53,6 +53,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | w118-3 | T-0118w | web team calendar | weekend shading uses Fri + Sat default; tenant `work.weekend_days` not exposed to the web | expose the setting (or day flags in day-count) and use it |
 | w118-4 | T-0118w | web shell | main chunk 495.3 / 500 kB after leave nav/routes | split nav strings / icons or raise the budget by ADR (with w113b-2) |
 | w118-5 | T-0118w | web leave | not checked in a real browser (RTL visual) nor against the real API (PR #275 unmerged) | QA run with demo-up after #275 merges |
+| b120-1 | T-0120 | attendance shifts | shifts edited in place: past days recompute with today's hours | version shifts (`effective_from`) like leave types |
+| b120-2 | T-0120 | attendance time zone | fixed UTC+03:00; tenant `timezone` setting not read | read the setting when a non-Saudi tenant exists |
+| b120-3 | T-0120 | attendance summary | computed on read; scope check per employee (subject query each) — fine for 40, slow for thousands | materialize attendance days (job) + set-based scope filter |
+| b120-4 | T-0120 | attendance import | JSON `{csv}` body, no multipart / file upload, no per-device mapping (code ≠ employee code) | multipart upload + device user-id mapping table (connector-biometric) |
+| b120-5 | T-0120 | attendance corrections | no overtime / break rules, no correction of absence → leave, demo-up runs no worker (approved corrections stay PENDING) | overtime + breaks in v2; worker in demo-up (same as b118-3) |
 | d269-3 | #269 | approval_requests status trigger | frozen identity omits `entity_ref`, `subject_membership_id`, `chain_id` on terminal rows (grant allows UPDATE of chain_id/steps after APPROVED) | freeze all columns except `updated_at` once status is terminal |
 | u273-1 | #273 | web approvals copy | Facts / condition hints ask for amounts in halalas (المبالغ بالهللة); HR users think in riyals | money input in SAR, convert to halalas in the form (claude-web) |
 | u273-2 | #273 | web approvals pickers | Fallback asks the user to paste a UUID / role code — not HR-friendly | searchable picker once access API grants users/roles read (claude-web) |

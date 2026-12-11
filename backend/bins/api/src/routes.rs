@@ -16,6 +16,7 @@ pub mod leave;
 pub mod people;
 pub mod roles;
 pub mod tenancy;
+pub mod time;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -67,6 +68,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::approvals::PERMISSIONS,
     ::people::PERMISSIONS,
     ::leave::PERMISSIONS,
+    ::attendance::PERMISSIONS,
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -156,6 +158,22 @@ pub fn documented() -> OpenApiRouter<AppState> {
             leave::submit_leave_request
         ))
         .routes(routes!(leave::get_leave_request))
+        .routes(routes!(time::list_shifts, time::create_shift))
+        .routes(routes!(time::update_shift))
+        .routes(routes!(
+            time::list_shift_assignments,
+            time::create_shift_assignment
+        ))
+        .routes(routes!(time::delete_shift_assignment))
+        .routes(routes!(time::list_punches, time::create_punch))
+        .routes(routes!(time::import_punches))
+        .routes(routes!(time::get_employee_attendance))
+        .routes(routes!(time::get_attendance_summary))
+        .routes(routes!(
+            time::list_attendance_corrections,
+            time::submit_attendance_correction
+        ))
+        .routes(routes!(time::get_attendance_correction))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

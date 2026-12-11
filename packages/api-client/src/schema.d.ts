@@ -1020,6 +1020,167 @@ export interface paths {
         patch: operations["updateCompanySettings"];
         trace?: never;
     };
+    "/v1/time/attendance/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAttendanceSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAttendanceCorrections"];
+        put?: never;
+        post: operations["submitAttendanceCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/corrections/{correction_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAttendanceCorrection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/employees/{employee_id}/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeeAttendance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/punches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPunches"];
+        put?: never;
+        post: operations["createPunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/punches/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Imports the common biometric export file: one punch per line, `employee code, timestamp, direction` (or `employee code, date, time, direction`), separated by `,` `;` or TAB; an optional header line. Timestamps in local Saudi time (`YYYY-MM-DD HH:MM[:SS]`, `YYYY/MM/DD`, `DD/MM/YYYY`) or RFC 3339; direction IN/OUT, I/O, 0/1, CHECK IN/CHECK OUT, C/IN/C/OUT. Valid lines are stored (a punch already stored is skipped), bad lines are reported by line number and code only. */
+        post: operations["importPunches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/shift-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listShiftAssignments"];
+        put?: never;
+        post: operations["createShiftAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/shift-assignments/{assignment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteShiftAssignment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listShifts"];
+        put?: never;
+        post: operations["createShift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/shifts/{shift_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateShift"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1066,6 +1227,107 @@ export interface components {
             /** Format: uuid */
             subject_ref: string;
             submitted_at: components["schemas"]["Timestamp"];
+        };
+        AttendanceCorrection: {
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            check_in_at: components["schemas"]["Timestamp"] | null;
+            check_out_at: components["schemas"]["Timestamp"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            reason: string;
+            /** Format: uuid */
+            requested_by_membership_id: string | null;
+            status: components["schemas"]["CorrectionStatus"];
+            work_date: components["schemas"]["CivilDate"];
+        };
+        AttendanceCorrectionPage: {
+            items: components["schemas"]["AttendanceCorrection"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description One computed day of one employee. */
+        AttendanceDay: {
+            check_in: components["schemas"]["Timestamp"] | null;
+            check_out: components["schemas"]["Timestamp"] | null;
+            /** @description An approved attendance correction changed this day. */
+            corrected: boolean;
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Minutes before the shift end, counted in full once beyond the grace.
+             */
+            early_leave_minutes: number;
+            /**
+             * Format: int64
+             * @description Minutes after the shift start, counted in full once beyond the grace.
+             */
+            late_minutes: number;
+            /** @description ON_LEAVE: the leave type. */
+            leave_type_code: string | null;
+            /** @description PRESENT with only one of check-in / check-out. */
+            missing_punch: boolean;
+            /**
+             * Format: uuid
+             * @description The shift that applied (null: none).
+             */
+            shift_id: string | null;
+            status: components["schemas"]["DayStatus"];
+            /** Format: int64 */
+            worked_minutes: number;
+        };
+        /** @description The monthly summary of the employees in the caller's scope. */
+        AttendanceSummary: {
+            computed_to: components["schemas"]["CivilDate"] | null;
+            from: components["schemas"]["CivilDate"];
+            items: components["schemas"]["AttendanceSummaryItem"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description One employee's totals of the month. */
+        AttendanceSummaryItem: {
+            /** Format: uuid */
+            employee_id: string;
+            totals: components["schemas"]["AttendanceTotals"];
+        };
+        /** @description Totals over a range of days. */
+        AttendanceTotals: {
+            /** Format: int64 */
+            absent_days: number;
+            /** Format: int64 */
+            early_leave_days: number;
+            /** Format: int64 */
+            early_leave_minutes: number;
+            /** Format: int64 */
+            holiday_days: number;
+            /** Format: int64 */
+            late_days: number;
+            /** Format: int64 */
+            late_minutes: number;
+            /** Format: int64 */
+            leave_days: number;
+            /** Format: int64 */
+            missing_punch_days: number;
+            /** Format: int64 */
+            not_scheduled_days: number;
+            /** Format: int64 */
+            present_days: number;
+            /**
+             * Format: int64
+             * @description Scheduled work days (present + absent).
+             */
+            scheduled_days: number;
+            /** Format: int64 */
+            weekend_days: number;
+            /** Format: int64 */
+            worked_minutes: number;
         };
         AuditEventPage: {
             items: components["schemas"]["AuditEventView"][];
@@ -1259,6 +1521,22 @@ export interface components {
         };
         /** @enum {string} */
         ContractType: "FIXED" | "INDEFINITE";
+        /** @description A new correction. */
+        CorrectionInput: {
+            check_in_at?: components["schemas"]["Timestamp"] | null;
+            check_out_at?: components["schemas"]["Timestamp"] | null;
+            /**
+             * Format: uuid
+             * @description The employee; omit for yourself (your user must be linked to an employee).
+             */
+            employee_id?: string | null;
+            /** @description 1–500 characters. */
+            reason: string;
+            /** @description The day to correct (not in the future). */
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @enum {string} */
+        CorrectionStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
         /**
          * @description Which days of a leave count.
          * @enum {string}
@@ -1278,6 +1556,8 @@ export interface components {
             /** Format: int64 */
             working_days: number;
         };
+        /** @enum {string} */
+        DayStatus: "PRESENT" | "ABSENT" | "ON_LEAVE" | "WEEKEND" | "HOLIDAY" | "NOT_SCHEDULED" | "NOT_EMPLOYED";
         /** @description Body of deactivate. */
         DeactivateInput: {
             /** @description Last working day (not before the hire date). */
@@ -1377,6 +1657,15 @@ export interface components {
             third_name_ar: string | null;
             third_name_en: string | null;
             updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description An employee's days and their totals. */
+        EmployeeAttendance: {
+            computed_to: components["schemas"]["CivilDate"] | null;
+            days: components["schemas"]["AttendanceDay"][];
+            /** Format: uuid */
+            employee_id: string;
+            from: components["schemas"]["CivilDate"];
+            totals: components["schemas"]["AttendanceTotals"];
         };
         /**
          * @description The writable fields of an employee (create and full replace). Status changes only through
@@ -1865,6 +2154,16 @@ export interface components {
          * @enum {string}
          */
         LegalEntityStatus: "ACTIVE" | "INACTIVE";
+        /** @description One refused line. */
+        LineError: {
+            /** @description `MISSING_COLUMNS`, `INVALID_EMPLOYEE_CODE`, `INVALID_TIMESTAMP`, `INVALID_DIRECTION`, `UNREADABLE`, `UNKNOWN_EMPLOYEE`, `FUTURE_TIMESTAMP`, `OUT_OF_SCOPE`. */
+            code: string;
+            /**
+             * Format: int64
+             * @description 1-based line number in the file.
+             */
+            line: number;
+        };
         /**
          * @description Why the browser starts a round trip to Keycloak.
          * @enum {string}
@@ -2015,6 +2314,57 @@ export interface components {
         PositionList: {
             items: components["schemas"]["Position"][];
         };
+        /** @enum {string} */
+        PunchDirection: "IN" | "OUT";
+        /** @description The biometric export file as text (see the import operation for the format). */
+        PunchImportInput: {
+            /** @description The file content: `employee code, timestamp, in/out` per line (at most 20 000 lines). */
+            csv: string;
+        };
+        /** @description What an import did. Bad lines are reported by line number and code only. */
+        PunchImportResult: {
+            /**
+             * Format: int64
+             * @description Valid lines that were already stored (re-imported file).
+             */
+            duplicates: number;
+            errors: components["schemas"]["LineError"][];
+            /**
+             * Format: int64
+             * @description New punches stored.
+             */
+            imported: number;
+            /**
+             * Format: int64
+             * @description Valid lines (stored now or already stored before).
+             */
+            valid_lines: number;
+        };
+        /** @description A punch entered by hand. */
+        PunchInput: {
+            direction: components["schemas"]["PunchDirection"];
+            /** Format: uuid */
+            employee_id: string;
+            punched_at: components["schemas"]["Timestamp"];
+        };
+        PunchPage: {
+            items: components["schemas"]["PunchRecord"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        PunchRecord: {
+            created_at: components["schemas"]["Timestamp"];
+            direction: components["schemas"]["PunchDirection"];
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            punched_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            recorded_by_membership_id: string | null;
+            source: components["schemas"]["PunchSource"];
+        };
+        /** @enum {string} */
+        PunchSource: "MANUAL" | "IMPORT";
         /** @description A civil date from a document. The Gregorian value always; the Hijri value as written when calendar_source is HIJRI, null otherwise. */
         RecordedDate: {
             calendar_source: components["schemas"]["CalendarSource"];
@@ -2170,6 +2520,94 @@ export interface components {
             /** @description The effective value (the stored one, or the default). */
             value: unknown;
             value_type: components["schemas"]["ValueType"];
+        };
+        Shift: {
+            active: boolean;
+            code: string;
+            /** @description `HH:MM`, local Saudi time. */
+            end_time: string;
+            /** Format: int32 */
+            grace_minutes: number;
+            /** Format: uuid */
+            id: string;
+            is_default: boolean;
+            name_ar: string;
+            name_en: string;
+            /** @description The shift ends the next day. */
+            overnight: boolean;
+            /** @description `HH:MM`, local Saudi time. */
+            start_time: string;
+            /** @description ISO weekdays, ascending. */
+            work_days: number[];
+        };
+        ShiftAssignment: {
+            effective_from: components["schemas"]["CivilDate"];
+            effective_to: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            employee_id: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            /** Format: uuid */
+            shift_id: string;
+        };
+        /** @description A shift for ONE employee or ONE org unit (with its sub-units). */
+        ShiftAssignmentInput: {
+            effective_from: components["schemas"]["CivilDate"];
+            effective_to?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            employee_id?: string | null;
+            /** Format: uuid */
+            org_unit_id?: string | null;
+            /** Format: uuid */
+            shift_id: string;
+        };
+        ShiftAssignmentList: {
+            items: components["schemas"]["ShiftAssignment"][];
+        };
+        /** @description The editable part of a shift (also the body of an update: the whole shift). */
+        ShiftDetails: {
+            active: boolean;
+            /** @description Local Saudi time `HH:MM`; at or before `start_time` = the shift ends the next day. */
+            end_time: string;
+            /**
+             * Format: int32
+             * @description 0–240: late arrival / early leave within it is not counted.
+             */
+            grace_minutes: number;
+            /** @description The shift of every employee without an assignment (one per company; setting it moves it). */
+            is_default: boolean;
+            name_ar: string;
+            name_en: string;
+            /** @description Local Saudi time `HH:MM`. */
+            start_time: string;
+            /** @description ISO weekdays (1 = Monday … 7 = Sunday) the shift works. */
+            work_days: number[];
+        };
+        /** @description A new shift. */
+        ShiftInput: {
+            active: boolean;
+            /** @description `^[A-Z][A-Z0-9_]{0,30}$`, unique in the company. */
+            code: string;
+            /** @description Local Saudi time `HH:MM`; at or before `start_time` = the shift ends the next day. */
+            end_time: string;
+            /**
+             * Format: int32
+             * @description 0–240: late arrival / early leave within it is not counted.
+             */
+            grace_minutes: number;
+            /** @description The shift of every employee without an assignment (one per company; setting it moves it). */
+            is_default: boolean;
+            name_ar: string;
+            name_en: string;
+            /** @description Local Saudi time `HH:MM`. */
+            start_time: string;
+            /** @description ISO weekdays (1 = Monday … 7 = Sunday) the shift works. */
+            work_days: number[];
+        };
+        ShiftList: {
+            items: components["schemas"]["Shift"][];
         };
         /**
          * @description Who decides a step.
@@ -4752,6 +5190,475 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompanySettingsResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAttendanceSummary: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description `YYYY-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Monthly totals per employee in your scope, by employee id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceSummary"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAttendanceCorrections: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee (scope-checked). Omit: the whole company with a company-wide `time.attendance.read`, otherwise your own corrections. */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of attendance corrections, newest work date first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceCorrectionPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitAttendanceCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionInput"];
+            };
+        };
+        responses: {
+            /** @description The correction, PENDING in its approval chain. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceCorrection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAttendanceCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                correction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The attendance correction. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceCorrection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeeAttendance: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description Inclusive; at most 62 days after `from`. Days are computed up to yesterday. */
+                to: string;
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's computed days (up to yesterday) and their totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeAttendance"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPunches: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id: string;
+                /** @description First Saudi date (`YYYY-MM-DD`). */
+                from: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Last Saudi date, inclusive; at most 62 days after `from`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An employee's punches between two Saudi dates, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPunch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchInput"];
+            };
+        };
+        responses: {
+            /** @description The recorded punch (source MANUAL). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchRecord"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    importPunches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchImportInput"];
+            };
+        };
+        responses: {
+            /** @description What the import did. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PunchImportResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listShiftAssignments: {
+        parameters: {
+            query?: {
+                employee_id?: string;
+                org_unit_id?: string;
+                shift_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shift assignments, newest first (at most 1000). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftAssignmentList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createShiftAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftAssignmentInput"];
+            };
+        };
+        responses: {
+            /** @description The created assignment. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftAssignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteShiftAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listShifts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every shift of the company, by code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftInput"];
+            };
+        };
+        responses: {
+            /** @description The created shift. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shift"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shift_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftDetails"];
+            };
+        };
+        responses: {
+            /** @description The updated shift (past days are computed with it too). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shift"];
                 };
             };
             /** @description Any error, in the standard error format. */

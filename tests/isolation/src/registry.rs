@@ -299,6 +299,43 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, 'qa.' || tag, 'string', to_jsonb(marker) FROM p"
         ),
     },
+    // T-0120 attendance tables: parents created in the same statement (employee via `employee_cte!`,
+    // a shift next to it), so with B's id the FIRST insert is already refused by RLS.
+    TenantTable {
+        name: "public.time_corrections",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason) \
+             SELECT e.tenant_id, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', p.marker FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_punches",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+             SELECT tenant_id, id, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'MANUAL' FROM e"
+        ),
+    },
+    TenantTable {
+        name: "public.time_shift_assignments",
+        insert: with_params!(
+            employee_cte!(),
+            ", s AS (INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+                    SELECT tenant_id, 'QA_' || upper(left(md5(tag), 20)), 'وردية', marker, TIME '08:00', TIME '17:00', \
+                    '{1}' FROM p RETURNING tenant_id, id) \
+             INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+             SELECT s.tenant_id, s.id, e.id, DATE '2026-01-01' FROM s, e"
+        ),
+    },
+    TenantTable {
+        name: "public.time_shifts",
+        insert: with_params!(
+            "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+             SELECT tenant_id, 'QA_' || upper(left(md5(tag), 20)), 'وردية', marker, TIME '08:00', TIME '17:00', \
+             '{1}' FROM p"
+        ),
+    },
     // T-0091: one open invite per (tenant, e-mail) → the e-mail carries `p.tag`.
     TenantTable {
         name: "public.user_invites",
@@ -430,6 +467,8 @@ pub enum FkTarget {
     Employee,
     /// A leave type (version) of B (T-0118).
     LeaveType,
+    /// A shift of B (T-0120).
+    Shift,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -589,6 +628,61 @@ pub const FK_PROBES: &[FkProbe] = &[
                     end_date, days, pay_breakdown) \
                     SELECT $2, e.id, $1::uuid, 'annual', DATE '2026-02-01', DATE '2026-02-01', 1, '[]' \
                     FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    // T-0120 attendance FKs (A's own seeded employee / shift for the other FKs of the row).
+    FkProbe {
+        constraint: "public.time_corrections.time_corrections_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason, \
+                    approval_request_id) \
+                    SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', 'probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_corrections.time_corrections_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason) \
+                    VALUES ($2, $1::uuid, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', 'probe')",
+    },
+    FkProbe {
+        constraint: "public.time_corrections.time_corrections_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason, \
+                    requested_by_membership_id) \
+                    SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', 'probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punches.time_punches_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+                    VALUES ($2, $1::uuid, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'MANUAL')",
+    },
+    FkProbe {
+        constraint: "public.time_punches.time_punches_recorded_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, \
+                    recorded_by_membership_id) \
+                    SELECT $2, e.id, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'MANUAL', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_shift_assignments.time_shift_assignments_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+                    SELECT $2, s.id, $1::uuid, DATE '2026-01-01' FROM time_shifts s WHERE s.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_shift_assignments.time_shift_assignments_org_unit_fk",
+        target: FkTarget::OrgUnit,
+        statement: "INSERT INTO time_shift_assignments (tenant_id, shift_id, org_unit_id, effective_from) \
+                    SELECT $2, s.id, $1::uuid, DATE '2026-01-01' FROM time_shifts s WHERE s.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_shift_assignments.time_shift_assignments_shift_fk",
+        target: FkTarget::Shift,
+        statement: "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+                    SELECT $2, $1::uuid, e.id, DATE '2026-01-01' FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.employment_events.employment_events_tenant_id_employee_id_fkey",

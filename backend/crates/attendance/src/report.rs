@@ -1,0 +1,362 @@
+//! Daily attendance and the monthly summary, COMPUTED on read (card T-0120 D3) from the shifts,
+//! the punches, the approved corrections, and the leave module's approved leave and public
+//! holidays ([`crate::AbsenceCalendar`]). Days are computed up to YESTERDAY (Saudi date): today is
+//! still running, so a missing check-in is not an absence yet.
+
+use std::collections::{BTreeSet, HashMap};
+
+use access::{Caller, Target};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
+use db::TenantTx;
+use kernel::{AppError, CivilDate, PageInfo, PageRequest, Timestamp};
+use people::directory::EmployeeFacts;
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::compute::{
+    AttendanceTotals, Correction, DayFacts, DayStatus, compute_day, day_window, local_instant,
+};
+use crate::punches::{check_range, punches_between};
+use crate::shifts::load_book;
+use crate::{
+    ATTENDANCE_READ, Attendance, ensure_setup, invalid, query_failed, require_on_employee,
+};
+
+/// One computed day of one employee.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AttendanceDay {
+    pub date: CivilDate,
+    pub status: DayStatus,
+    /// The shift that applied (null: none).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub shift_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub check_in: Option<Timestamp>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub check_out: Option<Timestamp>,
+    /// Minutes after the shift start, counted in full once beyond the grace.
+    pub late_minutes: i64,
+    /// Minutes before the shift end, counted in full once beyond the grace.
+    pub early_leave_minutes: i64,
+    pub worked_minutes: i64,
+    /// PRESENT with only one of check-in / check-out.
+    pub missing_punch: bool,
+    /// An approved attendance correction changed this day.
+    pub corrected: bool,
+    /// ON_LEAVE: the leave type.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub leave_type_code: Option<String>,
+}
+
+/// An employee's days and their totals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EmployeeAttendance {
+    pub employee_id: Uuid,
+    pub from: CivilDate,
+    /// The last computed day (at most yesterday).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub computed_to: Option<CivilDate>,
+    pub days: Vec<AttendanceDay>,
+    pub totals: AttendanceTotals,
+}
+
+/// One employee's totals of the month.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AttendanceSummaryItem {
+    pub employee_id: Uuid,
+    pub totals: AttendanceTotals,
+}
+
+/// The monthly summary of the employees in the caller's scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AttendanceSummary {
+    /// `YYYY-MM`.
+    pub month: String,
+    pub from: CivilDate,
+    /// The last computed day (at most yesterday); null when the month has not started.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub computed_to: Option<CivilDate>,
+    pub items: Vec<AttendanceSummaryItem>,
+    pub page: PageInfo,
+}
+
+/// Needs `time.attendance.read` covering the employee. `from..=to` at most 62 days.
+pub async fn employee_days(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+    from: CivilDate,
+    to: CivilDate,
+) -> Result<EmployeeAttendance, AppError> {
+    let (from, to) = check_range(from, to)?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee = require_on_employee(&mut tx, caller, ATTENDANCE_READ, employee_id).await?;
+    ensure_setup(&mut tx).await?;
+    let last = to.min(yesterday(module));
+    let mut computed = compute(module, &mut tx, &[employee], from, last).await?;
+    tx.commit().await?;
+    let days = computed.remove(&employee_id).unwrap_or_default();
+    let mut totals = AttendanceTotals::default();
+    let days = days
+        .into_iter()
+        .map(|day| {
+            totals.add(&day.result);
+            day.into_wire()
+        })
+        .collect();
+    Ok(EmployeeAttendance {
+        employee_id,
+        from: CivilDate::from_naive(from),
+        computed_to: (last >= from).then(|| CivilDate::from_naive(last)),
+        days,
+        totals,
+    })
+}
+
+/// Needs `time.attendance.read`: the employees its scopes cover who were employed in the month
+/// (`YYYY-MM`), by employee id; paged.
+pub async fn monthly_summary(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    month: &str,
+    page: &PageRequest,
+) -> Result<AttendanceSummary, AppError> {
+    let (from, to) = parse_month(month).ok_or_else(|| invalid("month", "INVALID_FORMAT"))?;
+    let after = page
+        .cursor
+        .as_deref()
+        .map(|c| Uuid::try_parse(c).map_err(|_| invalid("cursor", "INVALID_VALUE")))
+        .transpose()?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let grants = caller.grants(&mut tx, ATTENDANCE_READ).await?;
+    ensure_setup(&mut tx).await?;
+    let mut employees = people::directory::employees_employed_between(&mut tx, from, to).await?;
+    employees.sort_by_key(|e| e.id);
+    employees.retain(|e| after.is_none_or(|after| e.id > after));
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let mut selected = Vec::new();
+    let mut more = false;
+    for employee in employees {
+        let covered = grants.has_all()
+            || match people::directory::subject_of_employee(&mut tx, employee.id).await? {
+                Some(subject) => grants.covers(&caller.principal, &Target::Subject(subject)),
+                None => false,
+            };
+        if !covered {
+            continue;
+        }
+        if selected.len() == limit {
+            more = true;
+            break;
+        }
+        selected.push(employee);
+    }
+    let last = to.min(yesterday(module));
+    let computed = compute(module, &mut tx, &selected, from, last).await?;
+    tx.commit().await?;
+    let items: Vec<AttendanceSummaryItem> = selected
+        .iter()
+        .map(|employee| {
+            let mut totals = AttendanceTotals::default();
+            for day in computed.get(&employee.id).into_iter().flatten() {
+                totals.add(&day.result);
+            }
+            AttendanceSummaryItem {
+                employee_id: employee.id,
+                totals,
+            }
+        })
+        .collect();
+    let page = match (more, items.last()) {
+        (true, Some(last)) => {
+            PageInfo::more(last.employee_id.to_string()).map_err(|_| AppError::internal())?
+        }
+        _ => PageInfo::last(),
+    };
+    Ok(AttendanceSummary {
+        month: format!("{:04}-{:02}", from.year(), from.month()),
+        from: CivilDate::from_naive(from),
+        computed_to: (last >= from).then(|| CivilDate::from_naive(last)),
+        items,
+        page,
+    })
+}
+
+/// `YYYY-MM` → first and last day.
+pub fn parse_month(month: &str) -> Option<(NaiveDate, NaiveDate)> {
+    let (year, number) = month.split_once('-')?;
+    if year.len() != 4 || number.len() != 2 {
+        return None;
+    }
+    let first = NaiveDate::from_ymd_opt(year.parse().ok()?, number.parse().ok()?, 1)?;
+    if !(2000..=2100).contains(&first.year()) {
+        return None;
+    }
+    let next = first.checked_add_months(chrono::Months::new(1))?;
+    Some((first, next.pred_opt()?))
+}
+
+fn yesterday(module: &Attendance) -> NaiveDate {
+    let today = module.today();
+    today.pred_opt().unwrap_or(today)
+}
+
+/// One computed day before it goes on the wire.
+#[derive(Debug, Clone)]
+pub struct ComputedDay {
+    pub date: NaiveDate,
+    pub shift_id: Option<Uuid>,
+    pub leave_type_code: Option<String>,
+    pub result: crate::compute::DayResult,
+}
+
+impl ComputedDay {
+    fn into_wire(self) -> AttendanceDay {
+        let leave = (self.result.status == DayStatus::OnLeave)
+            .then_some(self.leave_type_code)
+            .flatten();
+        AttendanceDay {
+            date: CivilDate::from_naive(self.date),
+            status: self.result.status,
+            shift_id: self.shift_id,
+            check_in: self.result.check_in.map(Timestamp::from_datetime),
+            check_out: self.result.check_out.map(Timestamp::from_datetime),
+            late_minutes: self.result.late_minutes,
+            early_leave_minutes: self.result.early_leave_minutes,
+            worked_minutes: self.result.worked_minutes,
+            missing_punch: self.result.missing_punch,
+            corrected: self.result.corrected,
+            leave_type_code: leave,
+        }
+    }
+}
+
+/// The days `from..=to` of every employee (empty when `to < from`). Reads shifts, punches,
+/// corrections, and leave + holidays through the calendar port, in the caller's transaction.
+pub async fn compute(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
+    let mut out = HashMap::new();
+    if to < from || employees.is_empty() {
+        return Ok(out);
+    }
+    let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
+    let book = load_book(tx).await?;
+    let holidays: BTreeSet<NaiveDate> = module.calendar.holidays(tx, from, to).await?;
+    let leaves = module.calendar.approved_leave(tx, &ids, from, to).await?;
+    let mut units: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    for employee in employees.iter().filter(|e| e.org_unit_id.is_some()) {
+        if let Some(subject) = people::directory::subject_of_employee(tx, employee.id).await? {
+            units.insert(employee.id, subject.org_units);
+        }
+    }
+    // Windows reach from 4 hours before the first day to 20 hours after the last day's start.
+    let start = local_instant(from, chrono::NaiveTime::MIN) - Duration::days(1);
+    let end = local_instant(to, chrono::NaiveTime::MIN) + Duration::days(2);
+    let punches = punches_between(tx, &ids, start, end).await?;
+    let corrections = approved_corrections(tx, &ids, from, to).await?;
+    let no_units = Vec::new();
+    for employee in employees {
+        let chain = units.get(&employee.id).unwrap_or(&no_units);
+        let own = punches.get(&employee.id).map_or(&[][..], Vec::as_slice);
+        let mut days = Vec::new();
+        let mut date = from;
+        while date <= to {
+            let employed =
+                employee.hire_date <= date && employee.end_date.is_none_or(|end| date <= end);
+            let shift = book.shift_for(employee.id, chain, date);
+            let (w0, w1) = day_window(shift.map(|(_, rule)| rule), date);
+            let first = own.partition_point(|p| p.at < w0);
+            let last = own.partition_point(|p| p.at < w1);
+            let leave = leaves
+                .iter()
+                .find(|l| l.employee_id == employee.id && l.start <= date && date <= l.end);
+            let facts = DayFacts {
+                date,
+                employed,
+                holiday: holidays.contains(&date),
+                leave: leave.is_some(),
+                shift: shift.map(|(_, rule)| rule),
+                punches: &own[first..last.max(first)],
+                correction: corrections.get(&(employee.id, date)).copied(),
+            };
+            days.push(ComputedDay {
+                date,
+                shift_id: shift.map(|(id, _)| id),
+                leave_type_code: leave.map(|l| l.leave_type_code.clone()),
+                result: compute_day(&facts),
+            });
+            let Some(next) = date.succ_opt() else { break };
+            date = next;
+        }
+        out.insert(employee.id, days);
+    }
+    Ok(out)
+}
+
+async fn approved_corrections(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<HashMap<(Uuid, NaiveDate), Correction>, AppError> {
+    type Row = (
+        Uuid,
+        NaiveDate,
+        Option<DateTime<Utc>>,
+        Option<DateTime<Utc>>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT employee_id, work_date, check_in_at, check_out_at FROM time_corrections \
+             WHERE tenant_id = $1 AND employee_id = ANY($2) AND work_date BETWEEN $3 AND $4 \
+               AND status = 'APPROVED' ORDER BY decided_at",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read approved corrections"))?;
+    let mut map: HashMap<(Uuid, NaiveDate), Correction> = HashMap::new();
+    // Later decisions win per side.
+    for (employee, date, check_in, check_out) in rows {
+        let entry = map.entry((employee, date)).or_default();
+        entry.check_in = check_in.or(entry.check_in);
+        entry.check_out = check_out.or(entry.check_out);
+    }
+    Ok(map)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn months() {
+        let (from, to) = parse_month("2026-02").unwrap();
+        assert_eq!(from, NaiveDate::from_ymd_opt(2026, 2, 1).unwrap());
+        assert_eq!(to, NaiveDate::from_ymd_opt(2026, 2, 28).unwrap());
+        assert_eq!(
+            parse_month("2026-12").unwrap().1,
+            NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
+        );
+        assert!(parse_month("2026-13").is_none());
+        assert!(parse_month("2026-1").is_none());
+        assert!(parse_month("1999-01").is_none());
+    }
+}
