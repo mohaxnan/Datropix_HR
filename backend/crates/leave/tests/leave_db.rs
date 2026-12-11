@@ -1,0 +1,636 @@
+//! T-0118 leave against a real PostgreSQL (TestDb): the whole flow request → approvals chain
+//! (direct manager through the people directory, then HR) → outbox → worker job → balance, the
+//! labour-law checks, sick tiers, rejection, idempotency and tenant isolation. Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use access::testing::{member, member_with_role, tenant_with_roles};
+use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
+use approvals::requests::{Decision, DecisionInput};
+use audit::RequestMeta;
+use chrono::{TimeZone, Utc};
+use db::testing::TestDb;
+use jobs::{DomainEvent, Registry as JobRegistry, Retry, Worker, WorkerConfig};
+use kernel::{AppError, CivilDate, ErrorCode, FakeClock, TenantContext};
+use leave::Leave;
+use leave::balances::LeaveBalance;
+use leave::law::PayTier;
+use leave::requests::{LeaveRequest, LeaveRequestInput, LeaveStatus};
+use serde_json::json;
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+    leave::PERMISSIONS,
+]);
+
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    leave: Leave,
+    owner: Principal,
+    hr: Principal,
+    manager: Principal,
+    staff: Principal,
+    /// Employees: the manager (linked to `manager`), staff (linked to `staff`, 8 years of
+    /// service, reports to the manager) and a FEMALE new hire without a user.
+    manager_employee: Uuid,
+    staff_employee: Uuid,
+    newbie_employee: Uuid,
+}
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+fn date(y: i32, m: u32, d: u32) -> CivilDate {
+    CivilDate::from_ymd(y, m, d).unwrap()
+}
+
+fn input(
+    employee: Option<Uuid>,
+    code: &str,
+    start: CivilDate,
+    end: CivilDate,
+) -> LeaveRequestInput {
+    LeaveRequestInput {
+        employee_id: employee,
+        leave_type_code: code.into(),
+        start_date: start,
+        end_date: end,
+        note: Some("synthetic note".into()),
+    }
+}
+
+fn field_codes(error: &AppError) -> Vec<(String, String)> {
+    error
+        .details
+        .iter()
+        .map(|d| (d.field.clone(), d.code.clone()))
+        .collect()
+}
+
+async fn world() -> World {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let manager = member(
+        db.migrator(),
+        db.app_user(),
+        tenant,
+        &[("manager", DataScope::Team)],
+    )
+    .await;
+    let staff = member(
+        db.migrator(),
+        db.app_user(),
+        tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let t = *tenant.tenant_id.as_uuid();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let employee = |code: &'static str, gender: &'static str, hire: &'static str| {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', $3, $4::date, $5) RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(gender)
+        .bind(hire)
+        .bind(entity)
+    };
+    let manager_employee = employee("MGR", "MALE", "2015-01-01")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let staff_employee = employee("STAFF", "MALE", "2019-01-01")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let newbie_employee = employee("NEW", "FEMALE", "2026-11-01")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    for (id, membership) in [
+        (manager_employee, manager.membership_id),
+        (staff_employee, staff.membership_id),
+    ] {
+        people::directory::seed_user_link(&mut tx, id, membership)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE employees SET manager_id = $2 WHERE tenant_id = $1 AND id IN ($3, $4)")
+        .bind(t)
+        .bind(manager_employee)
+        .bind(staff_employee)
+        .bind(newbie_employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // 2026-12-11 12:00 Riyadh.
+    let clock = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
+    ));
+    let leave = Leave::new(db.app_user().clone(), clock);
+    World {
+        db,
+        tenant,
+        leave,
+        owner,
+        hr,
+        manager,
+        staff,
+        manager_employee,
+        staff_employee,
+        newbie_employee,
+    }
+}
+
+/// Runs the worker until the queue is empty (outbox dispatch, then the decision jobs).
+async fn drain(w: &World) {
+    let mut registry = JobRegistry::new();
+    registry
+        .register_job(
+            leave::decision::DECISION_JOB,
+            leave::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    for event in [
+        approvals::REQUEST_APPROVED,
+        approvals::REQUEST_REJECTED,
+        approvals::REQUEST_CANCELLED,
+    ] {
+        registry
+            .subscribe(event, leave::decision::DECISION_JOB, Retry::UpTo(3))
+            .unwrap();
+    }
+    let worker = Worker::new(
+        w.db.app_worker().clone(),
+        registry,
+        WorkerConfig::new("leave-test"),
+    )
+    .unwrap();
+    for _ in 0..20 {
+        if worker.run_once().await.unwrap() == 0 {
+            return;
+        }
+    }
+    panic!("the queue did not drain");
+}
+
+async fn annual(w: &World, employee: Uuid, who: &Principal) -> LeaveBalance {
+    leave::balances::get(&w.leave, &caller(who), employee, None)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|b| b.leave_type_code == "annual")
+        .unwrap()
+}
+
+async fn decide(w: &World, who: &Principal, request: &LeaveRequest, decision: Decision) {
+    let engine = &w.leave.approvals;
+    let id = request.approval_request_id.unwrap();
+    let detail = approvals::requests::get(engine, &caller(&w.owner), id)
+        .await
+        .unwrap();
+    approvals::requests::decide(
+        engine,
+        &caller(who),
+        &RequestMeta::default(),
+        id,
+        &DecisionInput {
+            decision,
+            activation: detail.request.activation,
+            comment: None,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+async fn reload(w: &World, request: &LeaveRequest) -> LeaveRequest {
+    leave::requests::get(&w.leave, &caller(&w.owner), request.id)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn annual_leave_runs_through_manager_then_hr_and_deducts_the_balance() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    // Seeded on first use: 8 types, the Saudi holidays, the approvals type `leave`.
+    let types = leave::types::list(&w.leave, &caller(&w.staff))
+        .await
+        .unwrap();
+    assert_eq!(types.items.len(), 8);
+    let holidays = leave::holidays::list(&w.leave, &caller(&w.staff), 2026)
+        .await
+        .unwrap();
+    assert_eq!(
+        holidays.items.len(),
+        10,
+        "Founding + National Day + 2 × 4 Eid days"
+    );
+    // A company holiday inside the leave: Sun 13 – Sat 19 Dec = 5 working days − 1 holiday.
+    leave::holidays::create(
+        &w.leave,
+        &caller(&w.hr),
+        &meta,
+        &leave::holidays::HolidayInput {
+            holiday_date: date(2026, 12, 15),
+            code: "COMPANY_DAY".into(),
+            name_ar: "يوم الشركة".into(),
+            name_en: "Company day".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let count = leave::requests::day_count(
+        &w.leave,
+        &caller(&w.staff),
+        "annual",
+        date(2026, 12, 13),
+        date(2026, 12, 19),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (count.calendar_days, count.working_days, count.days),
+        (7, 4, 4)
+    );
+
+    // Accrual: 5 years at 21/365 per day, then 30/365 (hire 2019-01-01, today 2026-12-11).
+    let before = annual(&w, w.staff_employee, &w.staff).await;
+    let expected = leave::law::accrued_x100(
+        chrono::NaiveDate::from_ymd_opt(2019, 1, 1).unwrap(),
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        21,
+        30,
+        5,
+    );
+    assert_eq!(before.entitled_x100, expected);
+    assert_eq!((before.used_x100, before.pending_x100), (0, 0));
+
+    // The staff member asks for himself.
+    let request = leave::requests::submit(
+        &w.leave,
+        &caller(&w.staff),
+        &meta,
+        &input(None, "annual", date(2026, 12, 13), date(2026, 12, 19)),
+    )
+    .await
+    .unwrap();
+    assert_eq!((request.days, request.status), (4, LeaveStatus::Pending));
+    assert_eq!(request.employee_id, w.staff_employee);
+    assert_eq!(
+        request.pay_breakdown,
+        vec![PayTier {
+            days: 4,
+            pay_bp: 10_000
+        }]
+    );
+    assert_eq!(
+        annual(&w, w.staff_employee, &w.staff).await.pending_x100,
+        400
+    );
+
+    // Step 1 is the direct manager's own user (people directory), step 2 the HR administrator.
+    let approval_id = request.approval_request_id.unwrap();
+    let detail = approvals::requests::get(&w.leave.approvals, &caller(&w.owner), approval_id)
+        .await
+        .unwrap();
+    assert_eq!(detail.request.subject_ref, w.staff_employee);
+    assert_eq!(
+        detail.request.assignee_membership_id,
+        Some(w.manager.membership_id)
+    );
+    decide(&w, &w.manager, &request, Decision::Approve).await;
+    let detail = approvals::requests::get(&w.leave.approvals, &caller(&w.owner), approval_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail.request.assignee_role_code.as_deref(),
+        Some("hr_admin")
+    );
+    decide(&w, &w.hr, &request, Decision::Approve).await;
+
+    // Pending until the post-approval action runs.
+    assert_eq!(reload(&w, &request).await.status, LeaveStatus::Pending);
+    drain(&w).await;
+    let approved = reload(&w, &request).await;
+    assert_eq!(approved.status, LeaveStatus::Approved);
+    assert!(approved.decided_at.is_some());
+    let after = annual(&w, w.staff_employee, &w.staff).await;
+    assert_eq!((after.used_x100, after.pending_x100), (400, 0));
+    assert_eq!(after.available_x100, before.available_x100 - 400);
+
+    // The same event again: nothing is deducted twice.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    jobs::publish(
+        &mut tx,
+        DomainEvent::new(
+            approvals::REQUEST_APPROVED,
+            json!({"request_id": approval_id, "request_type_code": "leave", "module": "leave",
+                   "entity_ref": request.id, "round": 1}),
+        ),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    drain(&w).await;
+    assert_eq!(annual(&w, w.staff_employee, &w.staff).await.used_x100, 400);
+
+    // The employee sees only his own data; the manager sees his report's.
+    let own = leave::requests::list(
+        &w.leave,
+        &caller(&w.staff),
+        &Default::default(),
+        &kernel::PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(own.items.len(), 1);
+    assert!(
+        leave::balances::get(&w.leave, &caller(&w.manager), w.staff_employee, None)
+            .await
+            .is_ok()
+    );
+    let refused = leave::balances::get(&w.leave, &caller(&w.staff), w.manager_employee, None)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn labour_law_checks_refuse_what_the_law_or_the_balance_does_not_allow() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let submit = |who: &Principal, input: LeaveRequestInput| {
+        let leave = w.leave.clone();
+        let who = *who;
+        async move {
+            leave::requests::submit(&leave, &caller(&who), &RequestMeta::default(), &input).await
+        }
+    };
+    // New hire (2026-11-01): about 2.5 days earned → 5 working days is too much.
+    let error = submit(
+        &w.hr,
+        input(
+            Some(w.newbie_employee),
+            "annual",
+            date(2026, 12, 13),
+            date(2026, 12, 17),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [("leave_type_code".into(), "INSUFFICIENT_BALANCE".into())]
+    );
+    // An opening balance makes it possible.
+    leave::balances::adjust(
+        &w.leave,
+        &caller(&w.hr),
+        &meta,
+        w.newbie_employee,
+        &leave::balances::BalanceAdjustmentInput {
+            leave_type_code: "annual".into(),
+            days_x100: 500,
+        },
+    )
+    .await
+    .unwrap();
+    submit(
+        &w.hr,
+        input(
+            Some(w.newbie_employee),
+            "annual",
+            date(2026, 12, 13),
+            date(2026, 12, 17),
+        ),
+    )
+    .await
+    .unwrap();
+    // Overlap with a PENDING request.
+    let error = submit(
+        &w.hr,
+        input(
+            Some(w.newbie_employee),
+            "exam",
+            date(2026, 12, 16),
+            date(2026, 12, 16),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    // Paternity is for men; hajj needs 2 years of service and 10–15 days; marriage at most 5 days.
+    let checks = [
+        (
+            input(
+                Some(w.newbie_employee),
+                "paternity",
+                date(2027, 1, 3),
+                date(2027, 1, 3),
+            ),
+            "NOT_ELIGIBLE",
+        ),
+        (
+            input(
+                Some(w.newbie_employee),
+                "hajj",
+                date(2027, 5, 10),
+                date(2027, 5, 21),
+            ),
+            "SERVICE_TOO_SHORT",
+        ),
+        (
+            input(
+                Some(w.staff_employee),
+                "hajj",
+                date(2027, 5, 10),
+                date(2027, 5, 18),
+            ),
+            "BELOW_MIN_DAYS",
+        ),
+        (
+            input(
+                Some(w.staff_employee),
+                "marriage",
+                date(2027, 1, 3),
+                date(2027, 1, 10),
+            ),
+            "ABOVE_MAX_DAYS",
+        ),
+        (
+            input(
+                Some(w.staff_employee),
+                "annual",
+                date(2018, 12, 1),
+                date(2018, 12, 2),
+            ),
+            "BEFORE_HIRE_DATE",
+        ),
+        (
+            input(
+                Some(w.staff_employee),
+                "annual",
+                date(2027, 1, 8),
+                date(2027, 1, 9),
+            ),
+            "NO_LEAVE_DAYS",
+        ),
+    ];
+    for (request, expected) in checks {
+        let error = submit(&w.hr, request).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::ValidationFailed, "{expected}");
+        assert_eq!(field_codes(&error)[0].1, expected);
+    }
+    // Hajj once per employment: the second one is refused.
+    submit(
+        &w.hr,
+        input(
+            Some(w.staff_employee),
+            "hajj",
+            date(2027, 5, 10),
+            date(2027, 5, 21),
+        ),
+    )
+    .await
+    .unwrap();
+    let error = submit(
+        &w.hr,
+        input(
+            Some(w.staff_employee),
+            "hajj",
+            date(2028, 4, 20),
+            date(2028, 5, 1),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(field_codes(&error)[0].1, "ALREADY_TAKEN");
+    // A user without an employee record cannot ask "for myself"; an employee cannot ask for others.
+    let error = submit(
+        &w.owner,
+        input(None, "exam", date(2027, 1, 4), date(2027, 1, 4)),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(field_codes(&error)[0].1, "NOT_LINKED");
+    let error = submit(
+        &w.staff,
+        input(
+            Some(w.newbie_employee),
+            "exam",
+            date(2027, 1, 4),
+            date(2027, 1, 4),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn sick_leave_follows_the_tiers_and_rejection_releases_the_days() {
+    let w = world().await;
+    // 25 approved sick days earlier this year (history without an approval run).
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT tenant_id, $2, id, code, DATE '2026-06-01', DATE '2026-06-25', 25, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'sick'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.staff_employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let request = leave::requests::submit(
+        &w.leave,
+        &caller(&w.staff),
+        &RequestMeta::default(),
+        &input(None, "sick", date(2026, 12, 13), date(2026, 12, 22)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(request.days, 10);
+    assert_eq!(
+        request.pay_breakdown,
+        vec![
+            PayTier {
+                days: 5,
+                pay_bp: 10_000
+            },
+            PayTier {
+                days: 5,
+                pay_bp: 7_500
+            }
+        ]
+    );
+    let sick = leave::balances::get(
+        &w.leave,
+        &caller(&w.staff),
+        w.staff_employee,
+        Some(date(2026, 12, 31)),
+    )
+    .await
+    .unwrap()
+    .items
+    .into_iter()
+    .find(|b| b.leave_type_code == "sick")
+    .unwrap();
+    assert_eq!(
+        (sick.entitled_x100, sick.used_x100, sick.pending_x100),
+        (12_000, 2_500, 1_000)
+    );
+
+    // The manager rejects: REJECTED after the job, nothing used.
+    decide(&w, &w.manager, &request, Decision::Reject).await;
+    drain(&w).await;
+    assert_eq!(reload(&w, &request).await.status, LeaveStatus::Rejected);
+    assert_eq!(annual(&w, w.staff_employee, &w.staff).await.used_x100, 0);
+
+    // Another company sees nothing of it.
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    let error = leave::requests::get(&w.leave, &caller(&stranger), request.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = leave::balances::get(&w.leave, &caller(&stranger), w.staff_employee, None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}

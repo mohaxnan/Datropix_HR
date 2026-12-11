@@ -76,7 +76,32 @@ JOIN (VALUES ('owner', 'platform.company.read'), ('owner', 'platform.company.upd
              -- T-0117 people (codes in the catalog from migration 0016).
              ('owner', 'people.employee.read'), ('owner', 'people.employee.write'),
              ('hr_admin', 'people.employee.read'), ('hr_admin', 'people.employee.write'),
-             ('hr_officer', 'people.employee.read'), ('hr_officer', 'people.employee.write'))
+             ('hr_officer', 'people.employee.read'), ('hr_officer', 'people.employee.write'),
+             -- T-0113 approvals + T-0118 leave (catalog rows from migrations 0016 / 0017), as the code
+             -- registry declares them (approvals::PERMISSIONS, leave::PERMISSIONS).
+             ('owner', 'approvals.type.read'), ('owner', 'approvals.type.manage'),
+             ('owner', 'approvals.request.submit'), ('owner', 'approvals.request.submit_on_behalf'),
+             ('owner', 'approvals.request.read'), ('owner', 'approvals.request.cancel_any'),
+             ('owner', 'approvals.delegation.manage_own'), ('owner', 'approvals.delegation.manage'),
+             ('owner', 'leave.request.read'), ('owner', 'leave.request.submit'),
+             ('owner', 'leave.request.submit_on_behalf'), ('owner', 'leave.type.manage'),
+             ('hr_admin', 'approvals.type.read'), ('hr_admin', 'approvals.type.manage'),
+             ('hr_admin', 'approvals.request.submit'), ('hr_admin', 'approvals.request.submit_on_behalf'),
+             ('hr_admin', 'approvals.request.read'), ('hr_admin', 'approvals.request.cancel_any'),
+             ('hr_admin', 'approvals.delegation.manage_own'), ('hr_admin', 'approvals.delegation.manage'),
+             ('hr_admin', 'leave.request.read'), ('hr_admin', 'leave.request.submit'),
+             ('hr_admin', 'leave.request.submit_on_behalf'), ('hr_admin', 'leave.type.manage'),
+             ('hr_officer', 'approvals.type.read'), ('hr_officer', 'approvals.request.submit'),
+             ('hr_officer', 'approvals.request.submit_on_behalf'), ('hr_officer', 'approvals.request.read'),
+             ('hr_officer', 'approvals.delegation.manage_own'),
+             ('hr_officer', 'leave.request.read'), ('hr_officer', 'leave.request.submit'),
+             ('hr_officer', 'leave.request.submit_on_behalf'),
+             ('manager', 'approvals.type.read'), ('manager', 'approvals.request.submit'),
+             ('manager', 'approvals.delegation.manage_own'),
+             ('manager', 'leave.request.read'), ('manager', 'leave.request.submit'),
+             ('employee', 'approvals.type.read'), ('employee', 'approvals.request.submit'),
+             ('employee', 'approvals.delegation.manage_own'),
+             ('employee', 'leave.request.read'), ('employee', 'leave.request.submit'))
   AS g(role_code, code) ON g.role_code = r.code;
 
 -- tenant.admin = OWNER over the whole company; employee.demo = EMPLOYEE (own data only).

@@ -198,4 +198,18 @@ INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly
 SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', 48, 800000 FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date)
 SELECT tenant_id, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0118 leave (migration 0017): one type, two holidays, a balance and one approved request per employee.
+INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count,
+                         annual_days, annual_days_after, threshold_years)
+VALUES (:'tenant'::uuid, 'annual', DATE '2005-01-01', 'إجازة سنوية', 'Annual leave', 'ACCRUAL', 'WORKING', 21, 30, 5);
+INSERT INTO leave_holidays (tenant_id, holiday_date, code, name_ar, name_en)
+VALUES (:'tenant'::uuid, DATE '2026-02-22', 'FOUNDING_DAY', 'يوم التأسيس', 'Founding Day'),
+       (:'tenant'::uuid, DATE '2026-09-23', 'NATIONAL_DAY', 'اليوم الوطني', 'National Day');
+INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100, used_x100)
+SELECT tenant_id, id, 'annual', 500, 200 FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days,
+                            pay_breakdown, status, decided_at)
+SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[{"days": 2, "pay_bp": 10000}]',
+       'APPROVED', now()
+FROM employees AS e JOIN leave_types AS t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
 COMMIT;

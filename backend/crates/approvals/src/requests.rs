@@ -262,43 +262,57 @@ pub async fn submit(
     meta: &RequestMeta,
     input: &SubmitInput,
 ) -> Result<ApprovalRequest, AppError> {
-    let me = caller.principal.membership_id;
     let mut tx = engine
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    crate::require_module_access(&mut tx, caller).await?;
-    let own_subject = engine.org.subject_of_membership(&mut tx, me).await?;
+    let created = submit_in(engine, &mut tx, caller, meta, input).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// [`submit`] inside the caller's open transaction: the owning module (e.g. leave) writes its own
+/// record and the approval request atomically, then commits. Same checks, history, audit, job.
+pub async fn submit_in(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &SubmitInput,
+) -> Result<ApprovalRequest, AppError> {
+    let me = caller.principal.membership_id;
+    crate::require_module_access(tx, caller).await?;
+    let own_subject = engine.org.subject_of_membership(tx, me).await?;
     let on_behalf = input
         .subject_ref
         .is_some_and(|subject| Some(subject) != own_subject);
     let subject_ref = if on_behalf {
         let subject_ref = input.subject_ref.ok_or_else(AppError::internal)?;
-        let subject = engine.org.subject(&mut tx, subject_ref).await?;
+        let subject = engine.org.subject(tx, subject_ref).await?;
         // Permission first; an unknown subject is then a field error (no hint before the check).
-        caller.grants(&mut tx, REQUEST_SUBMIT_ON_BEHALF).await?;
+        caller.grants(tx, REQUEST_SUBMIT_ON_BEHALF).await?;
         let subject = subject
             .ok_or_else(|| AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")]))?;
         caller
-            .require_for(&mut tx, REQUEST_SUBMIT_ON_BEHALF, &Target::Subject(subject))
+            .require_for(tx, REQUEST_SUBMIT_ON_BEHALF, &Target::Subject(subject))
             .await?;
         subject_ref
     } else {
         // For yourself: holding the permission at any scope is enough (a TEAM-scoped manager
         // submits his own leave too).
-        caller.grants(&mut tx, REQUEST_SUBMIT).await?;
+        caller.grants(tx, REQUEST_SUBMIT).await?;
         own_subject
             .ok_or_else(|| AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")]))?
     };
-    let request_type = submittable_type(&mut tx, &input.request_type_code, on_behalf).await?;
+    let request_type = submittable_type(tx, &input.request_type_code, on_behalf).await?;
     let facts = facts_of(input.facts.as_ref())?;
-    let subject = engine.org.subject(&mut tx, subject_ref).await?;
+    let subject = engine.org.subject(tx, subject_ref).await?;
     let subject_membership = subject.as_ref().and_then(|subject| subject.membership_id);
     let (chain_id, chain_version, steps) =
-        select(engine, &mut tx, &request_type, subject_ref, &facts).await?;
-    let parties = engine::parties(engine, &mut tx, me, subject_ref, subject_membership).await?;
+        select(engine, tx, &request_type, subject_ref, &facts).await?;
+    let parties = engine::parties(engine, tx, me, subject_ref, subject_membership).await?;
     let first = steps.first().ok_or_else(AppError::internal)?;
-    let resolution = engine::resolve(engine, &mut tx, &parties, first).await?;
+    let resolution = engine::resolve(engine, tx, &parties, first).await?;
     let now = engine.now();
     let due = engine::due_at(first, now);
     let (member, role) = engine::split(&resolution.assignee);
@@ -321,24 +335,23 @@ pub async fn submit(
     .bind(member)
     .bind(role)
     .bind(due)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert request"))?;
     engine::insert_history(
-        &mut tx,
+        tx,
         history(id, 1, Some(1), HistoryEvent::Submit, Some(me), None),
     )
     .await?;
-    engine::after_activation(&mut tx, id, 1, 1, 1, &resolution, due).await?;
-    record(&mut tx, caller, meta, REQUEST_SUBMITTED, id, json!({
+    engine::after_activation(tx, id, 1, 1, 1, &resolution, due).await?;
+    record(tx, caller, meta, REQUEST_SUBMITTED, id, json!({
         "request_type_code": request_type.code, "chain_id": chain_id, "chain_version": chain_version,
         "on_behalf": on_behalf,
     }))
     .await?;
-    let created = engine::load(&mut tx, id, false)
+    let created = engine::load(tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
-    tx.commit().await?;
     Ok(to_api(&created))
 }
 

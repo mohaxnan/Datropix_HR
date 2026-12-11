@@ -301,6 +301,13 @@
   Write + a script file for node edits. The contract block can be generated from `dump-openapi` JSON with the
   `yaml` package (scratchpad script) and pasted as one block, leaving the rest of the file untouched.
 
+- 2026-12-11 (T-0118): permission codes MUST have 3 segments (`leave.request.read`, not `leave.read`) — the const
+  `Permission::new` panics at compile time. Splicing the contract with `yaml`'s Document API re-flows every
+  existing flow sequence (`[a, b]` → block): insert NEW blocks as TEXT at the sorted position instead (script
+  `merge-contract.mjs` in the session scratchpad). Env vars for cargo test without a shell `VAR=` prefix (refused):
+  `cargo test --config "env.TEST_DATABASE_ADMIN_URL='postgres://…:<own port>/postgres'"`. A new global table needs
+  an ADR (db catalog guard) → keep reference data per tenant (seeded on first use).
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -321,7 +328,16 @@
   `docker compose -p <own project> … up` work.
 - Data-modifying CTEs must be top-level in Postgres (no INSERT inside a nested WITH).
 
+## 6c. T-0118 Leave v1 (2026-12-11, Owner via orch)
+- Branch `task/T-0118-leave-v1`, worktree `.claude/worktrees/backend-t0118`, own Postgres container
+  `backend-t0118-pg` on 127.0.0.1:55518 (stop/remove after).
+- New crate `backend/crates/leave` (layer 3) + migration `0017_leave.sql` + `/v1/leave/*` (10 paths) +
+  `PUT /v1/people/employees/{id}/user-link` + bin `demo-seed-leave`. people got `directory.rs`: `PeopleDirectory`
+  (approvals `OrgDirectory` port, membership fallback) now used by api + worker. approvals got `submit_in` (in-tx
+  submit) and `config::ensure_builtin_type`. Worker: job `leave.request.decided` subscribed to the 3 approvals events.
+
 ## 7. Next steps (ordered)
+- T-0118 in REVIEW (claude-qa fast lane; claude-db sign-off on 0017 + registries; devops on demo + drill seed).
 - T-0109 in REVIEW (claude-security + claude-qa + Owner sign-off; claude-db sign-off on 0013 + db test registry,
   claude-qa on tests/isolation registry). If another 0013 migration merges first: renumber mine to the next free
   number (file + AREA row + card). Answer findings on task/T-0109-secrets-crate.
@@ -346,6 +362,9 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-11 — LEAVE v1 (new card T-0118): types as labour-law data, accrual from hire_date, requests through the
+  approvals engine (default chain manager → HR), outbox post-approval deduction, working days (tenant weekend +
+  seeded Saudi holidays), /v1/leave/*, demo seed; one PR, test once, push once, do not merge, reply in Arabic.
 - 2026-12-11 — T-0113 approvals: first "delta PR + stacked step 2", then (same session) Owner direction: whole
   feature end to end, ONE PR, test once at the end, keep it simple (RLS + permission checks + history); only
   /v1/approvals/* in openapi.yaml as its own block (people T-0117 edits it too); then (orch) people takes 0015, mine 0016, stacked on #265.

@@ -57,6 +57,7 @@ dependencies = [
  "http-body-util",
  "identity",
  "kernel",
+ "leave",
  "people",
  "runtime",
  "secrets",
@@ -1767,6 +1768,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "leave"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "approvals",
+ "audit",
+ "chrono",
+ "db",
+ "jobs",
+ "kernel",
+ "people",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tenancy",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2114,6 +2137,7 @@ name = "people"
 version = "0.1.0"
 dependencies = [
  "access",
+ "approvals",
  "audit",
  "chrono",
  "db",
@@ -4009,6 +4033,8 @@ dependencies = [
  "db",
  "jobs",
  "kernel",
+ "leave",
+ "people",
  "runtime",
  "tokio",
  "tracing",
