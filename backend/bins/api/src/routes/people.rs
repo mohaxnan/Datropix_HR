@@ -8,6 +8,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use kernel::PageRequest;
 use people::contracts::{Contract, ContractInput, ContractList};
+use people::directory::{UserLink, UserLinkInput};
 use people::documents::{
     ExpiringDocumentPage, IdentityDocument, IdentityDocumentInput, IdentityDocumentList,
 };
@@ -233,6 +234,32 @@ pub async fn deactivate_employee(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         people::employees::deactivate(&ctx(&state, &caller), &meta, path.employee_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/employees/{employee_id}/user-link",
+    tag = "people",
+    operation_id = "linkEmployeeUser",
+    params(EmployeePath),
+    request_body = UserLinkInput,
+    responses(
+        (status = 200, description = "The employee's own user in this company (null = none).", body = UserLink),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn link_employee_user(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeePath>,
+    ApiJson(input): ApiJson<UserLinkInput>,
+) -> Result<ApiJson<UserLink>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::directory::link_user(&ctx(&state, &caller), &meta, path.employee_id, &input)
             .await?,
     ))
 }

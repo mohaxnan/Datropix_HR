@@ -1,0 +1,453 @@
+import { addDays, daysBetween, todayCivilDate } from '@datropix/date-utils';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { asApiObject } from '@/modules/approvals/approvalsTypes';
+import type {
+  BalanceAdjustmentInput,
+  Holiday,
+  HolidayInput,
+  LeaveBalance,
+  LeaveRequest,
+  LeaveRequestInput,
+  LeaveType,
+  LeaveTypeVersionInput,
+} from '@/modules/leave/leaveTypes';
+import { LEAVE_APPROVAL_TYPE_CODE } from '@/modules/leave/leaveTypes';
+import type { Employee } from '@/modules/people/peopleTypes';
+import { type ApprovalsDb, MOCK_COLLEAGUE, MOCK_ME, submitMockRequest } from './approvalsHandlers';
+import { createPeopleDb, employeeId } from './peopleData';
+
+/**
+ * MSW handlers for the T-0118 leave API (same paths and shapes as `contracts/openapi.yaml`): types as
+ * labour-law data, accrual from the hire date, working-day count (Fri + Sat weekend, holidays), the
+ * main request rules, and — when an approvals mock is passed — the approvals request behind each leave
+ * request (its status follows the approvals decision, like the backend's outbox job). Synthetic data only.
+ */
+
+const T0 = '2026-12-01T07:00:00Z';
+const WEEKEND = [5, 6];
+const pad = (n: number) => n.toString(16).padStart(12, '0');
+const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`;
+
+export interface LeaveDb {
+  employees: Employee[];
+  /** The employee the signed-in user is linked to (null = not linked). */
+  me: string | null;
+  types: LeaveType[];
+  holidays: Holiday[];
+  requests: LeaveRequest[];
+  adjustments: Array<{ employee_id: string; leave_type_code: string; days_x100: number }>;
+  approvals?: ApprovalsDb;
+  today: string;
+  seq: number;
+}
+
+function type(code: string, name_ar: string, name_en: string, extra: Partial<LeaveType>): LeaveType {
+  return {
+    id: uuid('50000000', code.length * 7 + code.charCodeAt(0)),
+    code,
+    effective_from: '2020-01-01',
+    name_ar,
+    name_en,
+    enabled: true,
+    balance_rule: 'NONE',
+    day_count: 'WORKING',
+    annual_days: null,
+    annual_days_after: null,
+    threshold_years: null,
+    pay_tiers: null,
+    pay_bp: 10000,
+    min_days: null,
+    max_days: null,
+    once_per_employment: false,
+    min_service_days: 0,
+    gender: null,
+    ...extra,
+  };
+}
+
+export function defaultLeaveTypes(): LeaveType[] {
+  return [
+    type('ANNUAL', 'إجازة سنوية', 'Annual leave', { balance_rule: 'ACCRUAL', annual_days: 21, annual_days_after: 30, threshold_years: 5 }),
+    type('SICK', 'إجازة مرضية', 'Sick leave', {
+      balance_rule: 'SICK_TIERS',
+      day_count: 'CALENDAR',
+      pay_tiers: [
+        { days: 30, pay_bp: 10000 },
+        { days: 60, pay_bp: 7500 },
+        { days: 30, pay_bp: 0 },
+      ],
+      max_days: 120,
+    }),
+    type('MARRIAGE', 'إجازة زواج', 'Marriage leave', { max_days: 5, once_per_employment: true }),
+    type('BEREAVEMENT', 'إجازة وفاة', 'Bereavement leave', { max_days: 5 }),
+    type('PATERNITY', 'إجازة مولود', 'Paternity leave', { max_days: 3, gender: 'MALE' }),
+    type('HAJJ', 'إجازة حج', 'Hajj leave', { day_count: 'CALENDAR', min_days: 10, max_days: 15, once_per_employment: true, min_service_days: 730 }),
+    type('EXAM', 'إجازة امتحان', 'Exam leave', {}),
+    type('UNPAID', 'إجازة بدون أجر', 'Unpaid leave', { day_count: 'CALENDAR', pay_bp: 0 }),
+  ];
+}
+
+function holiday(n: number, date: string, code: string, ar: string, en: string): Holiday {
+  return { id: uuid('60000000', n), holiday_date: date, code, name_ar: ar, name_en: en };
+}
+
+export function createLeaveDb({
+  employees = createPeopleDb().employees,
+  me = employeeId(0),
+  approvals,
+  today = todayCivilDate(),
+  withRequests = true,
+}: { employees?: Employee[]; me?: string | null; approvals?: ApprovalsDb; today?: string; withRequests?: boolean } = {}): LeaveDb {
+  const db: LeaveDb = {
+    employees,
+    me,
+    types: defaultLeaveTypes(),
+    holidays: [
+      holiday(1, '2026-02-22', 'FOUNDING_DAY', 'يوم التأسيس', 'Founding Day'),
+      holiday(2, '2026-03-20', 'EID_AL_FITR', 'عيد الفطر', 'Eid al-Fitr'),
+      holiday(3, '2026-05-27', 'EID_AL_ADHA', 'عيد الأضحى', 'Eid al-Adha'),
+      holiday(4, '2026-09-23', 'NATIONAL_DAY', 'اليوم الوطني', 'National Day'),
+      holiday(5, '2027-02-22', 'FOUNDING_DAY', 'يوم التأسيس', 'Founding Day'),
+      holiday(6, '2027-09-23', 'NATIONAL_DAY', 'اليوم الوطني', 'National Day'),
+    ],
+    requests: [],
+    adjustments: [],
+    approvals,
+    today,
+    seq: 0,
+  };
+  if (approvals && !approvals.types.some((t) => t.code === LEAVE_APPROVAL_TYPE_CODE)) {
+    const typeId = uuid('10000000', 99);
+    approvals.types.push({
+      id: typeId,
+      code: LEAVE_APPROVAL_TYPE_CODE,
+      name_ar: 'طلب إجازة',
+      name_en: 'Leave request',
+      module: 'leave',
+      enabled: true,
+      submit_mode: 'BOTH',
+      created_at: T0,
+      updated_at: T0,
+    });
+    approvals.chains.push({
+      id: uuid('20000000', 99),
+      request_type_id: typeId,
+      name: 'المدير ثم الموارد البشرية',
+      priority: 100,
+      condition: null,
+      steps: [
+        { actor: 'DIRECT_MANAGER', manager_level: 1, sla_days: 3, on_timeout: 'ESCALATE' },
+        { actor: 'ROLE', role_code: 'hr_admin', sla_days: 0, on_timeout: 'ESCALATE' },
+      ],
+      active: true,
+      version: 1,
+      created_at: T0,
+      updated_at: T0,
+    });
+  }
+  if (withRequests && employees.length > 3) {
+    const month = today.slice(0, 7);
+    const day = (n: number) => `${month}-${String(n).padStart(2, '0')}`;
+    seed(db, employees[0]!.id, 'ANNUAL', day(8), day(10), 'APPROVED');
+    seed(db, employees[1]!.id, 'SICK', day(3), day(5), 'APPROVED');
+    seed(db, employees[2]!.id, 'ANNUAL', day(14), day(18), 'PENDING', MOCK_COLLEAGUE);
+    seed(db, employees[3]!.id, 'EXAM', day(21), day(21), 'APPROVED');
+  }
+  return db;
+}
+
+function seed(db: LeaveDb, employee: string, code: string, start: string, end: string, status: LeaveRequest['status'], requester?: string) {
+  const request = create(db, employee, { leave_type_code: code, start_date: start, end_date: end }, requester ?? MOCK_ME, false);
+  request.status = status;
+  if (status !== 'PENDING') request.decided_at = T0;
+  if (db.approvals && request.approval_request_id) {
+    const approval = db.approvals.requests.find((r) => r.id === request.approval_request_id);
+    if (approval && status === 'PENDING') {
+      // Waiting for me (I am the direct manager in the demo).
+      approval.assignee_membership_id = MOCK_ME;
+    } else if (approval) {
+      approval.status = status === 'APPROVED' ? 'APPROVED' : 'REJECTED';
+      approval.current_step = null;
+      approval.assignee_membership_id = null;
+      approval.decided_at = T0;
+    }
+  }
+}
+
+// --- rules ---------------------------------------------------------------------------------------
+
+class MockError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: Array<{ field: string; code: string }>;
+  constructor(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
+    super(code);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+const invalid = (field: string, code: string) => new MockError(400, 'VALIDATION_FAILED', [{ field, code }]);
+
+function dayOfWeek(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
+export function countDays(db: LeaveDb, leaveType: LeaveType, start: string, end: string) {
+  const calendar = daysBetween(start, end) + 1;
+  let working = 0;
+  for (let i = 0; i < calendar; i += 1) {
+    const date = addDays(start, i);
+    if (!WEEKEND.includes(dayOfWeek(date)) && !db.holidays.some((h) => h.holiday_date === date)) working += 1;
+  }
+  return { calendar_days: calendar, working_days: working, days: leaveType.day_count === 'WORKING' ? working : calendar };
+}
+
+function findType(db: LeaveDb, code: string): LeaveType {
+  const found = db.types.filter((t) => t.code === code).sort((a, b) => (a.effective_from < b.effective_from ? 1 : -1));
+  const current = found.find((t) => t.effective_from <= db.today) ?? found[0];
+  if (!current) throw invalid('leave_type_code', 'NOT_FOUND');
+  return current;
+}
+
+function syncStatus(db: LeaveDb, request: LeaveRequest) {
+  if (!db.approvals || !request.approval_request_id || request.status !== 'PENDING') return;
+  const approval = db.approvals.requests.find((r) => r.id === request.approval_request_id);
+  if (!approval) return;
+  const next = { APPROVED: 'APPROVED', REJECTED: 'REJECTED', CANCELLED: 'CANCELLED' } as const;
+  const status = next[approval.status as keyof typeof next];
+  if (status) {
+    request.status = status;
+    request.decided_at = approval.decided_at ?? T0;
+  }
+}
+
+function accruedX100(hire: string, asOf: string, leaveType: LeaveType): number {
+  if (asOf < hire) return 0;
+  const days = daysBetween(hire, asOf);
+  const before = Math.min(days, 5 * 365);
+  const after = Math.max(0, days - 5 * 365);
+  const base = leaveType.annual_days ?? 0;
+  const later = leaveType.annual_days_after ?? base;
+  return Math.floor(((before * base + after * later) * 100) / 365);
+}
+
+export function balancesOf(db: LeaveDb, employee: Employee, asOf = db.today): LeaveBalance[] {
+  db.requests.forEach((r) => syncStatus(db, r));
+  const sum = (code: string, status: LeaveRequest['status']) =>
+    db.requests.filter((r) => r.employee_id === employee.id && r.leave_type_code === code && r.status === status).reduce((n, r) => n + r.days * 100, 0);
+  const items: LeaveBalance[] = [];
+  for (const code of ['ANNUAL', 'SICK']) {
+    const leaveType = findType(db, code);
+    const adjustment = db.adjustments
+      .filter((a) => a.employee_id === employee.id && a.leave_type_code === code)
+      .reduce((n, a) => n + a.days_x100, 0);
+    const entitled =
+      leaveType.balance_rule === 'ACCRUAL'
+        ? accruedX100(employee.hire_date, asOf, leaveType)
+        : (leaveType.pay_tiers ?? []).reduce((n, t) => n + t.days * 100, 0);
+    const used = sum(code, 'APPROVED');
+    const pending = sum(code, 'PENDING');
+    items.push({
+      leave_type_code: code,
+      balance_rule: leaveType.balance_rule,
+      entitled_x100: entitled,
+      adjustment_x100: adjustment,
+      used_x100: used,
+      pending_x100: pending,
+      available_x100: entitled + adjustment - used - pending,
+    });
+  }
+  return items;
+}
+
+function create(db: LeaveDb, employee: string, input: LeaveRequestInput, requester: string, check = true): LeaveRequest {
+  const person = db.employees.find((e) => e.id === employee);
+  if (!person) throw new MockError(404, 'NOT_FOUND');
+  const leaveType = findType(db, input.leave_type_code);
+  if (input.end_date < input.start_date) throw invalid('end_date', 'BEFORE_START_DATE');
+  const count = countDays(db, leaveType, input.start_date, input.end_date);
+  if (check) {
+    if (person.status !== 'ACTIVE') throw invalid('employee_id', 'INACTIVE');
+    if (input.start_date < person.hire_date) throw invalid('start_date', 'BEFORE_HIRE_DATE');
+    if (leaveType.gender && leaveType.gender !== person.gender) throw invalid('leave_type_code', 'NOT_ELIGIBLE');
+    if (count.days === 0) throw invalid('end_date', 'NO_LEAVE_DAYS');
+    if (leaveType.min_days && count.days < leaveType.min_days) throw invalid('end_date', 'BELOW_MIN_DAYS');
+    if (leaveType.max_days && count.days > leaveType.max_days) throw invalid('end_date', 'ABOVE_MAX_DAYS');
+    const mine = db.requests.filter((r) => r.employee_id === employee && (r.status === 'PENDING' || r.status === 'APPROVED'));
+    if (mine.some((r) => r.start_date <= input.end_date && r.end_date >= input.start_date)) throw invalid('start_date', 'OVERLAPS');
+    if (leaveType.once_per_employment && mine.some((r) => r.leave_type_code === leaveType.code)) {
+      throw invalid('leave_type_code', 'ALREADY_TAKEN');
+    }
+    if (leaveType.balance_rule === 'ACCRUAL') {
+      const balance = balancesOf(db, person, input.start_date).find((b) => b.leave_type_code === leaveType.code);
+      if (balance && count.days * 100 > balance.available_x100) throw invalid('leave_type_code', 'INSUFFICIENT_BALANCE');
+    }
+  }
+  db.seq += 1;
+  const id = uuid('70000000', db.seq);
+  let approvalId: string | null = null;
+  if (db.approvals) {
+    const approval = submitMockRequest(
+      db.approvals,
+      requester,
+      {
+        request_type_code: LEAVE_APPROVAL_TYPE_CODE,
+        subject_ref: employee,
+        entity_ref: id,
+        facts: asApiObject({ leave_type_code: leaveType.code, days: count.days }),
+      },
+      `${db.today}T08:00:00Z`,
+    );
+    approvalId = approval.id;
+  }
+  const request: LeaveRequest = {
+    id,
+    employee_id: employee,
+    leave_type_id: leaveType.id,
+    leave_type_code: leaveType.code,
+    start_date: input.start_date,
+    end_date: input.end_date,
+    days: count.days,
+    pay_breakdown:
+      leaveType.balance_rule === 'SICK_TIERS'
+        ? [{ days: count.days, pay_bp: 10000 }]
+        : [{ days: count.days, pay_bp: leaveType.pay_bp }],
+    status: 'PENDING',
+    approval_request_id: approvalId,
+    requested_by_membership_id: requester,
+    note: input.note ?? null,
+    decided_at: null,
+    created_at: `${db.today}T08:00:00.000Z`,
+  };
+  db.requests.push(request);
+  return request;
+}
+
+// --- handlers ------------------------------------------------------------------------------------
+
+function errorBody(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
+  return HttpResponse.json({ error: { code, message: code, request_id: '0b8e6f5c-1d2a-4c3b-9e8f-7a6b5c4d3e2f', details } }, { status });
+}
+
+async function guard(run: () => Response | Promise<Response>): Promise<Response> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof MockError) return errorBody(error.status, error.code, error.details);
+    throw error;
+  }
+}
+
+export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandler[] {
+  const employee = (id: string | readonly string[] | undefined) => {
+    const found = db.employees.find((e) => e.id === id);
+    if (!found) throw new MockError(404, 'NOT_FOUND');
+    return found;
+  };
+  return [
+    http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: db.me })),
+    http.get('*/v1/leave/types', () => {
+      const codes = [...new Set(db.types.map((t) => t.code))];
+      return HttpResponse.json({ items: codes.map((code) => findType(db, code)) });
+    }),
+    http.post('*/v1/leave/types/:code/versions', ({ request, params }) =>
+      guard(async () => {
+        const current = findType(db, String(params.code));
+        const body = (await request.json()) as LeaveTypeVersionInput;
+        if (body.effective_from <= current.effective_from) throw invalid('effective_from', 'OUT_OF_RANGE');
+        db.seq += 1;
+        const created: LeaveType = {
+          ...current,
+          ...body,
+          id: uuid('50000000', 1000 + db.seq),
+          code: current.code,
+          annual_days: body.annual_days ?? null,
+          annual_days_after: body.annual_days_after ?? null,
+          threshold_years: body.threshold_years ?? null,
+          pay_tiers: body.pay_tiers ?? null,
+          min_days: body.min_days ?? null,
+          max_days: body.max_days ?? null,
+          gender: body.gender ?? null,
+        };
+        db.types.push(created);
+        return HttpResponse.json(created, { status: 201 });
+      }),
+    ),
+    http.get('*/v1/leave/employees/:id/balances', ({ params, request }) =>
+      guard(() => {
+        const person = employee(params.id);
+        const asOf = new URL(request.url).searchParams.get('as_of') ?? db.today;
+        return HttpResponse.json({ employee_id: person.id, as_of: asOf, items: balancesOf(db, person, asOf) });
+      }),
+    ),
+    http.post('*/v1/leave/employees/:id/balance-adjustments', ({ params, request }) =>
+      guard(async () => {
+        const person = employee(params.id);
+        const body = (await request.json()) as BalanceAdjustmentInput;
+        if (findType(db, body.leave_type_code).balance_rule !== 'ACCRUAL') throw invalid('leave_type_code', 'NOT_ADJUSTABLE');
+        if (body.days_x100 === 0 || Math.abs(body.days_x100) > 36600) throw invalid('days_x100', 'OUT_OF_RANGE');
+        db.adjustments.push({ employee_id: person.id, leave_type_code: body.leave_type_code, days_x100: body.days_x100 });
+        return HttpResponse.json(balancesOf(db, person).find((b) => b.leave_type_code === body.leave_type_code));
+      }),
+    ),
+    http.get('*/v1/leave/day-count', ({ request }) =>
+      guard(() => {
+        const url = new URL(request.url);
+        const leaveType = findType(db, url.searchParams.get('leave_type_code') ?? '');
+        const start = url.searchParams.get('start_date') ?? '';
+        const end = url.searchParams.get('end_date') ?? '';
+        if (end < start) throw invalid('end_date', 'BEFORE_START_DATE');
+        return HttpResponse.json({ leave_type_code: leaveType.code, day_count: leaveType.day_count, ...countDays(db, leaveType, start, end) });
+      }),
+    ),
+    http.get('*/v1/leave/requests', ({ request }) => {
+      const url = new URL(request.url);
+      db.requests.forEach((r) => syncStatus(db, r));
+      const employeeFilter = url.searchParams.get('employee_id');
+      const status = url.searchParams.get('status');
+      const items = db.requests
+        .filter((r) => (!employeeFilter || r.employee_id === employeeFilter) && (!status || r.status === status))
+        .sort((a, b) => (a.start_date < b.start_date ? 1 : -1));
+      const limit = Math.min(Number(url.searchParams.get('limit') ?? 50) || 50, 200);
+      const offset = Number(url.searchParams.get('cursor') ?? 0) || 0;
+      const has_more = offset + limit < items.length;
+      return HttpResponse.json({ items: items.slice(offset, offset + limit), page: { has_more, next_cursor: has_more ? String(offset + limit) : null } });
+    }),
+    http.get('*/v1/leave/requests/:id', ({ params }) => {
+      const found = db.requests.find((r) => r.id === params.id);
+      if (!found) return errorBody(404, 'NOT_FOUND');
+      syncStatus(db, found);
+      return HttpResponse.json(found);
+    }),
+    http.post('*/v1/leave/requests', ({ request }) =>
+      guard(async () => {
+        const body = (await request.json()) as LeaveRequestInput;
+        const target = body.employee_id ?? db.me;
+        if (!target) throw invalid('employee_id', 'NOT_LINKED');
+        return HttpResponse.json(create(db, target, body, MOCK_ME), { status: 201 });
+      }),
+    ),
+    http.get('*/v1/leave/holidays', ({ request }) => {
+      const year = new URL(request.url).searchParams.get('year') ?? '';
+      return HttpResponse.json({
+        items: db.holidays.filter((h) => h.holiday_date.startsWith(`${year}-`)).sort((a, b) => (a.holiday_date < b.holiday_date ? -1 : 1)),
+      });
+    }),
+    http.post('*/v1/leave/holidays', ({ request }) =>
+      guard(async () => {
+        const body = (await request.json()) as HolidayInput;
+        if (db.holidays.some((h) => h.holiday_date === body.holiday_date && h.code === body.code)) throw invalid('code', 'DUPLICATE');
+        db.seq += 1;
+        const created: Holiday = { id: uuid('60000000', 100 + db.seq), ...body };
+        db.holidays.push(created);
+        return HttpResponse.json(created, { status: 201 });
+      }),
+    ),
+    http.delete('*/v1/leave/holidays/:id', ({ params }) => {
+      const before = db.holidays.length;
+      db.holidays = db.holidays.filter((h) => h.id !== params.id);
+      return db.holidays.length < before ? new HttpResponse(null, { status: 204 }) : errorBody(404, 'NOT_FOUND');
+    }),
+  ];
+}

@@ -21,6 +21,13 @@
       "mine": "My requests",
       "inbox": "Approvals",
       "types": "Request types"
+    },
+    "leave": {
+      "group": "Leave",
+      "mine": "My leave",
+      "calendar": "Team calendar",
+      "balances": "Leave balances",
+      "admin": "Leave types and holidays"
     }
   },
   "language": {

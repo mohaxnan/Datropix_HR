@@ -8,6 +8,7 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
+import { LeaveApprovalDetails, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
 import { formatScalar, shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
 import type { ApprovalRequest, Decision, HistoryEntry, RequestDetail, StepSpec } from './approvalsTypes';
@@ -90,6 +91,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         actions={<StatusBadge status={request.status} />}
       />
       <Notice text={notice} />
+      {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} /> : null}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <DetailsSection request={request} typeName={typeName} />
         <PathSection detail={state.data} />

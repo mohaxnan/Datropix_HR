@@ -1,0 +1,298 @@
+//! Layer 3 `leave` (architecture/module-boundaries.md): leave types (labour-law parameters as
+//! data), public holidays, balances with accrual from the hire date, and leave requests that run
+//! through the `approvals` engine. Card T-0118, migration 0017.
+//!
+//! - [`law`] — the Saudi defaults and the pure arithmetic (accrual, day count, sick tiers);
+//! - [`types`] / [`holidays`] — the company's data (seeded from [`law`] on first use, see
+//!   [`ensure_setup`]);
+//! - [`balances`] — per employee: accrued / adjustments / used / pending / available;
+//! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
+//! - [`decision`] — the worker job that applies an approval decision (status; the balance on
+//!   APPROVED), subscribed to the approvals outbox events;
+//! - [`demo`] — synthetic demo data (local demo only).
+//!
+//! Every API service opens the caller's tenant transaction and checks its permission FIRST
+//! (scoped on the employee through the people directory), and audits every write in the same
+//! transaction. People data comes only through `people::directory`.
+
+pub mod balances;
+pub mod decision;
+pub mod demo;
+pub mod holidays;
+pub mod law;
+pub mod requests;
+pub mod types;
+
+use std::sync::Arc;
+
+use access::{Caller, DefaultRole, Permission, PermissionDef, Target};
+use approvals::Approvals;
+use approvals::chain::{OnTimeout, StepActor, StepSpec};
+use approvals::config::BuiltinType;
+use chrono::NaiveDate;
+use db::{Database, DbError, TenantTx};
+use kernel::{AppError, Clock, FieldError};
+use people::directory::{EmployeeFacts, PeopleDirectory};
+
+/// View leave types, holidays, balances and leave requests of people in scope.
+pub const LEAVE_READ: Permission = Permission::new("leave.request.read");
+/// Request leave for oneself.
+pub const REQUEST_SUBMIT: Permission = Permission::new("leave.request.submit");
+/// Request leave for another employee in scope.
+pub const REQUEST_SUBMIT_ON_BEHALF: Permission = Permission::new("leave.request.submit_on_behalf");
+/// Manage leave types, public holidays and balance adjustments.
+pub const LEAVE_MANAGE: Permission = Permission::new("leave.type.manage");
+
+const EVERYONE: &[DefaultRole] = &[
+    DefaultRole::HrAdmin,
+    DefaultRole::HrOfficer,
+    DefaultRole::Manager,
+    DefaultRole::Employee,
+];
+
+/// Every permission this crate checks, with its default roles (OWNER holds every permission). The
+/// descriptions equal the catalog rows of migration 0017.
+pub const PERMISSIONS: &[PermissionDef] = &[
+    PermissionDef {
+        permission: LEAVE_READ,
+        description: "View leave types, holidays, balances and leave requests of people in scope",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: REQUEST_SUBMIT,
+        description: "Request leave for oneself",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: REQUEST_SUBMIT_ON_BEHALF,
+        description: "Request leave for another employee in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: LEAVE_MANAGE,
+        description: "Manage leave types, public holidays and balance adjustments",
+        roles: &[DefaultRole::HrAdmin],
+    },
+];
+
+/// The approvals request type of leave requests.
+pub const APPROVAL_TYPE_CODE: &str = "leave";
+/// The module name in the approvals events.
+pub const MODULE: &str = "leave";
+
+/// The built-in approvals type with the default chain: direct manager (3 days, then escalate) →
+/// HR administrator (card T-0118 D8).
+pub fn approval_type() -> BuiltinType {
+    BuiltinType {
+        code: APPROVAL_TYPE_CODE,
+        module: MODULE,
+        name_ar: "طلب إجازة",
+        name_en: "Leave request",
+        default_steps: vec![
+            StepSpec {
+                actor: StepActor::DirectManager,
+                membership_id: None,
+                role_code: None,
+                manager_level: Some(1),
+                sla_days: 3,
+                on_timeout: OnTimeout::Escalate,
+            },
+            StepSpec {
+                actor: StepActor::Role,
+                membership_id: None,
+                role_code: Some(DefaultRole::HrAdmin.code().to_owned()),
+                manager_level: None,
+                sla_days: 0,
+                on_timeout: OnTimeout::Escalate,
+            },
+        ],
+    }
+}
+
+/// The module: database, the approvals engine (with the people directory) and the clock.
+#[derive(Clone)]
+pub struct Leave {
+    pub database: Database,
+    pub approvals: Approvals,
+}
+
+impl Leave {
+    pub fn new(database: Database, clock: Arc<dyn Clock>) -> Self {
+        Leave {
+            approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock),
+            database,
+        }
+    }
+
+    /// Today in Saudi Arabia.
+    pub fn today(&self) -> NaiveDate {
+        approvals::saudi_date(self.approvals.clock.now())
+    }
+}
+
+/// Seeds the company's leave data the first time leave is used: the default types (one version
+/// each), the Saudi public holidays and the approvals type `leave` with its default chain. Runs
+/// in the caller's transaction; concurrent first uses are safe (unique keys + ON CONFLICT).
+/// Holidays are only seeded here, so a holiday a company deleted never comes back.
+pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let present: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM leave_types WHERE tenant_id = $1)")
+            .bind(tenant)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(query_failed("check leave setup"))?;
+    if present {
+        return Ok(());
+    }
+    let (y, m, d) = law::DEFAULTS_EFFECTIVE_FROM;
+    let effective_from = NaiveDate::from_ymd_opt(y, m, d).ok_or_else(AppError::internal)?;
+    for default in law::default_types() {
+        let (annual, after, threshold) = default
+            .accrual
+            .map_or((None, None, None), |(a, b, c)| (Some(a), Some(b), Some(c)));
+        let tiers = if default.pay_tiers.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_value(default.pay_tiers).map_err(|_| AppError::internal())?)
+        };
+        sqlx::query(
+            "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, balance_rule, day_count, \
+             annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
+             once_per_employment, min_service_days, gender) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) ON CONFLICT DO NOTHING",
+        )
+        .bind(tenant)
+        .bind(default.code)
+        .bind(effective_from)
+        .bind(default.name_ar)
+        .bind(default.name_en)
+        .bind(default.balance_rule.db_value())
+        .bind(default.day_count.db_value())
+        .bind(annual)
+        .bind(after)
+        .bind(threshold)
+        .bind(tiers)
+        .bind(default.pay_bp)
+        .bind(default.min_days)
+        .bind(default.max_days)
+        .bind(default.once_per_employment)
+        .bind(default.min_service_days)
+        .bind(default.gender)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("seed leave type"))?;
+    }
+    for holiday in law::default_holidays() {
+        let (y, m, d) = holiday.date;
+        let date = NaiveDate::from_ymd_opt(y, m, d).ok_or_else(AppError::internal)?;
+        sqlx::query(
+            "INSERT INTO leave_holidays (tenant_id, holiday_date, code, name_ar, name_en) \
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+        )
+        .bind(tenant)
+        .bind(date)
+        .bind(holiday.code)
+        .bind(holiday.name_ar)
+        .bind(holiday.name_en)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("seed holiday"))?;
+    }
+    approvals::config::ensure_builtin_type(tx, &approval_type()).await
+}
+
+/// The employee (404 when unknown) and the access target to scope a check on him.
+pub(crate) async fn employee_target(
+    tx: &mut TenantTx,
+    employee_id: uuid::Uuid,
+) -> Result<Option<(EmployeeFacts, Target)>, AppError> {
+    let Some(facts) = people::directory::employee_facts(tx, employee_id).await? else {
+        return Ok(None);
+    };
+    let subject = people::directory::subject_of_employee(tx, employee_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    Ok(Some((facts, Target::Subject(subject))))
+}
+
+/// Permission `permission` on `employee_id`: 403 when the caller holds it nowhere (no hint whether
+/// the employee exists), then 404 for an unknown employee, then 403 when out of scope.
+pub(crate) async fn require_on_employee(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    permission: Permission,
+    employee_id: uuid::Uuid,
+) -> Result<EmployeeFacts, AppError> {
+    caller.grants(tx, permission).await?;
+    let (facts, target) = employee_target(tx, employee_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    caller.require_for(tx, permission, &target).await?;
+    Ok(facts)
+}
+
+/// `^[a-z][a-z0-9_]{0,30}$` (leave type codes).
+pub fn is_type_code(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 31
+        && bytes[0].is_ascii_lowercase()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+}
+
+/// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.
+pub(crate) fn query_failed(what: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
+    move |error| {
+        let error = DbError::from(error);
+        tracing::error!(
+            sqlstate = error.sqlstate().as_deref().unwrap_or("none"),
+            what,
+            "leave statement failed"
+        );
+        AppError::from(error)
+    }
+}
+
+pub(crate) fn field_error(field: impl Into<String>, code: &str) -> FieldError {
+    FieldError {
+        field: field.into(),
+        code: code.to_owned(),
+    }
+}
+
+pub(crate) fn invalid(field: &str, code: &str) -> AppError {
+    AppError::validation(vec![field_error(field, code)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permissions_are_well_formed() {
+        let registry = access::Registry::new(&[PERMISSIONS]);
+        assert_eq!(registry.problems(), Vec::<String>::new());
+        assert!(
+            PERMISSIONS
+                .iter()
+                .all(|def| def.permission.module() == "leave")
+        );
+    }
+
+    #[test]
+    fn the_default_chain_is_valid() {
+        assert!(approvals::chain::validate_steps(&approval_type().default_steps).is_ok());
+    }
+
+    #[test]
+    fn type_codes() {
+        assert!(is_type_code("annual"));
+        assert!(is_type_code("sick_2"));
+        assert!(!is_type_code("Annual"));
+        assert!(!is_type_code("1x"));
+        assert!(!is_type_code(""));
+    }
+}
