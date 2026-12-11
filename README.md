@@ -66,6 +66,27 @@ Run commands in PowerShell. Install tools once; versions are pinned by files in 
 
 Editor: any editor that honours [`.editorconfig`](.editorconfig) (UTF-8, LF, 2 spaces; 4 for Rust).
 
+## One-command demo · تجربة كاملة بأمر واحد
+
+**English.** After "Windows setup" (Git, Rust, Node 24, Docker Desktop running), from the repo root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\demo-up.ps1     # or, in Git Bash: bash scripts/demo-up.sh
+powershell -ExecutionPolicy Bypass -File scripts\demo-down.ps1   # stop + wipe (clean synthetic data next time)
+```
+
+It starts PostgreSQL + migrations, Keycloak with the Arabic login, the API and the web app, and seeds one **synthetic**
+company (two legal entities, users `tenant.admin` = owner and `employee.demo`). It prints the web address
+(default <http://localhost:5180>). Passwords are generated into `infra/docker/demo/.env` (gitignored, never printed).
+Needs about 3 GB of RAM while running (budget 6 GB). Details, ports, troubleshooting: [`infra/docker/demo/README.md`](infra/docker/demo/README.md).
+
+**عربي.** بعد تجهيز الجهاز (Git و Rust و Node 24 و Docker Desktop شغّال)، من مجلد المشروع:
+شغّل `scripts\demo-up.ps1` (أو `bash scripts/demo-up.sh`) — يشغّل قاعدة البيانات وKeycloak بصفحة دخول عربية والـAPI
+وواجهة الويب، ويضيف شركة **وهمية** فيها منشأتان ومستخدمان: `tenant.admin` (مالك الشركة) و`employee.demo` (موظف).
+يطبع رابط الواجهة (افتراضياً <http://localhost:5180>). كلمات المرور تُولَّد في الملف `infra/docker/demo/.env`
+(لا يُرفع إلى GitHub ولا تُطبع على الشاشة). أول دخول لـ`tenant.admin` يطلب إعداد رمز التحقق (تطبيق مصادقة على الجوال).
+للإيقاف ومسح البيانات: `scripts\demo-down.ps1`. يحتاج تقريباً 3 جيجابايت ذاكرة أثناء التشغيل (الحد 6).
+
 ## Run it locally
 
 From the repo root in PowerShell, after "Windows setup". Details and troubleshooting:

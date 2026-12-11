@@ -1,0 +1,144 @@
+# ONE-COMMAND LOCAL DEMO (T-0115). LOCAL ONLY: synthetic company, generated throwaway passwords, a mail catcher
+# that never delivers mail. Never staging/production (those run from infra/envs + infra/modules, KSA, ADR-0004).
+#
+#   bash scripts/demo-up.sh       # generates infra/docker/demo/.env once, starts this file, migrates, seeds, runs api + web
+#   bash scripts/demo-down.sh     # stops everything and removes the volumes (clean synthetic data next time)
+#
+# Own compose project (`datropix-demo`) and own loopback ports, so it never touches datropix-local (55432),
+# datropix-keycloak-local (58080) or the KC config-test stack (58181). Every port is a knob (DEMO_*_PORT).
+# Every password is `${VAR:?}`: a missing one stops `up` before any container starts (no default password).
+#
+# Memory budget (limits below, docs: infra/docker/demo/README.md): 256 + 256 + 128 + 1536 MiB = 2.1 GiB of
+# containers, + api (~100 MiB) + Vite dev server (~400 MiB) on the host  =>  < 3 GiB running, < 6 GiB budget.
+
+name: ${DEMO_PROJECT:-datropix-demo}
+
+services:
+  # The APP database: same image, init scripts and roles as datropix-local (infra/docker/docker-compose.yml).
+  db:
+    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DEMO_POSTGRES_PASSWORD:?run scripts/demo-up.sh (generates infra/docker/demo/.env)}
+      POSTGRES_DB: postgres
+      APP_ROLE_PASSWORD: ${DEMO_APP_ROLE_PASSWORD:?run scripts/demo-up.sh}
+      APP_DB_NAME: datropix
+    ports:
+      - "127.0.0.1:${DEMO_DB_PORT:-55440}:5432"
+    volumes:
+      - demo-pgdata:/var/lib/postgresql/data
+      - ../../../backend/crates/db/bootstrap/roles.sql:/bootstrap/roles.sql:ro
+      - ../postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./seed.sql:/demo/seed.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          psql -h 127.0.0.1 -U postgres -d datropix -tAc
+          "SELECT count(*) FROM pg_roles WHERE rolname IN ('app_definer', 'app_migrator', 'app_user', 'app_worker')"
+          | grep -qx 4
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    mem_limit: 256m
+    security_opt: [no-new-privileges:true]
+
+  # Keycloak's OWN database (ADR-0017 D6): internal network only, never published.
+  kc-db:
+    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${DEMO_KC_DB_PASSWORD:?run scripts/demo-up.sh}
+      POSTGRES_DB: keycloak
+    volumes:
+      - demo-kc-pgdata:/var/lib/postgresql/data
+    networks: [kc-db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U keycloak -d keycloak"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+    security_opt: [no-new-privileges:true]
+
+  # Mail catcher: verify-e-mail / reset mails land here, nothing is relayed (no MP_SMTP_RELAY_*).
+  mail:
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    environment:
+      MP_MAX_MESSAGES: "200"
+    networks: [kc-db, kc-front]
+    ports:
+      - "127.0.0.1:${DEMO_MAIL_PORT:-58225}:8025"
+    mem_limit: 128m
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+  # Keycloak with the PRODUCTION realm baseline (T-0104, infra/keycloak/realms) — the same files staging and
+  # production import; only the per-environment ${ENV} values below differ. start-dev = plain HTTP, no cache.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      kc-db:
+        condition: service_healthy
+      mail:
+        condition: service_started
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://kc-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${DEMO_KC_DB_PASSWORD:?run scripts/demo-up.sh}
+      # Master-realm admin: used by scripts/demo-up.sh to create the two demo users and read the client secrets.
+      KC_BOOTSTRAP_ADMIN_USERNAME: demo-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${DEMO_KC_ADMIN_PASSWORD:?run scripts/demo-up.sh}
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_PORT: "8080"
+      # Fixed public URL = the OIDC issuer the api checks (http://localhost:<port>/realms/datropix).
+      KC_HOSTNAME: http://localhost:${DEMO_KC_PORT:-58280}
+      KC_FEATURES_DISABLED: impersonation
+      # Per-environment values of infra/keycloak/realms/*.json (README there).
+      DATROPIX_API_REDIRECT_URI: http://localhost:${DEMO_WEB_PORT:-5180}/auth/callback
+      DATROPIX_WEB_ORIGIN: http://localhost:${DEMO_WEB_PORT:-5180}
+      DATROPIX_BACKCHANNEL_LOGOUT_URL: http://host.docker.internal:${DEMO_API_PORT:-58300}/v1/auth/backchannel-logout
+      DATROPIX_PLATFORM_REDIRECT_URI: http://localhost:${DEMO_WEB_PORT:-5180}/platform/auth/callback
+      DATROPIX_SMTP_HOST: mail
+      DATROPIX_SMTP_PORT: "1025"
+      DATROPIX_SMTP_FROM: no-reply@demo.datropix.invalid
+      # Plain SMTP to the local catcher only. Staging/production set STARTTLS (or SSL) + AUTH to "true".
+      DATROPIX_SMTP_SSL: "false"
+      DATROPIX_SMTP_STARTTLS: "false"
+      DATROPIX_SMTP_AUTH: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${DEMO_KC_PORT:-58280}:8080"
+    volumes:
+      - ../../keycloak/realms:/opt/keycloak/data/import:ro
+      - ../../keycloak/realms/password-blacklists:/opt/keycloak/data/password-blacklists:ro
+      # The datropix login theme (T-0095) is mounted by compose.theme.yml when web/keycloak-theme/datropix exists.
+    networks: [kc-db, kc-front]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      # First boot builds Keycloak's config: seconds on a fast machine, 10+ min on a busy laptop.
+      start_period: 1200s
+      start_interval: 5s
+    mem_limit: 1536m
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+networks:
+  kc-db:
+    internal: true
+  kc-front: {}
+
+volumes:
+  demo-pgdata:
+  demo-kc-pgdata:

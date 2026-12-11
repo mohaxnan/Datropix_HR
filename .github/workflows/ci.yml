@@ -687,6 +687,9 @@ jobs:
       - name: Keycloak dev stack checks (static + up.sh, offline)
         run: |
           node --test infra/docker/keycloak/tests/static.test.mjs
+          # T-0115: one-command local demo (infra/docker/demo, scripts/demo-*.sh): static rules + bash syntax.
+          node --test infra/docker/demo/tests/static.test.mjs
+          bash -n scripts/demo-up.sh && bash -n scripts/demo-down.sh
           # Network only for `apk add bash git` inside the throwaway container; the repo is mounted read-only.
           docker run --rm -v "$PWD/infra/docker/keycloak:/src:ro" -v "$PWD/infra/docker/keycloak/tests:/t:ro" \
             alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \

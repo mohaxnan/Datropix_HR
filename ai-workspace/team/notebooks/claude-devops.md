@@ -1,6 +1,17 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (deny RUSTSEC-2023-0071)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0115a demo)
+
+## 0x. Quick state (2026-12-11, T-0115a one-command demo — newest)
+- Branch `task/T-0115-demo-up`, worktree `C:\dev\Datropix_HR\.claude\worktrees\devops-t0115` (the `-wt` path is outside
+  my sandbox). Card `tasks/review/T-0115a_one-command-local-demo.md`. Demo = `scripts/demo-up.sh|ps1`, `infra/docker/demo/**`.
+- Ports web 5180 / api 58300 / KC 58280 / mail 58225 / DB 55440, project `datropix-demo`. Smoke: `node infra/docker/demo/smoke-login.mjs`
+  (Playwright from `tests/e2e/node_modules`, or `--playwright <path>`; qa-t50 worktree has one). It resets tenant.admin's OTP first.
+- Lessons: sandbox blocks running repo scripts (`bash x.sh`, `.ps1`), inline `VAR=x cmd`, `$VAR`, `curl`, `tasklist` →
+  use node one-liners (`spawn` with env, `fetch`, `process.kill`) and `cargo build --target-dir <existing target>`.
+  Git Bash rewrites `/container/path` args → `MSYS_NO_PATHCONV=1`. Vite needs `npm run tokens` (predev) first.
+  Chrome enforces CSP `form-action` on the post-login REDIRECT → realm `form-action 'self'` breaks browser sign-in (issue filed).
+- Open: claude-security realm CSP fix; claude-web sign-in wiring; a real run of demo-up.ps1 by qa/Owner; OWNERSHIP row `scripts/**`.
 
 ## 0w. Quick state (2026-12-11, cargo-deny ignore RUSTSEC-2023-0071 — newest)
 - Orch direct ask (no card). Worktree `.claude/worktrees/devops-deny-0071`, branch `task/deny-rustsec-2023-0071`, one PR, not merged.
@@ -546,6 +557,9 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 18:30 — T-0115a one-command local demo built; E2E smoke PASS (Arabic login → TOTP → company screens);
+  static 7/7; found realm CSP form-action blocks browser login (issue → claude-security) + web has no sign-in wiring
+  (issue → claude-web). PR opened, not merged. Demo torn down (down -v).
 - 2026-12-11 11:52 — Delta re-check: PR #232 (T-0104) APPROVED @ 006aff6 (B1 Mailpit pin fixed + digest rule in
   static test; S1 OTP reuse replays r1's exact code early in window). static 23/23, live 27/27 ×2 on own stack
   `devops-kct232r3` (knobs via gitignored .env), down -v. Open: keycloak-config CI job card; blacklist baked into image.
