@@ -102,9 +102,58 @@ does not tick password/TOTP/lockout/reset/recovery ACs (no such code here, by de
 - Not verified: idle timeout expiry in real time (the door `auth_session_touch` is claude-db's, tested there; our
   side calls it on every authenticated request); CI run (pushed once at the end, see PR).
 
+### Fix round 1 (PR #246: claude-security 7620054779, claude-qa 7620415305) — 2026-12-12
+**Owner direction (via claude-orch):** maintained libraries instead of hand-written protocol code.
+- **openidconnect 4.1.0** (MIT) now does the authorize URL, code + PKCE S256 exchange, JWKS, ID-token signature,
+  `alg` allow-list, `crit`, iss/aud/exp/nonce. Our D2.3 rules stay as verifier hooks (± 5 min skew, iat, auth_time,
+  pinned acr) plus azp / nbf / sub+sid bounds. `jws.rs` and our PKCE helper deleted. Library errors are reduced to a
+  kind (its messages quote claims). Multi-audience tokens are now refused (library default: no other audience).
+- **governor 0.10.4** (MIT/Apache) for the G2 rate limit, used directly instead of `tower_governor`: only two routes
+  are limited (one tower layer cannot target them in our single router), and tower_governor's defaults pull `tonic` +
+  axum's default features. Decision FR-D1.
+- Supply chain: `openidconnect` → `rsa` 0.9 → RUSTSEC-2023-0071 (Marvin; private-key timing, we only verify). Issue
+  `reports/issues/2026-12-12_T-0093-rsa-advisory-deny-entry.md` with the exact deny.toml entry (claude-devops +
+  claude-security sign-off) — the `supply-chain` job is red until it lands.
+
+**Findings → fixes**
+| Finding | Fix | Test |
+|---|---|---|
+| sec B1 idle bypass via Keycloak SSO | `LOGIN` without a live session of ours → `prompt=login` + `max_age=0` (login.rs `start`) | `idle_timeout_is_extended_per_request_and_enforced` (dead cookie → prompt=login, max_age=0), `sign_in_session_and_logout`, live test builds the URL with the crate |
+| sec G2 per-source throttle | `api::throttle` (20 burst, +1 / 3 s per source) on `/v1/auth/login` + `/callback` → 429 RATE_LIMITED; client IP = TCP peer, or right-most XFF entry behind `API_TRUSTED_PROXY_HOPS` proxies (ALB = 1); key table bounded (10 000) | `sign_in_routes_are_rate_limited_per_source` (4th start → 429, no login-state row), `throttle` unit tests (spoofed XFF ignored) |
+| sec m1 / QA no-store | `Cache-Control: no-store` on every `/v1/auth/*` answer (session layer) | rate-limit test asserts it on 200 and 429 |
+| sec m2 / QA m5 JWKS lock across fetch | std mutex only around cache reads/writes; the fetch runs unlocked | `keycloak_client` JWKS tests |
+| sec m3 pre-session reuse | every `start` issues a NEW pre-session value (only a server-checked callback redirect reuses it) | covered by all round trips |
+| sec m4 / QA m2 logout audit before revoke | revoke + audit row in ONE tenant transaction, revoke first (`Store::revoke_session_in`) | `sign_in_session_and_logout` (1 revoke row, none for a dead-cookie logout) |
+| QA B1 conflict | merged origin/main, T-0091 note carried into this card | — |
+| QA M1 idle extension untested | — | `idle_timeout_is_extended_per_request_and_enforced`: last_seen 2 min ago + idle end in 1 min → one GET moves it ≥ 25 min forward (fails if the touch is removed); idle passed → 401 |
+| QA m1 CSRF/Origin only on logout | — | `every_state_changing_route_needs_origin_and_csrf`: every non-GET operation of the OpenAPI document, live session cookie, missing CSRF / missing Origin / foreign Origin → 403 "refused" (28 checks) |
+| QA m3 dead-cookie logout 401 | logout without a live session → 204, cookie cleared, relogin cookie set | `sign_in_session_and_logout` |
+| QA m4 no securitySchemes | `session` (cookie) + `csrf` (header) in `components.securitySchemes` (utoipa modifier + YAML) | contract check |
+| QA m6 stale doc | `api/src/auth.rs` doc | — |
+| QA m7 Basic auth not urlencoded | oauth2 (under openidconnect) urlencodes `client_secret_basic`; the fake realm now decodes it | `keycloak_client` |
+| not done: `entity_id` of the revoke audit row | still `None`: no door returns the session id (same door ask as `2026-12-11_T-0093-logout-sid-door`) | — |
+
+Decisions: FR-D1 governor direct (above). FR-D2 no server-side "auth_time must be fresh" check for no-session logins:
+Keycloak always honours `prompt=login` (live test shows the login form), and such a check would make the KC-3 one
+restart unreachable. FR-D3 `API_TRUSTED_PROXY_HOPS` default 0, max 3; IaC must set 1 behind the ALB (issue
+`2026-12-11_T-0093-api-oidc-env-in-iac.md` updated).
+
+**Evidence (fix round)** — worktree `.claude/worktrees/backend-t0093`, own Postgres 17.6 127.0.0.1:55593, merged head:
+- `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean.
+- `cargo test --workspace --no-fail-fast` → **56 binaries, 316 passed, 0 failed, 1 ignored** (live test).
+  identity unit 19 · keycloak_client 5 · api auth_api 12 (4 new) · auth_logs 1 · api lib 12 (throttle 2 new).
+- Contract: `run generate` + `run check` → "Contract check OK: lint clean, server matches contracts/openapi.yaml,
+  client up to date". `run typecheck` NOT run locally (`openapi-fetch` not installed in this worktree) → CI.
+- Size: identity production code (crypto + id_token + jws + keycloak + login, without test modules) 1169 → 1088
+  lines; `jws.rs` (269) deleted. The PR grows overall since the review head (+1055 / −679 in backend code) because of
+  the new tests (+244), the G2 throttle (131) and the security-scheme contract.
+- Live Keycloak: see the PR comment (run at the end of this round).
+
 ## Log
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-backend: part 1 built (branch task/T-0093-identity-bff-part1), card → review; parts 2–3 open
 - 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
 - 2026-12-11 claude-orch: applied claude-qa PR #172 notes n1–n8
 - 2026-12-12 claude-orch: QA r2 (AC-S2 restored) + N5 idle-touch on #174/#175
+- 2026-12-12 claude-backend: fix round 1 on PR #246 (openidconnect + governor; sec B1/G2/m1–m4; QA B1/M1/m1–m7);
+  main merged; card stays in review

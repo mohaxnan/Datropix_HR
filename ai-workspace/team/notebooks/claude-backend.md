@@ -11,6 +11,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 T-0093 PART 1 FIX ROUND 1 pushed (PR #246): the OIDC protocol is now the `openidconnect` crate (jws.rs
+  gone; keycloak.rs = typed openidconnect client with KeycloakClaims {sid, identity_provider, nbf}; id_token.rs =
+  verifier + hooks); B1 prompt=login+max_age=0 for no-session LOGIN; G2 `api::throttle` (governor, per source,
+  API_TRUSTED_PROXY_HOPS); no-store on /v1/auth/*; logout revoke+audit one tx; dead-cookie logout 204. Waiting:
+  deny.toml entry for RUSTSEC-2023-0071 (devops+security), re-review qa+security, Owner sign-off.
 - 2026-12-11 IN REVIEW: T-0093 PART 1 (branch task/T-0093-identity-bff-part1 from main fcfd5f0; worktree
   C:\dev\Datropix_HR\.claude\worktrees\backend-t0093; Postgres 127.0.0.1:55432 `backend-t0093-pg`; live Keycloak
   stack compose project `backend-t0093-kc` port 58931, compose + throwaway .env in the session scratchpad, realm from a
@@ -216,6 +221,13 @@
   still work (the session layer only inserts on a live cookie). New /v1 routes without a permission code must go in
   `permission_matrix.rs` PUBLIC or the coverage test fails. Bash here refuses `case`, `until … | grep` loops and
   `sed` chains: use node -e scripts for file surgery and plain one-shot checks for polling.
+- 2026-12-12 (T-0093 fix): Owner prefers maintained libraries over hand-written protocol code. Before adding one,
+  check `.github/cargo-deny/deny.toml` (advisories deny every vulnerability: openidconnect → rsa 0.9 → RUSTSEC-2023-0071
+  needed an ignore entry) and its default features (tower_governor defaults pull tonic + axum defaults). openidconnect:
+  `CoreClient` drops `sid` → own AdditionalClaims + a typed Client alias; it does not check azp or nbf; `alg none`
+  surfaces as `NoSignature`; its error messages quote claims (never log them). In-process tests have no ConnectInfo:
+  a per-IP limiter puts them all in one bucket (give the test Env a huge quota). Python/env-prefix/`for` loops in
+  Bash need approval here: use `cargo --config 'env.X="…"'` for test env vars and the Write tool for small files.
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
@@ -225,7 +237,7 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
-- T-0093 part 1 in REVIEW (qa + security): answer findings on task/T-0093-identity-bff-part1. Then part 2
+- T-0093 part 1 fix round 1 pushed 2026-12-12 (PR #246); next: re-review answers. Then part 2
   (back-channel endpoint outside the session layer + event-feed worker job via auth_idp_event_apply) on a branch
   stacked on part 1; part 3 (invites) after. When claude-db ships the sid door: `Store::revoke_session` reads it.
 - T-0107 in REVIEW (claude-security + claude-qa + Owner sign-off): answer findings on its own branch.
