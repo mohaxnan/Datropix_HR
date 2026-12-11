@@ -1,0 +1,429 @@
+{
+  "common": {
+    "notSet": "Not set",
+    "next": "Next",
+    "previous": "Previous",
+    "pageN": "Page {{page}}",
+    "back": "Back",
+    "edit": "Edit",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving…",
+    "loadMore": "Show more",
+    "loadingMore": "Loading…"
+  },
+  "status": {
+    "ACTIVE": "Active",
+    "INACTIVE": "Left"
+  },
+  "gender": { "MALE": "Male", "FEMALE": "Female" },
+  "idType": { "NATIONAL_ID": "National ID", "IQAMA": "Iqama" },
+  "docType": {
+    "NATIONAL_ID": "National ID",
+    "IQAMA": "Iqama",
+    "PASSPORT": "Passport",
+    "BORDER_NUMBER": "Border number",
+    "WORK_PERMIT": "Work permit",
+    "DRIVING_LICENSE": "Driving licence",
+    "HEALTH_CERTIFICATE": "Health certificate",
+    "OTHER": "Other document"
+  },
+  "contractType": { "FIXED": "Fixed term", "INDEFINITE": "Indefinite" },
+  "eventType": {
+    "HIRE": "Hired",
+    "TRANSFER": "Transfer",
+    "POSITION_CHANGE": "Position change",
+    "MANAGER_CHANGE": "Manager change",
+    "SALARY_CHANGE": "Salary change",
+    "CONTRACT_CHANGE": "Contract change",
+    "TERMINATION": "Left the company"
+  },
+  "expiry": {
+    "expired": "Expired {{n}} days ago",
+    "expiredOne": "Expired 1 day ago",
+    "expiredToday": "Expires today",
+    "soon": "Expires in {{n}} days",
+    "soonOne": "Expires tomorrow",
+    "valid": "Valid",
+    "none": "No expiry date"
+  },
+  "list": {
+    "title": "Employees",
+    "subtitle": "Search for an employee or filter by legal entity, department or status.",
+    "add": "Add employee",
+    "import": "Import from Jisr",
+    "search": "Search",
+    "searchPlaceholder": "Name, employee number or ID number",
+    "filters": "Filter employees",
+    "legalEntity": "Legal entity",
+    "orgUnit": "Department",
+    "status": "Status",
+    "all": "All",
+    "clear": "Clear filters",
+    "caption": "Employees",
+    "col": {
+      "name": "Employee",
+      "code": "Employee no.",
+      "position": "Position",
+      "orgUnit": "Department",
+      "legalEntity": "Entity",
+      "hireDate": "Start date",
+      "status": "Status"
+    },
+    "emptyTitle": "No employees yet",
+    "empty": "Add the first employee to start your employee records.",
+    "noResultsTitle": "No matching employees",
+    "noResults": "Try another search or clear the filters.",
+    "pagination": "Employee pages"
+  },
+  "profile": {
+    "tabs": "Employee record sections",
+    "tab": {
+      "personal": "Personal",
+      "documents": "Documents",
+      "contract": "Contract",
+      "history": "History",
+      "org": "Organization"
+    },
+    "backToList": "Back to employees",
+    "notFoundTitle": "Employee not found",
+    "notFound": "The link may be old, or you may not have access to this employee.",
+    "endedOn": "Last working day: {{date}}",
+    "field": {
+      "nameAr": "Name (Arabic)",
+      "nameEn": "Name (English)",
+      "gender": "Gender",
+      "birthDate": "Date of birth",
+      "nationality": "Nationality",
+      "mobile": "Mobile",
+      "nationalId": "National ID number",
+      "iqama": "Iqama number",
+      "passport": "Passport number",
+      "iban": "IBAN",
+      "hireDate": "Start date",
+      "endDate": "Last working day",
+      "status": "Status",
+      "legalEntity": "Legal entity",
+      "orgUnit": "Department",
+      "position": "Position",
+      "manager": "Manager"
+    },
+    "docs": {
+      "caption": "Identity documents",
+      "type": "Document",
+      "number": "Number",
+      "issue": "Issued",
+      "expiry": "Expires",
+      "state": "Validity",
+      "place": "Place of issue",
+      "emptyTitle": "No documents",
+      "empty": "No identity documents are recorded for this employee."
+    },
+    "contract": {
+      "type": "Contract type",
+      "start": "Start",
+      "end": "End",
+      "probationEnd": "Probation ends",
+      "weeklyHours": "Weekly hours",
+      "basic": "Basic salary",
+      "housing": "Housing allowance",
+      "other": "Other allowances",
+      "total": "Total monthly salary",
+      "emptyTitle": "No contract",
+      "empty": "No contract is recorded for this employee yet."
+    },
+    "history": {
+      "caption": "Employment history",
+      "change": "{{field}}: from {{before}} to {{after}}",
+      "emptyTitle": "No history",
+      "empty": "No employment events are recorded for this employee."
+    },
+    "deactivate": {
+      "action": "End employment",
+      "title": "End employment of {{name}}",
+      "description": "The employee record is closed and its history kept. This cannot be undone from this screen.",
+      "endDate": "Last working day",
+      "reason": "Reason (optional)",
+      "confirm": "End employment",
+      "done": "Employment ended."
+    }
+  },
+  "form": {
+    "titleNew": "Add employee",
+    "titleEdit": "Edit {{name}}",
+    "requiredNote": "Fields marked * are required.",
+    "section": {
+      "names": "Name",
+      "personal": "Personal details",
+      "identity": "Identity and bank",
+      "job": "Job details"
+    },
+    "field": {
+      "employee_code": "Employee number",
+      "first_name_ar": "First name (Arabic)",
+      "second_name_ar": "Father's name (Arabic)",
+      "third_name_ar": "Grandfather's name (Arabic)",
+      "family_name_ar": "Family name (Arabic)",
+      "first_name_en": "First name (English)",
+      "second_name_en": "Father's name (English)",
+      "third_name_en": "Grandfather's name (English)",
+      "family_name_en": "Family name (English)",
+      "gender": "Gender",
+      "birth_date": "Date of birth",
+      "nationality": "Nationality",
+      "mobile": "Mobile",
+      "id_type": "ID type",
+      "id_number": "ID / iqama number",
+      "passport_number": "Passport number",
+      "iban": "IBAN",
+      "hire_date": "Start date",
+      "legal_entity_id": "Legal entity",
+      "org_unit_id": "Department",
+      "position_id": "Position",
+      "manager_id": "Manager"
+    },
+    "hint": {
+      "id_number": "10 digits: a national ID starts with 1, an iqama with 2.",
+      "iban": "Starts with SA followed by 22 digits.",
+      "nationality": "Three letters, e.g. SAU or EGY.",
+      "mobile": "e.g. 05XXXXXXXX"
+    },
+    "choose": "Choose…",
+    "none": "None",
+    "error": {
+      "required": "This field is required.",
+      "too_long": "This text is too long.",
+      "code": "Use digits, English letters, dashes and underscores only.",
+      "country": "A three-letter English country code.",
+      "id_length": "The ID number has 10 digits.",
+      "national_id_prefix": "A national ID number starts with 1.",
+      "iqama_prefix": "An iqama number starts with 2.",
+      "passport": "A passport number has 5 to 20 letters or digits.",
+      "iban_format": "A Saudi IBAN starts with SA followed by 22 digits.",
+      "iban_checksum": "This IBAN is not valid. Check the digits.",
+      "mobile": "A mobile number has 8 to 15 digits.",
+      "date": "This date is not valid.",
+      "birth_future": "The date of birth must be in the past.",
+      "duplicate": "Another employee already uses this value.",
+      "invalid": "This value is not accepted.",
+      "summary": "Check the marked fields before saving."
+    }
+  },
+  "org": {
+    "title": "Organization chart",
+    "subtitle": "Departments and who they report to.",
+    "tree": "Department tree",
+    "employees": "Employees: {{n}}",
+    "showEmployees": "Show employees of {{name}}",
+    "emptyTitle": "No departments yet",
+    "empty": "Departments appear here once they are added."
+  },
+  "positions": {
+    "title": "Positions",
+    "subtitle": "Approved job titles and their Saudi occupation classification (SSCO) codes.",
+    "caption": "Positions",
+    "col": {
+      "title": "Title",
+      "ssco": "SSCO code",
+      "count": "Employees"
+    },
+    "emptyTitle": "No positions yet",
+    "empty": "Positions appear here once they are added."
+  },
+  "expiring": {
+    "title": "Expiring documents",
+    "subtitle": "Identity documents that have expired or expire in the next {{days}} days.",
+    "caption": "Documents expiring soon",
+    "col": {
+      "employee": "Employee",
+      "document": "Document",
+      "expiry": "Expiry date",
+      "state": "Time left"
+    },
+    "emptyTitle": "No documents expiring soon",
+    "empty": "Every document is valid for more than {{days}} days."
+  },
+  "nationality": {
+    "common": "Common nationalities",
+    "all": "All countries"
+  },
+  "docForm": {
+    "add": "Add document",
+    "titleNew": "Add identity document",
+    "titleEdit": "Edit {{type}}",
+    "description": "Enter the details exactly as written on the document.",
+    "actions": "Actions",
+    "delete": "Delete",
+    "deleteTitle": "Delete {{type}}?",
+    "deleteDescription": "The document is removed from this employee's record. Expiry reminders for it stop.",
+    "created": "Document added.",
+    "updated": "Document saved.",
+    "deleted": "Document deleted.",
+    "field": {
+      "document_type": "Document type",
+      "number": "Document number",
+      "calendar": "Dates on the document are",
+      "issue_date": "Issue date",
+      "expiry_date": "Expiry date",
+      "issue_place": "Place of issue"
+    },
+    "calendar": { "GREGORIAN": "Gregorian", "HIJRI": "Hijri" },
+    "hint": { "hijri": "Year-month-day, e.g. 1447-09-23." },
+    "error": {
+      "number": "Use 1 to 30 English letters, digits or dashes.",
+      "hijri": "This Hijri date does not exist (year-month-day).",
+      "expiryBeforeIssue": "The expiry date is before the issue date.",
+      "duplicate": "This document is already recorded."
+    }
+  },
+  "contractForm": {
+    "add": "Add contract",
+    "edit": "Edit contract starting {{date}}",
+    "titleNew": "Add contract",
+    "titleEdit": "Edit contract",
+    "description": "Amounts are monthly, in Saudi riyals.",
+    "salary": "Monthly pay (SAR)",
+    "total": "Total monthly pay",
+    "created": "Contract added.",
+    "updated": "Contract saved.",
+    "field": {
+      "contract_type": "Contract type",
+      "start_date": "Start date",
+      "end_date": "End date",
+      "probation_end_date": "Probation ends",
+      "weekly_hours": "Weekly working hours",
+      "basic_salary": "Basic salary",
+      "housing_allowance": "Housing allowance",
+      "other_allowances": "Other allowances"
+    },
+    "hint": {
+      "hours": "1 to 72 hours.",
+      "probation": "At most 180 days after the start date."
+    },
+    "error": {
+      "beforeStart": "This date is before the start date.",
+      "probationTooLong": "Probation can last at most 180 days.",
+      "hours": "Enter a number from 1 to 72.",
+      "money": "Enter an amount, e.g. 8000 or 8000.50."
+    }
+  },
+  "orgForm": {
+    "addUnit": "Add department",
+    "addChild": "Add sub-department",
+    "addChildOf": "Add sub-department under {{name}}",
+    "editNamed": "Edit {{name}}",
+    "unitTitleNew": "Add department",
+    "unitTitleEdit": "Edit {{name}}",
+    "unitDescription": "Departments make up the organization chart. Employees are assigned to them.",
+    "unitCreated": "Department added.",
+    "unitUpdated": "Department saved.",
+    "topLevel": "None (top level)",
+    "addPosition": "Add position",
+    "positionTitleNew": "Add position",
+    "positionTitleEdit": "Edit {{name}}",
+    "positionDescription": "Job titles used on employee records and government reports.",
+    "positionCreated": "Position added.",
+    "positionUpdated": "Position saved.",
+    "field": {
+      "name_ar": "Name (Arabic)",
+      "name_en": "Name (English)",
+      "code": "Code",
+      "parent_id": "Part of",
+      "title_ar": "Title (Arabic)",
+      "title_en": "Title (English)",
+      "ssco_code": "SSCO code"
+    },
+    "hint": {
+      "code": "Optional short code, e.g. HR-01.",
+      "parent": "The department this one belongs to.",
+      "ssco": "Saudi occupation classification code, 4 to 10 digits."
+    },
+    "error": {
+      "ssco": "Enter 4 to 10 digits.",
+      "cycle": "A department cannot be placed under itself or one of its sub-departments.",
+      "duplicate": "Another department already uses this code."
+    }
+  },
+  "import": {
+    "title": "Import employees from Jisr",
+    "subtitle": "Upload the employee export from Jisr (Excel .xlsx), check the rows, then create them here.",
+    "privacy": "The file is read in your browser and is not uploaded. Only the employees you create are saved, with the same checks as the add-employee form.",
+    "step1": "1. Choose the company and the file",
+    "step2": "2. Check the columns",
+    "step3": "3. Check the rows and import",
+    "file": "Excel file (.xlsx)",
+    "hint": {
+      "entity": "Every imported employee is added to this legal entity.",
+      "file": "First sheet only, up to {{rows}} employees per file."
+    },
+    "reading": "Reading the file…",
+    "emptyTitle": "No file chosen",
+    "empty": "Choose the employee export (.xlsx) to see a preview here.",
+    "fileSummary": "{{file}}: {{rows}} rows, column titles on row {{header}}. Change a column below if it was matched wrongly.",
+    "notInFile": "Not in the file",
+    "columnN": "Column {{n}}",
+    "field": {
+      "employee_code": "Employee number",
+      "full_name_ar": "Full name (Arabic)",
+      "full_name_en": "Full name (English)",
+      "first_name_ar": "First name (Arabic)",
+      "second_name_ar": "Father's name (Arabic)",
+      "third_name_ar": "Grandfather's name (Arabic)",
+      "family_name_ar": "Family name (Arabic)",
+      "first_name_en": "First name (English)",
+      "second_name_en": "Father's name (English)",
+      "third_name_en": "Grandfather's name (English)",
+      "family_name_en": "Family name (English)",
+      "gender": "Gender",
+      "birth_date": "Date of birth",
+      "nationality": "Nationality",
+      "mobile": "Mobile",
+      "id_number": "ID / iqama number",
+      "passport_number": "Passport number",
+      "iban": "IBAN",
+      "hire_date": "Start date",
+      "org_unit": "Department",
+      "position": "Position"
+    },
+    "countReady": "Ready: {{n}}",
+    "countErrors": "Need fixing: {{n}}",
+    "countCreated": "Created: {{n}}",
+    "countFailed": "Not created: {{n}}",
+    "progress": "Creating {{done}} of {{total}}…",
+    "truncated": "Only the first {{rows}} rows are shown. Split the file to import the rest.",
+    "needEntity": "Choose the legal entity first.",
+    "noRowsTitle": "No employee rows",
+    "noRows": "The sheet has column titles but no employee rows under them.",
+    "caption": "Rows to import",
+    "col": {
+      "line": "Row",
+      "code": "Employee no.",
+      "name": "Name",
+      "id": "ID number",
+      "hireDate": "Start date",
+      "state": "Check"
+    },
+    "state": {
+      "ready": "Ready",
+      "errors": "{{n}} to fix",
+      "created": "Created",
+      "failed": "Not created"
+    },
+    "create": "Create employees ({{n}})",
+    "stop": "Stop",
+    "toList": "Go to employees",
+    "warn": {
+      "gender": "Gender not recognised — left empty.",
+      "birthDate": "Date of birth not readable — left empty.",
+      "orgUnit": "Department not found — left empty.",
+      "position": "Position not found — left empty."
+    },
+    "error": {
+      "type": "Choose an Excel file ending in .xlsx.",
+      "size": "The file is larger than 5 MB.",
+      "unreadable": "This file could not be read. Save it again as .xlsx and retry.",
+      "empty": "The first sheet of this file is empty.",
+      "duplicateInFile": "Repeated in this file."
+    }
+  }
+}

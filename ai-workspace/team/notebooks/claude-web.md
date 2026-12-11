@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-11 (T-0095 part B)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-11 (T-0117b)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -165,6 +165,27 @@
    After #25 merges: regenerate packages/api-client so `/health` 503 + `database` are typed (code already handles it).
 2. Run T-0026 against a real local API (`cargo run -p api` + `npm run dev -w @datropix/web`).
 3. Follow-ups to propose to orch: router; dark toggle; visual RTL check in a real browser; web Vitest timeout.
+
+## 7b. Session 2026-12-11 — T-0117 web (people screens), PR open
+- Built `web/src/modules/people/**` (list, profile tabs, form, deactivate, org chart, positions, expiring docs)
+  against `task/T-0117-people-core` contract; MSW mocks in `web/src/mocks/**` (tests + `vite --mode mock`).
+- Lazy i18n namespace pattern: `@datropix/i18n/people` + `usePeopleTranslation()` (keeps main chunk < 500 kB).
+- Lessons: i18n parity test forbids plural suffixes differing between ar/en → use `{{n}}` + explicit "one"
+  keys. In this harness `C:\dev\Datropix_HR-wt` blocks shell commands → use `.claude/worktrees/<name>`;
+  shell variables and `cd … &&` writes need approval → use literal paths.
+- Next: direct reports (needs backend `manager_id` filter), document/contract edit forms, nationality picker.
+
+## 7c. Session 2026-12-11 — T-0117b web (people part 2), PR open, stacked on #264
+- Card `tasks/review/T-0117b_web-people-part2.md`; worktree `.claude/worktrees/web-t0117b`, branch `task/T-0117b-web-people-part2`.
+- Built: `FormDialog` shell; Document/Contract dialogs on the profile; OrgUnit/Position dialogs; `NationalitySelect`
+  (`i18n-iso-countries`, ar+en only); `/people/import` (`jisrImport.ts` pure + `readWorkbook.ts` lazy SheetJS).
+- Patterns: import rows reuse `employeeForm.validate/toInput` (one rule set); MSW db now owns `orgUnits/positions`
+  copies so create/update work in tests + mock mode; `jisrSample.ts` builds a synthetic .xlsx in memory.
+- Lessons: SheetJS parses ANY bytes as CSV → check the ZIP signature first. npm `xlsx` is stale → install the
+  cdn.sheetjs.com tarball. callApi treats 204 (no body) as failure → wrap with `data: response.ok ? true : undefined`.
+  sr-only suffix needs `{' '}` OUTSIDE the span (again). user.upload drops files not matching `accept` → fireEvent.
+  `erasableSyntaxOnly` forbids constructor parameter properties.
+- Next: verify Jisr header words against a real anonymised export; org-unit/position delete.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only, no card claimed).

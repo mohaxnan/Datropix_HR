@@ -1,0 +1,22 @@
+/** People screen paths (one place; the app routes and every link use these). */
+export const PEOPLE_PATHS = {
+  employees: '/people/employees',
+  newEmployee: '/people/employees/new',
+  employee: (id: string) => `/people/employees/${encodeURIComponent(id)}`,
+  editEmployee: (id: string) => `/people/employees/${encodeURIComponent(id)}/edit`,
+  org: '/people/org',
+  positions: '/people/positions',
+  expiring: '/people/expiring-documents',
+  importJisr: '/people/import',
+} as const;
+
+export type EmployeeRoute = { kind: 'new' } | { kind: 'view'; id: string } | { kind: 'edit'; id: string };
+
+/** `/people/employees/<id>[/edit]` and `/people/employees/new` → which employee screen. */
+export function parseEmployeeRoute(pathname: string): EmployeeRoute | null {
+  const match = /^\/people\/employees\/([^/]+)(\/edit)?\/?$/.exec(pathname);
+  if (!match) return null;
+  const id = decodeURIComponent(match[1]!);
+  if (id === 'new' && !match[2]) return { kind: 'new' };
+  return match[2] ? { kind: 'edit', id } : { kind: 'view', id };
+}

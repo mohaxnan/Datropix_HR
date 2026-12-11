@@ -5,7 +5,8 @@
   "description": "UI strings (ar default, en) and locale helpers shared by web and mobile.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./people": "./src/people.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

@@ -4,9 +4,10 @@
 mod config;
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use config::WorkerProcessConfig;
-use jobs::{JobsError, Registry, Worker, WorkerConfig};
+use jobs::{JobOptions, JobsError, Registry, Worker, WorkerConfig};
 use runtime::config::ProcessEnv;
 use uuid::Uuid;
 
@@ -25,7 +26,7 @@ async fn main() -> ExitCode {
     let database = db::Database::connect_lazy(&config.database);
     let mut worker_config = WorkerConfig::new(format!("worker-{}", Uuid::now_v7()));
     worker_config.shutdown_grace = config.runtime.shutdown_timeout;
-    let worker = match registry()
+    let worker = match registry(&database)
         .and_then(|registry| Worker::new(database.clone(), registry, worker_config.clone()))
     {
         Ok(worker) => worker,
@@ -50,8 +51,20 @@ async fn main() -> ExitCode {
 /// The composition root: every module registers its job handlers, external writes, event
 /// subscriptions and system tasks here (architecture/module-boundaries.md: bins wire, crates own
 /// the logic). Built-in kinds (outbox dispatch, external read-back) need no registration.
-fn registry() -> Result<Registry, JobsError> {
-    Ok(Registry::new())
+fn registry(database: &db::Database) -> Result<Registry, JobsError> {
+    let mut registry = Registry::new();
+    // Approvals (T-0113): step timeouts. Until the people module exists a subject is a membership.
+    let approvals = approvals::Approvals::new(
+        database.clone(),
+        Arc::new(approvals::MembershipDirectory),
+        Arc::new(kernel::SystemClock),
+    );
+    registry.register_job(
+        approvals::STEP_TIMEOUT,
+        approvals::timeout::StepTimeoutHandler::new(approvals),
+        JobOptions::default(),
+    )?;
+    Ok(registry)
 }
 
 /// The logger is not running yet, so the only place to report is stderr.

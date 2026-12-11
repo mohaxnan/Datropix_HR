@@ -28,7 +28,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q259-1 | #259 | web auth / tests | No E2E (happy + lockout) vs local Keycloak + API for T-0095 part B | tests/e2e card (claude-qa) on the T-0104 realm stack |
 | q259-2 | #259 | web session.tsx | 401→expired check hard-codes `/v1/auth/` path prefix | compare against client baseUrl-relative path |
 | q259-3 | #259 | web AccountMenu | Keycloak account-console paths (D6) not verified vs T-0104 realm | verify live, fix paths |
+| q266-1 | #266 T-0117b | web bundle | Main chunk 489.2 / 500 kB budget — little headroom for the next screens | split a heavy shared import out of `index` before adding more (claude-web) |
+| q266-2 | #266 T-0117b | web peopleApi.ts | `createContract:(` missing space; eslint has no formatter rule so it passes | add Prettier/format check or fix by hand (claude-web) |
 | q259-4 | #259 | BFF/web auth | `ui_locales` not sent to Keycloak → English login on English browsers | BFF adds `ui_locales` from user/tenant language |
+| q265-1 | #265 | people crate | No data-scope filter (manager/team/self): any holder of people.employee.read sees every employee + decrypted IDs (card decision 8) | scope filter card before real data |
+| q264-1 | #264 | web people | Org units + positions screens are read-only (API has full CRUD) | add create/edit/delete UI |
+| q265-2 | #265 | scripts/demo-up | On a busy Docker VM kc-db's health check timed out and `compose up --wait` failed once (a second `up` succeeded) | add one retry around `compose up --wait` |
 | d265-1 | #265 | infra/docker/demo/seed.sql | comment says people codes come "from migration 0016"; it is 0015 | fix the comment |
 | d265-2 | #265 | migrations 0015 employees | `mobile` + `birth_date` stored plaintext (PII); only IDs/IBAN are ADR-0013 enc+bidx | claude-security confirms ADR-0013 scope, else enc follow-up migration |
 | d265-3 | #265 | org_units tree | cycle check is crate-only → two concurrent re-parents can create a cycle | DB trigger (recursive check) or lock the tenant's tree on re-parent |
@@ -38,6 +43,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q269-3 | #269 | approvals `decide` | deciding an already-decided request → 403 (authority before status), expected 409 | check status before authority (no hint leak: same tenant, caller can read it) |
 | q269-4 | #269 | migration 0016 | `approval_requests.chain_id`, history `to_/on_behalf_of_membership_id`, delegations `created_by_membership_id` have no composite FK | add composite FKs in a follow-up migration |
 | q269-5 | #269 | approvals spec §12 | "mirrored Jisr requests are read-only" deferred by design delta D1 | own card with the Jisr mirror |
+| d269-1 | #269 | migrations 0016 approval_* | tenant-scoped uuid columns without composite FK: `approval_requests.chain_id`, `assignee_membership_id`, `subject_membership_id`; `approval_history.on_behalf_of_membership_id`, `to_membership_id`; `approval_delegations.created_by_membership_id` (integrity only; reads stay under RLS) | follow-up migration: composite FKs `(tenant_id, col)` → `approval_chains` / `user_memberships` + FK probes |
+| d269-2 | #269 | approval_history | append-only by grants only (same as d265-4) | same refuse-trigger (UPDATE/DELETE/TRUNCATE) as audit_events, test like platform_schema.rs |
+| d269-3 | #269 | approval_requests status trigger | frozen identity omits `entity_ref`, `subject_membership_id`, `chain_id` on terminal rows (grant allows UPDATE of chain_id/steps after APPROVED) | freeze all columns except `updated_at` once status is terminal |
 
 ## Log
 - 2026-12-11 created by claude-orch.

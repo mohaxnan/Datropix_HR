@@ -1,0 +1,53 @@
+import { type ApiClient, createApiClient } from '@datropix/api-client';
+import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
+import { createPeopleHandlers } from './peopleHandlers';
+
+/**
+ * The REAL generated client with MSW handlers as its network layer (no service worker needed).
+ * A request no handler answers goes to `fallback` (the real network in the mock dev server).
+ */
+export function createMockApiClient(
+  handlers: RequestHandler[],
+  { baseUrl = 'http://api.test', fallback }: { baseUrl?: string; fallback?: (request: Request) => Promise<Response> } = {},
+): ApiClient {
+  return createApiClient({
+    baseUrl,
+    fetch: async (request: Request) => {
+      const mocked = await getResponse(handlers, request);
+      if (mocked) return mocked;
+      if (fallback) return fallback(request);
+      return HttpResponse.json(
+        { error: { code: 'NOT_FOUND', message: 'no mock', request_id: null, details: [] } },
+        { status: 404 },
+      );
+    },
+  });
+}
+
+/** `vite --mode mock`: a synthetic signed-in user + the people mock, so the screens run without the API. */
+export function createDemoApiClient(baseUrl: string): ApiClient {
+  const handlers: RequestHandler[] = [
+    http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
+    http.get('*/v1/auth/session', () =>
+      HttpResponse.json({
+        user_id: '33333333-3333-4333-8333-333333333333',
+        tenant_id: '11111111-1111-4111-8111-111111111111',
+        membership_id: '44444444-4444-4444-8444-444444444444',
+        expires_at: '2030-01-01T00:00:00Z',
+        idle_expires_at: '2030-01-01T00:00:00Z',
+        csrf_token: 'mock-csrf',
+        memberships: [
+          {
+            tenant_id: '11111111-1111-4111-8111-111111111111',
+            tenant_name_ar: 'شركة تجريبية',
+            tenant_name_en: 'Demo Co.',
+            role_codes: ['owner'],
+            mfa_required: false,
+          },
+        ],
+      }),
+    ),
+    ...createPeopleHandlers(),
+  ];
+  return createMockApiClient(handlers, { baseUrl });
+}
