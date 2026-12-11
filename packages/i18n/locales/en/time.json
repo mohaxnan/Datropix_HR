@@ -1,0 +1,387 @@
+{
+  "common": {
+    "minutes": "{{n}} min",
+    "chooseEmployee": "Choose an employee",
+    "unknownEmployee": "Employee",
+    "retry": "Try again"
+  },
+  "col": {
+    "employee": "Employee",
+    "status": "Status",
+    "in": "In",
+    "out": "Out",
+    "late": "Late",
+    "early": "Left early",
+    "firstIn": "First in",
+    "lastOut": "Last out",
+    "punches": "Punches"
+  },
+  "day": {
+    "PRESENT": "Present",
+    "ABSENT": "Absent",
+    "ON_LEAVE": "On leave",
+    "WEEKEND": "Weekend",
+    "HOLIDAY": "Public holiday",
+    "NOT_SCHEDULED": "No shift",
+    "NOT_EMPLOYED": "Not employed",
+    "late": "Late",
+    "corrected": "Corrected",
+    "missingPunch": "Missing punch"
+  },
+  "direction": {
+    "IN": "In",
+    "OUT": "Out"
+  },
+  "source": {
+    "MANUAL": "Entered by hand",
+    "IMPORT": "Device file"
+  },
+  "weekday": {
+    "1": "Mon",
+    "2": "Tue",
+    "3": "Wed",
+    "4": "Thu",
+    "5": "Fri",
+    "6": "Sat",
+    "7": "Sun"
+  },
+  "month": {
+    "prev": "Previous month",
+    "next": "Next month",
+    "this": "This month"
+  },
+  "form": {
+    "required": "This field is required.",
+    "invalid": "This value is not valid.",
+    "codeFormat": "Starts with a capital letter, then capitals, digits or _ (up to 31).",
+    "graceRange": "0 to 240 minutes.",
+    "sameTimes": "The end time equals the start time.",
+    "noWorkDays": "Choose at least one work day.",
+    "oneTime": "Enter at least the check-in or the check-out time."
+  },
+  "error": {
+    "NOT_LINKED": "Your user is not linked to an employee record, so you cannot request for yourself. Contact HR.",
+    "DUPLICATE": "This value is already recorded.",
+    "IN_THE_FUTURE": "A future day or time cannot be chosen.",
+    "PENDING_EXISTS": "A correction for this day is already waiting for approval.",
+    "OUTSIDE_EMPLOYMENT": "The day is outside the employee's employment.",
+    "OUTSIDE_WORK_DATE": "The time must be on the work day or the next day.",
+    "BEFORE_CHECK_IN": "The check-out is before the check-in.",
+    "OUT_OF_RANGE": "The value is out of the allowed range.",
+    "NOT_FOUND": "Not found — it may have been removed.",
+    "INVALID_FORMAT": "The format is not valid.",
+    "EQUALS_START_TIME": "The end time equals the start time.",
+    "INACTIVE_SHIFT": "The default shift must be active.",
+    "EMPLOYEE_OR_ORG_UNIT": "Choose an employee or a unit (one of them).",
+    "BEFORE_EFFECTIVE_FROM": "The end date is before the start date.",
+    "BEFORE_FROM": "The end date is before the start date.",
+    "TOO_LARGE": "The file is larger than allowed (1.5 million characters).",
+    "TOO_MANY_LINES": "The file has more than {{max}} lines. Split it into smaller files.",
+    "EMPTY": "The file has no punches."
+  },
+  "lineError": {
+    "MISSING_COLUMNS": "Missing columns",
+    "INVALID_EMPLOYEE_CODE": "Invalid employee code",
+    "INVALID_TIMESTAMP": "Date or time not readable",
+    "INVALID_DIRECTION": "Unknown punch type (in/out)",
+    "UNREADABLE": "Unreadable line",
+    "UNKNOWN_EMPLOYEE": "No employee with this code",
+    "FUTURE_TIMESTAMP": "Time in the future",
+    "OUT_OF_SCOPE": "Employee outside your access"
+  },
+  "shifts": {
+    "title": "Shifts",
+    "subtitle": "Working hours, grace time and work days, and who works which shift.",
+    "tab": {
+      "shifts": "Shifts",
+      "assignments": "Shift assignments"
+    },
+    "hint": "Employees without an assignment follow the default shift.",
+    "add": "Add shift",
+    "addTitle": "New shift",
+    "addDescription": "Times are Saudi time. An end before the start means the shift ends the next day.",
+    "edit": "Edit",
+    "editRow": "Edit shift {{name}}",
+    "editTitle": "Edit shift",
+    "editDescription": "Changes also apply when past days are computed.",
+    "saved": "Shift saved.",
+    "caption": "Company shifts",
+    "emptyTitle": "No shifts yet",
+    "empty": "Add a shift, or a default shift (08:00–17:00) is created on the first attendance computation.",
+    "overnight": "Ends next day",
+    "overnightHint": "The shift ends the next day.",
+    "default": "Default",
+    "active": "Active",
+    "inactive": "Inactive",
+    "col": {
+      "name": "Shift",
+      "hours": "Hours",
+      "grace": "Grace time",
+      "days": "Work days",
+      "state": "State",
+      "actions": "Actions"
+    },
+    "field": {
+      "code": "Code",
+      "codeHint": "In English, e.g. MORNING. Cannot change after saving.",
+      "name_ar": "Name in Arabic",
+      "name_en": "Name in English",
+      "start_time": "Start",
+      "end_time": "End",
+      "grace_minutes": "Grace time (minutes)",
+      "graceHint": "Late arrival or early leave within it is not counted. 0 to {{max}}.",
+      "work_days": "Work days",
+      "is_default": "Default shift",
+      "defaultHint": "For every employee without an assignment. One default per company; choosing it moves it here.",
+      "active": "Active"
+    }
+  },
+  "assign": {
+    "add": "Assign shift",
+    "addTitle": "Assign a shift",
+    "addDescription": "To one employee, or to a whole unit with its sub-units.",
+    "rule": "Priority: the employee's assignment, then their unit, then the parent unit, then the default shift; among several, the latest start wins.",
+    "filterShift": "Shift",
+    "allShifts": "All shifts",
+    "caption": "Shift assignments",
+    "emptyTitle": "No assignments",
+    "empty": "Everyone is on the default shift.",
+    "saved": "Assignment saved.",
+    "remove": "Remove",
+    "removeRow": "Remove the assignment of {{name}}",
+    "removeTitle": "Remove the assignment?",
+    "removeDescription": "{{name}} goes back to the next shift by priority, and past days are computed again.",
+    "removed": "Assignment removed.",
+    "unitTarget": "Unit: {{name}}",
+    "unknownUnit": "Unit",
+    "chooseUnit": "Choose a unit",
+    "chooseShift": "Choose a shift",
+    "kind": {
+      "employee": "Employee",
+      "unit": "Unit"
+    },
+    "col": {
+      "target": "Employee or unit",
+      "shift": "Shift",
+      "from": "From",
+      "to": "To"
+    },
+    "field": {
+      "kind": "Assign to",
+      "employee": "Employee",
+      "unit": "Unit",
+      "unitHint": "Includes its sub-units.",
+      "shift": "Shift",
+      "from": "Starts on",
+      "to": "Ends on",
+      "toHint": "Leave empty if open-ended."
+    }
+  },
+  "punches": {
+    "title": "Punches",
+    "subtitle": "Each employee's in and out punches, entry by hand, and the device file import.",
+    "tab": {
+      "list": "Punches",
+      "import": "Import file"
+    },
+    "filter": {
+      "employee": "Employee",
+      "from": "From",
+      "to": "To",
+      "rangeHint": "Up to 62 days.",
+      "show": "Show"
+    },
+    "chooseFirst": "Choose the employee first.",
+    "pickTitle": "Choose an employee",
+    "pick": "Choose the employee and the period to see their punches.",
+    "caption": "Employee punches",
+    "emptyTitle": "No punches",
+    "empty": "No punches were recorded for this employee in the chosen period.",
+    "add": "Add punch",
+    "addTitle": "Add a punch by hand",
+    "addDescription": "For punches the device missed. Punches stay on record and are never deleted; a wrong one is fixed with a correction.",
+    "saved": "Punch recorded.",
+    "col": {
+      "date": "Day",
+      "time": "Time",
+      "direction": "Type",
+      "source": "Source"
+    },
+    "field": {
+      "date": "Day",
+      "time": "Time",
+      "timeHint": "Saudi time.",
+      "direction": "Type"
+    }
+  },
+  "import": {
+    "title": "Import the punch device file",
+    "format": "A CSV or text file: on each line the employee code, then date and time, then the type (in/out), separated by a comma, semicolon or tab. A header line is optional. Times are Saudi time.",
+    "chooseFile": "Choose a file",
+    "readFailed": "The file could not be read. Try saving it as CSV.",
+    "pasteLabel": "Or paste the file content",
+    "pasteHint": "One line per punch.",
+    "previewPasted": "Preview",
+    "previewTitle": "Preview before import",
+    "previewCaption": "First lines of the file",
+    "previewNote": "This previews the first 10 lines only. On import every line is checked and refused lines are listed by number. Importing the same file again adds no duplicates.",
+    "lines": "{{n}} lines",
+    "headerFound": "has a header line",
+    "separator": {
+      "comma": "comma-separated",
+      "semicolon": "semicolon-separated",
+      "tab": "tab-separated"
+    },
+    "column": "Column {{n}}",
+    "run": "Import",
+    "importing": "Importing…",
+    "back": "Another file",
+    "again": "Import another file",
+    "result": {
+      "title": "Import result",
+      "summary": "Valid lines: {{valid}}, of which {{imported}} new punches.",
+      "imported": "New punches",
+      "duplicates": "Already recorded",
+      "errors": "Refused lines",
+      "errorsCaption": "Refused lines",
+      "line": "Line",
+      "problem": "Reason"
+    }
+  },
+  "board": {
+    "title": "Daily attendance",
+    "subtitle": "Who came, who was late, who was absent and who is on leave — for one day.",
+    "date": "Day",
+    "computedHint": "Attendance is computed once the day is over.",
+    "liveHint": "Today is still running: the punches recorded so far are shown.",
+    "unit": "Unit",
+    "allUnits": "All units",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "truncated": "Only the first 200 employees are shown.",
+    "emptyTitle": "No employees",
+    "empty": "No active employees in this selection.",
+    "bucket": {
+      "onTime": "On time",
+      "late": "Late",
+      "absent": "Absent",
+      "onLeave": "On leave",
+      "off": "Day off or no shift"
+    },
+    "all": "All",
+    "filter": "Filter by status",
+    "caption": "Attendance on {{date}}",
+    "loading": "Loading: {{loaded}} of {{total}}",
+    "someFailed": "{{n}} employees could not be loaded.",
+    "loadingCell": "Loading…",
+    "failedCell": "Could not load",
+    "notComputed": "Not computed yet",
+    "noneTitle": "Nobody in this status",
+    "none": "Choose another status or All.",
+    "liveNote": "Late and absent are computed after the day ends. This shows who has punched so far.",
+    "liveCaption": "Today's punches so far",
+    "live": {
+      "in": "Punched in",
+      "notYet": "Not yet"
+    }
+  },
+  "calendar": {
+    "title": "Attendance record",
+    "subtitle": "The month's days, each day's status and late minutes, and correction requests.",
+    "employee": "Employee",
+    "myself": "My record",
+    "notLinkedTitle": "Your user is not linked to an employee",
+    "notLinked": "Choose an employee to see their attendance, or ask HR to link your user.",
+    "caption": "Attendance calendar: {{month}}",
+    "computedTo": "Computed up to {{date}}. The running day is computed after it ends.",
+    "nothingComputed": "No day of this month is computed yet.",
+    "notComputed": "Not computed",
+    "lateBy": "Late {{n}} min",
+    "earlyBy": "Left {{n}} min early",
+    "shift": "Shift: {{name}}",
+    "correct": "Request correction",
+    "correctDay": "Request a correction for {{date}}"
+  },
+  "totals": {
+    "title": "Month totals",
+    "present_days": "Days present",
+    "absent_days": "Days absent",
+    "leave_days": "Leave days",
+    "late_days": "Days late",
+    "late_minutes": "Late minutes",
+    "early_leave_minutes": "Early-leave minutes",
+    "missing_punch_days": "Days with a missing punch",
+    "worked_hours": "Hours worked"
+  },
+  "correction": {
+    "title": "Request an attendance correction",
+    "titleFor": "Request an attendance correction for {{name}}",
+    "description": "Enter the real check-in or check-out time. The request goes to the manager, then HR; once approved it replaces that day's punch.",
+    "submit": "Send request",
+    "submitted": "The correction request was sent for approval.",
+    "field": {
+      "work_date": "Work day",
+      "check_in": "Real check-in time",
+      "check_out": "Real check-out time",
+      "timeHint": "Saudi time. Leave empty if it was right.",
+      "nextDay": "Check-out on the next day (night shift).",
+      "reason": "Reason",
+      "reasonHint": "Up to {{max}} characters. E.g. forgot to punch, device out of order."
+    },
+    "status": {
+      "PENDING": "Waiting for approval",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected",
+      "CANCELLED": "Cancelled"
+    }
+  },
+  "corrections": {
+    "title": "Correction requests",
+    "emptyTitle": "No correction requests",
+    "empty": "Pick a day in the calendar, then Request correction.",
+    "approvalView": "Approval path",
+    "approvalLink": "View the approval path: correction of {{date}}",
+    "col": {
+      "date": "Day",
+      "reason": "Reason",
+      "approval": "Approval"
+    }
+  },
+  "summary": {
+    "title": "Monthly attendance summary",
+    "subtitle": "The month's totals for each employee you can see, with CSV export.",
+    "caption": "Attendance summary: {{month}}",
+    "computedTo": "Computed up to {{date}}.",
+    "notStarted": "This month has not started yet.",
+    "export": "Export CSV",
+    "exporting": "Exporting…",
+    "emptyTitle": "No data",
+    "empty": "No employees you can see in this month.",
+    "csv": {
+      "code": "Employee code",
+      "name": "Name"
+    },
+    "col": {
+      "scheduled_days": "Work days",
+      "present_days": "Present",
+      "absent_days": "Absent",
+      "leave_days": "Leave",
+      "late_days": "Days late",
+      "late_minutes": "Late minutes",
+      "early_leave_days": "Days left early",
+      "early_leave_minutes": "Early-leave minutes",
+      "missing_punch_days": "Missing punch",
+      "worked_minutes": "Hours worked"
+    }
+  },
+  "approval": {
+    "title": "Attendance correction details",
+    "factsLine": "Attendance correction for {{date}}",
+    "unavailable": "The correction details could not be shown.",
+    "recorded": "Recorded now",
+    "loadingDay": "Loading…",
+    "requestedIn": "Requested check-in",
+    "requestedOut": "Requested check-out",
+    "openMonth": "Open the employee's attendance for this month"
+  }
+}

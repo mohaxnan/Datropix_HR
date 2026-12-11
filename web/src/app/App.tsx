@@ -59,6 +59,17 @@ const LeaveBalancesPage = lazy(() =>
 const LeaveAdminPage = lazy(() =>
   import('@/modules/leave/LeaveAdminPage').then((module) => ({ default: module.LeaveAdminPage })),
 );
+const DailyBoardPage = lazy(() =>
+  import('@/modules/time/DailyBoardPage').then((module) => ({ default: module.DailyBoardPage })),
+);
+const AttendanceCalendarPage = lazy(() =>
+  import('@/modules/time/AttendanceCalendarPage').then((module) => ({ default: module.AttendanceCalendarPage })),
+);
+const PunchesPage = lazy(() => import('@/modules/time/PunchesPage').then((module) => ({ default: module.PunchesPage })));
+const MonthlySummaryPage = lazy(() =>
+  import('@/modules/time/MonthlySummaryPage').then((module) => ({ default: module.MonthlySummaryPage })),
+);
+const ShiftsPage = lazy(() => import('@/modules/time/ShiftsPage').then((module) => ({ default: module.ShiftsPage })));
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -89,6 +100,12 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/leave/calendar': TeamCalendarPage,
   '/leave/balances': LeaveBalancesPage,
   '/admin/leave': LeaveAdminPage,
+  '/time': AttendanceCalendarPage,
+  '/time/attendance': AttendanceCalendarPage,
+  '/time/board': DailyBoardPage,
+  '/time/punches': PunchesPage,
+  '/time/summary': MonthlySummaryPage,
+  '/admin/time': ShiftsPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */

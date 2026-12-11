@@ -28,6 +28,14 @@
       "calendar": "Team calendar",
       "balances": "Leave balances",
       "admin": "Leave types and holidays"
+    },
+    "time": {
+      "group": "Attendance",
+      "mine": "My attendance",
+      "board": "Daily attendance",
+      "punches": "Punches",
+      "summary": "Monthly summary",
+      "shifts": "Shifts"
     }
   },
   "language": {

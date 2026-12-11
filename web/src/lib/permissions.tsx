@@ -52,4 +52,10 @@ export const PERMISSION = {
   leaveSubmit: 'leave.request.submit',
   leaveSubmitOnBehalf: 'leave.request.submit_on_behalf',
   leaveManage: 'leave.type.manage',
+  // Time & attendance (T-0120 contract).
+  timeAttendanceRead: 'time.attendance.read',
+  timePunchManage: 'time.punch.manage',
+  timeShiftManage: 'time.shift.manage',
+  timeCorrectionSubmit: 'time.correction.submit',
+  timeCorrectionSubmitOnBehalf: 'time.correction.submit_on_behalf',
 } as const;
