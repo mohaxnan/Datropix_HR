@@ -1,0 +1,303 @@
+import { ArrowRightIcon, CheckIcon, CircleDotIcon, CircleIcon } from 'lucide-react';
+import { type ReactNode, useId, useState } from 'react';
+import { Link } from '@/app/router';
+import { PageHeader } from '@/components/common/PageHeader';
+import { ApiFailureState, ErrorState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { cn } from '@/lib/utils';
+import { formatScalar, shortRef } from './approvalsForms';
+import { approvalsApi } from './approvalsApi';
+import type { ApprovalRequest, Decision, HistoryEntry, RequestDetail, StepSpec } from './approvalsTypes';
+import {
+  Ltr,
+  Notice,
+  NotSet,
+  OverdueBadge,
+  StatusBadge,
+  isOverdue,
+  useMemberLabel,
+  useMyMembershipId,
+  usePick,
+  useStepActorLabel,
+} from './approvalsUi';
+import { APPROVALS_PATHS } from './paths';
+import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
+import { useApprovalsTranslation } from './useApprovalsTranslation';
+
+type Dialog = { kind: 'decide'; decision: Decision } | { kind: 'cancel' } | { kind: 'resubmit' } | null;
+
+function Section({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className={cn('rounded-card border border-border bg-card p-4 sm:p-6', className)}>
+      <h2 id={id} className="mb-4 text-base font-semibold">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/** `/requests/<id>` — one request for its requester, approvers and HR: details, path, history, actions. */
+export function RequestDetailPage({ id }: { id: string }) {
+  const { t } = useApprovalsTranslation();
+  const client = useApiClient();
+  const pick = usePick();
+  const me = useMyMembershipId();
+  const { state, reload } = useApiLoad(() => approvalsApi.getRequest(client, id), [client, id]);
+  const types = useApiLoad(() => approvalsApi.listRequestTypes(client), [client]);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  if (state.status === 'loading') return <LoadingState lines={8} />;
+  if (state.status === 'failed') {
+    // Not found and not allowed look the same (do not reveal whether the request exists).
+    if (state.failure.code === 'NOT_FOUND' || state.failure.kind === 'denied') {
+      return <ErrorState code="NOT_FOUND" title={t('detail.notFound')} />;
+    }
+    return <ApiFailureState failure={state.failure} onRetry={reload} />;
+  }
+
+  const { request } = state.data;
+  const number = shortRef(request.id);
+  const type = types.state.status === 'ready' ? types.state.data.items.find((c) => c.id === request.request_type_id) : undefined;
+  const typeName = type ? pick(type.name_ar, type.name_en) : request.request_type_code;
+  const mine = !!me && request.requester_membership_id === me;
+  const total = state.data.steps.length;
+
+  function done(text: string) {
+    setDialog(null);
+    setNotice(text);
+    reload();
+  }
+
+  return (
+    <>
+      <Link href={APPROVALS_PATHS.myRequests} className="mb-2 inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline">
+        <ArrowRightIcon className="size-4 ltr:rotate-180" aria-hidden="true" />
+        {t('detail.back')}
+      </Link>
+      <PageHeader
+        title={`${typeName} · ${number}`}
+        subtitle={
+          request.status === 'IN_APPROVAL' && request.current_step
+            ? t('detail.statusLine', { current: request.current_step, total })
+            : undefined
+        }
+        actions={<StatusBadge status={request.status} />}
+      />
+      <Notice text={notice} />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <DetailsSection request={request} typeName={typeName} />
+        <PathSection detail={state.data} />
+      </div>
+      <HistorySection history={state.data.history} className="mt-6" />
+      <Actions request={request} mine={mine} onDialog={setDialog} />
+      {dialog?.kind === 'decide' ? (
+        <DecisionDialog
+          request={request}
+          decision={dialog.decision}
+          label={number}
+          onClose={() => setDialog(null)}
+          onDecided={() => done(t(`decide.decided_${dialog.decision}`))}
+        />
+      ) : null}
+      {dialog?.kind === 'cancel' ? (
+        <CancelDialog request={request} onClose={() => setDialog(null)} onCancelled={() => done(t('detail.cancelled'))} />
+      ) : null}
+      {dialog?.kind === 'resubmit' ? (
+        <ResubmitDialog request={request} onClose={() => setDialog(null)} onResubmitted={() => done(t('detail.resubmitted'))} />
+      ) : null}
+    </>
+  );
+}
+
+function DetailsSection({ request, typeName }: { request: ApprovalRequest; typeName: string }) {
+  const { t } = useApprovalsTranslation();
+  const dates = useDateFormatters();
+  const member = useMemberLabel();
+  const facts = Object.entries((request.facts ?? {}) as Record<string, unknown>);
+  const items = [
+    { label: t('detail.type'), value: typeName },
+    { label: t('detail.requester'), value: member(request.requester_membership_id) },
+    ...(request.subject_ref !== request.requester_membership_id
+      ? [{ label: t('detail.subject'), value: member(request.subject_ref) }]
+      : []),
+    { label: t('detail.submittedAt'), value: dates.instant(request.submitted_at) },
+    { label: t('detail.decidedAt'), value: request.decided_at ? dates.instant(request.decided_at) : null },
+    { label: t('detail.round'), value: request.round },
+  ];
+  return (
+    <Section title={t('detail.details')}>
+      <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
+        {items.map(({ label, value }) => (
+          <div key={label} className="flex flex-col gap-1">
+            <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+            <dd className="text-sm">{value ?? <NotSet />}</dd>
+          </div>
+        ))}
+      </dl>
+      <h3 className="mt-6 mb-2 text-sm font-semibold">{t('submit.facts')}</h3>
+      {facts.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t('detail.noFacts')}</p>
+      ) : (
+        <dl className="grid grid-cols-1 gap-x-8 gap-y-2 sm:grid-cols-2">
+          {facts.map(([name, value]) => (
+            <div key={name} className="flex flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">
+                <Ltr>{name}</Ltr>
+              </dt>
+              <dd className="text-sm">{formatScalar(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </Section>
+  );
+}
+
+function PathSection({ detail }: { detail: RequestDetail }) {
+  const { t } = useApprovalsTranslation();
+  const dates = useDateFormatters();
+  const member = useMemberLabel();
+  const actor = useStepActorLabel();
+  const { request, steps } = detail;
+  const stateOf = (n: number): 'done' | 'current' | 'upcoming' | 'none' => {
+    if (request.status === 'APPROVED') return 'done';
+    if (request.current_step && n < request.current_step) return 'done';
+    if (request.status === 'IN_APPROVAL' && n === request.current_step) return 'current';
+    return request.status === 'IN_APPROVAL' ? 'upcoming' : 'none';
+  };
+  return (
+    <Section title={t('detail.chain')}>
+      <ol className="flex flex-col gap-4">
+        {steps.map((step: StepSpec, index) => {
+          const n = index + 1;
+          const s = stateOf(n);
+          const Icon = s === 'done' ? CheckIcon : s === 'current' ? CircleDotIcon : CircleIcon;
+          const assignee =
+            s === 'current'
+              ? request.assignee_membership_id
+                ? member(request.assignee_membership_id)
+                : request.assignee_role_code
+              : null;
+          return (
+            <li key={n} aria-current={s === 'current' ? 'step' : undefined} className="flex gap-3">
+              <Icon
+                className={cn('mt-0.5 size-5 shrink-0', s === 'done' ? 'text-success-fg' : s === 'current' ? 'text-primary' : 'text-muted-foreground')}
+                aria-hidden="true"
+              />
+              <div className="flex min-w-0 flex-col gap-1">
+                <p className="text-sm font-medium">
+                  {t('detail.stepLabel', { n })} — {actor(step)}
+                  {s !== 'none' ? (
+                    <span className="text-muted-foreground">
+                      {' · '}
+                      {s === 'done' ? t('detail.stepDone') : s === 'current' ? t('detail.stepWaiting') : t('detail.stepUpcoming')}
+                    </span>
+                  ) : null}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {step.sla_days > 0 ? t('detail.stepSla', { days: step.sla_days }) : t('detail.stepNoSla')}
+                </p>
+                {s === 'current' ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {assignee ? <span>{t('detail.assignedTo', { actor: assignee })}</span> : null}
+                    {request.step_due_at ? <span>{t('detail.stepDue', { date: dates.instant(request.step_due_at) })}</span> : null}
+                    {isOverdue(request.step_due_at) ? <OverdueBadge /> : null}
+                  </div>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </Section>
+  );
+}
+
+function HistorySection({ history, className }: { history: readonly HistoryEntry[]; className?: string }) {
+  const { t } = useApprovalsTranslation();
+  const dates = useDateFormatters();
+  const member = useMemberLabel();
+  // Newest first (the API gives oldest first).
+  const rows = [...history].reverse();
+  return (
+    <Section title={t('detail.history')} className={className}>
+      <ol className="flex flex-col divide-y divide-border">
+        {rows.map((entry) => (
+          <li key={entry.id} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:gap-4">
+            <time dateTime={entry.occurred_at} className="shrink-0 text-xs text-muted-foreground sm:w-48">
+              {dates.instant(entry.occurred_at)}
+            </time>
+            <div className="flex min-w-0 flex-col gap-1 text-sm">
+              <p>
+                <span className="font-medium">{t(`history.${entry.event}`)}</span>
+                {entry.actor_membership_id || entry.event === 'SKIP' || entry.event === 'ESCALATE' ? (
+                  <> — {t('history.by', { actor: member(entry.actor_membership_id) })}</>
+                ) : null}
+                {entry.on_behalf_of_membership_id ? (
+                  <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id) })})</>
+                ) : null}
+                {entry.to_membership_id || entry.to_role_code ? (
+                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id) : entry.to_role_code })}</>
+                ) : null}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {entry.step ? `${t('history.step', { n: entry.step })} · ` : ''}
+                {t('history.round', { n: entry.round })}
+              </p>
+              {entry.comment ? <blockquote className="border-s-2 border-border ps-3 text-sm">{entry.comment}</blockquote> : null}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </Section>
+  );
+}
+
+function Actions({
+  request,
+  mine,
+  onDialog,
+}: {
+  request: ApprovalRequest;
+  mine: boolean;
+  onDialog: (dialog: Dialog) => void;
+}) {
+  const { t } = useApprovalsTranslation();
+  const open = request.status === 'IN_APPROVAL' || request.status === 'RETURNED';
+  if (!open) return null;
+  // The server checks who may decide (step actor, role pool, delegation); the requester never can.
+  const mayDecide = request.status === 'IN_APPROVAL' && !mine;
+  return (
+    <div className="mt-6 flex flex-wrap items-center gap-2">
+      {mayDecide ? (
+        <div role="group" aria-label={t('detail.yourDecision')} className="flex flex-wrap gap-2">
+          <Button type="button" onClick={() => onDialog({ kind: 'decide', decision: 'APPROVE' })}>
+            {t('decide.approve')}
+          </Button>
+          <Button type="button" variant="outline" onClick={() => onDialog({ kind: 'decide', decision: 'RETURN' })}>
+            {t('decide.return')}
+          </Button>
+          <Button type="button" variant="destructive" onClick={() => onDialog({ kind: 'decide', decision: 'REJECT' })}>
+            {t('decide.reject')}
+          </Button>
+        </div>
+      ) : null}
+      {mine && request.status === 'RETURNED' ? (
+        <Button type="button" onClick={() => onDialog({ kind: 'resubmit' })}>
+          {t('requests.resubmit')}
+        </Button>
+      ) : null}
+      {mine ? (
+        <Button type="button" variant="outline" onClick={() => onDialog({ kind: 'cancel' })}>
+          {t('detail.cancel')}
+        </Button>
+      ) : null}
+    </div>
+  );
+}

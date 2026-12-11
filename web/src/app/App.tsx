@@ -36,6 +36,19 @@ const ExpiringDocumentsPage = lazy(() =>
 const JisrImportPage = lazy(() =>
   import('@/modules/people/JisrImportPage').then((module) => ({ default: module.JisrImportPage })),
 );
+const MyRequestsPage = lazy(() =>
+  import('@/modules/approvals/MyRequestsPage').then((module) => ({ default: module.MyRequestsPage })),
+);
+const InboxPage = lazy(() => import('@/modules/approvals/InboxPage').then((module) => ({ default: module.InboxPage })));
+const RequestTypesPage = lazy(() =>
+  import('@/modules/approvals/RequestTypesPage').then((module) => ({ default: module.RequestTypesPage })),
+);
+const RequestRoutePage = lazy(() =>
+  import('@/modules/approvals/ApprovalsRoutePages').then((module) => ({ default: module.RequestRoutePage })),
+);
+const RequestTypeRoutePage = lazy(() =>
+  import('@/modules/approvals/ApprovalsRoutePages').then((module) => ({ default: module.RequestTypeRoutePage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -58,11 +71,16 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/positions': PositionsPage,
   '/people/expiring-documents': ExpiringDocumentsPage,
   '/people/import': JisrImportPage,
+  '/requests': MyRequestsPage,
+  '/approvals': InboxPage,
+  '/admin/request-types': RequestTypesPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */
 const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/people/employees/', page: EmployeeRoutePage },
+  { prefix: '/requests/', page: RequestRoutePage },
+  { prefix: '/admin/request-types/', page: RequestTypeRoutePage },
 ];
 
 /** Sign-in pages (T-0095): no app shell. `guarded` pages still need a session. */

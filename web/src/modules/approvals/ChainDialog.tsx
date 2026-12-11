@@ -1,0 +1,366 @@
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, callApi } from '@/lib/apiResult';
+import {
+  CONDITION_OPS,
+  type ChainErrors,
+  type ChainValues,
+  type ConditionOp,
+  type ConditionRow,
+  MAX_STEPS,
+  NAME_MAX,
+  type StepValues,
+  chainHasErrors,
+  chainValues,
+  moveItem,
+  newStep,
+  opTakesValue,
+  serverFieldErrors,
+  stepErrorPath,
+  validateChain,
+} from './approvalsForms';
+import { approvalsApi } from './approvalsApi';
+import { type Chain, ON_TIMEOUTS, STEP_ACTORS, type StepActor, type OnTimeout } from './approvalsTypes';
+import { CheckboxField, FormDialog } from './approvalsUi';
+import { MemberField, RoleField, useDirectory } from './pickers';
+import { useApprovalsTranslation } from './useApprovalsTranslation';
+
+const EMPTY_ERRORS: ChainErrors = { conditionRows: [], stepErrors: [] };
+
+/** Add or edit an approval path: name, priority, active, condition rows (one AND/OR level), ordered steps. */
+export function ChainDialog({
+  typeId,
+  chain,
+  existing,
+  onClose,
+  onSaved,
+}: {
+  typeId: string;
+  chain: Chain | null;
+  existing: readonly Chain[];
+  onClose: () => void;
+  onSaved: (chain: Chain) => void;
+}) {
+  const { t } = useApprovalsTranslation();
+  const client = useApiClient();
+  const { members, roles } = useDirectory();
+  const [values, setValues] = useState<ChainValues>(() => chainValues(chain, existing));
+  const [errors, setErrors] = useState<ChainErrors>(EMPTY_ERRORS);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [moved, setMoved] = useState<string | null>(null);
+
+  const update = (patch: Partial<ChainValues>) => setValues((prev) => ({ ...prev, ...patch }));
+  const setStep = (index: number, patch: Partial<StepValues>) =>
+    update({ steps: values.steps.map((step, i) => (i === index ? { ...step, ...patch } : step)) });
+
+  async function submit(): Promise<boolean> {
+    setFailure(null);
+    const { errors: found, input } = validateChain(values);
+    setErrors(found);
+    if (!input) return true;
+    setSaving(true);
+    const outcome = await callApi(() =>
+      chain ? approvalsApi.updateChain(client, chain.id, input) : approvalsApi.createChain(client, typeId, input),
+    );
+    setSaving(false);
+    if (outcome.ok) {
+      onSaved(outcome.data);
+      return false;
+    }
+    // Field errors: name / priority / steps / steps[i].<field>.
+    const top = serverFieldErrors(outcome.failure.details, ['name', 'priority', 'steps'] as const, {
+      'priority:DUPLICATE': 'approvals:chains.priorityTaken',
+      'priority:OUT_OF_RANGE': 'approvals:chains.priorityInvalid',
+      'steps:INVALID_LENGTH': 'approvals:chains.needStep',
+    });
+    const stepErrors = values.steps.map(() => ({}) as ChainErrors['stepErrors'][number]);
+    for (const detail of outcome.failure.details) {
+      const at = stepErrorPath(detail.field);
+      if (!at || !stepErrors[at.index]) continue;
+      const field = at.field === 'actor' || at.field === 'membership_id' ? 'membership_id' : at.field;
+      const key = (['membership_id', 'role_code', 'manager_level', 'sla_days'] as const).find((f) => f === field);
+      const step = values.steps[at.index]!;
+      const target = key ?? (step.actor === 'ROLE' ? 'role_code' : step.actor === 'DIRECT_MANAGER' ? 'manager_level' : 'membership_id');
+      stepErrors[at.index]![target] =
+        detail.code === 'NOT_FOUND' ? 'approvals:form.notFound' : detail.code === 'FIELDS_DO_NOT_MATCH_ACTOR' ? 'approvals:chains.actorMismatch' : 'approvals:form.invalid';
+    }
+    // A conflict on priority comes back as 409 with the field.
+    const next: ChainErrors = { ...top, conditionRows: [], stepErrors };
+    setErrors(next);
+    setFailure(outcome.failure);
+    return chainHasErrors(next);
+  }
+
+  const condition = values.condition;
+  const setRows = (rows: ConditionRow[]) => update({ condition: { kind: 'simple', join: condition.kind === 'simple' ? condition.join : 'all', rows } });
+
+  return (
+    <FormDialog
+      wide
+      title={chain ? t('chains.formTitleEdit', { name: chain.name }) : t('chains.formTitleNew')}
+      description={t('chains.appliesNew')}
+      saving={saving}
+      failure={failure}
+      hasErrors={chainHasErrors(errors)}
+      onClose={onClose}
+      onSubmit={submit}
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label={t('chains.field.name')} required error={errors.name ? t(errors.name) : undefined}>
+          {(control) => (
+            <Input {...control} name="name" maxLength={NAME_MAX} value={values.name} onChange={(e) => update({ name: e.target.value })} />
+          )}
+        </Field>
+        <Field label={t('chains.field.priority')} hint={t('chains.hint.priority')} required error={errors.priority ? t(errors.priority) : undefined}>
+          {(control) => (
+            <Input {...control} name="priority" inputMode="numeric" dir="ltr" value={values.priority} onChange={(e) => update({ priority: e.target.value })} />
+          )}
+        </Field>
+      </div>
+      <CheckboxField name="active" label={t('chains.field.active')} checked={values.active} onChange={(active) => update({ active })} />
+
+      <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
+        <legend className="px-1 text-sm font-semibold">{t('chains.condition')}</legend>
+        {condition.kind === 'complex' ? (
+          <>
+            <InlineMessage tone="info">{t('chains.complexCondition')}</InlineMessage>
+            <pre dir="ltr" className="overflow-x-auto rounded-input bg-muted p-3 text-xs">
+              {JSON.stringify(condition.raw, null, 2)}
+            </pre>
+            <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => update({ condition: { kind: 'simple', join: 'all', rows: [] } })}>
+              {t('chains.clearCondition')}
+            </Button>
+          </>
+        ) : (
+          <>
+            {condition.rows.length === 0 ? <p className="text-sm text-muted-foreground">{t('chains.noCondition')}</p> : null}
+            {condition.rows.length > 1 ? (
+              <Field label={t('chains.join')}>
+                {(control) => (
+                  <Select
+                    {...control}
+                    name="join"
+                    value={condition.join}
+                    onChange={(e) => update({ condition: { ...condition, join: e.target.value as 'all' | 'any' } })}
+                  >
+                    <option value="all">{t('chains.joinAll')}</option>
+                    <option value="any">{t('chains.joinAny')}</option>
+                  </Select>
+                )}
+              </Field>
+            ) : null}
+            {condition.rows.map((row, index) => (
+              <ConditionRowEditor
+                key={index}
+                n={index + 1}
+                row={row}
+                errors={errors.conditionRows[index]}
+                onChange={(patch) => setRows(condition.rows.map((r, i) => (i === index ? { ...r, ...patch } : r)))}
+                onRemove={() => setRows(condition.rows.filter((_, i) => i !== index))}
+              />
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={() => setRows([...condition.rows, { field: 'request.', op: 'eq', value: '' }])}
+            >
+              <PlusIcon aria-hidden="true" />
+              {t('chains.addCondition')}
+            </Button>
+          </>
+        )}
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
+        <legend className="px-1 text-sm font-semibold">{t('chains.steps')}</legend>
+        {errors.steps ? (
+          <p className="text-xs font-medium text-danger-fg" role="alert">
+            {t(errors.steps)}
+          </p>
+        ) : null}
+        <div role="status" aria-live="polite" className="sr-only">
+          {moved}
+        </div>
+        <ol className="flex flex-col gap-3">
+          {values.steps.map((step, index) => (
+            <li key={index}>
+              <StepEditor
+                n={index + 1}
+                step={step}
+                total={values.steps.length}
+                errors={errors.stepErrors[index]}
+                members={members}
+                roles={roles}
+                onChange={(patch) => setStep(index, patch)}
+                onMove={(delta) => {
+                  update({ steps: moveItem(values.steps, index, delta) });
+                  setErrors((prev) => ({ ...prev, stepErrors: moveItem(prev.stepErrors, index, delta) }));
+                  setMoved(t('chains.moved', { n: index + 1 + delta }));
+                }}
+                onRemove={() => {
+                  update({ steps: values.steps.filter((_, i) => i !== index) });
+                  setErrors((prev) => ({ ...prev, stepErrors: prev.stepErrors.filter((_, i) => i !== index) }));
+                }}
+              />
+            </li>
+          ))}
+        </ol>
+        {values.steps.length < MAX_STEPS ? (
+          <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => update({ steps: [...values.steps, newStep()] })}>
+            <PlusIcon aria-hidden="true" />
+            {t('chains.addStep')}
+          </Button>
+        ) : null}
+      </fieldset>
+    </FormDialog>
+  );
+}
+
+function ConditionRowEditor({
+  n,
+  row,
+  errors,
+  onChange,
+  onRemove,
+}: {
+  n: number;
+  row: ConditionRow;
+  errors?: { field?: string; value?: string };
+  onChange: (patch: Partial<ConditionRow>) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useApprovalsTranslation();
+  return (
+    <fieldset className="flex flex-col gap-2 rounded-input border border-border p-3">
+      <legend className="px-1 text-xs font-medium text-muted-foreground">{t('chains.conditionRow', { n })}</legend>
+      <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-3">
+      <Field label={t('chains.conditionField')} hint={n === 1 ? t('chains.conditionFieldHint') : undefined} error={errors?.field ? t(errors.field) : undefined}>
+        {(control) => <Input {...control} name={`condition-field-${n}`} dir="ltr" autoComplete="off" value={row.field} onChange={(e) => onChange({ field: e.target.value })} />}
+      </Field>
+      <Field label={t('chains.conditionOp')}>
+        {(control) => (
+          <Select {...control} name={`condition-op-${n}`} value={row.op} onChange={(e) => onChange({ op: e.target.value as ConditionOp })}>
+            {CONDITION_OPS.map((op) => (
+              <option key={op} value={op}>
+                {t(`chains.op.${op}`)}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {opTakesValue(row.op) ? (
+        <Field label={t('chains.conditionValue')} hint={n === 1 ? t('chains.conditionValueHint') : undefined} error={errors?.value ? t(errors.value) : undefined}>
+          {(control) => <Input {...control} name={`condition-value-${n}`} autoComplete="off" value={row.value} onChange={(e) => onChange({ value: e.target.value })} />}
+        </Field>
+      ) : null}
+      </div>
+      <Button type="button" variant="ghost" size="sm" className="self-end" aria-label={t('chains.removeCondition', { n })} onClick={onRemove}>
+        <Trash2Icon aria-hidden="true" />
+      </Button>
+    </fieldset>
+  );
+}
+
+function StepEditor({
+  n,
+  step,
+  total,
+  errors,
+  members,
+  roles,
+  onChange,
+  onMove,
+  onRemove,
+}: {
+  n: number;
+  step: StepValues;
+  total: number;
+  errors?: ChainErrors['stepErrors'][number];
+  members: Parameters<typeof MemberField>[0]['members'];
+  roles: Parameters<typeof RoleField>[0]['roles'];
+  onChange: (patch: Partial<StepValues>) => void;
+  onMove: (delta: -1 | 1) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useApprovalsTranslation();
+  const error = (field: keyof NonNullable<typeof errors>) => (errors?.[field] ? t(errors[field]!) : undefined);
+  return (
+    <fieldset className="flex flex-col gap-3 rounded-input border border-border p-3">
+      <legend className="px-1 text-sm font-medium">{t('chains.step', { n })}</legend>
+      <div className="flex flex-wrap justify-end gap-1">
+        {/* Vertical arrows: earlier / later step — not mirrored in RTL (ux/05 §2). */}
+        <Button type="button" variant="ghost" size="icon" aria-label={t('chains.moveUp', { n })} disabled={n === 1} onClick={() => onMove(-1)}>
+          <ArrowUpIcon aria-hidden="true" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon" aria-label={t('chains.moveDown', { n })} disabled={n === total} onClick={() => onMove(1)}>
+          <ArrowDownIcon aria-hidden="true" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon" aria-label={t('chains.removeStep', { n })} disabled={total === 1} onClick={onRemove}>
+          <Trash2Icon aria-hidden="true" />
+        </Button>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label={t('chains.stepActor')}>
+          {(control) => (
+            <Select {...control} name={`step-actor-${n}`} value={step.actor} onChange={(e) => onChange({ actor: e.target.value as StepActor })}>
+              {STEP_ACTORS.map((actor) => (
+                <option key={actor} value={actor}>
+                  {t(`actor.${actor}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        {step.actor === 'DIRECT_MANAGER' ? (
+          <Field label={t('chains.managerLevel')} error={error('manager_level')}>
+            {(control) => (
+              <Select {...control} name={`step-level-${n}`} value={step.manager_level} onChange={(e) => onChange({ manager_level: e.target.value })}>
+                {['1', '2', '3'].map((level) => (
+                  <option key={level} value={level}>
+                    {t('chains.managerLevelOption', { n: level })}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : step.actor === 'ROLE' ? (
+          <RoleField name={`step-role-${n}`} value={step.role_code} onChange={(role_code) => onChange({ role_code })} roles={roles} error={error('role_code')} />
+        ) : step.actor === 'PERSON' ? (
+          <MemberField
+            name={`step-person-${n}`}
+            label={t('actor.PERSON')}
+            value={step.membership_id}
+            onChange={(membership_id) => onChange({ membership_id })}
+            members={members}
+            required
+            error={error('membership_id')}
+          />
+        ) : (
+          <div />
+        )}
+        <Field label={t('chains.sla')} hint={t('chains.slaHint')} error={error('sla_days')}>
+          {(control) => (
+            <Input {...control} name={`step-sla-${n}`} inputMode="numeric" dir="ltr" value={step.sla_days} onChange={(e) => onChange({ sla_days: e.target.value })} />
+          )}
+        </Field>
+        <Field label={t('chains.onTimeout')}>
+          {(control) => (
+            <Select {...control} name={`step-timeout-${n}`} value={step.on_timeout} onChange={(e) => onChange({ on_timeout: e.target.value as OnTimeout })}>
+              {ON_TIMEOUTS.map((timeout) => (
+                <option key={timeout} value={timeout}>
+                  {t(`timeout.${timeout}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
+    </fieldset>
+  );
+}
