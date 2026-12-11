@@ -218,6 +218,10 @@
   links an unlinked users row by e-mail (D4.1) → cross-tenant reach. Detail private. N1–N6 non-blocking; D8 confirmed.
 - Lesson: check every "T-0091 does X" sentence in the ADR against the catalog, not the card checklist — the card
   dropped one silently. Probe with migrations applied via `docker cp` + psql inside the container (no cargo build, disk).
+- Delta @ 2dd99a9: **APPROVED (security)**. B1/B2 closed (probes: 42501 attach + re-point; link-by-e-mail refused in all
+  variants), QA F2 ids_at_mark verified, N1 hashes NULL. Open: N2 follow-up card (auth_find_user), N3 T-0093, N6, AREA
+  dup row 11. Owner sign-off pending. Record: `reports/reviews/…_T-0091-delta.md`.
+- Lesson: in git-bash, `docker exec … -f /m/x.sql` is path-mangled → use `//m/x.sql`; psql `-f` can't take inline COPY data.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
