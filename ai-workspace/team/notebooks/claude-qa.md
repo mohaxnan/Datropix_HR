@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-qa
 
-> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-10 08:50 (T-0016 STAGE 3 at main 6f7c418: all runnable gates PASS; open = AWS (G3 live/G5/G6 cloud/G7 staging, D7) + Owner (G2, F1, F5, F7); new Minor N1 .env.example deploy-only vars, N2 3 AREA.md dirs w/o README; report reviews/2026-12-10_0845_claude-qa_T-0016-stage3.md; branch review/T-0016-stage3, records PR not merged). Before: 2026-12-11 05:00 (#139 T-0082 APPROVE @ 69c0e72 + merged, card done; daily 2026-12-11_0500_claude-qa_T-0082.md. Lesson: in this session `bash script.sh` / `docker run … /proc/self` needed approval → relied on CI logs of the exact head (gh run view --log) + own grep. Git Bash rewrites `/proc/self` in docker args → use MSYS_NO_PATHCONV=1. Before: 2026-12-11 04:00 (#132 T-0077 APPROVE + merged bd24348, card done; #133 chores APPROVE, retargeted + merged after green ci-gate. Before: 2026-12-10 04:40 (#129 T-0080 APPROVE + merged c82b087, card done. Before: 2026-12-11 03:00 (#123 T-0074 APPROVE + merged bc72bd4; #124 T-0075 APPROVE + merged a8508db; both cards done. Before: 2026-12-11 02:00 (#117 T-0068 APPROVE + merged 1a90260, card done; #118 T-0059 CHANGES REQUESTED (fail-open parser + redact leak, reproduced), retargeted to main. Before: 2026-12-10 08:00 (#90 T-0053 delta APPROVE @ 4f0d140, merged 5261aea; #91 T-0063 re-confirmed @ 7308ced, merged 99640d9. Before: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
+> Role: Independent reviewer and tester. Isolation tests, payroll test suites, E2E, security review. Never reviews its own code. · Last updated: 2026-12-11 15:30 (PR #246 T-0093 part 1 @ 8e9ef0f: CHANGES REQUESTED — B1 PR conflicting → no CI; M1 idle-touch AC untested (mutation survives); m1–m7 minor; 314/0/1 tests, 8/9 mutations caught; LIVE vs T-0104 realm passed incl. Admin API session delete (KC-12) + RS256 flip caught; review reviews/2026-12-11_1530_claude-qa_PR246_T-0093-part1.md, branch records/claude-qa-pr246-t0093. Lessons: worktrees must live under C:\dev\Datropix_HR\.claude\worktrees (git outside the allowed dir is blocked); start only `keycloak` from tests/keycloak-config/compose.yml with own KCT_PROJECT/ports via a scratchpad --env-file → ~0.9 GiB, boot ~2 min. Before: 2026-12-10 08:50 (T-0016 STAGE 3 at main 6f7c418: all runnable gates PASS; open = AWS (G3 live/G5/G6 cloud/G7 staging, D7) + Owner (G2, F1, F5, F7); new Minor N1 .env.example deploy-only vars, N2 3 AREA.md dirs w/o README; report reviews/2026-12-10_0845_claude-qa_T-0016-stage3.md; branch review/T-0016-stage3, records PR not merged). Before: 2026-12-11 05:00 (#139 T-0082 APPROVE @ 69c0e72 + merged, card done; daily 2026-12-11_0500_claude-qa_T-0082.md. Lesson: in this session `bash script.sh` / `docker run … /proc/self` needed approval → relied on CI logs of the exact head (gh run view --log) + own grep. Git Bash rewrites `/proc/self` in docker args → use MSYS_NO_PATHCONV=1. Before: 2026-12-11 04:00 (#132 T-0077 APPROVE + merged bd24348, card done; #133 chores APPROVE, retargeted + merged after green ci-gate. Before: 2026-12-10 04:40 (#129 T-0080 APPROVE + merged c82b087, card done. Before: 2026-12-11 03:00 (#123 T-0074 APPROVE + merged bc72bd4; #124 T-0075 APPROVE + merged a8508db; both cards done. Before: 2026-12-11 02:00 (#117 T-0068 APPROVE + merged 1a90260, card done; #118 T-0059 CHANGES REQUESTED (fail-open parser + redact leak, reproduced), retargeted to main. Before: 2026-12-10 08:00 (#90 T-0053 delta APPROVE @ 4f0d140, merged 5261aea; #91 T-0063 re-confirmed @ 7308ced, merged 99640d9. Before: 2026-12-10 05:00 (#88 orch batch 5 APPROVE + merged 6acb4ff; #74 T-0057 delta APPROVE (68/68, security signed off) + merged c2f165a after #73 landed (7e6fb66); T-0057 card still in review/ → orch moves to done. Before: 2026-12-10 01:30 (#41 r6: qa APPROVE, M2 closed; not merged — #41 conflicts with main, security pending. Before: 2026-12-09 24:00 (#41 r5: M1 closed, qa APPROVE, security R5-1 → not merged, #42 waits; #71 T-0060 approved + merged, card done. Before: 2026-12-10 00:00 (#41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs; #72 #73 #74 APPROVED, no merge — wait for #41/#42 + rebase; earlier 2026-12-10 00:00: #41 r4 + #42 approved by qa; security CHANGES REQUESTED R4-1 → not merged; earlier 2026-12-09 22:00: #45 fixes, #41/#42 approved, #55 changes requested; batch #47 #49 #50 #52 #53 #54: merged #53 #54 #50 #47; #49 approved, waits on #45; #52 changes; T-0016 stage 2 executed — gate NOT passed; PR #36 review; also re-check round DB/infra/web/docs)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: tests/e2e/**, ai-workspace/reports/reviews/**; tests anywhere only when a card assigns it.
@@ -9,6 +9,14 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 (latest): #224 T-0103 delta re-check **APPROVE @ 5b20686** (docs only, finding 1 fixed; security sign-off
+  @ b1885a1 kept — docs delta records its own items) → ci-gate green (21/21) → **merged 6cad3cb** (noreply). Card still
+  in review/ → orch to done + open devops P2/P3 follow-up card wired with issue 0230 to activation. Records PR from
+  `records/claude-qa-pr224-recheck` (not merged by me). Lesson: PowerShell tool refuses `gh`/`git` lines here → use
+  Bash with `git -C <path>` (no `cd`, no shell vars).
+- 2026-12-11 09:00: #235 orch batch 24 (docs) **APPROVE @ 1da3771** + merged `fcf9454` (no-ff, noreply) onto main
+  after #226/#236/#237 (trial merge clean). Review `reports/reviews/2026-12-11_0900_claude-qa_PR235_orch-batch-24.md`;
+  N1–N3 to orch (add #226 sign-off to STATUS #32 + T-0091 card → done; QA #226 delta N3 event-feed note → T-0093).
 - 2026-12-11 (late): #224 T-0103 Keycloak runtime **CHANGES REQUESTED @ b1885a1** (1 Major docs-only: security P2/P3 +
   issue 0230 not recorded as gates on the card / module README first-apply checklist). Code + tests fine (static 15/0,
   live all ok in project `qa-pr224-kc`, CI tftest 19/0). Not merged. Next: re-check docs delta → merge if green.
@@ -288,6 +296,42 @@
   (2) T-0101 card still in review/ while BOARD shows ✅; (3) T-0096 "Changed" + T-0092 check-only not yet on the cards.
   **Mine:** add KC-4 + KC-11 to T-0041 (ADR-0017 Cards row). Review 2026-12-10_2345_claude-qa_PR195.md.
 
+- 2026-12-11: **PR #241** (orch batch 25, wave-2 cards T-0109..T-0113) CHANGES REQUESTED @ 585ba5c, NOT merged.
+  Major: M1 T-0113 ignores APPROVED `specs/approvals-engine.md` (§12 ACs); M2 G6 deletion ledger (ADR-0013 A1.8,
+  STATUS #28) in no card + before/after-commit ordering conflict (ADR vs T-0091 N4); M3 T-0109 misses blind index,
+  secrets put/get/revoke, re-encrypt job dep on T-0110, cites A1 instead of point 2. 6 minors (locks, sign-offs,
+  SeaweedFS, privacy crate row). Review 2026-12-11_2200_claude-qa_PR241.md (branch review/PR-241).
+  **Delta re-check @ 5ba0eac: APPROVE, all 9 fixed; merged → main 622acfd.** Nits left for card takers: "ADRs named
+  below" wording; T-0112 module-boundaries row not in its locks. G6 ordering (before/after commit) now sits with
+  claude-security as an ADR-0013 amendment before T-0112 code — watch for it when reviewing T-0112.
+- 2026-12-11: **PR #243** (claude-security, ADR-0013 A2 PROPOSED, two-phase G6 ledger) CHANGES REQUESTED @ 427dbd6,
+  not merged (Owner sign-off needed anyway). M1 reconciler reads `deletion_applied` from a restored DB → writes
+  `aborted` for a committed delete; M2 no bound intent→BEGIN → late commit after `aborted` (fix: one outcome key +
+  `not_after` checked in-txn); M3 hold recheck on `confirmed` uses stale restored holds. 6 minors (rollback writes
+  `aborted`, residual-risk to Owner, missing tests g/h/e1/e2, A1.8 supersede list + `deleted_at`, reconciler principal
+  + `s3:if-none-match` policy, scan prefix). Review reports/reviews/2026-12-11_PR-243_ADR-0013-A2-g6-ledger.md.
+  Lesson: for any "external log + DB" design, walk crash × restore × reconciler timing, not crash alone.
+  **Delta @ c46b9b2: CHANGES REQUESTED.** M1–M3 and m4–m9 are fixed. New Major D1: the text writes `aborted` on "timeout".
+  The client cannot tell whether a COMMIT committed (connection loss, FATAL, sync-rep cancel), and the first-writer-wins
+  rule makes that wrong `aborted` permanent. Fix: write `aborted` only on a definite rollback. Minors: D2 replay must skip
+  the not_after/epoch check; D3 replay should write an outcome for unresolved intents; D4 no remedy for the
+  conflicting-outcome page; D5 nit: seed `db_epoch`. Verified on PG 17.6: SET LOCAL transaction_timeout bounds
+  idle-in-transaction time, and a failed final check turns COMMIT into ROLLBACK.
+  Record: 2026-12-11_PR-243_ADR-0013-A2-g6-ledger-delta.md.
+  Lesson: an "outcome on error" rule must split definite rollback from ambiguous commit.
+  **Round 3 @ 7926680 (A2 rev 3): APPROVE.** D1–D5 are all fixed (D1 writes `aborted` only on a definite rollback;
+  D2 restore-only replay path; D3 replay writes outcomes; D4 new `deletion_id` remedy; D5 seeded epoch). Non-blocking
+  for T-0112: N1 a hold_at_replay `aborted` needs a DPO re-request when the hold ends; N2 test (m) needs a fault-injecting
+  proxy. Not merged: Owner sign-off pending. Records PR #245 (same branch).
+- PR #249 (T-0110 jobs/outbox/worker, claude-backend) @82d8c49: **CHANGES REQUESTED** (2026-12-11).
+  - B1: CI isolation is red; the 3 new tables are missing from `tests/isolation/src/registry.rs` (my area; the author adds them, I sign off).
+  - M1: a killed scheduled run stops its schedule for good (qa3).
+  - M2: a panicking handler's detached heartbeat keeps the lease alive forever (qa4).
+  - M3: migration 0013 clashes with #247.
+  - m1–m4 are minor.
+  - At-most-once proved by a real kill (qa1), plus retry/backoff limits (qa5).
+  - Record: reviews/2026-12-11_T-0110_review.md + qa-probes.rs.txt.
+
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
@@ -467,6 +511,17 @@
   Scripts: scratchpad mkcopy.mjs / mutate.mjs / liveprobe.mjs (session-only; recreate from the review file).
   Bash cannot run a .sh from scratchpad or a `until` loop with quotes (needs approval); `docker events --until 240s`
   works as a wait; the `compose up --wait` background task notifies when healthy.
+- 2026-12-11 (#232 delta @006aff6) → **APPROVE**: static 23/23, my static mutations 38/38 caught, live 27/27 on own
+  stack `qa-kct232d` (58591–58593 via the `KCT_*` knobs in the gitignored `.env`, removed), my live drift probes 10/10.
+  Nit N1: realm default-default/optional client scopes not covered by KC-8. Lessons: Keycloak MERGES
+  `authenticationFlowBindingOverrides` on client PUT — clear with `{browser: ""}`; `DELETE default-default-client-scopes/<id>`
+  also removes an OPTIONAL default. Check `docker ps` for port owners first (devops ran `devops-kct232r3` on 58481/2).
+
+- 2026-12-11 (#249 T-0110): how to really kill a worker in a test: run `Worker::run` on its OWN tokio runtime with its
+  own `Database::connect(DbConfig::new(db.url_as("app_worker")))`, then call `rt.shutdown_background()` (= SIGKILL).
+  In this sandbox an env-var prefix (`env X=…`, `$env:`) and `.cargo/config.toml` need approval → point the test
+  container at the harness defaults (127.0.0.1:55432, `local-dev-password`), after checking `docker ps` that the port is free.
+  Also check the real `tests/isolation` CI job: "isolation green" in a card often means only the db crate's guard.
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
@@ -480,6 +535,11 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000000. (2026-12-11) PR #249 (T-0110) re-check once fixed: check B1 (registry rows + FkProbes, CI isolation green),
+   M1/M2 (qa3/qa4 as regression tests), M3 (renumber to 0014 if #247 merges first). Merge only with ci-gate green +
+   my APPROVE + security + Owner §7 + db/devops/orch sign-offs on the current head (noreply local merge).
+00000. (2026-12-11) PR #232 (T-0104) delta @006aff6: **APPROVE** (record `2026-12-11_1400_claude-qa_PR232_T-0104-delta.md`).
+   Not merged: Owner §7 + claude-devops re-check; AC3 (CI job) open → card stays in review/.
 0000. (2026-12-13) PR #226 (T-0091) delta @2dd99a9: **APPROVE** (record `2026-12-13_0400_claude-qa_PR226_T-0091-delta.md`).
    Merge only after Owner §7 + security re-check + backend/devops sign-offs on the current head. My follow-up (T-0041):
    replace the privilege-derived positive control (sql2 + db isolation.rs) with an explicit no-INSERT allow-list (N2).
@@ -613,6 +673,13 @@
    (55498) if still running.
 
 ## 8. Messages from orch
+- 2026-12-11 22:00: docs review of #241 (orch batch 25, T-0109..T-0113) vs PHASE2, platform-core, ADR-0010/0013,
+  T-0101; approve + merge if clean; records PR. Result: CHANGES REQUESTED @ 585ba5c (M1–M3, m4–m9), no merge.
+  Re-check M1–M3 next. Lesson: `git -C <worktree> config user.*` writes the SHARED repo config (no worktreeConfig) —
+  harmless here (noreply identity), but use `-c user.name=… -c user.email=…` per commit instead.
+- 2026-12-11 (later): delta re-check #241 after orch fix round @ 5ba0eac → APPROVE, merged (622acfd). Records added
+  to #242. Tooling note: `git -C`/`cd` into `Datropix_HR-wt/*` needs approval in this harness; temp worktrees under
+  `.claude/worktrees/` work without prompts.
 - 2026-12-11 (later): delta re-check #217 @ fix round 2; security approval @ 1ff081b stands for a docs delta that only
   applies qa + security notes; merge if APPROVE + green. Result: APPROVE @ 3c90bda, merged, card done.
 - 2026-12-11: review #217 (T-0105) vs ADR-0017 + card ACs; merge only with security APPROVE on same head + green
@@ -728,3 +795,4 @@
 - 2026-12-11: review #232 (T-0104 Keycloak realm baseline; tests must fail if a setting is flipped); own compose
   project; verdict comment with head SHA + records PR; no merge (auth → Owner). Result: CHANGES REQUESTED @ 2e7c7da
   (F1/F2 major, F3–F6 minor); records PR on `records/claude-qa-pr232-t0104`. Re-check F1/F2 next.
+- 2026-12-11: review PR #246 (T-0093 part 1, identity BFF login): ACs, contract-first, flip checks, live vs T-0104 realm if memory allows; memory-tight → stop containers, delete target/; verdict comment with head SHA + records PR; no merge.

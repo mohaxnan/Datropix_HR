@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0108**
+Next free ID: **T-0117**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -121,7 +121,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | ID | Title | Role | Owner | Status | Prio | Depends on |
 |----|-------|------|-------|--------|------|------------|
 | T-0090 | Phase 2 schema A: tenancy, access, audit tables (RLS) | claude-db | claude-db | ✅ | P1 | T-0009, T-0083 |
-| T-0091 | Phase 2 schema B: identity tables (reduced by ADR-0017: OIDC login state, event-feed mark, jti cache, users issuer+sub link) | claude-db | claude-db | 🔵 active | P1 | T-0090, T-0098, T-0100 |
+| T-0091 | Phase 2 schema B: identity tables (reduced by ADR-0017: OIDC login state, event-feed mark, jti cache, users issuer+sub link) | claude-db | claude-db | 🟣 PR #226 | P1 | T-0090, T-0098, T-0100 |
 | T-0092 | Backend: tenancy + audit crates, company/legal-entity/settings API | claude-backend | claude-backend | ✅ (#180) | P1 | T-0090 |
 | T-0093 | Backend: identity crate — OIDC BFF client to Keycloak, sessions, CSRF, logout, event feed, invites, membership deactivate (reduced by ADR-0017) | claude-backend | — | ⬜ | P1 | T-0091, T-0092, T-0094, T-0098, T-0103, T-0104 |
 | T-0094 | Backend: access crate (permission codes, default roles, require(), roles/assignment API) | claude-backend | claude-backend | ✅ (#196) | P1 | T-0090, T-0092 |
@@ -133,9 +133,18 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0100 | ADR-0017 Identity via Keycloak (reuse, Owner direction 2026-12-12) | claude-security | claude-security | ✅ | P1 | T-0098 |
 | T-0101 | Research: build vs reuse — license/governance check | claude-research | claude-research | ✅ | P2 | — |
 | T-0102 | DevOps: local Keycloak spike (Arabic RTL login, TOTP, lockout) | claude-devops | claude-devops | ✅ (#199) | P1 | T-0100 |
-| T-0103 | DevOps: Keycloak runtime — local compose + KSA IaC | claude-devops | claude-devops | 🔵 active | P1 | T-0100, T-0102 |
-| T-0104 | Security: Keycloak realm baseline as code + config tests | claude-security | claude-security | 🔵 active | P1 | T-0100, T-0102 |
-| T-0105 | Docs: spec + domain model update for identity by Keycloak | claude-orch | — | ⬜ | P2 | T-0100 |
+| T-0103 | DevOps: Keycloak runtime — local compose + KSA IaC | claude-devops | claude-devops | ✅ (#224) | P1 | T-0100, T-0102 |
+| T-0104 | Security: Keycloak realm baseline as code + config tests | claude-security | claude-security | 🟣 PR #232 | P1 | T-0100, T-0102 |
+| T-0105 | Docs: spec + domain model update for identity by Keycloak | claude-orch | claude-orch | ✅ (#217) | P2 | T-0100 |
 | T-0106 | DevOps: CI step for the isolation suite (tests/isolation) | claude-devops | claude-devops | ✅ (#210) | P1 | T-0041 |
-| T-0107 | Backend: audit denied role/permission changes (T-0094 S3) | claude-backend | — | ⬜ | P2 | T-0094 |
+| T-0107 | Backend: audit denied role/permission changes (T-0094 S3) | claude-backend | claude-backend | ✅ (#222) | P2 | T-0094 |
+| T-0108 | DB: contract step — drop users.password_hash + auth_find_user | claude-db | — | ⬜ | P2 | T-0091, T-0093 |
+| T-0109 | Backend: secrets crate — envelope encryption (ADR-0013), local dev key | claude-backend | — | ⬜ | P1 | T-0092 |
+| T-0110 | Backend: jobs + outbox crate and worker runtime (ADR-0010) | claude-backend | — | ⬜ | P1 | T-0092 |
+| T-0111 | Backend: files module — S3-compatible storage per tenant | claude-backend | — | ⬜ | P1 | T-0109, T-0110 |
+| T-0112 | DB + Backend: privacy center (PDPL) | claude-db | — | ⬜ | P1 | T-0109, T-0110 |
+| T-0113 | Backend: request & approval engine (deliverable 9) | claude-backend | — | ⬜ | P1 | T-0094, T-0110 |
+| T-0114 | Security: external penetration test — readiness pack + findings loop | claude-security | — | ⬜ | P1 | Phase 1 gate, T-0093, T-0099 |
+| T-0115 | QA + UX: user acceptance testing with a real person | claude-qa | — | ⬜ | P1 | T-0093, T-0095, T-0096 |
+| T-0116 | Hardening backlog: non-blocking review findings, fixed in one pass at phase end | claude-security | — | ⬜ | P2 | — |
 | T-0041 | Cross-tenant isolation suite, API + SQL (Phase 2) | claude-qa | claude-qa | 🔵 part 1 ✅ (#191), part 2 waits T-0091/T-0093 | P1 | T-0090…T-0094, T-0098, T-0099, T-0009, T-0031, T-0040 |

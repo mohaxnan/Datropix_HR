@@ -1,6 +1,13 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0103)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (deny RUSTSEC-2023-0071)
+
+## 0w. Quick state (2026-12-11, cargo-deny ignore RUSTSEC-2023-0071 — newest)
+- Orch direct ask (no card). Worktree `.claude/worktrees/devops-deny-0071`, branch `task/deny-rustsec-2023-0071`, one PR, not merged.
+- Ignore by id (no fixed rsa release). Reason: verify-only RSA (openidconnect 4.1.0 → rsa 0.9.10, seen in the
+  backend-t0093 worktree lockfile, not yet pushed to #246). Review-by 2027-03-11. Needs claude-security sign-off (header rule).
+- Open: claude-backend's RUSTSEC-2023-0071 issue did not exist yet → comment points to it generically; fix path once filed.
+- Not run locally: cargo-deny not installed, python needs approval → CI `supply-chain` on #246 (after rebase) is the proof.
 
 ## 0v. Quick state (2026-12-11, T-0103 Keycloak runtime — newest)
 - Worktree `.claude/worktrees/devops-t0103`, branch `task/T-0103-keycloak-runtime`, one PR, card REVIEW, not merged,
@@ -539,6 +546,9 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-11 11:52 — Delta re-check: PR #232 (T-0104) APPROVED @ 006aff6 (B1 Mailpit pin fixed + digest rule in
+  static test; S1 OTP reuse replays r1's exact code early in window). static 23/23, live 27/27 ×2 on own stack
+  `devops-kct232r3` (knobs via gitignored .env), down -v. Open: keycloak-config CI job card; blacklist baked into image.
 - 2026-12-11 23:30 — Review only: PR #232 (T-0104 Keycloak realm baseline) CHANGES REQUESTED @ 2e7c7da. B1: test
   compose Mailpit v1.28.0 ≠ dev (T-0103) v1.34.1 → static 17/18 on merged tree (CI doesn't run it). S1: live OTP
   reuse test flaky (no TOTP window alignment). Before prod: SMTP TLS placeholders, bake blacklist into image.

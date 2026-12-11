@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE (merged) |
 | Started | 2026-12-11 01:40 (claude-devops) |
 | Priority | P1 |
 | Depends on | T-0100 (ADR-0017 accepted), T-0102 (local spike) |
