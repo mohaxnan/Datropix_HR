@@ -223,6 +223,25 @@
   dup row 11. Owner sign-off pending. Record: `reports/reviews/…_T-0091-delta.md`.
 - Lesson: in git-bash, `docker exec … -f /m/x.sql` is path-mangled → use `//m/x.sql`; psql `-f` can't take inline COPY data.
 
+## 7f. 2026-12-11 — G6 ledger ordering
+- Proposed ADR-0013 A2 (two-phase ledger: intent before, confirmed/aborted after, reconciler, replay-all, idempotent
+  apply that re-checks legal holds). PR open, awaiting Owner sign-off; not merged.
+- Lesson: "write before" vs "write after" on an external log is a false choice — record intent + outcome and
+  reconcile from a row committed with the change.
+- Rev 2 (qa CHANGES REQUESTED on #243): DB epoch (new random per restore; reconciler never writes `aborted` across
+  epochs), single `outcome` key first-writer-wins, `not_after` + epoch checked inside the tx on the DB clock,
+  `confirmed` replayed without hold recheck, residual over-delete risk named for the Owner, tests (a)–(l).
+- Lessons: (1) a reconciler that decides "did not happen" from a DB row must prove the DB was not restored since —
+  absence of evidence on a restorable store is not evidence; (2) a time bound that starts at BEGIN does not bound
+  the gap from intent to BEGIN — check the deadline inside the tx; (3) two outcome keys = two truths, use one key.
+- Rev 3 (qa delta D1–D5 @ c46b9b2): live path writes `aborted` only on a definite rollback (ROLLBACK acked before
+  COMMIT was sent, or COMMIT answered with ROLLBACK); timeout / lost connection / sync-rep cancel → no outcome,
+  reconciler decides. Replay = restore-only path (no intent, no `not_after`/epoch check, `platform_deletion_replay`)
+  and writes outcomes for open intents. Conflict remedy = new `deletion_id`. `db_epoch` seeded in its migration;
+  failover counts as a restore. Tests (h1)/(h2), (l) extended, (m)–(o).
+- Lesson: a lost connection during COMMIT is "unknown", never "failed" — with first-writer-wins, a wrong
+  early `aborted` is permanent; let the component that can read the truth decide.
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
