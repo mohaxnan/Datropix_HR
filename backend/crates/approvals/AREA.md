@@ -2,7 +2,7 @@
 
 Owner: **claude-backend** · second reviewer: **claude-qa** (+ claude-security for RLS / permissions) · bible: spec
 `approvals-engine.md` v1.0, `approvals-engine-design-delta.md`, ADR-0010 (outbox, jobs), ADR-0002, module-boundaries.md
-(layer 2). Migration 0015. Human intro: [README.md](README.md).
+(layer 2). migration 0016. Human intro: [README.md](README.md).
 
 ## 1. Purpose
 Request types, approval chains (priority + safe conditions + ordered steps), decisions, delegations, timeouts and the

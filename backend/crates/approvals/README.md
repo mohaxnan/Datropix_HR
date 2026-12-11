@@ -4,7 +4,7 @@ Change map (entry points, invariants, how to change safely, guarding tests): [AR
 
 Purpose: one engine every module uses for anything that needs approval (leave, loans, letters, custody …). Spec
 `ai-workspace/specs/approvals-engine.md` v1.0 + `ai-workspace/specs/approvals-engine-design-delta.md`. A PostgreSQL
-state machine (migration 0015) — no workflow engine (T-0101).
+state machine (migration 0016) — no workflow engine (T-0101).
 
 How a request flows:
 1. HR configures a **request type** and its **chains** (`config`): priority, a safe **condition** (`condition`: JSON

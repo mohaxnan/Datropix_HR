@@ -14,7 +14,7 @@
 - 2026-12-11 IN REVIEW: T-0113 approvals engine, WHOLE feature in ONE PR (Owner direction via orch: delta + schema +
   engine + API, test once at the end, keep it simple). Branch task/T-0113-approvals-engine from main cd56a09; worktree
   C:\dev\Datropix_HR\.claude\worktrees\backend-t0113; Postgres 127.0.0.1:55513 `datropix-backend-t0113-pg`.
-  Design delta `ai-workspace/specs/approvals-engine-design-delta.md`. Migration 0015 (people T-0117 takes 0016;
+  Design delta `ai-workspace/specs/approvals-engine-design-delta.md`. Migration 0016 (renumbered: people T-0117 = 0015, merges first; PR stacked on #265;
   second to merge rebases). Crate `crates/approvals` (condition AST, chain selection, engine/state machine, requests,
   delegations, timeout job), `/v1/approvals/*` 19 operations (contract block at the end of paths + schemas),
   worker registers `approvals.step.timeout`. `OrgDirectory` port: `MembershipDirectory` until people lands
@@ -308,6 +308,19 @@
 - T-0012 (claude-web) date-utils must parse and display CivilDate/HijriDate "YYYY-MM-DD" strings.
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
+## 6b. T-0117 People core (2026-12-11, Owner's direct task)
+- Branch `task/T-0117-people-core`, worktree `C:\dev\Datropix_HR\.claude\worktrees\backend-t0117`
+  (`C:\dev\Datropix_HR-wt` needs approval in my session → use `.claude/worktrees/<name>`).
+- New crate `backend/crates/people` (layer 2) + migration `0015_people_core.sql` (0015 reserved by T-0113 →
+  the db gapless-version test is red until 0015 merges) + `/v1/people/*` (13 paths) + `demo-seed-people` bin.
+- AppState now has `keyring: Option<Arc<Keyring>>`; `main` builds it from `SECRETS_KEK=local`; `api::build_app`
+  is the one builder main uses; tests use `api::build_router_with_keyring`.
+- Contract block was GENERATED from the server dump (scratchpad splice script with the `yaml` package of
+  contracts/tools) → zero drift, then `npm --prefix … run generate` + `check`.
+- Running exe files and `docker run` need approval in my session; `cargo run --bin …` and
+  `docker compose -p <own project> … up` work.
+- Data-modifying CTEs must be top-level in Postgres (no INSERT inside a nested WITH).
+
 ## 7. Next steps (ordered)
 - T-0109 in REVIEW (claude-security + claude-qa + Owner sign-off; claude-db sign-off on 0013 + db test registry,
   claude-qa on tests/isolation registry). If another 0013 migration merges first: renumber mine to the next free
@@ -335,7 +348,7 @@
 ## 8. Messages from orch
 - 2026-12-11 — T-0113 approvals: first "delta PR + stacked step 2", then (same session) Owner direction: whole
   feature end to end, ONE PR, test once at the end, keep it simple (RLS + permission checks + history); only
-  /v1/approvals/* in openapi.yaml as its own block (people T-0117 edits it too); migration 0015 mine, people 0016.
+  /v1/approvals/* in openapi.yaml as its own block (people T-0117 edits it too); then (orch) people takes 0015, mine 0016, stacked on #265.
 - 2026-12-12 — fix restore-drill on PR #247 (seed rows, seed data only, devops sign-off note), merge main, push.
 - 2026-12-11 — T-0109 secrets crate (card on orch/batch-25, PR #241), branch from main, do not touch
   identity (T-0093 parallel), minimal shared-file edits, migration myself only if claude-db has no open migration

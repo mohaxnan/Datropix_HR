@@ -1,7 +1,7 @@
 //! Layer 2 `approvals` (architecture/module-boundaries.md): the request & approval engine of
 //! spec `approvals-engine.md` v1.0 with the design delta `approvals-engine-design-delta.md`.
 //!
-//! A PostgreSQL state machine (migration 0015), no workflow engine:
+//! A PostgreSQL state machine (migration 0016), no workflow engine:
 //! - [`config`] — request types and chains (priority + safe [`condition`] + ordered [`chain`] steps);
 //! - [`requests`] — submit (chain selected, steps snapshotted), decide (APPROVE / REJECT / RETURN),
 //!   cancel, resubmit after RETURN, the inbox and the append-only history per request / per actor;
@@ -61,7 +61,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0015.
+/// descriptions equal the catalog rows of migration 0016.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: TYPE_READ,

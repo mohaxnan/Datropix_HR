@@ -158,7 +158,7 @@ INSERT INTO outbox_events (tenant_id, event_type, payload)
 SELECT :'tenant'::uuid, 'seed.thing.created', jsonb_build_object('synthetic', true, 'seq', i)
 FROM generate_series(1, 5 * :n) AS i;
 
--- T-0113 approvals (migration 0015). One type + fallback chain; 2 × n requests by the first
+-- T-0113 approvals (migration 0016). One type + fallback chain; 2 × n requests by the first
 -- membership, each with its SUBMIT history row; one delegation. No step has a due time.
 INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module)
 VALUES (:'tenant'::uuid, 'seed.leave', 'إجازة', 'Leave', 'leave');
@@ -178,4 +178,24 @@ INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_i
                                   created_by_membership_id)
 SELECT :'tenant'::uuid, m.id, m.id, DATE '2026-12-01', DATE '2026-12-31', m.id
 FROM (SELECT id FROM user_memberships ORDER BY user_id LIMIT 1) AS m;
+-- T-0117 people: one unit, one position, 5 employees (no identity numbers), their documents,
+-- contracts and HIRE events. Invented names only.
+INSERT INTO org_units (tenant_id, code, name_ar, name_en)
+VALUES (:'tenant'::uuid, 'SEED', 'وحدة تجريبية', 'Synthetic unit');
+INSERT INTO positions (tenant_id, title_ar, title_en, ssco_code)
+VALUES (:'tenant'::uuid, 'وظيفة تجريبية', 'Synthetic position', '2512');
+INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, family_name_en,
+                       nationality, gender, hire_date, legal_entity_id, org_unit_id, position_id)
+SELECT :'tenant'::uuid, 'SEED-' || i, 'موظف', 'تجريبي', 'Synthetic', 'Employee ' || i, 'SAU', 'MALE',
+       DATE '2026-01-01', l.id, u.id, p.id
+FROM generate_series(1, 5) AS i
+CROSS JOIN (SELECT id FROM legal_entities WHERE tenant_id = :'tenant'::uuid LIMIT 1) AS l
+CROSS JOIN (SELECT id FROM org_units WHERE tenant_id = :'tenant'::uuid) AS u
+CROSS JOIN (SELECT id FROM positions WHERE tenant_id = :'tenant'::uuid) AS p;
+INSERT INTO identity_documents (tenant_id, employee_id, document_type, expiry_date)
+SELECT tenant_id, id, 'NATIONAL_ID', DATE '2030-01-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary)
+SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', 48, 800000 FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date)
+SELECT tenant_id, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
 COMMIT;

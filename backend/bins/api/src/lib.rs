@@ -30,6 +30,40 @@ pub fn build_router_with_identity(
     middleware::apply(routes::router_with_identity(database, identity, throttle))
 }
 
+/// The full application as `main` serves it: sign-in when `identity` is given, field encryption
+/// when `keyring` is given, the role-based permission check.
+pub fn build_app(
+    database: Database,
+    identity: Option<std::sync::Arc<identity::Identity>>,
+    throttle: throttle::SignInThrottle,
+    keyring: Option<std::sync::Arc<secrets::Keyring>>,
+) -> Router {
+    middleware::apply(routes::finish_full(
+        routes::documented(),
+        database,
+        std::sync::Arc::new(access::RoleAccess),
+        identity,
+        throttle,
+        keyring,
+    ))
+}
+
+/// [`build_router_with_access`] with the tenant keyring; for tests.
+pub fn build_router_with_keyring(
+    database: Database,
+    access: std::sync::Arc<dyn access::AccessControl>,
+    keyring: std::sync::Arc<secrets::Keyring>,
+) -> Router {
+    middleware::apply(routes::finish_full(
+        routes::documented(),
+        database,
+        access,
+        None,
+        throttle::SignInThrottle::new(0),
+        Some(keyring),
+    ))
+}
+
 /// [`build_router`] with another permission check than the role-based default
 /// ([`access::RoleAccess`]); for tests.
 pub fn build_router_with_access(

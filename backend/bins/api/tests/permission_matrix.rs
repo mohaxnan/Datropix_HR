@@ -37,6 +37,11 @@ struct Fixture {
     legal_entity_id: Uuid,
     /// A member holding `manager` (TEAM), target of assign / unassign.
     target: Principal,
+    employee_id: Uuid,
+    org_unit_id: Uuid,
+    position_id: Uuid,
+    document_id: Uuid,
+    contract_id: Uuid,
     /// T-0113: ids the approvals cases point at (requests and delegation by `target`).
     approvals: ApprovalIds,
 }
@@ -175,8 +180,201 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             OWNER,
         ),
     ];
+    cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
     cases
+}
+
+/// T-0117: `/v1/people/*`. Reads and writes: owner, hr_admin, hr_officer. Order matters inside one
+/// tenant: updates before deactivate / deletes.
+fn people_cases(fixture: &Fixture) -> Vec<Case> {
+    let entity = fixture.legal_entity_id;
+    let employee = fixture.employee_id;
+    let unit = fixture.org_unit_id;
+    let position = fixture.position_id;
+    let document = fixture.document_id;
+    let contract = fixture.contract_id;
+    let employee_body = |code: &str| {
+        json!({
+            "employee_code": code,
+            "first_name_ar": "موظف",
+            "family_name_ar": "تجريبي",
+            "first_name_en": "Synthetic",
+            "family_name_en": "Employee",
+            "nationality": "SAU",
+            "gender": "MALE",
+            "hire_date": "2026-01-01",
+            "legal_entity_id": entity
+        })
+    };
+    let contract_body = json!({
+        "contract_type": "INDEFINITE",
+        "start_date": "2026-01-01",
+        "weekly_hours": 48,
+        "basic_salary": 500000,
+        "housing_allowance": 125000,
+        "other_allowances": 0
+    });
+    let document_body = json!({
+        "document_type": "PASSPORT",
+        "number": "X0000001",
+        "expiry_date": {"gregorian": "2030-01-01", "hijri": null, "calendar_source": "GREGORIAN"}
+    });
+    let unit_body = json!({"name_ar": "وحدة", "name_en": "Unit"});
+    let position_body = json!({"title_ar": "وظيفة", "title_en": "Position"});
+    let case = |method, template, uri: String, body| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed: HR,
+    };
+    vec![
+        case(
+            "GET",
+            "/v1/people/employees",
+            "/v1/people/employees?q=synth&status=ACTIVE".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees",
+            "/v1/people/employees".into(),
+            Some(employee_body("NEW-1")),
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}",
+            format!("/v1/people/employees/{employee}"),
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}",
+            format!("/v1/people/employees/{employee}"),
+            Some(employee_body("SEED-1")),
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/events",
+            format!("/v1/people/employees/{employee}/events"),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/documents",
+            format!("/v1/people/employees/{employee}/documents"),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/documents",
+            format!("/v1/people/employees/{employee}/documents"),
+            Some(document_body.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/documents/{document_id}",
+            format!("/v1/people/employees/{employee}/documents/{document}"),
+            Some(document_body),
+        ),
+        case(
+            "DELETE",
+            "/v1/people/employees/{employee_id}/documents/{document_id}",
+            format!("/v1/people/employees/{employee}/documents/{document}"),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/documents/expiring",
+            "/v1/people/documents/expiring?within_days=60".into(),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/contracts",
+            format!("/v1/people/employees/{employee}/contracts"),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/contracts",
+            format!("/v1/people/employees/{employee}/contracts"),
+            Some(contract_body.clone()),
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/contracts/{contract_id}",
+            format!("/v1/people/employees/{employee}/contracts/{contract}"),
+            Some(contract_body),
+        ),
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/deactivate",
+            format!("/v1/people/employees/{employee}/deactivate"),
+            Some(json!({"end_date": "2026-12-31"})),
+        ),
+        case(
+            "GET",
+            "/v1/people/org-units",
+            "/v1/people/org-units".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/org-units",
+            "/v1/people/org-units".into(),
+            Some(unit_body.clone()),
+        ),
+        case(
+            "GET",
+            "/v1/people/org-units/{org_unit_id}",
+            format!("/v1/people/org-units/{unit}"),
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/org-units/{org_unit_id}",
+            format!("/v1/people/org-units/{unit}"),
+            Some(unit_body),
+        ),
+        case(
+            "DELETE",
+            "/v1/people/org-units/{org_unit_id}",
+            format!("/v1/people/org-units/{unit}"),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/positions",
+            "/v1/people/positions".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/positions",
+            "/v1/people/positions".into(),
+            Some(position_body.clone()),
+        ),
+        case(
+            "GET",
+            "/v1/people/positions/{position_id}",
+            format!("/v1/people/positions/{position}"),
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/positions/{position_id}",
+            format!("/v1/people/positions/{position}"),
+            Some(position_body),
+        ),
+        case(
+            "DELETE",
+            "/v1/people/positions/{position_id}",
+            format!("/v1/people/positions/{position}"),
+            None,
+        ),
+    ]
 }
 
 /// T-0113. Request endpoints have no single permission: every one needs `approvals.type.read`
@@ -342,7 +540,8 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
     ]
 }
 
-/// A tenant with default roles, one legal entity and a target member.
+/// A tenant with default roles, one legal entity, a target member and one row of each people table
+/// (the document without a number, written directly; unit and position unused, so deletable).
 async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &PERMISSION_REGISTRY).await;
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
@@ -351,6 +550,39 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
          VALUES ($1, 'منشأة', 'Synthetic', 'active') RETURNING id",
     )
     .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let tenant_uuid = *tenant.tenant_id.as_uuid();
+    let one = |sql: &'static str| sqlx::query_scalar::<_, Uuid>(sql).bind(tenant_uuid);
+    let org_unit_id = one("INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة', 'Unit') RETURNING id")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let position_id = one("INSERT INTO positions (tenant_id, title_ar, title_en) VALUES ($1, 'وظيفة', 'Position') RETURNING id")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let employee_id = one(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, family_name_en, \
+           nationality, gender, hire_date, legal_entity_id) \
+         SELECT $1, 'SEED-1', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2026-01-01', id \
+         FROM legal_entities WHERE tenant_id = $1 RETURNING id",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let document_id = one(
+        "INSERT INTO identity_documents (tenant_id, employee_id, document_type, expiry_date) \
+         SELECT $1, id, 'NATIONAL_ID', DATE '2026-12-31' FROM employees WHERE tenant_id = $1 RETURNING id",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let contract_id = one(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
+         SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 500000 FROM employees WHERE tenant_id = $1 RETURNING id",
+    )
     .fetch_one(&mut *tx)
     .await
     .unwrap();
@@ -368,6 +600,11 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
         Fixture {
             legal_entity_id,
             target,
+            employee_id,
+            org_unit_id,
+            position_id,
+            document_id,
+            contract_id,
             approvals,
         },
     )
@@ -481,13 +718,11 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
 fn the_matrix_lists_every_documented_operation() {
     let fixture = Fixture {
         legal_entity_id: Uuid::nil(),
-        target: Principal {
-            tenant: TenantContext {
-                tenant_id: kernel::TenantId::generate(),
-            },
-            user_id: kernel::UserId::generate(),
-            membership_id: Uuid::nil(),
-        },
+        employee_id: Uuid::nil(),
+        org_unit_id: Uuid::nil(),
+        position_id: Uuid::nil(),
+        document_id: Uuid::nil(),
+        contract_id: Uuid::nil(),
         approvals: ApprovalIds {
             request_type: Uuid::nil(),
             chain: Uuid::nil(),
@@ -495,6 +730,13 @@ fn the_matrix_lists_every_documented_operation() {
             to_cancel: Uuid::nil(),
             returned: Uuid::nil(),
             delegation: Uuid::nil(),
+        },
+        target: Principal {
+            tenant: TenantContext {
+                tenant_id: kernel::TenantId::generate(),
+            },
+            user_id: kernel::UserId::generate(),
+            membership_id: Uuid::nil(),
         },
     };
     assert_covers_every_operation(&cases(&fixture), &PUBLIC);

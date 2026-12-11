@@ -86,6 +86,8 @@ tags:
     description: Roles, permissions, role assignments and the company's users.
   - name: auth
     description: Sign-in through Keycloak, the session, company switch and sign-out.
+  - name: people
+    description: Employees, org units, positions, identity documents, contracts and employment history.
 paths:
   /health:
     get:
@@ -732,6 +734,692 @@ paths:
       responses:
         "204":
           description: "Signed out: the session is ended and its cookie cleared. Also 204 when the session had already ended (idle, expired, revoked): the cookie is cleared and the next sign-in from this browser asks for credentials."
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/documents/expiring:
+    get:
+      tags:
+        - people
+      operationId: listExpiringDocuments
+      parameters:
+        - name: within_days
+          in: query
+          description: |-
+            Documents expiring within this many days from today (1–365, default 60); already expired
+            documents are always included.
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Documents of active employees expiring soon or expired, soonest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpiringDocumentPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees:
+    get:
+      tags:
+        - people
+      operationId: listEmployees
+      parameters:
+        - name: q
+          in: query
+          description: |-
+            Part of a name (Arabic or English) or of the employee code, 1–100 characters. A 10-digit
+            national ID or iqama number matches that employee exactly.
+          required: false
+          schema:
+            type: string
+        - name: legal_entity_id
+          in: query
+          description: Only employees of this legal entity.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: Only employees of this org unit or any unit below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          description: Only employees with this status.
+          required: false
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - INACTIVE
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of employees, by employee code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createEmployee
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeInput"
+        required: true
+      responses:
+        "201":
+          description: The created employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}:
+    get:
+      tags:
+        - people
+      operationId: getEmployee
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployee
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeInput"
+        required: true
+      responses:
+        "200":
+          description: The updated employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/contracts:
+    get:
+      tags:
+        - people
+      operationId: listContracts
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The employee's contracts, newest start first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createContract
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContractInput"
+        required: true
+      responses:
+        "201":
+          description: The created contract.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contract"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/contracts/{contract_id}:
+    put:
+      tags:
+        - people
+      operationId: updateContract
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: contract_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContractInput"
+        required: true
+      responses:
+        "200":
+          description: The updated contract.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contract"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/deactivate:
+    post:
+      tags:
+        - people
+      operationId: deactivateEmployee
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeactivateInput"
+        required: true
+      responses:
+        "200":
+          description: The deactivated employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/documents:
+    get:
+      tags:
+        - people
+      operationId: listIdentityDocuments
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The employee's identity documents, soonest expiry first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityDocumentList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createIdentityDocument
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdentityDocumentInput"
+        required: true
+      responses:
+        "201":
+          description: The created identity document.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/documents/{document_id}:
+    put:
+      tags:
+        - people
+      operationId: updateIdentityDocument
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdentityDocumentInput"
+        required: true
+      responses:
+        "200":
+          description: The updated identity document.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteIdentityDocument
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/events:
+    get:
+      tags:
+        - people
+      operationId: listEmploymentEvents
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The employment history, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmploymentEventList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/org-units:
+    get:
+      tags:
+        - people
+      operationId: listOrgUnits
+      responses:
+        "200":
+          description: Every org unit (flat; build the tree from parent_id).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgUnitList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createOrgUnit
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrgUnitInput"
+        required: true
+      responses:
+        "201":
+          description: The created org unit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgUnit"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/org-units/{org_unit_id}:
+    get:
+      tags:
+        - people
+      operationId: getOrgUnit
+      parameters:
+        - name: org_unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The org unit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgUnit"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateOrgUnit
+      parameters:
+        - name: org_unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrgUnitInput"
+        required: true
+      responses:
+        "200":
+          description: The updated org unit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgUnit"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteOrgUnit
+      parameters:
+        - name: org_unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/positions:
+    get:
+      tags:
+        - people
+      operationId: listPositions
+      responses:
+        "200":
+          description: Every position, by English title.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PositionList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createPosition
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PositionInput"
+        required: true
+      responses:
+        "201":
+          description: The created position.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Position"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/positions/{position_id}:
+    get:
+      tags:
+        - people
+      operationId: getPosition
+      parameters:
+        - name: position_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The position.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Position"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updatePosition
+      parameters:
+        - name: position_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PositionInput"
+        required: true
+      responses:
+        "200":
+          description: The updated position.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Position"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deletePosition
+      parameters:
+        - name: position_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
         default:
           description: Any error, in the standard error format.
           content:
@@ -1952,6 +2640,798 @@ components:
           description: Every company the user may switch to (this one included).
           items:
             $ref: "#/components/schemas/MembershipView"
+
+    # --- people (T-0117) ---------------------------------------------------------------------
+    Contract:
+      type: object
+      description: A contract.
+      required:
+        - id
+        - employee_id
+        - contract_type
+        - start_date
+        - end_date
+        - probation_end_date
+        - weekly_hours
+        - basic_salary
+        - housing_allowance
+        - other_allowances
+        - total_salary
+        - created_at
+        - updated_at
+      properties:
+        basic_salary:
+          $ref: "#/components/schemas/Money"
+        contract_type:
+          $ref: "#/components/schemas/ContractType"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        employee_id:
+          type: string
+          format: uuid
+        end_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        housing_allowance:
+          $ref: "#/components/schemas/Money"
+        id:
+          type: string
+          format: uuid
+        other_allowances:
+          $ref: "#/components/schemas/Money"
+        probation_end_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        total_salary:
+          $ref: "#/components/schemas/Money"
+          description: basic + housing + other.
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        weekly_hours:
+          type: integer
+          format: int32
+    ContractInput:
+      type: object
+      description: The writable fields of a contract (create and full replace).
+      required:
+        - contract_type
+        - start_date
+        - weekly_hours
+        - basic_salary
+        - housing_allowance
+        - other_allowances
+      properties:
+        basic_salary:
+          $ref: "#/components/schemas/Money"
+          description: Monthly basic salary in halalas, ≥ 0.
+        contract_type:
+          $ref: "#/components/schemas/ContractType"
+        end_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: Required for FIXED, must be null for INDEFINITE; not before `start_date`.
+            - type: "null"
+        housing_allowance:
+          $ref: "#/components/schemas/Money"
+          description: Monthly housing allowance in halalas, ≥ 0.
+        other_allowances:
+          $ref: "#/components/schemas/Money"
+          description: Other monthly allowances in halalas, ≥ 0.
+        probation_end_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: Not before `start_date`, at most 180 days after it.
+            - type: "null"
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        weekly_hours:
+          type: integer
+          format: int32
+          description: 1–72.
+          maximum: 72
+          minimum: 1
+      additionalProperties: false
+    ContractList:
+      type: object
+      description: An employee's contracts, newest start first.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Contract"
+    ContractType:
+      type: string
+      enum:
+        - FIXED
+        - INDEFINITE
+    DeactivateInput:
+      type: object
+      description: Body of deactivate.
+      required:
+        - end_date
+      properties:
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: Last working day (not before the hire date).
+        reason:
+          type:
+            - string
+            - "null"
+          description: Optional reason, 1–200 characters (kept in the employment history).
+      additionalProperties: false
+    DocumentType:
+      type: string
+      enum:
+        - NATIONAL_ID
+        - IQAMA
+        - PASSPORT
+        - BORDER_NUMBER
+        - WORK_PERMIT
+        - DRIVING_LICENSE
+        - HEALTH_CERTIFICATE
+        - OTHER
+    Employee:
+      type: object
+      description: An employee with every field (identity numbers and IBAN decrypted for the reader).
+      required:
+        - id
+        - employee_code
+        - full_name_ar
+        - full_name_en
+        - first_name_ar
+        - second_name_ar
+        - third_name_ar
+        - family_name_ar
+        - first_name_en
+        - second_name_en
+        - third_name_en
+        - family_name_en
+        - national_id
+        - iqama_number
+        - passport_number
+        - iban
+        - nationality
+        - gender
+        - birth_date
+        - mobile
+        - status
+        - hire_date
+        - end_date
+        - legal_entity_id
+        - org_unit_id
+        - position_id
+        - manager_id
+        - created_at
+        - updated_at
+      properties:
+        birth_date:
+          oneOf:
+            - $ref: "#/components/schemas/RecordedDate"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        employee_code:
+          type: string
+        end_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: Last working day; set by deactivate (null while ACTIVE).
+            - type: "null"
+        family_name_ar:
+          type: string
+        family_name_en:
+          type: string
+        first_name_ar:
+          type: string
+        first_name_en:
+          type: string
+        full_name_ar:
+          type: string
+          description: First + second + third + family name (Arabic).
+        full_name_en:
+          type: string
+        gender:
+          $ref: "#/components/schemas/Gender"
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+        iban:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+          format: uuid
+        iqama_number:
+          type:
+            - string
+            - "null"
+        legal_entity_id:
+          type: string
+          format: uuid
+        manager_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        mobile:
+          type:
+            - string
+            - "null"
+        national_id:
+          type:
+            - string
+            - "null"
+        nationality:
+          type: string
+        org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        passport_number:
+          type:
+            - string
+            - "null"
+        position_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        second_name_ar:
+          type:
+            - string
+            - "null"
+        second_name_en:
+          type:
+            - string
+            - "null"
+        status:
+          $ref: "#/components/schemas/EmployeeStatus"
+        third_name_ar:
+          type:
+            - string
+            - "null"
+        third_name_en:
+          type:
+            - string
+            - "null"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    EmployeeInput:
+      type: object
+      description: |-
+        The writable fields of an employee (create and full replace). Status changes only through
+        deactivate. Optional fields may be omitted or null; an empty string is invalid.
+      required:
+        - employee_code
+        - first_name_ar
+        - family_name_ar
+        - first_name_en
+        - family_name_en
+        - nationality
+        - gender
+        - hire_date
+        - legal_entity_id
+      properties:
+        birth_date:
+          oneOf:
+            - $ref: "#/components/schemas/RecordedDate"
+            - type: "null"
+        employee_code:
+          type: string
+          description: "Display code, unique within the company: letters, digits, `_`, `-` (1–30)."
+          pattern: ^[A-Za-z0-9_-]{1,30}$
+        family_name_ar:
+          type: string
+          description: 1–100 characters.
+        family_name_en:
+          type: string
+          description: 1–100 characters.
+        first_name_ar:
+          type: string
+          description: 1–100 characters.
+        first_name_en:
+          type: string
+          description: 1–100 characters.
+        gender:
+          $ref: "#/components/schemas/Gender"
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+        iban:
+          type:
+            - string
+            - "null"
+          description: Saudi IBAN `SA` + 22 digits (spaces allowed on input). Stored encrypted.
+        iqama_number:
+          type:
+            - string
+            - "null"
+          description: "Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted."
+          pattern: ^2[0-9]{9}$
+        legal_entity_id:
+          type: string
+          format: uuid
+          description: The ONE legal entity that employs the person.
+        manager_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The direct manager (another employee of the company).
+        mobile:
+          type:
+            - string
+            - "null"
+          description: 8–15 digits, optional leading `+`.
+          pattern: ^\+?[0-9]{8,15}$
+        national_id:
+          type:
+            - string
+            - "null"
+          description: "Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted."
+          pattern: ^1[0-9]{9}$
+        nationality:
+          type: string
+          description: ISO 3166-1 alpha-3 code, e.g. `SAU`.
+          pattern: ^[A-Z]{3}$
+        org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        passport_number:
+          type:
+            - string
+            - "null"
+          description: Passport number, 5–20 letters/digits (stored upper case, encrypted).
+        position_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        second_name_ar:
+          type:
+            - string
+            - "null"
+        second_name_en:
+          type:
+            - string
+            - "null"
+        third_name_ar:
+          type:
+            - string
+            - "null"
+        third_name_en:
+          type:
+            - string
+            - "null"
+      additionalProperties: false
+    EmployeePage:
+      type: object
+      description: A page of employees, by employee code.
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeSummary"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    EmployeeStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - INACTIVE
+    EmployeeSummary:
+      type: object
+      description: An employee as listed (no identity numbers, no IBAN), with display names of unit and position.
+      required:
+        - id
+        - employee_code
+        - full_name_ar
+        - full_name_en
+        - status
+        - nationality
+        - gender
+        - hire_date
+        - end_date
+        - legal_entity_id
+        - org_unit_id
+        - org_unit_name_ar
+        - org_unit_name_en
+        - position_id
+        - position_title_ar
+        - position_title_en
+        - manager_id
+      properties:
+        employee_code:
+          type: string
+        end_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        full_name_ar:
+          type: string
+        full_name_en:
+          type: string
+        gender:
+          $ref: "#/components/schemas/Gender"
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+        id:
+          type: string
+          format: uuid
+        legal_entity_id:
+          type: string
+          format: uuid
+        manager_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        nationality:
+          type: string
+        org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        org_unit_name_ar:
+          type:
+            - string
+            - "null"
+        org_unit_name_en:
+          type:
+            - string
+            - "null"
+        position_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        position_title_ar:
+          type:
+            - string
+            - "null"
+        position_title_en:
+          type:
+            - string
+            - "null"
+        status:
+          $ref: "#/components/schemas/EmployeeStatus"
+    EmploymentEvent:
+      type: object
+      description: One entry of an employee's employment history.
+      required:
+        - id
+        - employee_id
+        - event_type
+        - effective_date
+        - changes
+        - created_at
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldChange"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        effective_date:
+          $ref: "#/components/schemas/CivilDate"
+        employee_id:
+          type: string
+          format: uuid
+        event_type:
+          $ref: "#/components/schemas/EmploymentEventType"
+        id:
+          type: string
+          format: uuid
+    EmploymentEventList:
+      type: object
+      description: An employee's history, newest first.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmploymentEvent"
+    EmploymentEventType:
+      type: string
+      enum:
+        - HIRE
+        - TRANSFER
+        - POSITION_CHANGE
+        - MANAGER_CHANGE
+        - SALARY_CHANGE
+        - CONTRACT_CHANGE
+        - TERMINATION
+    ExpiringDocument:
+      type: object
+      description: A document in the expiry list (no number).
+      required:
+        - document_id
+        - employee_id
+        - employee_code
+        - employee_full_name_ar
+        - employee_full_name_en
+        - document_type
+        - expiry_date
+        - days_left
+      properties:
+        days_left:
+          type: integer
+          format: int32
+          description: Days from today (Asia/Riyadh) to the expiry date; negative = already expired.
+        document_id:
+          type: string
+          format: uuid
+        document_type:
+          $ref: "#/components/schemas/DocumentType"
+        employee_code:
+          type: string
+        employee_full_name_ar:
+          type: string
+        employee_full_name_en:
+          type: string
+        employee_id:
+          type: string
+          format: uuid
+        expiry_date:
+          $ref: "#/components/schemas/RecordedDate"
+    ExpiringDocumentPage:
+      type: object
+      description: A page of the expiry list, soonest first.
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExpiringDocument"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    FieldChange:
+      type: object
+      description: One changed field of an event. Values are display strings (ids, dates, halalas).
+      required:
+        - field
+        - before
+        - after
+      properties:
+        after:
+          type:
+            - string
+            - "null"
+        before:
+          type:
+            - string
+            - "null"
+        field:
+          type: string
+    Gender:
+      type: string
+      enum:
+        - MALE
+        - FEMALE
+    IdentityDocument:
+      type: object
+      description: An identity document (number decrypted for the reader).
+      required:
+        - id
+        - employee_id
+        - document_type
+        - number
+        - issue_date
+        - expiry_date
+        - issue_place
+        - created_at
+        - updated_at
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        document_type:
+          $ref: "#/components/schemas/DocumentType"
+        employee_id:
+          type: string
+          format: uuid
+        expiry_date:
+          oneOf:
+            - $ref: "#/components/schemas/RecordedDate"
+            - type: "null"
+        id:
+          type: string
+          format: uuid
+        issue_date:
+          oneOf:
+            - $ref: "#/components/schemas/RecordedDate"
+            - type: "null"
+        issue_place:
+          type:
+            - string
+            - "null"
+        number:
+          type: string
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    IdentityDocumentInput:
+      type: object
+      description: The writable fields of an identity document (create and full replace).
+      required:
+        - document_type
+        - number
+      properties:
+        document_type:
+          $ref: "#/components/schemas/DocumentType"
+        expiry_date:
+          oneOf:
+            - $ref: "#/components/schemas/RecordedDate"
+            - type: "null"
+        issue_date:
+          oneOf:
+            - $ref: "#/components/schemas/RecordedDate"
+            - type: "null"
+        issue_place:
+          type:
+            - string
+            - "null"
+          description: 1–100 characters.
+        number:
+          type: string
+          description: 1–30 letters, digits or `-` (stored upper case, encrypted).
+      additionalProperties: false
+    IdentityDocumentList:
+      type: object
+      description: An employee's documents, by expiry (soonest first, no expiry last).
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IdentityDocument"
+    OrgUnit:
+      type: object
+      description: An org unit.
+      required:
+        - id
+        - code
+        - name_ar
+        - name_en
+        - parent_id
+        - active_employee_count
+        - created_at
+        - updated_at
+      properties:
+        active_employee_count:
+          type: integer
+          format: int64
+          description: Employees directly in this unit (ACTIVE only).
+        code:
+          type:
+            - string
+            - "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        parent_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    OrgUnitInput:
+      type: object
+      description: The writable fields of an org unit (create and full replace).
+      required:
+        - name_ar
+        - name_en
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          description: "Optional short code, unique within the company: letters, digits, `_`, `-` (1–30)."
+        name_ar:
+          type: string
+          description: 1–200 characters.
+        name_en:
+          type: string
+          description: 1–200 characters.
+        parent_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The parent unit; null for a top-level unit. A unit cannot be its own ancestor.
+      additionalProperties: false
+    OrgUnitList:
+      type: object
+      description: Every org unit of the company (flat; build the tree from `parent_id`).
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrgUnit"
+    Position:
+      type: object
+      description: A position.
+      required:
+        - id
+        - title_ar
+        - title_en
+        - ssco_code
+        - active_employee_count
+        - created_at
+        - updated_at
+      properties:
+        active_employee_count:
+          type: integer
+          format: int64
+          description: Employees holding this position (ACTIVE only).
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        id:
+          type: string
+          format: uuid
+        ssco_code:
+          type:
+            - string
+            - "null"
+        title_ar:
+          type: string
+        title_en:
+          type: string
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    PositionInput:
+      type: object
+      description: The writable fields of a position (create and full replace).
+      required:
+        - title_ar
+        - title_en
+      properties:
+        ssco_code:
+          type:
+            - string
+            - "null"
+          description: Saudi Standard Classification of Occupations code, 4–10 digits.
+          pattern: ^[0-9]{4,10}$
+        title_ar:
+          type: string
+          description: 1–200 characters.
+        title_en:
+          type: string
+          description: 1–200 characters.
+      additionalProperties: false
+    PositionList:
+      type: object
+      description: Every position of the company, by English title.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Position"
     # --- approvals (T-0113) ---
     ApprovalRequest:
       type: "object"
