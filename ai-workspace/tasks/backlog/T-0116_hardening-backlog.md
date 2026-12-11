@@ -38,6 +38,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | d265-2 | #265 | migrations 0015 employees | `mobile` + `birth_date` stored plaintext (PII); only IDs/IBAN are ADR-0013 enc+bidx | claude-security confirms ADR-0013 scope, else enc follow-up migration |
 | d265-3 | #265 | org_units tree | cycle check is crate-only → two concurrent re-parents can create a cycle | DB trigger (recursive check) or lock the tenant's tree on re-parent |
 | d265-4 | #265 | employment_events | append-only by grants only (no owner-proof trigger vs UPDATE/DELETE/TRUNCATE) | add a refuse-trigger like 0014's lifecycle guards |
+| q269-1 | #269 | approvals `requests::inbox` | role-assigned requests listed for any held role ignoring its scope (TEAM/LEGAL_ENTITY) + membership status; `decide` enforces scope → over-exposure within the tenant | reuse `holds_role_for` scope logic in the inbox query |
+| q269-2 | #269 | api + worker approvals wiring | still `MembershipDirectory` although people (#265) is merged → DIRECT_MANAGER steps always fall back to HR_ADMIN | implement `OrgDirectory` over people and wire it in both bins |
+| q269-3 | #269 | approvals `decide` | deciding an already-decided request → 403 (authority before status), expected 409 | check status before authority (no hint leak: same tenant, caller can read it) |
+| q269-4 | #269 | migration 0016 | `approval_requests.chain_id`, history `to_/on_behalf_of_membership_id`, delegations `created_by_membership_id` have no composite FK | add composite FKs in a follow-up migration |
+| q269-5 | #269 | approvals spec §12 | "mirrored Jisr requests are read-only" deferred by design delta D1 | own card with the Jisr mirror |
 | b118-1 | T-0118 | leave / approvals | an `approvals` request of type `leave` can be submitted directly via `/v1/approvals/requests` (no leave row); the decision job ignores it, but it clutters inboxes | `submit_mode`/flag "module-only" on built-in types, refused by the generic submit |
 | b118-2 | T-0118 | leave | cancelling an APPROVED leave (restore `used`) is not possible (approvals has no cancel after approval) | leave-side "withdraw approved leave" before its start date + negative `used` delta |
 | b118-3 | T-0118 | demo | `scripts/demo-up.sh` starts no worker, so approved demo leave stays PENDING (decision job never runs) | start `worker` in demo-up like `api` (claude-devops) |
@@ -48,6 +53,18 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | w113b-1 | T-0113b | web approvals | Memberships shown as "User #…" refs (approvals API has ids only, no directory) | show names once the identity directory endpoint exists (T-0096) |
 | w113b-2 | T-0113b | web approvals + people | `FormDialog` / `Badge` duplicated per module; main chunk 491.5 / 500 kB | move to `components/common`, watch the budget |
 | w113b-3 | T-0113b | web approvals | Not built: bulk approve, request-type form/test tabs, mirrored (Jisr) requests | when the API supports them (spec §6–§8) |
+| b120-1 | T-0120 | attendance shifts | shifts edited in place: past days recompute with today's hours | version shifts (`effective_from`) like leave types |
+| b120-2 | T-0120 | attendance time zone | fixed UTC+03:00; tenant `timezone` setting not read | read the setting when a non-Saudi tenant exists |
+| b120-3 | T-0120 | attendance summary | computed on read; scope check per employee (subject query each) — fine for 40, slow for thousands | materialize attendance days (job) + set-based scope filter |
+| b120-4 | T-0120 | attendance import | JSON `{csv}` body, no multipart / file upload, no per-device mapping (code ≠ employee code) | multipart upload + device user-id mapping table (connector-biometric) |
+| b120-5 | T-0120 | attendance corrections | no overtime / break rules, no correction of absence → leave, demo-up runs no worker (approved corrections stay PENDING) | overtime + breaks in v2; worker in demo-up (same as b118-3) |
+| w120-1 | T-0120w | web daily board | no company-wide day endpoint → one attendance (or punches) call per active employee, 8 in parallel, ≤ 200 employees | `GET /v1/time/attendance/day?date=` (scope-filtered, paged, incl. a partial "today") (claude-backend) |
+| w120-2 | T-0120w | web attendance | "my employee" read from `/v1/leave/me`; names/codes from one people page of 200 (summary, board, assignments) | `GET /v1/time/me` or a shared `/v1/people/me`; employee lookup by ids (with w118-2) |
+| w120-3 | T-0120w | web import | file read as text in the browser and sent as JSON `{csv}` (b120-4); no per-device column mapping UI | multipart upload + mapping UI when the backend adds them |
+| w120-4 | T-0120w | web shell | main chunk 499.2 / 500 kB after the attendance nav group | split nav strings / icons out of the shell or raise the budget by ADR (with w118-4, w113b-2) |
+| w120-5 | T-0120w | web attendance | not checked in a real browser (RTL visual, calendar grid at 320 px) nor against the real API (#283 unmerged) | QA run with demo-up after #283 merges |
+| q285-1 | #285 | web shell | after merging main (today board + attendance) main chunk 499.6 / 500 kB — the next nav item breaks the build | do w120-4 before the next module adds shell code |
+| q285-2 | #285 | i18n time | `"{{n}} دقيقة"` etc. have no Arabic plural forms (1/2/3–10 minutes read oddly) | i18next `_one/_two/_few/_many` keys for ar counts |
 | w118-1 | T-0118w | web leave HR balances | no bulk balances endpoint → one `GET …/balances` per visible employee row (25 per page) | `GET /v1/leave/balances?employee_ids=…` or a balances page endpoint (claude-backend) |
 | w118-2 | T-0118w | web team calendar | `/v1/leave/requests` has no date-range filter → calendar reads newest 200 APPROVED + 200 PENDING (warns when more); employee names from one people page of 200 | `from`/`to` query on leave requests + employee lookup by ids |
 | w118-3 | T-0118w | web team calendar | weekend shading uses Fri + Sat default; tenant `work.weekend_days` not exposed to the web | expose the setting (or day flags in day-count) and use it |
@@ -65,6 +82,27 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | u273-2 | #273 | web approvals pickers | Fallback asks the user to paste a UUID / role code — not HR-friendly | searchable picker once access API grants users/roles read (claude-web) |
 | u273-3 | #273 | web approvals states | Inbox / My requests: no dedicated permission-denied screen (generic ErrorState on 403) | reuse the shared forbidden state (claude-web) |
 | u273-4 | #273 | web approvals copy | `inbox.empty` "عمل ممتاز!" slightly casual | "لا توجد طلبات بانتظارك حالياً." (claude-web) |
+| b118b-1 | T-0118b | leave carry-over cap | the cap is applied to every past service year with TODAY's setting value (lowering it is retroactive) | store the cap per year-end (snapshot) if the Owner wants it per year (claude-backend) |
+| d291-1 | #291 | payroll 0020 trigger race | `payroll_run_children_check_open` reads the run status without a row lock; an entry/payslip committed concurrently with CALCULATED→REVIEWED can slip in (FK takes only KEY SHARE) | `SELECT … FOR SHARE` in the trigger or `FOR UPDATE` on the run in the review path (claude-backend + claude-db) |
+| d291-2 | #291 | payroll 0020 money signs | no `>= 0` CHECK on payslip/run gross, deduction, employer contribution | add CHECKs in a follow-up migration (claude-db) |
+| d291-3 | #291 | payroll 0020 period | `period_start`/`period_end` not forced to a calendar month | CHECK `period_start = date_trunc('month', period_start)` and end = month end (claude-db) |
+| d291-4 | #291 | payroll 0020 frozen run | REVIEWED/APPROVED run may still change `approval_request_id`/`calculated_at` (totals are frozen) | freeze them in `payroll_runs_check_status` if audit needs it (claude-backend) |
+| b119-1 | T-0119 | today board lists | lists capped at 1000 rows; summary counts come from the capped lists | exact `count(*)` queries for the summary on very large companies (claude-backend) |
+| b119-2 | T-0119 | today alert schedule | the daily schedule is registered on a company's FIRST board call; a company that never opens the board gets no alerts | register it at tenant creation or from a worker system task (claude-backend) |
+| q121-1 | #291 | payroll demo | demo seeds one OWNER (tenant.admin); the requester can never decide, so in the demo the run he sends for approval cannot be approved | seed a second synthetic HR user (hr.admin) who sends; OWNER approves (claude-devops/backend) |
+| q121-2 | #291 | payroll GOSI rates | seeded new-law 0.5-pt yearly step-up: confirm which cohort (new vs legacy subscribers) and the rates (rows already `needs_verification`) | claude-research confirm before production; adjust seed rows |
+| q121-3 | #291 | payroll part month | absence/unpaid days use wage/30 while proration uses calendar days (31-day month, all-absent new joiner keeps weekend pay) | Owner/research confirm the rule; document it on the payslip |
+| q121-4 | #291/#290 | payroll demo walk-through | QA live demo run (browser: calculate → approve → lock → WPS) not done: local Docker engine unresponsive; lifecycle covered by `payroll_db.rs` in CI | run it with w121-2 once Docker is back (claude-qa) |
+| b119-3 | T-0119 | today TEAM scope | TEAM = employees under the caller's employee via `manager_id`; `access::Subject.managers` stops at the first manager without a user, so the two can differ in rare chains | one shared "team of" function in people used by both (claude-backend) |
+| w121-1 | T-0121w | web payroll contract | built before the T-0121 contract was in `contracts/openapi.yaml`: `payrollApi.ts` goes through one typed cast and `payrollTypes.ts` mirrors the Rust structs | after T-0121 merges: types → `Schemas['…']`, drop the `DraftClient` cast (claude-web, small) |
+| w121-2 | T-0121w | web payroll | no real-browser RTL / A4 print check and no run against the real API yet | check with `demo-up` once T-0121 is merged (claude-web / claude-ux) |
+| w121-3 | T-0121w | web payroll runs list | month filter is client-side over loaded pages (`RunFilter` has entity + status only) | `month` query on `GET /v1/payroll/runs` (claude-backend) |
+| b121-1 | T-0121 | payroll GOSI regime | regime derived from nationality + hire date (new law from 2024-07-03); no per-employee override, GCC nationals treated as NON_SAUDI | `gosi_regime` override per employee + GCC rule, after claude-research verifies (claude-backend) |
+| b121-2 | T-0121 | payroll seeded rates | GOSI rates, the 1 500 / 400 SAR floors and the 45 000 SAR cap are the commonly published figures, flagged `needs_verification` | claude-research verifies against GOSI; HR enters a verified version (claude-research) |
+| b121-3 | T-0121 | payroll partly paid leave | only fully unpaid leave types (`pay_bp = 0`, no sick tiers) are deducted; the 75 % / unpaid sick tiers are not | deduct per `pay_breakdown` day tiers (claude-backend) |
+| b121-4 | T-0121 | payroll WPS layout | the file follows the SIF EDR/SCR layout; the exact columns differ per bank / Mudad | verify with the pilot's payroll bank spec, add a per-bank format setting (claude-backend + claude-research) |
+| b121-5 | T-0121 | payroll employee self-service | payslips are HR-only (`payroll.run.read`, scope ALL); employees cannot see their own payslip yet | `GET /v1/payroll/my-payslips` for APPROVED / LOCKED runs (claude-backend) |
+| b121-6 | T-0121 | payroll mid-month changes | a recurring component counts when valid on the last paid day; a contract change mid-month pays the whole month at the contract valid at month end | day-weighted proration across versions (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

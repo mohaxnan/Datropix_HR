@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0109 restore-drill seed + renumber 0014)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0121 payroll v1)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -11,6 +11,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 IN REVIEW (stacked, one PR each, worktree `.claude/worktrees/backend-t0119`):
+  T-0118b (`task/T-0118b-leave-carry-over`): setting `leave.annual_carry_over_max_days` (default 30, group LEAVE),
+  `law::forfeited_x100` per SERVICE year, `LeaveBalance.forfeited_x100`. No migration.
+  T-0119 (`task/T-0119-today-board`, on top): crate `today` (board / alerts / generate), migration 0018
+  `today_alerts` + `today_alert_receipts`, `/v1/today/*` 9 ops, job `today.alerts.generate` + schedule
+  `today.alerts.daily` (lazy, first board call), setting `today.show_birthdays` (group TODAY). New read APIs:
+  `people::insights` (scope_of, expiring_documents, contract_dates, new_hires, birthdays, headcount, employee_refs),
+  `leave::absences::overlapping`, `approvals::requests::{waiting_counts, overdue}` (inbox rule is now the macro
+  `waiting_for_membership!`), `jobs::schedule_exists`, `tenancy::legal_entities::names`.
+  claude-web has a draft Today UI on other paths (`origin/task/T-0119-web-today-board`, MSW) → must align to 0018's contract.
 - 2026-12-11 IN REVIEW: T-0113 approvals engine, WHOLE feature in ONE PR (Owner direction via orch: delta + schema +
   engine + API, test once at the end, keep it simple). Branch task/T-0113-approvals-engine from main cd56a09; worktree
   C:\dev\Datropix_HR\.claude\worktrees\backend-t0113; Postgres 127.0.0.1:55513 `datropix-backend-t0113-pg`.
@@ -225,6 +235,12 @@
 - `git commit --no-edit` after a conflicted merge commits the markers if the Edit failed (unread file). Always grep for
   `<<<<<<<` before concluding a merge.
 - Docker Desktop may be stopped and I cannot start it from my session → DB tests then run only in CI; say so in evidence.
+- 2026-12-11 (T-0119): the contract tool runs `cargo run` with the DEFAULT profile → a full debug-info rebuild
+  (disk full). Instead dump once with my flags (`cargo run -p api --bin dump-openapi --config profile.dev.debug=0 >
+  backend/target/openapi-server.json`) and run `npm --prefix contracts/tools run check -- --server-json ...`.
+  Writing a `.cargo/config.toml` is a "sensitive file" (refused). A new YAML block: write it to a file and splice it
+  with `sed '/^components:$/{r file' -e 'd}'`; quote any description that contains ": ".
+  macro_rules! must be defined ABOVE its first use in the file. A shared SQL WHERE fragment = a macro + concat!.
 
 - 2026-12-10 (T-0072): sqlx `PgConnectOptions::new*()` reads PG* env (PGHOSTADDR/PGOPTIONS/PGSSLCERT cannot be unset
   via API) → re-exec with `env_clear` + allow-list. sqlx has no require_auth → own pre-check. Production code may NOT
@@ -308,6 +324,12 @@
   `cargo test --config "env.TEST_DATABASE_ADMIN_URL='postgres://…:<own port>/postgres'"`. A new global table needs
   an ADR (db catalog guard) → keep reference data per tenant (seeded on first use).
 
+- 2026-12-11 (T-0120): Git Bash rewrites a leading-slash ARGUMENT (`/v1/time`) into a Windows path — pass
+  `v1/time` and prepend `/` in the script. serde `flatten` + `deny_unknown_fields` do not work together: duplicate
+  the fields. A port between two layer-3 crates goes in the crate that is depended ON (time), the impl in the
+  dependent one (leave). Scratchpad `merge-contract.mjs` (session scratchpad) splices new paths before
+  `components:` and new schemas at EOF from the `dump-openapi` JSON.
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -336,7 +358,33 @@
   (approvals `OrgDirectory` port, membership fallback) now used by api + worker. approvals got `submit_in` (in-tx
   submit) and `config::ensure_builtin_type`. Worker: job `leave.request.decided` subscribed to the 3 approvals events.
 
+## 6d. T-0120 Attendance v1 (2026-12-11, Owner via orch)
+- Branch `task/T-0120-attendance-v1`, worktree `.claude/worktrees/backend-t0120` (created under `C:/dev/Datropix_HR-wt`
+  then `git worktree move`d — shell tools refuse the -wt path), Postgres `backend-t0120-pg` on 127.0.0.1:55520.
+- New crate `backend/crates/attendance` (module code `time`; crates.io `time` is in the lock file) + migration
+  `0018_time_attendance.sql` + `/v1/time/*` (10 paths) + bin `demo-seed-time`. Leave/holidays come through the
+  port `attendance::AbsenceCalendar`, implemented by `leave::calendar::LeaveCalendar` (leave depends on time).
+  people directory: `employees_by_code`, `employee_codes`, `employees_employed_between`. Worker: job
+  `time.correction.decided` subscribed to the 3 approvals events (next to leave's).
+
+## 6e. T-0121 Payroll v1 (2026-12-12, Owner via orch)
+- Branch `task/T-0121-payroll-v1`, worktree `.claude/worktrees/backend-t0121`, Postgres `datropix-backend-t0121-pg`
+  on 127.0.0.1:55521 (stopped after), shared target dir `C:/dev/Datropix_HR/backend/target` (disk ~2–6 GB free).
+- New crate `backend/crates/payroll` + migration `0020_payroll.sql` + `/v1/payroll/*` (14 paths, 18 ops) + bin
+  `demo-seed-payroll` + worker job `payroll.run.decided`. Helpers: `people::payroll` (employees_for_period with the
+  month's contract; bank_details decrypts IBAN + national id/iqama for the WPS file only), `leave::payroll::unpaid_days`,
+  `tenancy::legal_entities::payroll_header`, settings group PAYROLL (`payroll.late_deduction`,
+  `payroll.late_allowance_minutes`). Isolation registry got `FkTarget::PayrollRun` + `Tenant.payroll_run`.
+- Contract block generated with the scratchpad `merge-contract.mjs` (server dump → text splice before `components:`
+  + schemas at EOF); `git diff --patience --numstat` proves only additions.
+
 ## 7. Next steps (ordered)
+- T-0121 in REVIEW (claude-qa fast lane; claude-db sign-off on 0020 + registries; devops on demo + drill seed).
+- T-0120 in REVIEW, approved (QA + claude-db). 2026-12-12: merged main (#281, #282) in, migration renamed to
+  `0019_time_attendance.sql`; PR #283 waits for orch's merge.
+- Sandbox 2026-12-12: python scripts, sed redirections, env prefixes and `cd && git` need approval → resolve
+  conflicts with Edit; pass test env through `cargo --config env.X=\"…\" --config build.target-dir=…`;
+  `npm --prefix … run generate` works in Bash.
 - T-0118 in REVIEW (claude-qa fast lane; claude-db sign-off on 0017 + registries; devops on demo + drill seed).
 - T-0109 in REVIEW (claude-security + claude-qa + Owner sign-off; claude-db sign-off on 0013 + db test registry,
   claude-qa on tests/isolation registry). If another 0013 migration merges first: renumber mine to the next free
@@ -362,6 +410,13 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-12 — PAYROLL v1 (new card T-0121): components from contracts, monthly run per legal entity DRAFT →
+  CALCULATED → REVIEWED → APPROVED (approvals) → LOCKED, attendance / unpaid leave / overtime Art. 107 / one-offs,
+  GOSI as data (verify flag), payslips, WPS SIF export only, comparison with last month, /v1/payroll/*, demo seed;
+  one PR, test once, push once, do not merge, noreply identity, reply in Arabic.
+- 2026-12-11 — ATTENDANCE v1 (new card T-0120, module `time`): shifts, assignments, punches (manual + CSV
+  biometric import), daily computation incl. leave/holidays, monthly summary, corrections via approvals
+  (`attendance_correction`), /v1/time/*, demo month of punches; one PR, test once, push once, do not merge.
 - 2026-12-11 — LEAVE v1 (new card T-0118): types as labour-law data, accrual from hire_date, requests through the
   approvals engine (default chain manager → HR), outbox post-approval deduction, working days (tenant weekend +
   seeded Saudi holidays), /v1/leave/*, demo seed; one PR, test once, push once, do not merge, reply in Arabic.

@@ -1,0 +1,226 @@
+import { BanknoteIcon, PlusIcon } from 'lucide-react';
+import { useState } from 'react';
+import { Link, navigate, useLocationSearch } from '@/app/router';
+import { PageHeader } from '@/components/common/PageHeader';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Field, Input, Select } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { useTodayCivilDate } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { FormDialog, LoadMore, TableRegion } from '@/modules/approvals/approvalsUi';
+import { usePaged } from '@/modules/approvals/usePaged';
+import { monthOf } from '@/modules/leave/leaveModel';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import { PAYROLL_PATHS, readRunsQuery } from './paths';
+import { payrollApi } from './payrollApi';
+import type { PayrollRun } from './payrollTypes';
+import { RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
+import { usePayrollTranslation } from './usePayrollTranslation';
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** `/payroll/runs` — the monthly runs per legal entity, newest first; "New run" for one entity + month. */
+export function PayrollRunsPage() {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const permissions = usePermissions();
+  const search = useLocationSearch();
+  const { entity } = readRunsQuery(search);
+  const entities = useLegalEntities();
+  const monthLabel = useMonthLabel();
+  const [month, setMonth] = useState('');
+  const [creating, setCreating] = useState(false);
+  const list = usePaged((cursor) => payrollApi.listRuns(client, { legal_entity_id: entity ?? undefined, cursor }), [client, entity]);
+  const mayManage = permissions.can(PERMISSION.payrollRunManage);
+
+  const shown = list.items.filter((run) => !month || run.month === month);
+  const caption = t('runs.caption');
+
+  return (
+    <>
+      <PageHeader
+        title={t('runs.title')}
+        subtitle={t('runs.subtitle')}
+        actions={
+          mayManage ? (
+            <Button type="button" onClick={() => setCreating(true)}>
+              <PlusIcon aria-hidden="true" />
+              {t('runs.new')}
+            </Button>
+          ) : null
+        }
+      />
+      <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:max-w-2xl">
+        <Field label={t('runs.entity')}>
+          {(control) => (
+            <Select
+              {...control}
+              value={entity ?? ''}
+              onChange={(event) =>
+                navigate(event.target.value ? `${PAYROLL_PATHS.runs}?entity=${event.target.value}` : PAYROLL_PATHS.runs, {
+                  replace: true,
+                })
+              }
+            >
+              <option value="">{t('runs.allEntities')}</option>
+              {entities.list.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {entities.name(item.id)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label={t('runs.month')} hint={t('runs.monthHint')}>
+          {(control) => (
+            <Input {...control} type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+          )}
+        </Field>
+      </div>
+
+      {list.state.status === 'loading' ? (
+        <LoadingState lines={6} />
+      ) : list.state.status === 'failed' ? (
+        <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
+      ) : shown.length === 0 ? (
+        <EmptyState
+          icon={BanknoteIcon}
+          title={month ? t('runs.emptyMonthTitle') : t('runs.emptyTitle')}
+          description={mayManage ? t('runs.emptyManage') : t('runs.empty')}
+          action={
+            mayManage ? (
+              <Button type="button" variant="outline" onClick={() => setCreating(true)}>
+                {t('runs.new')}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <TableRegion label={caption}>
+            <table className="w-full text-sm">
+              <caption className="sr-only">{caption}</caption>
+              <thead className="bg-muted text-muted-foreground">
+                <tr>
+                  <th scope="col" className={thClasses}>{t('col.month')}</th>
+                  <th scope="col" className={thClasses}>{t('col.entity')}</th>
+                  <th scope="col" className={thClasses}>{t('col.status')}</th>
+                  <th scope="col" className={moneyClasses}>{t('col.employees')}</th>
+                  <th scope="col" className={moneyClasses}>{t('col.grossSar')}</th>
+                  <th scope="col" className={moneyClasses}>{t('col.netSar')}</th>
+                  <th scope="col" className={moneyClasses}>{t('col.warnings')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((run) => (
+                  <tr key={run.id} className="border-t border-border">
+                    <th scope="row" className={thClasses}>
+                      <Link href={PAYROLL_PATHS.run(run.id)} className="text-primary underline-offset-4 hover:underline">
+                        {monthLabel(run.month)}
+                      </Link>
+                    </th>
+                    <td className={tdClasses}>{entities.name(run.legal_entity_id)}</td>
+                    <td className={tdClasses}>
+                      <RunStatusBadge status={run.status} />
+                    </td>
+                    <td className={moneyClasses}>{run.employee_count}</td>
+                    <td className={moneyClasses}>{run.calculated_at ? <Sar halalas={run.gross_total} /> : '—'}</td>
+                    <td className={moneyClasses}>{run.calculated_at ? <Sar halalas={run.net_total} /> : '—'}</td>
+                    <td className={`${moneyClasses} ${run.warning_count > 0 ? 'font-semibold text-warning-fg' : ''}`}>
+                      {run.warning_count}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableRegion>
+          <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
+        </>
+      )}
+
+      {creating ? (
+        <NewRunDialog
+          entities={entities.list.map((item) => ({ id: item.id, name: entities.name(item.id) }))}
+          defaultEntity={entity ?? entities.list[0]?.id ?? ''}
+          onClose={() => setCreating(false)}
+          onCreated={(run) => navigate(PAYROLL_PATHS.run(run.id))}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function NewRunDialog({
+  entities,
+  defaultEntity,
+  onClose,
+  onCreated,
+}: {
+  entities: ReadonlyArray<{ id: string; name: string }>;
+  defaultEntity: string;
+  onClose: () => void;
+  onCreated: (run: PayrollRun) => void;
+}) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const today = useTodayCivilDate();
+  const [entityId, setEntityId] = useState(defaultEntity);
+  const [month, setMonth] = useState(() => monthOf(today));
+  const [errors, setErrors] = useState<{ entity?: string; month?: string }>({});
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+
+  async function submit() {
+    const next: typeof errors = {};
+    if (!entityId) next.entity = 'form.required';
+    if (!MONTH.test(month)) next.month = 'form.required';
+    else if (month > monthOf(today)) next.month = 'runs.error.future';
+    setErrors(next);
+    if (Object.keys(next).length > 0) return true;
+    setSaving(true);
+    setFailure(null);
+    const outcome = await callApi(() => payrollApi.createRun(client, { legal_entity_id: entityId, month }));
+    setSaving(false);
+    if (outcome.ok) {
+      onCreated(outcome.data);
+      return false;
+    }
+    if (outcome.failure.code === 'CONFLICT' || outcome.failure.details.some((detail) => detail.code === 'DUPLICATE')) {
+      setErrors({ month: 'runs.error.exists' });
+      return true;
+    }
+    setFailure(outcome.failure);
+    return false;
+  }
+
+  return (
+    <FormDialog
+      title={t('runs.newTitle')}
+      description={t('runs.newHint')}
+      saving={saving}
+      failure={failure}
+      hasErrors={Object.keys(errors).length > 0}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={t('runs.create')}
+    >
+      <Field label={t('runs.entity')} required error={errors.entity ? t(errors.entity) : undefined}>
+        {(control) => (
+          <Select {...control} value={entityId} onChange={(event) => setEntityId(event.target.value)}>
+            <option value="">{t('runs.pickEntity')}</option>
+            {entities.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      <Field label={t('runs.month')} required error={errors.month ? t(errors.month) : undefined}>
+        {(control) => <Input {...control} type="month" value={month} max={monthOf(today)} onChange={(event) => setMonth(event.target.value)} />}
+      </Field>
+    </FormDialog>
+  );
+}

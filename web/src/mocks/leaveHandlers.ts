@@ -251,6 +251,8 @@ export function balancesOf(db: LeaveDb, employee: Employee, asOf = db.today): Le
     items.push({
       leave_type_code: code,
       balance_rule: leaveType.balance_rule,
+      // T-0118b carry-over: the mock never forfeits (no carry-over cap configured in the demo data).
+      forfeited_x100: 0,
       entitled_x100: entitled,
       adjustment_x100: adjustment,
       used_x100: used,

@@ -1,11 +1,11 @@
 import type { TFunction } from 'i18next';
 import { useId } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { toLatinDigits } from '@/lib/digits';
 import { CHOICES, type SettingView, i18nKeyOf, timeZoneKey, timeZones, weekdaysFrom } from './settingsModel';
+import { useAdminTranslation } from '@/lib/useAdminTranslation';
 
 /** Integer field text → number when it is a whole number (Arabic-Indic digits converted), else the text. */
 export function integerInput(text: string): number | string {
@@ -54,7 +54,7 @@ export function SettingControl({
   onChange,
   onRestoreDefault,
 }: SettingControlProps) {
-  const { t, i18n } = useTranslation('admin');
+  const { t, i18n } = useAdminTranslation();
   const id = useId();
   const descId = `${id}-desc`;
   const metaId = `${id}-meta`;

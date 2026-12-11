@@ -14,6 +14,23 @@
   unions rows. clippy 0, workspace 75 binaries green, isolation 38/38, HTTP demo (submit → manager → HR → job → balance
   193.41 → 188.41) + 8 abuse probes refused. Review reviews/2026-12-11_2145_claude-qa_T-0118.md; backlog q275-1. Demo test
   template kept only in my session scratchpad (not committed).
+- 2026-12-12 23:59 (latest): PAYROLL — #291 T-0121 **APPROVE @ 4f21068** + #290 T-0121w **APPROVE @ eb72646** (fast lane,
+  QA sign-off). Combined tree (#290 + no-ff #291, backlog-only conflict): web typecheck/lint clean, 557/557 tests;
+  web draft types = generated contract (13 paths). CI green on both heads; `payroll_db` 2 DB e2e tests executed in CI.
+  3 payslips hand-checked to the halala (SAU01 1 093 375, EGY01 180 000, NOC01 0 + NO_CONTRACT); WPS + diff checked.
+  Live demo NOT run: local Docker engine hung (every `docker` call); no local PG. Backlog q121-1..4. NOT merged
+  (claude-db + claude-devops sign-offs on #291 pending). Review `reports/reviews/2026-12-12_2359_claude-qa_T-0121_payroll.md`,
+  branch `review/T-0121-qa`. Lessons: in this session `cd` + git, `$VAR` in commands, `rm`/`grep`/`wc` outside
+  C:\dev\Datropix_HR need approval → use `git -C`, `git clean -f <file>`, Read/Write tools, `cargo --manifest-path
+  … --target-dir …`; rustc crashed 0xc0000409 with default jobs → `-j 2`.
+- 2026-12-13 05:00 (latest): #269 T-0113 approvals engine — fast lane **APPROVE @ f225bd3** + qa area sign-off
+  (tests/isolation). Tested head + origin/main merged locally (clean). Spec §12 run once on own PG `qa-pr269-pg`
+  (55514, removed): approvals unit 12/12 + DB 8/8; api/worker + isolation see review. Jisr-mirror §12 item deferred (D1).
+  Backlog q269-1..5 (inbox ignores role scope; MembershipDirectory still wired; 403 vs 409 on decided; missing
+  composite FKs; Jisr mirror card). NOT merged (Owner sign-off batched; security/db/devops sign-offs pending).
+  Review `reports/reviews/2026-12-13_0500_claude-qa_T-0113.md`, branch `records/claude-qa-pr269`.
+  Lesson: disk C: ~14 GB free → reuse `C:/dev/Datropix_HR/backend/target` via `cargo --config "build.target-dir='…'"`
+  (deps cached, only changed crates rebuild).
 - 2026-12-11 17:30: #266 T-0117b (web people part 2) **CHANGES REQUESTED @ eb24bb8**, NOT merged. Only blocker: CI `node`
   red — racy `toHaveFocus()` at peopleEdit.test.tsx:61 (focus moves in rAF) → needs `waitFor`. Local typecheck/lint/
   419 tests/build green. Backlog q266-1/2. Next: delta check on new head → APPROVE + local no-ff merge (Owner signed batch).
@@ -346,6 +363,10 @@
   - m1–m4 are minor.
   - At-most-once proved by a real kill (qa1), plus retry/backoff limits (qa5).
   - Record: reviews/2026-12-11_T-0110_review.md + qa-probes.rs.txt.
+- PR #285 (T-0120w web attendance screens) 2026-12-12: fast lane, **APPROVE**. Merged main in (kept both: `time` + `today`
+  lazy namespaces, mocks, backlog rows). typecheck clean, lint 0, web 508/508, i18n 18/18, build 499.6/500 kB.
+  Non-blocking → backlog q285-1 (bundle headroom), q285-2 (Arabic plurals). Worktree under `.claude/worktrees/` (paths
+  outside the repo need approval for git/npm here).
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.

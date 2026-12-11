@@ -132,8 +132,8 @@ function ImportFlow() {
     const fields = serverFieldErrors(failure.details);
     const first = Object.entries(fields)[0];
     if (first) return `${t(`form.field.${first[0]}`)}: ${t(first[1]!)}`;
-    if (failure.kind === 'denied') return tc('admin:common.notAllowed');
-    return tc(`error.codes.${failure.code}`, { defaultValue: tc('admin:common.saveFailed') });
+    if (failure.kind === 'denied') return tc('save.notAllowed');
+    return tc(`error.codes.${failure.code}`, { defaultValue: tc('save.failed') });
   }
 
   async function runImport() {
