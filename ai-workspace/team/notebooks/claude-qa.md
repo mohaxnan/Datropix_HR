@@ -344,6 +344,11 @@
   write `git ls-files` output to a file, and run a single `grep -E -f patterns list` per command (no `;`/pipes).
 - A PR whose base moved (another PR merged) shows "mergeable UNKNOWN" then CONFLICTING; always re-check right
   before `gh pr merge`, even when checks are green.
+- 2026-12-13: a cargo test killed by the tool timeout can leave its test exe alive holding the harness bootstrap
+  advisory lock → the next DB test run "hangs". Run DB suites with `timeout N cargo test …` per crate, not the
+  whole workspace in one 10-min call. Worktrees outside C:\dev\Datropix_HR block `git -C`; put review worktrees
+  under `.claude/worktrees/`.
+- Prove "row commits although the request fails" by mutation: swap the commit for `drop(tx)` and watch the test fail.
 - 2026-12-10: a PR that is CONFLICTING (DIRTY) gets NO `pull_request` CI run on new pushes. "No checks reported" +
   an older green run means the latest head is untested. Check `mergeStateStatus` before trusting ci-gate.
 - 2026-12-09: a sub-agent's review claimed "claude-security SIGNED OFF @ <current head>" when the sign-off was at an
