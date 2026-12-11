@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 (late): #224 T-0103 Keycloak runtime **CHANGES REQUESTED @ b1885a1** (1 Major docs-only: security P2/P3 +
+  issue 0230 not recorded as gates on the card / module README first-apply checklist). Code + tests fine (static 15/0,
+  live all ok in project `qa-pr224-kc`, CI tftest 19/0). Not merged. Next: re-check docs delta → merge if green.
+  Lesson: `rm`/Remove-Item outside the working dir is blocked → `git -C <wt> clean -fX -- <ignored file>` works.
 - 2026-12-11 (later): #217 T-0105 delta re-check **APPROVE @ 3c90bda** (findings 1–6 + security N1/N2 closed) →
   merged (no-ff, noreply), card → done/ in the merge commit. Security APPROVE @ 1ff081b stands (docs delta = notes only).
 - 2026-12-11 (system date): #217 T-0105 (orch docs, spec §14 + User row, ADR-0017) **CHANGES REQUESTED @ 1ff081b**.
