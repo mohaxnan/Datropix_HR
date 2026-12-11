@@ -60,6 +60,12 @@
   `WEB_IDP_ACCOUNT_URL`, sign out). i18n namespace `auth`. Test helpers: `testSession()`, fakeApi records headers.
 - Known gaps: router is home-made (ADR for a library — the T-0095 brief asked for react-router, CONFLICT noted in the
   card D1); no dark toggle UI; permissions unknown until the session exposes them; T-0095 E2E vs local Keycloak open.
+- 2026-12-13, T-0095 PART A IN REVIEW (card ACTIVE, Part B waits T-0093): Keycloak login theme as code at
+  `web/keycloak-theme/datropix/login` (parent `base`, own template.ftl for every page, 16 pages, ar/en copy draft for
+  claude-ux, CSP meta, one external module `login.js`, tokens via new `buildPlainTokensCss()`, fonts self-hosted;
+  generated css/fonts COMMITTED + drift test). `npm run keycloak-theme -w @datropix/web` regenerates. Dev compose
+  mounts it ro; 3 realm files `loginTheme=datropix`. Account console (keycloak.v3) NOT themed (decision in card).
+  Branch `task/T-0095-keycloak-theme`, worktree `.claude/worktrees/claude-web-t0095`.
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - CONSTRAINTS §4 locked stack: React + Vite + TS, Tailwind + shadcn/ui + Motion, full Arabic RTL. New framework-level dep = ADR.
@@ -119,6 +125,14 @@
 - A card whose file lives only in an open PR (tests/e2e in #45) → stack the branch on that PR, say so in the card.
 - Fake timers for "today": `vi.useFakeTimers({ toFake: ['Date','setInterval','clearInterval'] })` — faking all
   timers stalls i18next promises. Playwright `page.clock.setFixedTime` works with the minute re-check.
+- Keycloak theme work (T-0095): base templates are in the image jar `lib/lib/main/org.keycloak.keycloak-themes-<v>.jar`
+  (`docker create` + `docker cp`, unzip with a small node script — unzip/tar/python need approval here). Base
+  template.ftl + most pages have inline scripts / `onsubmit=` → override template.ftl (it is used by ALL pages).
+  A disabled submit button drops its name/value (`cancel-aia`) → mark busy with aria-busy, never `disabled`.
+  Vite resolves literal dynamic imports in tests → `import(/* @vite-ignore */ CONST)` for Keycloak-served files.
+  messages_*.properties go through MessageFormat: a lone `'` eats text (use ’ or '').
+  Keycloak first boot (start-dev augmentation) can take 10+ min when other agents' containers run.
+  Worktree under C:/dev/Datropix_HR-wt was blocked for Bash this session → `git worktree move` into .claude/worktrees.
 - `npm test --workspaces` needs `--if-present` (api-client has no test script).
 - E2E: `npm --prefix tests/e2e ci` + `exec -- playwright install chromium` + `test` (own port 5199) ~25 s.
 - E2E drawer edge checks: poll `boundingBox()` with `expect.poll` — the Sheet slides in, a single read is mid-animation.

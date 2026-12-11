@@ -12,7 +12,8 @@
     "build": "tsc -p tsconfig.json && vite build && node scripts/check-built-css.js && node scripts/check-bundle-budget.js",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "eslint . --max-warnings=0 && stylelint \"src/**/*.css\"",
+    "keycloak-theme": "node scripts/build-keycloak-theme.js",
+    "lint": "eslint . --max-warnings=0 && stylelint \"src/**/*.css\" \"keycloak-theme/**/*.css\"",
     "test": "vitest run"
   },
   "dependencies": {

@@ -22,6 +22,24 @@ export default defineConfig(
     languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
   },
   {
+    // Keycloak login theme script (T-0095): plain browser ES module served by Keycloak.
+    files: ['keycloak-theme/**/*.js'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: {
+        document: 'readonly',
+        window: 'readonly',
+        navigator: 'readonly',
+        requestAnimationFrame: 'readonly',
+        setTimeout: 'readonly',
+        URL: 'readonly',
+        Blob: 'readonly',
+        HTMLButtonElement: 'readonly',
+        Intl: 'readonly',
+      },
+    },
+  },
+  {
     // Design-system rules (design-system.md §1–2, extensibility.md anti-patterns) for all UI code.
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**'],

@@ -1,0 +1,815 @@
+/*
+ * Datropix login theme styles (T-0095). Tokens only (css/tokens.css is generated from @datropix/design-tokens) and
+ * logical properties only, so the same CSS serves Arabic (RTL, default) and English (LTR). Linted with the web app's
+ * Stylelint config (web/stylelint.config.js). Loaded by template.ftl; no inline styles anywhere (CSP style-src 'self').
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-sans);
+  font-size: 100%;
+  line-height: var(--line-height-body);
+  color: var(--foreground);
+  background: var(--background);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-block-size: 100vh;
+  font-weight: var(--font-weight-body);
+  font-size: var(--text-base);
+  background: var(--background);
+  color: var(--foreground);
+}
+
+p {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.dtx-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dtx-skip-link {
+  position: absolute;
+  inset-block-start: calc(var(--spacing) * 2);
+  inset-inline-start: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+  background: var(--card);
+  color: var(--primary);
+  border-radius: var(--radius-input);
+  z-index: 10;
+}
+
+.dtx-skip-link:not(:focus) {
+  clip-path: inset(50%);
+  block-size: 1px;
+  inline-size: 1px;
+  overflow: hidden;
+}
+
+/* ---------- Focus: a visible ring on every interactive element (ring token ≥ 3:1 on all surfaces) ---------- */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* ---------- Page frame ---------- */
+.dtx-page {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+}
+
+.dtx-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--spacing) * 4);
+  padding-block: calc(var(--spacing) * 3);
+  padding-inline: calc(var(--spacing) * 4);
+  background: var(--card);
+  border-block-end: 1px solid var(--border);
+  min-block-size: var(--topbar-height);
+}
+
+.dtx-brand {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  font-weight: var(--font-weight-heading);
+  font-size: var(--text-lg);
+  line-height: var(--text-lg--line-height);
+  color: var(--foreground);
+}
+
+.dtx-brand-mark {
+  display: inline-block;
+  inline-size: calc(var(--spacing) * 7);
+  block-size: calc(var(--spacing) * 7);
+  border-radius: var(--radius-input);
+  background: var(--primary);
+  box-shadow: inset 0 0 0 calc(var(--spacing) * 2) var(--primary), inset 0 0 0 calc(var(--spacing) * 3.5) var(--primary-foreground);
+}
+
+.dtx-main {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-block: calc(var(--spacing) * 10);
+  padding-inline: calc(var(--spacing) * 4);
+}
+
+.dtx-card {
+  inline-size: 100%;
+  max-inline-size: 28rem;
+  padding: calc(var(--spacing) * 8);
+  background: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 5);
+}
+
+.dtx-tenant {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: var(--font-weight-label);
+}
+
+.dtx-title {
+  margin: 0;
+  margin-block-start: calc(var(--spacing) * -4);
+  font-size: var(--text-2xl);
+  line-height: var(--text-2xl--line-height);
+  font-weight: var(--font-weight-heading);
+}
+
+.dtx-footer {
+  padding-block: calc(var(--spacing) * 6);
+  padding-inline: calc(var(--spacing) * 4);
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+
+/* ---------- Language menu (<details>, no script) ---------- */
+.dtx-lang {
+  position: relative;
+}
+
+.dtx-lang-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  min-block-size: var(--control-height);
+  padding-inline: calc(var(--spacing) * 3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--card);
+  color: var(--foreground);
+  cursor: pointer;
+  list-style: none;
+  font-weight: var(--font-weight-label);
+  font-size: var(--text-sm);
+}
+
+.dtx-lang-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.dtx-lang-trigger:hover {
+  background: var(--secondary);
+}
+
+.dtx-lang-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + var(--spacing));
+  margin: 0;
+  padding: var(--spacing);
+  list-style: none;
+  min-inline-size: 10rem;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  z-index: 5;
+}
+
+.dtx-lang-item {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  padding-inline: calc(var(--spacing) * 3);
+  border-radius: var(--radius-input);
+  color: inherit;
+  text-decoration: none;
+}
+
+.dtx-lang-item:hover,
+.dtx-lang-item:focus-visible {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.dtx-lang-item[aria-current="true"] {
+  font-weight: var(--font-weight-heading);
+}
+
+/* ---------- Icons ---------- */
+.dtx-icon {
+  flex: none;
+  inline-size: 1.25em;
+  block-size: 1.25em;
+}
+
+/* Arrows point "forward" in the reading direction. */
+[dir="rtl"] .dtx-icon-flip {
+  transform: scaleX(-1);
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+/* ---------- Text blocks ---------- */
+.dtx-lead,
+.dtx-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--spacing) * 2);
+}
+
+.dtx-lead .dtx-icon {
+  color: var(--primary);
+  margin-block-start: 0.2em;
+}
+
+.dtx-hint {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+.dtx-hint .dtx-icon {
+  margin-block-start: 0.15em;
+}
+
+.dtx-muted {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+.dtx-trace {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Forms ---------- */
+.dtx-form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 4);
+  margin: 0;
+}
+
+.dtx-field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 1.5);
+}
+
+.dtx-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+}
+
+.dtx-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--spacing) * 2);
+  flex-wrap: wrap;
+}
+
+.dtx-label {
+  font-weight: var(--font-weight-label);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  padding: 0;
+}
+
+.dtx-required {
+  color: var(--destructive);
+}
+
+.dtx-help {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+.dtx-input {
+  inline-size: 100%;
+  min-block-size: var(--control-height);
+  padding-inline: calc(var(--spacing) * 3);
+  padding-block: calc(var(--spacing) * 2);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-input);
+}
+
+/* Latin-only values (usernames, e-mails, codes) are typed left-to-right; keep the caret side natural in RTL. */
+[dir="rtl"] .dtx-input[dir="ltr"] {
+  text-align: end;
+}
+
+.dtx-input:focus-visible {
+  border-color: var(--ring);
+}
+
+.dtx-input[aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+
+.dtx-input-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  letter-spacing: 0.2em;
+}
+
+.dtx-input-group {
+  position: relative;
+  display: flex;
+}
+
+.dtx-input-group .dtx-input {
+  padding-inline-end: calc(var(--control-height) + var(--spacing));
+}
+
+.dtx-input-addon {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: var(--control-height);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  border-radius: var(--radius-input);
+  cursor: pointer;
+}
+
+.dtx-input-addon:hover {
+  color: var(--foreground);
+}
+
+.dtx-input-addon .dtx-when-shown,
+.dtx-input-addon[aria-pressed="true"] .dtx-when-hidden {
+  display: none;
+}
+
+.dtx-input-addon[aria-pressed="true"] .dtx-when-shown {
+  display: inline-flex;
+}
+
+.dtx-field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--spacing) * 1.5);
+  color: var(--danger-fg);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+.dtx-field-error .dtx-icon {
+  margin-block-start: 0.15em;
+}
+
+.dtx-check,
+.dtx-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--spacing) * 2);
+  min-block-size: var(--control-height-sm);
+}
+
+.dtx-check input,
+.dtx-radio input {
+  margin: 0;
+  margin-block-start: 0.3em;
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  accent-color: var(--primary);
+  flex: none;
+}
+
+.dtx-check-strong {
+  padding: calc(var(--spacing) * 3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--secondary);
+  font-weight: var(--font-weight-label);
+}
+
+/* ---------- Buttons and links ---------- */
+.dtx-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--spacing) * 2);
+  min-block-size: var(--control-height);
+  padding-inline: calc(var(--spacing) * 4);
+  border-radius: var(--radius-input);
+  border: 1px solid transparent;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-label);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out-standard);
+}
+
+.dtx-form > .dtx-button,
+.dtx-actions > .dtx-button:first-child {
+  inline-size: 100%;
+}
+
+.dtx-button-primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.dtx-button-primary:hover {
+  background: var(--sidebar-accent-foreground);
+}
+
+.dtx-button-secondary {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--input);
+}
+
+.dtx-button-secondary:hover {
+  background: var(--secondary);
+}
+
+.dtx-button[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.8;
+}
+
+.dtx-actions {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+}
+
+.dtx-actions > .dtx-button {
+  inline-size: 100%;
+}
+
+.dtx-link,
+.dtx-link-button {
+  color: var(--primary);
+  font-weight: var(--font-weight-label);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.dtx-link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  min-block-size: var(--control-height-sm);
+}
+
+.dtx-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing);
+}
+
+/* "Back" points against the reading direction. */
+[dir="ltr"] .dtx-back .dtx-icon-flip {
+  transform: scaleX(-1);
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+[dir="rtl"] .dtx-back .dtx-icon-flip {
+  transform: none;
+}
+
+.dtx-secondary-action {
+  margin: 0;
+  text-align: center;
+}
+
+.dtx-info {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 3);
+  padding-block-start: calc(var(--spacing) * 4);
+  border-block-start: 1px solid var(--border);
+}
+
+/* ---------- Attempted user ---------- */
+.dtx-user {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+  background: var(--secondary);
+  border-radius: var(--radius-input);
+  margin-block-start: calc(var(--spacing) * -2);
+}
+
+.dtx-user-name {
+  font-weight: var(--font-weight-label);
+  overflow-wrap: anywhere;
+}
+
+.dtx-user-restart {
+  margin-inline-start: auto;
+}
+
+/* ---------- Alerts (one icon shape per type: color is never the only signal) ---------- */
+.dtx-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 3);
+  border: 1px solid var(--info-border);
+  border-radius: var(--radius-input);
+  background: var(--info-bg);
+  color: var(--info-fg);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+.dtx-alert .dtx-icon {
+  margin-block-start: 0.1em;
+}
+
+.dtx-alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing);
+}
+
+.dtx-alert-title {
+  font-weight: var(--font-weight-heading);
+}
+
+.dtx-alert-error {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+.dtx-alert-warning {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+}
+
+.dtx-alert-success {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+
+/* ---------- OTP set-up ---------- */
+.dtx-steps {
+  margin: 0;
+  padding-inline-start: calc(var(--spacing) * 5);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 3);
+}
+
+.dtx-step::marker {
+  font-weight: var(--font-weight-heading);
+  color: var(--primary);
+}
+
+.dtx-step > * + * {
+  margin-block-start: calc(var(--spacing) * 2);
+}
+
+.dtx-app-list {
+  margin: 0;
+  padding-inline-start: calc(var(--spacing) * 5);
+  color: var(--muted-foreground);
+}
+
+.dtx-qr {
+  display: block;
+  inline-size: 200px;
+  block-size: 200px;
+  padding: calc(var(--spacing) * 2);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+}
+
+.dtx-secret {
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+  background: var(--secondary);
+  border-radius: var(--radius-input);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.dtx-dl {
+  margin: 0;
+  display: grid;
+  gap: var(--spacing);
+}
+
+.dtx-dl > div {
+  display: flex;
+  gap: calc(var(--spacing) * 2);
+}
+
+.dtx-dl dt {
+  color: var(--muted-foreground);
+  min-inline-size: 7rem;
+}
+
+.dtx-dl dd {
+  margin: 0;
+  font-weight: var(--font-weight-label);
+}
+
+/* ---------- Method choice ---------- */
+.dtx-choice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+}
+
+.dtx-choice {
+  inline-size: 100%;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+  padding: calc(var(--spacing) * 3);
+  text-align: start;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-input);
+  cursor: pointer;
+}
+
+.dtx-choice:hover {
+  background: var(--accent);
+}
+
+.dtx-choice-icon {
+  display: inline-flex;
+  color: var(--primary);
+}
+
+.dtx-choice-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.dtx-choice-title {
+  font-weight: var(--font-weight-label);
+}
+
+.dtx-choice-help {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+/* ---------- Recovery codes ---------- */
+.dtx-codes {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 3);
+}
+
+.dtx-codes-list {
+  margin: 0;
+  padding: calc(var(--spacing) * 4);
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  background: var(--secondary);
+  border: 1px dashed var(--input);
+  border-radius: var(--radius-input);
+  user-select: all;
+}
+
+.dtx-codes-index {
+  color: var(--muted-foreground);
+  display: inline-block;
+  min-inline-size: 2.2em;
+}
+
+.dtx-codes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--spacing) * 2);
+}
+
+.dtx-codes-actions .dtx-button {
+  flex: 1;
+  min-inline-size: 7rem;
+}
+
+.dtx-codes-status:empty {
+  display: none;
+}
+
+.dtx-codes-status {
+  color: var(--success-fg);
+  font-size: var(--text-sm);
+}
+
+.dtx-plain-list {
+  margin: 0;
+  padding-inline-start: calc(var(--spacing) * 5);
+}
+
+/* ---------- Small screens ---------- */
+@media (max-width: 30rem) {
+  .dtx-main {
+    padding-block: calc(var(--spacing) * 4);
+    padding-inline: calc(var(--spacing) * 3);
+  }
+
+  .dtx-card {
+    padding: calc(var(--spacing) * 5);
+  }
+
+  .dtx-codes-list {
+    padding: calc(var(--spacing) * 3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtx-button {
+    transition: none;
+  }
+}
+
+/* ---------- Print: only the recovery codes (and their title + warning) ---------- */
+@media print {
+  .dtx-topbar,
+  .dtx-footer,
+  .dtx-form,
+  .dtx-codes-actions,
+  .dtx-codes-status,
+  .dtx-skip-link,
+  .dtx-tenant,
+  .dtx-secondary-action {
+    display: none !important;
+  }
+
+  .dtx-card {
+    border: 0;
+    max-inline-size: none;
+  }
+
+  .dtx-main {
+    padding: 0;
+  }
+}

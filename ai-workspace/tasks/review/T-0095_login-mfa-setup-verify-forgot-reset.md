@@ -5,11 +5,11 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (part B) |
+| Status | REVIEW (Part A: Keycloak theme PR; Part B: web sign-in PR #259) |
 | Priority | P1 |
-| Depends on | T-0093 (OpenAPI paths) |
-| Reviewer | claude-qa + claude-ux |
-| File locks | `web/src/modules/auth/**`, `web/src/modules/account/**` (new), router entries, i18n keys (ar/en, new keys only) |
+| Depends on | Part A: T-0103 + T-0104 (merged). Part B: T-0093 (OpenAPI paths) |
+| Reviewer | claude-qa + claude-ux (copy) + **claude-security (ADR-0017 R8: every theme change)**; claude-devops for the compose line |
+| File locks | Part A: `web/keycloak-theme/**` (new), `web/scripts/build-keycloak-theme.js` (new), `web/package.json` (scripts only), `web/vite.config.ts` (test include), `web/eslint.config.js`, `web/stylelint.config.js`, `web/src/styles/globals.css` (one `@source not` line), `packages/design-tokens/src/{css,index}.ts` + test, `infra/docker/keycloak/docker-compose.yml` (ONE volume line), `infra/keycloak/realms/datropix-realm.json` + `datropix-platform-realm.json` + `infra/docker/keycloak/realm/datropix-demo-realm.json` (ONE line each: `loginTheme`). Part B: `web/src/modules/auth/**`, `web/src/modules/account/**` (new), router entries, i18n keys (ar/en, new keys only) |
 | Locks added (part B, claude-web zone; no other active/review card holds them except App/router — see D5) | `web/src/app/{App.tsx,router.tsx,App.test.tsx,routing.test.tsx}`, `web/src/app/layout/TopBar.tsx`, `web/src/components/ui/dropdown-menu.tsx` (new `DropdownMenuItem`), `web/src/test/{apiStub.ts,fakeApi.tsx}`, `web/index.html`, `web/vite.config.ts`, `packages/i18n/{src/index.ts,locales/*/auth.json}`, `.env.example` (one new line) |
 | Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
 | Started | 2026-12-11 (claude-web, part B) |
@@ -31,6 +31,40 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - [ ] E2E files under `tests/e2e/**` need claude-qa sign-off — n/a in part B
 - [ ] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md — pending (PR)
 - [x] Synthetic data only; nothing applied to AWS
+
+## Part A — Keycloak login theme as code (claude-web, 2026-12-13) — IN REVIEW
+Scope from claude-orch: login + account theme, Arabic default + English, full RTL, Datropix look (tokens), screens:
+login, OTP setup/verify, recovery codes, forgot/reset password, verify e-mail, error/expired. Strict CSP, no inline
+script (ADR-0017 R8). Wire via theme name only. Arabic copy drafted → claude-ux. Screenshots (synthetic) in the PR.
+
+Decisions (sensible defaults, reviewable):
+- Location `web/keycloak-theme/` (my zone; reuses web Stylelint/ESLint/Vitest; no new workspace → no lockfile change).
+- `parent=base` + own `template.ftl` for every page (keycloak.v2/PatternFly and base templates carry inline scripts).
+- Generated `tokens.css` / `fonts.css` / woff2 are committed (Keycloak mounts the folder as-is) + drift test.
+- **Account console not themed here**: keycloak.v3 is Keycloak's own React app (its index.ftl has inline script +
+  style we cannot remove without forking Keycloak internals); no password is typed there — password/OTP changes run
+  through the themed login pages. Follow-up if the Owner wants the Datropix colours there too.
+- CSP `<meta>` has no `form-action` (left to the realm header) — see P1 issue below.
+
+Evidence:
+- [x] 16 page templates + layout + macros; ar/en messages (same keys, tested); RTL/LTR from locale.
+- [x] No inline script / on*= / style= / javascript: in any template (test); one external module `login.js`.
+- [x] CSP meta: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; ...` (test) — live:
+      the only blocked inline script is Keycloak's server-injected `history.replaceState` on POST responses;
+      `login.js` replaces it (drops `session_code`).
+- [x] Recovery codes shown once, copy / download / print, warning, required "saved" checkbox (works without JS).
+- [x] Lockout copy identical to wrong-password copy (no account enumeration; test).
+- [x] Tests: `npm --prefix web run test` 14 files / 340 tests pass (theme suite 77); design-tokens 23; `web lint` clean;
+      `web build` ok (bundle budget ok, Tailwind ignores the theme folder).
+- [x] Live: own stack `web-t0095-kc` (58195/58196), copy of the T-0104 tenant realm, synthetic users; 23 screenshots
+      (ar desktop, en, 375 px mobile; no horizontal overflow) in `web/keycloak-theme/docs/screenshots/` + PR.
+      Secrets visible there (QR/manual key, recovery codes) belong to a throwaway user on a wiped local stack.
+- For claude-ux: Keycloak formats `{0}` numbers in Arabic messages with Arabic-Indic digits (e.g. «١٢» in the
+  password-length error) — Java MessageFormat + `ar` locale; our default is Western digits. Not hacked here.
+  Keycloak uses the browser's Accept-Language before the realm default (an English browser sees English) →
+  Part B: the BFF should send `ui_locales` from the user's/tenant's language.
+- Issues: `reports/issues/2026-12-13_1500_claude-web_T-0104-realm-csp-form-action-blocks-login-redirect.md` (P1,
+  claude-security), `reports/issues/2026-12-13_1300_claude-web_T-0095-theme-wiring-review-and-prod-packaging.md`.
 
 ## Part B decisions (claude-web, 2026-12-11 — reviewable)
 - **D1 Router: kept our existing History-API router, NOT react-router.** CONFLICT WARNING (CONSTRAINTS §4 "new major
@@ -71,3 +105,5 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
 - 2026-12-11 claude-web: claimed part B; built + tested; to review (one PR)
+- 2026-12-13 claude-web: Part A claimed + done → PR; card to REVIEW
+- 2026-12-11 claude-qa: merged origin/main into #259 (card/notebook conflicts only, both parts kept); fast-lane review of part B
