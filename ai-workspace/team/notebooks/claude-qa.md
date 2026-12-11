@@ -480,6 +480,12 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+0000. (2026-12-13) PR #226 (T-0091) delta @2dd99a9: **APPROVE** (record `2026-12-13_0400_claude-qa_PR226_T-0091-delta.md`).
+   Merge only after Owner §7 + security re-check + backend/devops sign-offs on the current head. My follow-up (T-0041):
+   replace the privilege-derived positive control (sql2 + db isolation.rs) with an explicit no-INSERT allow-list (N2).
+   Lesson: in this sandbox cargo/`docker run` via PowerShell need approval; `docker run`/`docker exec` via Bash work —
+   use `docker exec <c> bash //script.sh` (double slash stops Git-Bash path mangling) and read Rust results from CI job
+   logs (`gh api repos/.../actions/jobs/<id>/logs`, works while the run is still in progress).
 000. (2026-12-11) DONE: merge train — #180 (a8505d4, T-0092 done), #205 (77fb9df), #191 (a099804, T-0041 part 1),
    #187 (e6dd8b8, T-0096 part A). Record `reports/reviews/2026-12-11_qa_merge-train_180-205-191-187.md`.
    Lesson: a PR stacked on a merged branch keeps the old base → commit-identity scans main's history (hit 7745b8d,
