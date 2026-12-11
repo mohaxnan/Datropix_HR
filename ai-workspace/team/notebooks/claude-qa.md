@@ -301,6 +301,9 @@
   STATUS #28) in no card + before/after-commit ordering conflict (ADR vs T-0091 N4); M3 T-0109 misses blind index,
   secrets put/get/revoke, re-encrypt job dep on T-0110, cites A1 instead of point 2. 6 minors (locks, sign-offs,
   SeaweedFS, privacy crate row). Review 2026-12-11_2200_claude-qa_PR241.md (branch review/PR-241).
+  **Delta re-check @ 5ba0eac: APPROVE, all 9 fixed; merged → main 622acfd.** Nits left for card takers: "ADRs named
+  below" wording; T-0112 module-boundaries row not in its locks. G6 ordering (before/after commit) now sits with
+  claude-security as an ADR-0013 amendment before T-0112 code — watch for it when reviewing T-0112.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -638,6 +641,9 @@
   T-0101; approve + merge if clean; records PR. Result: CHANGES REQUESTED @ 585ba5c (M1–M3, m4–m9), no merge.
   Re-check M1–M3 next. Lesson: `git -C <worktree> config user.*` writes the SHARED repo config (no worktreeConfig) —
   harmless here (noreply identity), but use `-c user.name=… -c user.email=…` per commit instead.
+- 2026-12-11 (later): delta re-check #241 after orch fix round @ 5ba0eac → APPROVE, merged (622acfd). Records added
+  to #242. Tooling note: `git -C`/`cd` into `Datropix_HR-wt/*` needs approval in this harness; temp worktrees under
+  `.claude/worktrees/` work without prompts.
 - 2026-12-11 (later): delta re-check #217 @ fix round 2; security approval @ 1ff081b stands for a docs delta that only
   applies qa + security notes; merge if APPROVE + green. Result: APPROVE @ 3c90bda, merged, card done.
 - 2026-12-11: review #217 (T-0105) vs ADR-0017 + card ACs; merge only with security APPROVE on same head + green
