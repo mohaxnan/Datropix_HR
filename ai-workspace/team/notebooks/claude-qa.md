@@ -9,6 +9,14 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 05:00 (latest): #269 T-0113 approvals engine — fast lane **APPROVE @ f225bd3** + qa area sign-off
+  (tests/isolation). Tested head + origin/main merged locally (clean). Spec §12 run once on own PG `qa-pr269-pg`
+  (55514, removed): approvals unit 12/12 + DB 8/8; api/worker + isolation see review. Jisr-mirror §12 item deferred (D1).
+  Backlog q269-1..5 (inbox ignores role scope; MembershipDirectory still wired; 403 vs 409 on decided; missing
+  composite FKs; Jisr mirror card). NOT merged (Owner sign-off batched; security/db/devops sign-offs pending).
+  Review `reports/reviews/2026-12-13_0500_claude-qa_T-0113.md`, branch `records/claude-qa-pr269`.
+  Lesson: disk C: ~14 GB free → reuse `C:/dev/Datropix_HR/backend/target` via `cargo --config "build.target-dir='…'"`
+  (deps cached, only changed crates rebuild).
 - 2026-12-11 17:30: #266 T-0117b (web people part 2) **CHANGES REQUESTED @ eb24bb8**, NOT merged. Only blocker: CI `node`
   red — racy `toHaveFocus()` at peopleEdit.test.tsx:61 (focus moves in rAF) → needs `waitFor`. Local typecheck/lint/
   419 tests/build green. Backlog q266-1/2. Next: delta check on new head → APPROVE + local no-ff merge (Owner signed batch).
@@ -830,3 +838,9 @@
 - 2026-12-11 19:30: ONE review round T-0117 People: #265 (275d823) + #264 (stacked); run whole feature on demo; verdict
   + QA area sign-off on both; no merge (db + devops sign-offs pending). Result: both APPROVE (QA sign-off); #264 needs a
   main sync after #265 lands (CI red on old backend commit); backlog q265-1, q264-1, q265-2. Records on `review/T-0117-qa`.
+- 2026-12-11 22:15: ONE review round #276 (T-0118w leave screens) incl. #275 backend; browser click-through on demo;
+  verdict with head SHA; no merge. Result: APPROVE @ ee07eb9 (QA sign-off); submit → manager → HR → worker deducts
+  verified in Chromium. Backlog q276-1..6 (demo-up starts no worker; tokens not built on fresh clone). Records on
+  `records/claude-qa-pr276`. Lessons: #276 already carries #275 (diff empty) → test-merge #276 only; replay demo-up
+  step by step with a node launcher in the gitignored `.state/` (env-prefixed shell + script files need approval);
+  demo `.env` is sourced before `cargo build` → `CARGO_TARGET_DIR` there reuses the warm main target (disk tight).
