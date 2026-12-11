@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 21:45: #275 T-0118 leave v1 **APPROVE (QA sign-off) @ 4944f0c**, NOT merged (Owner sign-off batched; needs
+  claude-db + claude-devops sign-offs + green ci-gate). PR CONFLICTING with main (backlog file only) → no CI yet; merger
+  unions rows. clippy 0, workspace 75 binaries green, isolation 38/38, HTTP demo (submit → manager → HR → job → balance
+  193.41 → 188.41) + 8 abuse probes refused. Review reviews/2026-12-11_2145_claude-qa_T-0118.md; backlog q275-1. Demo test
+  template kept only in my session scratchpad (not committed).
 - 2026-12-12 23:59 (latest): PAYROLL — #291 T-0121 **APPROVE @ 4f21068** + #290 T-0121w **APPROVE @ eb72646** (fast lane,
   QA sign-off). Combined tree (#290 + no-ff #291, backlog-only conflict): web typecheck/lint clean, 557/557 tests;
   web draft types = generated contract (13 paths). CI green on both heads; `payroll_db` 2 DB e2e tests executed in CI.
@@ -394,6 +399,10 @@
   pushed with a small PR that I never merge. NEVER write uncommitted files into C:\dev\Datropix_HR (orch rule).
 
 ## 5. Lessons learned
+- 2026-12-11: a full "demo" without Keycloak/TOTP: write an `api` integration test using `common::matrix::app_as` (real router,
+  principal injected) + `jobs::Worker::run_once` to drain the outbox — proves HTTP → approvals → worker → balance in ~7 s.
+  Compound Bash commands need approval here: run cargo with `--manifest-path`, one command per call; `git -C` for git.
+  Disk tight: `--config profile.dev.debug=0 --config profile.test.debug=0`, delete `target/` after.
 - 2026-12-10: catalog closed-world checks must key by `oid`, never by name (overloads), and a definer's search_path
   needs `pg_temp` explicitly LAST — absent means searched first. Prove canaries red on the old code before pushing.
 - 2026-12-10: a PR's green checks can predate a guard that merged since (e.g. #41's Dockerfile build pin). Always
@@ -719,6 +728,7 @@
    (55498) if still running.
 
 ## 8. Messages from orch
+- 2026-12-11 21:00: fast-lane review #275 (T-0118 leave), run a demo end to end (submit → approve → balance); verdict + QA sign-off with head SHA; no merge.
 - 2026-12-11 17:00: fast-lane review #266 (T-0117b); merge locally if APPROVE + green; records PR only on findings.
 - 2026-12-11 19:00: fast-lane review #259 (T-0095 part B web sign-in; UI only) → merge locally if APPROVE + green.
   Result: CHANGES REQUESTED (B1: CI e2e 5/10 fail — guard needs /v1/auth/session, no API in Playwright run); no merge.
