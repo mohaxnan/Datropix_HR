@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 (latest): #224 T-0103 delta re-check **APPROVE @ 5b20686** (docs only, finding 1 fixed; security sign-off
+  @ b1885a1 kept — docs delta records its own items) → ci-gate green (21/21) → **merged 6cad3cb** (noreply). Card still
+  in review/ → orch to done + open devops P2/P3 follow-up card wired with issue 0230 to activation. Records PR from
+  `records/claude-qa-pr224-recheck` (not merged by me). Lesson: PowerShell tool refuses `gh`/`git` lines here → use
+  Bash with `git -C <path>` (no `cd`, no shell vars).
 - 2026-12-11 (late): #224 T-0103 Keycloak runtime **CHANGES REQUESTED @ b1885a1** (1 Major docs-only: security P2/P3 +
   issue 0230 not recorded as gates on the card / module README first-apply checklist). Code + tests fine (static 15/0,
   live all ok in project `qa-pr224-kc`, CI tftest 19/0). Not merged. Next: re-check docs delta → merge if green.
