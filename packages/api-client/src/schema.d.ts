@@ -1648,7 +1648,7 @@ export interface components {
             adjustment_x100: number;
             /**
              * Format: int64
-             * @description entitled + adjustment − used − pending (may be negative after a correction).
+             * @description entitled + adjustment − used − pending − forfeited (may be negative after a correction).
              */
             available_x100: number;
             balance_rule: components["schemas"]["BalanceRule"];
@@ -1657,6 +1657,11 @@ export interface components {
              * @description Hundredths of a day: accrued (ACCRUAL) or the tier total (SICK_TIERS).
              */
             entitled_x100: number;
+            /**
+             * Format: int64
+             * @description Days lost at past service-year ends above the company's carry-over cap (ACCRUAL only).
+             */
+            forfeited_x100: number;
             leave_type_code: string;
             /**
              * Format: int64
@@ -2158,7 +2163,7 @@ export interface components {
          * @description Screen group of a setting.
          * @enum {string}
          */
-        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY";
+        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE";
         /** @description One company setting. `value` and `default_value` have the JSON shape named by `value_type`. */
         SettingView: {
             default_value: unknown;

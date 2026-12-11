@@ -2458,7 +2458,7 @@ components:
             $ref: "#/components/schemas/Holiday"
     LeaveBalance:
       type: object
-      required: [ leave_type_code, balance_rule, entitled_x100, adjustment_x100, used_x100, pending_x100, available_x100 ]
+      required: [ leave_type_code, balance_rule, entitled_x100, adjustment_x100, used_x100, pending_x100, forfeited_x100, available_x100 ]
       properties:
         adjustment_x100:
           type: integer
@@ -2467,13 +2467,17 @@ components:
         available_x100:
           type: integer
           format: int64
-          description: entitled + adjustment − used − pending (may be negative after a correction).
+          description: entitled + adjustment − used − pending − forfeited (may be negative after a correction).
         balance_rule:
           $ref: "#/components/schemas/BalanceRule"
         entitled_x100:
           type: integer
           format: int64
           description: "Hundredths of a day: accrued (ACCRUAL) or the tier total (SICK_TIERS)."
+        forfeited_x100:
+          type: integer
+          format: int64
+          description: Days lost at past service-year ends above the company's carry-over cap (ACCRUAL only).
         leave_type_code:
           type: string
         pending_x100:
@@ -2929,7 +2933,7 @@ components:
     SettingGroup:
       type: string
       description: Screen group of a setting.
-      enum: [GENERAL, DATES, WORK_DAYS, SECURITY]
+      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE]
     UserLink:
       type: object
       required: [ employee_id, membership_id ]

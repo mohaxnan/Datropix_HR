@@ -292,6 +292,23 @@ async fn annual_leave_runs_through_manager_then_hr_and_deducts_the_balance() {
     );
     assert_eq!(before.entitled_x100, expected);
     assert_eq!((before.used_x100, before.pending_x100), (0, 0));
+    // Carry-over cap (T-0118b, default 30 days): every service year end up to 2026-01-01 cuts
+    // what is held above 30 days.
+    let forfeited = leave::law::forfeited_x100(
+        chrono::NaiveDate::from_ymd_opt(2019, 1, 1).unwrap(),
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+        leave::law::Accrual {
+            per_year: 21,
+            per_year_after: 30,
+            threshold_years: 5,
+        },
+        3000,
+        0,
+        &[],
+    );
+    assert!(forfeited > 0);
+    assert_eq!(before.forfeited_x100, forfeited);
+    assert_eq!(before.available_x100, expected - forfeited);
 
     // The staff member asks for himself.
     let request = leave::requests::submit(
