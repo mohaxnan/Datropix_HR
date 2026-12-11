@@ -237,3 +237,179 @@ outcome, a conflicting value pages; then on-call issues a new `deletion_id` for 
 live path writes **no** outcome in both; the reconciler writes `confirmed` / `aborted` from `deletion_applied` (D1);
 (n) replay of an entry whose `not_after` is past, on a DB with a new epoch → applied (no step-2 check), no new
 intent key written (D2); (o) fresh DB after migrations → `db_epoch` has exactly one row (D5).
+
+## Amendment A3 — one KMS key per tenant, so tenant shred also covers backups (2026-12-11)
+Status: **ACCEPTED by the Owner** (option chosen in chat 2026-12-11: one KMS key per tenant, about 1 USD per tenant
+per month). **The text is pending review by claude-qa.** Proposed by claude-security. Closes issue
+`reports/issues/2026-12-12_2350_adr0013-tenant-shred-backups.md` (option a). The sub-defaults in A3.9 are
+claude-security's. The Owner can change any of them without reopening the option.
+
+**Why.** Point 1 says that destroying a tenant's DEK shreds that tenant "in every backup". That is not true with
+**one KMS key per environment** and the wrapped DEKs stored **in the backed-up database**. If a backup taken
+before the shred is restored, the wrapped DEK comes back and the environment key still unwraps it. So the shred
+covered the live DB only. Backups stayed readable until they expired (production monthly backups: 365 days).
+
+**What this supersedes in point 1:** "wrapped by a KMS key per environment" becomes "wrapped by **that tenant's
+own KMS key** (KEK)". The environment data key (`modules/platform/kms.tf`) keeps protecting what it protects today:
+RDS storage, the backup vault, default bucket encryption and logs. It never wraps a tenant DEK.
+
+**A3.1 The tenant key.** Each tenant gets one symmetric KMS key per environment:
+- origin `AWS_KMS` (no imported key material);
+- `MultiRegion = false`, so there is no replica that someone could forget to delete;
+- KSA region only;
+- alias `alias/datropix-<env>-tenant-<tenant_id>`;
+- tags `env`, `tenant_id` and `purpose = tenant-kek`.
+
+The key wraps only that tenant's keys: the DEKs (point 1), the blind-index key (point 4) and the per-tenant
+secrets-store keys. Every KMS call carries the encryption context `{env, tenant_id, purpose, key_version}`, and
+the key policy requires it. A wrapped blob of tenant A presented with tenant B's context therefore fails. The
+wrapped blobs stay in the DB (`tenant_data_keys`, under RLS), next to the ARN of the tenant key. Without that
+key they are useless, in the live DB and in every backup.
+
+**A3.2 Key policy.** Each environment has one fixed template, kept in IaC:
+- **Account root:** the same G10 rules and `kms:ViaService` limits as the data key. No human gets `kms:Decrypt`.
+  `kms:ReEncryptFrom` and an unbounded `kms:CreateGrant` count as Decrypt (T-0078).
+- **Runtime principal:** `Decrypt` only, on the condition that `kms:EncryptionContext:tenant_id` equals that
+  tenant's id. The id is written into the key's policy as a literal when the template is rendered at `CreateKey`;
+  no policy variable is used.
+- **Provisioner principal (A3.3):** `GenerateDataKeyWithoutPlaintext` only. It never sees a plaintext key.
+- **Shred principal (A3.4):** `DisableKey` and `ScheduleKeyDeletion`.
+- **`CancelKeyDeletion` and `EnableKey`:** only the break-glass role, under two-person approval.
+- **`PutKeyPolicy`:** no principal at run time. The policy is set once, in `CreateKey`.
+
+**A3.3 Lifecycle: create on tenant create.** Tenant creation (T-0099) runs as an outbox job (T-0110), not inside
+the request.
+1. The tenant row is created in state `provisioning`. No module may write PII for a tenant in that state. (No DEK
+   exists yet, so nothing can write `enc` columns anyway.)
+2. The `tenant-key-provisioner` principal (a worker task role) calls `CreateKey` with the A3.2 template and the
+   tags, then `CreateAlias`. IAM limits this principal to:
+   - `kms:CreateKey` with `aws:RequestTag/purpose = tenant-kek` and `aws:RequestTag/env = <env>`;
+   - `kms:TagResource`;
+   - `kms:CreateAlias` on `alias/datropix-<env>-tenant-*`.
+
+   The alias is the idempotency key: a retry finds the existing alias and reuses its key.
+3. The provisioner calls `GenerateDataKeyWithoutPlaintext` under the new key for each tenant key (DEK and index
+   key). It stores the wrapped blobs and sets the tenant `active` in one DB transaction.
+4. If any step fails, the tenant stays in `provisioning`, and the job retries and alerts. A crash between steps 2
+   and 3 can leave an orphan key. A daily sweep schedules deletion (A3.4 step 3) of any key tagged
+   `purpose = tenant-kek` whose `tenant_id` still has no tenant row after 24 h.
+5. IAM cannot check the content of a policy passed to `CreateKey`, so a detective control covers it. A daily job
+   (plus an AWS Config rule, where the region offers one) compares each tenant key's policy, rotation flag, origin
+   and `MultiRegion` setting with the template, and pages on any difference.
+
+**A3.4 Lifecycle: shred.** Tenant shred (T-0099 offboarding and the T-0112 privacy center) is one runbook. Each
+step writes an audit event.
+1. The tenant is set to `shredding`. Its sessions are revoked, all access is refused and its jobs are cancelled.
+2. **`DisableKey`** on the tenant key. From this moment no new unwrap succeeds anywhere, in the live DB or in a
+   restored backup. Every process drops the tenant's cached plaintext keys at once on the shred event, and at the
+   latest when the cache TTL ends (≤ 5 min, the A1.3 rule).
+3. **`ScheduleKeyDeletion`** with `PendingWindowInDays = 30`. That is the KMS maximum; the minimum is 7.
+   - The waiting period is the **undo window** for a mistaken shred. Only the break-glass role, with Owner and DPO
+     approval, may run `CancelKeyDeletion` and then `EnableKey`.
+   - A CloudTrail alarm pages on `CancelKeyDeletion`, on `EnableKey`, and on any `Decrypt` attempt against a key in
+     the `PendingDeletion` state.
+   - When the window ends, KMS deletes the key material. After that nobody can undo the shred, AWS included.
+4. The tenant's live rows are deleted through the G6 path. A **tenant-shred entry** goes into the G6 deletion
+   ledger (A1.8, written under the A2 rules): `{kind = tenant, tenant_id, key_arn}`, with no PII. A replay after a
+   restore then deletes all of the tenant's rows, including the columns that are not field-encrypted (A3.6).
+5. The shred is done when the key is in `PendingDeletion` (KMS then deletes it on its own) and the live rows are
+   gone. The tenant record that remains holds only ids, state and dates, and is kept as proof of the shred.
+
+Offboarding contracts must give the tenant an export window **before** step 1.
+
+**A3.5 Restores.**
+- **Any restore, of any tenant's data:** the A2 runbook runs as written (new epoch, ledger replay before
+  traffic). The replay applies tenant-shred entries.
+- **A failed unwrap is final.** If KMS answers `DisabledException`, `KMSInvalidStateException` or
+  `NotFoundException` for a tenant key, the app treats the tenant as shredded. It locks the tenant, tries no
+  fallback key, and alerts. A restored DB may still show the tenant as `active`, because the backup was taken
+  before the shred. It still serves nothing of that tenant, even before the replay.
+- **Restoring a shredded tenant during the 30-day window** (a mistaken shred) needs the A3.4 step 3 undo first:
+  break-glass, with Owner and DPO approval. A normal restore follows. **After the window it is impossible**, by
+  design.
+- **Other tenants:** one tenant's key does not affect them, because their keys are separate.
+- **Backup copies** (vault copies, and cross-account copies if they are ever added): the tenant blobs in them are
+  still wrapped by the tenant key in the source account, so the shred covers the copies too. A cross-region or
+  cross-account copy must never re-wrap tenant blobs under another key.
+
+**A3.6 What this does and does not shred in backups.**
+- **Shredded in every backup, from step 2:** everything wrapped under the tenant key. That is the `enc` columns of
+  point 2 (national ID, iqama, passport and border numbers, IBANs, health fields, audit before/after PII,
+  connector sessions and secrets), the blind indexes (useless without the index key), and the tenant's files if
+  T-0111 encrypts them under the tenant key (A3.8).
+- **Not shredded:** columns that are not field-encrypted, such as names, salaries (point 3), job data and dates.
+  They leave the backups when the backups expire (≤ 365 days today, the A1.8 option A window). The ledger replay
+  removes them from any restored DB before it takes traffic.
+
+Point 1's "in every backup" must be read with this limit.
+
+**A3.7 Rotation.**
+- **No automatic KMS rotation on tenant keys** (an A3.9 sub-default). Each automatic rotation raises the cost
+  (A3.10), and a tenant key wraps only a handful of blobs, so time does not wear it. DEK rotation (point 6)
+  carries the cryptoperiod.
+- **On suspected compromise:**
+  1. Create a new tenant key (A3.3 step 2).
+  2. Re-wrap the tenant's blobs under it.
+  3. **Disable** the old key. Do not delete it.
+  4. Schedule the old key's deletion only after the last backup holding blobs wrapped by it has expired
+     (365 + 30 days today).
+
+  Deleting the old key earlier would shred the tenant's own backups.
+
+**A3.8 Ownership, and what other cards must follow.**
+- **IaC: claude-devops.**
+  - The key-policy template for each environment.
+  - The IAM statements for the provisioner, runtime, shred and break-glass principals.
+  - The CloudTrail alarms (A3.4), the drift check (A3.3 step 5) and the KMS key-quota alarm (A3.10).
+  - Guard rules: G10 applies to the template. A guard fails any tenant-key template that sets `MultiRegion`,
+    uses imported material, or gives `CancelKeyDeletion` or `EnableKey` to anyone but the break-glass role.
+
+  The app creates tenant keys at run time. Terraform owns only the template and the principals, because
+  Terraform would delete app-created keys on plan drift.
+- **claude-backend:**
+  - The KMS trait in `platform/secrets` (T-0109) takes the tenant key ARN on each call.
+  - The local dev and CI implementation keeps one random dev key per tenant, in memory or in the environment. Tests
+    never call AWS.
+  - The provisioner and shred jobs (T-0099, T-0110).
+- **claude-db:** `tenant_data_keys` gets a key-ARN column, and tenants get the states `provisioning` and
+  `shredding`.
+- **T-0111 (files):** tenant objects are encrypted under the tenant key, either with SSE-KMS using that key or
+  with an envelope under the tenant DEK. The shred then covers file versions and their backups too.
+
+**A3.9 Sub-defaults (claude-security; the Owner may change any of them).**
+- Pending window: 30 days.
+- No automatic rotation.
+- The undo runs only through break-glass, with Owner and DPO approval.
+- Orphan sweep after 24 h.
+- One key per tenant per environment, so staging tenants have their own keys.
+- Local dev and CI never call AWS.
+
+**A3.10 Cost and limits.**
+- **Price:** the AWS KMS list price is **1 USD per customer-managed key per month**, prorated hourly. Requests
+  cost about 0.03 USD per 10,000, which is negligible with the A1.3 key cache: a tenant's key is unwrapped only on
+  a cold cache.
+- **Budget line for STATUS:** **≈ 1 USD × active tenants × environments, per month.** For example, 100 production
+  tenants cost about 100 USD/month, and staging adds its test tenants.
+- **Shredded tenants:** budget each key for its 30-day window as well. This text did not re-check the current
+  price page on whether KMS bills keys pending deletion; claude-devops confirms that at IaC time.
+- **Automatic rotation:** if the Owner turns it on later, each of a key's first two rotations adds 1 USD/month, so
+  a key costs at most 3 USD/month.
+- **Quota:** the default KMS quota is 100,000 keys per account per region (adjustable), far above the plan.
+  claude-devops adds an alarm at 80 % of it.
+
+**A3.11 Tests** (unit tests in T-0109, integration tests with a local KMS fake in T-0099, and a restore drill in
+staging):
+- (a) Creating a tenant makes exactly one key, with the template policy. A retry reuses that key (alias
+  idempotency).
+- (b) Unwrapping a blob of tenant A with tenant B's context fails.
+- (c) After shred step 2, every unwrap fails and the tenant is locked, with no fallback.
+- (d) Restore drill: restore a backup taken before the shred, after step 2 has run. No `enc` value of the tenant is
+  readable, the replay deletes its rows, and the restore report lists the tenant.
+- (e) A crash between key creation and the DB commit leaves an orphan key, and the sweep schedules its deletion.
+- (f) The drift check pages on a changed tenant-key policy.
+- (g) `CancelKeyDeletion` by a principal other than break-glass is refused (staging, real KMS).
+- (h) Local dev and CI never resolve an AWS endpoint.
+
+**STATUS decision row text (for claude-orch, same wording):** "Tenant crypto-shred in backups: one KMS key per
+tenant (Owner 2026-12-11), created at tenant create, disabled then scheduled for deletion (30-day window) at shred;
+covers enc fields in every backup; ≈ 1 USD/tenant/env/month; IaC claude-devops."
