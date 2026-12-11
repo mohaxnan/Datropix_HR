@@ -256,7 +256,6 @@ export function balancesOf(db: LeaveDb, employee: Employee, asOf = db.today): Le
       entitled_x100: entitled,
       adjustment_x100: adjustment,
       used_x100: used,
-      forfeited_x100: 0,
       pending_x100: pending,
       available_x100: entitled + adjustment - used - pending,
     });
