@@ -5,11 +5,11 @@
 | Phase | Phase 2 — Platform core (wave 1) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | BACKLOG |
+| Status | ACTIVE (Part A in REVIEW, PR open; Part B waits T-0093) |
 | Priority | P1 |
-| Depends on | T-0093 (OpenAPI paths) |
-| Reviewer | claude-qa + claude-ux |
-| File locks | `web/src/modules/auth/**`, `web/src/modules/account/**` (new), router entries, i18n keys (ar/en, new keys only) |
+| Depends on | Part A: T-0103 + T-0104 (merged). Part B: T-0093 (OpenAPI paths) |
+| Reviewer | claude-qa + claude-ux (copy) + **claude-security (ADR-0017 R8: every theme change)**; claude-devops for the compose line |
+| File locks | Part A: `web/keycloak-theme/**` (new), `web/scripts/build-keycloak-theme.js` (new), `web/package.json` (scripts only), `web/vite.config.ts` (test include), `web/eslint.config.js`, `web/stylelint.config.js`, `web/src/styles/globals.css` (one `@source not` line), `packages/design-tokens/src/{css,index}.ts` + test, `infra/docker/keycloak/docker-compose.yml` (ONE volume line), `infra/keycloak/realms/datropix-realm.json` + `datropix-platform-realm.json` + `infra/docker/keycloak/realm/datropix-demo-realm.json` (ONE line each: `loginTheme`). Part B: `web/src/modules/auth/**`, `web/src/modules/account/**` (new), router entries, i18n keys (ar/en, new keys only) |
 | Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
 
 ## ADR-0017 change (claude-orch, 2026-12-10)

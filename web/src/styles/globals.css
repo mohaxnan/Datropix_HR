@@ -4,6 +4,8 @@
 
 /* Lint-rule fixtures contain deliberately bad class names; keep them out of the production CSS. */
 @source not "../../lint-rules";
+/* The Keycloak login theme (T-0095) is served by Keycloak, not by this bundle. */
+@source not "../../keycloak-theme";
 
 @layer base {
   * {

@@ -12,6 +12,8 @@ const ONE_TOKEN = '/^var\\(--[\\w-]+\\)$/';
 
 /** @type {import('stylelint').Config} */
 export default {
+  // Keycloak theme (T-0095): its hand-written CSS is linted like src/; the token/font CSS is generated.
+  ignoreFiles: ['keycloak-theme/**/css/tokens.css', 'keycloak-theme/**/css/fonts.css'],
   rules: {
     'color-no-hex': true,
     'color-named': 'never',

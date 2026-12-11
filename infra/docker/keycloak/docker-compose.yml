@@ -94,6 +94,8 @@ services:
       - "127.0.0.1:${KC_DEV_PORT:-58080}:8080"
     volumes:
       - ./realm:/opt/keycloak/data/import:ro
+      # Datropix login theme as code (T-0095, ADR-0017 R8), read-only. start-dev has theme caching off: edits show on reload.
+      - ../../../web/keycloak-theme/datropix:/opt/keycloak/themes/datropix:ro
     networks:
       - kc-db
       - kc-mail
