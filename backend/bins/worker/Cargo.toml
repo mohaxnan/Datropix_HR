@@ -15,6 +15,7 @@ kernel = { workspace = true }
 leave = { workspace = true }
 people = { workspace = true }
 runtime = { workspace = true }
+today = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }

@@ -2271,6 +2271,219 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/summary:
+    get:
+      tags: [ today ]
+      operationId: getTodaySummary
+      description: |-
+        Needs `today.board.read` (owner, hr_admin, hr_officer, manager). Counts only the employees your grant
+        covers (company-wide, legal entity, org unit, your team, yourself). "This week" = the company week
+        (setting `work.week_start`) that contains today (Asia/Riyadh).
+      responses:
+        "200":
+          description: The board's counters for the people in your scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodaySummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/documents:
+    get:
+      tags: [ today ]
+      operationId: listTodayDocuments
+      parameters:
+        - name: within_days
+          in: query
+          description: Days ahead, 1–365 (default 90). Already expired documents are always included.
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+        - name: document_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ NATIONAL_ID, IQAMA, PASSPORT, BORDER_NUMBER, WORK_PERMIT, DRIVING_LICENSE, HEALTH_CERTIFICATE, OTHER ]
+      responses:
+        "200":
+          description: Identity documents expiring in the window or already expired, soonest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpiringDocumentList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/contracts:
+    get:
+      tags: [ today ]
+      operationId: listTodayContracts
+      parameters:
+        - name: within_days
+          in: query
+          description: Days ahead, 1–365 (default 90).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+      responses:
+        "200":
+          description: Contract ends and probation ends in the window, soonest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractDateList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/absences:
+    get:
+      tags: [ today ]
+      operationId: listTodayAbsences
+      responses:
+        "200":
+          description: Approved leave covering today and this week.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Absences"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/people-events:
+    get:
+      tags: [ today ]
+      operationId: listTodayPeopleEvents
+      responses:
+        "200":
+          description: New hires and (when the company enabled them) birthdays of this week.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeopleEvents"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/headcount:
+    get:
+      tags: [ today ]
+      operationId: getTodayHeadcount
+      responses:
+        "200":
+          description: Active employees in your scope per legal entity and org unit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Headcount"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/alerts:
+    get:
+      tags: [ today ]
+      operationId: listTodayAlerts
+      parameters:
+        - name: unread_only
+          in: query
+          description: Only alerts you have not read yet (default false). Dismissed alerts are never listed.
+          required: false
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Alerts in your scope you have not dismissed, soonest due date first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/alerts/{alert_id}/read:
+    post:
+      tags: [ today ]
+      operationId: markTodayAlertRead
+      description: Marks the alert read for you only. 404 unknown alert, 403 outside your scope. Idempotent.
+      parameters:
+        - name: alert_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Marked as read (for you only).
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/today/alerts/{alert_id}/dismiss:
+    post:
+      tags: [ today ]
+      operationId: dismissTodayAlert
+      description: Dismisses (and reads) the alert for you only. 404 unknown alert, 403 outside your scope. Idempotent.
+      parameters:
+        - name: alert_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Dismissed (for you only); it is no longer listed.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     session:
@@ -2933,7 +3146,7 @@ components:
     SettingGroup:
       type: string
       description: Screen group of a setting.
-      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE]
+      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY]
     UserLink:
       type: object
       required: [ employee_id, membership_id ]
@@ -4745,3 +4958,302 @@ components:
         - "SELF"
         - "ON_BEHALF"
         - "BOTH"
+    # --- T-0119 Today board ---------------------------------------------------------------------
+    EmployeeRef:
+      type: object
+      description: An employee as a board row shows him (no identity numbers).
+      required: [ id, employee_code, full_name_ar, full_name_en ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_code:
+          type: string
+        full_name_ar:
+          type: string
+        full_name_en:
+          type: string
+    DocumentTypeCount:
+      type: object
+      required: [ document_type, count ]
+      properties:
+        document_type:
+          $ref: "#/components/schemas/DocumentType"
+        count:
+          type: integer
+          format: int64
+    DocumentCounts:
+      type: object
+      description: Expiring identity documents by window. The windows are cumulative and exclude expired ones.
+      required: [ expired, within_30_days, within_60_days, within_90_days, by_type ]
+      properties:
+        expired:
+          type: integer
+          format: int64
+        within_30_days:
+          type: integer
+          format: int64
+        within_60_days:
+          type: integer
+          format: int64
+        within_90_days:
+          type: integer
+          format: int64
+        by_type:
+          type: array
+          description: Documents per type (expired + expiring within 90 days).
+          items:
+            $ref: "#/components/schemas/DocumentTypeCount"
+    ApprovalCounts:
+      type: object
+      description: Requests waiting for you (your approvals inbox) and how many are past their step due time.
+      required: [ pending_for_me, overdue_for_me ]
+      properties:
+        pending_for_me:
+          type: integer
+          format: int64
+        overdue_for_me:
+          type: integer
+          format: int64
+    TodaySummary:
+      type: object
+      required: [ as_of, week_start, week_end, documents, contracts_ending_90_days, probation_ending_30_days, approvals, on_leave_today, on_leave_this_week, new_hires_this_week, birthdays_this_week, unread_alerts, headcount ]
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+        week_start:
+          $ref: "#/components/schemas/CivilDate"
+        week_end:
+          $ref: "#/components/schemas/CivilDate"
+        documents:
+          $ref: "#/components/schemas/DocumentCounts"
+        contracts_ending_90_days:
+          type: integer
+          format: int64
+          description: Fixed-term contracts (latest contract) ending within 90 days.
+        probation_ending_30_days:
+          type: integer
+          format: int64
+          description: Probation periods ending within 30 days.
+        approvals:
+          $ref: "#/components/schemas/ApprovalCounts"
+        on_leave_today:
+          type: integer
+          format: int64
+          description: Employees on approved leave today.
+        on_leave_this_week:
+          type: integer
+          format: int64
+          description: Employees on approved leave on at least one day of this week.
+        new_hires_this_week:
+          type: integer
+          format: int64
+        birthdays_this_week:
+          type: [ integer, "null" ]
+          format: int64
+          description: Null when the company has not enabled birthdays (setting `today.show_birthdays`).
+        unread_alerts:
+          type: integer
+          format: int64
+          description: Alerts in scope you have neither read nor dismissed.
+        headcount:
+          type: integer
+          format: int64
+          description: ACTIVE employees in scope.
+    ExpiringDocumentList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExpiringDocument"
+    ContractDateKind:
+      type: string
+      enum: [ CONTRACT_END, PROBATION_END ]
+    ContractDate:
+      type: object
+      description: The end of a fixed-term contract or of a probation period, of the employee's LATEST contract.
+      required: [ contract_id, employee, kind, date, days_left ]
+      properties:
+        contract_id:
+          type: string
+          format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        kind:
+          $ref: "#/components/schemas/ContractDateKind"
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        days_left:
+          type: integer
+          format: int32
+          description: Days from today (Asia/Riyadh); negative = already passed.
+    ContractDateList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractDate"
+    AbsenceItem:
+      type: object
+      description: An employee on approved leave.
+      required: [ employee, leave_request_id, leave_type_code, start_date, end_date ]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        leave_request_id:
+          type: string
+          format: uuid
+        leave_type_code:
+          type: string
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+    Absences:
+      type: object
+      required: [ as_of, week_start, week_end, today, this_week ]
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+        week_start:
+          $ref: "#/components/schemas/CivilDate"
+        week_end:
+          $ref: "#/components/schemas/CivilDate"
+        today:
+          type: array
+          description: Leave that covers today.
+          items:
+            $ref: "#/components/schemas/AbsenceItem"
+        this_week:
+          type: array
+          description: Leave that covers at least one day of this week (today's included).
+          items:
+            $ref: "#/components/schemas/AbsenceItem"
+    PersonDate:
+      type: object
+      description: An employee with a date (hire date, this year's birthday).
+      required: [ employee, date ]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        date:
+          $ref: "#/components/schemas/CivilDate"
+    PeopleEvents:
+      type: object
+      required: [ week_start, week_end, new_hires, birthdays_enabled, birthdays ]
+      properties:
+        week_start:
+          $ref: "#/components/schemas/CivilDate"
+        week_end:
+          $ref: "#/components/schemas/CivilDate"
+        new_hires:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonDate"
+        birthdays_enabled:
+          type: boolean
+          description: Whether the company shows birthdays (setting `today.show_birthdays`).
+        birthdays:
+          type: array
+          description: Birthdays this week; empty when not enabled.
+          items:
+            $ref: "#/components/schemas/PersonDate"
+    LegalEntityHeadcount:
+      type: object
+      required: [ legal_entity_id, name_ar, name_en, count ]
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        count:
+          type: integer
+          format: int64
+    OrgUnitHeadcount:
+      type: object
+      required: [ org_unit_id, name_ar, name_en, count ]
+      properties:
+        org_unit_id:
+          type: [ string, "null" ]
+          format: uuid
+          description: "Null: employees without an org unit."
+        name_ar:
+          type: [ string, "null" ]
+        name_en:
+          type: [ string, "null" ]
+        count:
+          type: integer
+          format: int64
+    Headcount:
+      type: object
+      description: ACTIVE employees in scope, largest groups first.
+      required: [ total, by_legal_entity, by_org_unit ]
+      properties:
+        total:
+          type: integer
+          format: int64
+        by_legal_entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegalEntityHeadcount"
+        by_org_unit:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrgUnitHeadcount"
+    AlertKind:
+      type: string
+      description: What an alert is about.
+      enum: [ DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING, APPROVAL_OVERDUE ]
+    Alert:
+      type: object
+      required: [ id, kind, threshold_days, employee, subject_id, detail_code, due_date, days_left, created_at, read ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/AlertKind"
+        threshold_days:
+          type: integer
+          format: int32
+          description: "The bucket reached: 90 / 60 / 30 / 7 days before the date, 0 = the date has passed."
+        employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: "The employee the alert is about (null: an overdue approval about someone who is not an employee)."
+        subject_id:
+          type: string
+          format: uuid
+          description: The identity document, contract or approval request the alert is about.
+        detail_code:
+          type: [ string, "null" ]
+          description: "DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …); null otherwise."
+        due_date:
+          $ref: "#/components/schemas/CivilDate"
+        days_left:
+          type: integer
+          format: int32
+          description: Days from today (Asia/Riyadh) to `due_date`; negative = passed.
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        read:
+          type: boolean
+          description: You have opened it.
+    AlertPage:
+      type: object
+      required: [ items, page ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Alert"
+        page:
+          $ref: "#/components/schemas/PageInfo"

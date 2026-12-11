@@ -1020,15 +1020,228 @@ export interface paths {
         patch: operations["updateCompanySettings"];
         trace?: never;
     };
+    "/v1/today/absences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTodayAbsences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/today/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTodayAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/today/alerts/{alert_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Dismisses (and reads) the alert for you only. 404 unknown alert, 403 outside your scope. Idempotent. */
+        post: operations["dismissTodayAlert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/today/alerts/{alert_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Marks the alert read for you only. 404 unknown alert, 403 outside your scope. Idempotent. */
+        post: operations["markTodayAlertRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/today/contracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTodayContracts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/today/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTodayDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/today/headcount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTodayHeadcount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/today/people-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTodayPeopleEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/today/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Needs `today.board.read` (owner, hr_admin, hr_officer, manager). Counts only the employees your grant
+         *     covers (company-wide, legal entity, org unit, your team, yourself). "This week" = the company week
+         *     (setting `work.week_start`) that contains today (Asia/Riyadh).
+         */
+        get: operations["getTodaySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description An employee on approved leave. */
+        AbsenceItem: {
+            employee: components["schemas"]["EmployeeRef"];
+            end_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            leave_request_id: string;
+            leave_type_code: string;
+            start_date: components["schemas"]["CivilDate"];
+        };
+        Absences: {
+            as_of: components["schemas"]["CivilDate"];
+            /** @description Leave that covers at least one day of this week (today's included). */
+            this_week: components["schemas"]["AbsenceItem"][];
+            /** @description Leave that covers today. */
+            today: components["schemas"]["AbsenceItem"][];
+            week_end: components["schemas"]["CivilDate"];
+            week_start: components["schemas"]["CivilDate"];
+        };
         /**
          * @description USER = a signed-in user · SYSTEM = a background job · PLATFORM = a platform administrator.
          * @enum {string}
          */
         ActorKind: "USER" | "SYSTEM" | "PLATFORM";
+        Alert: {
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description Days from today (Asia/Riyadh) to `due_date`; negative = passed.
+             */
+            days_left: number;
+            /** @description DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …); null otherwise. */
+            detail_code: string | null;
+            due_date: components["schemas"]["CivilDate"];
+            /** @description The employee the alert is about (null: an overdue approval about someone who is not an employee). */
+            employee: null | components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AlertKind"];
+            /** @description You have opened it. */
+            read: boolean;
+            /**
+             * Format: uuid
+             * @description The identity document, contract or approval request the alert is about.
+             */
+            subject_id: string;
+            /**
+             * Format: int32
+             * @description The bucket reached: 90 / 60 / 30 / 7 days before the date, 0 = the date has passed.
+             */
+            threshold_days: number;
+        };
+        /**
+         * @description What an alert is about.
+         * @enum {string}
+         */
+        AlertKind: "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "APPROVAL_OVERDUE";
+        AlertPage: {
+            items: components["schemas"]["Alert"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description Requests waiting for you (your approvals inbox) and how many are past their step due time. */
+        ApprovalCounts: {
+            /** Format: int64 */
+            overdue_for_me: number;
+            /** Format: int64 */
+            pending_for_me: number;
+        };
         /** @description A request (summary). */
         ApprovalRequest: {
             /**
@@ -1235,6 +1448,24 @@ export interface components {
             /** Format: int32 */
             weekly_hours: number;
         };
+        /** @description The end of a fixed-term contract or of a probation period, of the employee's LATEST contract. */
+        ContractDate: {
+            /** Format: uuid */
+            contract_id: string;
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description Days from today (Asia/Riyadh); negative = already passed.
+             */
+            days_left: number;
+            employee: components["schemas"]["EmployeeRef"];
+            kind: components["schemas"]["ContractDateKind"];
+        };
+        /** @enum {string} */
+        ContractDateKind: "CONTRACT_END" | "PROBATION_END";
+        ContractDateList: {
+            items: components["schemas"]["ContractDate"][];
+        };
         /** @description The writable fields of a contract (create and full replace). */
         ContractInput: {
             /** @description Monthly basic salary in halalas, ≥ 0. */
@@ -1338,8 +1569,26 @@ export interface components {
             items: components["schemas"]["Delegation"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description Expiring identity documents by window. The windows are cumulative and exclude expired ones. */
+        DocumentCounts: {
+            /** @description Documents per type (expired + expiring within 90 days). */
+            by_type: components["schemas"]["DocumentTypeCount"][];
+            /** Format: int64 */
+            expired: number;
+            /** Format: int64 */
+            within_30_days: number;
+            /** Format: int64 */
+            within_60_days: number;
+            /** Format: int64 */
+            within_90_days: number;
+        };
         /** @enum {string} */
         DocumentType: "NATIONAL_ID" | "IQAMA" | "PASSPORT" | "BORDER_NUMBER" | "WORK_PERMIT" | "DRIVING_LICENSE" | "HEALTH_CERTIFICATE" | "OTHER";
+        DocumentTypeCount: {
+            /** Format: int64 */
+            count: number;
+            document_type: components["schemas"]["DocumentType"];
+        };
         /** @description An employee with every field (identity numbers and IBAN decrypted for the reader). */
         Employee: {
             birth_date: components["schemas"]["RecordedDate"] | null;
@@ -1432,6 +1681,14 @@ export interface components {
             items: components["schemas"]["EmployeeSummary"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description An employee as a board row shows him (no identity numbers). */
+        EmployeeRef: {
+            employee_code: string;
+            full_name_ar: string;
+            full_name_en: string;
+            /** Format: uuid */
+            id: string;
+        };
         /** @enum {string} */
         EmployeeStatus: "ACTIVE" | "INACTIVE";
         /** @description An employee as listed (no identity numbers, no IBAN), with display names of unit and position. */
@@ -1514,6 +1771,9 @@ export interface components {
             employee_id: string;
             expiry_date: components["schemas"]["RecordedDate"];
         };
+        ExpiringDocumentList: {
+            items: components["schemas"]["ExpiringDocument"][];
+        };
         /** @description A page of the expiry list, soonest first. */
         ExpiringDocumentPage: {
             items: components["schemas"]["ExpiringDocument"][];
@@ -1545,6 +1805,13 @@ export interface components {
         FlagSource: "DEFAULT" | "PLAN" | "TENANT";
         /** @enum {string} */
         Gender: "MALE" | "FEMALE";
+        /** @description ACTIVE employees in scope, largest groups first. */
+        Headcount: {
+            by_legal_entity: components["schemas"]["LegalEntityHeadcount"][];
+            by_org_unit: components["schemas"]["OrgUnitHeadcount"][];
+            /** Format: int64 */
+            total: number;
+        };
         HealthResponse: {
             /** @description The database answered the health query (an unavailable database is a 503, not a value here). */
             database: components["schemas"]["HealthStatus"];
@@ -1827,6 +2094,14 @@ export interface components {
             unified_number: string | null;
             updated_at: components["schemas"]["Timestamp"];
         };
+        LegalEntityHeadcount: {
+            /** Format: int64 */
+            count: number;
+            /** Format: uuid */
+            legal_entity_id: string;
+            name_ar: string;
+            name_en: string;
+        };
         /**
          * @description The writable fields of a legal entity (government fields #1–7 + national address). Optional
          *     identifiers may be omitted or null; an empty string is invalid. The payroll IBAN is not
@@ -1948,6 +2223,17 @@ export interface components {
             parent_id: string | null;
             updated_at: components["schemas"]["Timestamp"];
         };
+        OrgUnitHeadcount: {
+            /** Format: int64 */
+            count: number;
+            name_ar: string | null;
+            name_en: string | null;
+            /**
+             * Format: uuid
+             * @description Null: employees without an org unit.
+             */
+            org_unit_id: string | null;
+        };
         /** @description The writable fields of an org unit (create and full replace). */
         OrgUnitInput: {
             /** @description Optional short code, unique within the company: letters, digits, `_`, `-` (1–30). */
@@ -1980,6 +2266,15 @@ export interface components {
             /** Format: int32 */
             pay_bp: number;
         };
+        PeopleEvents: {
+            /** @description Birthdays this week; empty when not enabled. */
+            birthdays: components["schemas"]["PersonDate"][];
+            /** @description Whether the company shows birthdays (setting `today.show_birthdays`). */
+            birthdays_enabled: boolean;
+            new_hires: components["schemas"]["PersonDate"][];
+            week_end: components["schemas"]["CivilDate"];
+            week_start: components["schemas"]["CivilDate"];
+        };
         PermissionListResponse: {
             /** @description Sorted by code. */
             permissions: components["schemas"]["PermissionView"][];
@@ -1991,6 +2286,11 @@ export interface components {
             /** @description English description; the UI shows a translated label by code. */
             description: string;
             module: string;
+        };
+        /** @description An employee with a date (hire date, this year's birthday). */
+        PersonDate: {
+            date: components["schemas"]["CivilDate"];
+            employee: components["schemas"]["EmployeeRef"];
         };
         /** @description A position. */
         Position: {
@@ -2163,7 +2463,7 @@ export interface components {
          * @description Screen group of a setting.
          * @enum {string}
          */
-        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE";
+        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY";
         /** @description One company setting. `value` and `default_value` have the JSON shape named by `value_type`. */
         SettingView: {
             default_value: unknown;
@@ -2237,6 +2537,50 @@ export interface components {
          * @example 2026-12-07T09:00:00.000Z
          */
         Timestamp: string;
+        TodaySummary: {
+            approvals: components["schemas"]["ApprovalCounts"];
+            as_of: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Null when the company has not enabled birthdays (setting `today.show_birthdays`).
+             */
+            birthdays_this_week: number | null;
+            /**
+             * Format: int64
+             * @description Fixed-term contracts (latest contract) ending within 90 days.
+             */
+            contracts_ending_90_days: number;
+            documents: components["schemas"]["DocumentCounts"];
+            /**
+             * Format: int64
+             * @description ACTIVE employees in scope.
+             */
+            headcount: number;
+            /** Format: int64 */
+            new_hires_this_week: number;
+            /**
+             * Format: int64
+             * @description Employees on approved leave on at least one day of this week.
+             */
+            on_leave_this_week: number;
+            /**
+             * Format: int64
+             * @description Employees on approved leave today.
+             */
+            on_leave_today: number;
+            /**
+             * Format: int64
+             * @description Probation periods ending within 30 days.
+             */
+            probation_ending_30_days: number;
+            /**
+             * Format: int64
+             * @description Alerts in scope you have neither read nor dismissed.
+             */
+            unread_alerts: number;
+            week_end: components["schemas"]["CivilDate"];
+            week_start: components["schemas"]["CivilDate"];
+        };
         UserLink: {
             /** Format: uuid */
             employee_id: string;
@@ -4757,6 +5101,281 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompanySettingsResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTodayAbsences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved leave covering today and this week. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Absences"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTodayAlerts: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only alerts you have not read yet (default false). Dismissed alerts are never listed. */
+                unread_only?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alerts in your scope you have not dismissed, soonest due date first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dismissTodayAlert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dismissed (for you only); it is no longer listed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markTodayAlertRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Marked as read (for you only). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTodayContracts: {
+        parameters: {
+            query?: {
+                /** @description Days ahead, 1–365 (default 90). */
+                within_days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contract ends and probation ends in the window, soonest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractDateList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTodayDocuments: {
+        parameters: {
+            query?: {
+                document_type?: "NATIONAL_ID" | "IQAMA" | "PASSPORT" | "BORDER_NUMBER" | "WORK_PERMIT" | "DRIVING_LICENSE" | "HEALTH_CERTIFICATE" | "OTHER";
+                /** @description Days ahead, 1–365 (default 90). Already expired documents are always included. */
+                within_days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Identity documents expiring in the window or already expired, soonest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiringDocumentList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTodayHeadcount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active employees in your scope per legal entity and org unit. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Headcount"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTodayPeopleEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description New hires and (when the company enabled them) birthdays of this week. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleEvents"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTodaySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The board's counters for the people in your scope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodaySummary"];
                 };
             };
             /** @description Any error, in the standard error format. */

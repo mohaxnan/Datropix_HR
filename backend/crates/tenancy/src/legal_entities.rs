@@ -158,6 +158,19 @@ macro_rules! columns {
     };
 }
 
+/// (id, Arabic name, English name) of every legal entity of the transaction's tenant, for other
+/// modules that show an entity next to their own data (Today board headcount, card T-0119). No
+/// permission check: the caller checks its own.
+pub async fn names(tx: &mut TenantTx) -> Result<Vec<(Uuid, String, String)>, AppError> {
+    sqlx::query_as(
+        "SELECT id, name_ar, name_en FROM legal_entities WHERE tenant_id = $1 ORDER BY name_en, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list legal entity names"))
+}
+
 /// Needs `platform.company.read`.
 pub async fn list(
     database: &Database,

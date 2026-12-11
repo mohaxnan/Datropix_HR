@@ -66,6 +66,7 @@ dependencies = [
  "serde_path_to_error",
  "sqlx",
  "tenancy",
+ "today",
  "tokio",
  "tower",
  "tower-http 0.7.1",
@@ -3392,6 +3393,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
+name = "today"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "approvals",
+ "chrono",
+ "db",
+ "jobs",
+ "kernel",
+ "leave",
+ "people",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tenancy",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "tokio"
 version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4036,6 +4059,7 @@ dependencies = [
  "leave",
  "people",
  "runtime",
+ "today",
  "tokio",
  "tracing",
  "uuid",
