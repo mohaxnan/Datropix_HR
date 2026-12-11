@@ -13,7 +13,14 @@ Public interface:
 - `Actor::from_principal` (the actor comes from authentication, never from request input), `Action`
   (`module.resource.verb`), `SECURITY_ALERT` category (`security_alert.*` actions until the alerts module exists).
 
+- `pii::record_with_pii(tx, cipher, actor, meta, event, pii)` / `pii::read_pii(tx, cipher, event_id)` (T-0109) —
+  PII before/after values in `before_pii_enc` / `after_pii_enc`, sealed by a `pii::PiiCipher` (the port; the
+  `secrets` crate's `Keyring` implements it). Same rules as plain values (changed fields only, credentials
+  masked), then encrypted; bound to tenant + column + key version + the event skeleton. `read_pii` answers
+  `NotRecorded` / `Shredded` / `Values`; the caller checks the reveal permission.
+
 Feature `openapi`: utoipa schemas for the read DTOs.
 
-Must NOT go here: personal data in `before`/`after` (PII goes to the encrypted columns, ADR-0013, once the crypto
-crate exists), UPDATE/DELETE of audit rows (the DB refuses them; the shred path is a later privacy-center card).
+Must NOT go here: personal data in `before`/`after` (PII goes through `pii::record_with_pii`, ADR-0013), keys or
+crypto (the `secrets` crate), UPDATE/DELETE of audit rows (the DB refuses them; the per-subject shred path is a
+later privacy-center card).

@@ -8,6 +8,7 @@ members = [
     "crates/audit",
     "crates/identity",
     "crates/tenancy",
+    "crates/secrets",
     "bins/api",
     "bins/worker",
     "bins/bootstrap-migrate",

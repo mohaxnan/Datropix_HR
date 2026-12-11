@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0107)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-11 (T-0109)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -11,6 +11,13 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 IN REVIEW: T-0109 `secrets` crate (branch task/T-0109-secrets-crate from main c83d99f; worktree
+  C:\dev\Datropix_HR\.claude\worktrees\backend-t0109; Postgres 127.0.0.1:55509). `Keyring` (seal/open field with
+  AAD tenant+table+column+row+version, blind index under its own key, rotate, shred_tenant), `LocalKek`,
+  `aws::AwsKmsKek` (feature aws-kms, aws-sdk-kms no default features), migration 0013 `tenant_data_keys` (written by
+  me: no claude-db PR open; lifecycle trigger), audit port `audit::pii::PiiCipher` + `record_with_pii`/`read_pii`.
+  Registered in both isolation registries. Follow-ups: issue 2026-12-11_T-0109-kek-wiring-kms-iac-reencrypt
+  (bin wiring + env var, KMS IaC, re-encrypt job, named secrets).
 - 2026-12-11 IN REVIEW: T-0107 audit of REFUSED role changes (branch task/T-0107-audit-denied-role-changes from main
   1ebd7cc; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0107). `access::ChangeLog::record_denial` +
   `AccessDenial`/`DenialReason`; roles.rs writes `security_alert.role_assignment.denied` in a fresh tx on 403 / 409
@@ -201,6 +208,13 @@
   (when free) so no env var is needed; postgres:17 needs ~20 s to init — check `docker logs` for "ready to accept".
 - C:/dev/Datropix_HR-wt was blocked in the T-0107 session: worktrees go under C:/dev/Datropix_HR/.claude/worktrees/.
 
+- 2026-12-11 (T-0109): catalog guard S3 forbids runtime INSERT of `id` on tenant tables → a ciphertext cannot be
+  bound to a DB-generated row id before the insert; bind to stable skeleton fields instead. GCM: put the ciphertext
+  HEADER (format + version) into the AAD too — a pure-cipher test flipping every byte caught the unauthenticated
+  version byte. `UPDATE … SET x = x + 0 RETURNING` still takes a row lock: use SELECT for read paths.
+  aws-sdk-kms with `default-features = false` compiles without aws-lc/HTTP client on Windows. Bash: `( … )` groups and
+  `cd && … > file` are refused; use `--manifest-path` and redirect inside the worktree.
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -209,6 +223,9 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
+- T-0109 in REVIEW (claude-security + claude-qa + Owner sign-off; claude-db sign-off on 0013 + db test registry,
+  claude-qa on tests/isolation registry). If another 0013 migration merges first: renumber mine to the next free
+  number (file + AREA row + card). Answer findings on task/T-0109-secrets-crate.
 - T-0107 in REVIEW (claude-security + claude-qa + Owner sign-off): answer findings on its own branch.
 - T-0094 in REVIEW, fix round 1 pushed (2026-12-11: OWNER scope ALL only, scoped-escalation DB tests, matrix 2xx);
   waiting on qa + security re-check; S3 (audit denied changes) deferred to a new card. When #180 merges, retarget.
@@ -227,6 +244,9 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-11 — T-0109 secrets crate (card on orch/batch-25, PR #241), branch from main, do not touch
+  identity (T-0093 parallel), minimal shared-file edits, migration myself only if claude-db has no open migration
+  PR, push once, do not merge, reply in Arabic.
 - 2026-12-11 — T-0107 (audit denied role changes) from main, own worktree + Postgres; DB CHECK only if claude-db agrees
   (busy on T-0091 → recorded follow-up); push once, do not merge, reply in Arabic.
 - 2026-12-10 — RESUME T-0094 after a machine shutdown: merge #180 head (63e7aa6) into the branch, finish, green, open

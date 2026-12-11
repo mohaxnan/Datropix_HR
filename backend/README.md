@@ -11,6 +11,7 @@ Full map, error format and logging conventions: `ai-workspace/context/code-struc
 | `crates/audit/` | Layer 1 append-only audit log: `record` in the caller's transaction, filtered reads (T-0092) |
 | `crates/identity/` | Layer 1 users, sessions, MFA (empty until T-0093) |
 | `crates/tenancy/` | Layer 1 company profile, legal entities, typed settings, feature flags (T-0092) |
+| `crates/secrets/` | Layer 1 per-tenant envelope encryption: wrapped data keys, field encryption with AAD, blind index, rotation, crypto-shred, audit PII hook (T-0109) |
 | `bins/api/` | Axum HTTP server (`/health`, `/openapi.json`, `/v1/tenancy/*`, `/v1/audit/events`) |
 | `bins/worker/` | Background job runner (skeleton; job loop arrives with the `jobs` crate) |
 | `crates/db/` | Layer 0 infra (claude-db, T-0009): pool, tenant transactions (RLS), migrate binary, test DB harness — see its README |

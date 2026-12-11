@@ -5,6 +5,8 @@
 //!   T-0040 AC-A2). A failed insert is returned as an error and the caller must not commit.
 //! - [`list`] — filtered, cursor-paginated reads for the audit log viewer (permission
 //!   [`AUDIT_READ`]).
+//! - [`pii::record_with_pii`] / [`pii::read_pii`] — PII before/after values, encrypted by a
+//!   [`pii::PiiCipher`] (implemented by the `secrets` crate, ADR-0013 §2).
 //!
 //! The actor is never taken from request input: it comes from the authenticated [`Principal`]
 //! (security note N1, PR #173). Security alerts (spec §9) are audit rows whose action is in the
@@ -12,6 +14,7 @@
 
 mod access_log;
 pub mod denial_limit;
+pub mod pii;
 mod query;
 pub mod redact;
 
@@ -52,6 +55,14 @@ impl Actor {
         Actor::User {
             user_id: principal.user_id,
             membership_id: Some(principal.membership_id),
+        }
+    }
+
+    /// The user behind the action, if any.
+    pub fn user_id(&self) -> Option<Uuid> {
+        match self {
+            Actor::User { user_id, .. } => Some(*user_id.as_uuid()),
+            Actor::System | Actor::Platform => None,
         }
     }
 
@@ -121,6 +132,17 @@ pub async fn record(
     meta: &RequestMeta,
     event: AuditEvent,
 ) -> Result<Uuid, AppError> {
+    insert(tx, actor, meta, event, None).await
+}
+
+/// The one INSERT of an audit row; `pii` = sealed PII values ([`pii::record_with_pii`]).
+async fn insert(
+    tx: &mut TenantTx,
+    actor: &Actor,
+    meta: &RequestMeta,
+    event: AuditEvent,
+    pii: Option<&pii::SealedPii>,
+) -> Result<Uuid, AppError> {
     if !is_entity_type(event.entity_type) {
         tracing::error!(action = %event.action, "audit event has an invalid entity type");
         return Err(AppError::internal());
@@ -139,8 +161,9 @@ pub async fn record(
     let tenant_id = *tx.tenant().tenant_id.as_uuid();
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, \
-         entity_type, entity_id, before_data, after_data, request_id, ip) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::inet) RETURNING id",
+         entity_type, entity_id, before_data, after_data, request_id, ip, \
+         before_pii_enc, after_pii_enc, pii_key_version) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::inet, $12, $13, $14) RETURNING id",
     )
     .bind(tenant_id)
     .bind(actor.kind())
@@ -153,6 +176,9 @@ pub async fn record(
     .bind(after)
     .bind(meta.request_id)
     .bind(meta.ip.map(|ip| ip.to_string()))
+    .bind(pii.and_then(|sealed| sealed.before.as_deref()))
+    .bind(pii.and_then(|sealed| sealed.after.as_deref()))
+    .bind(pii.map(|sealed| sealed.key_version))
     .fetch_one(&mut **tx)
     .await
     .map_err(|error| {
