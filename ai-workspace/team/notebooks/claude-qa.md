@@ -458,6 +458,15 @@
   migration `psql -1 -c "SET ROLE app_migrator" -f …`; Git Bash docker exec paths need `//m`. Worktrees under
   C:\dev\Datropix_HR-wt are outside the Bash/Read sandbox for `ls`/`git -C` — use `git -C C:\dev\Datropix_HR <cmd> <sha>`.
 - Always read the private repo for the PR first: security may already hold the same finding (avoid duplicate detail).
+- 2026-12-11 (#232, T-0104 Keycloak baseline) @ 2e7c7da → CHANGES REQUESTED: F1 KC-8 subset-only (extra flow
+  executions / mappers / groups invisible; a REQUIRED reset-otp passed KC-8 AND the KC-7 reset test), F2 accessTokenLifespan,
+  platform session limits, adminPermissionsEnabled, sslRequired unpinned; minors F3–F6. Static 18/18, live 24/24 on own
+  stack `qa-kct232` (58281–58283, removed). Config-as-code review method: (a) flip each setting in a COPY of the file and
+  run the static suite; (b) change the live realm via the Admin API and run KC-8 (drift); (c) change live and run only the
+  behaviour tests (= "file flipped + imported"). A file-vs-live drift test never proves the baseline values themselves.
+  Scripts: scratchpad mkcopy.mjs / mutate.mjs / liveprobe.mjs (session-only; recreate from the review file).
+  Bash cannot run a .sh from scratchpad or a `until` loop with quotes (needs approval); `docker events --until 240s`
+  works as a wait; the `compose up --wait` background task notifies when healthy.
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
@@ -710,3 +719,6 @@
   whether T-0041 needs new criteria. Result: APPROVE, merged cd992a4. F1–F7 must be applied before the named card is
   claimed (G1/G2 ADR card, T-0040 §3 ACs, Cargo.toml/routes/middleware hot spots, T-0094→T-0092, Users/Roles API,
   tenant lifecycle card, Owner sign-off). T-0041 needs a small criteria update (deps, I-COV-4, I-SQL-7 → T-0093, AC-X1).
+- 2026-12-11: review #232 (T-0104 Keycloak realm baseline; tests must fail if a setting is flipped); own compose
+  project; verdict comment with head SHA + records PR; no merge (auth → Owner). Result: CHANGES REQUESTED @ 2e7c7da
+  (F1/F2 major, F3–F6 minor); records PR on `records/claude-qa-pr232-t0104`. Re-check F1/F2 next.
