@@ -16,7 +16,7 @@
   "internationalizationEnabled": true,
   "supportedLocales": ["ar", "en"],
   "defaultLocale": "ar",
-  "loginTheme": "keycloak.v2",
+  "loginTheme": "datropix",
   "passwordPolicy": "length(12) and maxLength(64) and notUsername and notEmail and passwordHistory(3) and passwordBlacklist(datropix-v1.txt) and hashAlgorithm(argon2)",
   "bruteForceProtected": true,
   "permanentLockout": false,
