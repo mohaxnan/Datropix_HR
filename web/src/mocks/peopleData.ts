@@ -64,6 +64,9 @@ export interface PeopleDb {
   documents: Map<string, IdentityDocument[]>;
   contracts: Map<string, Contract[]>;
   events: Map<string, EmploymentEvent[]>;
+  /** Copies of MOCK_ORG_UNITS / MOCK_POSITIONS (the mock's create/update change these, not the constants). */
+  orgUnits: OrgUnit[];
+  positions: Position[];
   today: string;
 }
 
@@ -197,5 +200,13 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
       },
     ]);
   }
-  return { employees, documents, contracts, events, today };
+  return {
+    employees,
+    documents,
+    contracts,
+    events,
+    orgUnits: MOCK_ORG_UNITS.map((u) => ({ ...u })),
+    positions: MOCK_POSITIONS.map((p) => ({ ...p })),
+    today,
+  };
 }

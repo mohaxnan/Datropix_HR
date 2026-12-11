@@ -1,4 +1,4 @@
-import { PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
+import { FileUpIcon, PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { usePeopleTranslation } from './usePeopleTranslation';
 import { Link, navigate } from '@/app/router';
@@ -81,12 +81,20 @@ export function EmployeesPage() {
 
   const filtered = Object.values(filters).some((value) => value !== '');
   const addButton = can(PERMISSION.employeeWrite) ? (
-    <Button asChild>
-      <Link href={PEOPLE_PATHS.newEmployee}>
-        <PlusIcon aria-hidden="true" />
-        {t('list.add')}
-      </Link>
-    </Button>
+    <>
+      <Button asChild variant="outline">
+        <Link href={PEOPLE_PATHS.importJisr}>
+          <FileUpIcon aria-hidden="true" />
+          {t('list.import')}
+        </Link>
+      </Button>
+      <Button asChild>
+        <Link href={PEOPLE_PATHS.newEmployee}>
+          <PlusIcon aria-hidden="true" />
+          {t('list.add')}
+        </Link>
+      </Button>
+    </>
   ) : null;
 
   return (

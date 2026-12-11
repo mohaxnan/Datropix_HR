@@ -1,5 +1,6 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
+import { createApprovalsHandlers } from './approvalsHandlers';
 import { createPeopleHandlers } from './peopleHandlers';
 
 /**
@@ -48,6 +49,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
       }),
     ),
     ...createPeopleHandlers(),
+    ...createApprovalsHandlers(),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }

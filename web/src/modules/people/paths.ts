@@ -7,6 +7,7 @@ export const PEOPLE_PATHS = {
   org: '/people/org',
   positions: '/people/positions',
   expiring: '/people/expiring-documents',
+  importJisr: '/people/import',
 } as const;
 
 export type EmployeeRoute = { kind: 'new' } | { kind: 'view'; id: string } | { kind: 'edit'; id: string };
