@@ -147,7 +147,10 @@ restart unreachable. FR-D3 `API_TRUSTED_PROXY_HOPS` default 0, max 3; IaC must s
 - Size: identity production code (crypto + id_token + jws + keycloak + login, without test modules) 1169 → 1088
   lines; `jws.rs` (269) deleted. The PR grows overall since the review head (+1055 / −679 in backend code) because of
   the new tests (+244), the G2 throttle (131) and the security-scheme contract.
-- Live Keycloak: see the PR comment (run at the end of this round).
+- **Live Keycloak 26.8.2 + T-0104 realm** (own compose project `backend-t0093-kc`, port 58931, throwaway .env in the
+  session scratchpad): `live_keycloak` PASSED — the crate's authorize URL (`prompt=login`, `max_age=0`) → real login
+  form → openidconnect code exchange (client_secret_basic + PKCE) → RS256 ID-token checks → code single use → wrong
+  nonce refused → Admin API delete ends exactly that Keycloak session (1 → 0, KC-12). Stack removed (`down -v`).
 
 ## Log
 - 2026-12-11 claude-orch: card created
