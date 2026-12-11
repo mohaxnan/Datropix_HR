@@ -91,6 +91,19 @@ fn registry(database: &db::Database) -> Result<Registry, JobsError> {
     ] {
         registry.subscribe(event, attendance::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
+    // Payroll (T-0121): every approvals decision is applied to its payroll run (idempotent job).
+    registry.register_job(
+        payroll::decision::DECISION_JOB,
+        payroll::decision::DecisionHandler,
+        JobOptions::default(),
+    )?;
+    for event in [
+        approvals::REQUEST_APPROVED,
+        approvals::REQUEST_REJECTED,
+        approvals::REQUEST_CANCELLED,
+    ] {
+        registry.subscribe(event, payroll::decision::DECISION_JOB, Retry::UpTo(10))?;
+    }
     // Today board (T-0119): the daily alert run of each company (schedule `today.alerts.daily`).
     registry.register_job(
         today::generate::GENERATE_JOB,

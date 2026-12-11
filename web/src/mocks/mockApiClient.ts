@@ -3,6 +3,7 @@ import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import { createApprovalsDb, createApprovalsHandlers } from './approvalsHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createPeopleDb } from './peopleData';
+import { createPayrollDb, createPayrollHandlers } from './payrollHandlers';
 import { createPeopleHandlers } from './peopleHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
@@ -59,6 +60,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createLeaveHandlers(createLeaveDb({ employees: people.employees, approvals })),
     ...createTimeHandlers(createTimeDb({ employees: people.employees, approvals })),
     ...createTodayHandlers(),
+    ...createPayrollHandlers(createPayrollDb({ people })),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }

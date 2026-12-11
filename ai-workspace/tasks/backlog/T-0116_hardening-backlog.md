@@ -89,6 +89,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b119-1 | T-0119 | today board lists | lists capped at 1000 rows; summary counts come from the capped lists | exact `count(*)` queries for the summary on very large companies (claude-backend) |
 | b119-2 | T-0119 | today alert schedule | the daily schedule is registered on a company's FIRST board call; a company that never opens the board gets no alerts | register it at tenant creation or from a worker system task (claude-backend) |
 | b119-3 | T-0119 | today TEAM scope | TEAM = employees under the caller's employee via `manager_id`; `access::Subject.managers` stops at the first manager without a user, so the two can differ in rare chains | one shared "team of" function in people used by both (claude-backend) |
+| w121-1 | T-0121w | web payroll contract | built before the T-0121 contract was in `contracts/openapi.yaml`: `payrollApi.ts` goes through one typed cast and `payrollTypes.ts` mirrors the Rust structs | after T-0121 merges: types → `Schemas['…']`, drop the `DraftClient` cast (claude-web, small) |
+| w121-2 | T-0121w | web payroll | no real-browser RTL / A4 print check and no run against the real API yet | check with `demo-up` once T-0121 is merged (claude-web / claude-ux) |
+| w121-3 | T-0121w | web payroll runs list | month filter is client-side over loaded pages (`RunFilter` has entity + status only) | `month` query on `GET /v1/payroll/runs` (claude-backend) |
+| b121-1 | T-0121 | payroll GOSI regime | regime derived from nationality + hire date (new law from 2024-07-03); no per-employee override, GCC nationals treated as NON_SAUDI | `gosi_regime` override per employee + GCC rule, after claude-research verifies (claude-backend) |
+| b121-2 | T-0121 | payroll seeded rates | GOSI rates, the 1 500 / 400 SAR floors and the 45 000 SAR cap are the commonly published figures, flagged `needs_verification` | claude-research verifies against GOSI; HR enters a verified version (claude-research) |
+| b121-3 | T-0121 | payroll partly paid leave | only fully unpaid leave types (`pay_bp = 0`, no sick tiers) are deducted; the 75 % / unpaid sick tiers are not | deduct per `pay_breakdown` day tiers (claude-backend) |
+| b121-4 | T-0121 | payroll WPS layout | the file follows the SIF EDR/SCR layout; the exact columns differ per bank / Mudad | verify with the pilot's payroll bank spec, add a per-bank format setting (claude-backend + claude-research) |
+| b121-5 | T-0121 | payroll employee self-service | payslips are HR-only (`payroll.run.read`, scope ALL); employees cannot see their own payslip yet | `GET /v1/payroll/my-payslips` for APPROVED / LOCKED runs (claude-backend) |
+| b121-6 | T-0121 | payroll mid-month changes | a recurring component counts when valid on the last paid day; a contract change mid-month pays the whole month at the contract valid at month end | day-weighted proration across versions (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

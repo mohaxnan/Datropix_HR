@@ -9,8 +9,10 @@ import {
   isSupportedLocale,
   resources,
 } from '../src/index.ts';
+import { adminResources } from '../src/admin.ts';
 import { approvalsResources } from '../src/approvals.ts';
 import { leaveResources } from '../src/leave.ts';
+import { payrollResources } from '../src/payroll.ts';
 import { peopleResources } from '../src/people.ts';
 import { timeResources } from '../src/time.ts';
 import { todayResources } from '../src/today.ts';
@@ -41,7 +43,18 @@ describe('resources', () => {
     leave: leaveResources,
     time: timeResources,
     today: todayResources,
+    admin: adminResources,
+    payroll: payrollResources,
   } as const;
+
+  // Product/language names, and pure templates whose words come from other (Arabic) strings.
+  // `digits.WESTERN` is the digit sample itself ("0123", ux spec), the same in every language.
+  const allowedLatin = new Set([
+    'common:app.productName',
+    'common:language.en',
+    'admin:audit.detail.title',
+    'admin:settings.value.digits.WESTERN',
+  ]);
 
   it.each(Object.keys(lazy) as Array<keyof typeof lazy>)(
     'lazy namespace "%s" has identical keys in ar and en, non-empty, Arabic in ar',
@@ -54,7 +67,10 @@ describe('resources', () => {
         expect((value as string).trim(), key).not.toBe('');
         expect(key, key).not.toMatch(/_(one|other|few|many|two|zero)$/);
       }
-      for (const [key, value] of ar) expect(value as string, `${ns}:${key}`).toMatch(/[؀-ۿ]/);
+      for (const [key, value] of ar) {
+        if (allowedLatin.has(`${ns}:${key}`)) continue;
+        expect(value as string, `${ns}:${key}`).toMatch(/[؀-ۿ]/);
+      }
     },
   );
 
@@ -72,14 +88,6 @@ describe('resources', () => {
   });
 
   it('Arabic strings actually contain Arabic script (except product/language names)', () => {
-    // Product/language names, and pure templates whose words come from other (Arabic) strings.
-    // `digits.WESTERN` is the digit sample itself ("0123", ux spec), the same in every language.
-    const allowedLatin = new Set([
-      'common:app.productName',
-      'common:language.en',
-      'admin:audit.detail.title',
-      'admin:settings.value.digits.WESTERN',
-    ]);
     for (const ns of NAMESPACES) {
       for (const [key, value] of flattenKeys(resources.ar[ns])) {
         if (allowedLatin.has(`${ns}:${key}`)) continue;

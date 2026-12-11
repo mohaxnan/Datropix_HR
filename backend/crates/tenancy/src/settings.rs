@@ -41,6 +41,7 @@ pub enum SettingGroup {
     Security,
     Leave,
     Today,
+    Payroll,
     /// Company profile values: changed through the company-profile endpoint, not listed here.
     #[serde(skip)]
     Company,
@@ -109,11 +110,18 @@ pub const ANNUAL_CARRY_OVER_MAX_DAYS: &str = "leave.annual_carry_over_max_days";
 pub const ANNUAL_CARRY_OVER_MAX_DAYS_RANGE: (i64, i64) = (0, 366);
 /// Show the birthdays of the week on the Today board (card T-0119); off by default (personal data).
 pub const SHOW_BIRTHDAYS: &str = "today.show_birthdays";
+/// How late minutes are deducted in payroll (card T-0121): `NONE` (default) or `MINUTE_RATE`
+/// (the employee's minute wage × the late minutes above the monthly allowance).
+pub const LATE_DEDUCTION: &str = "payroll.late_deduction";
+/// Late minutes per month that are never deducted (card T-0121).
+pub const LATE_ALLOWANCE_MINUTES: &str = "payroll.late_allowance_minutes";
+/// 0 to 600 minutes a month.
+pub const LATE_ALLOWANCE_MINUTES_RANGE: (i64, i64) = (0, 600);
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
 pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
 
 /// Every known setting, in display order.
-pub const SETTINGS: [SettingDef; 16] = [
+pub const SETTINGS: [SettingDef; 18] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -228,6 +236,23 @@ pub const SETTINGS: [SettingDef; 16] = [
         },
     },
     SettingDef {
+        key: LATE_DEDUCTION,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::String,
+        default: || json!("NONE"),
+        check: |v| one_of(v, &["NONE", "MINUTE_RATE"]),
+    },
+    SettingDef {
+        key: LATE_ALLOWANCE_MINUTES,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: |v| {
+            let (min, max) = LATE_ALLOWANCE_MINUTES_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
         key: COMPANY_DISPLAY_NAME_AR,
         group: SettingGroup::Company,
         value_type: ValueType::String,
@@ -289,6 +314,10 @@ pub struct CompanySettings {
     pub annual_carry_over_max_days: u32,
     /// Birthdays of the week on the Today board (opt-in, personal data).
     pub show_birthdays: bool,
+    /// Payroll deducts late minutes at the minute wage (`payroll.late_deduction` = `MINUTE_RATE`).
+    pub late_deduction_by_minute: bool,
+    /// Late minutes per month that are never deducted.
+    pub late_allowance_minutes: u32,
 }
 
 /// The typed company settings of the transaction's tenant, defaults filled in.
@@ -330,6 +359,8 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
         password_min_length: minutes(PASSWORD_MIN_LENGTH),
         annual_carry_over_max_days: minutes(ANNUAL_CARRY_OVER_MAX_DAYS),
         show_birthdays: get(SHOW_BIRTHDAYS).as_bool().unwrap_or(false),
+        late_deduction_by_minute: get(LATE_DEDUCTION).as_str() == Some("MINUTE_RATE"),
+        late_allowance_minutes: minutes(LATE_ALLOWANCE_MINUTES),
     })
 }
 
