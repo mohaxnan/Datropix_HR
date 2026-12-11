@@ -1,6 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Link } from '@/app/router';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -8,6 +7,7 @@ import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { useAdminTranslation } from '@/lib/useAdminTranslation';
 
 type CompanyProfile = Schemas['CompanyProfile'];
 type NameField = 'display_name_ar' | 'display_name_en';
@@ -21,7 +21,7 @@ export function nameError(value: string): boolean {
 }
 
 export function CompanyProfilePanel() {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   const client = useApiClient();
   const { can } = usePermissions();
   const { state, reload, setData } = useApiLoad(() => client.GET('/v1/tenancy/company-profile'), [client]);
@@ -102,7 +102,7 @@ export function CompanyProfilePanel() {
 }
 
 function ProfileValue({ label, value, lang }: { label: string; value: string | null; lang: 'ar' | 'en' }) {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   return (
     <div className="flex flex-col gap-1 rounded-card border border-border bg-card p-4">
       <dt className="text-sm text-muted-foreground">{label}</dt>
@@ -128,7 +128,7 @@ function ProfileForm({
   onCancel: () => void;
   onSaved: (profile: CompanyProfile) => void;
 }) {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   const client = useApiClient();
   const [values, setValues] = useState<Record<NameField, string>>({
     display_name_ar: profile.display_name_ar ?? '',

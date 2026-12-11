@@ -1,12 +1,12 @@
 import type { TFunction } from 'i18next';
 import { CheckIcon, CopyIcon, ShieldIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { type AuditEvent, changeRows, fieldLabelKey, i18nKeyOf } from './auditModel';
+import { useAdminTranslation } from '@/lib/useAdminTranslation';
 
 type Translate = TFunction<'admin'>;
 
@@ -36,7 +36,7 @@ export function recordLabel(t: Translate, event: Pick<AuditEvent, 'entity_type'>
 
 /** Before/after values: credential markers become words; everything else is shown as data, LTR-isolated. */
 function ValueText({ value, present }: { value: unknown; present: boolean }) {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   if (!present || value === null || value === undefined || value === '') {
     return <span className="text-muted-foreground">{t('audit.value.empty')}</span>;
   }
@@ -50,7 +50,7 @@ function ValueText({ value, present }: { value: unknown; present: boolean }) {
 
 /** Detail of one audit event (ux/02 §5): action, time, actor, record, IP, reference, before/after. */
 export function AuditEventDialog({ event, onClose }: { event: AuditEvent | null; onClose: () => void }) {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   const formatters = useDateFormatters();
   return (
     <Dialog open={event !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
@@ -69,7 +69,7 @@ export function AuditEventDialog({ event, onClose }: { event: AuditEvent | null;
 
 /** `time` (to the minute) heads the dialog; the detail row shows seconds. Both in company time. */
 function EventDetail({ event, time, preciseTime }: { event: AuditEvent; time: string; preciseTime: string }) {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   const rows = changeRows(event);
   const action = actionLabel(t, event.action);
   return (
@@ -160,7 +160,7 @@ function EventDetail({ event, time, preciseTime }: { event: AuditEvent; time: st
 
 /** A changed field: its on-screen label, with the stored code small underneath (support / exports). */
 function FieldName({ entityType, field }: { entityType: string; field: string }) {
-  const { t, i18n } = useTranslation('admin');
+  const { t, i18n } = useAdminTranslation();
   const key = fieldLabelKey(entityType, field);
   const code = (
     <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">
@@ -186,7 +186,7 @@ function DetailItem({ label, children }: { label: string; children: ReactNode })
 }
 
 function Mono({ value }: { value: string | null }) {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   if (!value) return <span className="text-muted-foreground">{t('audit.detail.unknown')}</span>;
   return (
     <bdi dir="ltr" className="font-mono text-xs wrap-anywhere">
@@ -196,7 +196,7 @@ function Mono({ value }: { value: string | null }) {
 }
 
 function CopyableReference({ value }: { value: string }) {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   const [copied, setCopied] = useState(false);
   return (
     <span className="inline-flex flex-wrap items-center gap-2">

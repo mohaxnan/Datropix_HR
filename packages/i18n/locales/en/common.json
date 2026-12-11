@@ -36,7 +36,22 @@
       "punches": "Punches",
       "summary": "Monthly summary",
       "shifts": "Shifts"
+    },
+    "payroll": {
+      "group": "Payroll",
+      "runs": "Payroll runs"
+    },
+    "admin": {
+      "group": "Company admin",
+      "company": "Company profile",
+      "settings": "Settings",
+      "audit": "Audit log"
     }
+  },
+  "save": {
+    "failed": "Not saved. Nothing was changed — check the fields and try again.",
+    "sessionEnded": "Your session has ended. Sign in again, then retry — your changes are still here.",
+    "notAllowed": "You don't have permission to make this change. Ask the account owner."
   },
   "language": {
     "label": "Language",

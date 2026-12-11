@@ -262,3 +262,19 @@
   Python heredocs are blocked by the harness → Edit tool.
 - Main chunk 499.2 / 500 kB — the NEXT nav addition must move nav strings/icons out of the shell (w120-4).
 - Next: QA review; after #283 merges, real-browser RTL check + demo-up (w120-5).
+
+## 11. 2026-12-12 — T-0121w payroll screens (IN REVIEW, branch `task/T-0121-web-payroll`, from main 5a3dc45)
+- Built: `web/src/modules/payroll/**` — runs list (`/payroll/runs`, `?entity=`), run detail (`/payroll/runs/<id>`:
+  stages, totals, actions by status + permission, table per employee with change vs last month, entries tab),
+  payslip (`…/payslips/<employee>`, A4 print), Pay tab in the employee profile (lazy `PayTab`). Mock
+  `mocks/payrollHandlers.ts`. Strings: lazy `payroll` namespace.
+- Contract: backend T-0121 was NOT pushed; I read `.claude/worktrees/backend-t0121` (Rust structs + `routes/payroll.rs`)
+  and mirrored them in `payrollTypes.ts`; `payrollApi.ts` uses the generated client through one `DraftClient` cast.
+  After T-0121 merges → switch to `Schemas[...]` (w121-1). Real paths: component create = `POST …/employees/{id}/pay`,
+  delete = `DELETE /v1/payroll/pay-components/{id}`, WPS = `POST …/wps-file` (JSON with `content`, `skipped`).
+- Bundle: shell was 499.6 / 500 kB → made `admin` a lazy namespace (`web/src/lib/useAdminTranslation.ts`), moved nav
+  + save-failure strings to `common` (`nav.admin.*`, `save.*`). Main now 481.3 kB.
+- Lessons: (again) a space INSIDE an sr-only span is trimmed by accname → "DeletePhone"; put `{' '}` before the span.
+  Harness blocks `for` loops / variables / `cd && write` in Bash → use absolute paths, one command, or a node script
+  in the scratchpad. `npm ci --ignore-scripts` in the reused worktree worked (~5 min).
+- Next: QA review; when T-0121 merges → w121-1 swap + real-browser RTL/print check (w121-2).

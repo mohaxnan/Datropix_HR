@@ -1,5 +1,4 @@
 import { type FormEvent, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
@@ -20,6 +19,7 @@ import {
   validate,
   valuesFromEntity,
 } from './legalEntityForm';
+import { useAdminTranslation } from '@/lib/useAdminTranslation';
 
 /** Hints shown under fields (i18n keys under `entities.hint.`). */
 const HINTS: Partial<Record<FormField, string>> = {
@@ -55,7 +55,7 @@ export function LegalEntityDrawer({
   onClose: () => void;
   onSaved: (entity: LegalEntity, created: boolean) => void;
 }) {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   const client = useApiClient();
   const [values, setValues] = useState<FormValues>(() => (entity ? valuesFromEntity(entity) : emptyValues()));
   const [errors, setErrors] = useState<Partial<Record<FormField, string>>>({});

@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest';
+import { readPayrollPath, readRunsQuery } from './paths';
+import {
+  EMPTY_ENTRY,
+  actionsFor,
+  formatHours,
+  formatSar,
+  isChanged,
+  parseOvertime,
+  parseSar,
+  payslipColumns,
+  sarInputValue,
+  serverErrors,
+  validateComponent,
+  validateEntry,
+} from './payrollModel';
+import type { PayLine } from './payrollTypes';
+
+const RUN = '90000000-0000-4000-8000-000000000001';
+const EMP = '0c000000-0000-4000-8000-000000000001';
+
+describe('money', () => {
+  it.each([
+    [0, '0.00'],
+    [5, '0.05'],
+    [100, '1.00'],
+    [123456, '1,234.56'],
+    [100000000, '1,000,000.00'],
+    [-1050, '-10.50'],
+  ])('formats %i halalas as %s SAR', (halalas, text) => {
+    expect(formatSar(halalas)).toBe(text);
+  });
+
+  it('signs a difference only when asked', () => {
+    expect(formatSar(2500, { signed: true })).toBe('+25.00');
+    expect(formatSar(-2500, { signed: true })).toBe('-25.00');
+    expect(formatSar(0, { signed: true })).toBe('0.00');
+  });
+
+  it.each([
+    ['250', 25000],
+    ['1250.5', 125050],
+    ['1,250.50', 125050],
+    ['١٢٥٠٫٧٥', 125075],
+    ['0.01', 1],
+  ])('parses %s as %i halalas', (input, halalas) => {
+    expect(parseSar(input)).toBe(halalas);
+  });
+
+  it.each(['', '0', '-5', '1.234', 'abc', '12.3.4', '100000000'])('refuses %s', (input) => {
+    expect(parseSar(input)).toBeNull();
+  });
+
+  it('never goes through floating point (0.29 SAR stays 29 halalas)', () => {
+    expect(parseSar('0.29')).toBe(29);
+    expect(parseSar('1.15')).toBe(115);
+    expect(sarInputValue(115)).toBe('1.15');
+  });
+});
+
+describe('overtime hours', () => {
+  it.each([
+    ['4', 240],
+    ['2:30', 150],
+    ['٢:١٥', 135],
+  ])('%s → %i minutes', (input, minutes) => {
+    expect(parseOvertime(input)).toBe(minutes);
+  });
+
+  it.each(['', '0', '2:75', '201', 'x'])('refuses %s', (input) => {
+    expect(parseOvertime(input)).toBeNull();
+  });
+
+  it('formats minutes as H:MM', () => {
+    expect(formatHours(150)).toBe('2:30');
+    expect(formatHours(0)).toBe('0:00');
+  });
+});
+
+describe('payslip columns', () => {
+  const line = (code: string, kind: PayLine['kind'], amount: number): PayLine => ({ code, kind, amount, quantity: null, unit: null, rate_bp: null });
+  it('groups lines into the run table columns (GOSI and employer share apart)', () => {
+    const columns = payslipColumns({
+      gross_amount: 1_160_000,
+      net_amount: 1_041_250,
+      lines: [
+        line('BASIC', 'EARNING', 800_000),
+        line('HOUSING', 'EARNING', 200_000),
+        line('TRANSPORT', 'EARNING', 50_000),
+        line('BONUS', 'EARNING', 10_000),
+        line('OVERTIME', 'EARNING', 100_000),
+        line('ABSENCE', 'DEDUCTION', 20_000),
+        line('GOSI_EMPLOYEE', 'DEDUCTION', 97_500),
+        line('GOSI_EMPLOYER', 'EMPLOYER', 117_500),
+      ],
+    });
+    expect(columns).toEqual({
+      basic: 800_000,
+      allowances: 260_000,
+      overtime: 100_000,
+      deductions: 20_000,
+      gosi: 97_500,
+      employerGosi: 117_500,
+      gross: 1_160_000,
+      net: 1_041_250,
+    });
+  });
+});
+
+describe('run status → actions', () => {
+  it('offers what each status allows', () => {
+    expect(actionsFor('DRAFT')).toEqual(['calculate', 'entries']);
+    expect(actionsFor('CALCULATED')).toEqual(['calculate', 'review', 'entries']);
+    expect(actionsFor('REVIEWED')).toEqual([]);
+    expect(actionsFor('APPROVED')).toEqual(['lock', 'wps']);
+    expect(actionsFor('LOCKED')).toEqual(['wps']);
+  });
+
+  it('marks a row changed when new, changed or the net moved', () => {
+    const base = { employee_id: EMP, employee_code: 'E1', previous_net: 1, current_net: 1, previous_gross: 1, current_gross: 1, changed_codes: [] };
+    expect(isChanged(undefined)).toBe(false);
+    expect(isChanged({ ...base, change: 'SAME', net_difference: 0 })).toBe(false);
+    expect(isChanged({ ...base, change: 'NEW', net_difference: 0 })).toBe(true);
+    expect(isChanged({ ...base, change: 'CHANGED', net_difference: 0 })).toBe(true);
+    expect(isChanged({ ...base, change: 'SAME', net_difference: 5 })).toBe(true);
+  });
+});
+
+describe('entry form', () => {
+  it('asks for the employee and the amount', () => {
+    expect(validateEntry(EMPTY_ENTRY).errors).toEqual({ employee_id: 'form.required', amount: 'form.required' });
+  });
+
+  it('builds an addition in halalas with an upper-case code', () => {
+    const { body } = validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, amount: '500.25', code: 'bonus', note: ' Eid ' });
+    expect(body).toEqual({ employee_id: EMP, kind: 'ADDITION', code: 'BONUS', amount: 50025, overtime_minutes: null, note: 'Eid' });
+  });
+
+  it('builds overtime from hours, without an amount', () => {
+    const { body, errors } = validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind: 'OVERTIME', hours: '3:30', amount: 'ignored' });
+    expect(errors).toEqual({});
+    expect(body).toMatchObject({ kind: 'OVERTIME', amount: null, overtime_minutes: 210, code: null });
+  });
+
+  it('refuses a bad code and bad hours', () => {
+    expect(validateEntry({ ...EMPTY_ENTRY, employee_id: EMP, kind: 'OVERTIME', hours: '9:99', code: '1X' }).errors).toEqual({
+      hours: 'entries.error.hours',
+      code: 'entries.error.code',
+    });
+  });
+});
+
+describe('recurring component form', () => {
+  const ok = { code: 'transport', name_ar: 'بدل النقل', name_en: 'Transport', amount: '500', effective_from: '2026-12-01', effective_to: '' };
+  it('builds the body', () => {
+    expect(validateComponent(ok).body).toEqual({ code: 'TRANSPORT', name_ar: 'بدل النقل', name_en: 'Transport', amount: 50000, effective_from: '2026-12-01', effective_to: null });
+  });
+  it('refuses system codes and an end before the start', () => {
+    expect(validateComponent({ ...ok, code: 'BASIC', effective_to: '2026-11-30' }).errors).toEqual({
+      code: 'pay.error.reserved',
+      effective_to: 'pay.error.toBeforeFrom',
+    });
+  });
+  it('maps server field errors', () => {
+    expect(serverErrors([{ field: 'code', code: 'DUPLICATE' }, { field: 'body.amount', code: 'OUT_OF_RANGE' }])).toEqual({
+      code: 'form.duplicate',
+      amount: 'form.invalid',
+    });
+  });
+});
+
+describe('paths', () => {
+  it('reads run and payslip ids from the path', () => {
+    expect(readPayrollPath(`/payroll/runs/${RUN}`)).toEqual({ runId: RUN, employeeId: null });
+    expect(readPayrollPath(`/payroll/runs/${RUN}/payslips/${EMP}/`)).toEqual({ runId: RUN, employeeId: EMP });
+    expect(readPayrollPath('/payroll/runs/not-an-id')).toBeNull();
+  });
+  it('keeps only a valid entity id from the query', () => {
+    expect(readRunsQuery(`?entity=${RUN}`)).toEqual({ entity: RUN });
+    expect(readRunsQuery('?entity=x')).toEqual({ entity: null });
+  });
+});

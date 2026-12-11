@@ -1,0 +1,217 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { type PayrollDb, approveRun, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { createPeopleDb } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { renderScreen } from '@/test/fakeApi';
+import { PAYROLL_PATHS } from './paths';
+import { PayrollRunPage } from './PayrollRunPage';
+import { PayrollRunsPage } from './PayrollRunsPage';
+import { PayslipPage } from './PayslipPage';
+import { PayTab } from './PayTab';
+
+// Screen flows with many mocked calls: more than the 5 s default on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
+
+const THIS_MONTH = monthOf(todayCivilDate());
+const ALL = grantedPermissions([
+  PERMISSION.payrollRunRead,
+  PERMISSION.payrollRunManage,
+  PERMISSION.payrollRunLock,
+  PERMISSION.payrollRunExport,
+  PERMISSION.payrollComponentManage,
+]);
+
+function mockApi(extra: RequestHandler[] = []) {
+  const people = createPeopleDb({ count: 8 });
+  const db: PayrollDb = createPayrollDb({ people });
+  const client = createMockApiClient([...extra, ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  return { client, db, people };
+}
+
+const currentRun = (db: PayrollDb) => db.runs.find((run) => run.month === THIS_MONTH)!;
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('Payroll runs list', () => {
+  it('lists the runs in Arabic with status and totals', async () => {
+    const { client } = mockApi();
+    renderScreen(<PayrollRunsPage />, { client, permissions: ALL });
+    expect(await screen.findByRole('heading', { level: 1, name: 'مسيرات الرواتب' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'مسيرات الرواتب' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(2);
+    // Newest month first: this month's draft, then last month's locked run with its net.
+    expect(within(rows[0]!).getByText('مسودة')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('مقفل')).toBeInTheDocument();
+    expect(within(rows[1]!).getAllByText(/^\d{1,3}(,\d{3})*\.\d{2}$/).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('refuses a second run for the same entity and month, then creates a new one', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<PayrollRunsPage />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'New run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New payroll run' });
+    await waitFor(() => expect(within(dialog).getByLabelText(/Legal entity/)).toHaveValue(db.runs[0]!.legal_entity_id));
+    await user.click(within(dialog).getByRole('button', { name: 'Create run' }));
+    expect(await within(dialog).findByText(/already has a run for this month/)).toBeInTheDocument();
+
+    const month = within(dialog).getByLabelText(/Month/);
+    await user.clear(month);
+    await user.type(month, shiftMonth(THIS_MONTH, -2));
+    await user.click(within(dialog).getByRole('button', { name: 'Create run' }));
+    await waitFor(() => expect(db.runs).toHaveLength(3));
+    expect(window.location.pathname).toBe(PAYROLL_PATHS.run(db.runs[2]!.id));
+  });
+
+  it('shows the denied state on 403', async () => {
+    const { client } = mockApi([
+      http.get('*/v1/payroll/runs', () =>
+        HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 }),
+      ),
+    ]);
+    renderScreen(<PayrollRunsPage />, { client });
+    expect(await screen.findByText('لا تملك صلاحية لعرض هذه الصفحة')).toBeInTheDocument();
+  });
+});
+
+describe('Payroll run', () => {
+  it('adds overtime, calculates, and highlights the change from last month', async () => {
+    const { client, db, people } = mockApi();
+    const run = currentRun(db);
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL });
+    expect(await screen.findByText(/لم يُحسب المسير بعد\. أضف/)).toBeInTheDocument();
+
+    // One-off overtime for the first employee.
+    await user.click(screen.getByRole('button', { name: 'الإضافات والحسميات والعمل الإضافي' }));
+    await user.click(await screen.findByRole('button', { name: 'إضافة بند' }));
+    const dialog = await screen.findByRole('dialog', { name: 'إضافة بند لهذا الشهر' });
+    const first = people.employees[0]!;
+    await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(2));
+    await user.selectOptions(within(dialog).getByLabelText(/الموظف/), first.id);
+    await user.selectOptions(within(dialog).getByLabelText(/النوع/), 'OVERTIME');
+    await user.type(within(dialog).getByLabelText(/ساعات العمل الإضافي/), '2:30');
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByText('2:30 ساعة')).toBeInTheDocument();
+    expect(db.entries[0]).toMatchObject({ kind: 'OVERTIME', overtime_minutes: 150, amount: null });
+
+    await user.click(screen.getByRole('button', { name: 'احسب المسير' }));
+    expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'الموظفون' }));
+    const table = await screen.findByRole('table', { name: 'رواتب الموظفين في هذا المسير (ر.س)' });
+    // 5 active employees in the first legal entity + the total row.
+    expect(within(table).getAllByRole('row')).toHaveLength(1 + 5 + 1);
+    const raised = within(table).getByRole('row', { name: new RegExp(people.employees[1]!.full_name_ar) });
+    expect(within(raised).getByText('+300.00')).toBeInTheDocument();
+    const withOvertime = within(table).getByRole('row', { name: new RegExp(first.full_name_ar) });
+    expect(within(withOvertime).queryByText('0.00')).not.toBeNull(); // GOSI etc. columns render
+    expect(screen.getByText(/في المسير 1 تنبيه/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' }));
+    // Overtime (employee 1) and the phone allowance (employee 2) changed.
+    expect(screen.getByText('يظهر 2 من 5 موظف')).toBeInTheDocument();
+  });
+
+  it('sends for approval, locks after a confirm, and downloads the WPS file', async () => {
+    const { client, db } = mockApi();
+    const run = currentRun(db);
+    const create = vi.fn(() => 'blob:wps');
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const { user, unmount } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Calculate run' }));
+    await user.click(await screen.findByRole('button', { name: 'Reviewed — send for approval' }));
+    expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the approval request' })).toHaveAttribute('href', `/requests/${run.approval_request_id}`);
+    expect(screen.queryByRole('button', { name: 'Recalculate' })).toBeNull();
+    unmount();
+
+    approveRun(db, run.id);
+    renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Lock run' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Lock this run?' });
+    expect(within(confirm).getByText(/can't be undone/)).toBeInTheDocument();
+    await user.click(within(confirm).getByRole('button', { name: 'Yes, lock the run' }));
+    expect(await screen.findByText('The run was locked.')).toBeInTheDocument();
+    expect(db.runs.find((candidate) => candidate.id === run.id)!.status).toBe('LOCKED');
+
+    await user.click(screen.getByRole('button', { name: 'Download WPS file' }));
+    expect(await screen.findByText(/WPS file downloaded: 4 employee/)).toBeInTheDocument();
+    expect(screen.getByText(/no IBAN/)).toBeInTheDocument();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalled();
+  });
+
+  it('hides the actions the user may not take', async () => {
+    const { client, db } = mockApi();
+    renderScreen(<PayrollRunPage runId={currentRun(db).id} />, {
+      client,
+      permissions: grantedPermissions([PERMISSION.payrollRunRead]),
+    });
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'احسب المسير' })).toBeNull();
+  });
+});
+
+describe('Payslip', () => {
+  it('shows the lines in Arabic and prints', async () => {
+    const { client, db, people } = mockApi();
+    const previous = db.runs.find((run) => run.status === 'LOCKED')!;
+    const employee = people.employees[0]!;
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const { user } = renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client });
+    expect(await screen.findByRole('heading', { level: 1, name: /قسيمة راتب/ })).toBeInTheDocument();
+    const earnings = screen.getByRole('table', { name: 'الاستحقاقات' });
+    expect(within(earnings).getByRole('rowheader', { name: 'الراتب الأساسي' })).toBeInTheDocument();
+    expect(within(earnings).getByRole('rowheader', { name: 'TRANSPORT' })).toBeInTheDocument();
+    const deductions = screen.getByRole('table', { name: 'الحسميات' });
+    expect(within(deductions).getByText(/التأمينات الاجتماعية \(حصة الموظف\)/)).toBeInTheDocument();
+    expect(within(deductions).getByText(/نسبة 9\.75٪/)).toBeInTheDocument();
+    expect(screen.getByText('صافي الراتب')).toBeInTheDocument();
+    expect(screen.queryByText(/مبدئية/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'طباعة' }));
+    expect(print).toHaveBeenCalled();
+  });
+});
+
+describe('Pay tab', () => {
+  it('shows contract components and adds then removes a monthly allowance', async () => {
+    const { client, db, people } = mockApi();
+    const employee = people.employees[0]!;
+    const { user } = renderScreen(<PayTab employeeId={employee.id} />, { client, permissions: ALL, locale: 'en' });
+    expect(await screen.findByRole('heading', { name: 'Contract components' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Basic salary' })).toBeInTheDocument();
+    expect(screen.getByText('11,000.00')).toBeInTheDocument(); // monthly total incl. transport
+    expect(screen.getByRole('rowheader', { name: 'Transport allowance' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Add allowance' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a monthly allowance' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getAllByText('This field is required.').length).toBeGreaterThanOrEqual(3);
+    await user.type(within(dialog).getByLabelText(/Name in Arabic/), 'بدل الاتصال');
+    await user.type(within(dialog).getByLabelText(/Name in English/), 'Phone');
+    await user.type(within(dialog).getByLabelText(/^Code/), 'phone');
+    await user.type(within(dialog).getByLabelText(/Monthly amount in SAR/), '300');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The allowance was added.')).toBeInTheDocument();
+    expect(db.components.find((component) => component.employee_id === employee.id && component.code === 'PHONE')).toMatchObject({ amount: 30000 });
+
+    expect(await screen.findByRole('rowheader', { name: 'Phone' }, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: /Delete Phone/ }));
+    const confirm = await screen.findByRole('dialog', { name: 'Delete “Phone”?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('The allowance was deleted.')).toBeInTheDocument();
+    expect(db.components.some((component) => component.code === 'PHONE' && component.employee_id === employee.id)).toBe(false);
+  });
+});
