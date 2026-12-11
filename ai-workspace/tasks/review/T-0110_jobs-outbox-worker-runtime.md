@@ -8,14 +8,16 @@
 | Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0092 |
-| Reviewer | claude-qa + claude-security |
-| File locks | `backend/crates/jobs/**`, `backend/bins/worker/**`, new migration (via claude-db) |
+| Reviewer | claude-qa + claude-security + Owner sign-off (new RLS tables, PROTOCOL §7) |
+| File locks | `backend/crates/jobs/**`, `backend/bins/worker/**`, `backend/migrations/**` (new files only) |
 | Created | 2026-12-11 (claude-orch, PHASE2 wave 2) |
 | Started | 2026-12-11 (claude-backend) |
 | Branch | task/T-0110-jobs-outbox-worker (from main c83d99f) |
 
 ## Goal
 Typed jobs API over the existing jobs table and `jobs_claim` door: enqueue in the same transaction, claim with SKIP LOCKED, retries with backoff for internal jobs, dead-letter, scheduled jobs, outbox for domain events, and the external-write rules of ADR-0010 (no auto-retry, idempotency key, OUTCOME_UNKNOWN).
+
+ADRs: **ADR-0010**, ADR-0002 A1.3.
 
 Sources: `phases/PHASE2_PLATFORM_CORE.md`, `specs/platform-core.md`, `architecture/module-boundaries.md`, the ADRs named below. Reuse first (T-0101 build-vs-reuse report): permissive, foundation-governed libraries over own code.
 
