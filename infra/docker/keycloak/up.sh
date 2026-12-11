@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local Keycloak spike (T-0102): generate the local passwords (once) into the gitignored .env, then start + wait.
+# Local Keycloak dev stack (T-0102 spike, promoted by T-0103): generate the local passwords (once) into the gitignored .env, then start + wait.
 # LOCAL ONLY. Never prints a password. Re-running keeps existing values and only fills missing/empty ones.
 #
 #   bash infra/docker/keycloak/up.sh          # Git Bash on Windows, any bash on macOS/Linux
@@ -36,14 +36,18 @@ set_if_missing KC_BOOTSTRAP_ADMIN_PASSWORD "$(gen)"
 set_if_missing KC_DEMO_ADMIN_PASSWORD "$(gen)"
 set_if_missing KC_DEMO_EMPLOYEE_PASSWORD "$(gen)"
 set_if_missing KC_DB_PASSWORD "$(gen)"
+set_if_missing KC_DEV_TEST_CLIENT_SECRET "$(gen)"
 
 docker compose -f "$dir/docker-compose.yml" up -d --wait
 
-cat <<'EOF'
+port="${KC_DEV_PORT:-58080}"
+mail_port="${KC_DEV_MAIL_PORT:-58025}"
+cat <<EOF
 
-Keycloak (local spike) is up.
-  Tenant login page : http://localhost:58080/realms/datropix-demo/account
-  Admin console     : http://localhost:58080/admin   (this machine only)
+Keycloak (local dev stack) is up.
+  Tenant login page : http://localhost:$port/realms/datropix-demo/account
+  Admin console     : http://localhost:$port/admin   (this machine only)
+  Mail catcher      : http://localhost:$mail_port    (verify-email / action mails; nothing is delivered)
   Users             : tenant.admin (TOTP set-up at first login), employee.demo
   Passwords         : infra/docker/keycloak/.env   (generated, gitignored, local only)
   Stop / wipe       : docker compose -f infra/docker/keycloak/docker-compose.yml down [-v]
