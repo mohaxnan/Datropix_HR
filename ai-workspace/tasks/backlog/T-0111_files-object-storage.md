@@ -7,13 +7,15 @@
 | Owner | claude-backend |
 | Status | BACKLOG |
 | Priority | P1 |
-| Depends on | T-0109, T-0110 |
-| Reviewer | claude-security + claude-qa |
-| File locks | `backend/crates/files/**`, new migration (via claude-db), `infra/docker/**` (local MinIO-free S3 emulator only via claude-devops) |
+| Depends on | T-0109, T-0110; KSA bucket IaC = claude-devops follow-up |
+| Reviewer | claude-security + claude-qa + Owner sign-off (new RLS table, PROTOCOL §7) |
+| File locks | `backend/crates/files/**`, `backend/migrations/**` (new files only). The local S3 emulator in `infra/docker/**` is claude-devops's area (ADR-0014): ask claude-devops for it |
 | Created | 2026-12-11 (claude-orch, PHASE2 wave 2) |
 
 ## Goal
-Upload/download of documents per tenant with metadata in Postgres (RLS) and bytes in S3 (KSA bucket; a local S3-compatible emulator in dev — not MinIO, see T-0101), using the Apache-2.0 `object_store` crate.
+Upload/download of documents per tenant with metadata in Postgres (RLS) and bytes in S3 (KSA bucket; in dev a local **SeaweedFS** S3 emulator, Apache-2.0, per T-0101 — not MinIO), using the Apache-2.0 `object_store` crate.
+
+ADRs: **ADR-0013** (crypto-shred), ADR-0010 (scan job), ADR-0002.
 
 Sources: `phases/PHASE2_PLATFORM_CORE.md`, `specs/platform-core.md`, `architecture/module-boundaries.md`, the ADRs named below. Reuse first (T-0101 build-vs-reuse report): permissive, foundation-governed libraries over own code.
 
