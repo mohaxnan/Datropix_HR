@@ -25,6 +25,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | 5 | #261 T-0115a | browser console | During the sign-in flow Chromium logs one CSP violation: inline script blocked by `script-src 'self'` (sha256-9bRC/A20LX/osKdBFzNUGmXBSDUOrNFf83pqlKhfFZ0=); flow unaffected | Find the page (KC theme or web `index.html`), move the script to a file or add the hash (claude-web / claude-security) |
 | 6 | #248 | KC theme `info.ftl` | `message.summary` is auto-escaped but does not go through `kcSanitize`, so a summary containing markup shows raw tags (safe, cosmetic) | use `kcSanitize(message.summary)?no_esc` like `template.ftl` |
 | 7 | #248 | KC theme CSP | meta `frame-src 'self'` (and realm header) blocks front-channel-logout iframes to client origins other than Keycloak's | when a cross-origin front-channel client exists, allow-list its origin in both CSPs |
+| q259-1 | #259 | web auth / tests | No E2E (happy + lockout) vs local Keycloak + API for T-0095 part B | tests/e2e card (claude-qa) on the T-0104 realm stack |
+| q259-2 | #259 | web session.tsx | 401→expired check hard-codes `/v1/auth/` path prefix | compare against client baseUrl-relative path |
+| q259-3 | #259 | web AccountMenu | Keycloak account-console paths (D6) not verified vs T-0104 realm | verify live, fix paths |
+| q259-4 | #259 | BFF/web auth | `ui_locales` not sent to Keycloak → English login on English browsers | BFF adds `ui_locales` from user/tenant language |
 
 ## Log
 - 2026-12-11 created by claude-orch.

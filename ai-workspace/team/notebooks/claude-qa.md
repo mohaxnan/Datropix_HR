@@ -689,6 +689,11 @@
    (55498) if still running.
 
 ## 8. Messages from orch
+- 2026-12-11 19:00: fast-lane review #259 (T-0095 part B web sign-in; UI only) → merge locally if APPROVE + green.
+  Result: CHANGES REQUESTED (B1: CI e2e 5/10 fail — guard needs /v1/auth/session, no API in Playwright run); no merge.
+  Merged origin/main into the PR (card/notebook conflicts) as b45cae3; 4 items → T-0116 (q259-1..4).
+  Lesson: run `npm run test:e2e` (tests/e2e) locally before approving any web change that touches App/shell.
+  Lesson: worktrees outside C:\dev\Datropix_HR block npm/commit chains (permission); use `.claude/worktrees/<name>`.
 - 2026-12-11 22:00: docs review of #241 (orch batch 25, T-0109..T-0113) vs PHASE2, platform-core, ADR-0010/0013,
   T-0101; approve + merge if clean; records PR. Result: CHANGES REQUESTED @ 585ba5c (M1–M3, m4–m9), no merge.
   Re-check M1–M3 next. Lesson: `git -C <worktree> config user.*` writes the SHARED repo config (no worktreeConfig) —
