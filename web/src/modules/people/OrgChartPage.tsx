@@ -93,7 +93,7 @@ function OrgBranch({ node, depth }: { node: OrgNode; depth: number }) {
           className="inline-flex items-center gap-1.5 rounded-input text-sm text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
           <UsersIcon className="size-4" aria-hidden="true" />
-          <span aria-hidden="true">{t('org.employees', { n: node.unit.employee_count })}</span>
+          <span aria-hidden="true">{t('org.employees', { n: node.unit.active_employee_count })}</span>
           <span className="sr-only">{t('org.showEmployees', { name })}</span>
         </Link>
       </div>

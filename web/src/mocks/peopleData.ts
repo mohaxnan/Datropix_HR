@@ -1,34 +1,28 @@
 import { addDays, civilDateToHijri, formatHijriParts, todayCivilDate } from '@datropix/date-utils';
-import type {
-  DocumentType,
-  Employee,
-  EmployeeStatus,
-  EmploymentContract,
-  EmploymentEvent,
-  IdentityDocument,
-  NamedRef,
-  OrgUnit,
-  Position,
-} from '@/modules/people/peopleTypes';
+import type { Contract, DocumentType, Employee, EmploymentEvent, IdentityDocument, OrgUnit, Position } from '@/modules/people/peopleTypes';
+import { syntheticIban } from './synthetic';
 
 /**
- * SYNTHETIC people data for the MSW mock (tests + `vite --mode mock`). Every name, number and date is
- * made up; ID numbers only show their last 4 digits, as the real API does.
+ * SYNTHETIC people data in the T-0117 contract shapes, for the MSW mock (tests + `vite --mode mock`).
+ * Every name, number and date is made up.
  */
 
-export const MOCK_LEGAL_ENTITIES: NamedRef[] = [
-  { id: 'le000000-0000-4000-8000-000000000001', name_ar: 'شركة المثال للتجارة', name_en: 'Example Trading Co.' },
-  { id: 'le000000-0000-4000-8000-000000000002', name_ar: 'مؤسسة النموذج للخدمات', name_en: 'Sample Services Est.' },
+const CREATED = '2026-01-01T09:00:00Z';
+
+export const MOCK_LEGAL_ENTITIES = [
+  { id: '0e000000-0000-4000-8000-000000000001', name_ar: 'شركة المثال للتجارة', name_en: 'Example Trading Co.' },
+  { id: '0e000000-0000-4000-8000-000000000002', name_ar: 'مؤسسة النموذج للخدمات', name_en: 'Sample Services Est.' },
 ];
 
 const unit = (n: number, name_ar: string, name_en: string, parent: number | null, count: number): OrgUnit => ({
-  id: `ou000000-0000-4000-8000-00000000000${n}`,
+  id: `0a000000-0000-4000-8000-00000000000${n}`,
+  code: `U${n}`,
   name_ar,
   name_en,
-  parent_id: parent === null ? null : `ou000000-0000-4000-8000-00000000000${parent}`,
-  legal_entity_id: MOCK_LEGAL_ENTITIES[0]!.id,
-  head: null,
-  employee_count: count,
+  parent_id: parent === null ? null : `0a000000-0000-4000-8000-00000000000${parent}`,
+  active_employee_count: count,
+  created_at: CREATED,
+  updated_at: CREATED,
 });
 
 export const MOCK_ORG_UNITS: OrgUnit[] = [
@@ -40,39 +34,35 @@ export const MOCK_ORG_UNITS: OrgUnit[] = [
   unit(6, 'فرع جدة', 'Jeddah Branch', 4, 6),
 ];
 
-const ref = (u: OrgUnit): NamedRef => ({ id: u.id, name_ar: u.name_ar, name_en: u.name_en });
-
-export const MOCK_POSITIONS: Position[] = [
-  ['HR-01', 'أخصائي موارد بشرية', 'HR Specialist', 1, '242301'],
-  ['FIN-01', 'محاسب', 'Accountant', 2, '241101'],
-  ['OPS-01', 'مشرف عمليات', 'Operations Supervisor', 3, null],
-  ['OPS-02', 'مندوب مبيعات', 'Sales Representative', 4, '332201'],
-  ['GM-01', 'مدير عام', 'General Manager', 0, '112001'],
-].map(([code, title_ar, title_en, unitIndex, ssco], index) => ({
-  id: `po000000-0000-4000-8000-00000000000${index + 1}`,
-  code: code as string,
-  title_ar: title_ar as string,
-  title_en: title_en as string,
-  org_unit: ref(MOCK_ORG_UNITS[unitIndex as number]!),
-  ssco_code: ssco as string | null,
-  status: 'ACTIVE' as const,
-  employee_count: 3 + index,
+export const MOCK_POSITIONS: Position[] = (
+  [
+    ['أخصائي موارد بشرية', 'HR Specialist', '242301'],
+    ['محاسب', 'Accountant', '241101'],
+    ['مشرف عمليات', 'Operations Supervisor', null],
+    ['مندوب مبيعات', 'Sales Representative', '332201'],
+    ['مدير عام', 'General Manager', '112001'],
+  ] as const
+).map(([title_ar, title_en, ssco], index) => ({
+  id: `0b000000-0000-4000-8000-00000000000${index + 1}`,
+  title_ar,
+  title_en,
+  ssco_code: ssco,
+  active_employee_count: 3 + index,
+  created_at: CREATED,
+  updated_at: CREATED,
 }));
 
 const FIRST_AR = ['أحمد', 'سارة', 'خالد', 'نورة', 'فهد', 'ريم', 'عبدالله', 'هند', 'ماجد', 'لينا'];
 const FIRST_EN = ['Ahmad', 'Sara', 'Khalid', 'Noura', 'Fahad', 'Reem', 'Abdullah', 'Hind', 'Majed', 'Lina'];
 const FAMILY_AR = ['المثالي', 'النموذجي', 'التجريبي'];
 const FAMILY_EN = ['Almithali', 'Alnamuthaji', 'Altajribi'];
-const STATUSES: EmployeeStatus[] = ['ACTIVE', 'ACTIVE', 'ACTIVE', 'ON_LEAVE', 'ACTIVE', 'TERMINATED', 'ACTIVE', 'SUSPENDED'];
 
-function pad(n: number, width = 12): string {
-  return String(n).padStart(width, '0');
-}
+const pad = (n: number, width = 12) => String(n).padStart(width, '0');
 
 export interface PeopleDb {
   employees: Employee[];
   documents: Map<string, IdentityDocument[]>;
-  contracts: Map<string, EmploymentContract[]>;
+  contracts: Map<string, Contract[]>;
   events: Map<string, EmploymentEvent[]>;
   today: string;
 }
@@ -80,111 +70,131 @@ export interface PeopleDb {
 function hijriRecorded(gregorian: string) {
   return { gregorian, hijri: formatHijriParts(civilDateToHijri(gregorian)), calendar_source: 'HIJRI' as const };
 }
+function gregorianRecorded(gregorian: string) {
+  return { gregorian, hijri: null, calendar_source: 'GREGORIAN' as const };
+}
 
-/** A fresh synthetic data set (each test gets its own). `count` employees; documents expire around `today`. */
+export function employeeId(index: number): string {
+  return `0c000000-0000-4000-8000-${pad(index + 1)}`;
+}
+
+/** A fresh synthetic data set (each test gets its own). Documents expire around `today`. */
 export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count?: number; today?: string } = {}): PeopleDb {
   const employees: Employee[] = [];
   const documents = new Map<string, IdentityDocument[]>();
-  const contracts = new Map<string, EmploymentContract[]>();
+  const contracts = new Map<string, Contract[]>();
   const events = new Map<string, EmploymentEvent[]>();
   for (let i = 0; i < count; i += 1) {
-    const id = `em000000-0000-4000-8000-${pad(i + 1)}`;
+    const id = employeeId(i);
     const saudi = i % 3 !== 2;
     const orgUnit = MOCK_ORG_UNITS[(i % 5) + 1]!;
     const position = MOCK_POSITIONS[i % 4]!;
     const legal = MOCK_LEGAL_ENTITIES[i % 4 === 3 ? 1 : 0]!;
-    const first_name_ar = FIRST_AR[i % FIRST_AR.length]!;
-    const first_name_en = FIRST_EN[i % FIRST_EN.length]!;
-    const family_name_ar = FAMILY_AR[i % FAMILY_AR.length]!;
-    const family_name_en = FAMILY_EN[i % FAMILY_EN.length]!;
+    const names = {
+      first_name_ar: FIRST_AR[i % FIRST_AR.length]!,
+      first_name_en: FIRST_EN[i % FIRST_EN.length]!,
+      family_name_ar: FAMILY_AR[i % FAMILY_AR.length]!,
+      family_name_en: FAMILY_EN[i % FAMILY_EN.length]!,
+    };
     const hire_date = addDays('2020-01-05', i * 37);
-    const manager = i === 0 ? null : employees[0]!;
+    const inactive = i % 6 === 5;
+    const idNumber = `${saudi ? 1 : 2}${pad(100000000 + i, 9)}`;
     employees.push({
       id,
-      employee_code: `E${String(1001 + i)}`,
-      full_name_ar: `${first_name_ar} ${family_name_ar}`,
-      full_name_en: `${first_name_en} ${family_name_en}`,
-      first_name_ar,
+      employee_code: `E${1001 + i}`,
+      full_name_ar: `${names.first_name_ar} ${names.family_name_ar}`,
+      full_name_en: `${names.first_name_en} ${names.family_name_en}`,
+      ...names,
       second_name_ar: null,
-      third_name_ar: null,
-      family_name_ar,
-      first_name_en,
       second_name_en: null,
+      third_name_ar: null,
       third_name_en: null,
-      family_name_en,
-      status: STATUSES[i % STATUSES.length]!,
-      hire_date,
-      legal_entity: legal,
-      org_unit: ref(orgUnit),
-      position: { id: position.id, name_ar: position.title_ar, name_en: position.title_en },
       gender: i % 2 === 0 ? 'MALE' : 'FEMALE',
-      birth_date: saudi ? hijriRecorded(addDays('1990-03-01', i * 91)) : { gregorian: addDays('1988-06-01', i * 53), hijri: null, calendar_source: 'GREGORIAN' },
-      nationality: saudi ? 'SA' : 'EG',
-      marital_status: i % 2 === 0 ? 'MARRIED' : 'SINGLE',
+      birth_date: saudi ? hijriRecorded(addDays('1990-03-01', i * 91)) : gregorianRecorded(addDays('1988-06-01', i * 53)),
+      nationality: saudi ? 'SAU' : 'EGY',
       mobile: `05${pad(10000000 + i, 8)}`,
-      work_email: `employee${i + 1}@example.com`,
-      id_type: saudi ? 'NATIONAL_ID' : 'IQAMA',
-      id_number_last4: pad(1000 + i, 4),
-      iban_last4: i % 5 === 4 ? null : pad(2000 + i, 4),
-      manager: manager
-        ? {
-            id: manager.id,
-            employee_code: manager.employee_code,
-            full_name_ar: manager.full_name_ar,
-            full_name_en: manager.full_name_en,
-          }
-        : null,
+      national_id: saudi ? idNumber : null,
+      iqama_number: saudi ? null : idNumber,
+      passport_number: saudi ? null : `A${pad(1000000 + i, 7)}`,
+      iban: i % 5 === 4 ? null : syntheticIban(pad(608010167519 + i, 18)),
+      status: inactive ? 'INACTIVE' : 'ACTIVE',
+      end_date: inactive ? addDays(hire_date, 500) : null,
+      hire_date,
+      legal_entity_id: legal.id,
+      org_unit_id: orgUnit.id,
+      position_id: position.id,
+      manager_id: i === 0 ? null : employeeId(0),
+      created_at: CREATED,
+      updated_at: CREATED,
     });
     // Expiry spread: already expired, within 30 days, within 60, later.
     const expiry = addDays(today, [-5, 12, 45, 200, 400][i % 5]!);
-    const idDocType: DocumentType = saudi ? 'NATIONAL_ID' : 'IQAMA';
+    const docType: DocumentType = saudi ? 'NATIONAL_ID' : 'IQAMA';
     const docs: IdentityDocument[] = [
       {
-        id: `do000000-0000-4000-8000-${pad(i * 2 + 1)}`,
-        type: idDocType,
-        number_last4: pad(1000 + i, 4),
+        id: `0d000000-0000-4000-8000-${pad(i * 2 + 1)}`,
+        employee_id: id,
+        document_type: docType,
+        number: idNumber,
         issue_date: hijriRecorded(addDays(expiry, -1825)),
-        expiry_date: saudi ? hijriRecorded(expiry) : { gregorian: expiry, hijri: null, calendar_source: 'GREGORIAN' },
-        issuing_place: saudi ? 'الرياض' : null,
+        expiry_date: saudi ? hijriRecorded(expiry) : gregorianRecorded(expiry),
+        issue_place: saudi ? 'الرياض' : null,
+        created_at: CREATED,
+        updated_at: CREATED,
       },
     ];
     if (!saudi) {
       docs.push({
-        id: `do000000-0000-4000-8000-${pad(i * 2 + 2)}`,
-        type: 'PASSPORT',
-        number_last4: pad(3000 + i, 4),
-        issue_date: { gregorian: addDays(today, -1000), hijri: null, calendar_source: 'GREGORIAN' },
-        expiry_date: { gregorian: addDays(today, 30 + i), hijri: null, calendar_source: 'GREGORIAN' },
-        issuing_place: null,
+        id: `0d000000-0000-4000-8000-${pad(i * 2 + 2)}`,
+        employee_id: id,
+        document_type: 'PASSPORT',
+        number: `A${pad(1000000 + i, 7)}`,
+        issue_date: gregorianRecorded(addDays(today, -1000)),
+        expiry_date: gregorianRecorded(addDays(today, 300 + i)),
+        issue_place: null,
+        created_at: CREATED,
+        updated_at: CREATED,
       });
     }
     documents.set(id, docs);
     contracts.set(id, [
       {
-        id: `co000000-0000-4000-8000-${pad(i + 1)}`,
-        type: saudi ? 'INDEFINITE' : 'FIXED',
+        id: `0f000000-0000-4000-8000-${pad(i + 1)}`,
+        employee_id: id,
+        contract_type: saudi ? 'INDEFINITE' : 'FIXED',
         start_date: hire_date,
         end_date: saudi ? null : addDays(hire_date, 730),
-        probation_end: addDays(hire_date, 90),
-        notice_period_days: 60,
+        probation_end_date: addDays(hire_date, 89),
         weekly_hours: 48,
-        job_title_ar: position.title_ar,
-        job_title_en: position.title_en,
+        basic_salary: 800000 + i * 10000,
+        housing_allowance: 200000,
+        other_allowances: 50000,
+        total_salary: 1050000 + i * 10000,
+        created_at: CREATED,
+        updated_at: CREATED,
       },
     ]);
     events.set(id, [
-      { id: `ev000000-0000-4000-8000-${pad(i * 2 + 1)}`, type: 'HIRE', effective_date: hire_date, note_ar: null, note_en: null },
       ...(i % 3 === 0
         ? [
             {
-              id: `ev000000-0000-4000-8000-${pad(i * 2 + 2)}`,
-              type: 'TRANSFER' as const,
+              id: `0f100000-0000-4000-8000-${pad(i * 2 + 2)}`,
+              employee_id: id,
+              event_type: 'TRANSFER' as const,
               effective_date: addDays(hire_date, 400),
-              note_ar: 'نقل إلى ' + orgUnit.name_ar,
-              note_en: 'Moved to ' + orgUnit.name_en,
+              changes: [{ field: 'org_unit_id', before: MOCK_ORG_UNITS[1]!.id, after: orgUnit.id }],
+              created_at: CREATED,
             },
           ]
         : []),
+      {
+        id: `0f100000-0000-4000-8000-${pad(i * 2 + 1)}`,
+        employee_id: id,
+        event_type: 'HIRE',
+        effective_date: hire_date,
+        changes: [],
+        created_at: CREATED,
+      },
     ]);
   }
   return { employees, documents, contracts, events, today };

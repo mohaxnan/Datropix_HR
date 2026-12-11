@@ -3,10 +3,8 @@ import {
   CircleAlertIcon,
   CircleCheckIcon,
   CircleMinusIcon,
-  CirclePauseIcon,
   ClockIcon,
   type LucideIcon,
-  PlaneIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -60,9 +58,7 @@ export function Badge({ tone, icon: Icon, children }: { tone: Tone; icon: Lucide
 
 const STATUS_LOOK: Record<EmployeeStatus, { tone: Tone; icon: LucideIcon }> = {
   ACTIVE: { tone: 'success', icon: CircleCheckIcon },
-  ON_LEAVE: { tone: 'info', icon: PlaneIcon },
-  SUSPENDED: { tone: 'warning', icon: CirclePauseIcon },
-  TERMINATED: { tone: 'muted', icon: CircleMinusIcon },
+  INACTIVE: { tone: 'muted', icon: CircleMinusIcon },
 };
 
 export function EmployeeStatusBadge({ status }: { status: EmployeeStatus }) {
@@ -76,17 +72,20 @@ export function EmployeeStatusBadge({ status }: { status: EmployeeStatus }) {
 }
 
 /** Where an expiry date stands against today: expired / within the window / valid / no date. */
-export function expiryState(expiry: string | null, today: string): { kind: 'none' | 'expired' | 'soon' | 'valid'; days: number } {
-  if (!expiry) return { kind: 'none', days: 0 };
-  const days = daysBetween(today, expiry);
-  if (days < 0) return { kind: 'expired', days: -days };
-  if (days <= EXPIRY_WINDOW_DAYS) return { kind: 'soon', days };
-  return { kind: 'valid', days };
+export function expiryState(daysLeft: number | null): { kind: 'none' | 'expired' | 'soon' | 'valid'; days: number } {
+  if (daysLeft === null) return { kind: 'none', days: 0 };
+  if (daysLeft < 0) return { kind: 'expired', days: -daysLeft };
+  if (daysLeft <= EXPIRY_WINDOW_DAYS) return { kind: 'soon', days: daysLeft };
+  return { kind: 'valid', days: daysLeft };
 }
 
-export function ExpiryBadge({ expiry, today }: { expiry: string | null; today: string }) {
+/**
+ * Validity of a document: give `daysLeft` (the API's `days_left`) or `expiry` + `today` (civil dates).
+ * Expired = danger, within 60 days = warning, later = valid.
+ */
+export function ExpiryBadge({ daysLeft, expiry, today }: { daysLeft?: number; expiry?: string | null; today?: string }) {
   const { t } = usePeopleTranslation();
-  const state = expiryState(expiry, today);
+  const state = expiryState(daysLeft ?? (expiry && today ? daysBetween(today, expiry) : null));
   switch (state.kind) {
     case 'none':
       return (

@@ -1,6 +1,6 @@
 import { isCivilDate } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
-import type { Employee, EmployeeInput, EmployeeStatus, Gender, IdType, MaritalStatus } from './peopleTypes';
+import type { Employee, EmployeeInput, Gender, IdType } from './peopleTypes';
 
 export const FORM_FIELDS = [
   'employee_code',
@@ -15,13 +15,11 @@ export const FORM_FIELDS = [
   'gender',
   'birth_date',
   'nationality',
-  'marital_status',
   'mobile',
-  'work_email',
   'id_type',
   'id_number',
+  'passport_number',
   'iban',
-  'status',
   'hire_date',
   'legal_entity_id',
   'org_unit_id',
@@ -42,7 +40,7 @@ const REQUIRED: readonly FormField[] = [
   'gender',
   'nationality',
   'id_type',
-  'status',
+  'id_number',
   'hire_date',
   'legal_entity_id',
 ];
@@ -64,12 +62,15 @@ export const NAME_MAX = 100;
 export const NATIONAL_ID_PATTERN = /^1[0-9]{9}$/;
 /** Iqama (resident ID): 10 digits starting with 2. */
 export const IQAMA_PATTERN = /^2[0-9]{9}$/;
-/** Saudi IBAN: `SA` + 22 characters (2 check digits, 2-digit bank code, 18-character account). */
-export const SAUDI_IBAN_PATTERN = /^SA[0-9]{4}[0-9A-Z]{18}$/;
-const MOBILE_PATTERN = /^(05[0-9]{8}|\+9665[0-9]{8})$/;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const CODE_PATTERN = /^[0-9A-Za-z-]{1,30}$/;
-const COUNTRY_PATTERN = /^[A-Z]{2}$/;
+/** Saudi IBAN: `SA` + 22 digits (contract). */
+export const SAUDI_IBAN_PATTERN = /^SA[0-9]{22}$/;
+/** Contract: 8–15 digits, optional leading `+`. */
+const MOBILE_PATTERN = /^\+?[0-9]{8,15}$/;
+/** Contract: letters, digits, `_`, `-` (1–30). */
+const CODE_PATTERN = /^[0-9A-Za-z_-]{1,30}$/;
+/** ISO 3166-1 alpha-3, e.g. SAU. */
+const COUNTRY_PATTERN = /^[A-Z]{3}$/;
+const PASSPORT_PATTERN = /^[0-9A-Z]{5,20}$/;
 
 /** Removes spaces, converts Arabic-Indic digits, upper-cases: `sa03 8000 …` → `SA038000…`. */
 export function normalizeIban(value: string): string {
@@ -105,14 +106,13 @@ export function ibanError(raw: string): string | null {
 
 export function emptyValues(): FormValues {
   const values = Object.fromEntries(FORM_FIELDS.map((field) => [field, ''])) as FormValues;
-  values.status = 'ACTIVE';
-  values.nationality = 'SA';
+  values.nationality = 'SAU';
   values.id_type = 'NATIONAL_ID';
   return values;
 }
 
-/** An existing employee as form values. The ID number and IBAN stay empty: blank = keep the stored one. */
 export function valuesFromEmployee(employee: Employee): FormValues {
+  const iqama = !employee.national_id && !!employee.iqama_number;
   return {
     employee_code: employee.employee_code,
     first_name_ar: employee.first_name_ar,
@@ -126,24 +126,34 @@ export function valuesFromEmployee(employee: Employee): FormValues {
     gender: employee.gender,
     birth_date: employee.birth_date?.gregorian ?? '',
     nationality: employee.nationality,
-    marital_status: employee.marital_status ?? '',
     mobile: employee.mobile ?? '',
-    work_email: employee.work_email ?? '',
-    id_type: employee.id_type,
-    id_number: '',
-    iban: '',
-    status: employee.status,
+    id_type: iqama ? 'IQAMA' : 'NATIONAL_ID',
+    id_number: (iqama ? employee.iqama_number : employee.national_id) ?? '',
+    passport_number: employee.passport_number ?? '',
+    iban: employee.iban ?? '',
     hire_date: employee.hire_date,
-    legal_entity_id: employee.legal_entity.id,
-    org_unit_id: employee.org_unit?.id ?? '',
-    position_id: employee.position?.id ?? '',
-    manager_id: employee.manager?.id ?? '',
+    legal_entity_id: employee.legal_entity_id,
+    org_unit_id: employee.org_unit_id ?? '',
+    position_id: employee.position_id ?? '',
+    manager_id: employee.manager_id ?? '',
   };
 }
 
 const orNull = (value: string) => (value.trim() === '' ? null : value.trim());
 
-export function toInput(values: FormValues): EmployeeInput {
+/**
+ * The request body. `original`: on edit, an unchanged birth date keeps its stored value (so a Hijri
+ * date written on the document stays Hijri); a changed one is sent as a Gregorian date.
+ */
+export function toInput(values: FormValues, original?: Employee | null): EmployeeInput {
+  const idNumber = toLatinDigits(values.id_number.trim());
+  const idType = values.id_type as IdType;
+  const birth = values.birth_date.trim();
+  const birth_date = !birth
+    ? null
+    : original?.birth_date && original.birth_date.gregorian === birth
+      ? original.birth_date
+      : { gregorian: birth, hijri: null, calendar_source: 'GREGORIAN' as const };
   return {
     employee_code: toLatinDigits(values.employee_code.trim()),
     first_name_ar: values.first_name_ar.trim(),
@@ -155,15 +165,13 @@ export function toInput(values: FormValues): EmployeeInput {
     third_name_en: orNull(values.third_name_en),
     family_name_en: values.family_name_en.trim(),
     gender: values.gender as Gender,
-    birth_date: orNull(values.birth_date),
+    birth_date,
     nationality: values.nationality.trim().toUpperCase(),
-    marital_status: (orNull(values.marital_status) as MaritalStatus | null) ?? null,
     mobile: orNull(toLatinDigits(values.mobile).replace(/\s+/g, '')),
-    work_email: orNull(values.work_email),
-    id_type: values.id_type as IdType,
-    id_number: orNull(toLatinDigits(values.id_number)),
+    national_id: idType === 'NATIONAL_ID' && idNumber ? idNumber : null,
+    iqama_number: idType === 'IQAMA' && idNumber ? idNumber : null,
+    passport_number: orNull(toLatinDigits(values.passport_number).toUpperCase()),
     iban: values.iban.trim() === '' ? null : normalizeIban(values.iban),
-    status: values.status as EmployeeStatus,
     hire_date: values.hire_date.trim(),
     legal_entity_id: values.legal_entity_id,
     org_unit_id: orNull(values.org_unit_id),
@@ -172,11 +180,8 @@ export function toInput(values: FormValues): EmployeeInput {
   };
 }
 
-/**
- * Field → i18n key of the problem. `creating`: the ID number is required on create; on edit a blank
- * ID number / IBAN keeps the stored (encrypted) value. `today` (YYYY-MM-DD) bounds the birth date.
- */
-export function validate(values: FormValues, { creating, today }: { creating: boolean; today: string }): FormErrors {
+/** Field → i18n key of the problem, checked like the server does. `today` (YYYY-MM-DD) bounds the birth date. */
+export function validate(values: FormValues, { today }: { today: string }): FormErrors {
   const errors: FormErrors = {};
   for (const field of REQUIRED) {
     if (values[field].trim() === '') errors[field] = 'people:form.error.required';
@@ -190,12 +195,12 @@ export function validate(values: FormValues, { creating, today }: { creating: bo
   const nationality = values.nationality.trim().toUpperCase();
   if (nationality && !COUNTRY_PATTERN.test(nationality)) errors.nationality = 'people:form.error.country';
 
-  if (values.id_number.trim() === '') {
-    if (creating) errors.id_number = 'people:form.error.required';
-  } else {
+  if (values.id_number.trim() !== '') {
     const problem = idNumberError(values.id_type, values.id_number);
     if (problem) errors.id_number = `people:form.error.${problem}`;
   }
+  const passport = toLatinDigits(values.passport_number.trim()).toUpperCase();
+  if (passport && !PASSPORT_PATTERN.test(passport)) errors.passport_number = 'people:form.error.passport';
   if (values.iban.trim() !== '') {
     const problem = ibanError(values.iban);
     if (problem) errors.iban = `people:form.error.${problem}`;
@@ -203,9 +208,6 @@ export function validate(values: FormValues, { creating, today }: { creating: bo
 
   const mobile = toLatinDigits(values.mobile).replace(/\s+/g, '');
   if (mobile && !MOBILE_PATTERN.test(mobile)) errors.mobile = 'people:form.error.mobile';
-  if (values.work_email.trim() && !EMAIL_PATTERN.test(values.work_email.trim())) {
-    errors.work_email = 'people:form.error.email';
-  }
 
   const hire = values.hire_date.trim();
   if (hire && !isCivilDate(hire)) errors.hire_date = 'people:form.error.date';
@@ -217,15 +219,23 @@ export function validate(values: FormValues, { creating, today }: { creating: bo
   return errors;
 }
 
-const KNOWN_FIELDS: ReadonlySet<string> = new Set(FORM_FIELDS);
+/** Server field path → form field (the ID number is one field in the form, two in the contract). */
+const SERVER_FIELD: Record<string, FormField> = {
+  national_id: 'id_number',
+  iqama_number: 'id_number',
+  birth_date: 'birth_date',
+  'birth_date.gregorian': 'birth_date',
+};
 
 /** Server `details` (400 / 409) → field errors. Unknown fields are left to the summary message. */
 export function serverFieldErrors(details: ReadonlyArray<{ field: string; code: string }>): FormErrors {
   const errors: FormErrors = {};
+  const known: ReadonlySet<string> = new Set(FORM_FIELDS);
   for (const { field, code } of details) {
-    if (!KNOWN_FIELDS.has(field)) continue;
-    errors[field as FormField] =
-      code === 'DUPLICATE'
+    const target = SERVER_FIELD[field] ?? (known.has(field) ? (field as FormField) : null);
+    if (!target) continue;
+    errors[target] =
+      code === 'DUPLICATE' || code === 'TAKEN'
         ? 'people:form.error.duplicate'
         : code === 'EMPTY' || code === 'REQUIRED'
           ? 'people:form.error.required'

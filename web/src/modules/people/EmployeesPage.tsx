@@ -15,6 +15,13 @@ import { PEOPLE_PAGE_SIZE, peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
 import { EMPLOYEE_STATUSES, type EmployeeStatus } from './peopleTypes';
 import { EmployeeStatusBadge, Ltr, NotSet, tdClasses, thClasses, useBilingual } from './peopleUi';
+import { usePeopleLookups } from './usePeopleLookups';
+
+function EntityName({ id, lookups }: { id: string; lookups: ReturnType<typeof usePeopleLookups> }) {
+  const { pick } = useBilingual();
+  const entity = lookups.entity(id);
+  return entity ? <>{pick(entity.name_ar, entity.name_en)}</> : <NotSet />;
+}
 
 interface Filters {
   q: string;
@@ -56,8 +63,7 @@ export function EmployeesPage() {
     () => peopleApi.listEmployees(client, { ...filters, status: filters.status || undefined, limit: PEOPLE_PAGE_SIZE, cursor }),
     [client, filters, cursor],
   );
-  const entities = useApiLoad(() => client.GET('/v1/tenancy/legal-entities', { params: { query: { limit: 100 } } }), [client]);
-  const units = useApiLoad(() => peopleApi.listOrgUnits(client), [client]);
+  const lookups = usePeopleLookups();
 
   function applyFilters(next: Filters) {
     setFilters(next);
@@ -74,7 +80,7 @@ export function EmployeesPage() {
   }
 
   const filtered = Object.values(filters).some((value) => value !== '');
-  const addButton = can(PERMISSION.employeeCreate) ? (
+  const addButton = can(PERMISSION.employeeWrite) ? (
     <Button asChild>
       <Link href={PEOPLE_PATHS.newEmployee}>
         <PlusIcon aria-hidden="true" />
@@ -114,13 +120,11 @@ export function EmployeesPage() {
                 onChange={(event) => applyFilters({ ...filters, legal_entity_id: event.target.value })}
               >
                 <option value="">{t('list.all')}</option>
-                {entities.state.status === 'ready'
-                  ? entities.state.data.items.map((entity) => (
-                      <option key={entity.id} value={entity.id}>
-                        {pick(entity.name_ar, entity.name_en)}
-                      </option>
-                    ))
-                  : null}
+                {lookups.entities.map((entity) => (
+                  <option key={entity.id} value={entity.id}>
+                    {pick(entity.name_ar, entity.name_en)}
+                  </option>
+                ))}
               </Select>
             )}
           </Field>
@@ -132,13 +136,11 @@ export function EmployeesPage() {
                 onChange={(event) => applyFilters({ ...filters, org_unit_id: event.target.value })}
               >
                 <option value="">{t('list.all')}</option>
-                {units.state.status === 'ready'
-                  ? units.state.data.items.map((unit) => (
-                      <option key={unit.id} value={unit.id}>
-                        {pick(unit.name_ar, unit.name_en)}
-                      </option>
-                    ))
-                  : null}
+                {lookups.units.map((unit) => (
+                  <option key={unit.id} value={unit.id}>
+                    {pick(unit.name_ar, unit.name_en)}
+                  </option>
+                ))}
               </Select>
             )}
           </Field>
@@ -238,12 +240,22 @@ export function EmployeesPage() {
                       <Ltr>{employee.employee_code}</Ltr>
                     </td>
                     <td className={tdClasses}>
-                      {employee.position ? pick(employee.position.name_ar, employee.position.name_en) : <NotSet />}
+                      {employee.position_title_ar && employee.position_title_en ? (
+                        pick(employee.position_title_ar, employee.position_title_en)
+                      ) : (
+                        <NotSet />
+                      )}
                     </td>
                     <td className={tdClasses}>
-                      {employee.org_unit ? pick(employee.org_unit.name_ar, employee.org_unit.name_en) : <NotSet />}
+                      {employee.org_unit_name_ar && employee.org_unit_name_en ? (
+                        pick(employee.org_unit_name_ar, employee.org_unit_name_en)
+                      ) : (
+                        <NotSet />
+                      )}
                     </td>
-                    <td className={tdClasses}>{pick(employee.legal_entity.name_ar, employee.legal_entity.name_en)}</td>
+                    <td className={tdClasses}>
+                      <EntityName id={employee.legal_entity_id} lookups={lookups} />
+                    </td>
                     <td className={cn(tdClasses, 'whitespace-nowrap')}>{dates.civil(employee.hire_date)}</td>
                     <td className={tdClasses}>
                       <EmployeeStatusBadge status={employee.status} />

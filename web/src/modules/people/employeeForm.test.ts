@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { syntheticIban } from '@/mocks/synthetic';
-import { emptyValues, ibanChecksumOk, ibanError, idNumberError, toInput, validate } from './employeeForm';
+import { emptyValues, ibanChecksumOk, ibanError, idNumberError, serverFieldErrors, toInput, validate } from './employeeForm';
 
 const TODAY = '2026-12-11';
 
@@ -39,7 +39,7 @@ describe('Saudi ID numbers', () => {
 });
 
 describe('Saudi IBAN', () => {
-  it('accepts SA + 22 characters with a valid checksum, spaces and lower case allowed', () => {
+  it('accepts SA + 22 digits with a valid checksum, spaces and lower case allowed', () => {
     const iban = syntheticIban();
     expect(iban).toMatch(/^SA[0-9]{22}$/);
     expect(ibanChecksumOk(iban)).toBe(true);
@@ -54,44 +54,55 @@ describe('Saudi IBAN', () => {
   });
 });
 
-describe('employee form validation', () => {
+describe('employee form', () => {
   it('passes a complete new employee', () => {
-    expect(validate(filled(), { creating: true, today: TODAY })).toEqual({});
+    expect(validate(filled(), { today: TODAY })).toEqual({});
   });
-  it('requires the key fields and the ID number on create', () => {
-    const errors = validate(emptyValues(), { creating: true, today: TODAY });
+  it('requires the key fields, including the ID number', () => {
+    const errors = validate({ ...emptyValues(), nationality: '' }, { today: TODAY });
     expect(errors).toMatchObject({
       employee_code: 'people:form.error.required',
       first_name_ar: 'people:form.error.required',
       family_name_en: 'people:form.error.required',
+      nationality: 'people:form.error.required',
       id_number: 'people:form.error.required',
       hire_date: 'people:form.error.required',
       legal_entity_id: 'people:form.error.required',
     });
   });
-  it('lets an edit keep the stored ID number and IBAN (blank)', () => {
-    const errors = validate({ ...filled(), id_number: '', iban: '' }, { creating: false, today: TODAY });
-    expect(errors).toEqual({});
-    const input = toInput({ ...filled(), id_number: '', iban: '' });
-    expect(input.id_number).toBeNull();
-    expect(input.iban).toBeNull();
-  });
-  it('checks mobile, e-mail, birth date and the iqama prefix', () => {
+  it('checks mobile, nationality, passport, birth date and the iqama prefix', () => {
     const errors = validate(
-      { ...filled(), id_type: 'IQAMA', mobile: '0612345678', work_email: 'nope', birth_date: '2030-01-01' },
-      { creating: true, today: TODAY },
+      { ...filled(), id_type: 'IQAMA', mobile: '0612', nationality: 'SA', passport_number: 'A1', birth_date: '2030-01-01' },
+      { today: TODAY },
     );
     expect(errors).toEqual({
       id_number: 'people:form.error.iqama_prefix',
       mobile: 'people:form.error.mobile',
-      work_email: 'people:form.error.email',
+      nationality: 'people:form.error.country',
+      passport_number: 'people:form.error.passport',
       birth_date: 'people:form.error.birth_future',
     });
   });
-  it('sends trimmed values, upper-case nationality and a compact IBAN', () => {
-    const input = toInput({ ...filled(), nationality: 'sa', iban: ` ${syntheticIban().toLowerCase()} `, second_name_ar: '  ' });
-    expect(input.nationality).toBe('SA');
-    expect(input.iban).toBe(syntheticIban());
-    expect(input.second_name_ar).toBeNull();
+  it('sends the ID as national_id or iqama_number, a compact IBAN and a Gregorian birth date', () => {
+    const national = toInput({ ...filled(), iban: ` ${syntheticIban().toLowerCase()} `, birth_date: '1990-05-01', second_name_ar: '  ' });
+    expect(national).toMatchObject({
+      national_id: '1000000009',
+      iqama_number: null,
+      iban: syntheticIban(),
+      second_name_ar: null,
+      nationality: 'SAU',
+      birth_date: { gregorian: '1990-05-01', hijri: null, calendar_source: 'GREGORIAN' },
+    });
+    const iqama = toInput({ ...filled(), id_type: 'IQAMA', id_number: '2000000001' });
+    expect(iqama).toMatchObject({ national_id: null, iqama_number: '2000000001' });
+  });
+  it('maps server field errors onto the form (national_id → the ID number field)', () => {
+    expect(
+      serverFieldErrors([
+        { field: 'national_id', code: 'DUPLICATE' },
+        { field: 'employee_code', code: 'DUPLICATE' },
+        { field: 'unknown', code: 'X' },
+      ]),
+    ).toEqual({ id_number: 'people:form.error.duplicate', employee_code: 'people:form.error.duplicate' });
   });
 });

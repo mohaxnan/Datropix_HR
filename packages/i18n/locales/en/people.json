@@ -9,34 +9,34 @@
     "cancel": "Cancel",
     "save": "Save",
     "saving": "Saving…",
-    "loading": "Loading…",
-    "masked": "ends in {{last4}}"
+    "loadMore": "Show more",
+    "loadingMore": "Loading…"
   },
   "status": {
     "ACTIVE": "Active",
-    "ON_LEAVE": "On leave",
-    "SUSPENDED": "Suspended",
-    "TERMINATED": "Terminated"
+    "INACTIVE": "Left"
   },
   "gender": { "MALE": "Male", "FEMALE": "Female" },
-  "marital": { "SINGLE": "Single", "MARRIED": "Married", "DIVORCED": "Divorced", "WIDOWED": "Widowed" },
   "idType": { "NATIONAL_ID": "National ID", "IQAMA": "Iqama" },
   "docType": {
     "NATIONAL_ID": "National ID",
     "IQAMA": "Iqama",
     "PASSPORT": "Passport",
-    "BORDER_NO": "Border number",
-    "HEALTH_CERT": "Health certificate",
-    "DRIVING_LICENSE": "Driving licence"
+    "BORDER_NUMBER": "Border number",
+    "WORK_PERMIT": "Work permit",
+    "DRIVING_LICENSE": "Driving licence",
+    "HEALTH_CERTIFICATE": "Health certificate",
+    "OTHER": "Other document"
   },
   "contractType": { "FIXED": "Fixed term", "INDEFINITE": "Indefinite" },
   "eventType": {
     "HIRE": "Hired",
     "TRANSFER": "Transfer",
-    "PROMOTION": "Promotion",
+    "POSITION_CHANGE": "Position change",
+    "MANAGER_CHANGE": "Manager change",
     "SALARY_CHANGE": "Salary change",
-    "STATUS_CHANGE": "Status change",
-    "TERMINATION": "Termination"
+    "CONTRACT_CHANGE": "Contract change",
+    "TERMINATION": "Left the company"
   },
   "expiry": {
     "expired": "Expired {{n}} days ago",
@@ -52,7 +52,7 @@
     "subtitle": "Search for an employee or filter by legal entity, department or status.",
     "add": "Add employee",
     "search": "Search",
-    "searchPlaceholder": "Name or employee number",
+    "searchPlaceholder": "Name, employee number or ID number",
     "filters": "Filter employees",
     "legalEntity": "Legal entity",
     "orgUnit": "Department",
@@ -87,25 +87,25 @@
     "backToList": "Back to employees",
     "notFoundTitle": "Employee not found",
     "notFound": "The link may be old, or you may not have access to this employee.",
+    "endedOn": "Last working day: {{date}}",
     "field": {
       "nameAr": "Name (Arabic)",
       "nameEn": "Name (English)",
       "gender": "Gender",
       "birthDate": "Date of birth",
       "nationality": "Nationality",
-      "marital": "Marital status",
       "mobile": "Mobile",
-      "email": "Work email",
-      "idType": "ID type",
-      "idNumber": "ID / iqama number",
+      "nationalId": "National ID number",
+      "iqama": "Iqama number",
+      "passport": "Passport number",
       "iban": "IBAN",
       "hireDate": "Start date",
+      "endDate": "Last working day",
       "status": "Status",
       "legalEntity": "Legal entity",
       "orgUnit": "Department",
       "position": "Position",
-      "manager": "Manager",
-      "reports": "Direct reports"
+      "manager": "Manager"
     },
     "docs": {
       "caption": "Identity documents",
@@ -123,19 +123,29 @@
       "start": "Start",
       "end": "End",
       "probationEnd": "Probation ends",
-      "notice": "Notice period",
-      "noticeDays": "{{n}} days",
       "weeklyHours": "Weekly hours",
-      "jobTitle": "Title in contract",
+      "basic": "Basic salary",
+      "housing": "Housing allowance",
+      "other": "Other allowances",
+      "total": "Total monthly salary",
       "emptyTitle": "No contract",
       "empty": "No contract is recorded for this employee yet."
     },
     "history": {
       "caption": "Employment history",
+      "change": "{{field}}: from {{before}} to {{after}}",
       "emptyTitle": "No history",
       "empty": "No employment events are recorded for this employee."
     },
-    "noReports": "No direct reports."
+    "deactivate": {
+      "action": "End employment",
+      "title": "End employment of {{name}}",
+      "description": "The employee record is closed and its history kept. This cannot be undone from this screen.",
+      "endDate": "Last working day",
+      "reason": "Reason (optional)",
+      "confirm": "End employment",
+      "done": "Employment ended."
+    }
   },
   "form": {
     "titleNew": "Add employee",
@@ -160,13 +170,11 @@
       "gender": "Gender",
       "birth_date": "Date of birth",
       "nationality": "Nationality (country code)",
-      "marital_status": "Marital status",
       "mobile": "Mobile",
-      "work_email": "Work email",
       "id_type": "ID type",
       "id_number": "ID / iqama number",
+      "passport_number": "Passport number",
       "iban": "IBAN",
-      "status": "Status",
       "hire_date": "Start date",
       "legal_entity_id": "Legal entity",
       "org_unit_id": "Department",
@@ -175,36 +183,30 @@
     },
     "hint": {
       "id_number": "10 digits: a national ID starts with 1, an iqama with 2.",
-      "id_number_keep": "Leave empty to keep the saved number (ends in {{last4}}).",
-      "iban": "Starts with SA followed by 22 characters.",
-      "iban_keep": "Leave empty to keep the saved IBAN.",
-      "nationality": "Two letters, e.g. SA or EG.",
-      "mobile": "e.g. 05XXXXXXXX",
-      "manager_id": "The manager's employee ID (optional)."
+      "iban": "Starts with SA followed by 22 digits.",
+      "nationality": "Three letters, e.g. SAU or EGY.",
+      "mobile": "e.g. 05XXXXXXXX"
     },
     "choose": "Choose…",
     "none": "None",
     "error": {
       "required": "This field is required.",
       "too_long": "This text is too long.",
-      "code": "Use digits, English letters and dashes only.",
-      "country": "A two-letter English country code.",
+      "code": "Use digits, English letters, dashes and underscores only.",
+      "country": "A three-letter English country code.",
       "id_length": "The ID number has 10 digits.",
       "national_id_prefix": "A national ID number starts with 1.",
       "iqama_prefix": "An iqama number starts with 2.",
-      "iban_format": "A Saudi IBAN starts with SA followed by 22 characters.",
+      "passport": "A passport number has 5 to 20 letters or digits.",
+      "iban_format": "A Saudi IBAN starts with SA followed by 22 digits.",
       "iban_checksum": "This IBAN is not valid. Check the digits.",
-      "mobile": "A Saudi mobile number, e.g. 05XXXXXXXX.",
-      "email": "This email address is not valid.",
+      "mobile": "A mobile number has 8 to 15 digits.",
       "date": "This date is not valid.",
       "birth_future": "The date of birth must be in the past.",
       "duplicate": "Another employee already uses this value.",
       "invalid": "This value is not accepted.",
       "summary": "Check the marked fields before saving."
-    },
-    "created": "Employee added.",
-    "updated": "Changes saved.",
-    "saveFailed": "Could not save. Please try again."
+    }
   },
   "org": {
     "title": "Organization chart",
@@ -220,14 +222,10 @@
     "subtitle": "Approved job titles and their Saudi occupation classification (SSCO) codes.",
     "caption": "Positions",
     "col": {
-      "code": "Code",
       "title": "Title",
-      "orgUnit": "Department",
       "ssco": "SSCO code",
-      "count": "Employees",
-      "status": "Status"
+      "count": "Employees"
     },
-    "status": { "ACTIVE": "Active", "INACTIVE": "Inactive" },
     "emptyTitle": "No positions yet",
     "empty": "Positions appear here once they are added."
   },

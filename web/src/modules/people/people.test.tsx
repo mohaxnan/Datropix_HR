@@ -1,11 +1,10 @@
-import { CALENDAR_SEPARATOR, addDays, todayCivilDate } from '@datropix/date-utils';
+import { CALENDAR_SEPARATOR } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
-import { MOCK_ORG_UNITS } from '@/mocks/peopleData';
-import { createPeopleDb } from '@/mocks/peopleData';
+import { MOCK_LEGAL_ENTITIES, MOCK_ORG_UNITS, createPeopleDb, employeeId } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { syntheticIban } from '@/mocks/synthetic';
 import { renderScreen } from '@/test/fakeApi';
@@ -17,18 +16,19 @@ import { OrgChartPage, buildOrgTree } from './OrgChartPage';
 import { PositionsPage } from './PositionsPage';
 import { parseEmployeeRoute } from './paths';
 
-const FIRST_ID = 'em000000-0000-4000-8000-000000000001';
+const FIRST_ID = employeeId(0);
+const WRITER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.employeeWrite]);
 
-function mockApi(options: { count?: number; extra?: Parameters<typeof createMockApiClient>[0] } = {}) {
+function mockApi(options: { count?: number; extra?: RequestHandler[] } = {}) {
   const db = createPeopleDb({ count: options.count ?? 32 });
   // Extra handlers first: they override the defaults (MSW uses the first match).
   const client = createMockApiClient([...(options.extra ?? []), ...createPeopleHandlers(db)]);
   return { client, db };
 }
 
-const denied = http.get('*/v1/people/employees', () =>
-  HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 }),
-);
+function rows() {
+  return within(screen.getByRole('table')).getAllByRole('row').slice(1);
+}
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
@@ -48,20 +48,21 @@ describe('Employees list', () => {
     const { client } = mockApi();
     const { user } = renderScreen(<EmployeesPage />, { client });
     expect(screen.getByRole('heading', { level: 1, name: 'الموظفون' })).toBeInTheDocument();
-    const table = await screen.findByRole('table', { name: 'قائمة الموظفين' });
-    // 25 rows + header row.
-    expect(within(table).getAllByRole('row')).toHaveLength(26);
-    const firstRow = within(table).getAllByRole('row')[1]!;
-    expect(within(firstRow).getByRole('link', { name: 'أحمد المثالي' })).toHaveAttribute('href', `/people/employees/${FIRST_ID}`);
-    expect(within(firstRow).getByText((text) => text.includes(CALENDAR_SEPARATOR))).toBeInTheDocument();
-    expect(within(firstRow).getByText('على رأس العمل')).toBeInTheDocument();
+    await screen.findByRole('table', { name: 'قائمة الموظفين' });
+    expect(rows()).toHaveLength(25);
+    const first = rows()[0]!;
+    expect(within(first).getByRole('link', { name: 'أحمد المثالي' })).toHaveAttribute('href', `/people/employees/${FIRST_ID}`);
+    expect(within(first).getByText((text) => text.includes(CALENDAR_SEPARATOR))).toBeInTheDocument();
+    expect(within(first).getByText('على رأس العمل')).toBeInTheDocument();
+    expect(within(first).getByText('الموارد البشرية')).toBeInTheDocument();
+    expect(await within(first).findByText('شركة المثال للتجارة')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'التالي' }));
     expect(await screen.findByText('الصفحة 2')).toBeInTheDocument();
-    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(8));
+    await waitFor(() => expect(rows()).toHaveLength(7));
     await user.click(screen.getByRole('button', { name: 'السابق' }));
-    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(26));
-  });
+    await waitFor(() => expect(rows()).toHaveLength(25));
+  }, 20_000);
 
   it('searches by name or number and filters by status, then clears', async () => {
     const { client } = mockApi();
@@ -69,32 +70,28 @@ describe('Employees list', () => {
     await screen.findByRole('table');
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'E1002');
     await user.click(screen.getByRole('button', { name: 'Search' }));
-    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2));
+    await waitFor(() => expect(rows()).toHaveLength(1));
     expect(screen.getByRole('link', { name: 'Sara Alnamuthaji' })).toBeInTheDocument();
     expect(window.location.search).toBe('?q=E1002');
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    await user.selectOptions(screen.getByLabelText('Status'), 'TERMINATED');
+    await user.selectOptions(screen.getByLabelText('Status'), 'INACTIVE');
     await waitFor(() => {
-      const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-      expect(rows.length).toBeGreaterThan(0);
-      for (const row of rows) expect(within(row).getByText('Terminated')).toBeInTheDocument();
+      expect(rows().length).toBe(5);
+      for (const row of rows()) expect(within(row).getByText('Left')).toBeInTheDocument();
     });
   });
 
-  it('filters by department and legal entity from the lists the API gives', async () => {
+  it('filters by department (with sub-units) and legal entity; says when nothing matches', async () => {
     const { client } = mockApi();
     const { user } = renderScreen(<EmployeesPage />, { client, locale: 'en' });
     await screen.findByRole('table');
-    await user.selectOptions(await screen.findByLabelText('Department'), MOCK_ORG_UNITS[5]!.id);
+    await waitFor(() => expect(screen.getAllByRole('option', { name: 'Jeddah Branch' }).length).toBe(1));
+    await user.selectOptions(screen.getByLabelText('Department'), MOCK_ORG_UNITS[5]!.id);
+    await user.selectOptions(screen.getByLabelText('Legal entity'), MOCK_LEGAL_ENTITIES[1]!.id);
     await waitFor(() => {
-      const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-      for (const row of rows) expect(within(row).getByText('Jeddah Branch')).toBeInTheDocument();
-    });
-    await user.selectOptions(screen.getByLabelText('Legal entity'), 'le000000-0000-4000-8000-000000000002');
-    await waitFor(() => {
-      const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-      for (const row of rows) {
+      expect(rows().length).toBeGreaterThan(0);
+      for (const row of rows()) {
         expect(within(row).getByText('Jeddah Branch')).toBeInTheDocument();
         expect(within(row).getByText('Sample Services Est.')).toBeInTheDocument();
       }
@@ -102,19 +99,28 @@ describe('Employees list', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'nobody');
     await user.click(screen.getByRole('button', { name: 'Search' }));
     expect(await screen.findByRole('heading', { name: 'No matching employees' })).toBeInTheDocument();
+  }, 20_000);
+
+  it('opens with the org chart filter from the URL (unit and every unit below it)', async () => {
+    window.history.replaceState(null, '', `/people/employees?org_unit_id=${MOCK_ORG_UNITS[3]!.id}`);
+    const { client } = mockApi();
+    renderScreen(<EmployeesPage />, { client, locale: 'en' });
+    await screen.findByRole('table');
+    // Synthetic data: 18 of 32 employees sit in Operations, Riyadh Branch or Jeddah Branch.
+    expect(rows()).toHaveLength(18);
+    expect(screen.queryByText('Human Resources', { selector: 'td' })).not.toBeInTheDocument();
   });
 
   it('shows the empty state with the add action, or the denied state on 403', async () => {
     const empty = mockApi({ count: 0 });
-    const view = renderScreen(<EmployeesPage />, {
-      client: empty.client,
-      locale: 'en',
-      permissions: grantedPermissions([PERMISSION.employeeCreate]),
-    });
+    const view = renderScreen(<EmployeesPage />, { client: empty.client, locale: 'en', permissions: WRITER });
     expect(await screen.findByRole('heading', { name: 'No employees yet' })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Add employee' })[0]).toHaveAttribute('href', '/people/employees/new');
     view.unmount();
 
+    const denied = http.get('*/v1/people/employees', () =>
+      HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 }),
+    );
     const { client } = mockApi({ extra: [denied] });
     renderScreen(<EmployeesPage />, { client, locale: 'en', permissions: grantedPermissions([]) });
     expect((await screen.findAllByText(/permission|access/i)).length).toBeGreaterThan(0);
@@ -124,38 +130,49 @@ describe('Employees list', () => {
 });
 
 describe('Employee profile', () => {
-  it('shows personal details with masked ID and IBAN', async () => {
+  it('shows personal details with masked ID and IBAN, Hijri birth date', async () => {
     const { client } = mockApi();
     renderScreen(<EmployeeProfilePage id={FIRST_ID} />, { client });
     expect(await screen.findByRole('heading', { level: 1, name: 'أحمد المثالي' })).toBeInTheDocument();
-    expect(screen.getByText('••••••1000')).toBeInTheDocument();
-    expect(screen.getByText(/••2000$/)).toBeInTheDocument();
-    expect(screen.getByText('هوية وطنية')).toBeInTheDocument();
+    expect(screen.getByText('••••••0000')).toBeInTheDocument();
+    expect(screen.getByText('••••••7519')).toBeInTheDocument();
+    expect(screen.queryByText('1100000000')).not.toBeInTheDocument();
+    expect(screen.getByText(/السعودية/)).toBeInTheDocument();
   });
 
   it('documents tab shows expiry badges; other tabs load on their own', async () => {
     const { client } = mockApi();
-    const { user } = renderScreen(<EmployeeProfilePage id={FIRST_ID} />, { client, locale: 'en' });
+    const { user } = renderScreen(<EmployeeProfilePage id={employeeId(1)} />, { client, locale: 'en' });
     await user.click(await screen.findByRole('tab', { name: 'Documents' }));
     const table = await screen.findByRole('table', { name: 'Identity documents' });
-    // Employee 1's national ID expired 5 days ago (synthetic data).
-    expect(within(table).getByText('Expired 5 days ago')).toBeInTheDocument();
+    // Employee 2's national ID expires in 12 days (synthetic data).
+    expect(within(table).getByText('Expires in 12 days')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Contract' }));
     expect(await screen.findByText('Indefinite')).toBeInTheDocument();
-    expect(screen.getByText('60 days')).toBeInTheDocument();
+    expect(screen.getByText(/10,600\.00/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'History' }));
     expect(await screen.findByText('Hired')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Organization' }));
-    expect(await screen.findByRole('heading', { name: 'Direct reports' })).toBeInTheDocument();
-    // Synthetic data: employee 1 manages everyone else.
-    expect((await screen.findAllByRole('link', { name: 'Sara Alnamuthaji' }))[0]).toHaveAttribute(
-      'href',
-      '/people/employees/em000000-0000-4000-8000-000000000002',
-    );
-  });
+    expect(await screen.findByRole('link', { name: 'Ahmad Almithali' })).toHaveAttribute('href', `/people/employees/${FIRST_ID}`);
+    expect(await screen.findByText('Finance')).toBeInTheDocument();
+  }, 20_000);
+
+  it('ends employment through the deactivate dialog', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<EmployeeProfilePage id={FIRST_ID} />, { client, locale: 'en', permissions: WRITER });
+    await user.click(await screen.findByRole('button', { name: 'End employment' }));
+    const dialog = await screen.findByRole('dialog');
+    const date = within(dialog).getByLabelText(/Last working day/);
+    await user.clear(date);
+    await user.type(date, '2026-12-31');
+    await user.click(within(dialog).getByRole('button', { name: 'End employment' }));
+    expect(await screen.findByText('Employment ended.')).toBeInTheDocument();
+    expect(db.employees[0]).toMatchObject({ status: 'INACTIVE', end_date: '2026-12-31' });
+    expect(screen.queryByRole('button', { name: 'End employment' })).not.toBeInTheDocument();
+  }, 20_000);
 
   it('says so when the employee does not exist', async () => {
     const { client } = mockApi();
@@ -166,7 +183,6 @@ describe('Employee profile', () => {
 
 describe('Employee form', () => {
   it('blocks a national ID that starts with 2 and an invalid IBAN, then creates the employee', async () => {
-    window.history.replaceState(null, '', '/people/employees/new');
     const { client, db } = mockApi();
     const { user } = renderScreen(<EmployeeFormPage />, { client, locale: 'en' });
     await screen.findByRole('heading', { level: 1, name: 'Add employee' });
@@ -180,11 +196,11 @@ describe('Employee form', () => {
     await user.type(screen.getByLabelText(/Employee number/), 'E9001');
     await user.type(screen.getByLabelText(/Start date/), '2026-01-04');
     await waitFor(() => expect(screen.getAllByRole('option', { name: 'Example Trading Co.' }).length).toBeGreaterThan(0));
-    await user.selectOptions(screen.getByLabelText(/Legal entity/), 'le000000-0000-4000-8000-000000000001');
+    await user.selectOptions(screen.getByLabelText(/Legal entity/), MOCK_LEGAL_ENTITIES[0]!.id);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('A national ID number starts with 1.')).toBeInTheDocument();
-    expect(screen.getByText('A Saudi IBAN starts with SA followed by 22 characters.')).toBeInTheDocument();
+    expect(screen.getByText('A Saudi IBAN starts with SA followed by 22 digits.')).toBeInTheDocument();
     expect(screen.getByLabelText(/ID \/ iqama number/)).toHaveAttribute('aria-invalid', 'true');
 
     await user.clear(screen.getByLabelText(/ID \/ iqama number/));
@@ -193,20 +209,27 @@ describe('Employee form', () => {
     await user.type(screen.getByLabelText(/^IBAN/), syntheticIban());
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(window.location.pathname).toMatch(/^\/people\/employees\/em/));
-    const created = db.employees.find((e) => e.employee_code === 'E9001');
-    expect(created).toMatchObject({ full_name_en: 'Salem Altajribi', id_number_last4: '0009' });
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/people\/employees\/0c/));
+    expect(db.employees.find((e) => e.employee_code === 'E9001')).toMatchObject({
+      full_name_en: 'Salem Altajribi',
+      national_id: '1000000009',
+      iqama_number: null,
+      iban: syntheticIban(),
+      nationality: 'SAU',
+    });
   }, 30_000);
 
-  it('shows the server duplicate error under the employee number', async () => {
+  it('prefills an edit and shows the server duplicate error under the field', async () => {
     const { client } = mockApi();
     const { user } = renderScreen(<EmployeeFormPage id={FIRST_ID} />, { client, locale: 'en' });
     const code = await screen.findByLabelText(/Employee number/);
-    expect(screen.getByText('Leave empty to keep the saved number (ends in 1000).')).toBeInTheDocument();
+    expect(code).toHaveValue('E1001');
+    expect(screen.getByLabelText(/ID \/ iqama number/)).toHaveValue('1100000000');
     await user.clear(code);
     await user.type(code, 'E1002');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Another employee already uses this value.')).toBeInTheDocument();
+    expect(code).toHaveAttribute('aria-invalid', 'true');
   }, 15_000);
 });
 
@@ -233,15 +256,14 @@ describe('Org chart, positions, expiring documents', () => {
     expect(screen.getByText('241101')).toBeInTheDocument();
   });
 
-  it('lists only documents expiring within 60 days, soonest first, with badges', async () => {
-    const { client } = mockApi();
-    renderScreen(<ExpiringDocumentsPage />, { client, locale: 'en' });
-    const table = await screen.findByRole('table', { name: 'Documents expiring soon' });
-    const rows = within(table).getAllByRole('row').slice(1);
-    expect(rows.length).toBeGreaterThan(0);
-    expect(within(rows[0]!).getByText(/^Expired/)).toBeInTheDocument();
-    expect(within(table).queryByText('Valid')).not.toBeInTheDocument();
-    // Sanity: the window really is 60 days from today.
-    expect(addDays(todayCivilDate(), 60)).toMatch(/^\d{4}-/);
-  });
+  it('lists documents expiring within 60 days, soonest first, with badges and "show more"', async () => {
+    const { client } = mockApi({ count: 80 });
+    const { user } = renderScreen(<ExpiringDocumentsPage />, { client, locale: 'en' });
+    await screen.findByRole('table', { name: 'Documents expiring soon' });
+    expect(rows()).toHaveLength(25);
+    expect(within(rows()[0]!).getByText('Expired 5 days ago')).toBeInTheDocument();
+    expect(screen.queryByText('Valid')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(rows().length).toBeGreaterThan(25));
+  }, 20_000);
 });
