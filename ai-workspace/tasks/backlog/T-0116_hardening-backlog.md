@@ -86,6 +86,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | d282-2 | #282 | 0018 today_alerts checks | no CHECK tying `employee_id` / `detail_code` to `kind` | CHECK: employee_id NOT NULL unless APPROVAL_OVERDUE; detail_code only for DOCUMENT_EXPIRING |
 | d282-3 | #282 | 0018 receipts → memberships FK | no ON DELETE: a hard-deleted membership with receipts is blocked (OK while memberships are only deactivated) | ON DELETE CASCADE when membership deletion is introduced |
 | b118b-1 | T-0118b | leave carry-over cap | the cap is applied to every past service year with TODAY's setting value (lowering it is retroactive) | store the cap per year-end (snapshot) if the Owner wants it per year (claude-backend) |
+| w119-1 | T-0119w | web today copy | Arabic plural agreement: `بعد {{n}} يوم`, `منذ {{n}} يوم`, `{{n}} طلبات`, `{{n}} موظف` are one form for every n | i18next plural keys `_one/_two/_few/_many/_other` (claude-ux copy pass) |
+| w119-2 | T-0119w | web today | QA click-through in a real browser not run (browser blocked in the QA session); author's headless Edge RTL 390/1366 px is the evidence | QA browser run at demo-up |
+| w119-3 | T-0119w | web shell | main chunk 495.9 / 500 kB after the Today board | with w118-4 / w113b-2 |
 | d291-1 | #291 | payroll 0020 trigger race | `payroll_run_children_check_open` reads the run status without a row lock; an entry/payslip committed concurrently with CALCULATED→REVIEWED can slip in (FK takes only KEY SHARE) | `SELECT … FOR SHARE` in the trigger or `FOR UPDATE` on the run in the review path (claude-backend + claude-db) |
 | d291-2 | #291 | payroll 0020 money signs | no `>= 0` CHECK on payslip/run gross, deduction, employer contribution | add CHECKs in a follow-up migration (claude-db) |
 | d291-3 | #291 | payroll 0020 period | `period_start`/`period_end` not forced to a calendar month | CHECK `period_start = date_trunc('month', period_start)` and end = month end (claude-db) |
