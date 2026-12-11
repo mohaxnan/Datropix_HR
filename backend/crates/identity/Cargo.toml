@@ -1,13 +1,46 @@
 [package]
 name = "identity"
-description = "Layer 1 platform: users, credentials, sessions, MFA, SSO links (built by T-0093; empty member crate until then)."
+description = "Layer 1 platform: OIDC login through Keycloak (BFF), our sessions, CSRF/Origin, logout (ADR-0017)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Derives utoipa schemas for the DTOs used in the published API contract.
+openapi = ["dep:utoipa", "kernel/openapi"]
+# Test helpers: a fake Keycloak (token endpoint, JWKS, Admin API) that signs ES256 tokens.
+test-util = ["dep:axum"]
+
 [dependencies]
+access = { workspace = true }
+audit = { workspace = true }
+axum = { workspace = true, optional = true }
+base64 = "0.22.1"
+chrono = { workspace = true }
+db = { workspace = true }
+kernel = { workspace = true }
+# HTTPS client for the Keycloak token, JWKS and Admin API calls (ADR-0017 D2.1). rustls on ring,
+# the TLS stack sqlx already uses; no system OpenSSL.
+reqwest = { version = "0.12.24", default-features = false, features = ["rustls-tls", "json"] }
+# Signature checks (RS256 / PS256 / ES256), SHA-256 and the CSPRNG. Already in the tree (rustls).
+ring = "0.17.14"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tenancy = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+url = "2.5.7"
+utoipa = { workspace = true, optional = true, features = ["uuid"] }
+uuid = { workspace = true }
+
+[dev-dependencies]
+db = { workspace = true, features = ["test-util"] }
+identity = { path = ".", features = ["test-util"] }
+kernel = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
