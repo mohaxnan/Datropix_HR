@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Stops the local demo (T-0115) and REMOVES its volumes: the next scripts/demo-up.sh starts from clean synthetic data.
+#
+#   bash scripts/demo-down.sh            # stop api + web, docker compose down -v (keeps infra/docker/demo/.env)
+#   bash scripts/demo-down.sh --purge    # same, and delete infra/docker/demo/.env (new passwords next time)
+#
+# Touches only the demo's own compose project (DEMO_PROJECT, default datropix-demo) and the processes it started.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+demo="$root/infra/docker/demo"
+env_file="$demo/.env"
+state="$demo/.state"
+
+stop_pid() {
+  local file="$1" pid winpid
+  [ -f "$file" ] || return 0
+  read -r pid winpid <"$file" || true
+  if [ -n "${winpid:-}" ] && command -v taskkill >/dev/null 2>&1; then
+    taskkill //PID "$winpid" //T //F >/dev/null 2>&1 || true
+  elif [ -n "${pid:-}" ]; then
+    kill "$pid" 2>/dev/null || true
+  fi
+  rm -f "$file"
+}
+stop_pid "$state/web.pid"
+stop_pid "$state/api.pid"
+echo "stopped api + web"
+
+# `down` needs the variables the file references; without a .env (never started) use throwaway placeholders.
+if [ -s "$env_file" ]; then
+  docker compose --env-file "$env_file" -f "$demo/compose.yml" down -v --remove-orphans
+else
+  DEMO_POSTGRES_PASSWORD=x DEMO_APP_ROLE_PASSWORD=x DEMO_KC_DB_PASSWORD=x DEMO_KC_ADMIN_PASSWORD=x \
+    docker compose -f "$demo/compose.yml" down -v --remove-orphans
+fi
+rm -rf "$state"
+
+if [ "${1:-}" = "--purge" ]; then
+  rm -f "$env_file"
+  echo "deleted infra/docker/demo/.env"
+fi
+echo "demo stopped, volumes removed"

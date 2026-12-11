@@ -1,0 +1,99 @@
+-- SYNTHETIC demo company (T-0115). Invented names and numbers only: no real person, no real company, e-mails on the
+-- reserved `.test` domain. Run by scripts/demo-up.sh inside the demo `db` container:
+--
+--   psql -U postgres -d datropix -v issuer=<OIDC issuer> -v admin_sub=<KC id> -v employee_sub=<KC id> -f /demo/seed.sql
+--
+-- Same pattern as infra/monitoring/restore-drill/synthetic-seed.sql: global rows as app_migrator (owner, no RLS on
+-- global tables), tenant rows as app_user inside one transaction with the tenant context set (RLS WITH CHECK runs).
+-- Idempotent: if the demo tenant exists, nothing is written (reset = scripts/demo-down.sh, then demo-up.sh).
+--
+-- Default roles + their permissions mirror the code registry (access::registry::DefaultRole and each crate's
+-- PERMISSIONS: tenancy, access, audit). OWNER holds every code. If a module adds a permission, add it here too
+-- (the demo smoke test fails on a 403 of the company screen otherwise).
+
+\set ON_ERROR_STOP on
+\set tenant '''d3000000-0000-4000-a000-000000000001'''
+\set admin_user '''d3000000-0000-4000-b000-000000000001'''
+\set employee_user '''d3000000-0000-4000-b000-000000000002'''
+
+\connect datropix app_migrator
+SELECT EXISTS (SELECT 1 FROM tenants WHERE id = :tenant::uuid) AS already_seeded \gset
+\if :already_seeded
+  \echo 'demo seed: already present, nothing written'
+  \quit
+\endif
+
+BEGIN;
+INSERT INTO tenants (id, name_ar, name_en)
+VALUES (:tenant::uuid, 'شركة داتروبكس التجريبية', 'Datropix Demo Company');
+
+-- Linked to the Keycloak accounts created by keycloak-setup.mjs (issuer + subject, set once).
+INSERT INTO users (id, email, kc_issuer, kc_subject)
+VALUES (:admin_user::uuid, 'tenant.admin@demo.example.test', :'issuer', :'admin_sub'),
+       (:employee_user::uuid, 'employee.demo@demo.example.test', :'issuer', :'employee_sub');
+
+-- Global permission catalog (codes registered by the api today).
+INSERT INTO permissions (code, module, description)
+VALUES ('platform.company.read', 'platform', 'View the company profile and legal entities'),
+       ('platform.company.update', 'platform', 'Edit the company profile and create or edit legal entities'),
+       ('platform.settings.read', 'platform', 'View company settings and feature flags'),
+       ('platform.settings.update', 'platform', 'Change company settings'),
+       ('platform.role.read', 'platform', 'View roles and the permission catalog'),
+       ('platform.role.assign', 'platform', 'Assign and remove roles of users (only roles within the caller''s own permissions)'),
+       ('platform.user.read', 'platform', 'View the company''s users and their roles'),
+       ('platform.audit.read', 'platform', 'View the company''s audit log')
+ON CONFLICT (code) DO NOTHING;
+
+-- Memberships: only the owner role (or the invite-accept door) may insert them, never a runtime role.
+SELECT set_config('app.tenant_id', :tenant, true) AS tenant_context \gset
+INSERT INTO user_memberships (tenant_id, user_id)
+VALUES (:tenant::uuid, :admin_user::uuid),
+       (:tenant::uuid, :employee_user::uuid);
+COMMIT;
+
+\connect datropix app_user
+BEGIN;
+SELECT set_config('app.tenant_id', :tenant, true) AS tenant_context \gset
+
+INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system)
+VALUES (:tenant::uuid, 'owner', 'مالك الشركة', 'Owner', true),
+       (:tenant::uuid, 'hr_admin', 'مدير الموارد البشرية', 'HR administrator', true),
+       (:tenant::uuid, 'hr_officer', 'أخصائي الموارد البشرية', 'HR officer', true),
+       (:tenant::uuid, 'manager', 'مدير مباشر', 'Manager', true),
+       (:tenant::uuid, 'employee', 'موظف', 'Employee', true);
+
+INSERT INTO role_permissions (tenant_id, role_id, permission_code)
+SELECT r.tenant_id, r.id, g.code
+FROM roles AS r
+JOIN (VALUES ('owner', 'platform.company.read'), ('owner', 'platform.company.update'),
+             ('owner', 'platform.settings.read'), ('owner', 'platform.settings.update'),
+             ('owner', 'platform.role.read'), ('owner', 'platform.role.assign'),
+             ('owner', 'platform.user.read'), ('owner', 'platform.audit.read'),
+             ('hr_admin', 'platform.company.read'), ('hr_admin', 'platform.company.update'),
+             ('hr_admin', 'platform.settings.read'), ('hr_admin', 'platform.role.read'),
+             ('hr_admin', 'platform.user.read'), ('hr_admin', 'platform.audit.read'),
+             ('hr_officer', 'platform.company.read'), ('hr_officer', 'platform.settings.read'))
+  AS g(role_code, code) ON g.role_code = r.code;
+
+-- tenant.admin = OWNER over the whole company; employee.demo = EMPLOYEE (own data only).
+INSERT INTO membership_roles (tenant_id, membership_id, role_code, role_id, scope)
+SELECT m.tenant_id, m.id, r.code, r.id, CASE r.code WHEN 'owner' THEN 'ALL' ELSE 'SELF' END
+FROM user_memberships AS m
+JOIN roles AS r ON r.code = CASE m.user_id WHEN :admin_user::uuid THEN 'owner' ELSE 'employee' END;
+
+-- Two legal entities (invented numbers in the valid formats; not real establishments).
+INSERT INTO legal_entities (tenant_id, name_ar, name_en, unified_number, cr_number, mhrsd_office_code,
+                            mhrsd_sequence, gosi_registration_no, address_building_no, address_street,
+                            address_district, address_city, address_postal_code, address_additional_no)
+VALUES (:tenant::uuid, 'داتروبكس التجريبية - الرياض', 'Datropix Demo - Riyadh', '7000000101', '1010000101',
+        '1', '000101', '900000101', '1234', 'شارع تجريبي', 'حي تجريبي', 'الرياض', '12345', '5678'),
+       (:tenant::uuid, 'داتروبكس التجريبية - جدة', 'Datropix Demo - Jeddah', '7000000202', '4030000202',
+        '2', '000202', '900000202', '4321', 'شارع تجريبي', 'حي تجريبي', 'جدة', '23456', '8765');
+
+-- Company display names (the profile screen reads them from settings, T-0090 D9).
+INSERT INTO tenant_settings (tenant_id, key, value_type, value)
+VALUES (:tenant::uuid, 'company.display_name_ar', 'string', '"داتروبكس التجريبية"'),
+       (:tenant::uuid, 'company.display_name_en', 'string', '"Datropix Demo"');
+COMMIT;
+
+\echo 'demo seed: 1 company, 2 legal entities, 2 users (tenant.admin = owner, employee.demo = employee)'

@@ -1,0 +1,7 @@
+# Optional overlay (T-0115): mounts the datropix login theme (T-0095, web/keycloak-theme/datropix) read-only.
+# scripts/demo-up.sh adds it only when that folder exists; without it the realms' `loginTheme: datropix` falls back
+# to Keycloak's default look (still works, still Arabic-capable).
+services:
+  keycloak:
+    volumes:
+      - ../../../web/keycloak-theme/datropix:/opt/keycloak/themes/datropix:ro

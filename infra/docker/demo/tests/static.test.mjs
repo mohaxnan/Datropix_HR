@@ -1,0 +1,83 @@
+// Static checks for the one-command local demo (T-0115). No Docker needed.
+//   node --test infra/docker/demo/tests/static.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repo = join(dir, '..', '..', '..');
+const read = (path) => readFileSync(join(repo, path), 'utf8');
+const code = (text) => text.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+const compose = code(read('infra/docker/demo/compose.yml'));
+const up = read('scripts/demo-up.sh');
+const down = read('scripts/demo-down.sh');
+const seed = read('infra/docker/demo/seed.sql');
+const setup = read('infra/docker/demo/keycloak-setup.mjs');
+
+test('every image is pinned by tag AND digest, same Keycloak/Postgres/mailpit pins as the dev stack', () => {
+  const images = [...compose.matchAll(/image:\s*(\S+)/g)].map((m) => m[1]);
+  assert.ok(images.length >= 4);
+  for (const image of images) assert.match(image, /^[^@]+:[^@]+@sha256:[0-9a-f]{64}$/, image);
+  const devStack = code(read('infra/docker/keycloak/docker-compose.yml'));
+  for (const image of images) assert.ok(devStack.includes(image), `${image} differs from infra/docker/keycloak`);
+});
+
+test('no default password: every secret is ${VAR:?}', () => {
+  for (const name of ['POSTGRES_PASSWORD', 'APP_ROLE_PASSWORD', 'KC_DB_PASSWORD', 'KC_BOOTSTRAP_ADMIN_PASSWORD']) {
+    const lines = compose.split('\n').filter((l) => l.trim().startsWith(`${name}:`));
+    assert.ok(lines.length > 0, name);
+    for (const line of lines) assert.match(line, /\$\{DEMO_[A-Z_]+:\?/, line.trim());
+  }
+  assert.doesNotMatch(compose, /local-dev-password/);
+});
+
+test('every published port is loopback only; Keycloak DB never published', () => {
+  const ports = [...compose.matchAll(/^\s*-\s*"([^"]+:\d+)"\s*$/gm)].map((m) => m[1]);
+  assert.equal(ports.length, 3); // db, mail, keycloak
+  for (const port of ports) assert.match(port, /^127\.0\.0\.1:/, port);
+  const kcDb = compose.split(/\n  (?=[a-z-]+:\n)/).find((s) => s.startsWith('kc-db:'));
+  assert.ok(kcDb && !/ports:/.test(kcDb));
+});
+
+test('own compose project, imports the T-0104 production realm baseline, theme only as an optional overlay', () => {
+  assert.match(compose, /^name: \$\{DEMO_PROJECT:-datropix-demo\}/m);
+  assert.match(compose, /\.\.\/\.\.\/keycloak\/realms:\/opt\/keycloak\/data\/import:ro/);
+  assert.doesNotMatch(compose, /keycloak-theme/);
+  assert.match(read('infra/docker/demo/compose.theme.yml'), /web\/keycloak-theme\/datropix:\/opt\/keycloak\/themes\/datropix:ro/);
+  assert.match(up, /if \[ -f "\$root\/web\/keycloak-theme\/datropix\/login\/theme\.properties" \]/);
+});
+
+test('scripts never print a password; .env and .state must be gitignored', () => {
+  assert.match(up, /check-ignore -q "\$env_file" \|\| die/);
+  assert.match(up, /check-ignore -q "\$state\/x" \|\| die/);
+  for (const script of [up, down]) {
+    for (const line of script.split('\n').filter((l) => /\b(echo|printf|cat)\b/.test(l))) {
+      assert.doesNotMatch(line, /\$\{?(DEMO_[A-Z_]*PASSWORD|DEMO_[A-Z_]*SECRET)/, line.trim());
+    }
+  }
+  for (const line of setup.split('\n').filter((l) => /console\.(log|error)/.test(l))) {
+    const printed = line.slice(line.indexOf('console.'));
+    for (const [, expr] of printed.matchAll(/\$\{([^}]*)\}/g)) assert.doesNotMatch(expr, /password|secret|token|value/i, line.trim());
+  }
+  execFileSync('git', ['check-ignore', '-q', 'infra/docker/demo/.env'], { cwd: repo });
+  execFileSync('git', ['check-ignore', '-q', 'infra/docker/demo/.state/api.log'], { cwd: repo });
+});
+
+test('seed is synthetic: reserved .test e-mails only, idempotent, tenant rows under RLS as app_user', () => {
+  const emails = [...seed.matchAll(/'([^' ]+@[^' ]+)'/g)].map((m) => m[1]);
+  assert.ok(emails.length >= 2);
+  for (const email of emails) assert.match(email, /@demo\.example\.test$/, email);
+  assert.match(seed, /\\if :already_seeded/);
+  assert.match(seed, /\\connect datropix app_user\nBEGIN;\nSELECT set_config\('app\.tenant_id', :tenant, true\)/);
+  for (const role of ['owner', 'hr_admin', 'hr_officer', 'manager', 'employee']) assert.match(seed, new RegExp(`'${role}'`));
+  assert.equal([...seed.matchAll(/INSERT INTO legal_entities/g)].length, 1);
+  assert.equal([...seed.matchAll(/'700000\d{4}'/g)].length, 2);
+});
+
+test('demo-down removes the volumes of its own project only', () => {
+  assert.match(down, /down -v --remove-orphans/);
+  assert.doesNotMatch(down, /docker (rm|volume rm|system prune)/);
+});
