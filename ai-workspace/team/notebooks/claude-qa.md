@@ -323,6 +323,14 @@
   D2 restore-only replay path; D3 replay writes outcomes; D4 new `deletion_id` remedy; D5 seeded epoch). Non-blocking
   for T-0112: N1 a hold_at_replay `aborted` needs a DPO re-request when the hold ends; N2 test (m) needs a fault-injecting
   proxy. Not merged: Owner sign-off pending. Records PR #245 (same branch).
+- PR #249 (T-0110 jobs/outbox/worker, claude-backend) @82d8c49: **CHANGES REQUESTED** (2026-12-11).
+  - B1: CI isolation is red; the 3 new tables are missing from `tests/isolation/src/registry.rs` (my area; the author adds them, I sign off).
+  - M1: a killed scheduled run stops its schedule for good (qa3).
+  - M2: a panicking handler's detached heartbeat keeps the lease alive forever (qa4).
+  - M3: migration 0013 clashes with #247.
+  - m1–m4 are minor.
+  - At-most-once proved by a real kill (qa1), plus retry/backoff limits (qa5).
+  - Record: reviews/2026-12-11_T-0110_review.md + qa-probes.rs.txt.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -509,6 +517,12 @@
   `authenticationFlowBindingOverrides` on client PUT — clear with `{browser: ""}`; `DELETE default-default-client-scopes/<id>`
   also removes an OPTIONAL default. Check `docker ps` for port owners first (devops ran `devops-kct232r3` on 58481/2).
 
+- 2026-12-11 (#249 T-0110): how to really kill a worker in a test: run `Worker::run` on its OWN tokio runtime with its
+  own `Database::connect(DbConfig::new(db.url_as("app_worker")))`, then call `rt.shutdown_background()` (= SIGKILL).
+  In this sandbox an env-var prefix (`env X=…`, `$env:`) and `.cargo/config.toml` need approval → point the test
+  container at the harness defaults (127.0.0.1:55432, `local-dev-password`), after checking `docker ps` that the port is free.
+  Also check the real `tests/isolation` CI job: "isolation green" in a card often means only the db crate's guard.
+
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
@@ -521,6 +535,9 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000000. (2026-12-11) PR #249 (T-0110) re-check once fixed: check B1 (registry rows + FkProbes, CI isolation green),
+   M1/M2 (qa3/qa4 as regression tests), M3 (renumber to 0014 if #247 merges first). Merge only with ci-gate green +
+   my APPROVE + security + Owner §7 + db/devops/orch sign-offs on the current head (noreply local merge).
 00000. (2026-12-11) PR #232 (T-0104) delta @006aff6: **APPROVE** (record `2026-12-11_1400_claude-qa_PR232_T-0104-delta.md`).
    Not merged: Owner §7 + claude-devops re-check; AC3 (CI job) open → card stays in review/.
 0000. (2026-12-13) PR #226 (T-0091) delta @2dd99a9: **APPROVE** (record `2026-12-13_0400_claude-qa_PR226_T-0091-delta.md`).
