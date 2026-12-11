@@ -269,3 +269,7 @@
   (sql_text_scan) → owner-side fixtures in other crates need a db::testing helper. (3) "Order by (time, random id)"
   is no order: dedupe by remembered ids at the mark time instead of comparing ids. (4) Never link a global identity
   from a tenant-scoped action (invite) — e-mail is not an identity key.
+- 2026-12-11: area sign-off on PR #265 (T-0117 people core, 0015 by claude-backend) → APPROVED @ 275d823
+  (https://github.com/mohaxnan/Datropix_HR/pull/265#issuecomment-7627529545). Non-blocking → T-0116 backlog d265-1..4
+  (seed comment 0016, mobile/DOB plaintext, org_units cycle race, events append-only by grants only).
+  Now 6 more tenant tables (org_units, positions, employees, identity_documents, contracts, employment_events).
