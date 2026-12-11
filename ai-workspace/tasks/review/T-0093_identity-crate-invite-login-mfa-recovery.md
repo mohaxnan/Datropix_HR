@@ -1,0 +1,107 @@
+# T-0093 — Backend: `identity` crate — invite, login, MFA, recovery, lockout, reset, sessions, CSRF
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 2 — Platform core (wave 1) |
+| Role | claude-backend |
+| Owner | claude-backend |
+| Status | REVIEW — part 1 of 3 (login, session, switch, step-up, re-auth, logout, CSRF/Origin); parts 2–3 not started |
+| Priority | P1 |
+| Depends on | T-0091, T-0092, T-0094, T-0098, T-0103, T-0104 |
+| Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |
+| File locks | `backend/crates/identity/**`, `backend/bins/api/src/routes/auth*`, `backend/bins/api/src/routes/memberships*`, `backend/bins/api/src/routes.rs`, `backend/bins/api/src/middleware.rs`, `backend/bins/api/src/openapi.rs`, `contracts/openapi.yaml` (hot spots, one active card at a time) |
+| Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
+
+## ADR-0017 change (claude-orch, 2026-12-10)
+**Reduced by ADR-0017 (accepted 2026-12-10).** Scope is now: OIDC BFF client (code + PKCE, ID-token checks, `acr`/`auth_time`/`max_age`), session issue/switch/step-up, logout through the Keycloak Admin API, back-channel logout endpoint, event-feed worker job (revocation lag ≤ 2 min), invites + provisioning client, membership deactivate, CSRF/Origin. **No** password, TOTP, recovery-code, lockout or reset code — Keycloak does those. Depends also on T-0103 (Keycloak runtime) and T-0104 (realm baseline). Backend review notes for this card: PR #183 comment 7596348966 / 7596931445.
+
+## Goal
+Everything in spec §5 for web sessions (mobile tokens are Phase 5).
+
+Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/PHASE2_PLATFORM_CORE.md`, `architecture/domain-model.md` §1, `architecture/module-boundaries.md` (layer 1), ADR-0002 (RLS), ADR-0013 (field encryption), threat model T-0040.
+
+## Acceptance criteria
+- [ ] argon2id hashing; lockout after 5 failures for 15 min, audited; failed-login burst raises a security alert event
+- [ ] TOTP MFA mandatory for OWNER/HR_ADMIN; 10 recovery codes shown once, each works once
+- [ ] Session cookie `Secure; HttpOnly; SameSite=Lax`, rotating, idle 30 min / absolute 12 h from tenant settings; one tenant per session; company switch = new session
+- [ ] CSRF token + Origin check on every state-changing request; tests prove a missing/foreign token is refused
+- [ ] Password reset invalidates all sessions; invite link expires 48 h
+- [ ] No password, token, TOTP secret or recovery code in logs (Pii<T>/redaction test)
+- [ ] All T-0040 threat model `ai-workspace/reports/security/2026-12-08_1500_T-0040_threat-model-platform-core.md` §3 ACs under D2.3 apply (AC-L1/L2 no email enumeration + throttling, AC-M1 pending-MFA state, AC-M2 TOTP replay, AC-S3 `__Host-` cookie, AC-S2 (hashed session token), AC-S5, AC-S7 logout + list/revoke own sessions, AC-T1–T3, AC-I2–I6, AC-R1–R3, AC-U1/U2, AC-C1/C2)
+- [ ] Membership deactivate (spec §4); tenant admins manage memberships only — never the global credentials/MFA of a user who also belongs to another tenant (T-0040 G3)
+- [ ] Password reset / credential change revokes the user's sessions in ALL tenants
+- [ ] Session timeout settings bounded: idle 5–60 min, absolute 1–24 h (T-0040 G4)
+- [ ] Security alert events go to an audit row with category `security_alert` until wave 2 alerts exist
+- [ ] AC-A7 (auth-suite log scan, incl. e-mail addresses) and AC-C3 (server-side Origin check + pre-session CSRF on login)
+- [ ] Does NOT merge until ADR-0002 A2 + the ADR-0013 amendment (T-0098) are ACCEPTED by the Owner
+- [ ] Idle timeout is extended on each authenticated request (claude-qa N5 on #174)
+- [ ] CI green on the PR head; owner + second-owner sign-offs per team/OWNERSHIP.md
+- [ ] Synthetic data only; nothing applied to AWS
+
+## Delivery in parts (claude-orch instruction 2026-12-11: one PR per part)
+| Part | Scope | Branch / PR | State |
+|------|-------|-------------|-------|
+| 1 | OIDC BFF client (code + PKCE S256, D2.3 ID-token checks, `acr`/`auth_time`/`max_age`), session issue / switch / step-up / re-auth, logout (our side + Admin API client), CSRF + Origin, `/v1/auth/*` contract | `task/T-0093-identity-bff-part1` | REVIEW |
+| 2 | back-channel logout endpoint (D2.11) + event-feed worker job (D2.12, ≤ 2 min) + feed-lag gate | — | not started |
+| 3 | invites + provisioning client (accept door from T-0091) + membership deactivate | — | not started |
+
+The AC list above is the pre-ADR-0017 text; ADR-0017 D7 decides which ACs moved to Keycloak (T-0104 KC-7) — part 1
+does not tick password/TOTP/lockout/reset/recovery ACs (no such code here, by design).
+
+### Part 1 — decisions (sensible defaults, Owner asked for speed; reviewers may challenge any)
+- **P1-D1 No discovery fetch.** Every Keycloak URL is derived from `OIDC_ISSUER` (`…/protocol/openid-connect/{auth,token,certs}`, `…/admin/realms/<realm>/sessions/<sid>`); nothing is taken from a response or a request (D2.1, AC-I5). Redirects are never followed.
+- **P1-D2 Own JWS verifier on `ring`** (already in the tree via rustls) instead of a JWT crate: RS256 / PS256 / ES256 only, `kid` required, `crit` refused. New crates: `reqwest 0.12` (rustls on ring, no OpenSSL), `ring 0.17`, `base64 0.22`, `url 2.5` (all already in Cargo.lock except reqwest and its hyper-rustls/webpki-roots deps).
+- **P1-D3 CSRF token = SHA-256("datropix-csrf-v1:" ‖ cookie token)**, base64url. Stateless (no DB column), unreadable cross-site, rotates with the session. Pre-session routes use the same derivation over the pre-session cookie.
+- **P1-D4 Origin/CSRF scope.** Every non-GET/HEAD/OPTIONS request that carries one of our cookies (or targets `/v1/auth/login|callback`) must send `Origin` = `WEB_ORIGIN` exactly; with a session cookie also `X-CSRF-Token`. A request without our cookies cannot forge a signed-in user, so it is not checked (it is unauthenticated anyway).
+- **P1-D5 One automatic redirect per sign-in**, tracked in the nonce's first character (`n` first / `r` restart / `s` step-up / `a` re-auth): the nonce returns inside the signed ID token, so it cannot be altered. No schema change needed.
+- **P1-D6 New login `max_age` = 24 h** (platform max; the tenant is unknown before the callback). The callback applies the chosen tenant's absolute bound from `auth_time` (D2.8) → restart with `prompt=login`, `max_age=0` if < 5 min remain. Step-up from a session: `max_age` = the session's remaining time.
+- **P1-D7 Tenant choice at callback:** the requested `tenant_id` (must be a membership), else the first membership (by English name) the login's level satisfies, else the first one (→ step-up).
+- **P1-D8 Brokered (SSO) logins are refused** until the SSO connection data exists (D4.3 fail closed).
+- **P1-D9 Session cookie without `Max-Age`** (browser session); the server enforces idle/absolute. Pre-session cookie `Max-Age=600`.
+- **P1-D10 Logout Keycloak half:** the Admin API client is built and tested live, but no door returns `sessions.kc_sid` → D2.10 failure path today (session revoked, warning, `__Host-datropix_relogin` → next authorize `prompt=login`). Issue `2026-12-11_T-0093-logout-sid-door` (claude-db).
+- **P1-D11 Sign-in config is optional** (all seven variables or none). Missing → nobody can sign in (fail closed), `/v1/auth/*` 503, warning at start outside local/test. Not a start failure, so the existing staging deploy keeps working until claude-devops adds the variables (issue `2026-12-11_T-0093-api-oidc-env-in-iac`).
+- **P1-D12 Audit:** `identity.session.create` / `.switch` / `.revoke` rows in the tenant, in the same transaction as the session door; pre-tenant events (`login_succeeded`, `callback_refused`, `reauth_*`, `email_mismatch`) via `auth_security_event_record`.
+- **P1-D13 Client IP** is not recorded yet (needs the trusted-proxy config; same open point as T-0092).
+
+### Part 1 — files outside the card's lock list (necessary, my zone, no other card holds them)
+`backend/crates/identity/**` (locked) · `backend/bins/api/src/{routes/auth.rs, routes.rs, middleware.rs, openapi.rs}` (locked) ·
+`contracts/openapi.yaml` (locked) · plus: `backend/bins/api/{Cargo.toml, src/config.rs, src/lib.rs, src/main.rs}`,
+`backend/bins/api/tests/{auth_api.rs, auth_logs.rs, permission_matrix.rs (PUBLIC list)}`, `backend/Cargo.lock`,
+`packages/api-client/src/*` (generated), `.env.example` (append), issues ×2.
+
+### Evidence (part 1) — 2026-12-11, worktree `.claude/worktrees/backend-t0093`, own Postgres 127.0.0.1:55432
+- `cargo fmt --all -- --check` → clean. `cargo clippy --workspace --all-targets --all-features -- -D warnings` → clean.
+- `cargo test --workspace --no-fail-fast` → **56 test binaries, 314 passed, 0 failed, 1 ignored** (the live test).
+  New: identity unit 22 (config, crypto incl. RFC 7636 App. B vector, JWS alg allow-list / tampering / key fit,
+  every D2.3 claim check incl. skew bounds, nonce markers, tenant choice, G4 clamp) · `identity/tests/keycloak_client.rs`
+  5 (fake realm over HTTP: JWKS refetch once for 5 forged kids, forged signature with the published kid, alg none/HS256,
+  Admin API delete with one cached admin token, path-segment encoding of the sid, wrong secret) · api
+  `tests/auth_api.rs` 9 (sign-in → session → `/v1` call → logout incl. cookie attributes, SHA-256 at rest, kc_sid kept,
+  audit row; CSRF/Origin: missing/foreign/empty token, missing/foreign/`null` Origin, pre-session CSRF on callback;
+  callback refusals: replayed state, other browser's state, wrong iss/aud, expired, bad nonce, unknown acr, no
+  auth_time, brokered login, unknown kid, alg none, unknown subject, refused code, foreign tenant — each 401, no
+  session, `callback_refused` event; KC-2 step-up once + mirror; KC-3 restart with prompt=login/max_age=0, second
+  short result refused, expiry = auth_time + 720 min; switch + MFA step-up + 404 + audit; re-auth: needs a session,
+  auth_time ≤ 5 min, same user, rotation; KC-13 e-mail never copied; 503 without config) · `tests/auth_logs.rs` 1
+  (AC-A7/KC-9: no token, code, state, nonce, CSRF, sid or `@` in the logs of a full flow) · api config tests.
+- Contract: `npm --prefix contracts/tools run generate` + `run ci` → 21/21 tool tests, "Contract check OK: lint
+  clean, server matches contracts/openapi.yaml, client up to date", typecheck OK.
+- **Live against Keycloak 26.8.2 + the T-0104 realm** (branch head 006aff6; own compose project `backend-t0093-kc`,
+  port 58931, throwaway passwords in the session scratchpad; `identity/tests/live_keycloak.rs`, ignored by default):
+  real login form for a synthetic user → 302 to our redirect URI with our `state` → the crate's code exchange
+  (client_secret_basic + PKCE S256) → the crate's ID-token checks on the realm's **RS256** key (`acr` = `loa1`,
+  `sub` = Keycloak user id, `auth_time` fresh, `email_verified`, no `identity_provider`) → second exchange of the
+  same code refused (Keycloak logged `CODE_TO_TOKEN_ERROR`) → wrong nonce refused. Passed in 2 runs.
+  **NOT verified live:** the Admin API session delete (KC-12 server side): run 1 failed on an expired master admin
+  token (60 s lifetime, fixed: the test re-fetches it), run 3 hit an OOM kill of the Keycloak container (exit 137 —
+  the machine ran ~20 containers of other agents). The delete is covered by the fake-realm test; QA can run the live
+  test with the command in its header. The stack was removed afterwards (`down -v`).
+- Not verified: idle timeout expiry in real time (the door `auth_session_touch` is claude-db's, tested there; our
+  side calls it on every authenticated request); CI run (pushed once at the end, see PR).
+
+## Log
+- 2026-12-11 claude-orch: card created
+- 2026-12-11 claude-backend: part 1 built (branch task/T-0093-identity-bff-part1), card → review; parts 2–3 open
+- 2026-12-11 claude-orch: applied claude-qa PR #169 review F1–F7 + minors and claude-security T-0040 notes (#169 comments)
+- 2026-12-11 claude-orch: applied claude-qa PR #172 notes n1–n8
+- 2026-12-12 claude-orch: QA r2 (AC-S2 restored) + N5 idle-touch on #174/#175

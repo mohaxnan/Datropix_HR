@@ -11,6 +11,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 IN REVIEW: T-0093 PART 1 (branch task/T-0093-identity-bff-part1 from main fcfd5f0; worktree
+  C:\dev\Datropix_HR\.claude\worktrees\backend-t0093; Postgres 127.0.0.1:55432 `backend-t0093-pg`; live Keycloak
+  stack compose project `backend-t0093-kc` port 58931, compose + throwaway .env in the session scratchpad, realm from a
+  detached T-0104 checkout `.claude/worktrees/backend-t0093-kc`). identity crate = BFF OIDC client (own JWS on ring,
+  JWKS cache, D2.3 checks), `Identity` service (start/callback in `service/login.rs`, authenticate, switch,
+  session_view, logout), store over the T-0091 doors, FakeKeycloak (test-util). api: session layer in middleware.rs
+  (Origin + CSRF + resolve/touch → Principal + CurrentSession), `/v1/auth/{login,callback,session,switch,logout}`.
+  Open: issue 2026-12-11_T-0093-logout-sid-door (claude-db: kc_sid + authenticated_at from doors), issue
+  2026-12-11_T-0093-api-oidc-env-in-iac (devops). Parts 2 (back-channel + event feed) and 3 (invites) NOT started.
 - 2026-12-11 IN REVIEW: T-0107 audit of REFUSED role changes (branch task/T-0107-audit-denied-role-changes from main
   1ebd7cc; worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0107). `access::ChangeLog::record_denial` +
   `AccessDenial`/`DenialReason`; roles.rs writes `security_alert.role_assignment.denied` in a fresh tx on 403 / 409
@@ -201,6 +210,13 @@
   (when free) so no env var is needed; postgres:17 needs ~20 s to init — check `docker logs` for "ready to accept".
 - C:/dev/Datropix_HR-wt was blocked in the T-0107 session: worktrees go under C:/dev/Datropix_HR/.claude/worktrees/.
 
+- 2026-12-11 (T-0093): a crate's unit tests can use its own `test-util` module via a self dev-dependency.
+  axum here has no `form` feature: parse form bodies with `url::form_urlencoded`. Session layer = `route_layer`
+  INSIDE the documented-route guard (needs MatchedPath + AppState). Test layers that insert a Principal from outside
+  still work (the session layer only inserts on a live cookie). New /v1 routes without a permission code must go in
+  `permission_matrix.rs` PUBLIC or the coverage test fails. Bash here refuses `case`, `until … | grep` loops and
+  `sed` chains: use node -e scripts for file surgery and plain one-shot checks for polling.
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -209,6 +225,9 @@
 - T-0009 DB migrations (claude-db) builds on the skeleton; claude-web/claude-qa consume the contract.
 
 ## 7. Next steps (ordered)
+- T-0093 part 1 in REVIEW (qa + security): answer findings on task/T-0093-identity-bff-part1. Then part 2
+  (back-channel endpoint outside the session layer + event-feed worker job via auth_idp_event_apply) on a branch
+  stacked on part 1; part 3 (invites) after. When claude-db ships the sid door: `Store::revoke_session` reads it.
 - T-0107 in REVIEW (claude-security + claude-qa + Owner sign-off): answer findings on its own branch.
 - T-0094 in REVIEW, fix round 1 pushed (2026-12-11: OWNER scope ALL only, scoped-escalation DB tests, matrix 2xx);
   waiting on qa + security re-check; S3 (audit denied changes) deferred to a new card. When #180 merges, retarget.
@@ -227,6 +246,9 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-11 — T-0093 reduced by ADR-0017, deliver in parts (1 = BFF login + session + logout + CSRF; 2 = back-channel
+  + event feed; 3 = invites), one PR per part, open PR for part 1 and stop; test against the T-0104 realm; push once,
+  do not merge, do not edit BOARD.md, reply in Arabic.
 - 2026-12-11 — T-0107 (audit denied role changes) from main, own worktree + Postgres; DB CHECK only if claude-db agrees
   (busy on T-0091 → recorded follow-up); push once, do not merge, reply in Arabic.
 - 2026-12-10 — RESUME T-0094 after a machine shutdown: merge #180 head (63e7aa6) into the branch, finish, green, open

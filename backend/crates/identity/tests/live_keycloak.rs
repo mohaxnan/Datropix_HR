@@ -38,8 +38,10 @@ impl Admin {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap();
-        let response: Value = http
-            .post(format!("{base}/realms/master/protocol/openid-connect/token"))
+        let response = http
+            .post(format!(
+                "{base}/realms/master/protocol/openid-connect/token"
+            ))
             .form(&[
                 ("grant_type", "password"),
                 ("client_id", "admin-cli"),
@@ -48,14 +50,19 @@ impl Admin {
             ])
             .send()
             .await
-            .unwrap()
+            .unwrap();
+        let status = response.status();
+        let response: Value = response
             .json()
             .await
-            .unwrap();
+            .unwrap_or_else(|_| panic!("master admin token: HTTP {status}"));
         Admin {
             http,
             base: base.to_owned(),
-            token: response["access_token"].as_str().expect("admin token").to_owned(),
+            token: response["access_token"]
+                .as_str()
+                .expect("admin token")
+                .to_owned(),
         }
     }
 
@@ -133,7 +140,9 @@ async fn live_login_token_checks_and_admin_logout() {
     let keycloak = Keycloak::new(Arc::new(config.clone())).unwrap();
 
     // A synthetic user (no OTP: LoA 1 is password only).
-    let tag = random_token().unwrap()[..10].to_lowercase().replace(['-', '_'], "x");
+    let tag = random_token().unwrap()[..10]
+        .to_lowercase()
+        .replace(['-', '_'], "x");
     let username = format!("live-t0093-{tag}");
     let password = format!("Synthetic-{}-9a", random_token().unwrap());
     let created = admin
@@ -161,7 +170,10 @@ async fn live_login_token_checks_and_admin_logout() {
     let state = random_token().unwrap();
     let nonce = format!("n.{}", random_token().unwrap());
     let verifier = random_token().unwrap();
-    let mut authorize = Url::parse(&format!("{base}/realms/datropix/protocol/openid-connect/auth")).unwrap();
+    let mut authorize = Url::parse(&format!(
+        "{base}/realms/datropix/protocol/openid-connect/auth"
+    ))
+    .unwrap();
     authorize
         .query_pairs_mut()
         .append_pair("response_type", "code")
@@ -198,7 +210,11 @@ async fn live_login_token_checks_and_admin_logout() {
         .send()
         .await
         .unwrap();
-    assert_eq!(posted.status(), 302, "login accepted with a redirect to our callback");
+    assert_eq!(
+        posted.status(),
+        302,
+        "login accepted with a redirect to our callback"
+    );
     let location = Url::parse(posted.headers()["location"].to_str().unwrap()).unwrap();
     assert!(location.as_str().starts_with(REDIRECT_URI));
     let params: HashMap<String, String> = location.query_pairs().into_owned().collect();
@@ -228,7 +244,10 @@ async fn live_login_token_checks_and_admin_logout() {
     assert!(claims.email_verified);
     // The code is single use at Keycloak.
     assert_eq!(
-        keycloak.exchange_code(&params["code"], &verifier).await.unwrap_err(),
+        keycloak
+            .exchange_code(&params["code"], &verifier)
+            .await
+            .unwrap_err(),
         KeycloakError::Status(400)
     );
     // A wrong nonce is refused by our checks.
@@ -247,13 +266,19 @@ async fn live_login_token_checks_and_admin_logout() {
         .is_err()
     );
 
-    // D2.10: the provisioning client ends exactly this Keycloak session.
+    // D2.10: the provisioning client ends exactly this Keycloak session. (A fresh master admin
+    // token: its lifetime is 60 s and a loaded machine can exceed it.)
+    let admin = Admin::connect(&base, &admin_password()).await;
     let sessions = admin.get(&format!("/users/{user_id}/sessions")).await;
     assert_eq!(sessions.as_array().unwrap().len(), 1);
     assert_eq!(sessions[0]["id"], json!(claims.sid));
     keycloak.delete_user_session(&claims.sid).await.unwrap();
     let sessions = admin.get(&format!("/users/{user_id}/sessions")).await;
-    assert_eq!(sessions.as_array().unwrap().len(), 0, "KC-12: no Keycloak session left");
+    assert_eq!(
+        sessions.as_array().unwrap().len(),
+        0,
+        "KC-12: no Keycloak session left"
+    );
     // A second delete of a gone session is fine (404 counts as ended).
     keycloak.delete_user_session(&claims.sid).await.unwrap();
 
@@ -265,5 +290,8 @@ async fn live_login_token_checks_and_admin_logout() {
         .await
         .unwrap();
     assert_eq!(deleted.status(), 204);
-    println!("live Keycloak smoke OK (acr={}, RS256 verified)", claims.acr.acr_value());
+    println!(
+        "live Keycloak smoke OK (acr={}, RS256 verified)",
+        claims.acr.acr_value()
+    );
 }
