@@ -46,8 +46,17 @@ struct Fixture {
     approvals: ApprovalIds,
     /// T-0118: a holiday to delete and a leave request (for the fixture employee) to read.
     leave: LeaveIds,
+    /// T-0120: a shift to update, an assignment to delete and a correction (fixture employee) to read.
+    time: TimeIds,
     /// T-0119: a Today-board alert about the fixture employee (read / dismiss).
     today_alert: Uuid,
+}
+
+#[derive(Clone, Copy)]
+struct TimeIds {
+    shift: Uuid,
+    assignment: Uuid,
+    correction: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -192,10 +201,148 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     ];
     // Leave first: the people cases deactivate the fixture employee.
     cases.extend(leave_cases(fixture));
+    cases.extend(time_cases(fixture));
     cases.extend(today_cases(fixture));
     cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
     cases
+}
+
+/// T-0120: `/v1/time/*`. Shifts, assignments, the summary and the own corrections list: everyone
+/// (`time.attendance.read`, filtered by scope); the fixture employee's punches, days and correction:
+/// HR scope (he is nobody's own and in no team); shift configuration: `time.shift.manage` (owner,
+/// hr_admin); punches and a correction on his behalf: HR.
+fn time_cases(fixture: &Fixture) -> Vec<Case> {
+    let employee = fixture.employee_id;
+    let TimeIds {
+        shift,
+        assignment,
+        correction,
+    } = fixture.time;
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    let shift_body = |code: Option<&str>| {
+        let mut body = json!({
+            "name_ar": "وردية", "name_en": "Shift", "start_time": "09:00", "end_time": "18:00",
+            "grace_minutes": 10, "work_days": [7, 1, 2, 3, 4], "is_default": false, "active": true
+        });
+        if let Some(code) = code {
+            body["code"] = json!(code);
+        }
+        body
+    };
+    vec![
+        case(
+            "GET",
+            "/v1/time/shifts",
+            "/v1/time/shifts".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/time/shifts",
+            "/v1/time/shifts".into(),
+            Some(shift_body(Some("MATRIX_NEW"))),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/time/shifts/{shift_id}",
+            format!("/v1/time/shifts/{shift}"),
+            Some(shift_body(None)),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/time/shift-assignments",
+            format!("/v1/time/shift-assignments?shift_id={shift}"),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/time/shift-assignments",
+            "/v1/time/shift-assignments".into(),
+            Some(
+                json!({"shift_id": shift, "employee_id": employee, "effective_from": "2026-12-01"}),
+            ),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/shift-assignments/{assignment_id}",
+            format!("/v1/time/shift-assignments/{assignment}"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/time/punches",
+            format!("/v1/time/punches?employee_id={employee}&from=2026-11-01&to=2026-11-30"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/punches",
+            "/v1/time/punches".into(),
+            Some(
+                json!({"employee_id": employee, "punched_at": "2026-11-02T05:00:00Z", "direction": "IN"}),
+            ),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/punches/import",
+            "/v1/time/punches/import".into(),
+            Some(json!({"csv": "SEED-1,2026-11-02 17:00,OUT\n"})),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/employees/{employee_id}/attendance",
+            format!("/v1/time/employees/{employee}/attendance?from=2026-11-01&to=2026-11-30"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/attendance/summary",
+            "/v1/time/attendance/summary?month=2026-11".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/time/corrections",
+            "/v1/time/corrections".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/time/corrections",
+            "/v1/time/corrections".into(),
+            Some(json!({
+                "employee_id": employee, "work_date": "2026-11-02",
+                "check_out_at": "2026-11-02T14:00:00Z", "reason": "Forgot to check out"
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/corrections/{correction_id}",
+            format!("/v1/time/corrections/{correction}"),
+            None,
+            HR,
+        ),
+    ]
 }
 
 /// T-0117: `/v1/people/*`. Reads and writes: owner, hr_admin, hr_officer. Order matters inside one
@@ -775,6 +922,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     .await;
     let approvals = approval_ids(db, tenant, target).await;
     let leave = leave_ids(db, tenant, employee_id).await;
+    let time = time_ids(db, tenant, employee_id).await;
     (
         tenant,
         Fixture {
@@ -787,9 +935,83 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             contract_id,
             approvals,
             leave,
+            time,
             today_alert,
         },
     )
+}
+
+/// A shift with an assignment of the fixture employee, and a correction for him (on behalf),
+/// written through the attendance services by a separate owner.
+async fn time_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> TimeIds {
+    static ACCESS: access::RoleAccess = access::RoleAccess;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let as_owner = access::Caller {
+        principal: owner,
+        access: &ACCESS,
+    };
+    let module = attendance::Attendance::new(
+        db.app_user().clone(),
+        std::sync::Arc::new(kernel::SystemClock),
+        std::sync::Arc::new(attendance::NoAbsences),
+    );
+    let meta = audit::RequestMeta::default();
+    let shift = attendance::shifts::create(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::shifts::ShiftInput {
+            code: "MATRIX".into(),
+            name_ar: "وردية".into(),
+            name_en: "Matrix shift".into(),
+            start_time: "08:00".into(),
+            end_time: "17:00".into(),
+            grace_minutes: 15,
+            work_days: vec![7, 1, 2, 3, 4],
+            is_default: false,
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    let assignment = attendance::shifts::create_assignment(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::shifts::ShiftAssignmentInput {
+            shift_id: shift.id,
+            employee_id: Some(employee_id),
+            org_unit_id: None,
+            effective_from: kernel::CivilDate::from_ymd(2026, 1, 1).unwrap(),
+            effective_to: None,
+        },
+    )
+    .await
+    .unwrap();
+    let at = |h: u32| {
+        kernel::Timestamp::from_datetime(
+            chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 11, 3, h, 0, 0).unwrap(),
+        )
+    };
+    let correction = attendance::corrections::submit(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::corrections::CorrectionInput {
+            employee_id: Some(employee_id),
+            work_date: kernel::CivilDate::from_ymd(2026, 11, 3).unwrap(),
+            check_in_at: Some(at(5)),
+            check_out_at: Some(at(14)),
+            reason: "Matrix correction".into(),
+        },
+    )
+    .await
+    .unwrap();
+    TimeIds {
+        shift: shift.id,
+        assignment: assignment.id,
+        correction: correction.id,
+    }
 }
 
 /// The company's leave data (seeded on first use) plus one extra holiday and one leave request for
@@ -964,6 +1186,11 @@ fn the_matrix_lists_every_documented_operation() {
         leave: LeaveIds {
             holiday: Uuid::nil(),
             request: Uuid::nil(),
+        },
+        time: TimeIds {
+            shift: Uuid::nil(),
+            assignment: Uuid::nil(),
+            correction: Uuid::nil(),
         },
         target: Principal {
             tenant: TenantContext {

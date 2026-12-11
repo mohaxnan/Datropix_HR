@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 access = { workspace = true, features = ["openapi"] }
 approvals = { workspace = true, features = ["openapi"] }
+attendance = { workspace = true, features = ["openapi"] }
 audit = { workspace = true, features = ["openapi"] }
 axum = { workspace = true }
 db = { workspace = true }

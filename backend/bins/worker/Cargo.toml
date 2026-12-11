@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 approvals = { workspace = true }
+attendance = { workspace = true }
 db = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }

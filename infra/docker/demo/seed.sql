@@ -101,7 +101,16 @@ JOIN (VALUES ('owner', 'platform.company.read'), ('owner', 'platform.company.upd
              ('manager', 'leave.request.read'), ('manager', 'leave.request.submit'),
              ('employee', 'approvals.type.read'), ('employee', 'approvals.request.submit'),
              ('employee', 'approvals.delegation.manage_own'),
-             ('employee', 'leave.request.read'), ('employee', 'leave.request.submit'))
+             ('employee', 'leave.request.read'), ('employee', 'leave.request.submit'),
+             -- T-0120 attendance (catalog rows from migration 0019), as attendance::PERMISSIONS declares them.
+             ('owner', 'time.attendance.read'), ('owner', 'time.punch.manage'), ('owner', 'time.shift.manage'),
+             ('owner', 'time.correction.submit'), ('owner', 'time.correction.submit_on_behalf'),
+             ('hr_admin', 'time.attendance.read'), ('hr_admin', 'time.punch.manage'), ('hr_admin', 'time.shift.manage'),
+             ('hr_admin', 'time.correction.submit'), ('hr_admin', 'time.correction.submit_on_behalf'),
+             ('hr_officer', 'time.attendance.read'), ('hr_officer', 'time.punch.manage'),
+             ('hr_officer', 'time.correction.submit'), ('hr_officer', 'time.correction.submit_on_behalf'),
+             ('manager', 'time.attendance.read'), ('manager', 'time.correction.submit'),
+             ('employee', 'time.attendance.read'), ('employee', 'time.correction.submit'))
   AS g(role_code, code) ON g.role_code = r.code;
 
 -- tenant.admin = OWNER over the whole company; employee.demo = EMPLOYEE (own data only).

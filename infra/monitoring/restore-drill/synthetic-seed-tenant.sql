@@ -212,6 +212,19 @@ INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_co
 SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[{"days": 2, "pay_bp": 10000}]',
        'APPROVED', now()
 FROM employees AS e JOIN leave_types AS t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0120 attendance (migration 0019): a default shift, an assignment, two punches and a correction per employee.
+INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, grace_minutes, work_days, is_default)
+VALUES (:'tenant'::uuid, 'DEFAULT', 'الدوام الرسمي', 'Standard shift', TIME '08:00', TIME '17:00', 15, '{7,1,2,3,4}', true);
+INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from)
+SELECT e.tenant_id, s.id, e.id, DATE '2026-01-01'
+FROM employees AS e JOIN time_shifts AS s ON s.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source)
+SELECT tenant_id, id, TIMESTAMPTZ '2026-03-03 05:02Z', 'IN', 'IMPORT' FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source)
+SELECT tenant_id, id, TIMESTAMPTZ '2026-03-03 14:05Z', 'OUT', 'IMPORT' FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason, status, decided_at)
+SELECT tenant_id, id, DATE '2026-03-04', TIMESTAMPTZ '2026-03-04 05:00Z', 'Synthetic correction', 'APPROVED', now()
+FROM employees WHERE tenant_id = :'tenant'::uuid;
 -- T-0119 today (migration 0018): one alert per identity document and a read receipt of each.
 INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date)
 SELECT tenant_id, 'DOCUMENT_EXPIRING', 90, employee_id, id, document_type, coalesce(expiry_date, DATE '2027-01-01')
