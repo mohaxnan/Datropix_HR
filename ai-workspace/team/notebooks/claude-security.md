@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (PR #222 T-0107 review approved)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-12 (PR #246 T-0093 p1 review: changes requested)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -12,6 +12,12 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-12 #247 T-0109 secrets crate @ 2667388: CHANGES REQUESTED.** H1 runtime roles can shred a tenant by one
+  UPDATE (probe confirmed; detail in private repo) → door only; H2 "shred covers every backup" false (one KMS key/env,
+  wrapped DEKs in backups) → fix wording + ADR-0013 amendment (issue 2026-12-12_2350); M1 card ACs cut 10→5 (guard
+  startup test, put/get/revoke missing) → orch acceptance. Crypto core OK. #249 also adds 0013 → renumber second.
+  Report `reports/security/2026-12-12_2350_pr247-t0109-secrets-crate.md`. Lessons: for any "irreversible" action
+  ask which role can trigger it; for any "shreds backups" claim ask where the wrapped key + KEK live in the backup.
 - **2026-12-11 reviews:** #196 T-0094 delta @ ba04caa **APPROVED** (S1 OWNER ALL-only closed, S2 CI green,
   access_db 9/9 in run 48654834382; S3 deferred to orch follow-up card; suggest DB CHECK owner⇒ALL to claude-db).
   #210 T-0106 @ 488e9b3 **APPROVED** (all 5 amendments; proofs runs 48654755402 / 48654630040 / 48654638900),
@@ -222,6 +228,25 @@
   variants), QA F2 ids_at_mark verified, N1 hashes NULL. Open: N2 follow-up card (auth_find_user), N3 T-0093, N6, AREA
   dup row 11. Owner sign-off pending. Record: `reports/reviews/…_T-0091-delta.md`.
 - Lesson: in git-bash, `docker exec … -f /m/x.sql` is path-mangled → use `//m/x.sql`; psql `-f` can't take inline COPY data.
+
+## 7f. 2026-12-11 — G6 ledger ordering
+- Proposed ADR-0013 A2 (two-phase ledger: intent before, confirmed/aborted after, reconciler, replay-all, idempotent
+  apply that re-checks legal holds). PR open, awaiting Owner sign-off; not merged.
+- Lesson: "write before" vs "write after" on an external log is a false choice — record intent + outcome and
+  reconcile from a row committed with the change.
+- Rev 2 (qa CHANGES REQUESTED on #243): DB epoch (new random per restore; reconciler never writes `aborted` across
+  epochs), single `outcome` key first-writer-wins, `not_after` + epoch checked inside the tx on the DB clock,
+  `confirmed` replayed without hold recheck, residual over-delete risk named for the Owner, tests (a)–(l).
+- Lessons: (1) a reconciler that decides "did not happen" from a DB row must prove the DB was not restored since —
+  absence of evidence on a restorable store is not evidence; (2) a time bound that starts at BEGIN does not bound
+  the gap from intent to BEGIN — check the deadline inside the tx; (3) two outcome keys = two truths, use one key.
+- Rev 3 (qa delta D1–D5 @ c46b9b2): live path writes `aborted` only on a definite rollback (ROLLBACK acked before
+  COMMIT was sent, or COMMIT answered with ROLLBACK); timeout / lost connection / sync-rep cancel → no outcome,
+  reconciler decides. Replay = restore-only path (no intent, no `not_after`/epoch check, `platform_deletion_replay`)
+  and writes outcomes for open intents. Conflict remedy = new `deletion_id`. `db_epoch` seeded in its migration;
+  failover counts as a restore. Tests (h1)/(h2), (l) extended, (m)–(o).
+- Lesson: a lost connection during COMMIT is "unknown", never "failed" — with first-writer-wins, a wrong
+  early `aborted` is permanent; let the component that can read the truth decide.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
@@ -560,3 +585,27 @@
   every collection, incl. holders of admin roles; (2) a reuse test must replay the SAME value, never recompute it;
   (3) a fact test that can't read its fact must fail, not record "not checked".
 - Report: `reports/security/2026-12-11_1300_T-0104-fix-round-1.md`. Next: re-review by devops + qa; Owner sign-off.
+
+## 7z. 2026-12-12 — PR #246 T-0093 part 1 (OIDC BFF login) security review
+- CHANGES REQUESTED @ 8e9ef0f. B1 blocking: tenant idle timeout bypassable via silent Keycloak SSO reuse (realm SSO
+  idle 60 min > tenant idle default 30; login without a live session sends no prompt) → fix: prompt=login on every
+  login without a live session. Release gates: G1 KC-12 (no kc_sid door), G2 no per-source throttle on login/callback.
+  Minor: no-store, JWKS lock across fetch, client-chosen pre-session value, logout audit/revoke in two tx.
+- Review `reports/reviews/2026-12-12_0100_claude-security_T-0093-p1.md`; issue `reports/issues/2026-12-12_0100_T-0093-auth-throttle-and-idle.md`;
+  private detail `Datropix_HR-private/reports/security/2026-12-12_PR246_T-0093-p1_bff-login.md`.
+- Lesson: when an IdP sits behind our own session, OUR idle bound is only as strong as the IdP's SSO idle —
+  always compare the two numbers and ask "what does login do when our session just died?".
+- Lesson (env): this sandbox blocks env-var prefixes and redirects; `cargo test --config "env.X='…'"` + `| tail` works.
+- Next: re-check the B1 fix (test: idle-expired cookie → prompt=login), then Owner sign-off.
+
+## 7z2. 2026-12-11 — ADR-0013 A3: one KMS key per tenant (lead)
+- Drafted A3 (Owner chose option a in chat 2026-12-11). Per-tenant KEK, created at tenant create (outbox job,
+  alias as idempotency key, orphan sweep, policy drift check). Shred = DisableKey + ScheduleKeyDeletion with a
+  30-day window; undo only via break-glass with Owner + DPO. A failed unwrap locks the tenant. The G6 ledger gets
+  a tenant-shred entry. Limit: only `enc` columns are crypto-shredded in backups; plain columns leave by expiry
+  and are re-deleted by replay. No automatic rotation (cost). IaC: claude-devops.
+- No card id was given and BOARD is off-limits, so this is a PR only; claude-orch assigns the card and the STATUS
+  row. Waiting for claude-qa's text review.
+- Open: not re-checked whether KMS bills keys pending deletion (no web access) → claude-devops confirms.
+- Lesson: replacing a per-tenant key must NOT delete the old key before the backups expire, or it shreds the
+  tenant's own backups.

@@ -108,6 +108,12 @@ A task is DONE only when ALL are true:
   using templates/review-report.md.
 - Verdict: APPROVED or CHANGES REQUESTED (with a numbered list).
 - Payroll, RLS/permissions, auth and audit-log changes need review + Owner sign-off.
+- **Fast lane (Owner direction 2026-12-11, STATUS #34):** one reviewer, one round. claude-qa by default;
+  claude-security reviews only tenant isolation, auth/session and crypto changes. **Blocking** findings are only:
+  (1) one company can see or change another's data, (2) a way in without the right credentials, (3) data loss,
+  (4) build or tests broken. Everything else is logged on the hardening backlog card (T-0116) and the PR merges.
+  Small fixes after a review need no re-review: author fixes, CI green, merge. Owner sign-offs are batched.
+  Deep security testing runs at the end of a phase and in the external pentest (T-0114).
 
 ---
 

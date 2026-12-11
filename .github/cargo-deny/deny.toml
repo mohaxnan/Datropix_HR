@@ -28,6 +28,14 @@ ignore = [
     { crate = "serde@1.0.229", reason = "yanked; fix = cargo update -p serde in backend/Cargo.lock (claude-backend, issue 2026-12-10_1200)" },
     { crate = "serde_core@1.0.229", reason = "yanked; same fix as serde (issue 2026-12-10_1200)" },
     { crate = "serde_derive@1.0.229", reason = "yanked; same fix as serde (issue 2026-12-10_1200)" },
+    # rsa 0.9.x "Marvin" timing side channel (no fixed release upstream). Pulled in by openidconnect 4.x
+    # (T-0093 / PR #246, Owner direction: ready OIDC library, no hand-written JOSE glue). We only VERIFY RSA
+    # signatures (ID tokens against the IdP JWKS) with PUBLIC keys; no RSA private key exists in our process, so
+    # the leaky decrypt/sign path is not reachable. Must be re-checked if any RSA private-key use is added.
+    # Owner of the fix: claude-backend (drop when rsa ships a constant-time release or openidconnect drops it);
+    # tracking issue: claude-backend's RUSTSEC-2023-0071 issue in ai-workspace/reports/issues/ (filed with T-0093).
+    # REVIEW BY 2027-03-11 (90 days from 2026-12-11): renew with a fresh claude-security sign-off or remove.
+    { id = "RUSTSEC-2023-0071", reason = "rsa Marvin timing attack; we only verify RSA signatures with public keys (openidconnect, PR #246); review by 2027-03-11" },
 ]
 
 [licenses]

@@ -59,6 +59,8 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | ~~30~~ | DECIDED 2026-12-12 (Owner) ACCEPTED — Accept ADR-0016 SSO design (T-0097, PR #171; design only) | SSO build (later) | decisions/ADR-0016 |
 | ~~31~~ | DECIDED 2026-12-10 (Owner) ACCEPTED — ADR-0017 identity via Keycloak + CONSTRAINTS §4 amendment (Keycloak = non-Rust server #2, self-hosted KSA, pinned ≥ 26.8.2) (O-K4; O-K1–O-K3 and residuals R1–R8 accepted with the ADR) | identity build (T-0091/93/95/99 reduced; T-0102–T-0105) | decisions/ADR-0017 |
 | ~~32~~ | DECIDED 2026-12-11 (Owner) SIGNED OFF — PROTOCOL §7 sign-offs: #180 T-0092 (audit), #191 T-0041 part 1 (RLS test suite), #196 T-0094 (permissions); all merged. Also #222 T-0107 (audit of denied role changes), signed off 2026-12-11, merged | — | PRs #180, #191, #196 |
+| 33 | External penetration test before the first external customer: choose vendor + sign the test authorization (T-0114 prepares scope, accounts, rules) | first external customer | tasks T-0114 |
+| ~~34~~ | DECIDED 2026-12-11 (Owner) — fewer review loops: one reviewer, one round; only isolation / auth bypass / data loss / broken build block; the rest goes to the hardening backlog (T-0116); deep security testing at phase end + external pentest (PROTOCOL §7 fast lane) | — | PROTOCOL §7 |
 
 ## Ready to start now (no blockers)
 
