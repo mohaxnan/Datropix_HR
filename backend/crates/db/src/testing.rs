@@ -22,6 +22,16 @@ use tokio::sync::OnceCell;
 use crate::database::reset_session_on_release;
 use crate::{Database, migrations, roles};
 
+/// A transaction of the table owner (`migrator` pool) bound to `tenant`, for fixtures that write
+/// rows no runtime role may write — e.g. `user_memberships`, created at runtime only by the invite
+/// accept door (ADR-0002 A2.4 rule 1). FORCE RLS still applies to the owner.
+pub async fn owner_tenant_tx(
+    migrator: &PgPool,
+    tenant: &kernel::TenantContext,
+) -> Result<crate::TenantTx, crate::DbError> {
+    crate::TenantTx::begin(migrator.begin().await?, *tenant).await
+}
+
 pub const DEFAULT_ADMIN_URL: &str =
     "postgres://postgres:local-dev-password@127.0.0.1:55432/postgres";
 pub const DEFAULT_ROLE_PASSWORD: &str = "local-dev-password";

@@ -21,6 +21,8 @@ one transaction per file.
 | `0008_tenancy_legal_entities_settings_flags.sql` | tenant tables `legal_entities` (gov fields #1-7 + national address, IBAN enc/bidx per ADR-0013), `tenant_settings` (typed value + schema_version), `feature_flags`; trigger function `set_updated_at()` |
 | `0009_access_roles_permissions.sql` | global `permissions` catalog (ADR-0002 A1.1, no runtime grant); tenant tables `roles`, `role_permissions`; `membership_roles.role_code` → `roles` (composite FK, also without `role_id`); `membership_roles` gains `role_id` (composite FK with `role_code`) + data scope (ALL / LEGAL_ENTITY / ORG_UNIT / TEAM / SELF, default SELF) |
 | `0010_audit_events.sql` | tenant table `audit_events`: SELECT + INSERT only for runtime roles; owner-proof append-only trigger (only a crypto-shred of the PII ciphertext may UPDATE) |
+| `0011_identity_keycloak_state.sql` | T-0091 reduced by ADR-0017: `users` + Keycloak link (`kc_issuer`, `kc_subject`, set once), `password_hash` nullable + unreadable (drop = follow-up), `mfa_enabled` = Keycloak mirror; `tenants.mfa_required`; `sessions` + `authenticated_at`, `mfa_verified`, idle fields, `kc_sid`; global `auth_login_states`, `auth_backchannel_jti`, `auth_idp_event_marks`, `auth_security_events`; tenant table `user_invites` (close-only trigger, allow-listed `definer_read`; INSERT for `app_user` = the inviter, and for `app_worker` only so the isolation suites' positive control runs for both runtime roles like every other tenant table — no worker code path creates invites); app_definer column grants (D7); runtime INSERT on `user_memberships` revoked (A2.4 rule 1: only the accept door creates memberships) |
+| `0012_identity_keycloak_doors.sql` | the identity doors of ADR-0017 D7 (login state put/take, find by subject, create/switch/touch/revoke sessions, revoke by Keycloak `sid`, `jti` single use, event-feed apply + mark, security events, invite lookup/accept, purge); `auth_list_memberships` + `mfa_required`; `auth_resolve_session` idle + MFA rule; `auth_find_user` returns no hash |
 
 The interface other areas see: table/column names, the grants per role, and the definer function signatures
 (listed in `backend/crates/db/SYSTEM_FUNCTIONS.md`).
@@ -38,8 +40,11 @@ The interface other areas see: table/column names, the grants per role, and the 
 | 8 | Migrations never set a database default for `app.*` / `search_path` | `tests/catalog.rs::the_guard_refuses_database_defaults_for_the_tenant_setting_and_search_path` |
 | 9 | Any temporary privilege a migration grants (e.g. CREATE on public to app_definer) is revoked in the same file | `tests/catalog.rs::the_guard_refuses_leftover_create_privileges_on_schemas` (CREATE on any schema for app_user / app_worker / app_definer) + manual check (review) for other privilege kinds |
 | 10 | No personal data, no secrets in any migration | manual check (review) |
+| 11 | A membership is created only by `auth_invite_accept` (no runtime INSERT on `user_memberships`); a `users` row is never linked to a Keycloak account by e-mail | `tests/identity_schema.rs::runtime_roles_cannot_insert_a_membership_only_the_accept_door_can` + `tests/identity_doors.rs::invite_accept_never_links_by_email_so_an_invite_cannot_open_another_tenant` |
 | 11 | `audit_events` is append-only: no UPDATE / DELETE / TRUNCATE privilege for any app role, and the trigger refuses them even for the owner (except a PII crypto-shred) | `backend/crates/db/tests/platform_schema.rs::audit_events_are_append_only_for_every_role_including_the_owner` |
 | 12 | `created_at` / `updated_at` / `occurred_at` are set by the database; runtime roles cannot write them | `tests/platform_schema.rs::timestamps_are_set_by_the_database_not_by_the_caller` + `audit_events_are_append_only_…` (back-dated insert) |
+| 13 | Identity state (ADR-0017 D7): no runtime grant on any global identity table; app_definer touches `users` only through the D7 column set and never reads `password_hash`; no token / code / password / OTP value at rest (state, invite, jti only as SHA-256; nonce + PKCE verifier ≤ 10 min) | `backend/crates/db/tests/identity_schema.rs` (exact columns, grants) + catalog guard |
+| 14 | Identity doors: single use under concurrency (login state, invite, jti), identical refusals, revocation in every tenant, absolute expiry from `auth_time`, MFA rule from the checked `acr` | `backend/crates/db/tests/identity_doors.rs` |
 
 ## 4. How to change X safely
 **Add a table / column / grant.** Create the next file `NNNN_<what>.sql` (next number, no gaps). For a tenant table follow
@@ -61,7 +66,8 @@ check and its seed also use `demo_notes`: move them to a real tenant table in th
 
 ## 5. Guarding tests
 All in `backend/crates/db` (`cargo test -p db`, Postgres 17 + `TEST_DATABASE_ADMIN_URL`): `tests/catalog.rs`,
-`tests/isolation.rs`, `tests/platform_schema.rs`, `tests/roles.rs`, `tests/auth_functions.rs`, `tests/jobs.rs`, `tests/migrate_bin.rs`,
+`tests/isolation.rs`, `tests/platform_schema.rs`, `tests/roles.rs`, `tests/auth_functions.rs`, `tests/identity_schema.rs`,
+`tests/identity_doors.rs`, `tests/jobs.rs`, `tests/migrate_bin.rs`,
 `src/migrations.rs` unit test. See `backend/crates/db/AREA.md` §3 for the full invariant → test table.
 
 ## 6. Dependents

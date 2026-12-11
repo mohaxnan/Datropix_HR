@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 10] = [
+pub const TENANT_TABLES: [TenantTable; 11] = [
     TenantTable {
         name: "audit_events",
         insert: "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type) \
@@ -71,6 +71,13 @@ pub const TENANT_TABLES: [TenantTable; 10] = [
     TenantTable {
         name: "tenant_settings",
         insert: "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, 'fixture.enabled', 'boolean', 'true')",
+    },
+    // E-mail and token derive from the user id: one open invite per (tenant, e-mail) (T-0091).
+    TenantTable {
+        name: "user_invites",
+        insert: "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id) \
+                 VALUES ($1, 'invitee-' || $2::text || '@example.test', ARRAY['owner'], \
+                         sha256(convert_to($2::text, 'UTF8')), clock_timestamp() + interval '1 hour', $3)",
     },
     TenantTable {
         name: "user_memberships",
@@ -232,6 +239,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'platform.fixture.read' FROM roles WHERE code = 'owner'",
         "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type, after_data) \
          VALUES ($1, 'USER', $2, $3, 'platform.seed.create', 'seed', '{\"step\": 1}')",
+        "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id) \
+         VALUES ($1, 'seed-invitee-' || $1::text || '@example.test', ARRAY['owner'], \
+                 sha256(convert_to('seed-invite-' || $1::text || $2::text, 'UTF8')), clock_timestamp() + interval '1 hour', $3)",
     ] {
         sqlx::query(statement)
             .bind(tenant)

@@ -1,4 +1,7 @@
 //! auth_find_user / auth_list_memberships / auth_resolve_session (ADR-0002 A1.3, A1.4, A1.6 e, A1.7).
+//! Changed by T-0091 (migration 0012): auth_list_memberships gains `mfa_required`; auth_resolve_session
+//! applies the idle timeout and the MFA rule (more in tests/identity_doors.rs); auth_find_user no
+//! longer returns a password hash (superseded by ADR-0017, dropped by a follow-up).
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Test helpers: a failure is a test failure.
 
 mod common;
@@ -28,8 +31,8 @@ async fn insert_session(
 ) {
     let now = Utc::now();
     sqlx::query(
-        "INSERT INTO sessions (id, token_hash, user_id, tenant_id, created_at, expires_at, revoked_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO sessions (id, token_hash, user_id, tenant_id, created_at, expires_at, revoked_at, mfa_verified)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, true)",
     )
     .bind(Uuid::now_v7())
     .bind(hash.as_slice())
@@ -60,6 +63,8 @@ async fn auth_find_user_returns_only_identity_columns_for_the_normalized_email()
     );
     assert_eq!(row.get::<Uuid, _>("user_id"), a.user_id);
     assert_eq!(row.get::<String, _>("status"), "active");
+    // ADR-0017 D7: no password hash leaves the database any more.
+    assert_eq!(row.get::<Option<String>, _>("password_hash"), None);
 
     let unknown = sqlx::query("SELECT * FROM auth_find_user($1)")
         .bind("nobody@example.test")
@@ -112,16 +117,18 @@ async fn auth_list_memberships_spans_tenants_but_only_active_ones() {
             "tenant_id",
             "tenant_name_ar",
             "tenant_name_en",
-            "role_codes"
+            "role_codes",
+            "mfa_required"
         ]
     );
-    let listed: Vec<(Uuid, String, Vec<String>)> = rows
+    let listed: Vec<(Uuid, String, Vec<String>, bool)> = rows
         .iter()
         .map(|r| {
             (
                 r.get("tenant_id"),
                 r.get("tenant_name_en"),
                 r.get("role_codes"),
+                r.get("mfa_required"),
             )
         })
         .collect();
@@ -131,9 +138,10 @@ async fn auth_list_memberships_spans_tenants_but_only_active_ones() {
             (
                 tenant_a,
                 "Company a".to_owned(),
-                vec!["hr.admin".to_owned(), "hr.viewer".to_owned()]
+                vec!["hr.admin".to_owned(), "hr.viewer".to_owned()],
+                false
             ),
-            (tenant_b, "Company b".to_owned(), vec![]),
+            (tenant_b, "Company b".to_owned(), vec![], false),
         ]
     );
     tx.rollback().await.unwrap();

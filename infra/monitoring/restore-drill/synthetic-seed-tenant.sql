@@ -2,10 +2,12 @@
 -- variable :n = tenant number (1..3). Ids of tenant-owned rows come from the database defaults
 -- (column grants never include `id`, migration 0007). One transaction = one simulated request.
 
+-- Members: primary members of this tenant + every 5th user whose second tenant this is. Written as
+-- the owner (still under RLS: FORCE + tenant context): no runtime role may INSERT a membership, only
+-- the invite accept door does (ADR-0002 A2.4 rule 1, migration 0011).
+\connect datropix app_migrator
 BEGIN;
 SELECT set_config('app.tenant_id', '00000000-0000-4000-a000-' || lpad(:'n', 12, '0'), true) AS tenant \gset
-
--- Members: primary members of this tenant + every 5th user whose second tenant this is.
 INSERT INTO user_memberships (tenant_id, user_id, status)
 SELECT :'tenant'::uuid,
        ('00000000-0000-4000-b000-' || lpad(g::text, 12, '0'))::uuid,
@@ -13,6 +15,11 @@ SELECT :'tenant'::uuid,
 FROM generate_series(1, 60) AS g
 WHERE ((g - 1) % 3) + 1 = :n
    OR (g % 5 = 0 AND (g % 3) + 1 = :n);
+COMMIT;
+
+\connect datropix app_user
+BEGIN;
+SELECT set_config('app.tenant_id', :'tenant', true) AS tenant \gset
 
 -- The five default roles first: membership_roles.role_code is a composite FK to roles (0009).
 INSERT INTO roles (tenant_id, code, name_ar, name_en, is_system)
@@ -75,6 +82,19 @@ SELECT m.tenant_id, 'USER', m.user_id, m.id, 'tenancy.setting.update', 'tenant_s
 FROM user_memberships AS m
 JOIN tenant_settings AS s ON s.key = 'session.idle_minutes'
 CROSS JOIN generate_series(1, 3) AS i;
+
+-- Invites (T-0091): three per tenant by the first member, the third one cancelled. Expiry relative
+-- to the seed time (the column check caps it at 48 h after creation); the drill compares source
+-- and restore of the same run, so the fingerprint stays equal.
+INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id)
+SELECT :'tenant'::uuid,
+       'invitee-' || :n || '-' || i || '@example.test',
+       CASE WHEN i = 1 THEN ARRAY['hr_admin'] ELSE ARRAY['employee'] END,
+       sha256(convert_to('synthetic-invite-' || :n || '-' || i, 'UTF8')),
+       now() + interval '47 hours',
+       (SELECT m.id FROM user_memberships AS m ORDER BY m.user_id LIMIT 1)
+FROM generate_series(1, 3) AS i;
+UPDATE user_invites SET revoked_at = now() WHERE email = 'invitee-' || :n || '-3@example.test';
 
 -- Jobs: the AFTER INSERT trigger (definer) writes one job_claims row per job.
 -- run_at is FIXED and far in the future (year 2999): the seed stays deterministic (same
