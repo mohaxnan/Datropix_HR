@@ -25,6 +25,7 @@
     "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "i18n-iso-countries": "7.14.0",
     "i18next": "^27.2.11",
     "lucide-react": "^1.88.0",
     "motion": "^15.0.1",
@@ -32,7 +33,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.3",
-    "tailwind-merge": "^3.7.3"
+    "tailwind-merge": "^3.7.3",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

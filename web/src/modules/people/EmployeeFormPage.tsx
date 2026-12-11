@@ -19,6 +19,7 @@ import {
   validate,
   valuesFromEmployee,
 } from './employeeForm';
+import { NationalitySelect } from './NationalitySelect';
 import { peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
 import type { Employee } from './peopleTypes';
@@ -33,7 +34,6 @@ const LTR_FIELDS: ReadonlySet<FormField> = new Set<FormField>([
   'second_name_en',
   'third_name_en',
   'family_name_en',
-  'nationality',
   'mobile',
   'id_number',
   'passport_number',
@@ -198,7 +198,15 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
             { required: true },
           )}
           {text('birth_date', { type: 'date' })}
-          {text('nationality', { required: true, hint: t('form.hint.nationality') })}
+          <Field
+            label={t('form.field.nationality')}
+            required
+            error={errors.nationality ? t(errors.nationality) : undefined}
+          >
+            {(control) => (
+              <NationalitySelect {...control} name="nationality" value={values.nationality} onChange={set('nationality')} />
+            )}
+          </Field>
           {text('mobile', { type: 'tel', hint: t('form.hint.mobile') })}
         </FormSection>
 

@@ -33,6 +33,9 @@ const PositionsPage = lazy(() =>
 const ExpiringDocumentsPage = lazy(() =>
   import('@/modules/people/ExpiringDocumentsPage').then((module) => ({ default: module.ExpiringDocumentsPage })),
 );
+const JisrImportPage = lazy(() =>
+  import('@/modules/people/JisrImportPage').then((module) => ({ default: module.JisrImportPage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -54,6 +57,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/org': OrgChartPage,
   '/people/positions': PositionsPage,
   '/people/expiring-documents': ExpiringDocumentsPage,
+  '/people/import': JisrImportPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */

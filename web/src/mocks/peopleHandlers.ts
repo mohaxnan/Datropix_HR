@@ -1,13 +1,21 @@
 import { daysBetween } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type {
+  Contract,
+  ContractInput,
   DeactivateInput,
   Employee,
   EmployeeInput,
   EmployeeSummary,
   ExpiringDocument,
+  IdentityDocument,
+  IdentityDocumentInput,
+  OrgUnit,
+  OrgUnitInput,
+  Position,
+  PositionInput,
 } from '@/modules/people/peopleTypes';
-import { MOCK_LEGAL_ENTITIES, MOCK_ORG_UNITS, MOCK_POSITIONS, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
+import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
 
 /**
  * MSW handlers for the T-0117 people API (same paths and shapes as `contracts/openapi.yaml`). `*`
@@ -21,9 +29,9 @@ function errorBody(status: number, code: string, details: Array<{ field: string;
   );
 }
 
-function summary(e: Employee): EmployeeSummary {
-  const unit = MOCK_ORG_UNITS.find((u) => u.id === e.org_unit_id);
-  const position = MOCK_POSITIONS.find((p) => p.id === e.position_id);
+function summary(db: PeopleDb, e: Employee): EmployeeSummary {
+  const unit = db.orgUnits.find((u) => u.id === e.org_unit_id);
+  const position = db.positions.find((p) => p.id === e.position_id);
   return {
     id: e.id,
     employee_code: e.employee_code,
@@ -53,12 +61,12 @@ function page<T>(items: T[], url: URL, defaultLimit = 50) {
 }
 
 /** The unit and every unit below it (the contract's `org_unit_id` filter includes sub-units). */
-function unitAndBelow(id: string): Set<string> {
+function unitAndBelow(units: readonly OrgUnit[], id: string): Set<string> {
   const ids = new Set([id]);
   let grew = true;
   while (grew) {
     grew = false;
-    for (const u of MOCK_ORG_UNITS) {
+    for (const u of units) {
       if (u.parent_id && ids.has(u.parent_id) && !ids.has(u.id)) {
         ids.add(u.id);
         grew = true;
@@ -113,6 +121,81 @@ function applyInput(db: PeopleDb, input: EmployeeInput, base: Employee | null, i
   };
 }
 
+let sequence = 0;
+
+function toDocument(employeeId: string, id: string, input: IdentityDocumentInput, created?: string): IdentityDocument | Response {
+  if (input.issue_date && input.expiry_date && input.expiry_date.gregorian < input.issue_date.gregorian) {
+    return errorBody(400, 'VALIDATION_FAILED', [{ field: 'expiry_date', code: 'BEFORE_ISSUE_DATE' }]);
+  }
+  const now = new Date().toISOString();
+  return {
+    id,
+    employee_id: employeeId,
+    document_type: input.document_type,
+    number: input.number.toUpperCase(),
+    issue_date: input.issue_date ?? null,
+    expiry_date: input.expiry_date ?? null,
+    issue_place: input.issue_place ?? null,
+    created_at: created ?? now,
+    updated_at: now,
+  };
+}
+
+function toContract(employeeId: string, id: string, input: ContractInput, created?: string): Contract | Response {
+  if (input.contract_type === 'FIXED' && !input.end_date) {
+    return errorBody(400, 'VALIDATION_FAILED', [{ field: 'end_date', code: 'REQUIRED' }]);
+  }
+  const now = new Date().toISOString();
+  return {
+    id,
+    employee_id: employeeId,
+    contract_type: input.contract_type,
+    start_date: input.start_date,
+    end_date: input.end_date ?? null,
+    probation_end_date: input.probation_end_date ?? null,
+    weekly_hours: input.weekly_hours,
+    basic_salary: input.basic_salary,
+    housing_allowance: input.housing_allowance,
+    other_allowances: input.other_allowances,
+    total_salary: input.basic_salary + input.housing_allowance + input.other_allowances,
+    created_at: created ?? now,
+    updated_at: now,
+  };
+}
+
+function toOrgUnit(db: PeopleDb, base: OrgUnit | null, input: OrgUnitInput): OrgUnit | Response {
+  if (input.code && db.orgUnits.some((u) => u.code === input.code && u.id !== base?.id)) {
+    return errorBody(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
+  }
+  if (base && input.parent_id && unitAndBelow(db.orgUnits, base.id).has(input.parent_id)) {
+    return errorBody(400, 'VALIDATION_FAILED', [{ field: 'parent_id', code: 'CYCLE' }]);
+  }
+  const now = new Date().toISOString();
+  return {
+    id: base?.id ?? `0a100000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`,
+    code: input.code ?? null,
+    name_ar: input.name_ar,
+    name_en: input.name_en,
+    parent_id: input.parent_id ?? null,
+    active_employee_count: base?.active_employee_count ?? 0,
+    created_at: base?.created_at ?? now,
+    updated_at: now,
+  };
+}
+
+function toPosition(base: Position | null, input: PositionInput): Position {
+  const now = new Date().toISOString();
+  return {
+    id: base?.id ?? `0b100000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`,
+    title_ar: input.title_ar,
+    title_en: input.title_en,
+    ssco_code: input.ssco_code ?? null,
+    active_employee_count: base?.active_employee_count ?? 0,
+    created_at: base?.created_at ?? now,
+    updated_at: now,
+  };
+}
+
 export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHandler[] {
   const find = (id: unknown) => db.employees.find((e) => e.id === id);
   const notFound = () => errorBody(404, 'NOT_FOUND');
@@ -122,7 +205,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
       const legal = url.searchParams.get('legal_entity_id');
       const unitId = url.searchParams.get('org_unit_id');
-      const units = unitId ? unitAndBelow(unitId) : null;
+      const units = unitId ? unitAndBelow(db.orgUnits, unitId) : null;
       const status = url.searchParams.get('status');
       const matches = db.employees
         .filter(
@@ -138,7 +221,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
             (!status || e.status === status),
         )
         .sort((a, b) => a.employee_code.localeCompare(b.employee_code));
-      return HttpResponse.json(page(matches.map(summary), url));
+      return HttpResponse.json(page(matches.map((e) => summary(db, e)), url));
     }),
     http.post('*/v1/people/employees', async ({ request }) => {
       const created = applyInput(db, (await request.json()) as EmployeeInput, null, employeeId(db.employees.length + 1000));
@@ -173,14 +256,78 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     http.get('*/v1/people/employees/:id/documents', ({ params }) =>
       find(params.id) ? HttpResponse.json({ items: db.documents.get(String(params.id)) ?? [] }) : notFound(),
     ),
+    http.post('*/v1/people/employees/:id/documents', async ({ params, request }) => {
+      if (!find(params.id)) return notFound();
+      const doc = toDocument(String(params.id), `0d100000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`, (await request.json()) as IdentityDocumentInput);
+      if (doc instanceof Response) return doc;
+      db.documents.set(doc.employee_id, [...(db.documents.get(doc.employee_id) ?? []), doc]);
+      return HttpResponse.json(doc, { status: 201 });
+    }),
+    http.put('*/v1/people/employees/:id/documents/:documentId', async ({ params, request }) => {
+      const list = db.documents.get(String(params.id)) ?? [];
+      const base = list.find((d) => d.id === params.documentId);
+      if (!find(params.id) || !base) return notFound();
+      const doc = toDocument(base.employee_id, base.id, (await request.json()) as IdentityDocumentInput, base.created_at);
+      if (doc instanceof Response) return doc;
+      db.documents.set(base.employee_id, list.map((d) => (d.id === base.id ? doc : d)));
+      return HttpResponse.json(doc);
+    }),
+    http.delete('*/v1/people/employees/:id/documents/:documentId', ({ params }) => {
+      const list = db.documents.get(String(params.id)) ?? [];
+      if (!find(params.id) || !list.some((d) => d.id === params.documentId)) return notFound();
+      db.documents.set(String(params.id), list.filter((d) => d.id !== params.documentId));
+      return new HttpResponse(null, { status: 204 });
+    }),
     http.get('*/v1/people/employees/:id/contracts', ({ params }) =>
       find(params.id) ? HttpResponse.json({ items: db.contracts.get(String(params.id)) ?? [] }) : notFound(),
     ),
+    http.post('*/v1/people/employees/:id/contracts', async ({ params, request }) => {
+      if (!find(params.id)) return notFound();
+      const contract = toContract(String(params.id), `0f200000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`, (await request.json()) as ContractInput);
+      if (contract instanceof Response) return contract;
+      db.contracts.set(contract.employee_id, [contract, ...(db.contracts.get(contract.employee_id) ?? [])]);
+      return HttpResponse.json(contract, { status: 201 });
+    }),
+    http.put('*/v1/people/employees/:id/contracts/:contractId', async ({ params, request }) => {
+      const list = db.contracts.get(String(params.id)) ?? [];
+      const base = list.find((c) => c.id === params.contractId);
+      if (!find(params.id) || !base) return notFound();
+      const contract = toContract(base.employee_id, base.id, (await request.json()) as ContractInput, base.created_at);
+      if (contract instanceof Response) return contract;
+      db.contracts.set(base.employee_id, list.map((c) => (c.id === base.id ? contract : c)));
+      return HttpResponse.json(contract);
+    }),
     http.get('*/v1/people/employees/:id/events', ({ params }) =>
       find(params.id) ? HttpResponse.json({ items: db.events.get(String(params.id)) ?? [] }) : notFound(),
     ),
-    http.get('*/v1/people/org-units', () => HttpResponse.json({ items: MOCK_ORG_UNITS })),
-    http.get('*/v1/people/positions', () => HttpResponse.json({ items: MOCK_POSITIONS })),
+    http.get('*/v1/people/org-units', () => HttpResponse.json({ items: db.orgUnits })),
+    http.post('*/v1/people/org-units', async ({ request }) => {
+      const unit = toOrgUnit(db, null, (await request.json()) as OrgUnitInput);
+      if (unit instanceof Response) return unit;
+      db.orgUnits.push(unit);
+      return HttpResponse.json(unit, { status: 201 });
+    }),
+    http.put('*/v1/people/org-units/:unitId', async ({ params, request }) => {
+      const base = db.orgUnits.find((u) => u.id === params.unitId);
+      if (!base) return notFound();
+      const unit = toOrgUnit(db, base, (await request.json()) as OrgUnitInput);
+      if (unit instanceof Response) return unit;
+      db.orgUnits = db.orgUnits.map((u) => (u.id === base.id ? unit : u));
+      return HttpResponse.json(unit);
+    }),
+    http.get('*/v1/people/positions', () => HttpResponse.json({ items: db.positions })),
+    http.post('*/v1/people/positions', async ({ request }) => {
+      const position = toPosition(null, (await request.json()) as PositionInput);
+      db.positions.push(position);
+      return HttpResponse.json(position, { status: 201 });
+    }),
+    http.put('*/v1/people/positions/:positionId', async ({ params, request }) => {
+      const base = db.positions.find((p) => p.id === params.positionId);
+      if (!base) return notFound();
+      const position = toPosition(base, (await request.json()) as PositionInput);
+      db.positions = db.positions.map((p) => (p.id === base.id ? position : p));
+      return HttpResponse.json(position);
+    }),
     http.get('*/v1/people/documents/expiring', ({ request }) => {
       const url = new URL(request.url);
       const within = Number(url.searchParams.get('within_days') ?? 60);

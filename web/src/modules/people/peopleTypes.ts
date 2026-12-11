@@ -15,6 +15,11 @@ export type EmploymentEventType = Schemas['EmploymentEventType'];
 export type OrgUnit = Schemas['OrgUnit'];
 export type Position = Schemas['Position'];
 export type DeactivateInput = Schemas['DeactivateInput'];
+export type IdentityDocumentInput = Schemas['IdentityDocumentInput'];
+export type ContractInput = Schemas['ContractInput'];
+export type ContractType = Schemas['ContractType'];
+export type OrgUnitInput = Schemas['OrgUnitInput'];
+export type PositionInput = Schemas['PositionInput'];
 
 export const EMPLOYEE_STATUSES: readonly EmployeeStatus[] = ['ACTIVE', 'INACTIVE'];
 
