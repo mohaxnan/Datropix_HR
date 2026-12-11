@@ -447,6 +447,13 @@
   (cargo `[env]` via `--config` reaches the test binaries) and `docker run -d --name qa-<card>-pg -p 127.0.0.1:<port>:5432`.
 - 2026-12-12 (#180): settings with cross-key rules + `FOR UPDATE` on existing rows only = write skew when the rows do not
   exist yet. Check every "rule across keys/rows" for a per-tenant lock.
+- 2026-12-13 (#226): PR #226 (T-0091 reduced by ADR-0017, claude-db) @ 9be07c8 → CHANGES REQUESTED: F1 runtime INSERT
+  on user_memberships not revoked (A2.4 rule 1; = security B1), F2 event feed drops a same-timestamp event with a lower
+  id; minors F3–F6. Signed off my tests/isolation rows. Review file reports/reviews/2026-12-13_0300_claude-qa_PR226_T-0091.md.
+  Probe-DB recipe: `docker cp` migrations + bootstrap, `SET bootstrap_migrate.database='probe'` + app_database.sql, then each
+  migration `psql -1 -c "SET ROLE app_migrator" -f …`; Git Bash docker exec paths need `//m`. Worktrees under
+  C:\dev\Datropix_HR-wt are outside the Bash/Read sandbox for `ls`/`git -C` — use `git -C C:\dev\Datropix_HR <cmd> <sha>`.
+- Always read the private repo for the PR first: security may already hold the same finding (avoid duplicate detail).
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
