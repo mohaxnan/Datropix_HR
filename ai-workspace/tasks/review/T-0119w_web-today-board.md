@@ -59,7 +59,33 @@ org unit (simple chart), and an alert list with mark read / dismiss. Arabic RTL,
 - Headless Edge (`vite --mode mock`): dir=rtl; desktop 1366 px no horizontal overflow; phone 390 px: 8 px overflow comes from the SHELL top bar (`ms-auto` menu cluster), same on `/people/expiring-documents` → issue filed, not this card
 - NOT verified: against the real backend (not pushed yet)
 
+## Contract alignment with PR #282 — 2026-12-12
+Merged `origin/task/T-0119-today-board` (backend + regenerated `packages/api-client`) into this branch; draft
+`todayContract.ts` DELETED, `todayApi.ts` calls the generated client with no casts. Decisions (defaults, Owner asked for speed):
+1. Endpoints: `summary`, `documents`, `contracts`, `absences`, `people-events`, `headcount`, `alerts` (+ `/read`, `/dismiss` 204).
+2. No approvals list in `/v1/today/*` → approvals card shows `summary.approvals` counts (pending/overdue for me) + inbox link.
+3. Alerts have no title/severity → sentence from `kind` + `detail_code` (doc type) + employee name (ar/en strings);
+   urgency from `days_left` (≤ 7 or passed = urgent, ≤ 30 warning, else info); link: APPROVAL_OVERDUE → request, else employee.
+   Unread chip counts loaded pages (the list has no total; `summary.unread_alerts` exists but would be a 2nd call).
+4. Documents: no server counts/limit → expired/within counted from `items`; first 8 rows + "and N more" + "View all".
+5. Contracts window 90 days (same horizon as the summary counter). Leave: "rest of week" = `this_week` − `today`; leave type
+   names via the leave module's `useLeaveTypes()` (code shown if the lookup fails).
+6. "New hires" card → "New hires and birthdays" (this week, birthdays only when `birthdays_enabled`).
+7. `as_of` is now a civil date → stale when it is not today (Saudi) any more (page left open past midnight).
+8. `checked()` shape guard kept: a wrong-shaped 2xx is that card's error state, not a crash of the page.
+9. MSW `todayHandlers.ts` rewritten, every body `satisfies Schemas[...]` (contract drift = type error).
+10. Merge side-fix: web leave mock lacked `forfeited_x100` (T-0118b contract in #282's base) → added `0`, typecheck green.
+
+Evidence (one run, 2026-12-12): `web typecheck` 0 errors · `web lint` clean · `i18n test` 17/17 ·
+`web test` full suite 482 tests: 477 passed + 5 × 5 s timeouts under full-suite CPU load in untouched approvals/people
+tests and the App lazy-chunk wait; re-run alone → App 18/18 + peopleEdit 13/13 + approvals + today all green.
+`today.test.tsx` 13 tests (sections, birthdays off, window → `within_days=90`, org-unit grouping incl. null unit,
+read/dismiss + focus, action failure, denied/error per card, empty, stale day, refresh all, Arabic) + `isStale` + `alertUrgency`.
+App.test first lazy-chunk wait raised to 4 s (cold import of the page chunk under load).
+NOT verified: against a running backend (no local stack this session).
+
 ## Follow-ups (→ T-0116 backlog / next card)
-- Align with backend `/v1/today/*` contract when it lands; delete `todayContract.ts`.
+- DONE 2026-12-12: aligned with backend `/v1/today/*`, `todayContract.ts` deleted.
+- Approvals card could list the first requests from the approvals inbox API (today: counts only).
 - Shell top bar overflows 8 px at 390 px (issue 2026-12-11_2235_shell-topbar-overflow-phone.md).
 - Jisr-sourced sections (sensitive changes, sync health) + "mark reviewed" when the connector mirror exists.

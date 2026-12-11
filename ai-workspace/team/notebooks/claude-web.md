@@ -214,6 +214,10 @@
   Inline `style` with a custom prop needs `declare module 'react' { interface CSSProperties { '--x'?: string } }`.
   Run vitest via `npm --prefix web run test -- <path>` (npm exec runs from the main repo and picks up ALL worktrees).
   Full suite under load → 5 s timeouts in people/approvals tests; re-run those files alone before suspecting a change.
+- 2026-12-12: ALIGNED with real contract (PR #282 branch merged in). Draft file deleted; `todayApi.ts` = generated client +
+  `checked()` guard; MSW handlers use `satisfies Schemas[...]`. Contract has no approvals list, no alert title/severity
+  (UI builds text from `kind`), `as_of` is a civil date (stale = not today). Leave mock got `forfeited_x100` (T-0118b).
+  Lesson: when the backend stacks on another branch, merging it brings that branch's contract changes too → typecheck all mocks.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only, no card claimed).
