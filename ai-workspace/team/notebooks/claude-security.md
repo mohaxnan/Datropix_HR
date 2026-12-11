@@ -234,6 +234,13 @@
 - Lessons: (1) a reconciler that decides "did not happen" from a DB row must prove the DB was not restored since —
   absence of evidence on a restorable store is not evidence; (2) a time bound that starts at BEGIN does not bound
   the gap from intent to BEGIN — check the deadline inside the tx; (3) two outcome keys = two truths, use one key.
+- Rev 3 (qa delta D1–D5 @ c46b9b2): live path writes `aborted` only on a definite rollback (ROLLBACK acked before
+  COMMIT was sent, or COMMIT answered with ROLLBACK); timeout / lost connection / sync-rep cancel → no outcome,
+  reconciler decides. Replay = restore-only path (no intent, no `not_after`/epoch check, `platform_deletion_replay`)
+  and writes outcomes for open intents. Conflict remedy = new `deletion_id`. `db_epoch` seeded in its migration;
+  failover counts as a restore. Tests (h1)/(h2), (l) extended, (m)–(o).
+- Lesson: a lost connection during COMMIT is "unknown", never "failed" — with first-writer-wins, a wrong
+  early `aborted` is permanent; let the component that can read the truth decide.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
