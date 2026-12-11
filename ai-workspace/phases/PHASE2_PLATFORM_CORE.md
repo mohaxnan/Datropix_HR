@@ -5,6 +5,7 @@
 > Wave 1 cards: T-0090…T-0099 (tenancy, identity, access, audit, web auth/admin, SSO ADR) + T-0041 isolation suite.
 > Wave 2 (cards after wave 1 schema lands): secrets (KMS envelope; local dev key), jobs/outbox crate, files,
 > privacy center (PDPL), approvals engine (deliverable 9), custom role builder (late).
+> Wave 2 cards (2026-12-11): T-0109 secrets · T-0110 jobs/outbox · T-0111 files · T-0112 privacy center · T-0113 approvals.
 > Prerequisite: ADR-0002 (RLS strategy) ACCEPTED · deploy of Phase 2 waits for the Phase 1 gate (Owner exception to CONSTRAINTS #29, 2026-12-11)
 > Version 0.1 — 2026-12-07
 

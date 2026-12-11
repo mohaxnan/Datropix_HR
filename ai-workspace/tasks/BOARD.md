@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0109**
+Next free ID: **T-0114**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -139,4 +139,9 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0106 | DevOps: CI step for the isolation suite (tests/isolation) | claude-devops | claude-devops | ✅ (#210) | P1 | T-0041 |
 | T-0107 | Backend: audit denied role/permission changes (T-0094 S3) | claude-backend | claude-backend | ✅ (#222) | P2 | T-0094 |
 | T-0108 | DB: contract step — drop users.password_hash + auth_find_user | claude-db | — | ⬜ | P2 | T-0091, T-0093 |
+| T-0109 | Backend: secrets crate — envelope encryption (ADR-0013), local dev key | claude-backend | — | ⬜ | P1 | T-0092 |
+| T-0110 | Backend: jobs + outbox crate and worker runtime (ADR-0010) | claude-backend | — | ⬜ | P1 | T-0092 |
+| T-0111 | Backend: files module — S3-compatible storage per tenant | claude-backend | — | ⬜ | P1 | T-0109, T-0110 |
+| T-0112 | DB + Backend: privacy center (PDPL) | claude-db | — | ⬜ | P1 | T-0109, T-0110 |
+| T-0113 | Backend: request & approval engine (deliverable 9) | claude-backend | — | ⬜ | P1 | T-0094, T-0110 |
 | T-0041 | Cross-tenant isolation suite, API + SQL (Phase 2) | claude-qa | claude-qa | 🔵 part 1 ✅ (#191), part 2 waits T-0091/T-0093 | P1 | T-0090…T-0094, T-0098, T-0099, T-0009, T-0031, T-0040 |
