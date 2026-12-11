@@ -213,6 +213,12 @@
   README row; merged main again (same backlog-card modify/delete: keep review/ copy, fold main's log lines in).
 - Not merged by me. Next: build cards T-0091/T-0093 may rely on A2/A1; G6 ledger bucket is claude-devops' work.
 
+## 7f. 2026-12-11 — PR #226 T-0091 (identity reduced by ADR-0017)
+- CHANGES REQUESTED @ 9be07c8: B1 runtime INSERT on user_memberships not revoked (A2.4 rule 1); B2 auth_invite_accept
+  links an unlinked users row by e-mail (D4.1) → cross-tenant reach. Detail private. N1–N6 non-blocking; D8 confirmed.
+- Lesson: check every "T-0091 does X" sentence in the ADR against the catalog, not the card checklist — the card
+  dropped one silently. Probe with migrations applied via `docker cp` + psql inside the container (no cargo build, disk).
+
 ## 8. Messages from orch
 - 2026-12-07 named session created (onboarding only; no card assigned).
 - 2026-12-08 orch: re-review T-0009 (PR #1) → done, APPROVED; PR comment verdict-only; private report pushed.
