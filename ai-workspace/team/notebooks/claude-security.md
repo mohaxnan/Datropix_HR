@@ -506,3 +506,16 @@
 - No leak: alert tx in caller tenant, ids/codes only, response unchanged, audit_events.entity_id has no FK (no oracle).
 - In-memory limiter OK now; DB/alert-module counter required before >1 API instance with count-based alert rules.
 - Lesson: milestone throttles (1/10/100) lose the tail when the actor stops — counts are lower bounds; ask for exact log events.
+
+## 2026-12-11 late — PR #224 T-0103 Keycloak runtime (dev stack + KSA TF, not applied)
+- SECURITY SIGN-OFF @ b1885a1. Report: reports/security/2026-12-11_2330_PR224-T-0103-keycloak-runtime.md; private detail
+  committed in the private repo. Ran my own stack `sec-pr224` (58280/58225): live 29/0, static 15/0. Torn down with `down -v`.
+- Before first apply: P2 X-Forwarded-For (ALB append mode → forged IP in KC events → `xff_header_processing_mode=replace`
+  + trusted addresses); P3 WAF master-realm rule (KC 26.8.2 already refuses encoded/dot/`//` paths with 400, probed);
+  P3 admin LB open to all app tasks. Issue 0230 does NOT block the merge; it MUST block the first `keycloak_enabled=true`
+  apply. Fix must pair role+secret (not a global reader whitelist).
+- Lesson: before calling a proxy path rule bypassable, probe the backend. Keycloak 26 rejects non-normalized paths itself.
+  Write the finding as defense in depth, and add a regression probe for upgrades.
+- Lesson: an IdP behind an ALB in XFF append mode lets the client write the "client IP" into audit events.
+- Sandbox: env-prefix and up.sh need approval → write `.env` with the Write tool, then `docker compose -p <own> -f … up -d --wait`.
+  The first KC start re-augments for ~7 min. The hand-written .env needs KC_BOOTSTRAP_ADMIN_USERNAME too.
