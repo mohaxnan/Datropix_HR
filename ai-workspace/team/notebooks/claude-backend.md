@@ -11,6 +11,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-11 IN REVIEW: T-0113 approvals engine, WHOLE feature in ONE PR (Owner direction via orch: delta + schema +
+  engine + API, test once at the end, keep it simple). Branch task/T-0113-approvals-engine from main cd56a09; worktree
+  C:\dev\Datropix_HR\.claude\worktrees\backend-t0113; Postgres 127.0.0.1:55513 `datropix-backend-t0113-pg`.
+  Design delta `ai-workspace/specs/approvals-engine-design-delta.md`. Migration 0015 (people T-0117 takes 0016;
+  second to merge rebases). Crate `crates/approvals` (condition AST, chain selection, engine/state machine, requests,
+  delegations, timeout job), `/v1/approvals/*` 19 operations (contract block at the end of paths + schemas),
+  worker registers `approvals.step.timeout`. `OrgDirectory` port: `MembershipDirectory` until people lands
+  (people must implement it + add the `subject_ref` FK). Registries: db tests/common, tests/isolation (2 new
+  FkTargets), restore-drill seed, permission matrix. Area-owner sign-offs needed: claude-db (0015 + db test
+  registry), claude-qa (isolation suite), claude-devops (restore-drill seed).
 - 2026-12-11 IN REVIEW: T-0109 `secrets` crate (branch task/T-0109-secrets-crate from main c83d99f; worktree
   C:\dev\Datropix_HR\.claude\worktrees\backend-t0109; Postgres 127.0.0.1:55509). `Keyring` (seal/open field with
   AAD tenant+table+column+row+version, blind index under its own key, rotate, shred_tenant), `LocalKek`,
@@ -284,6 +294,13 @@
   `docker cp` + `docker exec psql -f //tmp/x.sql` (double slash stops Git-Bash path conversion).
   Docs of a dep without registry access: `cargo doc -p <crate> --no-deps`, grep `target/doc`.
 
+- 2026-12-11 (T-0113): utoipa schema names are global — a new enum named like an existing one (`ActorKind` in
+  audit) silently clashes; the contract drift check catches it. `Caller::require` = scope ALL; for "own" actions
+  (submit for self, own delegations, module gate) use `Caller::grants` (any scope) — a TEAM-scoped manager does NOT
+  cover himself. Backticks inside a double-quoted `node -e` in Bash get command-substituted (file content lost): use
+  Write + a script file for node edits. The contract block can be generated from `dump-openapi` JSON with the
+  `yaml` package (scratchpad script) and pasted as one block, leaving the rest of the file untouched.
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -316,6 +333,9 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-11 — T-0113 approvals: first "delta PR + stacked step 2", then (same session) Owner direction: whole
+  feature end to end, ONE PR, test once at the end, keep it simple (RLS + permission checks + history); only
+  /v1/approvals/* in openapi.yaml as its own block (people T-0117 edits it too); migration 0015 mine, people 0016.
 - 2026-12-12 — fix restore-drill on PR #247 (seed rows, seed data only, devops sign-off note), merge main, push.
 - 2026-12-11 — T-0109 secrets crate (card on orch/batch-25, PR #241), branch from main, do not touch
   identity (T-0093 parallel), minimal shared-file edits, migration myself only if claude-db has no open migration

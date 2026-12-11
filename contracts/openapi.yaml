@@ -738,6 +738,497 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  # --- approvals (T-0113): request types, chains, requests, decisions, delegations, history ---
+  /v1/approvals/chains/{chain_id}:
+    put:
+      tags:
+        - "approvals"
+      operationId: "updateApprovalChain"
+      parameters:
+        - name: "chain_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChainInput"
+        required: true
+      responses:
+        "200":
+          description: "The updated chain (version + 1)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chain"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/delegations:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listDelegations"
+      parameters:
+        - name: "limit"
+          in: "query"
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+            maximum: 200
+            minimum: 1
+        - name: "cursor"
+          in: "query"
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Delegations from or to you, newest first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DelegationPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - "approvals"
+      operationId: "createDelegation"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DelegationInput"
+        required: true
+      responses:
+        "201":
+          description: "The created delegation."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Delegation"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/delegations/{delegation_id}/revoke:
+    post:
+      tags:
+        - "approvals"
+      operationId: "revokeDelegation"
+      parameters:
+        - name: "delegation_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "The revoked delegation."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Delegation"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/history:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listApprovalHistory"
+      parameters:
+        - name: "actor_membership_id"
+          in: "query"
+          description: "Whose decisions; omit for your own. Anyone else needs `approvals.request.read`."
+          required: false
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "limit"
+          in: "query"
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+            maximum: 200
+            minimum: 1
+        - name: "cursor"
+          in: "query"
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "History rows written by one actor, newest first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/inbox:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listApprovalInbox"
+      parameters:
+        - name: "limit"
+          in: "query"
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+            maximum: 200
+            minimum: 1
+        - name: "cursor"
+          in: "query"
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Requests waiting for your decision, oldest first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listRequestTypes"
+      responses:
+        "200":
+          description: "Every request type of the company."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestTypePage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - "approvals"
+      operationId: "createRequestType"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestTypeInput"
+        required: true
+      responses:
+        "201":
+          description: "The created request type."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestType"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}:
+    put:
+      tags:
+        - "approvals"
+      operationId: "updateRequestType"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestTypeUpdate"
+        required: true
+      responses:
+        "200":
+          description: "The updated request type."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestType"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}/chains:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listApprovalChains"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "The chains of the request type, highest priority first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChainPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - "approvals"
+      operationId: "createApprovalChain"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChainInput"
+        required: true
+      responses:
+        "201":
+          description: "The created chain."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chain"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listMyRequests"
+      parameters:
+        - name: "limit"
+          in: "query"
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+            maximum: 200
+            minimum: 1
+        - name: "cursor"
+          in: "query"
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Your own requests, newest first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - "approvals"
+      operationId: "submitRequest"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitInput"
+        required: true
+      responses:
+        "201":
+          description: "The submitted request, waiting at step 1."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/{request_id}:
+    get:
+      tags:
+        - "approvals"
+      operationId: "getRequest"
+      parameters:
+        - name: "request_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "The request with its steps and full history."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestDetail"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/{request_id}/cancel:
+    post:
+      tags:
+        - "approvals"
+      operationId: "cancelRequest"
+      parameters:
+        - name: "request_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelInput"
+        required: true
+      responses:
+        "200":
+          description: "The cancelled request."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/{request_id}/decision:
+    post:
+      tags:
+        - "approvals"
+      operationId: "decideRequest"
+      parameters:
+        - name: "request_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecisionInput"
+        required: true
+      responses:
+        "200":
+          description: "The request after the decision."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/{request_id}/resubmit:
+    post:
+      tags:
+        - "approvals"
+      operationId: "resubmitRequest"
+      parameters:
+        - name: "request_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResubmitInput"
+        required: true
+      responses:
+        "200":
+          description: "The request in its new round, waiting at step 1."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     session:
@@ -1461,3 +1952,606 @@ components:
           description: Every company the user may switch to (this one included).
           items:
             $ref: "#/components/schemas/MembershipView"
+    # --- approvals (T-0113) ---
+    ApprovalRequest:
+      type: "object"
+      description: "A request (summary)."
+      required:
+        - "id"
+        - "request_type_id"
+        - "request_type_code"
+        - "requester_membership_id"
+        - "subject_ref"
+        - "entity_ref"
+        - "facts"
+        - "status"
+        - "round"
+        - "chain_id"
+        - "chain_version"
+        - "current_step"
+        - "assignee_membership_id"
+        - "assignee_role_code"
+        - "activation"
+        - "step_due_at"
+        - "submitted_at"
+        - "decided_at"
+      properties:
+        activation:
+          type: "integer"
+          format: "int32"
+          description: "Send it back with a decision (stale-decision guard)."
+        assignee_membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        assignee_role_code:
+          type:
+            - "string"
+            - "null"
+        chain_id:
+          type: "string"
+          format: "uuid"
+        chain_version:
+          type: "integer"
+          format: "int32"
+        current_step:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          description: "The active step (1-based) while IN_APPROVAL."
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        entity_ref:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        facts:
+          type: "object"
+        id:
+          type: "string"
+          format: "uuid"
+        request_type_code:
+          type: "string"
+        request_type_id:
+          type: "string"
+          format: "uuid"
+        requester_membership_id:
+          type: "string"
+          format: "uuid"
+        round:
+          type: "integer"
+          format: "int32"
+        status:
+          $ref: "#/components/schemas/RequestStatus"
+        step_due_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        subject_ref:
+          type: "string"
+          format: "uuid"
+        submitted_at:
+          $ref: "#/components/schemas/Timestamp"
+    CancelInput:
+      type: "object"
+      properties:
+        comment:
+          type:
+            - "string"
+            - "null"
+          description: "Up to 2000 characters."
+      additionalProperties: false
+    Chain:
+      type: "object"
+      required:
+        - "id"
+        - "request_type_id"
+        - "name"
+        - "priority"
+        - "condition"
+        - "steps"
+        - "active"
+        - "version"
+        - "created_at"
+        - "updated_at"
+      properties:
+        active:
+          type: "boolean"
+        condition:
+          type:
+            - "object"
+            - "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        id:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        priority:
+          type: "integer"
+          format: "int32"
+        request_type_id:
+          type: "string"
+          format: "uuid"
+        steps:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StepSpec"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        version:
+          type: "integer"
+          format: "int32"
+          description: "+1 on every change."
+    ChainInput:
+      type: "object"
+      description: "A chain (create and full replace)."
+      required:
+        - "name"
+        - "priority"
+        - "steps"
+        - "active"
+      properties:
+        active:
+          type: "boolean"
+        condition:
+          type:
+            - "object"
+            - "null"
+          description: "Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback)."
+        name:
+          type: "string"
+          description: "1–200 characters."
+        priority:
+          type: "integer"
+          format: "int32"
+          description: "0–10000; higher wins; unique among the active chains of the type."
+        steps:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StepSpec"
+          description: "1–20 ordered steps."
+      additionalProperties: false
+    ChainPage:
+      type: "object"
+      description: "The chains of one request type (bounded: always one page), highest priority first."
+      required:
+        - "items"
+        - "page"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Chain"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    Decision:
+      type: "string"
+      description: "A step decision."
+      enum:
+        - "APPROVE"
+        - "REJECT"
+        - "RETURN"
+    DecisionInput:
+      type: "object"
+      required:
+        - "decision"
+        - "activation"
+      properties:
+        activation:
+          type: "integer"
+          format: "int32"
+          description: "The request's `activation` the decider saw; a different current value → 409."
+        comment:
+          type:
+            - "string"
+            - "null"
+          description: "Up to 2000 characters."
+        decision:
+          $ref: "#/components/schemas/Decision"
+      additionalProperties: false
+    Delegation:
+      type: "object"
+      required:
+        - "id"
+        - "from_membership_id"
+        - "to_membership_id"
+        - "request_type_id"
+        - "starts_on"
+        - "ends_on"
+        - "revoked_at"
+        - "created_by_membership_id"
+        - "created_at"
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        created_by_membership_id:
+          type: "string"
+          format: "uuid"
+        ends_on:
+          $ref: "#/components/schemas/CivilDate"
+        from_membership_id:
+          type: "string"
+          format: "uuid"
+        id:
+          type: "string"
+          format: "uuid"
+        request_type_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        revoked_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+        to_membership_id:
+          type: "string"
+          format: "uuid"
+    DelegationInput:
+      type: "object"
+      required:
+        - "to_membership_id"
+        - "starts_on"
+        - "ends_on"
+      properties:
+        ends_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: "Inclusive; at most 366 days after `starts_on`."
+        from_membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "Whose approvals are delegated; omit for yourself (anyone else needs
+
+            `approvals.delegation.manage`)."
+        request_type_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "Omit for every request type."
+        starts_on:
+          $ref: "#/components/schemas/CivilDate"
+        to_membership_id:
+          type: "string"
+          format: "uuid"
+      additionalProperties: false
+    DelegationPage:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Delegation"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    HistoryEntry:
+      type: "object"
+      description: "One history row."
+      required:
+        - "id"
+        - "request_id"
+        - "round"
+        - "step"
+        - "event"
+        - "actor_membership_id"
+        - "on_behalf_of_membership_id"
+        - "to_membership_id"
+        - "to_role_code"
+        - "reason"
+        - "comment"
+        - "occurred_at"
+      properties:
+        actor_membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "Null = the system (a timeout)."
+        comment:
+          type:
+            - "string"
+            - "null"
+        event:
+          $ref: "#/components/schemas/HistoryEvent"
+        id:
+          type: "string"
+          format: "uuid"
+        occurred_at:
+          $ref: "#/components/schemas/Timestamp"
+        on_behalf_of_membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        reason:
+          type:
+            - "string"
+            - "null"
+        request_id:
+          type: "string"
+          format: "uuid"
+        round:
+          type: "integer"
+          format: "int32"
+        step:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+        to_membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        to_role_code:
+          type:
+            - "string"
+            - "null"
+    HistoryEvent:
+      type: "string"
+      enum:
+        - "SUBMIT"
+        - "RESUBMIT"
+        - "APPROVE"
+        - "REJECT"
+        - "RETURN"
+        - "DELEGATE"
+        - "SKIP"
+        - "ESCALATE"
+        - "CANCEL"
+    HistoryPage:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/HistoryEntry"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    OnTimeout:
+      type: "string"
+      description: "What happens when a step stays undecided for `sla_days`."
+      enum:
+        - "ESCALATE"
+        - "AUTO_SKIP"
+        - "DELEGATE"
+    RequestDetail:
+      type: "object"
+      description: "A request with its steps snapshot and full history (oldest first)."
+      required:
+        - "request"
+        - "steps"
+        - "history"
+      properties:
+        history:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/HistoryEntry"
+        request:
+          $ref: "#/components/schemas/ApprovalRequest"
+        steps:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StepSpec"
+    RequestPage:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ApprovalRequest"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    RequestStatus:
+      type: "string"
+      enum:
+        - "IN_APPROVAL"
+        - "APPROVED"
+        - "REJECTED"
+        - "RETURNED"
+        - "CANCELLED"
+    RequestType:
+      type: "object"
+      required:
+        - "id"
+        - "code"
+        - "name_ar"
+        - "name_en"
+        - "module"
+        - "enabled"
+        - "submit_mode"
+        - "created_at"
+        - "updated_at"
+      properties:
+        code:
+          type: "string"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        enabled:
+          type: "boolean"
+        id:
+          type: "string"
+          format: "uuid"
+        module:
+          type:
+            - "string"
+            - "null"
+        name_ar:
+          type: "string"
+        name_en:
+          type: "string"
+        submit_mode:
+          $ref: "#/components/schemas/SubmitMode"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    RequestTypeInput:
+      type: "object"
+      description: "A new request type."
+      required:
+        - "code"
+        - "name_ar"
+        - "name_en"
+        - "enabled"
+        - "submit_mode"
+      properties:
+        code:
+          type: "string"
+          description: "`^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes."
+        enabled:
+          type: "boolean"
+        module:
+          type:
+            - "string"
+            - "null"
+          description: "Owning module of a built-in type (`leave`, `loans` …); omit for a company-defined type."
+        name_ar:
+          type: "string"
+          description: "1–200 characters."
+        name_en:
+          type: "string"
+          description: "1–200 characters."
+        submit_mode:
+          $ref: "#/components/schemas/SubmitMode"
+      additionalProperties: false
+    RequestTypePage:
+      type: "object"
+      description: "Every request type of the company (a bounded configuration list: always one page)."
+      required:
+        - "items"
+        - "page"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/RequestType"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    RequestTypeUpdate:
+      type: "object"
+      description: "The editable fields of a request type (full replace)."
+      required:
+        - "name_ar"
+        - "name_en"
+        - "enabled"
+        - "submit_mode"
+      properties:
+        enabled:
+          type: "boolean"
+        name_ar:
+          type: "string"
+        name_en:
+          type: "string"
+        submit_mode:
+          $ref: "#/components/schemas/SubmitMode"
+      additionalProperties: false
+    ResubmitInput:
+      type: "object"
+      properties:
+        comment:
+          type:
+            - "string"
+            - "null"
+          description: "Up to 2000 characters."
+        facts:
+          type:
+            - "object"
+            - "null"
+          description: "New facts; omit to keep the current ones."
+      additionalProperties: false
+    StepActor:
+      type: "string"
+      description: "Who decides a step."
+      enum:
+        - "PERSON"
+        - "ROLE"
+        - "DIRECT_MANAGER"
+        - "DEPARTMENT_HEAD"
+    StepSpec:
+      type: "object"
+      description: "One step of a chain (stored as JSON in the chain and copied into each request at submit)."
+      required:
+        - "actor"
+        - "sla_days"
+        - "on_timeout"
+      properties:
+        actor:
+          $ref: "#/components/schemas/StepActor"
+        manager_level:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          description: "DIRECT_MANAGER only, 1–3."
+          minimum: 0
+        membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "PERSON only."
+        on_timeout:
+          $ref: "#/components/schemas/OnTimeout"
+        role_code:
+          type:
+            - "string"
+            - "null"
+          description: "ROLE only, e.g. `hr_admin`."
+        sla_days:
+          type: "integer"
+          format: "int32"
+          description: "0 = no timeout; calendar days, at most 90."
+          minimum: 0
+      additionalProperties: false
+    SubmitInput:
+      type: "object"
+      description: "A new request."
+      required:
+        - "request_type_code"
+      properties:
+        entity_ref:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "The owning module's record (e.g. a leave request)."
+        facts:
+          type:
+            - "object"
+            - "null"
+          description: "Flat condition facts: text (≤ 200 chars), integers (money in halalas), booleans. No names."
+        request_type_code:
+          type: "string"
+        subject_ref:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "The person the request is about; omit for yourself."
+      additionalProperties: false
+    SubmitMode:
+      type: "string"
+      description: "Who may submit requests of a type."
+      enum:
+        - "SELF"
+        - "ON_BEHALF"
+        - "BOTH"

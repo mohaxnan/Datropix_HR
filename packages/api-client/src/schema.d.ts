@@ -151,6 +151,214 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/chains/{chain_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateApprovalChain"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/delegations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listDelegations"];
+        put?: never;
+        post: operations["createDelegation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/delegations/{delegation_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revokeDelegation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listApprovalHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listApprovalInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listRequestTypes"];
+        put?: never;
+        post: operations["createRequestType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateRequestType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/chains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listApprovalChains"];
+        put?: never;
+        post: operations["createApprovalChain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMyRequests"];
+        put?: never;
+        post: operations["submitRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/{request_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/{request_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/{request_id}/resubmit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resubmitRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/audit/events": {
         parameters: {
             query?: never;
@@ -437,6 +645,44 @@ export interface components {
          * @enum {string}
          */
         ActorKind: "USER" | "SYSTEM" | "PLATFORM";
+        /** @description A request (summary). */
+        ApprovalRequest: {
+            /**
+             * Format: int32
+             * @description Send it back with a decision (stale-decision guard).
+             */
+            activation: number;
+            /** Format: uuid */
+            assignee_membership_id: string | null;
+            assignee_role_code: string | null;
+            /** Format: uuid */
+            chain_id: string;
+            /** Format: int32 */
+            chain_version: number;
+            /**
+             * Format: int32
+             * @description The active step (1-based) while IN_APPROVAL.
+             */
+            current_step: number | null;
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            entity_ref: string | null;
+            facts: Record<string, never>;
+            /** Format: uuid */
+            id: string;
+            request_type_code: string;
+            /** Format: uuid */
+            request_type_id: string;
+            /** Format: uuid */
+            requester_membership_id: string;
+            /** Format: int32 */
+            round: number;
+            status: components["schemas"]["RequestStatus"];
+            step_due_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            subject_ref: string;
+            submitted_at: components["schemas"]["Timestamp"];
+        };
         AuditEventPage: {
             items: components["schemas"]["AuditEventView"][];
             page: components["schemas"]["PageInfo"];
@@ -496,6 +742,49 @@ export interface components {
              */
             tenant_id?: string | null;
         };
+        CancelInput: {
+            /** @description Up to 2000 characters. */
+            comment?: string | null;
+        };
+        Chain: {
+            active: boolean;
+            condition: Record<string, never> | null;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int32 */
+            priority: number;
+            /** Format: uuid */
+            request_type_id: string;
+            steps: components["schemas"]["StepSpec"][];
+            updated_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description +1 on every change.
+             */
+            version: number;
+        };
+        /** @description A chain (create and full replace). */
+        ChainInput: {
+            active: boolean;
+            /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). */
+            condition?: Record<string, never> | null;
+            /** @description 1–200 characters. */
+            name: string;
+            /**
+             * Format: int32
+             * @description 0–10000; higher wins; unique among the active chains of the type.
+             */
+            priority: number;
+            /** @description 1–20 ordered steps. */
+            steps: components["schemas"]["StepSpec"][];
+        };
+        /** @description The chains of one request type (bounded: always one page), highest priority first. */
+        ChainPage: {
+            items: components["schemas"]["Chain"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /**
          * Format: date
          * @description Gregorian calendar date, YYYY-MM-DD, no time or zone.
@@ -518,6 +807,59 @@ export interface components {
         };
         CompanySettingsUpdate: {
             changes: components["schemas"]["SettingChange"][];
+        };
+        /**
+         * @description A step decision.
+         * @enum {string}
+         */
+        Decision: "APPROVE" | "REJECT" | "RETURN";
+        DecisionInput: {
+            /**
+             * Format: int32
+             * @description The request's `activation` the decider saw; a different current value → 409.
+             */
+            activation: number;
+            /** @description Up to 2000 characters. */
+            comment?: string | null;
+            decision: components["schemas"]["Decision"];
+        };
+        Delegation: {
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            created_by_membership_id: string;
+            ends_on: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            from_membership_id: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            request_type_id: string | null;
+            revoked_at: components["schemas"]["Timestamp"] | null;
+            starts_on: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            to_membership_id: string;
+        };
+        DelegationInput: {
+            /** @description Inclusive; at most 366 days after `starts_on`. */
+            ends_on: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description Whose approvals are delegated; omit for yourself (anyone else needs
+             *     `approvals.delegation.manage`).
+             */
+            from_membership_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Omit for every request type.
+             */
+            request_type_id?: string | null;
+            starts_on: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            to_membership_id: string;
+        };
+        DelegationPage: {
+            items: components["schemas"]["Delegation"][];
+            page: components["schemas"]["PageInfo"];
         };
         ErrorBody: {
             /** @description Stable machine code; the UI translates it (ADR-0005 rule 8). */
@@ -575,6 +917,37 @@ export interface components {
          * @example 1448-09-23
          */
         HijriDate: string;
+        /** @description One history row. */
+        HistoryEntry: {
+            /**
+             * Format: uuid
+             * @description Null = the system (a timeout).
+             */
+            actor_membership_id: string | null;
+            comment: string | null;
+            event: components["schemas"]["HistoryEvent"];
+            /** Format: uuid */
+            id: string;
+            occurred_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            on_behalf_of_membership_id: string | null;
+            reason: string | null;
+            /** Format: uuid */
+            request_id: string;
+            /** Format: int32 */
+            round: number;
+            /** Format: int32 */
+            step: number | null;
+            /** Format: uuid */
+            to_membership_id: string | null;
+            to_role_code: string | null;
+        };
+        /** @enum {string} */
+        HistoryEvent: "SUBMIT" | "RESUBMIT" | "APPROVE" | "REJECT" | "RETURN" | "DELEGATE" | "SKIP" | "ESCALATE" | "CANCEL";
+        HistoryPage: {
+            items: components["schemas"]["HistoryEntry"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /** @description A legal entity (establishment) of the company. */
         LegalEntity: {
             address_additional_no: string | null;
@@ -698,6 +1071,11 @@ export interface components {
          * @example 150050
          */
         Money: number;
+        /**
+         * @description What happens when a step stays undecided for `sla_days`.
+         * @enum {string}
+         */
+        OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE";
         /** @description The `page` object of every list response. */
         PageInfo: {
             /** @description True if another page exists after this one. */
@@ -722,6 +1100,61 @@ export interface components {
             calendar_source: components["schemas"]["CalendarSource"];
             gregorian: components["schemas"]["CivilDate"];
             hijri: null | components["schemas"]["HijriDate"];
+        };
+        /** @description A request with its steps snapshot and full history (oldest first). */
+        RequestDetail: {
+            history: components["schemas"]["HistoryEntry"][];
+            request: components["schemas"]["ApprovalRequest"];
+            steps: components["schemas"]["StepSpec"][];
+        };
+        RequestPage: {
+            items: components["schemas"]["ApprovalRequest"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        RequestStatus: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+        RequestType: {
+            code: string;
+            created_at: components["schemas"]["Timestamp"];
+            enabled: boolean;
+            /** Format: uuid */
+            id: string;
+            module: string | null;
+            name_ar: string;
+            name_en: string;
+            submit_mode: components["schemas"]["SubmitMode"];
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description A new request type. */
+        RequestTypeInput: {
+            /** @description `^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes. */
+            code: string;
+            enabled: boolean;
+            /** @description Owning module of a built-in type (`leave`, `loans` …); omit for a company-defined type. */
+            module?: string | null;
+            /** @description 1–200 characters. */
+            name_ar: string;
+            /** @description 1–200 characters. */
+            name_en: string;
+            submit_mode: components["schemas"]["SubmitMode"];
+        };
+        /** @description Every request type of the company (a bounded configuration list: always one page). */
+        RequestTypePage: {
+            items: components["schemas"]["RequestType"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description The editable fields of a request type (full replace). */
+        RequestTypeUpdate: {
+            enabled: boolean;
+            name_ar: string;
+            name_en: string;
+            submit_mode: components["schemas"]["SubmitMode"];
+        };
+        ResubmitInput: {
+            /** @description Up to 2000 characters. */
+            comment?: string | null;
+            /** @description New facts; omit to keep the current ones. */
+            facts?: Record<string, never> | null;
         };
         /** @description One role held by a membership. */
         RoleAssignment: {
@@ -818,6 +1251,54 @@ export interface components {
             value: unknown;
             value_type: components["schemas"]["ValueType"];
         };
+        /**
+         * @description Who decides a step.
+         * @enum {string}
+         */
+        StepActor: "PERSON" | "ROLE" | "DIRECT_MANAGER" | "DEPARTMENT_HEAD";
+        /** @description One step of a chain (stored as JSON in the chain and copied into each request at submit). */
+        StepSpec: {
+            actor: components["schemas"]["StepActor"];
+            /**
+             * Format: int32
+             * @description DIRECT_MANAGER only, 1–3.
+             */
+            manager_level?: number | null;
+            /**
+             * Format: uuid
+             * @description PERSON only.
+             */
+            membership_id?: string | null;
+            on_timeout: components["schemas"]["OnTimeout"];
+            /** @description ROLE only, e.g. `hr_admin`. */
+            role_code?: string | null;
+            /**
+             * Format: int32
+             * @description 0 = no timeout; calendar days, at most 90.
+             */
+            sla_days: number;
+        };
+        /** @description A new request. */
+        SubmitInput: {
+            /**
+             * Format: uuid
+             * @description The owning module's record (e.g. a leave request).
+             */
+            entity_ref?: string | null;
+            /** @description Flat condition facts: text (≤ 200 chars), integers (money in halalas), booleans. No names. */
+            facts?: Record<string, never> | null;
+            request_type_code: string;
+            /**
+             * Format: uuid
+             * @description The person the request is about; omit for yourself.
+             */
+            subject_ref?: string | null;
+        };
+        /**
+         * @description Who may submit requests of a type.
+         * @enum {string}
+         */
+        SubmitMode: "SELF" | "ON_BEHALF" | "BOTH";
         SwitchRequest: {
             /**
              * Format: uuid
@@ -1057,6 +1538,575 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateApprovalChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainInput"];
+            };
+        };
+        responses: {
+            /** @description The updated chain (version + 1). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listDelegations: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Delegations from or to you, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DelegationPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createDelegation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DelegationInput"];
+            };
+        };
+        responses: {
+            /** @description The created delegation. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Delegation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeDelegation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                delegation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revoked delegation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Delegation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listApprovalHistory: {
+        parameters: {
+            query?: {
+                /** @description Whose decisions; omit for your own. Anyone else needs `approvals.request.read`. */
+                actor_membership_id?: string;
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description History rows written by one actor, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listApprovalInbox: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests waiting for your decision, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listRequestTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every request type of the company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestTypePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createRequestType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestTypeInput"];
+            };
+        };
+        responses: {
+            /** @description The created request type. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateRequestType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestTypeUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated request type. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listApprovalChains: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chains of the request type, highest priority first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createApprovalChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainInput"];
+            };
+        };
+        responses: {
+            /** @description The created chain. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your own requests, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitInput"];
+            };
+        };
+        responses: {
+            /** @description The submitted request, waiting at step 1. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request with its steps and full history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestDetail"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelInput"];
+            };
+        };
+        responses: {
+            /** @description The cancelled request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The request after the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resubmitRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResubmitInput"];
+            };
+        };
+        responses: {
+            /** @description The request in its new round, waiting at step 1. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

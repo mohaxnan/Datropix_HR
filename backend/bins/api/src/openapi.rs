@@ -42,7 +42,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "tenancy", description = "Company profile, legal entities, settings and feature flags."),
         (name = "audit", description = "The append-only audit log."),
         (name = "access", description = "Roles, permissions, role assignments and the company's users."),
-        (name = "auth", description = "Sign-in through Keycloak, the session, company switch and sign-out.")
+        (name = "auth", description = "Sign-in through Keycloak, the session, company switch and sign-out."),
+        (name = "approvals", description = "Request types, approval chains, requests, decisions, delegations and approval history.")
     ),
     modifiers(&SecuritySchemes)
 )]

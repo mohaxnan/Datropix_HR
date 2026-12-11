@@ -26,7 +26,44 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 17] = [
+pub const TENANT_TABLES: [TenantTable; 22] = [
+    // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
+    // from the user id so the fixture can run once per runtime role in the same tenant.
+    TenantTable {
+        name: "approval_chains",
+        insert: "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                 VALUES ($1, 'fixture_chain_' || replace($2::text, '-', '_'), 'نوع', 'type') RETURNING tenant_id, id) \
+                 INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps) \
+                 SELECT tenant_id, id, 'chain', 0, '[{\"actor\": \"ROLE\"}]' FROM t",
+    },
+    TenantTable {
+        name: "approval_delegations",
+        insert: "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, ends_on, \
+                 created_by_membership_id) VALUES ($1, $3, $3, '2026-12-01', '2026-12-31', $3)",
+    },
+    TenantTable {
+        name: "approval_history",
+        insert: "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                 VALUES ($1, 'fixture_hist_' || replace($2::text, '-', '_'), 'نوع', 'type') RETURNING tenant_id, id), \
+                 r AS (INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                 chain_id, chain_version, steps, current_step, assignee_role_code) \
+                 SELECT tenant_id, id, $3, $3, gen_random_uuid(), 1, '[]', 1, 'owner' FROM t RETURNING tenant_id, id) \
+                 INSERT INTO approval_history (tenant_id, request_id, round, event, actor_membership_id) \
+                 SELECT tenant_id, id, 1, 'SUBMIT', $3 FROM r",
+    },
+    TenantTable {
+        name: "approval_request_types",
+        insert: "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                 VALUES ($1, 'fixture_' || replace($2::text, '-', '_'), 'نوع', 'type')",
+    },
+    TenantTable {
+        name: "approval_requests",
+        insert: "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                 VALUES ($1, 'fixture_req_' || replace($2::text, '-', '_'), 'نوع', 'type') RETURNING tenant_id, id) \
+                 INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                 chain_id, chain_version, steps, current_step, assignee_role_code) \
+                 SELECT tenant_id, id, $3, $3, gen_random_uuid(), 1, '[]', 1, 'owner' FROM t",
+    },
     TenantTable {
         name: "audit_events",
         insert: "INSERT INTO audit_events (tenant_id, actor_kind, actor_user_id, actor_membership_id, action, entity_type) \
@@ -304,6 +341,19 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // exactly one seeded row.
         "INSERT INTO job_external_actions (tenant_id, action_request_id, attempt, job_id) \
          SELECT tenant_id, gen_random_uuid(), 1, id FROM jobs WHERE tenant_id = $1",
+        // T-0113 approvals: one type, and one chain / request / history row / delegation on it.
+        "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) VALUES ($1, 'seed.leave', 'إجازة', 'Leave')",
+        "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps) \
+         SELECT $1, id, 'Seed chain', 0, '[{\"actor\": \"ROLE\", \"role_code\": \"owner\", \"sla_days\": 0, \"on_timeout\": \"ESCALATE\"}]' \
+         FROM approval_request_types WHERE tenant_id = $1",
+        "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, chain_id, \
+         chain_version, steps, current_step, assignee_role_code) \
+         SELECT $1, t.id, $3, $3, c.id, 1, c.steps, 1, 'owner' FROM approval_request_types t \
+         JOIN approval_chains c ON c.tenant_id = t.tenant_id AND c.request_type_id = t.id WHERE t.tenant_id = $1",
+        "INSERT INTO approval_history (tenant_id, request_id, round, step, event, actor_membership_id) \
+         SELECT $1, id, 1, 1, 'SUBMIT', $3 FROM approval_requests WHERE tenant_id = $1",
+        "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, ends_on, \
+         created_by_membership_id) VALUES ($1, $3, $3, '2026-12-01', '2026-12-31', $3)",
     ] {
         sqlx::query(statement)
             .bind(tenant)

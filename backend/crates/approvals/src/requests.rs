@@ -1,0 +1,1038 @@
+//! Requests: submit, decide, cancel, resubmit, the inbox and the history (spec §5, §6, §12; design
+//! delta D5, D7, D8). Every transition locks the request row, writes an append-only history row
+//! and an audit event in the same transaction; terminal decisions publish their outbox event there.
+
+use access::{Caller, Principal, Subject, Target};
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{DateTime, Utc};
+use db::TenantTx;
+use kernel::{AppError, PageInfo, PageRequest, Timestamp};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::chain::StepSpec;
+use crate::condition::{Facts, validate_facts};
+use crate::config::{RequestType, candidate, chains_of, find_type_by_code};
+use crate::engine::{self, Assignee, History, Parties, RequestRow, Resolution, request_columns};
+use crate::{
+    Approvals, REQUEST_CANCEL_ANY, REQUEST_READ, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF,
+    conflict, cursor, field_error, query_failed, saudi_date,
+};
+
+pub const REQUEST_SUBMITTED: Action = Action::new("approvals.request.submit");
+pub const REQUEST_DECIDED: Action = Action::new("approvals.request.decide");
+pub const REQUEST_CANCELLED_ACTION: Action = Action::new("approvals.request.cancel");
+pub const REQUEST_RESUBMITTED: Action = Action::new("approvals.request.resubmit");
+const ENTITY_TYPE: &str = "approval_request";
+const MAX_COMMENT: usize = 2000;
+
+macro_rules! history_columns {
+    () => {
+        "id, request_id, round, step, event, actor_membership_id, on_behalf_of_membership_id, \
+         to_membership_id, to_role_code, reason, comment, occurred_at"
+    };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RequestStatus {
+    InApproval,
+    Approved,
+    Rejected,
+    /// Sent back to the requester to edit and resubmit.
+    Returned,
+    Cancelled,
+}
+
+impl RequestStatus {
+    pub(crate) fn db_value(self) -> &'static str {
+        match self {
+            RequestStatus::InApproval => "IN_APPROVAL",
+            RequestStatus::Approved => "APPROVED",
+            RequestStatus::Rejected => "REJECTED",
+            RequestStatus::Returned => "RETURNED",
+            RequestStatus::Cancelled => "CANCELLED",
+        }
+    }
+
+    pub(crate) fn from_db(value: &str) -> Self {
+        match value {
+            "APPROVED" => RequestStatus::Approved,
+            "REJECTED" => RequestStatus::Rejected,
+            "RETURNED" => RequestStatus::Returned,
+            "CANCELLED" => RequestStatus::Cancelled,
+            _ => RequestStatus::InApproval,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum HistoryEvent {
+    Submit,
+    Resubmit,
+    Approve,
+    Reject,
+    Return,
+    Delegate,
+    Skip,
+    Escalate,
+    Cancel,
+}
+
+impl HistoryEvent {
+    pub(crate) fn db_value(self) -> &'static str {
+        match self {
+            HistoryEvent::Submit => "SUBMIT",
+            HistoryEvent::Resubmit => "RESUBMIT",
+            HistoryEvent::Approve => "APPROVE",
+            HistoryEvent::Reject => "REJECT",
+            HistoryEvent::Return => "RETURN",
+            HistoryEvent::Delegate => "DELEGATE",
+            HistoryEvent::Skip => "SKIP",
+            HistoryEvent::Escalate => "ESCALATE",
+            HistoryEvent::Cancel => "CANCEL",
+        }
+    }
+
+    fn from_db(value: &str) -> Self {
+        match value {
+            "SUBMIT" => HistoryEvent::Submit,
+            "RESUBMIT" => HistoryEvent::Resubmit,
+            "APPROVE" => HistoryEvent::Approve,
+            "REJECT" => HistoryEvent::Reject,
+            "RETURN" => HistoryEvent::Return,
+            "DELEGATE" => HistoryEvent::Delegate,
+            "SKIP" => HistoryEvent::Skip,
+            "ESCALATE" => HistoryEvent::Escalate,
+            _ => HistoryEvent::Cancel,
+        }
+    }
+}
+
+/// A step decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Decision {
+    Approve,
+    Reject,
+    /// Back to the requester for changes.
+    Return,
+}
+
+/// A new request.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SubmitInput {
+    pub request_type_code: String,
+    /// The person the request is about; omit for yourself.
+    pub subject_ref: Option<Uuid>,
+    /// The owning module's record (e.g. a leave request).
+    pub entity_ref: Option<Uuid>,
+    /// Flat condition facts: text (≤ 200 chars), integers (money in halalas), booleans. No names.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    pub facts: Option<Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DecisionInput {
+    pub decision: Decision,
+    /// The request's `activation` the decider saw; a different current value → 409.
+    pub activation: i32,
+    /// Up to 2000 characters.
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CancelInput {
+    /// Up to 2000 characters.
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ResubmitInput {
+    /// New facts; omit to keep the current ones.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    pub facts: Option<Value>,
+    /// Up to 2000 characters.
+    pub comment: Option<String>,
+}
+
+/// A request (summary).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ApprovalRequest {
+    pub id: Uuid,
+    pub request_type_id: Uuid,
+    pub request_type_code: String,
+    pub requester_membership_id: Uuid,
+    pub subject_ref: Uuid,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub entity_ref: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub facts: Value,
+    pub status: RequestStatus,
+    pub round: i32,
+    pub chain_id: Uuid,
+    pub chain_version: i32,
+    /// The active step (1-based) while IN_APPROVAL.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub current_step: Option<i32>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub assignee_membership_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub assignee_role_code: Option<String>,
+    /// Send it back with a decision (stale-decision guard).
+    pub activation: i32,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub step_due_at: Option<Timestamp>,
+    pub submitted_at: Timestamp,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub decided_at: Option<Timestamp>,
+}
+
+/// One history row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct HistoryEntry {
+    pub id: Uuid,
+    pub request_id: Uuid,
+    pub round: i32,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub step: Option<i32>,
+    pub event: HistoryEvent,
+    /// Null = the system (a timeout).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub actor_membership_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub on_behalf_of_membership_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub to_membership_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub to_role_code: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reason: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub comment: Option<String>,
+    pub occurred_at: Timestamp,
+}
+
+/// A request with its steps snapshot and full history (oldest first).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequestDetail {
+    pub request: ApprovalRequest,
+    pub steps: Vec<StepSpec>,
+    pub history: Vec<HistoryEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequestPage {
+    pub items: Vec<ApprovalRequest>,
+    pub page: PageInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct HistoryPage {
+    pub items: Vec<HistoryEntry>,
+    pub page: PageInfo,
+}
+
+// --- submit ---------------------------------------------------------------------------------------
+
+/// Submit for yourself (`approvals.request.submit`) or for another person in your scope
+/// (`approvals.request.submit_on_behalf`). Selects the chain, snapshots its steps, activates step 1.
+pub async fn submit(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &SubmitInput,
+) -> Result<ApprovalRequest, AppError> {
+    let me = caller.principal.membership_id;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let own_subject = engine.org.subject_of_membership(&mut tx, me).await?;
+    let on_behalf = input
+        .subject_ref
+        .is_some_and(|subject| Some(subject) != own_subject);
+    let subject_ref = if on_behalf {
+        let subject_ref = input.subject_ref.ok_or_else(AppError::internal)?;
+        let subject = engine.org.subject(&mut tx, subject_ref).await?;
+        // Permission first; an unknown subject is then a field error (no hint before the check).
+        caller.grants(&mut tx, REQUEST_SUBMIT_ON_BEHALF).await?;
+        let subject = subject
+            .ok_or_else(|| AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")]))?;
+        caller
+            .require_for(&mut tx, REQUEST_SUBMIT_ON_BEHALF, &Target::Subject(subject))
+            .await?;
+        subject_ref
+    } else {
+        // For yourself: holding the permission at any scope is enough (a TEAM-scoped manager
+        // submits his own leave too).
+        caller.grants(&mut tx, REQUEST_SUBMIT).await?;
+        own_subject
+            .ok_or_else(|| AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")]))?
+    };
+    let request_type = submittable_type(&mut tx, &input.request_type_code, on_behalf).await?;
+    let facts = facts_of(input.facts.as_ref())?;
+    let subject = engine.org.subject(&mut tx, subject_ref).await?;
+    let subject_membership = subject.as_ref().and_then(|subject| subject.membership_id);
+    let (chain_id, chain_version, steps) =
+        select(engine, &mut tx, &request_type, subject_ref, &facts).await?;
+    let parties = engine::parties(engine, &mut tx, me, subject_ref, subject_membership).await?;
+    let first = steps.first().ok_or_else(AppError::internal)?;
+    let resolution = engine::resolve(engine, &mut tx, &parties, first).await?;
+    let now = engine.now();
+    let due = engine::due_at(first, now);
+    let (member, role) = engine::split(&resolution.assignee);
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+         subject_membership_id, entity_ref, facts, chain_id, chain_version, steps, current_step, \
+         assignee_membership_id, assignee_role_code, step_due_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12, $13) RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request_type.id)
+    .bind(me)
+    .bind(subject_ref)
+    .bind(subject_membership)
+    .bind(input.entity_ref)
+    .bind(Value::Object(facts))
+    .bind(chain_id)
+    .bind(chain_version)
+    .bind(steps_json(&steps)?)
+    .bind(member)
+    .bind(role)
+    .bind(due)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("insert request"))?;
+    engine::insert_history(
+        &mut tx,
+        history(id, 1, Some(1), HistoryEvent::Submit, Some(me), None),
+    )
+    .await?;
+    engine::after_activation(&mut tx, id, 1, 1, 1, &resolution, due).await?;
+    record(&mut tx, caller, meta, REQUEST_SUBMITTED, id, json!({
+        "request_type_code": request_type.code, "chain_id": chain_id, "chain_version": chain_version,
+        "on_behalf": on_behalf,
+    }))
+    .await?;
+    let created = engine::load(&mut tx, id, false)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(to_api(&created))
+}
+
+/// The type by code: unknown or disabled → 422; the submit mode must allow this kind of submit.
+async fn submittable_type(
+    tx: &mut TenantTx,
+    code: &str,
+    on_behalf: bool,
+) -> Result<RequestType, AppError> {
+    let request_type = find_type_by_code(tx, code)
+        .await?
+        .filter(|request_type| request_type.enabled)
+        .ok_or_else(|| AppError::validation(vec![field_error("request_type_code", "NOT_FOUND")]))?;
+    let allowed = if on_behalf {
+        request_type.submit_mode.allows_on_behalf()
+    } else {
+        request_type.submit_mode.allows_self()
+    };
+    if !allowed {
+        return Err(AppError::validation(vec![field_error(
+            "subject_ref",
+            "SUBMIT_MODE_NOT_ALLOWED",
+        )]));
+    }
+    Ok(request_type)
+}
+
+/// Selects the chain for these facts (design delta D3) and returns its id, version and steps.
+async fn select(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request_type: &RequestType,
+    subject_ref: Uuid,
+    facts: &Facts,
+) -> Result<(Uuid, i32, Vec<StepSpec>), AppError> {
+    let chains = chains_of(tx, request_type.id).await?;
+    let candidates: Vec<_> = chains.iter().map(candidate).collect();
+    let employee = engine.org.facts(tx, subject_ref).await?;
+    let chosen = crate::chain::select_chain(&candidates, facts, &employee).ok_or_else(|| {
+        AppError::validation(vec![field_error("request_type_code", "NO_MATCHING_CHAIN")])
+    })?;
+    let chain = chains
+        .into_iter()
+        .find(|chain| chain.id == chosen.id)
+        .ok_or_else(AppError::internal)?;
+    Ok((chain.id, chain.version, chain.steps))
+}
+
+// --- decide / cancel / resubmit -------------------------------------------------------------------
+
+/// APPROVE / REJECT / RETURN the active step. Only the step's assignee, a member of its role pool
+/// (with a scope covering the subject) or an active delegate of the assigned person may decide;
+/// the requester and the subject never can (spec §6).
+pub async fn decide(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &DecisionInput,
+) -> Result<ApprovalRequest, AppError> {
+    let comment = comment_of(input.comment.as_deref())?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let request = engine::load(&mut tx, id, true)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let now = engine.now();
+    let on_behalf_of = authority(engine, &mut tx, &request, &caller.principal, now)
+        .await?
+        .ok_or_else(|| AppError::from(access::AccessDenied))?;
+    if request.status != RequestStatus::InApproval {
+        return Err(conflict(
+            "This request is no longer waiting for a decision.",
+        ));
+    }
+    if request.activation != input.activation {
+        return Err(conflict(
+            "This request changed since you opened it. Reload it.",
+        ));
+    }
+    let event = match input.decision {
+        Decision::Approve => HistoryEvent::Approve,
+        Decision::Reject => HistoryEvent::Reject,
+        Decision::Return => HistoryEvent::Return,
+    };
+    let mut row = history(
+        id,
+        request.round,
+        request.current_step,
+        event,
+        Some(caller.principal.membership_id),
+        comment,
+    );
+    row.on_behalf_of = on_behalf_of;
+    engine::insert_history(&mut tx, row).await?;
+    match input.decision {
+        Decision::Approve => engine::advance(engine, &mut tx, &request, now).await?,
+        Decision::Reject => engine::finish(&mut tx, &request, RequestStatus::Rejected, now).await?,
+        Decision::Return => engine::finish(&mut tx, &request, RequestStatus::Returned, now).await?,
+    }
+    record(
+        &mut tx,
+        caller,
+        meta,
+        REQUEST_DECIDED,
+        id,
+        json!({
+            "decision": event.db_value(), "round": request.round, "step": request.current_step,
+            "on_behalf_of_membership_id": on_behalf_of,
+        }),
+    )
+    .await?;
+    let after = engine::load(&mut tx, id, false)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(to_api(&after))
+}
+
+/// The requester cancels an IN_APPROVAL or RETURNED request; HR with
+/// `approvals.request.cancel_any` (scope covering the subject) cancels anyone's.
+pub async fn cancel(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &CancelInput,
+) -> Result<ApprovalRequest, AppError> {
+    let comment = comment_of(input.comment.as_deref())?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let request = engine::load(&mut tx, id, true)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if request.requester != caller.principal.membership_id {
+        let target = subject_target(engine, &mut tx, &request).await?;
+        caller
+            .require_for(&mut tx, REQUEST_CANCEL_ANY, &target)
+            .await?;
+    }
+    if !matches!(
+        request.status,
+        RequestStatus::InApproval | RequestStatus::Returned
+    ) {
+        return Err(conflict("This request can no longer be cancelled."));
+    }
+    engine::insert_history(
+        &mut tx,
+        history(
+            id,
+            request.round,
+            request.current_step,
+            HistoryEvent::Cancel,
+            Some(caller.principal.membership_id),
+            comment,
+        ),
+    )
+    .await?;
+    engine::finish(&mut tx, &request, RequestStatus::Cancelled, engine.now()).await?;
+    record(
+        &mut tx,
+        caller,
+        meta,
+        REQUEST_CANCELLED_ACTION,
+        id,
+        json!({"round": request.round}),
+    )
+    .await?;
+    let after = engine::load(&mut tx, id, false)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(to_api(&after))
+}
+
+/// The requester resubmits a RETURNED request: a new round, the chain selected again for the
+/// (possibly edited) facts, a new steps snapshot. Earlier rounds' history stays (spec §12).
+pub async fn resubmit(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &ResubmitInput,
+) -> Result<ApprovalRequest, AppError> {
+    let comment = comment_of(input.comment.as_deref())?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let request = engine::load(&mut tx, id, true)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if request.requester != caller.principal.membership_id {
+        return Err(access::AccessDenied.into());
+    }
+    if request.status != RequestStatus::Returned {
+        return Err(conflict("Only a returned request can be resubmitted."));
+    }
+    let facts = match &input.facts {
+        Some(facts) => facts_of(Some(facts))?,
+        None => request.facts.clone(),
+    };
+    let request_type = crate::config::find_type(&mut tx, request.request_type_id)
+        .await?
+        .filter(|request_type| request_type.enabled)
+        .ok_or_else(|| AppError::validation(vec![field_error("request_type_code", "NOT_FOUND")]))?;
+    let (chain_id, chain_version, steps) =
+        select(engine, &mut tx, &request_type, request.subject_ref, &facts).await?;
+    let parties = engine::parties(
+        engine,
+        &mut tx,
+        request.requester,
+        request.subject_ref,
+        request.subject_membership,
+    )
+    .await?;
+    let first = steps.first().ok_or_else(AppError::internal)?;
+    let resolution: Resolution = engine::resolve(engine, &mut tx, &parties, first).await?;
+    let now = engine.now();
+    let due = engine::due_at(first, now);
+    let (member, role) = engine::split(&resolution.assignee);
+    let row = sqlx::query(
+        "UPDATE approval_requests SET status = 'IN_APPROVAL', round = round + 1, facts = $3, chain_id = $4, \
+         chain_version = $5, steps = $6, current_step = 1, assignee_membership_id = $7, assignee_role_code = $8, \
+         activation = activation + 1, step_due_at = $9, submitted_at = $10, decided_at = NULL \
+         WHERE tenant_id = $1 AND id = $2 RETURNING round, activation",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(Value::Object(facts))
+    .bind(chain_id)
+    .bind(chain_version)
+    .bind(steps_json(&steps)?)
+    .bind(member)
+    .bind(role)
+    .bind(due)
+    .bind(now)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("resubmit request"))?;
+    let round: i32 = row.try_get("round").map_err(query_failed("read round"))?;
+    let activation: i32 = row
+        .try_get("activation")
+        .map_err(query_failed("read activation"))?;
+    engine::insert_history(
+        &mut tx,
+        history(
+            id,
+            round,
+            Some(1),
+            HistoryEvent::Resubmit,
+            Some(caller.principal.membership_id),
+            comment,
+        ),
+    )
+    .await?;
+    engine::after_activation(&mut tx, id, round, 1, activation, &resolution, due).await?;
+    record(
+        &mut tx,
+        caller,
+        meta,
+        REQUEST_RESUBMITTED,
+        id,
+        json!({
+            "round": round, "chain_id": chain_id, "chain_version": chain_version,
+        }),
+    )
+    .await?;
+    let after = engine::load(&mut tx, id, false)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(to_api(&after))
+}
+
+// --- reads ----------------------------------------------------------------------------------------
+
+/// The request with steps and full history. Visible to the requester, the subject, anyone who
+/// decided on it or may decide it now, and HR with `approvals.request.read` covering the subject.
+pub async fn get(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    id: Uuid,
+) -> Result<RequestDetail, AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let request = engine::load(&mut tx, id, false)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let me = caller.principal.membership_id;
+    let involved = request.requester == me
+        || request.subject_membership == Some(me)
+        || acted_on(&mut tx, id, me).await?
+        || authority(engine, &mut tx, &request, &caller.principal, engine.now())
+            .await?
+            .is_some();
+    if !involved {
+        let target = subject_target(engine, &mut tx, &request).await?;
+        caller.require_for(&mut tx, REQUEST_READ, &target).await?;
+    }
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        history_columns!(),
+        " FROM approval_history WHERE tenant_id = $1 AND request_id = $2 ORDER BY occurred_at, id"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("read history"))?;
+    tx.commit().await?;
+    let history = rows.iter().map(to_entry).collect::<Result<Vec<_>, _>>()?;
+    Ok(RequestDetail {
+        steps: request.steps.clone(),
+        request: to_api(&request),
+        history,
+    })
+}
+
+/// The caller's own requests, newest first.
+pub async fn list_mine(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    page: &PageRequest,
+) -> Result<RequestPage, AppError> {
+    let after = page.cursor.as_deref().map(cursor::decode).transpose()?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        request_columns!(),
+        " FROM approval_requests r JOIN approval_request_types t \
+            ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+          WHERE r.tenant_id = $1 AND r.requester_membership_id = $2 \
+            AND ($3::timestamptz IS NULL OR (r.created_at, r.id) < ($3, $4)) \
+          ORDER BY r.created_at DESC, r.id DESC LIMIT $5"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(caller.principal.membership_id)
+    .bind(after.map(|(at, _)| at))
+    .bind(after.map(|(_, id)| id))
+    .bind(i64::from(page.limit) + 1)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list my requests"))?;
+    tx.commit().await?;
+    request_page(&rows, page.limit)
+}
+
+/// Requests waiting for the caller: assigned to him, to someone who delegated to him today, or to a
+/// role he holds — never his own or about himself. Oldest first.
+pub async fn inbox(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    page: &PageRequest,
+) -> Result<RequestPage, AppError> {
+    let after = page.cursor.as_deref().map(cursor::decode).transpose()?;
+    let today = saudi_date(engine.now());
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        request_columns!(),
+        " FROM approval_requests r JOIN approval_request_types t \
+            ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+          WHERE r.tenant_id = $1 AND r.status = 'IN_APPROVAL' \
+            AND r.requester_membership_id <> $2 AND r.subject_membership_id IS DISTINCT FROM $2 \
+            AND (r.assignee_membership_id = $2 \
+                 OR r.assignee_membership_id IN (SELECT d.from_membership_id FROM approval_delegations d \
+                      WHERE d.tenant_id = $1 AND d.to_membership_id = $2 AND d.revoked_at IS NULL \
+                        AND d.starts_on <= $6 AND d.ends_on >= $6 \
+                        AND (d.request_type_id IS NULL OR d.request_type_id = r.request_type_id)) \
+                 OR r.assignee_role_code IN (SELECT mr.role_code FROM membership_roles mr \
+                      WHERE mr.tenant_id = $1 AND mr.membership_id = $2)) \
+            AND ($3::timestamptz IS NULL OR (r.created_at, r.id) > ($3, $4)) \
+          ORDER BY r.created_at, r.id LIMIT $5"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(caller.principal.membership_id)
+    .bind(after.map(|(at, _)| at))
+    .bind(after.map(|(_, id)| id))
+    .bind(i64::from(page.limit) + 1)
+    .bind(today)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list inbox"))?;
+    tx.commit().await?;
+    request_page(&rows, page.limit)
+}
+
+/// Every history row an actor wrote, newest first (spec §12 "history per actor"). Your own: no
+/// permission needed; anyone else's: `approvals.request.read` for the whole company.
+pub async fn history_by_actor(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    actor: Option<Uuid>,
+    page: &PageRequest,
+) -> Result<HistoryPage, AppError> {
+    let after = page.cursor.as_deref().map(cursor::decode).transpose()?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let actor = actor.unwrap_or(caller.principal.membership_id);
+    if actor != caller.principal.membership_id {
+        caller.require(&mut tx, REQUEST_READ).await?;
+    }
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        history_columns!(),
+        " FROM approval_history WHERE tenant_id = $1 AND actor_membership_id = $2 \
+            AND ($3::timestamptz IS NULL OR (occurred_at, id) < ($3, $4)) \
+          ORDER BY occurred_at DESC, id DESC LIMIT $5"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(actor)
+    .bind(after.map(|(at, _)| at))
+    .bind(after.map(|(_, id)| id))
+    .bind(i64::from(page.limit) + 1)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list history by actor"))?;
+    tx.commit().await?;
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let has_more = rows.len() > limit;
+    let items = rows
+        .iter()
+        .take(limit)
+        .map(to_entry)
+        .collect::<Result<Vec<_>, _>>()?;
+    let last = items
+        .last()
+        .map(|entry| (entry.occurred_at.as_datetime(), entry.id));
+    Ok(HistoryPage {
+        page: cursor::page_info(has_more, last)?,
+        items,
+    })
+}
+
+// --- helpers --------------------------------------------------------------------------------------
+
+/// May `principal` decide the active step now? `Some(None)` = as the assignee / role member,
+/// `Some(Some(x))` = as x's delegate, `None` = no. The requester and the subject never may.
+async fn authority(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    principal: &Principal,
+    now: DateTime<Utc>,
+) -> Result<Option<Option<Uuid>>, AppError> {
+    let me = principal.membership_id;
+    let parties = Parties {
+        requester: request.requester,
+        subject_ref: request.subject_ref,
+        subject_membership: request.subject_membership,
+        managers: Vec::new(),
+    };
+    if request.status != RequestStatus::InApproval || parties.is_excluded(me) {
+        return Ok(None);
+    }
+    match &request.assignee {
+        Some(Assignee::Member(assigned)) if *assigned == me => Ok(Some(None)),
+        Some(Assignee::Member(assigned)) => {
+            let delegated = engine::delegation_covers(
+                tx,
+                *assigned,
+                me,
+                request.request_type_id,
+                saudi_date(now),
+            )
+            .await?;
+            Ok(delegated.then_some(Some(*assigned)))
+        }
+        Some(Assignee::Role(code)) => {
+            let subject = engine.org.subject(tx, request.subject_ref).await?;
+            let holds = holds_role_for(tx, me, code, subject.as_ref()).await?;
+            Ok(holds.then_some(None))
+        }
+        None => Ok(None),
+    }
+}
+
+/// Does `member` hold `role_code` with a scope covering the subject (ALL, the subject's legal
+/// entity, or TEAM when he is in the subject's manager chain)?
+async fn holds_role_for(
+    tx: &mut TenantTx,
+    member: Uuid,
+    role_code: &str,
+    subject: Option<&Subject>,
+) -> Result<bool, AppError> {
+    let legal_entity = subject.and_then(|subject| subject.legal_entity_id);
+    let is_manager = subject.is_some_and(|subject| subject.managers.contains(&member));
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM membership_roles mr JOIN user_memberships m \
+           ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id AND m.status = 'active' \
+         WHERE mr.tenant_id = $1 AND mr.membership_id = $2 AND mr.role_code = $3 \
+           AND (mr.scope = 'ALL' OR (mr.scope = 'LEGAL_ENTITY' AND mr.scope_legal_entity_id = $4) \
+                OR (mr.scope = 'TEAM' AND $5)))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(member)
+    .bind(role_code)
+    .bind(legal_entity)
+    .bind(is_manager)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check role holder"))
+}
+
+async fn acted_on(tx: &mut TenantTx, request_id: Uuid, member: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM approval_history WHERE tenant_id = $1 AND request_id = $2 \
+           AND (actor_membership_id = $3 OR on_behalf_of_membership_id = $3 OR to_membership_id = $3))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request_id)
+    .bind(member)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check history actor"))
+}
+
+async fn subject_target(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+) -> Result<Target, AppError> {
+    let subject = engine
+        .org
+        .subject(tx, request.subject_ref)
+        .await?
+        .unwrap_or(Subject {
+            membership_id: request.subject_membership,
+            legal_entity_id: None,
+            org_units: Vec::new(),
+            managers: Vec::new(),
+        });
+    Ok(Target::Subject(subject))
+}
+
+fn facts_of(value: Option<&Value>) -> Result<Facts, AppError> {
+    let facts = match value {
+        None | Some(Value::Null) => Facts::new(),
+        Some(Value::Object(facts)) => facts.clone(),
+        Some(_) => {
+            return Err(AppError::validation(vec![field_error(
+                "facts",
+                "INVALID_VALUE",
+            )]));
+        }
+    };
+    validate_facts(&facts)?;
+    Ok(facts)
+}
+
+fn comment_of(comment: Option<&str>) -> Result<Option<String>, AppError> {
+    let comment = comment.map(str::trim).filter(|comment| !comment.is_empty());
+    if comment.is_some_and(|comment| comment.chars().count() > MAX_COMMENT) {
+        return Err(AppError::validation(vec![field_error(
+            "comment", "TOO_LONG",
+        )]));
+    }
+    Ok(comment.map(str::to_owned))
+}
+
+fn steps_json(steps: &[StepSpec]) -> Result<Value, AppError> {
+    serde_json::to_value(steps).map_err(|_| AppError::internal())
+}
+
+fn history(
+    request_id: Uuid,
+    round: i32,
+    step: Option<i32>,
+    event: HistoryEvent,
+    actor: Option<Uuid>,
+    comment: Option<String>,
+) -> History {
+    History {
+        request_id,
+        round,
+        step,
+        event,
+        actor,
+        on_behalf_of: None,
+        to: None,
+        reason: None,
+        comment,
+    }
+}
+
+async fn record(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    action: Action,
+    id: Uuid,
+    after: Value,
+) -> Result<(), AppError> {
+    audit::record(
+        tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action,
+            entity_type: ENTITY_TYPE,
+            entity_id: Some(id),
+            before: None,
+            after: Some(after),
+        },
+    )
+    .await
+    .map(|_| ())
+}
+
+fn request_page(rows: &[sqlx::postgres::PgRow], limit: u32) -> Result<RequestPage, AppError> {
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let has_more = rows.len() > limit;
+    let requests = rows
+        .iter()
+        .take(limit)
+        .map(engine::to_row)
+        .collect::<Result<Vec<_>, _>>()?;
+    let last = requests
+        .last()
+        .map(|request| (request.created_at, request.id));
+    Ok(RequestPage {
+        items: requests.iter().map(to_api).collect(),
+        page: cursor::page_info(has_more, last)?,
+    })
+}
+
+pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
+    let (member, role) = request
+        .assignee
+        .as_ref()
+        .map(engine::split)
+        .unwrap_or((None, None));
+    ApprovalRequest {
+        id: request.id,
+        request_type_id: request.request_type_id,
+        request_type_code: request.type_code.clone(),
+        requester_membership_id: request.requester,
+        subject_ref: request.subject_ref,
+        entity_ref: request.entity_ref,
+        facts: Value::Object(request.facts.clone()),
+        status: request.status,
+        round: request.round,
+        chain_id: request.chain_id,
+        chain_version: request.chain_version,
+        current_step: request.current_step,
+        assignee_membership_id: member,
+        assignee_role_code: role,
+        activation: request.activation,
+        step_due_at: request.step_due_at.map(Timestamp::from),
+        submitted_at: Timestamp::from(request.submitted_at),
+        decided_at: request.decided_at.map(Timestamp::from),
+    }
+}
+
+fn to_entry(row: &sqlx::postgres::PgRow) -> Result<HistoryEntry, AppError> {
+    let read = || -> Result<HistoryEntry, sqlx::Error> {
+        let event: String = row.try_get("event")?;
+        let occurred_at: DateTime<Utc> = row.try_get("occurred_at")?;
+        Ok(HistoryEntry {
+            id: row.try_get("id")?,
+            request_id: row.try_get("request_id")?,
+            round: row.try_get("round")?,
+            step: row.try_get("step")?,
+            event: HistoryEvent::from_db(&event),
+            actor_membership_id: row.try_get("actor_membership_id")?,
+            on_behalf_of_membership_id: row.try_get("on_behalf_of_membership_id")?,
+            to_membership_id: row.try_get("to_membership_id")?,
+            to_role_code: row.try_get("to_role_code")?,
+            reason: row.try_get("reason")?,
+            comment: row.try_get("comment")?,
+            occurred_at: Timestamp::from(occurred_at),
+        })
+    };
+    read().map_err(query_failed("read history row"))
+}

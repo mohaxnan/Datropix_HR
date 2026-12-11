@@ -8,6 +8,7 @@
 //! - at runtime, a matched route that is not in the document answers 500 and logs an error
 //!   ([`finish`]), so any test that calls it fails.
 
+pub mod approvals;
 pub mod audit;
 pub mod auth;
 pub mod health;
@@ -57,6 +58,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     access::PERMISSIONS,
     ::tenancy::PERMISSIONS,
     ::audit::PERMISSIONS,
+    ::approvals::PERMISSIONS,
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -89,6 +91,28 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::get_session))
         .routes(routes!(auth::switch_company))
         .routes(routes!(auth::logout))
+        .routes(routes!(
+            approvals::list_request_types,
+            approvals::create_request_type
+        ))
+        .routes(routes!(approvals::update_request_type))
+        .routes(routes!(approvals::list_chains, approvals::create_chain))
+        .routes(routes!(approvals::update_chain))
+        .routes(routes!(
+            approvals::list_my_requests,
+            approvals::submit_request
+        ))
+        .routes(routes!(approvals::get_request))
+        .routes(routes!(approvals::decide_request))
+        .routes(routes!(approvals::cancel_request))
+        .routes(routes!(approvals::resubmit_request))
+        .routes(routes!(approvals::list_inbox))
+        .routes(routes!(approvals::list_history))
+        .routes(routes!(
+            approvals::list_delegations,
+            approvals::create_delegation
+        ))
+        .routes(routes!(approvals::revoke_delegation))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

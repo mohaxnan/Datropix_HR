@@ -1,0 +1,271 @@
+//! Chain steps and chain selection (spec §3, §5; design delta D3).
+//!
+//! Selection rule: among the ACTIVE chains of a request type, the one with the highest priority
+//! whose condition matches; a chain without a condition matches everything (the fallback). Active
+//! priorities are unique per type (DB index), so there is never a tie.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::condition::{Condition, Facts};
+use crate::field_error;
+use kernel::AppError;
+
+pub const MAX_STEPS: usize = 20;
+pub const MAX_SLA_DAYS: u16 = 90;
+pub const MAX_MANAGER_LEVEL: u8 = 3;
+
+/// Who decides a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StepActor {
+    /// One named member (`membership_id`).
+    Person,
+    /// Any member holding the role (`role_code`) whose scope covers the subject.
+    Role,
+    /// The subject's line manager at `manager_level` (1 = direct manager).
+    DirectManager,
+    /// The head of the subject's department.
+    DepartmentHead,
+}
+
+/// What happens when a step stays undecided for `sla_days`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OnTimeout {
+    /// Reassign up: the next manager, then HR_ADMIN, then OWNER.
+    Escalate,
+    /// Skip the step (system decision); the last step skipped approves the request.
+    AutoSkip,
+    /// Reassign to the assignee's active delegate; without one, escalate.
+    Delegate,
+}
+
+/// One step of a chain (stored as JSON in the chain and copied into each request at submit).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct StepSpec {
+    pub actor: StepActor,
+    /// PERSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub membership_id: Option<Uuid>,
+    /// ROLE only, e.g. `hr_admin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role_code: Option<String>,
+    /// DIRECT_MANAGER only, 1–3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manager_level: Option<u8>,
+    /// 0 = no timeout; calendar days, at most 90.
+    pub sla_days: u16,
+    pub on_timeout: OnTimeout,
+}
+
+/// Structural checks of a chain's steps (references are checked against the database by the
+/// configuration service). Field errors name `steps[i].<field>`.
+pub fn validate_steps(steps: &[StepSpec]) -> Result<(), AppError> {
+    let mut problems = Vec::new();
+    if steps.is_empty() || steps.len() > MAX_STEPS {
+        problems.push(field_error("steps", "INVALID_LENGTH"));
+    }
+    for (i, step) in steps.iter().enumerate() {
+        let at = |field: &str| format!("steps[{i}].{field}");
+        let (person, role, level) = (
+            step.membership_id.is_some(),
+            step.role_code.is_some(),
+            step.manager_level.is_some(),
+        );
+        let shape_ok = match step.actor {
+            StepActor::Person => person && !role && !level,
+            StepActor::Role => role && !person && !level,
+            StepActor::DirectManager => level && !person && !role,
+            StepActor::DepartmentHead => !person && !role && !level,
+        };
+        if !shape_ok {
+            problems.push(field_error(at("actor"), "FIELDS_DO_NOT_MATCH_ACTOR"));
+        }
+        if let Some(level) = step.manager_level
+            && !(1..=MAX_MANAGER_LEVEL).contains(&level)
+        {
+            problems.push(field_error(at("manager_level"), "OUT_OF_RANGE"));
+        }
+        if let Some(code) = &step.role_code
+            && !is_role_code(code)
+        {
+            problems.push(field_error(at("role_code"), "INVALID_VALUE"));
+        }
+        if step.sla_days > MAX_SLA_DAYS {
+            problems.push(field_error(at("sla_days"), "OUT_OF_RANGE"));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+/// `^[a-z][a-z0-9_.]{0,62}$` (roles.code).
+pub fn is_role_code(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 63
+        && bytes[0].is_ascii_lowercase()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'.')
+}
+
+/// A chain as selection sees it.
+#[derive(Debug, Clone)]
+pub struct ChainCandidate {
+    pub id: Uuid,
+    pub priority: i32,
+    pub active: bool,
+    pub condition: Option<Condition>,
+}
+
+/// The highest-priority active chain whose condition matches (no condition = always matches).
+pub fn select_chain<'a>(
+    chains: &'a [ChainCandidate],
+    request: &Facts,
+    employee: &Facts,
+) -> Option<&'a ChainCandidate> {
+    chains
+        .iter()
+        .filter(|chain| chain.active)
+        .filter(|chain| {
+            chain
+                .condition
+                .as_ref()
+                .is_none_or(|condition| condition.matches(request, employee))
+        })
+        .max_by_key(|chain| chain.priority)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn chain(priority: i32, active: bool, condition: Option<serde_json::Value>) -> ChainCandidate {
+        ChainCandidate {
+            id: Uuid::now_v7(),
+            priority,
+            active,
+            condition: condition.map(|value| Condition::parse(&value).unwrap()),
+        }
+    }
+
+    fn facts(value: serde_json::Value) -> Facts {
+        value.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn selection_priority_conditions_inactive_and_fallback() {
+        let big = json!({"field": "request.amount_halalas", "op": "gte", "value": 1_000_000});
+        let mid = json!({"field": "request.amount_halalas", "op": "gte", "value": 100_000});
+        let fallback = chain(0, true, None);
+        let chains = vec![
+            fallback.clone(),
+            chain(10, true, Some(mid)),
+            chain(20, true, Some(big.clone())),
+            chain(99, false, Some(big)),
+        ];
+        let pick = |amount: i64| {
+            select_chain(
+                &chains,
+                &facts(json!({"amount_halalas": amount})),
+                &Facts::new(),
+            )
+            .map(|chain| chain.priority)
+        };
+        // Highest-priority matching chain wins; the inactive priority-99 chain is ignored.
+        assert_eq!(pick(5_000_000), Some(20));
+        assert_eq!(pick(200_000), Some(10));
+        // Nothing specific matches → the fallback (no condition).
+        assert_eq!(pick(1), Some(0));
+        // Without a fallback and without a match → none.
+        assert!(
+            select_chain(
+                &chains[1..],
+                &facts(json!({"amount_halalas": 1})),
+                &Facts::new()
+            )
+            .is_none()
+        );
+        // No chains at all → none.
+        assert!(select_chain(&[], &Facts::new(), &Facts::new()).is_none());
+    }
+
+    #[test]
+    fn steps_must_fit_their_actor() {
+        let ok = StepSpec {
+            actor: StepActor::DirectManager,
+            membership_id: None,
+            role_code: None,
+            manager_level: Some(1),
+            sla_days: 3,
+            on_timeout: OnTimeout::Escalate,
+        };
+        assert!(validate_steps(std::slice::from_ref(&ok)).is_ok());
+        let bad = vec![
+            StepSpec {
+                manager_level: Some(4),
+                ..ok.clone()
+            },
+            StepSpec {
+                actor: StepActor::Role,
+                role_code: Some("HR Admin".into()),
+                manager_level: None,
+                ..ok.clone()
+            },
+            StepSpec {
+                actor: StepActor::Person,
+                manager_level: None,
+                ..ok.clone()
+            },
+            StepSpec {
+                sla_days: 91,
+                ..ok.clone()
+            },
+        ];
+        let fields: Vec<String> = validate_steps(&bad)
+            .unwrap_err()
+            .details
+            .into_iter()
+            .map(|d| d.field)
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                "steps[0].manager_level",
+                "steps[1].role_code",
+                "steps[2].actor",
+                "steps[3].sla_days"
+            ]
+        );
+        assert!(validate_steps(&[]).is_err());
+    }
+
+    #[test]
+    fn step_json_round_trips_without_empty_fields() {
+        let step: StepSpec = serde_json::from_value(
+            json!({"actor": "ROLE", "role_code": "hr_admin", "sla_days": 2, "on_timeout": "AUTO_SKIP"}),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&step).unwrap(),
+            json!({"actor": "ROLE", "role_code": "hr_admin", "sla_days": 2, "on_timeout": "AUTO_SKIP"})
+        );
+        assert!(
+            serde_json::from_value::<StepSpec>(
+                json!({"actor": "ROLE", "sla_days": 2, "on_timeout": "X"})
+            )
+            .is_err()
+        );
+    }
+}
