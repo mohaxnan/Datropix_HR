@@ -311,6 +311,14 @@
   `aborted`, residual-risk to Owner, missing tests g/h/e1/e2, A1.8 supersede list + `deleted_at`, reconciler principal
   + `s3:if-none-match` policy, scan prefix). Review reports/reviews/2026-12-11_PR-243_ADR-0013-A2-g6-ledger.md.
   Lesson: for any "external log + DB" design, walk crash × restore × reconciler timing, not crash alone.
+  **Delta @ c46b9b2: CHANGES REQUESTED.** M1–M3 and m4–m9 are fixed. New Major D1: the text writes `aborted` on "timeout".
+  The client cannot tell whether a COMMIT committed (connection loss, FATAL, sync-rep cancel), and the first-writer-wins
+  rule makes that wrong `aborted` permanent. Fix: write `aborted` only on a definite rollback. Minors: D2 replay must skip
+  the not_after/epoch check; D3 replay should write an outcome for unresolved intents; D4 no remedy for the
+  conflicting-outcome page; D5 nit: seed `db_epoch`. Verified on PG 17.6: SET LOCAL transaction_timeout bounds
+  idle-in-transaction time, and a failed final check turns COMMIT into ROLLBACK.
+  Record: 2026-12-11_PR-243_ADR-0013-A2-g6-ledger-delta.md.
+  Lesson: an "outcome on error" rule must split definite rollback from ambiguous commit.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
