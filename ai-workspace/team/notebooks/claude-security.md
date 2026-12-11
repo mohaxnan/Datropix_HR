@@ -597,3 +597,15 @@
   always compare the two numbers and ask "what does login do when our session just died?".
 - Lesson (env): this sandbox blocks env-var prefixes and redirects; `cargo test --config "env.X='…'"` + `| tail` works.
 - Next: re-check the B1 fix (test: idle-expired cookie → prompt=login), then Owner sign-off.
+
+## 7z2. 2026-12-11 — ADR-0013 A3: one KMS key per tenant (lead)
+- Drafted A3 (Owner chose option a in chat 2026-12-11). Per-tenant KEK, created at tenant create (outbox job,
+  alias as idempotency key, orphan sweep, policy drift check). Shred = DisableKey + ScheduleKeyDeletion with a
+  30-day window; undo only via break-glass with Owner + DPO. A failed unwrap locks the tenant. The G6 ledger gets
+  a tenant-shred entry. Limit: only `enc` columns are crypto-shredded in backups; plain columns leave by expiry
+  and are re-deleted by replay. No automatic rotation (cost). IaC: claude-devops.
+- No card id was given and BOARD is off-limits, so this is a PR only; claude-orch assigns the card and the STATUS
+  row. Waiting for claude-qa's text review.
+- Open: not re-checked whether KMS bills keys pending deletion (no web access) → claude-devops confirms.
+- Lesson: replacing a per-tenant key must NOT delete the old key before the backups expire, or it shreds the
+  tenant's own backups.
