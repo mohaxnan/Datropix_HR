@@ -39,6 +39,9 @@ pub enum SettingGroup {
     Dates,
     WorkDays,
     Security,
+    Leave,
+    Today,
+    Payroll,
     /// Company profile values: changed through the company-profile endpoint, not listed here.
     #[serde(skip)]
     Company,
@@ -101,11 +104,24 @@ pub const SESSION_IDLE_MINUTES: &str = "security.session_idle_minutes";
 pub const SESSION_ABSOLUTE_MINUTES: &str = "security.session_absolute_minutes";
 pub const MFA_POLICY: &str = "security.mfa_policy";
 pub const PASSWORD_MIN_LENGTH: &str = "security.password_min_length";
+/// Most annual-leave days carried into the next service year (card T-0118b); above it is forfeited.
+pub const ANNUAL_CARRY_OVER_MAX_DAYS: &str = "leave.annual_carry_over_max_days";
+/// 0 (nothing carried) to 366 days.
+pub const ANNUAL_CARRY_OVER_MAX_DAYS_RANGE: (i64, i64) = (0, 366);
+/// Show the birthdays of the week on the Today board (card T-0119); off by default (personal data).
+pub const SHOW_BIRTHDAYS: &str = "today.show_birthdays";
+/// How late minutes are deducted in payroll (card T-0121): `NONE` (default) or `MINUTE_RATE`
+/// (the employee's minute wage × the late minutes above the monthly allowance).
+pub const LATE_DEDUCTION: &str = "payroll.late_deduction";
+/// Late minutes per month that are never deducted (card T-0121).
+pub const LATE_ALLOWANCE_MINUTES: &str = "payroll.late_allowance_minutes";
+/// 0 to 600 minutes a month.
+pub const LATE_ALLOWANCE_MINUTES_RANGE: (i64, i64) = (0, 600);
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
 pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
 
 /// Every known setting, in display order.
-pub const SETTINGS: [SettingDef; 14] = [
+pub const SETTINGS: [SettingDef; 18] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -197,6 +213,46 @@ pub const SETTINGS: [SettingDef; 14] = [
         check: |v| int_in(v, 12, 128),
     },
     SettingDef {
+        key: ANNUAL_CARRY_OVER_MAX_DAYS,
+        group: SettingGroup::Leave,
+        value_type: ValueType::Integer,
+        default: || json!(30),
+        check: |v| {
+            let (min, max) = ANNUAL_CARRY_OVER_MAX_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: SHOW_BIRTHDAYS,
+        group: SettingGroup::Today,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: |v| {
+            if v.is_boolean() {
+                Ok(())
+            } else {
+                Err("INVALID_VALUE")
+            }
+        },
+    },
+    SettingDef {
+        key: LATE_DEDUCTION,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::String,
+        default: || json!("NONE"),
+        check: |v| one_of(v, &["NONE", "MINUTE_RATE"]),
+    },
+    SettingDef {
+        key: LATE_ALLOWANCE_MINUTES,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: |v| {
+            let (min, max) = LATE_ALLOWANCE_MINUTES_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
         key: COMPANY_DISPLAY_NAME_AR,
         group: SettingGroup::Company,
         value_type: ValueType::String,
@@ -254,6 +310,14 @@ pub struct CompanySettings {
     pub session_absolute_minutes: u32,
     pub mfa_policy: MfaPolicy,
     pub password_min_length: u32,
+    /// Annual-leave days that may be carried into the next service year.
+    pub annual_carry_over_max_days: u32,
+    /// Birthdays of the week on the Today board (opt-in, personal data).
+    pub show_birthdays: bool,
+    /// Payroll deducts late minutes at the minute wage (`payroll.late_deduction` = `MINUTE_RATE`).
+    pub late_deduction_by_minute: bool,
+    /// Late minutes per month that are never deducted.
+    pub late_allowance_minutes: u32,
 }
 
 /// The typed company settings of the transaction's tenant, defaults filled in.
@@ -293,6 +357,10 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
             _ => MfaPolicy::Admins,
         },
         password_min_length: minutes(PASSWORD_MIN_LENGTH),
+        annual_carry_over_max_days: minutes(ANNUAL_CARRY_OVER_MAX_DAYS),
+        show_birthdays: get(SHOW_BIRTHDAYS).as_bool().unwrap_or(false),
+        late_deduction_by_minute: get(LATE_DEDUCTION).as_str() == Some("MINUTE_RATE"),
+        late_allowance_minutes: minutes(LATE_ALLOWANCE_MINUTES),
     })
 }
 
@@ -696,7 +764,13 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 16] = [
+        let cases: [(&str, Value, Result<(), &str>); 22] = [
+            (SHOW_BIRTHDAYS, json!(true), Ok(())),
+            (SHOW_BIRTHDAYS, json!("yes"), Err("INVALID_VALUE")),
+            (ANNUAL_CARRY_OVER_MAX_DAYS, json!(0), Ok(())),
+            (ANNUAL_CARRY_OVER_MAX_DAYS, json!(366), Ok(())),
+            (ANNUAL_CARRY_OVER_MAX_DAYS, json!(367), Err("OUT_OF_RANGE")),
+            (ANNUAL_CARRY_OVER_MAX_DAYS, json!(-1), Err("OUT_OF_RANGE")),
             (TIMEZONE, json!("Asia/Riyadh"), Ok(())),
             (TIMEZONE, json!("America/Argentina/Buenos_Aires"), Ok(())),
             (TIMEZONE, json!("riyadh"), Err("INVALID_VALUE")),

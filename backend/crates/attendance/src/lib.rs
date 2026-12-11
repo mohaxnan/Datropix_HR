@@ -1,0 +1,323 @@
+//! Layer 3 module `time` (architecture/module-boundaries.md), crate `attendance` (the crates.io
+//! `time` crate already has that name in the lock file). Card T-0120, migration 0019.
+//!
+//! - [`shifts`] — the company's shifts (hours, grace, work days) and their assignment to employees
+//!   or org units; [`shifts::resolve`] finds the shift of an employee on a date;
+//! - [`punches`] — check-in / check-out records: entered by HR, or imported from the common
+//!   biometric export file ([`csv_import`]: employee code, timestamp, in/out);
+//! - [`compute`] — the pure day arithmetic (present, late minutes, early leave, absent, on leave,
+//!   weekend, holiday) and the totals;
+//! - [`report`] — the daily attendance of an employee and the monthly summary, computed on read;
+//! - [`corrections`] — a correction of one day's check-in / check-out through the approvals engine
+//!   (request type `attendance_correction`), applied by the worker job in [`decision`];
+//! - [`demo`] — synthetic demo data (local demo only).
+//!
+//! Leave and public holidays belong to the `leave` module, which depends on this one (not the other
+//! way round): they come in through the [`AbsenceCalendar`] port that `leave` implements and the
+//! binaries wire in. Every API service opens the caller's tenant transaction and checks its
+//! permission FIRST (scoped on the employee through the people directory), and audits every write in
+//! the same transaction. People data comes only through `people::directory`.
+
+pub mod compute;
+pub mod corrections;
+pub mod csv_import;
+pub mod decision;
+pub mod demo;
+pub mod punches;
+pub mod report;
+pub mod shifts;
+
+use std::collections::BTreeSet;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use access::{Caller, DefaultRole, Permission, PermissionDef, Target};
+use approvals::Approvals;
+use approvals::chain::{OnTimeout, StepActor, StepSpec};
+use approvals::config::BuiltinType;
+use chrono::NaiveDate;
+use db::{Database, DbError, TenantTx};
+use kernel::{AppError, Clock, FieldError};
+use people::directory::{EmployeeFacts, PeopleDirectory};
+use uuid::Uuid;
+
+/// View shifts, punches, attendance and corrections of people in scope.
+pub const ATTENDANCE_READ: Permission = Permission::new("time.attendance.read");
+/// Record punches by hand and import punch files.
+pub const PUNCH_MANAGE: Permission = Permission::new("time.punch.manage");
+/// Manage shifts and shift assignments.
+pub const SHIFT_MANAGE: Permission = Permission::new("time.shift.manage");
+/// Request a correction for oneself.
+pub const CORRECTION_SUBMIT: Permission = Permission::new("time.correction.submit");
+/// Request a correction for another employee in scope.
+pub const CORRECTION_SUBMIT_ON_BEHALF: Permission =
+    Permission::new("time.correction.submit_on_behalf");
+
+const EVERYONE: &[DefaultRole] = &[
+    DefaultRole::HrAdmin,
+    DefaultRole::HrOfficer,
+    DefaultRole::Manager,
+    DefaultRole::Employee,
+];
+
+/// Every permission this crate checks, with its default roles (OWNER holds every permission). The
+/// descriptions equal the catalog rows of migration 0019.
+pub const PERMISSIONS: &[PermissionDef] = &[
+    PermissionDef {
+        permission: ATTENDANCE_READ,
+        description: "View shifts, punches, attendance and corrections of people in scope",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: PUNCH_MANAGE,
+        description: "Record punches by hand and import punch files for people in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: SHIFT_MANAGE,
+        description: "Manage shifts and shift assignments",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: CORRECTION_SUBMIT,
+        description: "Request an attendance correction for oneself",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: CORRECTION_SUBMIT_ON_BEHALF,
+        description: "Request an attendance correction for another employee in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+];
+
+/// The approvals request type of attendance corrections.
+pub const APPROVAL_TYPE_CODE: &str = "attendance_correction";
+/// The module name in the approvals events.
+pub const MODULE: &str = "time";
+
+/// The built-in approvals type with the default chain: direct manager (2 days, then escalate) →
+/// HR administrator (card T-0120 D6).
+pub fn approval_type() -> BuiltinType {
+    BuiltinType {
+        code: APPROVAL_TYPE_CODE,
+        module: MODULE,
+        name_ar: "تصحيح حضور",
+        name_en: "Attendance correction",
+        default_steps: vec![
+            StepSpec {
+                actor: StepActor::DirectManager,
+                membership_id: None,
+                role_code: None,
+                manager_level: Some(1),
+                sla_days: 2,
+                on_timeout: OnTimeout::Escalate,
+            },
+            StepSpec {
+                actor: StepActor::Role,
+                membership_id: None,
+                role_code: Some(DefaultRole::HrAdmin.code().to_owned()),
+                manager_level: None,
+                sla_days: 0,
+                on_timeout: OnTimeout::Escalate,
+            },
+        ],
+    }
+}
+
+/// The future returned by [`AbsenceCalendar`].
+pub type CalendarFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
+
+/// One APPROVED leave of an employee (inclusive civil dates).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeaveSpan {
+    pub employee_id: Uuid,
+    pub start: NaiveDate,
+    pub end: NaiveDate,
+    pub leave_type_code: String,
+}
+
+/// Leave and public holidays as attendance sees them. Implemented by the `leave` module (which
+/// depends on `time`), read in the caller's tenant transaction.
+pub trait AbsenceCalendar: Send + Sync {
+    /// The public holidays between `from` and `to` (inclusive).
+    fn holidays<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, BTreeSet<NaiveDate>>;
+
+    /// The APPROVED leave of `employees` that overlaps `from..=to`.
+    fn approved_leave<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, Vec<LeaveSpan>>;
+}
+
+/// No holidays and no leave (tests, and a deployment without the leave module).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoAbsences;
+
+impl AbsenceCalendar for NoAbsences {
+    fn holidays<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _from: NaiveDate,
+        _to: NaiveDate,
+    ) -> CalendarFuture<'a, BTreeSet<NaiveDate>> {
+        Box::pin(async { Ok(BTreeSet::new()) })
+    }
+
+    fn approved_leave<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _employees: &'a [Uuid],
+        _from: NaiveDate,
+        _to: NaiveDate,
+    ) -> CalendarFuture<'a, Vec<LeaveSpan>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
+/// The module: database, the approvals engine (with the people directory), the clock and the
+/// leave calendar.
+#[derive(Clone)]
+pub struct Attendance {
+    pub database: Database,
+    pub approvals: Approvals,
+    pub calendar: Arc<dyn AbsenceCalendar>,
+}
+
+impl Attendance {
+    pub fn new(
+        database: Database,
+        clock: Arc<dyn Clock>,
+        calendar: Arc<dyn AbsenceCalendar>,
+    ) -> Self {
+        Attendance {
+            approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock),
+            database,
+            calendar,
+        }
+    }
+
+    /// Today in Saudi Arabia.
+    pub fn today(&self) -> NaiveDate {
+        approvals::saudi_date(self.approvals.clock.now())
+    }
+
+    pub fn now(&self) -> chrono::DateTime<chrono::Utc> {
+        self.approvals.clock.now()
+    }
+}
+
+/// Seeds the company's attendance setup the first time it is used: a default shift (08:00–17:00,
+/// 15 minutes grace, the company's working days) when the company has no shift at all, and the
+/// approvals type `attendance_correction` with its default chain. Runs in the caller's
+/// transaction; concurrent first uses are safe (unique keys + ON CONFLICT).
+pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let present: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM time_shifts WHERE tenant_id = $1)")
+            .bind(tenant)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(query_failed("check attendance setup"))?;
+    if !present {
+        let weekend = tenancy::current_settings(tx).await?.weekend_days;
+        let work_days: Vec<i16> = (1..=7u8)
+            .filter(|day| !weekend.contains(day))
+            .map(i16::from)
+            .collect();
+        sqlx::query(
+            "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, grace_minutes, \
+             work_days, is_default) VALUES ($1, 'DEFAULT', 'الدوام الرسمي', 'Standard shift', TIME '08:00', \
+             TIME '17:00', 15, $2, true) ON CONFLICT DO NOTHING",
+        )
+        .bind(tenant)
+        .bind(work_days)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("seed default shift"))?;
+    }
+    approvals::config::ensure_builtin_type(tx, &approval_type()).await
+}
+
+/// The employee (404 when unknown) and the access target to scope a check on him.
+pub(crate) async fn employee_target(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<Option<(EmployeeFacts, Target)>, AppError> {
+    let Some(facts) = people::directory::employee_facts(tx, employee_id).await? else {
+        return Ok(None);
+    };
+    let subject = people::directory::subject_of_employee(tx, employee_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    Ok(Some((facts, Target::Subject(subject))))
+}
+
+/// Permission `permission` on `employee_id`: 403 when the caller holds it nowhere (no hint whether
+/// the employee exists), then 404 for an unknown employee, then 403 when out of scope.
+pub(crate) async fn require_on_employee(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    permission: Permission,
+    employee_id: Uuid,
+) -> Result<EmployeeFacts, AppError> {
+    caller.grants(tx, permission).await?;
+    let (facts, target) = employee_target(tx, employee_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    caller.require_for(tx, permission, &target).await?;
+    Ok(facts)
+}
+
+/// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.
+pub(crate) fn query_failed(what: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
+    move |error| {
+        let error = DbError::from(error);
+        tracing::error!(
+            sqlstate = error.sqlstate().as_deref().unwrap_or("none"),
+            what,
+            "attendance statement failed"
+        );
+        AppError::from(error)
+    }
+}
+
+pub(crate) fn field_error(field: impl Into<String>, code: &str) -> FieldError {
+    FieldError {
+        field: field.into(),
+        code: code.to_owned(),
+    }
+}
+
+pub(crate) fn invalid(field: &str, code: &str) -> AppError {
+    AppError::validation(vec![field_error(field, code)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permissions_are_well_formed() {
+        let registry = access::Registry::new(&[PERMISSIONS]);
+        assert_eq!(registry.problems(), Vec::<String>::new());
+        assert!(
+            PERMISSIONS
+                .iter()
+                .all(|def| def.permission.module() == "time")
+        );
+    }
+
+    #[test]
+    fn the_default_chain_is_valid() {
+        assert!(approvals::chain::validate_steps(&approval_type().default_steps).is_ok());
+    }
+}

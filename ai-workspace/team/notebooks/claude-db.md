@@ -284,3 +284,8 @@
   with merge condition C1 (version clash with PR #282 0018_today_alerts: second to merge renumbers to 0019 + rebases
   registries). Record: reports/reviews/2026-12-12_0100_claude-db_PR283_T-0120-area-signoff.md. Backlog b120-db1..3.
   Now 4 more tenant tables (time_shifts, time_shift_assignments, time_punches, time_corrections).
+- 2026-12-12: area sign-off on PR #291 (T-0121 payroll, 0020 by claude-backend) → APPROVED
+  (https://github.com/mohaxnan/Datropix_HR/pull/291#issuecomment-7638636011). +5 tenant tables (payroll_*).
+  Non-blocking → backlog d291-1..4 (children-trigger race without FOR SHARE, money sign CHECKs, calendar-month CHECK,
+  frozen-run approval/calculated_at). Lesson: a status-guard trigger on child rows needs a row lock on the parent —
+  the composite FK's KEY SHARE does not conflict with a status UPDATE (NO KEY UPDATE).

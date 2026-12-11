@@ -30,7 +30,7 @@ function renderAt(path: string) {
 // at once and the tests no longer depend on transform speed.
 beforeAll(async () => {
   await Promise.all([
-    import('@/modules/home/HomePage'),
+    import('@/modules/today/TodayPage'),
     import('@/modules/company/CompanyPage'),
     import('@/modules/settings/SettingsPage'),
     import('@/modules/audit/AuditPage'),

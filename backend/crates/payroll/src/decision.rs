@@ -1,0 +1,95 @@
+//! The post-approval action (card T-0121): the approvals engine publishes `request.approved` /
+//! `request.rejected` / `request.cancelled` in the deciding transaction; the worker fans each one
+//! out to the job [`DECISION_JOB`]. APPROVED moves a REVIEWED run to APPROVED (it still needs the
+//! manual lock); REJECTED and CANCELLED bring it back to CALCULATED so HR can fix and re-send it.
+//!
+//! Idempotent: a run that is no longer REVIEWED with that request is left alone (the row is locked
+//! while the job decides). Events of other modules are ignored.
+
+use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::MODULE;
+use crate::runs::RunStatus;
+
+/// The job every approvals decision event is fanned out to.
+pub const DECISION_JOB: JobKind = JobKind::from_static("payroll.run.decided");
+
+#[derive(Debug, Deserialize)]
+struct Payload {
+    event_type: String,
+    event: Event,
+}
+
+#[derive(Debug, Deserialize)]
+struct Event {
+    request_id: Uuid,
+    module: Option<String>,
+    entity_ref: Option<Uuid>,
+}
+
+/// What a decision event did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    Moved(RunStatus),
+    /// Not a payroll event, unknown run, or already decided.
+    Ignored,
+}
+
+/// The [`DECISION_JOB`] handler (registered and subscribed in `bins/worker`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DecisionHandler;
+
+impl JobHandler for DecisionHandler {
+    fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
+        Box::pin(async move { apply(job).await.map(|_| ()) })
+    }
+}
+
+/// Applies one decision event (see the module docs).
+pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
+    let payload: Payload = job.payload_as()?;
+    let next = match payload.event_type.as_str() {
+        "request.approved" => RunStatus::Approved,
+        "request.rejected" | "request.cancelled" => RunStatus::Calculated,
+        _ => return Ok(Applied::Ignored),
+    };
+    let (Some(MODULE), Some(run_id)) = (payload.event.module.as_deref(), payload.event.entity_ref)
+    else {
+        return Ok(Applied::Ignored);
+    };
+    let mut tx = job.begin().await?;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let current: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM payroll_runs WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 \
+         FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(run_id)
+    .bind(payload.event.request_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(failed)?;
+    if current.as_deref() != Some(RunStatus::Reviewed.db_value()) {
+        return Ok(Applied::Ignored);
+    }
+    sqlx::query(
+        "UPDATE payroll_runs SET status = $3, \
+         approved_at = CASE WHEN $3 = 'APPROVED' THEN now() ELSE approved_at END \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(run_id)
+    .bind(next.db_value())
+    .execute(&mut *tx)
+    .await
+    .map_err(failed)?;
+    tx.commit().await?;
+    tracing::info!(run_id = %run_id, status = next.db_value(), "payroll run decided");
+    Ok(Applied::Moved(next))
+}
+
+fn failed(error: sqlx::Error) -> JobFailure {
+    db::DbError::from(error).into()
+}

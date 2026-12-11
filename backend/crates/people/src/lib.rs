@@ -20,7 +20,9 @@ pub mod directory;
 pub mod documents;
 pub mod employees;
 pub mod events;
+pub mod insights;
 pub mod org_units;
+pub mod payroll;
 pub mod positions;
 
 use access::{Caller, DefaultRole, Permission, PermissionDef};
