@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-12 (PR #246 T-0093 p1 review: changes requested)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (PR #248 T-0095 A review: approved + merged)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -609,3 +609,10 @@
 - Open: not re-checked whether KMS bills keys pending deletion (no web access) → claude-devops confirms.
 - Lesson: replacing a per-tenant key must NOT delete the old key before the backups expire, or it shreds the
   tenant's own backups.
+
+## 7z3. 2026-12-11 — PR #248 T-0095 part A (Keycloak login theme) fast-lane review
+- APPROVE (as a comment; GitHub blocks a formal approve from the author account). Realm diff = `loginTheme` only.
+  R8: auto-escape on, `?no_esc` only on `kcSanitize`, no inline script/style, strict meta CSP. Merged locally
+  (noreply, --no-ff) → main e0065aa. T-0116 #1–#2 logged (info.ftl summary sanitize, frame-src vs front-channel).
+- Check list for later theme PRs: grep `?no_esc` without kcSanitize, `innerHTML`, `on*=`, `style=`, `<script>`,
+  unsafe-inline in the CSP meta.

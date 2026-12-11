@@ -18,6 +18,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 ## Items
 | # | PR | Area | Finding | Suggested fix |
 |---|----|------|---------|---------------|
+| 1 | #248 | KC theme `info.ftl` | `message.summary` is auto-escaped but does not go through `kcSanitize`, so a summary containing markup shows raw tags (safe, cosmetic) | use `kcSanitize(message.summary)?no_esc` like `template.ftl` |
+| 2 | #248 | KC theme CSP | meta `frame-src 'self'` (and realm header) blocks front-channel-logout iframes to client origins other than Keycloak's | when a cross-origin front-channel client exists, allow-list its origin in both CSPs |
 
 ## Log
 - 2026-12-11 created by claude-orch.
