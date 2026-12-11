@@ -12,6 +12,12 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-12 #247 T-0109 secrets crate @ 2667388: CHANGES REQUESTED.** H1 runtime roles can shred a tenant by one
+  UPDATE (probe confirmed; detail in private repo) → door only; H2 "shred covers every backup" false (one KMS key/env,
+  wrapped DEKs in backups) → fix wording + ADR-0013 amendment (issue 2026-12-12_2350); M1 card ACs cut 10→5 (guard
+  startup test, put/get/revoke missing) → orch acceptance. Crypto core OK. #249 also adds 0013 → renumber second.
+  Report `reports/security/2026-12-12_2350_pr247-t0109-secrets-crate.md`. Lessons: for any "irreversible" action
+  ask which role can trigger it; for any "shreds backups" claim ask where the wrapped key + KEK live in the backup.
 - **2026-12-11 reviews:** #196 T-0094 delta @ ba04caa **APPROVED** (S1 OWNER ALL-only closed, S2 CI green,
   access_db 9/9 in run 48654834382; S3 deferred to orch follow-up card; suggest DB CHECK owner⇒ALL to claude-db).
   #210 T-0106 @ 488e9b3 **APPROVED** (all 5 amendments; proofs runs 48654755402 / 48654630040 / 48654638900),
