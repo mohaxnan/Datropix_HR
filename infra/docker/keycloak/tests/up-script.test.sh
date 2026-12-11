@@ -13,8 +13,8 @@ setup() { rm -rf /r; mkdir -p /r/k; cp /src/up.sh /r/k/; git -C /r init -q; prin
 setup '.env'
 out=$(bash /r/k/up.sh 2>&1); rc=$?
 [ $rc -eq 0 ] && ok "run1 exit 0" || ko "run1 exit $rc: $out"
-[ "$(grep -c '^generated ' <<<"$out")" -eq 5 ] && ok "5 values generated" || ko "generated count"
-for v in KC_BOOTSTRAP_ADMIN_PASSWORD KC_DEMO_ADMIN_PASSWORD KC_DEMO_EMPLOYEE_PASSWORD KC_DB_PASSWORD; do
+[ "$(grep -c '^generated ' <<<"$out")" -eq 6 ] && ok "6 values generated" || ko "generated count"
+for v in KC_BOOTSTRAP_ADMIN_PASSWORD KC_DEMO_ADMIN_PASSWORD KC_DEMO_EMPLOYEE_PASSWORD KC_DB_PASSWORD KC_DEV_TEST_CLIENT_SECRET; do
   grep -Eq "^$v=[A-Za-z0-9]{24}$" /r/k/.env && ok "$v 24 alnum" || ko "$v format"
   val=$(grep "^$v=" /r/k/.env | cut -d= -f2); grep -q "$val" <<<"$out" && ko "$v printed" || ok "$v not printed"
 done

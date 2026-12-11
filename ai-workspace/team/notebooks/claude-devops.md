@@ -1,7 +1,15 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 18:00
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-10 (T-0102)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-11 (T-0103)
+
+## 0v. Quick state (2026-12-11, T-0103 Keycloak runtime — newest)
+- Worktree `.claude/worktrees/devops-t0103`, branch `task/T-0103-keycloak-runtime`, one PR, card REVIEW, not merged,
+  nothing applied. Session resumed after a subscription error (work was uncommitted, all kept).
+- Dev stack = same compose project `datropix-keycloak-local` + Mailpit (internal SMTP, UI 127.0.0.1:58025); ports
+  overridable `KC_DEV_PORT`/`KC_DEV_MAIL_PORT`. Tenant realm: admin-cli ROPC off, test client `datropix-dev-test`.
+- KSA IaC = `infra/modules/keycloak` + `infra/envs/production/keycloak.tf`, OFF by default (`keycloak_enabled`).
+  Tests: static 15, up.sh 24, live 29, production tftest 19, staging 14. CI `iac` runs static + up.sh tests.
+- Open issue 2026-12-11_0230 (secret_read_by_human alarm on Keycloak start + worker read of event-feed secret).
 
 ## 0u. Quick state (2026-12-10 later, T-0102 Keycloak spike resumed — newest)
 - Renumbered T-0101 → T-0102 (T-0101 = research). Branch `task/T-0102-keycloak-local-spike`, one squashed commit on

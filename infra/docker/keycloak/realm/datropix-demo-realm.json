@@ -37,6 +37,44 @@
   "eventsExpiration": 604800,
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": false,
+  "attributes": { "adminEventsExpiration": "604800" },
+  "smtpServer": {
+    "host": "mail",
+    "port": "1025",
+    "from": "no-reply@demo.datropix.invalid",
+    "fromDisplayName": "Datropix HR (dev)",
+    "auth": "false",
+    "ssl": "false",
+    "starttls": "false"
+  },
+  "clients": [
+    {
+      "clientId": "admin-cli",
+      "name": "${client_admin-cli}",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "protocol": "openid-connect"
+    },
+    {
+      "clientId": "datropix-dev-test",
+      "name": "DEV ONLY: test client for tests/live-check.mjs (never in a real tenant realm)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KC_DEV_TEST_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "protocol": "openid-connect"
+    }
+  ],
   "components": {
     "org.keycloak.userprofile.UserProfileProvider": [
       {

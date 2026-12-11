@@ -681,6 +681,17 @@ jobs:
           echo "### Deploy script: $(tail -n1 "$RUNNER_TEMP/deploy-tests.log")" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
+      # T-0103: Keycloak local dev stack (infra/docker/keycloak), offline: realm + compose rules (pinned digests,
+      # loopback ports, admin-cli password grant off in the tenant realm, mail catcher only, no default password),
+      # then up.sh against a stub docker in a throwaway Alpine container (never prints or keeps a password).
+      - name: Keycloak dev stack checks (static + up.sh, offline)
+        run: |
+          node --test infra/docker/keycloak/tests/static.test.mjs
+          # Network only for `apk add bash git` inside the throwaway container; the repo is mounted read-only.
+          docker run --rm -v "$PWD/infra/docker/keycloak:/src:ro" -v "$PWD/infra/docker/keycloak/tests:/t:ro" \
+            alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
+            sh -c 'apk add -q bash git && bash /t/up-script.test.sh'
+
   # T-0081: infra/scripts/test-guardrails.sh (G0–G15: real infra passes, every seeded violation fails, terraform
   # proofs of the G0 forms, event patterns) took ~7.5 of the old 10-minute iac job. It runs here as parallel shards:
   # shard k runs tests k, k+n, k+2n, … where n = the number of matrix legs (strategy.job-total, so the matrix list
