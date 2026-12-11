@@ -82,3 +82,45 @@ SSO build, custom role builder UI (late Phase 2 if time), platform-admin console
   login, reset and invite answers never reveal whether an e-mail exists; login has a pre-session CSRF token + Origin
   check; tokens ≥ 256 bits, recovery codes ≥ 64 bits; argon2id m = 64 MiB, t = 3, p = 1; passwords at least 12 characters and at most 256 bytes (UTF-8; Arabic letters are 2 bytes).
 - These are security clarifications inside the approved scope; the Owner reviews them with the Phase 2 sign-off (PROTOCOL §7).
+
+## 14. Amendment 2026-12-11 — identity by Keycloak (ADR-0017, accepted 2026-12-10; card T-0105)
+ADR-0017 is the source of truth. This section only points to it; where §4, §5, §12 or §13 differ, **ADR-0017**
+applies, and nothing here weakens ADR-0017, ADR-0016 or T-0040.
+- **§4 screens:** Login, MFA setup/verify, Forgot/reset password and the credential parts of My account (password,
+  MFA, recovery codes) are the **Keycloak login/account theme** (Arabic/English, RTL, theme as code — T-0095).
+  Our React app keeps: login redirect, callback, tenant select, signed-out page, My account (language, links to
+  Keycloak account pages) and every admin screen.
+- **§5 sessions (ADR-0017 D2):** our API is the only OIDC client of Keycloak (BFF, authorization code + PKCE,
+  confidential client). After the callback our API issues **its own** session (`__Host-` cookie, CSRF token, Origin
+  check, one tenant per session) as §5 says. **No Keycloak token (ID, access or refresh) is stored anywhere** — not in
+  the browser, not in our DB. Absolute timeout counts from `auth_time`; `max_age` is always sent. Logout ends our
+  session and the Keycloak session (Admin API, D2.10).
+- **Revocation (ADR-0017 D2.11–D2.13):** back-channel logout is the fast path; the **event feed** is the guarantee
+  and revokes our sessions in all tenants for **every** event listed in D2.12 (≤ 2 min lag). If the feed is more than
+  5 min behind an alert fires; more than **15 min** behind, the API refuses sensitive actions until it catches up.
+  `users.status` stays ours and is the only status the API checks (D2.13).
+- **Invite (ADR-0017 D4.5):** inviting creates only the invitation (`user_invites`, ours). The `users` row (first
+  use) and the **membership are created only at acceptance**, by our accept door, when the e-mail is **verified by
+  the D4.5 rule** — non-brokered login with a Keycloak-verified mailbox, **or** brokered login whose domain is in that
+  tenant connection's `verified_domains` (an IdP-asserted `email_verified` is never trusted) — and equals the invite
+  e-mail.
+  - *New person:* the provisioning client creates the account with the required actions **verify e-mail, set
+    password and configure OTP — always** — and e-mails the action link to the invited address; acceptance needs a
+    callback from **that same account** (same issuer and `sub`).
+  - *Existing person:* signs in with their own login and the MFA level the inviting tenant requires; no credential
+    is set or changed (AC-I3).
+  - Answers to the inviter are the same for new and existing e-mails. The 48 h expiry stays.
+- **MFA rule (ADR-0017 D5, ADR-0002 A2.3):** MFA is required when **the user has MFA, or** the tenant requires it,
+  **or** the user holds a privileged role (OWNER/HR_ADMIN) in that tenant. The API requests the level with
+  `acr_values` and **verifies the returned `acr`**; a session needing MFA is never issued without it. A user who
+  enrolled OTP is always asked for it.
+- **Password, lockout, reset, TOTP, recovery codes:** Keycloak realm settings — **full list in ADR-0017 D5**
+  (card T-0104), including: password ≥ 12 characters and ≤ 256 bytes, blacklist, not equal to e-mail/username;
+  Argon2 at or above the OWASP floor (**replaces §13's argon2id m = 64 MiB**); temporary lockout 5 failures / 15 min
+  plus a per-source rate limit at the ingress; reset action token ≤ 30 min, reset revokes sessions and never removes
+  OTP; reusable OTP code off. Where Keycloak cannot express a §13 G7 value, ADR-0017's compensating controls apply;
+  **any gap outside residuals R1–R8 goes to the Owner** — a card does not accept new risk.
+- **Identity link (ADR-0017 D4, ADR-0016):** a person is linked by (issuer, subject) only — **never by e-mail**.
+- **Platform admin (G5):** separate `datropix-platform` realm (T-0099).
+- **§12 acceptance:** "lockout works; reset kills sessions; recovery codes work once each" are proven by the KC-*
+  config/integration tests (T-0104, T-0093).
