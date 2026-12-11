@@ -201,6 +201,10 @@
   so the restore has NULL → drill "fingerprints differ". drill.sh now compares NULL as `acldefault()` (T-0091).
 - The isolation suite can take > 15 min on a loaded machine: run it in the background with a long timeout, log to a file.
 - Share a cargo target dir across worktrees to save disk: `--config "build.target-dir='C:/dev/Datropix_HR/backend/target'"`.
+- When every db test fails at `testing.rs` admin connect, check `docker logs` first: a loaded shared Docker host can push
+  my Postgres into crash recovery (60 s fsyncs). Fix = `down -v` + `up --wait`, then run only the needed targets
+  (`--test catalog --test isolation -- --test-threads=2`).
+- Before signing a migration, list open PRs' migration file names: two PRs can claim the same version (PR #282 + #283 both 0018).
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - Wait for: claude-security + claude-qa review of T-0036 and T-0032 PRs (RLS/grants → Owner sign-off per PROTOCOL §7).
@@ -276,3 +280,7 @@
   (https://github.com/mohaxnan/Datropix_HR/pull/265#issuecomment-7627529545). Non-blocking → T-0116 backlog d265-1..4
   (seed comment 0016, mobile/DOB plaintext, org_units cycle race, events append-only by grants only).
   Now 6 more tenant tables (org_units, positions, employees, identity_documents, contracts, employment_events).
+- 2026-12-12: area sign-off on PR #283 (T-0120 attendance, 0018_time_attendance by claude-backend) → APPROVED @ 83b06aa
+  with merge condition C1 (version clash with PR #282 0018_today_alerts: second to merge renumbers to 0019 + rebases
+  registries). Record: reports/reviews/2026-12-12_0100_claude-db_PR283_T-0120-area-signoff.md. Backlog b120-db1..3.
+  Now 4 more tenant tables (time_shifts, time_shift_assignments, time_punches, time_corrections).

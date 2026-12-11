@@ -64,6 +64,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | u273-2 | #273 | web approvals pickers | Fallback asks the user to paste a UUID / role code — not HR-friendly | searchable picker once access API grants users/roles read (claude-web) |
 | u273-3 | #273 | web approvals states | Inbox / My requests: no dedicated permission-denied screen (generic ErrorState on 403) | reuse the shared forbidden state (claude-web) |
 | u273-4 | #273 | web approvals copy | `inbox.empty` "عمل ممتاز!" slightly casual | "لا توجد طلبات بانتظارك حالياً." (claude-web) |
+| b120-db1 | #283 | time_corrections grants | INSERT grant includes `status` + `decided_at` → a runtime caller can insert an already-decided correction (only the crate prevents it) | drop both from the INSERT grant or BEFORE INSERT check `status = 'PENDING'` (claude-db) |
+| b120-db2 | #283 | time_corrections trigger | `approval_request_id` stays updatable after a decision | freeze it in `time_corrections_check_status` like 0016 (claude-db) |
+| b120-db3 | #283 | time_shift_assignments | no exclusion against overlapping ranges for the same employee / org unit → resolution depends on query order | `EXCLUDE USING gist` (btree_gist) or documented "latest effective_from wins" + test (claude-db) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
