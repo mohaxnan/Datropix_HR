@@ -1,11 +1,12 @@
 //! API server entry point: config → logging → bind → serve until a shutdown signal.
 
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 use api::config::ApiConfig;
 use api::server::{ShutdownOutcome, serve};
-use runtime::config::ProcessEnv;
+use runtime::config::{AppEnv, ProcessEnv};
 
 const DATABASE_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -35,9 +36,31 @@ async fn main() -> ExitCode {
 
     // Lazy: the api starts even while the database is down; `/health` reports it (503).
     let database = db::Database::connect_lazy(&config.database);
+    let router = match config.identity.clone() {
+        Some(identity_config) => {
+            let clock: Arc<dyn kernel::Clock> = Arc::new(kernel::SystemClock);
+            match identity::Identity::new(identity_config, database.clone(), clock) {
+                Ok(identity) => api::build_router_with_identity(
+                    database.clone(),
+                    Arc::new(identity),
+                    api::throttle::SignInThrottle::new(config.trusted_proxy_hops),
+                ),
+                Err(error) => {
+                    tracing::error!(%error, "cannot build the Keycloak client");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        None => {
+            if !matches!(config.runtime.app_env, AppEnv::Local | AppEnv::Test) {
+                tracing::warn!("sign-in is not configured (OIDC_*): nobody can sign in");
+            }
+            api::build_router(database.clone())
+        }
+    };
     let result = serve(
         listener,
-        api::build_router(database.clone()),
+        router,
         runtime::shutdown::shutdown_signal(),
         config.runtime.shutdown_timeout,
     )

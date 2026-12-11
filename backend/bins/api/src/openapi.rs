@@ -41,10 +41,41 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "ops", description = "Operational endpoints (health, API description)."),
         (name = "tenancy", description = "Company profile, legal entities, settings and feature flags."),
         (name = "audit", description = "The append-only audit log."),
-        (name = "access", description = "Roles, permissions, role assignments and the company's users.")
-    )
+        (name = "access", description = "Roles, permissions, role assignments and the company's users."),
+        (name = "auth", description = "Sign-in through Keycloak, the session, company switch and sign-out.")
+    ),
+    modifiers(&SecuritySchemes)
 )]
 pub struct ApiDoc;
+
+/// The two credentials of a browser request (QA m4 on PR #246): the session cookie and, on every
+/// state-changing request, the CSRF token header.
+struct SecuritySchemes;
+
+impl utoipa::Modify for SecuritySchemes {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "session",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(
+                identity::SESSION_COOKIE,
+                "The session cookie (HttpOnly; set by completeLogin / switchCompany). Every /v1 \
+                 operation that needs a signed-in user reads it; without a live session: 401.",
+            ))),
+        );
+        components.add_security_scheme(
+            "csrf",
+            SecurityScheme::ApiKey(ApiKey::Header(ApiKeyValue::with_description(
+                "X-CSRF-Token",
+                "Required on every state-changing request (not GET/HEAD/OPTIONS) that carries the \
+                 session cookie: the session's csrf_token (completeLogin needs the pre-session \
+                 csrf_token from startLogin). Such requests must also send the web app's Origin. \
+                 Missing or wrong: 403.",
+            ))),
+        );
+    }
+}
 
 /// The full generated document: [`ApiDoc`] plus every registered route. Same value as
 /// `GET /openapi.json`; used by the `dump-openapi` bin.

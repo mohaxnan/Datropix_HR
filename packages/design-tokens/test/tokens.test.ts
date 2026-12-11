@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTokensCss, colorTokenNames, contrastRatio, palette, themes, type ColorTokenName } from '../src/index.ts';
+import { buildPlainTokensCss, buildTokensCss, colorTokenNames, contrastRatio, palette, themes, type ColorTokenName } from '../src/index.ts';
 
 const AA_NORMAL_TEXT = 4.5;
 
@@ -136,5 +136,36 @@ describe('buildTokensCss', () => {
 
   it('never uses physical left/right properties', () => {
     expect(css).not.toMatch(/\b(left|right)\b/);
+  });
+});
+
+describe('buildPlainTokensCss (Keycloak login theme, T-0095)', () => {
+  const plain = buildPlainTokensCss();
+
+  it('has no Tailwind at-rules, so a plain browser stylesheet can load it', () => {
+    expect(plain).not.toMatch(/@theme|@custom-variant|@import/);
+  });
+
+  it('defines every light color token with the same value as the app', () => {
+    for (const name of colorTokenNames) {
+      expect(plain).toContain(`--${name}: ${themes.light[name]};`);
+    }
+  });
+
+  it('exposes radius, fonts, type scale and weights as variables', () => {
+    expect(plain).toContain('--radius-card: 8px;');
+    expect(plain).toContain('--radius-input: 6px;');
+    expect(plain).toContain('--font-sans: "IBM Plex Sans Arabic", system-ui, sans-serif;');
+    expect(plain).toContain('--text-base: 1rem;');
+    expect(plain).toContain('--font-weight-heading: 600;');
+  });
+
+  it('keeps the Arabic line heights and the 44px touch targets', () => {
+    expect(plain.slice(plain.indexOf(':lang(ar) {'))).toContain('--line-height-body: 1.7;');
+    expect(plain).toMatch(/@media \(pointer: coarse\)[\s\S]*--control-height: 2\.75rem;/);
+  });
+
+  it('never uses physical left/right properties', () => {
+    expect(plain).not.toMatch(/\b(left|right)\b/);
   });
 });

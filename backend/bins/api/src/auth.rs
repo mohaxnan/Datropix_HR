@@ -1,9 +1,10 @@
 //! Who is calling: the [`Authenticated`] extractor and the audit [`RequestMeta`] of a request.
 //!
-//! Until identity (T-0093) adds the session middleware, NOTHING puts an [`access::Principal`] into
-//! the request, so every endpoint that takes [`Authenticated`] answers 401 UNAUTHENTICATED: the
-//! endpoints exist and are documented, but cannot be used. A principal is never built from
-//! request input (headers, body, query): only server code can insert a request extension.
+//! The ONLY source of an [`access::Principal`] is the session layer
+//! ([`crate::middleware::session`], T-0093): a live session cookie becomes the request's principal.
+//! Without one (or without sign-in configured) every endpoint that takes [`Authenticated`] answers
+//! 401 UNAUTHENTICATED. A principal is never built from request input (headers, body, query):
+//! only server code can insert a request extension.
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;

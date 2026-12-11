@@ -19,7 +19,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}', 'lint-rules/**/*.test.js'],
+    include: ['src/**/*.test.{ts,tsx}', 'lint-rules/**/*.test.js', 'keycloak-theme/**/*.test.ts'],
     css: false,
   },
 });

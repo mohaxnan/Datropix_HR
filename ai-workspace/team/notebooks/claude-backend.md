@@ -26,6 +26,20 @@
   Migration 0013 clashes with #249's 0013: second to merge renumbers to 0014.
   2026-12-12: #249 merged first → renamed to 0014_secrets_tenant_data_keys.sql; restore-drill seed rows for
   tenant_keks / tenant_data_keys / tenant_secrets (drill refuses vacuous per-tenant checks; devops sign-off asked).
+- 2026-12-12 T-0093 PART 1 FIX ROUND 1 pushed (PR #246): the OIDC protocol is now the `openidconnect` crate (jws.rs
+  gone; keycloak.rs = typed openidconnect client with KeycloakClaims {sid, identity_provider, nbf}; id_token.rs =
+  verifier + hooks); B1 prompt=login+max_age=0 for no-session LOGIN; G2 `api::throttle` (governor, per source,
+  API_TRUSTED_PROXY_HOPS); no-store on /v1/auth/*; logout revoke+audit one tx; dead-cookie logout 204. Waiting:
+  deny.toml entry for RUSTSEC-2023-0071 (devops+security), re-review qa+security, Owner sign-off.
+- 2026-12-11 IN REVIEW: T-0093 PART 1 (branch task/T-0093-identity-bff-part1 from main fcfd5f0; worktree
+  C:\dev\Datropix_HR\.claude\worktrees\backend-t0093; Postgres 127.0.0.1:55432 `backend-t0093-pg`; live Keycloak
+  stack compose project `backend-t0093-kc` port 58931, compose + throwaway .env in the session scratchpad, realm from a
+  detached T-0104 checkout `.claude/worktrees/backend-t0093-kc`). identity crate = BFF OIDC client (own JWS on ring,
+  JWKS cache, D2.3 checks), `Identity` service (start/callback in `service/login.rs`, authenticate, switch,
+  session_view, logout), store over the T-0091 doors, FakeKeycloak (test-util). api: session layer in middleware.rs
+  (Origin + CSRF + resolve/touch → Principal + CurrentSession), `/v1/auth/{login,callback,session,switch,logout}`.
+  Open: issue 2026-12-11_T-0093-logout-sid-door (claude-db: kc_sid + authenticated_at from doors), issue
+  2026-12-11_T-0093-api-oidc-env-in-iac (devops). Parts 2 (back-channel + event feed) and 3 (invites) NOT started.
 - 2026-12-11 IN REVIEW: T-0110 jobs crate + worker runtime (branch task/T-0110-jobs-outbox-worker from main c83d99f;
   worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0110; Postgres 127.0.0.1:55510). New crate `crates/jobs`
   (enqueue / upsert_schedule / publish / enqueue_external_write in the caller's TenantTx; Registry + Worker: claim,
@@ -248,6 +262,19 @@
   version byte. `UPDATE … SET x = x + 0 RETURNING` still takes a row lock: use SELECT for read paths.
   aws-sdk-kms with `default-features = false` compiles without aws-lc/HTTP client on Windows. Bash: `( … )` groups and
   `cd && … > file` are refused; use `--manifest-path` and redirect inside the worktree.
+- 2026-12-11 (T-0093): a crate's unit tests can use its own `test-util` module via a self dev-dependency.
+  axum here has no `form` feature: parse form bodies with `url::form_urlencoded`. Session layer = `route_layer`
+  INSIDE the documented-route guard (needs MatchedPath + AppState). Test layers that insert a Principal from outside
+  still work (the session layer only inserts on a live cookie). New /v1 routes without a permission code must go in
+  `permission_matrix.rs` PUBLIC or the coverage test fails. Bash here refuses `case`, `until … | grep` loops and
+  `sed` chains: use node -e scripts for file surgery and plain one-shot checks for polling.
+- 2026-12-12 (T-0093 fix): Owner prefers maintained libraries over hand-written protocol code. Before adding one,
+  check `.github/cargo-deny/deny.toml` (advisories deny every vulnerability: openidconnect → rsa 0.9 → RUSTSEC-2023-0071
+  needed an ignore entry) and its default features (tower_governor defaults pull tonic + axum defaults). openidconnect:
+  `CoreClient` drops `sid` → own AdditionalClaims + a typed Client alias; it does not check azp or nbf; `alg none`
+  surfaces as `NoSignature`; its error messages quote claims (never log them). In-process tests have no ConnectInfo:
+  a per-IP limiter puts them all in one bucket (give the test Env a huge quota). Python/env-prefix/`for` loops in
+  Bash need approval here: use `cargo --config 'env.X="…"'` for test env vars and the Write tool for small files.
 - 2026-12-11 (T-0110): `SELECT … FOR UPDATE` needs an UPDATE privilege on the table — a role with SELECT only gets
   42501; lock rows only where the role may update, else rely on a UNIQUE key. A BEFORE INSERT trigger cannot see a
   row inserted by an earlier CTE of the same statement: use `CREATE CONSTRAINT TRIGGER … AFTER INSERT`.
@@ -268,6 +295,9 @@
 - T-0109 in REVIEW (claude-security + claude-qa + Owner sign-off; claude-db sign-off on 0013 + db test registry,
   claude-qa on tests/isolation registry). If another 0013 migration merges first: renumber mine to the next free
   number (file + AREA row + card). Answer findings on task/T-0109-secrets-crate.
+- T-0093 part 1 fix round 1 pushed 2026-12-12 (PR #246); next: re-review answers. Then part 2
+  (back-channel endpoint outside the session layer + event-feed worker job via auth_idp_event_apply) on a branch
+  stacked on part 1; part 3 (invites) after. When claude-db ships the sid door: `Store::revoke_session` reads it.
 - T-0107 in REVIEW (claude-security + claude-qa + Owner sign-off): answer findings on its own branch.
 - T-0094 in REVIEW, fix round 1 pushed (2026-12-11: OWNER scope ALL only, scoped-escalation DB tests, matrix 2xx);
   waiting on qa + security re-check; S3 (audit denied changes) deferred to a new card. When #180 merges, retarget.
@@ -290,6 +320,9 @@
 - 2026-12-11 — T-0109 secrets crate (card on orch/batch-25, PR #241), branch from main, do not touch
   identity (T-0093 parallel), minimal shared-file edits, migration myself only if claude-db has no open migration
   PR, push once, do not merge, reply in Arabic.
+- 2026-12-11 — T-0093 reduced by ADR-0017, deliver in parts (1 = BFF login + session + logout + CSRF; 2 = back-channel
+  + event feed; 3 = invites), one PR per part, open PR for part 1 and stop; test against the T-0104 realm; push once,
+  do not merge, do not edit BOARD.md, reply in Arabic.
 - 2026-12-11 — T-0110 (jobs + outbox + worker runtime) from main, own worktree + Postgres; T-0093 (identity) runs
   in parallel — do not touch crates/identity; migrations only if claude-db is not editing them; push once, do not
   merge, reply in Arabic.
