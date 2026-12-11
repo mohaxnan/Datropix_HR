@@ -94,6 +94,11 @@ tags:
     description: >-
       Attendance (T-0120): shifts and assignments, punches (manual and biometric file import), daily attendance
       computed from punches + leave + holidays, the monthly summary, and corrections through the approvals engine.
+  - name: payroll
+    description: >-
+      Payroll (T-0121): pay components, GOSI rates as effective-dated data, monthly runs per legal entity
+      (DRAFT → CALCULATED → REVIEWED → APPROVED through the approvals engine → LOCKED by a person), payslips with
+      self-describing lines, the comparison with the previous month and the WPS bank file (export only).
 paths:
   /health:
     get:
@@ -2922,6 +2927,500 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/pay:
+    get:
+      tags:
+        - payroll
+      operationId: getEmployeePay
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The employee's contract components in force today and his recurring components.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeePay"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createPayComponent
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayComponentInput"
+        required: true
+      responses:
+        "201":
+          description: The created recurring component.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayComponent"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/gosi-rates:
+    get:
+      tags:
+        - payroll
+      operationId: listGosiRates
+      responses:
+        "200":
+          description: Every GOSI rate version, by regime then newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GosiRateList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createGosiRate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GosiRateInput"
+        required: true
+      responses:
+        "201":
+          description: The new rate version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GosiRate"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-components/{component_id}:
+    delete:
+      tags:
+        - payroll
+      operationId: deletePayComponent
+      parameters:
+        - name: component_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted (calculated payslips keep their lines).
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs:
+    get:
+      tags:
+        - payroll
+      operationId: listPayrollRuns
+      parameters:
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - DRAFT
+              - CALCULATED
+              - REVIEWED
+              - APPROVED
+              - LOCKED
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of payroll runs, newest month first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRunPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollRun
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollRunInput"
+        required: true
+      responses:
+        "201":
+          description: The new DRAFT run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollRun
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run with its totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/calculate:
+    post:
+      tags:
+        - payroll
+      operationId: calculatePayrollRun
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run, CALCULATED, with fresh payslips and totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/comparison:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollComparison
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run against the same legal entity's run of the previous month, per employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunComparison"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries:
+    get:
+      tags:
+        - payroll
+      operationId: listPayrollEntries
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run's one-off entries, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEntryList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createPayrollEntry
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunEntryInput"
+        required: true
+      responses:
+        "201":
+          description: The entry (counted at the next calculation).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEntry"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/entries/{entry_id}:
+    delete:
+      tags:
+        - payroll
+      operationId: deletePayrollEntry
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/lock:
+    post:
+      tags:
+        - payroll
+      operationId: lockPayrollRun
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run, LOCKED (the manual payroll confirmation).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payslips:
+    get:
+      tags:
+        - payroll
+      operationId: listPayslips
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of the run's payslips, by employee code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payslips/{employee_id}:
+    get:
+      tags:
+        - payroll
+      operationId: getPayslip
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: One employee's payslip in the run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payslip"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/review:
+    post:
+      tags:
+        - payroll
+      operationId: reviewPayrollRun
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The run, REVIEWED and waiting in its approval chain (approval_request_id).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/wps-file:
+    post:
+      tags:
+        - payroll
+      operationId: exportWpsFile
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The WPS bank file of an APPROVED or LOCKED run (export only: never sent anywhere; contains IBANs and identity numbers)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WpsFile"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     session:
@@ -3584,7 +4083,7 @@ components:
     SettingGroup:
       type: string
       description: Screen group of a setting.
-      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY]
+      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL]
     UserLink:
       type: object
       required: [ employee_id, membership_id ]
@@ -6312,3 +6811,726 @@ components:
             $ref: "#/components/schemas/Alert"
         page:
           $ref: "#/components/schemas/PageInfo"
+    ComparisonChange:
+      type: string
+      enum:
+        - NEW
+        - REMOVED
+        - CHANGED
+        - SAME
+    ComparisonItem:
+      type: object
+      description: One employee in the comparison.
+      required:
+        - employee_id
+        - employee_code
+        - change
+        - previous_net
+        - current_net
+        - net_difference
+        - previous_gross
+        - current_gross
+        - changed_codes
+      properties:
+        change:
+          $ref: "#/components/schemas/ComparisonChange"
+        changed_codes:
+          type: array
+          items:
+            type: string
+          description: The line codes whose amount differs, sorted.
+        current_gross:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        current_net:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        employee_code:
+          type: string
+        employee_id:
+          type: string
+          format: uuid
+        net_difference:
+          $ref: "#/components/schemas/Money"
+          description: current − previous (a missing side counts 0).
+        previous_gross:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        previous_net:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+    ContractComponents:
+      type: object
+      description: The contract components in force today.
+      required:
+        - contract_id
+        - basic_salary
+        - housing_allowance
+        - other_allowances
+        - weekly_hours
+      properties:
+        basic_salary:
+          $ref: "#/components/schemas/Money"
+        contract_id:
+          type: string
+          format: uuid
+        housing_allowance:
+          $ref: "#/components/schemas/Money"
+        other_allowances:
+          $ref: "#/components/schemas/Money"
+        weekly_hours:
+          type: integer
+          format: int32
+    EmployeePay:
+      type: object
+      description: The pay of one employee.
+      required:
+        - employee_id
+        - contract
+        - components
+        - monthly_total
+      properties:
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayComponent"
+          description: Every recurring component (past, current and future), newest first.
+        contract:
+          oneOf:
+            - $ref: "#/components/schemas/ContractComponents"
+              description: Null when no contract is in force today.
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        monthly_total:
+          $ref: "#/components/schemas/Money"
+          description: Contract components + recurring components valid today (halalas).
+    EntryKind:
+      type: string
+      enum:
+        - ADDITION
+        - DEDUCTION
+        - OVERTIME
+    GosiRate:
+      type: object
+      description: One rate version.
+      required:
+        - id
+        - regime
+        - effective_from
+        - employee_rate_bp
+        - employer_rate_bp
+        - min_wage
+        - max_wage
+        - needs_verification
+        - note
+        - created_at
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        employee_rate_bp:
+          type: integer
+          format: int32
+          description: Employee share in basis points (975 = 9.75 %).
+        employer_rate_bp:
+          type: integer
+          format: int32
+        id:
+          type: string
+          format: uuid
+        max_wage:
+          $ref: "#/components/schemas/Money"
+          description: Highest contribution wage per month (halalas).
+        min_wage:
+          $ref: "#/components/schemas/Money"
+          description: Lowest contribution wage per month (halalas).
+        needs_verification:
+          type: boolean
+          description: "True for the seeded defaults: check them against GOSI before production use."
+        note:
+          type:
+            - string
+            - "null"
+        regime:
+          $ref: "#/components/schemas/GosiRegime"
+    GosiRateInput:
+      type: object
+      description: A new rate version.
+      required:
+        - regime
+        - effective_from
+        - employee_rate_bp
+        - employer_rate_bp
+        - min_wage
+        - max_wage
+      properties:
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        employee_rate_bp:
+          type: integer
+          format: int32
+          description: 0–10000 basis points.
+          maximum: 10000
+          minimum: 0
+        employer_rate_bp:
+          type: integer
+          format: int32
+          description: 0–10000 basis points.
+          maximum: 10000
+          minimum: 0
+        max_wage:
+          $ref: "#/components/schemas/Money"
+          description: Halalas, > 0.
+        min_wage:
+          $ref: "#/components/schemas/Money"
+          description: Halalas, ≥ 0 and ≤ `max_wage`.
+        note:
+          type:
+            - string
+            - "null"
+          description: Up to 500 characters (the source of the figures).
+        regime:
+          $ref: "#/components/schemas/GosiRegime"
+      additionalProperties: false
+    GosiRateList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GosiRate"
+          description: By regime, then newest version first.
+    GosiRegime:
+      type: string
+      enum:
+        - SAUDI_LEGACY
+        - SAUDI_NEW
+        - NON_SAUDI
+    LineKind:
+      type: string
+      description: Kind of a payslip line.
+      enum:
+        - EARNING
+        - DEDUCTION
+        - EMPLOYER
+    LineUnit:
+      type: string
+      description: The unit of a line's `quantity`.
+      enum:
+        - DAYS
+        - MINUTES
+    PayComponent:
+      type: object
+      description: One recurring component.
+      required:
+        - id
+        - employee_id
+        - code
+        - name_ar
+        - name_en
+        - amount
+        - effective_from
+        - effective_to
+        - created_at
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Monthly amount (halalas).
+        code:
+          type: string
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        effective_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    PayComponentInput:
+      type: object
+      description: A new recurring component.
+      required:
+        - code
+        - name_ar
+        - name_en
+        - amount
+        - effective_from
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Monthly amount in halalas, > 0.
+        code:
+          type: string
+          description: "`^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract)."
+          pattern: ^[A-Z][A-Z0-9_]{0,30}$
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        effective_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: Inclusive; omit for open-ended.
+            - type: "null"
+        name_ar:
+          type: string
+          description: 1–100 characters.
+        name_en:
+          type: string
+          description: 1–100 characters.
+      additionalProperties: false
+    PayLine:
+      type: object
+      description: One self-describing payslip line (ADR-0005).
+      required:
+        - code
+        - kind
+        - amount
+        - quantity
+        - unit
+        - rate_bp
+      properties:
+        amount:
+          type: integer
+          format: int64
+          description: Halalas, ≥ 0 (the kind gives the direction).
+        code:
+          type: string
+          description: |-
+            Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
+            UNPAID_LEAVE, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off entry.
+        kind:
+          $ref: "#/components/schemas/LineKind"
+        quantity:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: Days or minutes the amount is for, when it is counted.
+        rate_bp:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: The rate applied, in basis points (GOSI).
+        unit:
+          oneOf:
+            - $ref: "#/components/schemas/LineUnit"
+            - type: "null"
+    PayrollRun:
+      type: object
+      description: A payroll run with its totals.
+      required:
+        - id
+        - legal_entity_id
+        - month
+        - period_start
+        - period_end
+        - status
+        - approval_request_id
+        - employee_count
+        - gross_total
+        - deduction_total
+        - net_total
+        - employer_contribution_total
+        - warning_count
+        - calculated_at
+        - reviewed_at
+        - approved_at
+        - locked_at
+        - created_at
+      properties:
+        approval_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The approvals request of the latest review (`/v1/approvals/requests/{id}`).
+        approved_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        calculated_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        deduction_total:
+          $ref: "#/components/schemas/Money"
+        employee_count:
+          type: integer
+          format: int32
+        employer_contribution_total:
+          $ref: "#/components/schemas/Money"
+          description: GOSI employer share (paid by the company on top of gross).
+        gross_total:
+          $ref: "#/components/schemas/Money"
+        id:
+          type: string
+          format: uuid
+        legal_entity_id:
+          type: string
+          format: uuid
+        locked_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        net_total:
+          $ref: "#/components/schemas/Money"
+        period_end:
+          $ref: "#/components/schemas/CivilDate"
+        period_start:
+          $ref: "#/components/schemas/CivilDate"
+        reviewed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        warning_count:
+          type: integer
+          format: int32
+          description: Payslips with at least one warning.
+    PayrollRunInput:
+      type: object
+      description: A new run.
+      required:
+        - legal_entity_id
+        - month
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+          pattern: ^\d{4}-\d{2}$
+      additionalProperties: false
+    PayrollRunPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollRun"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    Payslip:
+      type: object
+      description: One employee's payslip in a run.
+      required:
+        - id
+        - run_id
+        - employee_id
+        - employee_code
+        - gosi_regime
+        - days_in_period
+        - employed_days
+        - gross_amount
+        - deduction_amount
+        - net_amount
+        - employer_contribution
+        - lines
+        - facts
+        - warnings
+      properties:
+        days_in_period:
+          type: integer
+          format: int32
+        deduction_amount:
+          $ref: "#/components/schemas/Money"
+        employed_days:
+          type: integer
+          format: int32
+          description: Days of the month inside the employment.
+        employee_code:
+          type: string
+          description: The employee code when the run was calculated.
+        employee_id:
+          type: string
+          format: uuid
+        employer_contribution:
+          $ref: "#/components/schemas/Money"
+          description: GOSI employer share (not paid to the employee).
+        facts:
+          $ref: "#/components/schemas/PayslipFacts"
+        gosi_regime:
+          oneOf:
+            - $ref: "#/components/schemas/GosiRegime"
+            - type: "null"
+        gross_amount:
+          $ref: "#/components/schemas/Money"
+        id:
+          type: string
+          format: uuid
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayLine"
+        net_amount:
+          $ref: "#/components/schemas/Money"
+          description: "gross − deductions (may be negative: warning NET_NEGATIVE)."
+        run_id:
+          type: string
+          format: uuid
+        warnings:
+          type: array
+          items:
+            type: string
+          description: NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL.
+    PayslipFacts:
+      type: object
+      description: What a payslip was calculated from.
+      required:
+        - absent_days
+        - late_minutes
+        - unpaid_leave_days
+        - overtime_minutes
+        - attendance_computed_to
+      properties:
+        absent_days:
+          type: integer
+          format: int64
+          description: Absent work days of the month (attendance).
+        attendance_computed_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The last day attendance was counted for (yesterday for a running month); null when none.
+            - type: "null"
+        late_minutes:
+          type: integer
+          format: int64
+          description: Late minutes of the month (attendance).
+        overtime_minutes:
+          type: integer
+          format: int64
+          description: Overtime minutes entered on the run.
+        unpaid_leave_days:
+          type: integer
+          format: int64
+          description: Approved unpaid leave days in the month (leave).
+    PayslipPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Payslip"
+          description: By employee code.
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    RunComparison:
+      type: object
+      description: This run against the same legal entity's run of the previous month.
+      required:
+        - run_id
+        - previous_run_id
+        - previous_month
+        - previous_net_total
+        - current_net_total
+        - net_difference
+        - items
+      properties:
+        current_net_total:
+          $ref: "#/components/schemas/Money"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComparisonItem"
+          description: Every employee of either run, changed ones first (largest absolute difference), then by code.
+        net_difference:
+          $ref: "#/components/schemas/Money"
+        previous_month:
+          type: string
+          description: "`YYYY-MM` of the previous month."
+        previous_net_total:
+          $ref: "#/components/schemas/Money"
+        previous_run_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: Null when the previous month has no run (every employee is NEW).
+        run_id:
+          type: string
+          format: uuid
+    RunEntry:
+      type: object
+      description: A one-off entry of an employee in a run.
+      required:
+        - id
+        - run_id
+        - employee_id
+        - kind
+        - code
+        - amount
+        - overtime_minutes
+        - note
+        - created_at
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "ADDITION / DEDUCTION: the amount (halalas); OVERTIME: null."
+            - type: "null"
+        code:
+          type: string
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        employee_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        note:
+          type:
+            - string
+            - "null"
+        overtime_minutes:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "OVERTIME: the minutes; otherwise null."
+        run_id:
+          type: string
+          format: uuid
+    RunEntryInput:
+      type: object
+      description: A new one-off entry.
+      required:
+        - employee_id
+        - kind
+      properties:
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: "ADDITION / DEDUCTION: halalas, > 0."
+            - type: "null"
+        code:
+          type:
+            - string
+            - "null"
+          description: "`^[A-Z][A-Z0-9_]{0,30}$`, e.g. BONUS, ADVANCE_RECOVERY. Ignored for OVERTIME (always OVERTIME)."
+          pattern: ^[A-Z][A-Z0-9_]{0,30}$
+        employee_id:
+          type: string
+          format: uuid
+          description: An employee paid by this run (the run's legal entity, employed in its month).
+        kind:
+          $ref: "#/components/schemas/EntryKind"
+        note:
+          type:
+            - string
+            - "null"
+          description: Up to 500 characters.
+        overtime_minutes:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "OVERTIME: 1–20000 minutes."
+          maximum: 20000
+          minimum: 1
+      additionalProperties: false
+    RunEntryList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunEntry"
+          description: Oldest first.
+    RunStatus:
+      type: string
+      enum:
+        - DRAFT
+        - CALCULATED
+        - REVIEWED
+        - APPROVED
+        - LOCKED
+    SkipReason:
+      type: string
+      description: Why an employee is left out of the file.
+      enum:
+        - NET_NOT_POSITIVE
+        - NO_IBAN
+        - NO_ID_NUMBER
+    WpsFile:
+      type: object
+      description: "The generated file (personal data: IBANs + identity numbers)."
+      required:
+        - file_name
+        - content_type
+        - content
+        - record_count
+        - total_amount
+        - skipped
+      properties:
+        content:
+          type: string
+          description: The file text (CRLF line ends).
+        content_type:
+          type: string
+          description: "`text/csv`."
+        file_name:
+          type: string
+          description: e.g. `WPS_<establishment>_2026-11.csv`.
+        record_count:
+          type: integer
+          format: int32
+          description: EDR records in the file.
+        skipped:
+          type: array
+          items:
+            $ref: "#/components/schemas/WpsSkipped"
+          description: Employees left out of the file.
+        total_amount:
+          $ref: "#/components/schemas/Money"
+          description: Sum of the EDR amounts (halalas).
+    WpsSkipped:
+      type: object
+      required:
+        - employee_id
+        - employee_code
+        - reason
+      properties:
+        employee_code:
+          type: string
+        employee_id:
+          type: string
+          format: uuid
+        reason:
+          $ref: "#/components/schemas/SkipReason"

@@ -661,6 +661,230 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/employees/{employee_id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeePay"];
+        put?: never;
+        post: operations["createPayComponent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/gosi-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listGosiRates"];
+        put?: never;
+        post: operations["createGosiRate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-components/{component_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deletePayComponent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPayrollRuns"];
+        put?: never;
+        post: operations["createPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/calculate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["calculatePayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollComparison"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPayrollEntries"];
+        put?: never;
+        post: operations["createPayrollEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/entries/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deletePayrollEntry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["lockPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payslips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPayslips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payslips/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayslip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reviewPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/wps-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["exportWpsFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/documents/expiring": {
         parameters: {
             query?: never;
@@ -1690,6 +1914,23 @@ export interface components {
         CompanySettingsUpdate: {
             changes: components["schemas"]["SettingChange"][];
         };
+        /** @enum {string} */
+        ComparisonChange: "NEW" | "REMOVED" | "CHANGED" | "SAME";
+        /** @description One employee in the comparison. */
+        ComparisonItem: {
+            change: components["schemas"]["ComparisonChange"];
+            /** @description The line codes whose amount differs, sorted. */
+            changed_codes: string[];
+            current_gross: components["schemas"]["Money"] | null;
+            current_net: components["schemas"]["Money"] | null;
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description current − previous (a missing side counts 0). */
+            net_difference: components["schemas"]["Money"];
+            previous_gross: components["schemas"]["Money"] | null;
+            previous_net: components["schemas"]["Money"] | null;
+        };
         /** @description A contract. */
         Contract: {
             basic_salary: components["schemas"]["Money"];
@@ -1707,6 +1948,16 @@ export interface components {
             /** @description basic + housing + other. */
             total_salary: components["schemas"]["Money"];
             updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            weekly_hours: number;
+        };
+        /** @description The contract components in force today. */
+        ContractComponents: {
+            basic_salary: components["schemas"]["Money"];
+            /** Format: uuid */
+            contract_id: string;
+            housing_allowance: components["schemas"]["Money"];
+            other_allowances: components["schemas"]["Money"];
             /** Format: int32 */
             weekly_hours: number;
         };
@@ -1970,6 +2221,16 @@ export interface components {
             items: components["schemas"]["EmployeeSummary"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description The pay of one employee. */
+        EmployeePay: {
+            /** @description Every recurring component (past, current and future), newest first. */
+            components: components["schemas"]["PayComponent"][];
+            contract: components["schemas"]["ContractComponents"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Contract components + recurring components valid today (halalas). */
+            monthly_total: components["schemas"]["Money"];
+        };
         /** @description An employee as a board row shows him (no identity numbers). */
         EmployeeRef: {
             employee_code: string;
@@ -2022,6 +2283,8 @@ export interface components {
         };
         /** @enum {string} */
         EmploymentEventType: "HIRE" | "TRANSFER" | "POSITION_CHANGE" | "MANAGER_CHANGE" | "SALARY_CHANGE" | "CONTRACT_CHANGE" | "TERMINATION";
+        /** @enum {string} */
+        EntryKind: "ADDITION" | "DEDUCTION" | "OVERTIME";
         ErrorBody: {
             /** @description Stable machine code; the UI translates it (ADR-0005 rule 8). */
             code: components["schemas"]["ErrorCode"];
@@ -2094,6 +2357,55 @@ export interface components {
         FlagSource: "DEFAULT" | "PLAN" | "TENANT";
         /** @enum {string} */
         Gender: "MALE" | "FEMALE";
+        /** @description One rate version. */
+        GosiRate: {
+            created_at: components["schemas"]["Timestamp"];
+            effective_from: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description Employee share in basis points (975 = 9.75 %).
+             */
+            employee_rate_bp: number;
+            /** Format: int32 */
+            employer_rate_bp: number;
+            /** Format: uuid */
+            id: string;
+            /** @description Highest contribution wage per month (halalas). */
+            max_wage: components["schemas"]["Money"];
+            /** @description Lowest contribution wage per month (halalas). */
+            min_wage: components["schemas"]["Money"];
+            /** @description True for the seeded defaults: check them against GOSI before production use. */
+            needs_verification: boolean;
+            note: string | null;
+            regime: components["schemas"]["GosiRegime"];
+        };
+        /** @description A new rate version. */
+        GosiRateInput: {
+            effective_from: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description 0–10000 basis points.
+             */
+            employee_rate_bp: number;
+            /**
+             * Format: int32
+             * @description 0–10000 basis points.
+             */
+            employer_rate_bp: number;
+            /** @description Halalas, > 0. */
+            max_wage: components["schemas"]["Money"];
+            /** @description Halalas, ≥ 0 and ≤ `max_wage`. */
+            min_wage: components["schemas"]["Money"];
+            /** @description Up to 500 characters (the source of the figures). */
+            note?: string | null;
+            regime: components["schemas"]["GosiRegime"];
+        };
+        GosiRateList: {
+            /** @description By regime, then newest version first. */
+            items: components["schemas"]["GosiRate"][];
+        };
+        /** @enum {string} */
+        GosiRegime: "SAUDI_LEGACY" | "SAUDI_NEW" | "NON_SAUDI";
         /** @description ACTIVE employees in scope, largest groups first. */
         Headcount: {
             by_legal_entity: components["schemas"]["LegalEntityHeadcount"][];
@@ -2445,6 +2757,16 @@ export interface components {
             line: number;
         };
         /**
+         * @description Kind of a payslip line.
+         * @enum {string}
+         */
+        LineKind: "EARNING" | "DEDUCTION" | "EMPLOYER";
+        /**
+         * @description The unit of a line's `quantity`.
+         * @enum {string}
+         */
+        LineUnit: "DAYS" | "MINUTES";
+        /**
          * @description Why the browser starts a round trip to Keycloak.
          * @enum {string}
          */
@@ -2557,6 +2879,162 @@ export interface components {
             has_more: boolean;
             /** @description Pass as `cursor` to get the next page. Null exactly when has_more is false. */
             next_cursor: string | null;
+        };
+        /** @description One recurring component. */
+        PayComponent: {
+            /** @description Monthly amount (halalas). */
+            amount: components["schemas"]["Money"];
+            code: string;
+            created_at: components["schemas"]["Timestamp"];
+            effective_from: components["schemas"]["CivilDate"];
+            effective_to: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description A new recurring component. */
+        PayComponentInput: {
+            /** @description Monthly amount in halalas, > 0. */
+            amount: components["schemas"]["Money"];
+            /** @description `^[A-Z][A-Z0-9_]{0,30}$`, not BASIC / HOUSING / OTHER (those come from the contract). */
+            code: string;
+            effective_from: components["schemas"]["CivilDate"];
+            effective_to?: components["schemas"]["CivilDate"] | null;
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+        };
+        /** @description One self-describing payslip line (ADR-0005). */
+        PayLine: {
+            /**
+             * Format: int64
+             * @description Halalas, ≥ 0 (the kind gives the direction).
+             */
+            amount: number;
+            /**
+             * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, OVERTIME, ABSENCE,
+             *     UNPAID_LEAVE, LATE, GOSI_EMPLOYEE, GOSI_EMPLOYER, or the code of a one-off entry.
+             */
+            code: string;
+            kind: components["schemas"]["LineKind"];
+            /**
+             * Format: int64
+             * @description Days or minutes the amount is for, when it is counted.
+             */
+            quantity: number | null;
+            /**
+             * Format: int32
+             * @description The rate applied, in basis points (GOSI).
+             */
+            rate_bp: number | null;
+            unit: components["schemas"]["LineUnit"] | null;
+        };
+        /** @description A payroll run with its totals. */
+        PayrollRun: {
+            /**
+             * Format: uuid
+             * @description The approvals request of the latest review (`/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            approved_at: components["schemas"]["Timestamp"] | null;
+            calculated_at: components["schemas"]["Timestamp"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            deduction_total: components["schemas"]["Money"];
+            /** Format: int32 */
+            employee_count: number;
+            /** @description GOSI employer share (paid by the company on top of gross). */
+            employer_contribution_total: components["schemas"]["Money"];
+            gross_total: components["schemas"]["Money"];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            legal_entity_id: string;
+            locked_at: components["schemas"]["Timestamp"] | null;
+            /** @description `YYYY-MM`. */
+            month: string;
+            net_total: components["schemas"]["Money"];
+            period_end: components["schemas"]["CivilDate"];
+            period_start: components["schemas"]["CivilDate"];
+            reviewed_at: components["schemas"]["Timestamp"] | null;
+            status: components["schemas"]["RunStatus"];
+            /**
+             * Format: int32
+             * @description Payslips with at least one warning.
+             */
+            warning_count: number;
+        };
+        /** @description A new run. */
+        PayrollRunInput: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+        };
+        PayrollRunPage: {
+            items: components["schemas"]["PayrollRun"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description One employee's payslip in a run. */
+        Payslip: {
+            /** Format: int32 */
+            days_in_period: number;
+            deduction_amount: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description Days of the month inside the employment.
+             */
+            employed_days: number;
+            /** @description The employee code when the run was calculated. */
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description GOSI employer share (not paid to the employee). */
+            employer_contribution: components["schemas"]["Money"];
+            facts: components["schemas"]["PayslipFacts"];
+            gosi_regime: components["schemas"]["GosiRegime"] | null;
+            gross_amount: components["schemas"]["Money"];
+            /** Format: uuid */
+            id: string;
+            lines: components["schemas"]["PayLine"][];
+            /** @description gross − deductions (may be negative: warning NET_NEGATIVE). */
+            net_amount: components["schemas"]["Money"];
+            /** Format: uuid */
+            run_id: string;
+            /** @description NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL. */
+            warnings: string[];
+        };
+        /** @description What a payslip was calculated from. */
+        PayslipFacts: {
+            /**
+             * Format: int64
+             * @description Absent work days of the month (attendance).
+             */
+            absent_days: number;
+            attendance_computed_to: components["schemas"]["CivilDate"] | null;
+            /**
+             * Format: int64
+             * @description Late minutes of the month (attendance).
+             */
+            late_minutes: number;
+            /**
+             * Format: int64
+             * @description Overtime minutes entered on the run.
+             */
+            overtime_minutes: number;
+            /**
+             * Format: int64
+             * @description Approved unpaid leave days in the month (leave).
+             */
+            unpaid_leave_days: number;
+        };
+        PayslipPage: {
+            /** @description By employee code. */
+            items: components["schemas"]["Payslip"][];
+            page: components["schemas"]["PageInfo"];
         };
         /** @description `days` paid at `pay_bp` (10000 = full pay). */
         PayTier: {
@@ -2777,6 +3255,67 @@ export interface components {
             /** @description Sorted permission codes. */
             permissions: string[];
         };
+        /** @description This run against the same legal entity's run of the previous month. */
+        RunComparison: {
+            current_net_total: components["schemas"]["Money"];
+            /** @description Every employee of either run, changed ones first (largest absolute difference), then by code. */
+            items: components["schemas"]["ComparisonItem"][];
+            net_difference: components["schemas"]["Money"];
+            /** @description `YYYY-MM` of the previous month. */
+            previous_month: string;
+            previous_net_total: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description Null when the previous month has no run (every employee is NEW).
+             */
+            previous_run_id: string | null;
+            /** Format: uuid */
+            run_id: string;
+        };
+        /** @description A one-off entry of an employee in a run. */
+        RunEntry: {
+            amount: components["schemas"]["Money"] | null;
+            code: string;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["EntryKind"];
+            note: string | null;
+            /**
+             * Format: int32
+             * @description OVERTIME: the minutes; otherwise null.
+             */
+            overtime_minutes: number | null;
+            /** Format: uuid */
+            run_id: string;
+        };
+        /** @description A new one-off entry. */
+        RunEntryInput: {
+            amount?: components["schemas"]["Money"] | null;
+            /** @description `^[A-Z][A-Z0-9_]{0,30}$`, e.g. BONUS, ADVANCE_RECOVERY. Ignored for OVERTIME (always OVERTIME). */
+            code?: string | null;
+            /**
+             * Format: uuid
+             * @description An employee paid by this run (the run's legal entity, employed in its month).
+             */
+            employee_id: string;
+            kind: components["schemas"]["EntryKind"];
+            /** @description Up to 500 characters. */
+            note?: string | null;
+            /**
+             * Format: int32
+             * @description OVERTIME: 1–20000 minutes.
+             */
+            overtime_minutes?: number | null;
+        };
+        RunEntryList: {
+            /** @description Oldest first. */
+            items: components["schemas"]["RunEntry"][];
+        };
+        /** @enum {string} */
+        RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
         /**
          * @description The data a role assignment applies to: ALL = the whole company · LEGAL_ENTITY = one legal
          *     entity and its people · ORG_UNIT = one org unit and the units below · TEAM = the holder's
@@ -2813,7 +3352,7 @@ export interface components {
          * @description Screen group of a setting.
          * @enum {string}
          */
-        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY";
+        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL";
         /** @description One company setting. `value` and `default_value` have the JSON shape named by `value_type`. */
         SettingView: {
             default_value: unknown;
@@ -2914,6 +3453,11 @@ export interface components {
         ShiftList: {
             items: components["schemas"]["Shift"][];
         };
+        /**
+         * @description Why an employee is left out of the file.
+         * @enum {string}
+         */
+        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER";
         /**
          * @description Who decides a step.
          * @enum {string}
@@ -3038,6 +3582,30 @@ export interface components {
          * @enum {string}
          */
         ValueType: "STRING" | "INTEGER" | "BOOLEAN" | "STRING_LIST" | "INTEGER_LIST";
+        /** @description The generated file (personal data: IBANs + identity numbers). */
+        WpsFile: {
+            /** @description The file text (CRLF line ends). */
+            content: string;
+            /** @description `text/csv`. */
+            content_type: string;
+            /** @description e.g. `WPS_<establishment>_2026-11.csv`. */
+            file_name: string;
+            /**
+             * Format: int32
+             * @description EDR records in the file.
+             */
+            record_count: number;
+            /** @description Employees left out of the file. */
+            skipped: components["schemas"]["WpsSkipped"][];
+            /** @description Sum of the EDR amounts (halalas). */
+            total_amount: components["schemas"]["Money"];
+        };
+        WpsSkipped: {
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            reason: components["schemas"]["SkipReason"];
+        };
     };
     responses: never;
     parameters: never;
@@ -4421,6 +4989,582 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeePay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's contract components in force today and his recurring components. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeePay"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayComponent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayComponentInput"];
+            };
+        };
+        responses: {
+            /** @description The created recurring component. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayComponent"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listGosiRates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every GOSI rate version, by regime then newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GosiRateList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createGosiRate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GosiRateInput"];
+            };
+        };
+        responses: {
+            /** @description The new rate version. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GosiRate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePayComponent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                component_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted (calculated payslips keep their lines). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollRuns: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of payroll runs, newest month first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRunPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollRunInput"];
+            };
+        };
+        responses: {
+            /** @description The new DRAFT run. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run with its totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    calculatePayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, CALCULATED, with fresh payslips and totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollComparison: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run against the same legal entity's run of the previous month, per employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunComparison"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run's one-off entries, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEntryList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayrollEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunEntryInput"];
+            };
+        };
+        responses: {
+            /** @description The entry (counted at the next calculation). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEntry"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePayrollEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    lockPayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, LOCKED (the manual payroll confirmation). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayslips: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the run's payslips, by employee code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayslipPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayslip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One employee's payslip in the run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Payslip"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reviewPayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportWpsFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The WPS bank file of an APPROVED or LOCKED run (export only: never sent anywhere; contains IBANs and identity numbers). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WpsFile"];
                 };
             };
             /** @description Any error, in the standard error format. */
