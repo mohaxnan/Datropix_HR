@@ -10,12 +10,12 @@ direction and the digits used by `Intl` formatters. No logic beyond that.
 ## 2. Entry points / public interface
 | Export (`src/index.ts`) | What |
 |-------------------------|------|
-| `resources` | `{ ar: { common, admin }, en: { common, admin } }` loaded from `locales/<locale>/<namespace>.json` |
+| `resources` | `{ ar: { common, admin, auth }, en: { common, admin, auth } }` loaded from `locales/<locale>/<namespace>.json` |
 | `SUPPORTED_LOCALES`, `Locale`, `DEFAULT_LOCALE` (`'ar'`), `isSupportedLocale()` | the locale set; Arabic regardless of browser language |
-| `NAMESPACES`, `DEFAULT_NAMESPACE` (`'common'`) | one namespace per product module: `common` (shell), `admin` (company admin screens, T-0096) |
+| `NAMESPACES`, `DEFAULT_NAMESPACE` (`'common'`) | one namespace per product module: `common` (shell), `admin` (company admin screens, T-0096), `auth` (sign-in pages + account menu, T-0095) |
 | `directionOf(locale)` | `'rtl'` for ar, `'ltr'` for en |
 | `Numerals`, `DEFAULT_NUMERALS` (`'latn'`), `intlLocaleTag(locale, numerals)` | `ar-SA-u-nu-latn` / `en-GB-u-nu-latn` — always pins the digits |
-| `locales/{ar,en}/common.json`, `locales/{ar,en}/admin.json` (T-0096; keys never contain dots — test) | the strings (key groups: `app`, `nav`, `language`, `apiStatus`, `home`, `state`, `error`, …) |
+| `locales/{ar,en}/common.json`, `locales/{ar,en}/admin.json` (T-0096), `locales/{ar,en}/auth.json` (T-0095; keys never contain dots — test) | the strings (key groups: `app`, `nav`, `language`, `apiStatus`, `home`, `state`, `error`, …) |
 
 ## 3. Invariants (must never break)
 | # | Invariant | Guarded by |

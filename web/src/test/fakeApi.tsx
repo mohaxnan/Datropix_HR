@@ -11,6 +11,7 @@ export interface SeenRequest {
   method: string;
   path: string;
   query: URLSearchParams;
+  headers: Headers;
   body: unknown;
 }
 
@@ -30,6 +31,7 @@ export function fakeApi(handlers: Record<string, Handler>) {
       method: request.method,
       path: url.pathname,
       query: url.searchParams,
+      headers: request.headers,
       body: text ? JSON.parse(text) : undefined,
     };
     requests.push(seen);

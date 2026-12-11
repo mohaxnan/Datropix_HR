@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { testSession } from '@/test/apiStub';
 import { fakeApi, jsonResponse } from '@/test/fakeApi';
 import { App, routeFor } from './App';
 import { createI18n } from './i18n';
@@ -10,6 +11,7 @@ import { isCurrentPath, navigate } from './router';
 function renderAt(path: string) {
   window.history.replaceState(null, '', path);
   const { client } = fakeApi({
+    'GET /v1/auth/session': () => jsonResponse(200, testSession()),
     'GET /health': () => jsonResponse(200, { status: 'OK', version: 'dev', database: 'OK' }),
     'GET /v1/tenancy/company-profile': () => jsonResponse(200, { display_name_ar: 'شركة تجريبية', display_name_en: 'Demo Co.' }),
     'GET /v1/tenancy/settings': () => jsonResponse(200, { settings: [] }),

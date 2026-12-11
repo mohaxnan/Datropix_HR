@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, stubSignedInSession, test } from '../fixtures/session';
 
 // Phase 1 gate G4 (ai-workspace/phases/PHASE1_FOUNDATION.md): the web app shows Arabic RTL by default,
 // switches to English LTR, and shows a Hijri + Gregorian date. Review: T-0016.
@@ -27,6 +28,7 @@ test.describe('language and direction', () => {
     browser,
   }) => {
     const context = await browser.newContext({ locale: 'en-US' });
+    await stubSignedInSession(context);
     const page = await context.newPage();
     await page.goto('/');
     await expectDocumentLocale(page, 'ar', 'rtl');

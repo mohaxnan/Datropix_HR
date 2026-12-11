@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // E2E suite for the web app (T-0016, Phase 1 gate G4). It starts the web dev server itself; the API is
-// NOT needed (the shell shows its "unavailable" badge, which these tests do not depend on).
+// NOT needed (the shell shows its "unavailable" badge, which these tests do not depend on). The sign-in
+// check `GET /v1/auth/session` is answered by a synthetic signed-in session in fixtures/session.ts.
 // Port 5199 is fixed and strict so a dev server already running on Vite's default port is never reused.
 const PORT = 5199;
 const BASE_URL = `http://127.0.0.1:${PORT}`;

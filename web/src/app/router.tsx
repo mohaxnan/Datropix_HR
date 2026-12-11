@@ -26,10 +26,14 @@ export function usePathname(): string {
   return useSyncExternalStore(subscribe, readPath, readPath);
 }
 
-/** Go to an in-app path without a page load. */
-export function navigate(path: string): void {
-  if (path === window.location.pathname) return;
-  window.history.pushState(null, '', path);
+/**
+ * Go to an in-app path (may carry `?query`) without a page load. `replace`: swap the current history
+ * entry (redirects, so Back does not return to a page that only bounces on).
+ */
+export function navigate(path: string, { replace = false }: { replace?: boolean } = {}): void {
+  if (path === `${window.location.pathname}${window.location.search}`) return;
+  if (replace) window.history.replaceState(null, '', path);
+  else window.history.pushState(null, '', path);
   window.dispatchEvent(new Event(NAVIGATE_EVENT));
 }
 
