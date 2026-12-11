@@ -1,6 +1,5 @@
 import { ScrollTextIcon } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -22,6 +21,7 @@ import {
   toQuery,
   validateFilters,
 } from './auditModel';
+import { useAdminTranslation } from '@/lib/useAdminTranslation';
 
 const PAGE_SIZE = 50;
 
@@ -35,7 +35,7 @@ type ListState =
  * action / dates, newest first, cursor "load more", a detail dialog per event. No edit or delete anywhere.
  */
 export function AuditPage() {
-  const { t } = useTranslation('admin');
+  const { t } = useAdminTranslation();
   const client = useApiClient();
   const formatters = useDateFormatters();
   const defaults = useMemo(() => defaultFilters(), []);

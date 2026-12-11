@@ -1,0 +1,403 @@
+import { todayCivilDate } from '@datropix/date-utils';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { sarInputValue } from '@/modules/payroll/payrollModel';
+import type {
+  ComparisonItem,
+  EmployeePay,
+  PayComponent,
+  PayComponentInput,
+  PayLine,
+  PayrollRun,
+  PayrollRunInput,
+  Payslip,
+  RunEntry,
+  RunEntryInput,
+  WpsFile,
+} from '@/modules/payroll/payrollTypes';
+import { type PeopleDb, createPeopleDb } from './peopleData';
+
+/**
+ * MSW handlers for the T-0121 payroll API (paths and shapes of `backend/bins/api/src/routes/payroll.rs`):
+ * pay components, runs per legal entity + month (DRAFT → CALCULATED → REVIEWED → APPROVED → LOCKED),
+ * one-off entries, a SIMPLIFIED calculation (contract + recurring + entries + overtime Art. 107 +
+ * GOSI 9.75 % / 11.75 % Saudi, 2 % employer non-Saudi), payslips, comparison, WPS file. Synthetic only.
+ */
+
+const T0 = '2026-12-01T07:00:00Z';
+const pad = (n: number) => n.toString(16).padStart(12, '0');
+const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${pad(n)}`;
+/** GOSI wage cap: 45,000 SAR. */
+const GOSI_CAP = 4_500_000;
+
+export interface PayrollDb {
+  people: PeopleDb;
+  components: PayComponent[];
+  runs: PayrollRun[];
+  entries: RunEntry[];
+  payslips: Map<string, Payslip[]>;
+  today: string;
+  seq: number;
+}
+
+function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {
+    id: uuid('90000000', ++db.seq),
+    legal_entity_id: legalEntityId,
+    month,
+    period_start: `${month}-01`,
+    period_end: `${month}-${String(last).padStart(2, '0')}`,
+    status: 'DRAFT',
+    approval_request_id: null,
+    employee_count: 0,
+    gross_total: 0,
+    deduction_total: 0,
+    net_total: 0,
+    employer_contribution_total: 0,
+    warning_count: 0,
+    calculated_at: null,
+    reviewed_at: null,
+    approved_at: null,
+    locked_at: null,
+    created_at: T0,
+  };
+}
+
+/** A fresh data set: TRANSPORT for every other employee; last month LOCKED, this month a DRAFT (first entity). */
+export function createPayrollDb({
+  people = createPeopleDb(),
+  today = todayCivilDate(),
+  withRuns = true,
+}: { people?: PeopleDb; today?: string; withRuns?: boolean } = {}): PayrollDb {
+  const db: PayrollDb = { people, components: [], runs: [], entries: [], payslips: new Map(), today, seq: 0 };
+  people.employees.forEach((employee, i) => {
+    if (i % 2 === 0) {
+      db.components.push({
+        id: uuid('91000000', i + 1),
+        employee_id: employee.id,
+        code: 'TRANSPORT',
+        name_ar: 'بدل النقل',
+        name_en: 'Transport allowance',
+        amount: 50_000,
+        effective_from: '2026-01-01',
+        effective_to: null,
+        created_at: T0,
+      });
+    }
+  });
+  if (!withRuns) return db;
+  const entity = people.employees[0]?.legal_entity_id;
+  if (!entity) return db;
+  const previous = newRun(db, entity, shiftMonth(monthOf(today), -1));
+  db.runs.push(previous);
+  calculate(db, previous);
+  Object.assign(previous, { status: 'LOCKED', reviewed_at: T0, approved_at: T0, locked_at: T0, approval_request_id: uuid('92000000', 1) });
+  // This month: one raise (the 2nd employee) so the comparison has a change to show.
+  const second = people.employees[1];
+  if (second) {
+    db.components.push({
+      id: uuid('91000000', 999),
+      employee_id: second.id,
+      code: 'PHONE',
+      name_ar: 'بدل الاتصال',
+      name_en: 'Phone allowance',
+      amount: 30_000,
+      effective_from: `${monthOf(today)}-01`,
+      effective_to: null,
+      created_at: T0,
+    });
+  }
+  db.runs.push(newRun(db, entity, monthOf(today)));
+  return db;
+}
+
+function contractOf(db: PayrollDb, employeeId: string) {
+  const contracts = db.people.contracts.get(employeeId) ?? [];
+  return contracts[contracts.length - 1] ?? null;
+}
+
+function componentsIn(db: PayrollDb, employeeId: string, from: string, to: string) {
+  return db.components.filter(
+    (component) => component.employee_id === employeeId && component.effective_from <= to && (!component.effective_to || component.effective_to >= from),
+  );
+}
+
+/** Integer halalas: round half up. */
+const round = (value: number) => Math.round(value);
+
+function calculate(db: PayrollDb, run: PayrollRun) {
+  const slips: Payslip[] = [];
+  const employees = db.people.employees.filter((employee) => employee.legal_entity_id === run.legal_entity_id && employee.status === 'ACTIVE');
+  for (const employee of employees) {
+    const contract = contractOf(db, employee.id);
+    if (!contract) continue;
+    const lines: PayLine[] = [];
+    const earn = (code: string, amount: number, quantity: number | null = null, unit: PayLine['unit'] = null) =>
+      amount > 0 && lines.push({ code, kind: 'EARNING', amount, quantity, unit, rate_bp: null });
+    earn('BASIC', contract.basic_salary);
+    earn('HOUSING', contract.housing_allowance);
+    earn('OTHER', contract.other_allowances);
+    for (const component of componentsIn(db, employee.id, run.period_start, run.period_end)) earn(component.code, component.amount);
+    const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
+    let overtimeMinutes = 0;
+    for (const entry of entries) {
+      if (entry.kind === 'OVERTIME') overtimeMinutes += entry.overtime_minutes ?? 0;
+      else if (entry.kind === 'ADDITION') earn(entry.code, entry.amount ?? 0);
+      else lines.push({ code: entry.code, kind: 'DEDUCTION', amount: entry.amount ?? 0, quantity: null, unit: null, rate_bp: null });
+    }
+    if (overtimeMinutes > 0) {
+      // Art. 107: hourly total wage + 50 % of the hourly basic, on 30 days × 8 hours.
+      const total = contract.basic_salary + contract.housing_allowance + contract.other_allowances;
+      earn('OVERTIME', round(((total + contract.basic_salary / 2) / 240) * (overtimeMinutes / 60)), overtimeMinutes, 'MINUTES');
+    }
+    const saudi = employee.nationality === 'SAU';
+    const gosiWage = Math.min(contract.basic_salary + contract.housing_allowance, GOSI_CAP);
+    if (saudi) lines.push({ code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION', amount: round((gosiWage * 975) / 10_000), quantity: null, unit: null, rate_bp: 975 });
+    lines.push({
+      code: 'GOSI_EMPLOYER',
+      kind: 'EMPLOYER',
+      amount: round((gosiWage * (saudi ? 1175 : 200)) / 10_000),
+      quantity: null,
+      unit: null,
+      rate_bp: saudi ? 1175 : 200,
+    });
+    const gross = lines.filter((line) => line.kind === 'EARNING').reduce((sum, line) => sum + line.amount, 0);
+    const deductions = lines.filter((line) => line.kind === 'DEDUCTION').reduce((sum, line) => sum + line.amount, 0);
+    const employer = lines.filter((line) => line.kind === 'EMPLOYER').reduce((sum, line) => sum + line.amount, 0);
+    const days = Number(run.period_end.slice(8));
+    slips.push({
+      id: uuid('93000000', ++db.seq),
+      run_id: run.id,
+      employee_id: employee.id,
+      employee_code: employee.employee_code,
+      gosi_regime: saudi ? 'SAUDI_LEGACY' : 'NON_SAUDI',
+      days_in_period: days,
+      employed_days: days,
+      gross_amount: gross,
+      deduction_amount: deductions,
+      net_amount: gross - deductions,
+      employer_contribution: employer,
+      lines,
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null },
+      warnings: employee.iban ? [] : ['NO_IBAN'],
+    });
+  }
+  slips.sort((a, b) => a.employee_code.localeCompare(b.employee_code));
+  db.payslips.set(run.id, slips);
+  Object.assign(run, {
+    status: 'CALCULATED',
+    employee_count: slips.length,
+    gross_total: slips.reduce((sum, slip) => sum + slip.gross_amount, 0),
+    deduction_total: slips.reduce((sum, slip) => sum + slip.deduction_amount, 0),
+    net_total: slips.reduce((sum, slip) => sum + slip.net_amount, 0),
+    employer_contribution_total: slips.reduce((sum, slip) => sum + slip.employer_contribution, 0),
+    warning_count: slips.reduce((sum, slip) => sum + slip.warnings.length, 0),
+    calculated_at: new Date().toISOString(),
+  } satisfies Partial<PayrollRun>);
+}
+
+/** Test helper: the approvals engine's decision (the worker applies it on the real server). */
+export function approveRun(db: PayrollDb, runId: string) {
+  const run = db.runs.find((candidate) => candidate.id === runId);
+  if (run) Object.assign(run, { status: 'APPROVED', approved_at: new Date().toISOString() });
+}
+
+function error(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
+  return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
+}
+
+function paged<T>(items: T[], url: URL, key: (item: T) => string) {
+  const limit = Math.min(Number(url.searchParams.get('limit') ?? 50) || 50, 200);
+  const cursor = url.searchParams.get('cursor');
+  const start = cursor ? items.findIndex((item) => key(item) === cursor) + 1 : 0;
+  const slice = items.slice(start, start + limit);
+  const hasMore = start + limit < items.length;
+  return { items: slice, page: { has_more: hasMore, next_cursor: hasMore ? key(slice[slice.length - 1]!) : null } };
+}
+
+export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
+  const findRun = (id: string) => db.runs.find((run) => run.id === id);
+  const editable = (run: PayrollRun) => run.status === 'DRAFT' || run.status === 'CALCULATED';
+
+  return [
+    http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
+      const id = String(params.employeeId);
+      if (!db.people.employees.some((employee) => employee.id === id)) return error(404, 'NOT_FOUND');
+      const contract = contractOf(db, id);
+      const components = componentsIn(db, id, db.today, db.today);
+      const body: EmployeePay = {
+        employee_id: id,
+        contract: contract
+          ? {
+              contract_id: contract.id,
+              basic_salary: contract.basic_salary,
+              housing_allowance: contract.housing_allowance,
+              other_allowances: contract.other_allowances,
+              weekly_hours: contract.weekly_hours,
+            }
+          : null,
+        components: db.components.filter((component) => component.employee_id === id),
+        monthly_total:
+          (contract ? contract.basic_salary + contract.housing_allowance + contract.other_allowances : 0) +
+          components.reduce((sum, component) => sum + component.amount, 0),
+      };
+      return HttpResponse.json(body);
+    }),
+    http.post('*/v1/payroll/employees/:employeeId/pay', async ({ params, request }) => {
+      const input = (await request.json()) as PayComponentInput;
+      const id = String(params.employeeId);
+      if (db.components.some((component) => component.employee_id === id && component.code === input.code && !component.effective_to)) {
+        return error(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
+      }
+      const created: PayComponent = { id: uuid('91000000', 5000 + ++db.seq), employee_id: id, ...input, effective_to: input.effective_to ?? null, created_at: T0 };
+      db.components.push(created);
+      return HttpResponse.json(created, { status: 201 });
+    }),
+    http.delete('*/v1/payroll/pay-components/:componentId', ({ params }) => {
+      const index = db.components.findIndex((component) => component.id === params.componentId);
+      if (index < 0) return error(404, 'NOT_FOUND');
+      db.components.splice(index, 1);
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get('*/v1/payroll/runs', ({ request }) => {
+      const url = new URL(request.url);
+      const entity = url.searchParams.get('legal_entity_id');
+      const status = url.searchParams.get('status');
+      const items = db.runs
+        .filter((run) => (!entity || run.legal_entity_id === entity) && (!status || run.status === status))
+        .sort((a, b) => b.month.localeCompare(a.month));
+      return HttpResponse.json(paged(items, url, (run) => run.id));
+    }),
+    http.post('*/v1/payroll/runs', async ({ request }) => {
+      const input = (await request.json()) as PayrollRunInput;
+      if (db.runs.some((run) => run.legal_entity_id === input.legal_entity_id && run.month === input.month)) {
+        return error(409, 'CONFLICT', [{ field: 'month', code: 'DUPLICATE' }]);
+      }
+      const run = newRun(db, input.legal_entity_id, input.month);
+      db.runs.push(run);
+      return HttpResponse.json(run, { status: 201 });
+    }),
+    http.get('*/v1/payroll/runs/:runId', ({ params }) => {
+      const run = findRun(String(params.runId));
+      return run ? HttpResponse.json(run) : error(404, 'NOT_FOUND');
+    }),
+    http.get('*/v1/payroll/runs/:runId/entries', ({ params }) => {
+      if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
+      return HttpResponse.json({ items: db.entries.filter((entry) => entry.run_id === params.runId) });
+    }),
+    http.post('*/v1/payroll/runs/:runId/entries', async ({ params, request }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      if (!editable(run)) return error(409, 'CONFLICT');
+      const input = (await request.json()) as RunEntryInput;
+      const entry: RunEntry = {
+        id: uuid('94000000', ++db.seq),
+        run_id: run.id,
+        employee_id: input.employee_id,
+        kind: input.kind,
+        code: input.code ?? input.kind,
+        amount: input.kind === 'OVERTIME' ? null : (input.amount ?? null),
+        overtime_minutes: input.kind === 'OVERTIME' ? (input.overtime_minutes ?? null) : null,
+        note: input.note ?? null,
+        created_at: new Date().toISOString(),
+      };
+      db.entries.push(entry);
+      return HttpResponse.json(entry, { status: 201 });
+    }),
+    http.delete('*/v1/payroll/runs/:runId/entries/:entryId', ({ params }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      if (!editable(run)) return error(409, 'CONFLICT');
+      const index = db.entries.findIndex((entry) => entry.id === params.entryId);
+      if (index < 0) return error(404, 'NOT_FOUND');
+      db.entries.splice(index, 1);
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post('*/v1/payroll/runs/:runId/calculate', ({ params }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      if (!editable(run)) return error(409, 'CONFLICT');
+      calculate(db, run);
+      return HttpResponse.json(run);
+    }),
+    http.post('*/v1/payroll/runs/:runId/review', ({ params }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      if (run.status !== 'CALCULATED') return error(409, 'CONFLICT');
+      Object.assign(run, { status: 'REVIEWED', reviewed_at: new Date().toISOString(), approval_request_id: uuid('92000000', ++db.seq) });
+      return HttpResponse.json(run);
+    }),
+    http.post('*/v1/payroll/runs/:runId/lock', ({ params }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      if (run.status !== 'APPROVED') return error(409, 'CONFLICT');
+      Object.assign(run, { status: 'LOCKED', locked_at: new Date().toISOString() });
+      return HttpResponse.json(run);
+    }),
+    http.get('*/v1/payroll/runs/:runId/payslips', ({ params, request }) => {
+      if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
+      return HttpResponse.json(paged(db.payslips.get(String(params.runId)) ?? [], new URL(request.url), (slip) => slip.employee_code));
+    }),
+    http.get('*/v1/payroll/runs/:runId/payslips/:employeeId', ({ params }) => {
+      const slip = (db.payslips.get(String(params.runId)) ?? []).find((candidate) => candidate.employee_id === params.employeeId);
+      return slip ? HttpResponse.json(slip) : error(404, 'NOT_FOUND');
+    }),
+    http.get('*/v1/payroll/runs/:runId/comparison', ({ params }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      const previousMonth = shiftMonth(run.month, -1);
+      const previous = db.runs.find((candidate) => candidate.legal_entity_id === run.legal_entity_id && candidate.month === previousMonth);
+      const now = db.payslips.get(run.id) ?? [];
+      const before = previous ? (db.payslips.get(previous.id) ?? []) : [];
+      const ids = new Set([...now, ...before].map((slip) => slip.employee_id));
+      const items: ComparisonItem[] = [...ids].map((id) => {
+        const a = before.find((slip) => slip.employee_id === id);
+        const b = now.find((slip) => slip.employee_id === id);
+        const codes = (slip?: Payslip) => new Map(slip?.lines.map((line) => [line.code, line.amount]) ?? []);
+        const [ca, cb] = [codes(a), codes(b)];
+        const changed = [...new Set([...ca.keys(), ...cb.keys()])].filter((code) => ca.get(code) !== cb.get(code)).sort();
+        return {
+          employee_id: id,
+          employee_code: (b ?? a)!.employee_code,
+          change: !a ? 'NEW' : !b ? 'REMOVED' : changed.length > 0 ? 'CHANGED' : 'SAME',
+          previous_net: a?.net_amount ?? null,
+          current_net: b?.net_amount ?? null,
+          net_difference: (b?.net_amount ?? 0) - (a?.net_amount ?? 0),
+          previous_gross: a?.gross_amount ?? null,
+          current_gross: b?.gross_amount ?? null,
+          changed_codes: changed,
+        };
+      });
+      const sum = (slips: Payslip[]) => slips.reduce((total, slip) => total + slip.net_amount, 0);
+      return HttpResponse.json({
+        run_id: run.id,
+        previous_run_id: previous?.id ?? null,
+        previous_month: previousMonth,
+        previous_net_total: sum(before),
+        current_net_total: sum(now),
+        net_difference: sum(now) - sum(before),
+        items,
+      });
+    }),
+    http.post('*/v1/payroll/runs/:runId/wps-file', ({ params }) => {
+      const run = findRun(String(params.runId));
+      if (!run) return error(404, 'NOT_FOUND');
+      if (run.status !== 'APPROVED' && run.status !== 'LOCKED') return error(409, 'CONFLICT');
+      const slips = db.payslips.get(run.id) ?? [];
+      const included = slips.filter((slip) => slip.net_amount > 0 && slip.warnings.length === 0);
+      const skipped = slips.filter((slip) => !included.includes(slip));
+      const rows = included.map((slip) => `EDR,${slip.employee_code},SA0000000000000000000000,${sarInputValue(slip.net_amount)}`);
+      const body: WpsFile = {
+        file_name: `WPS_MOCK_${run.month}.csv`,
+        content_type: 'text/csv',
+        content: [`SCR,MOCK,${run.month}`, ...rows].join('\r\n'),
+        record_count: included.length,
+        total_amount: included.reduce((sum, slip) => sum + slip.net_amount, 0),
+        skipped: skipped.map((slip) => ({ employee_id: slip.employee_id, employee_code: slip.employee_code, reason: 'NO_IBAN' })),
+      };
+      return HttpResponse.json(body);
+    }),
+  ];
+}
