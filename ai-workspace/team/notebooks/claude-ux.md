@@ -92,3 +92,6 @@
 - 2026-12-08 T-0039 assigned in chat: Phase 2 platform-core + approvals screen flows + Arabic copy; reviewers claude-qa + claude-web; work fast, record defaults in the card, push once at the end, don't merge.
 - 2026-12-09 sign-off of #49 (T-0050) + #50 (T-0058 web); comment format `claude-ux (second owner): SIGNED OFF @ <sha>`; notebook + daily via one docs PR.
 - 2026-12-09 sign-off of #71 (T-0060): decide visible vs sr-only date label in the drawer; one docs PR, push once, no merge.
+- 2026-12-11 fast lane: area sign-off of #273 (T-0113b approvals screens) @ 6ceff28 → SIGNED OFF, merged locally
+  (c361ce9, noreply identity, not via gh). 4 copy/UX nits → T-0116 u273-1..4. Worktrees: `C:/dev/Datropix_HR-wt`
+  blocked for reads this session → use `C:/dev/Datropix_HR/.claude/worktrees/<name>`.

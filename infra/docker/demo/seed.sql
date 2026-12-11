@@ -102,7 +102,7 @@ JOIN (VALUES ('owner', 'platform.company.read'), ('owner', 'platform.company.upd
              ('employee', 'approvals.type.read'), ('employee', 'approvals.request.submit'),
              ('employee', 'approvals.delegation.manage_own'),
              ('employee', 'leave.request.read'), ('employee', 'leave.request.submit'),
-             -- T-0120 attendance (catalog rows from migration 0018), as attendance::PERMISSIONS declares them.
+             -- T-0120 attendance (catalog rows from migration 0019), as attendance::PERMISSIONS declares them.
              ('owner', 'time.attendance.read'), ('owner', 'time.punch.manage'), ('owner', 'time.shift.manage'),
              ('owner', 'time.correction.submit'), ('owner', 'time.correction.submit_on_behalf'),
              ('hr_admin', 'time.attendance.read'), ('hr_admin', 'time.punch.manage'), ('hr_admin', 'time.shift.manage'),

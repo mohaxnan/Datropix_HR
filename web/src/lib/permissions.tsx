@@ -47,4 +47,9 @@ export const PERMISSION = {
   approvalsSubmit: 'approvals.request.submit',
   approvalsSubmitOnBehalf: 'approvals.request.submit_on_behalf',
   approvalsDelegateOwn: 'approvals.delegation.manage_own',
+  // Leave (T-0118 contract).
+  leaveRead: 'leave.request.read',
+  leaveSubmit: 'leave.request.submit',
+  leaveSubmitOnBehalf: 'leave.request.submit_on_behalf',
+  leaveManage: 'leave.type.manage',
 } as const;

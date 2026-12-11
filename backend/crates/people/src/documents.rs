@@ -59,7 +59,7 @@ const DOCUMENT_TYPES: [DocumentType; 8] = [
 ];
 
 impl DocumentType {
-    pub(crate) fn db_value(self) -> &'static str {
+    pub fn db_value(self) -> &'static str {
         match self {
             DocumentType::NationalId => "NATIONAL_ID",
             DocumentType::Iqama => "IQAMA",
@@ -72,7 +72,7 @@ impl DocumentType {
         }
     }
 
-    fn from_db(value: &str) -> Result<Self, sqlx::Error> {
+    pub fn from_db(value: &str) -> Result<Self, sqlx::Error> {
         DOCUMENT_TYPES
             .into_iter()
             .find(|kind| kind.db_value() == value)
@@ -498,7 +498,7 @@ async fn to_document(
     Ok(document)
 }
 
-fn to_expiring(
+pub(crate) fn to_expiring(
     row: &sqlx::postgres::PgRow,
     today: NaiveDate,
 ) -> Result<ExpiringDocument, sqlx::Error> {

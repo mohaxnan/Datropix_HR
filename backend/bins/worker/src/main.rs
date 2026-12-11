@@ -91,6 +91,12 @@ fn registry(database: &db::Database) -> Result<Registry, JobsError> {
     ] {
         registry.subscribe(event, attendance::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
+    // Today board (T-0119): the daily alert run of each company (schedule `today.alerts.daily`).
+    registry.register_job(
+        today::generate::GENERATE_JOB,
+        today::generate::GenerateHandler::new(Arc::new(kernel::SystemClock)),
+        JobOptions::default(),
+    )?;
     Ok(registry)
 }
 

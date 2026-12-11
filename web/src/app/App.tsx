@@ -49,6 +49,16 @@ const RequestRoutePage = lazy(() =>
 const RequestTypeRoutePage = lazy(() =>
   import('@/modules/approvals/ApprovalsRoutePages').then((module) => ({ default: module.RequestTypeRoutePage })),
 );
+const MyLeavePage = lazy(() => import('@/modules/leave/MyLeavePage').then((module) => ({ default: module.MyLeavePage })));
+const TeamCalendarPage = lazy(() =>
+  import('@/modules/leave/TeamCalendarPage').then((module) => ({ default: module.TeamCalendarPage })),
+);
+const LeaveBalancesPage = lazy(() =>
+  import('@/modules/leave/LeaveBalancesPage').then((module) => ({ default: module.LeaveBalancesPage })),
+);
+const LeaveAdminPage = lazy(() =>
+  import('@/modules/leave/LeaveAdminPage').then((module) => ({ default: module.LeaveAdminPage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -74,6 +84,11 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/requests': MyRequestsPage,
   '/approvals': InboxPage,
   '/admin/request-types': RequestTypesPage,
+  '/leave': MyLeavePage,
+  '/leave/mine': MyLeavePage,
+  '/leave/calendar': TeamCalendarPage,
+  '/leave/balances': LeaveBalancesPage,
+  '/admin/leave': LeaveAdminPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */

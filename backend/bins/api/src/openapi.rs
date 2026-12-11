@@ -46,7 +46,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "approvals", description = "Request types, approval chains, requests, decisions, delegations and approval history."),
         (name = "people", description = "Employees, org units, positions, identity documents, contracts and employment history."),
         (name = "leave", description = "Leave types (labour-law parameters), public holidays, balances and leave requests."),
-        (name = "time", description = "Attendance: shifts and assignments, punches (manual and biometric file import), daily attendance, the monthly summary and corrections.")
+        (name = "time", description = "Attendance: shifts and assignments, punches (manual and biometric file import), daily attendance, the monthly summary and corrections."),
+        (name = "today", description = "The Today board: expiring documents, contract and probation ends, approvals, absences, new hires, birthdays, headcount and alerts.")
     ),
     modifiers(&SecuritySchemes)
 )]

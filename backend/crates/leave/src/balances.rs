@@ -41,7 +41,9 @@ pub struct LeaveBalance {
     pub used_x100: i64,
     /// Days of PENDING requests.
     pub pending_x100: i64,
-    /// entitled + adjustment − used − pending (may be negative after a correction).
+    /// Days lost at past service-year ends above the company's carry-over cap (ACCRUAL only).
+    pub forfeited_x100: i64,
+    /// entitled + adjustment − used − pending − forfeited (may be negative after a correction).
     pub available_x100: i64,
 }
 
@@ -175,15 +177,20 @@ pub(crate) async fn balance_of(
     as_of: NaiveDate,
 ) -> Result<LeaveBalance, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let (entitled, adjustment, used, pending) = match leave_type.balance_rule {
+    let (entitled, adjustment, used, pending, forfeited) = match leave_type.balance_rule {
         BalanceRule::Accrual => {
             let until = employee.end_date.map_or(as_of, |end| end.min(as_of));
+            let accrual = law::Accrual {
+                per_year: leave_type.annual_days.unwrap_or_default(),
+                per_year_after: leave_type.annual_days_after.unwrap_or_default(),
+                threshold_years: leave_type.threshold_years.unwrap_or(1),
+            };
             let accrued = law::accrued_x100(
                 employee.hire_date,
                 until,
-                leave_type.annual_days.unwrap_or_default(),
-                leave_type.annual_days_after.unwrap_or_default(),
-                leave_type.threshold_years.unwrap_or(1),
+                accrual.per_year,
+                accrual.per_year_after,
+                accrual.threshold_years,
             );
             let stored: Option<(i64, i64)> = sqlx::query_as(
                 "SELECT adjustment_x100, used_x100 FROM leave_balances \
@@ -198,7 +205,8 @@ pub(crate) async fn balance_of(
             let (adjustment, used) = stored.unwrap_or_default();
             let pending =
                 days_with_status(tx, employee.id, &leave_type.code, "PENDING", None).await?;
-            (accrued, adjustment, used, pending * 100)
+            let forfeited = forfeited_of(tx, employee, &leave_type.code, until, accrual).await?;
+            (accrued, adjustment, used, pending * 100, forfeited)
         }
         BalanceRule::SickTiers => {
             let total = law::tiers_total(leave_type.pay_tiers.as_deref().unwrap_or_default());
@@ -209,9 +217,9 @@ pub(crate) async fn balance_of(
             let pending =
                 days_with_status(tx, employee.id, &leave_type.code, "PENDING", Some(window))
                     .await?;
-            (total * 100, 0, used * 100, pending * 100)
+            (total * 100, 0, used * 100, pending * 100, 0)
         }
-        BalanceRule::None => (0, 0, 0, 0),
+        BalanceRule::None => (0, 0, 0, 0, 0),
     };
     Ok(LeaveBalance {
         leave_type_code: leave_type.code.clone(),
@@ -220,8 +228,59 @@ pub(crate) async fn balance_of(
         adjustment_x100: adjustment,
         used_x100: used,
         pending_x100: pending,
-        available_x100: entitled + adjustment - used - pending,
+        forfeited_x100: forfeited,
+        available_x100: entitled + adjustment - used - pending - forfeited,
     })
+}
+
+/// Days lost to the company's carry-over cap (setting `leave.annual_carry_over_max_days`, card
+/// T-0118b) at the end of each completed service year up to `until`. Approved requests count in
+/// the service year they start in; used days that no approved request explains (imported history)
+/// count at the hire date, together with the adjustments.
+async fn forfeited_of(
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    code: &str,
+    until: NaiveDate,
+    accrual: law::Accrual,
+) -> Result<i64, AppError> {
+    let settings = tenancy::current_settings(tx).await?;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let approved: Vec<(NaiveDate, i32)> = sqlx::query_as(
+        "SELECT start_date, days FROM leave_requests \
+         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status = 'APPROVED'",
+    )
+    .bind(tenant)
+    .bind(employee.id)
+    .bind(code)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read approved leave"))?;
+    let approved: Vec<(NaiveDate, i64)> = approved
+        .into_iter()
+        .map(|(start, days)| (start, i64::from(days)))
+        .collect();
+    let stored: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT adjustment_x100, used_x100 FROM leave_balances \
+         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3",
+    )
+    .bind(tenant)
+    .bind(employee.id)
+    .bind(code)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read balance"))?;
+    let (adjustment, used) = stored.unwrap_or_default();
+    let explained: i64 = approved.iter().map(|(_, days)| days * 100).sum();
+    let opening = adjustment - (used - explained).max(0);
+    Ok(law::forfeited_x100(
+        employee.hire_date,
+        until,
+        accrual,
+        i64::from(settings.annual_carry_over_max_days) * 100,
+        opening,
+        &approved,
+    ))
 }
 
 /// The sick window ending on `on` (inclusive): the 365 days up to it.

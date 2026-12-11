@@ -336,6 +336,25 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              '{1}' FROM p"
         ),
     },
+    // T-0119 today tables: the receipt's alert is created in the same statement.
+    TenantTable {
+        name: "public.today_alert_receipts",
+        insert: with_params!(
+            ", a AS (INSERT INTO today_alerts (tenant_id, kind, threshold_days, subject_id, due_date) \
+                    SELECT tenant_id, 'APPROVAL_OVERDUE', 0, gen_random_uuid(), DATE '2026-12-01' FROM p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO today_alert_receipts (tenant_id, alert_id, membership_id, read_at) \
+             SELECT a.tenant_id, a.id, p.membership_id, now() FROM a, p"
+        ),
+    },
+    TenantTable {
+        name: "public.today_alerts",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, due_date) \
+             SELECT tenant_id, 'CONTRACT_ENDING', 30, id, gen_random_uuid(), DATE '2027-01-01' FROM e"
+        ),
+    },
     // T-0091: one open invite per (tenant, e-mail) → the e-mail carries `p.tag`.
     TenantTable {
         name: "public.user_invites",
@@ -469,6 +488,8 @@ pub enum FkTarget {
     LeaveType,
     /// A shift of B (T-0120).
     Shift,
+    /// A Today-board alert of B (T-0119).
+    TodayAlert,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -750,6 +771,27 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id) \
                     VALUES ($2, 'probe@example.test', ARRAY['owner'], sha256(convert_to($1, 'UTF8')), \
                             clock_timestamp() + interval '1 hour', $1::uuid)",
+    },
+    // T-0119 today tables (A's own alert next to the attacked membership FK).
+    FkProbe {
+        constraint: "public.today_alerts.today_alerts_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, due_date) \
+                    VALUES ($2, 'CONTRACT_ENDING', 30, $1::uuid, gen_random_uuid(), DATE '2027-01-01')",
+    },
+    FkProbe {
+        constraint: "public.today_alert_receipts.today_alert_receipts_alert_fk",
+        target: FkTarget::TodayAlert,
+        statement: "INSERT INTO today_alert_receipts (tenant_id, alert_id, membership_id, read_at) \
+                    VALUES ($2, $1::uuid, $3, now())",
+    },
+    FkProbe {
+        constraint: "public.today_alert_receipts.today_alert_receipts_membership_fk",
+        target: FkTarget::Membership,
+        statement: "WITH a AS (INSERT INTO today_alerts (tenant_id, kind, threshold_days, subject_id, due_date) \
+                    VALUES ($2, 'APPROVAL_OVERDUE', 0, gen_random_uuid(), DATE '2026-12-01') RETURNING id) \
+                    INSERT INTO today_alert_receipts (tenant_id, alert_id, membership_id, read_at) \
+                    SELECT $2, a.id, $1::uuid, now() FROM a",
     },
 ];
 

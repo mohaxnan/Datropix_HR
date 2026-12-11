@@ -351,6 +351,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::Employee => tenant.employee.to_string(),
         FkTarget::LeaveType => tenant.leave_type.to_string(),
         FkTarget::Shift => tenant.shift.to_string(),
+        FkTarget::TodayAlert => tenant.today_alert.to_string(),
     }
 }
 

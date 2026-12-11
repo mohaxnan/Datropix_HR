@@ -1,0 +1,286 @@
+{
+  "common": {
+    "days": "{{n}} days",
+    "close": "Close"
+  },
+  "status": {
+    "PENDING": "Waiting for approval",
+    "APPROVED": "Approved",
+    "REJECTED": "Rejected",
+    "CANCELLED": "Cancelled"
+  },
+  "tab": {
+    "all": "All",
+    "closed": "Rejected or cancelled"
+  },
+  "balance": {
+    "entitled": "Earned to date",
+    "sickTotal": "Total tier days",
+    "adjustment": "Manual adjustments",
+    "used": "Used",
+    "pending": "Waiting for approval",
+    "availableHint": "Available balance",
+    "sickAvailableHint": "Sick leave days left within a year"
+  },
+  "my": {
+    "title": "My leave",
+    "subtitle": "Your balance of each type, and your requests with their status.",
+    "notLinkedTitle": "Your account is not linked to an employee record",
+    "notLinked": "Ask HR to link your account to your employee record to see your leave here.",
+    "balances": "My balances",
+    "request": "Request leave",
+    "noBalancesTitle": "No balances",
+    "noBalances": "No leave balances have been calculated for you yet.",
+    "requests": "Leave requests",
+    "noRequestsTitle": "No requests",
+    "noRequests": "No leave requests yet.",
+    "noRequestsTab": "No requests with this status."
+  },
+  "col": {
+    "employee": "Employee",
+    "type": "Leave type",
+    "from": "From",
+    "to": "To",
+    "days": "Days",
+    "status": "Status",
+    "approval": "Approval",
+    "approvalView": "View approval path",
+    "approvalLink": "View approval path: {{type}} from {{from}}"
+  },
+  "request": {
+    "title": "Request leave",
+    "titleFor": "Request leave for {{name}}",
+    "description": "Choose the type and the dates; days are counted per leave type, weekends and holidays.",
+    "submit": "Send request",
+    "field": {
+      "leave_type_code": "Leave type",
+      "start_date": "From",
+      "end_date": "To",
+      "calendar": "Calendar",
+      "note": "Note"
+    },
+    "chooseType": "Choose a leave type",
+    "maxDays": "at most {{n}} days",
+    "available": "{{n}} days available",
+    "calendar": {
+      "GREGORIAN": "Gregorian",
+      "HIJRI": "Hijri (Umm al-Qura)"
+    },
+    "hijriHint": "Type the Hijri date as year-month-day, e.g. 1448-07-01.",
+    "counting": "Counting days…",
+    "countFailed": "Could not count the days now; they are counted when you send.",
+    "counted": "{{n}} days will be counted",
+    "countBreakdown": "Working days: {{working}} · Calendar days: {{calendar}}",
+    "overBalance": "That is more than your available balance; the request may be refused.",
+    "noteHint": "Optional, up to {{max}} characters.",
+    "submitted": "Your leave request was sent for approval.",
+    "submittedFor": "The leave request for {{name}} was sent for approval."
+  },
+  "dayCount": {
+    "WORKING": "Counts working days only (no weekends or public holidays)",
+    "CALENDAR": "Counts every calendar day"
+  },
+  "form": {
+    "required": "This field is required.",
+    "invalid": "This value is not valid.",
+    "hijriInvalid": "Not a valid Hijri date; type it like 1448-07-01.",
+    "dateInvalid": "Not a valid date.",
+    "noteTooLong": "The note is too long."
+  },
+  "error": {
+    "NOT_LINKED": "Your account is not linked to an employee record; contact HR.",
+    "INACTIVE": "The employee is not active.",
+    "ABOVE_MAX_DAYS": "More days than this type allows.",
+    "BELOW_MIN_DAYS": "Fewer days than this type requires.",
+    "AFTER_EMPLOYMENT_END": "The date is after the end of employment.",
+    "BEFORE_START_DATE": "The end date is before the start date.",
+    "BEFORE_HIRE_DATE": "The date is before the hire date.",
+    "NO_LEAVE_DAYS": "No days count between these dates (weekend or holiday).",
+    "SPAN_TOO_LONG": "The period is longer than a year.",
+    "ALREADY_TAKEN": "This leave is granted once per employment and was already taken.",
+    "INSUFFICIENT_BALANCE": "The available balance is not enough.",
+    "NOT_ELIGIBLE": "This type is not available for this employee.",
+    "NOT_FOUND": "Not found.",
+    "SERVICE_TOO_SHORT": "The service period is shorter than this type requires.",
+    "OVERLAPS": "Overlaps another leave request.",
+    "DUPLICATE": "Already exists.",
+    "OUT_OF_RANGE": "The value is out of the allowed range.",
+    "NOT_ADJUSTABLE": "This type's balance cannot be adjusted.",
+    "FIELDS_DO_NOT_MATCH_RULE": "These fields do not fit the chosen balance rule.",
+    "GREATER_THAN_MAX": "The minimum is greater than the maximum.",
+    "INVALID_FORMAT": "The format is not valid."
+  },
+  "adjust": {
+    "title": "Adjust balance of {{name}}",
+    "description": "Add days (or remove them with a minus), e.g. the opening balance carried over from the previous system.",
+    "days": "Days",
+    "daysHint": "For example 5, 2.5 or -1",
+    "daysInvalid": "Type a number with at most two decimals.",
+    "daysRange": "The number cannot be zero or more than 366 days.",
+    "saved": "The balance adjustment was saved."
+  },
+  "hr": {
+    "title": "Leave balances",
+    "subtitle": "Every employee's balances and requests; adjust or request on their behalf.",
+    "tab": {
+      "balances": "Balances",
+      "requests": "All requests"
+    },
+    "filter": {
+      "q": "Name or employee code",
+      "unit": "Department",
+      "allUnits": "All departments",
+      "status": "Employee status",
+      "active": "Active",
+      "inactive": "Inactive",
+      "anyStatus": "All",
+      "apply": "Search",
+      "requestStatus": "Request status"
+    },
+    "emptyTitle": "No employees",
+    "empty": "No employees match these filters.",
+    "caption": "Employee balances",
+    "col": {
+      "unit": "Department",
+      "annual": "Annual available",
+      "pending": "Annual pending",
+      "sickUsed": "Sick used",
+      "actions": "Actions"
+    },
+    "loadingCell": "Loading…",
+    "failedCell": "Could not load",
+    "open": "Details",
+    "openRow": "Details: {{name}}",
+    "drawerDescription": "This employee's balances and requests.",
+    "adjust": "Adjust balance",
+    "requestFor": "Request leave for them",
+    "requestsOf": "Leave requests",
+    "noRequests": "No leave requests with this status.",
+    "unknownEmployee": "Employee"
+  },
+  "calendar": {
+    "title": "Team calendar",
+    "subtitle": "Who is off this month, with public holidays.",
+    "prev": "Previous month",
+    "next": "Next month",
+    "thisMonth": "This month",
+    "truncated": "The calendar shows the newest requests only; very old leave may be missing.",
+    "pendingFailed": "Could not load pending requests; only approved leave is shown.",
+    "emptyTitle": "Nobody is off",
+    "empty": "No approved or pending leave this month.",
+    "caption": "Leave in {{month}}",
+    "cell": "{{day}}: {{type}}, {{status}}",
+    "listTitle": "Leave this month",
+    "holidays": "Public holidays this month",
+    "holidaysFailed": "Could not load the public holidays.",
+    "noHolidays": "No public holidays this month.",
+    "legend": "Legend",
+    "offDay": "Weekend or public holiday"
+  },
+  "admin": {
+    "title": "Leave types and holidays",
+    "subtitle": "The rules of each type under the labour law, and the public holidays of each year.",
+    "tab": {
+      "types": "Leave types",
+      "holidays": "Public holidays"
+    }
+  },
+  "types": {
+    "emptyTitle": "No leave types",
+    "empty": "The default types are added automatically on first use.",
+    "saved": "A new version of {{name}} was saved, in force from {{date}}.",
+    "accrual": "{{days}} days a year",
+    "accrualAfter": "{{days}} days a year, then {{after}} after {{years}} years",
+    "tier": "{{days}} days at {{pay}}% pay",
+    "noBalance": "No balance",
+    "caption": "Leave types",
+    "col": {
+      "name": "Type",
+      "entitlement": "Entitlement",
+      "counting": "Counting",
+      "pay": "Pay",
+      "limits": "Conditions",
+      "since": "In force from",
+      "actions": "Actions"
+    },
+    "min": "at least {{n}} days",
+    "max": "at most {{n}} days",
+    "once": "once per employment",
+    "service": "after {{n}} days of service",
+    "gender": {
+      "MALE": "men only",
+      "FEMALE": "women only",
+      "ANY": "Everyone"
+    },
+    "disabled": "disabled",
+    "byTier": "By tier",
+    "pay": "{{pay}}% pay",
+    "newVersion": "New version",
+    "newVersionRow": "New version: {{name}}",
+    "dialogTitle": "New version of {{name}}",
+    "dialogDescription": "A law or policy change in force from its date; earlier requests keep their rules.",
+    "field": {
+      "effective_from": "In force from",
+      "name_ar": "Arabic name",
+      "name_en": "English name",
+      "balance_rule": "Balance rule",
+      "day_count": "Day counting",
+      "annual_days": "Days per year",
+      "threshold_years": "After years of service",
+      "annual_days_after": "Days per year after that",
+      "pay_percent": "Pay %",
+      "min_days": "Minimum per request (days)",
+      "max_days": "Maximum per request (days)",
+      "min_service_days": "Minimum service (days)",
+      "gender": "For",
+      "once": "Once per employment",
+      "enabled": "Enabled"
+    },
+    "hint": {
+      "effective_from": "Today or a later date.",
+      "pay": "100 = full pay, 0 = unpaid."
+    },
+    "tiersKept": "The sick leave tiers stay as they are in this version.",
+    "wholeNumber": "Type a whole number.",
+    "payRange": "From 0 to 100."
+  },
+  "balanceRule": {
+    "ACCRUAL": "Balance earned with service",
+    "SICK_TIERS": "Sick leave tiers",
+    "NONE": "No balance"
+  },
+  "holidays": {
+    "year": "Year",
+    "add": "Add holiday",
+    "emptyTitle": "No holidays",
+    "empty": "No public holidays are recorded for {{year}}.",
+    "caption": "Public holidays {{year}}",
+    "col": {
+      "date": "Date",
+      "name": "Holiday",
+      "code": "Code"
+    },
+    "delete": "Delete",
+    "deleteRow": "Delete: {{name}} ({{date}})",
+    "added": "The holiday {{name}} was added.",
+    "deleted": "The holiday {{name}} was deleted.",
+    "field": {
+      "holiday_date": "Date",
+      "code": "Code",
+      "name_ar": "Arabic name",
+      "name_en": "English name"
+    },
+    "codeHint": "Capital letters and digits, e.g. EID_AL_FITR.",
+    "codeInvalid": "Starts with a capital letter; capitals, digits and _ only.",
+    "dialogTitle": "Add a public holiday",
+    "dialogDescription": "The holiday is not counted in leave that counts working days.",
+    "deleteTitle": "Delete holiday",
+    "deleteDescription": "{{name}} ({{date}}) will be deleted. Requests already sent are not recounted."
+  },
+  "approval": {
+    "title": "Leave details",
+    "unavailable": "Could not load the leave details.",
+    "pay": "Pay",
+    "payTier": "{{days}} days at {{pay}}% pay"
+  }
+}
