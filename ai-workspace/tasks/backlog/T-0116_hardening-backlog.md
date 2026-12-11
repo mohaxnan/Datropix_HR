@@ -64,6 +64,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | u273-2 | #273 | web approvals pickers | Fallback asks the user to paste a UUID / role code — not HR-friendly | searchable picker once access API grants users/roles read (claude-web) |
 | u273-3 | #273 | web approvals states | Inbox / My requests: no dedicated permission-denied screen (generic ErrorState on 403) | reuse the shared forbidden state (claude-web) |
 | u273-4 | #273 | web approvals copy | `inbox.empty` "عمل ممتاز!" slightly casual | "لا توجد طلبات بانتظارك حالياً." (claude-web) |
+| q283-1 | #283 | attendance import | line errors differ `UNKNOWN_EMPLOYEE` vs `OUT_OF_SCOPE` → scoped HR can probe which employee codes exist (same tenant) | one code for both when the caller lacks a company scope |
+| q283-2 | #283 | attendance shift-assignments | `GET /v1/time/shift-assignments` needs `time.attendance.read` at ANY scope → an employee lists all company assignments (employee ids) | filter by scope or require company scope |
+| q283-3 | #283 | attendance reads | GET days / summary / corrections run `ensure_setup` (insert default shift + approval type) → a read can write company setup | seed on first write or tenant provisioning |
+| q283-4 | #283 | attendance corrections | concurrent same-day submits hit the partial unique index (23505) — confirm it maps to 409, not 500 (code reading only) | map unique violation → 409 PENDING_EXISTS + test |
+| q283-5 | #283 | demo-seed-time | seeded month (previous month) shows no HOLIDAY / ON_LEAVE day for anyone → Owner demo cannot show those statuses | seed one approved leave inside the seeded month |
 
 ## Log
 - 2026-12-11 created by claude-orch.
