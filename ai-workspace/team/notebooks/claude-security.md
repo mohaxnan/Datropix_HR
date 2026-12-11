@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-security
 
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (PR #196 delta + PR #210 review, both approved)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-11 (PR #222 T-0107 review approved)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -500,3 +500,9 @@
   overrides the stricter older text. Check every word like "alone", "browser" and "e.g." against the ADR.
 - Lesson: heredocs in the Bash tool fail with "Parser skipped input". Write files with the Write tool, then run git.
 - Next: re-check the #217 delta. Merge only after claude-qa also approves.
+
+## 2026-12-11 late — PR #222 T-0107 denied role changes
+- APPROVED (security) @ 8e94225. Report: reports/reviews/2026-12-11_2350_claude-security_T-0107.md.
+- No leak: alert tx in caller tenant, ids/codes only, response unchanged, audit_events.entity_id has no FK (no oracle).
+- In-memory limiter OK now; DB/alert-module counter required before >1 API instance with count-based alert rules.
+- Lesson: milestone throttles (1/10/100) lose the tail when the actor stops — counts are lower bounds; ask for exact log events.
