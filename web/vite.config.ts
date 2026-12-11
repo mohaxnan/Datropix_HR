@@ -9,8 +9,13 @@ import { defineConfig } from 'vite';
 const apiProxyTarget = process.env.WEB_API_PROXY_TARGET ?? 'http://127.0.0.1:8080';
 const apiProxy = { '/health': apiProxyTarget, '/v1': apiProxyTarget };
 
+// The Keycloak account console of the realm (T-0095): the account menu links to its pages. Public,
+// not a secret; empty = the links are hidden.
+const idpAccountUrl = process.env.WEB_IDP_ACCOUNT_URL ?? '';
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  define: { 'import.meta.env.VITE_IDP_ACCOUNT_URL': JSON.stringify(idpAccountUrl) },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

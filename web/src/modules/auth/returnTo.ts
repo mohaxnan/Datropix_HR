@@ -1,0 +1,52 @@
+/**
+ * Where to go after signing in. Only an in-app path is accepted (no open redirect): it must start
+ * with one `/`, stay on this origin and not point back into the sign-in pages. Anything else → `/`.
+ */
+export function safeReturnPath(raw: string | null | undefined): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return '/';
+  const base = 'https://app.invalid';
+  try {
+    const url = new URL(raw, base);
+    if (url.origin !== base) return '/';
+    if (url.pathname === '/auth' || url.pathname.startsWith('/auth/')) return '/';
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return '/';
+  }
+}
+
+/** The current in-app location (path + query), e.g. to come back here after signing in. */
+export function currentLocation(): string {
+  return `${window.location.pathname}${window.location.search}`;
+}
+
+function withNext(path: string, next: string, extra: Record<string, string> = {}): string {
+  const params = new URLSearchParams(extra);
+  const safeNext = safeReturnPath(next);
+  if (safeNext !== '/') params.set('next', safeNext);
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
+}
+
+export const AUTH_PATHS = {
+  login: '/auth/login',
+  callback: '/auth/callback',
+  chooseCompany: '/auth/choose-company',
+  signedOut: '/auth/signed-out',
+} as const;
+
+export function loginPath(next: string): string {
+  return withNext(AUTH_PATHS.login, next);
+}
+
+export function chooseCompanyPath(next: string): string {
+  return withNext(AUTH_PATHS.chooseCompany, next);
+}
+
+export function signedOutPath(reason: 'expired' | 'signed-out', next = '/'): string {
+  return reason === 'expired' ? withNext(AUTH_PATHS.signedOut, next, { reason: 'expired' }) : AUTH_PATHS.signedOut;
+}
+
+export function isAuthPath(pathname: string): boolean {
+  return pathname === '/auth' || pathname.startsWith('/auth/');
+}

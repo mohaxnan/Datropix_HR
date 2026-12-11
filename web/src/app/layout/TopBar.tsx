@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { ApiStatus } from '@/components/common/ApiStatus';
 import { LanguageSwitcher } from '@/components/common/LanguageSwitcher';
 import { TodayDate } from '@/components/common/TodayDate';
+import { AccountMenu } from '@/modules/auth/AccountMenu';
 import { MobileNav } from './MobileNav';
 
 export function TopBar({ currentPath }: { currentPath: string }) {
@@ -14,6 +15,7 @@ export function TopBar({ currentPath }: { currentPath: string }) {
         <TodayDate />
         <ApiStatus />
         <LanguageSwitcher />
+        <AccountMenu />
       </div>
     </header>
   );

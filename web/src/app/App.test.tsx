@@ -8,7 +8,8 @@ import { AppProviders } from './providers';
 
 type User = ReturnType<typeof userEvent.setup>;
 
-function renderApp() {
+/** Renders the app with a signed-in session and waits for the shell (it shows once the session loaded). */
+async function renderApp() {
   const i18n = createI18n();
   const user = userEvent.setup();
   render(
@@ -16,6 +17,7 @@ function renderApp() {
       <App />
     </AppProviders>,
   );
+  await screen.findByTestId('side-nav');
   return { i18n, user };
 }
 
@@ -32,7 +34,7 @@ async function switchLanguage(user: User, currentLabel: string, target: string) 
 
 describe('App shell — Arabic first', () => {
   it('renders Arabic RTL by default (page chunk is lazy-loaded)', async () => {
-    renderApp();
+    await renderApp();
     expect(document.documentElement).toHaveAttribute('lang', 'ar');
     expect(document.documentElement).toHaveAttribute('dir', 'rtl');
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('أهلاً وسهلاً');
@@ -41,8 +43,8 @@ describe('App shell — Arabic first', () => {
     expect(document.title).toBe('Datropix HR');
   });
 
-  it('places the side nav before the content so it sits at inline-start (right in RTL)', () => {
-    renderApp();
+  it('places the side nav before the content so it sits at inline-start (right in RTL)', async () => {
+    await renderApp();
     const sideNav = screen.getByTestId('side-nav');
     const main = screen.getByRole('main');
     expect(sideNav.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -50,7 +52,7 @@ describe('App shell — Arabic first', () => {
   });
 
   it('toggles to English LTR and persists the choice', async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await switchLanguage(user, 'العربية', 'English');
 
     expect(document.documentElement).toHaveAttribute('lang', 'en');
@@ -61,7 +63,7 @@ describe('App shell — Arabic first', () => {
 
   it('restores a stored English choice on start and can switch back to Arabic', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
-    const { user } = renderApp();
+    const { user } = await renderApp();
     expect(document.documentElement).toHaveAttribute('dir', 'ltr');
 
     await switchLanguage(user, 'English', 'العربية');
@@ -70,19 +72,19 @@ describe('App shell — Arabic first', () => {
   });
 
   it('shows the API connection status in the top bar (T-0026)', async () => {
-    renderApp();
+    await renderApp();
     const status = await screen.findByText('متصل');
     expect(status.closest('[role="status"]')).toHaveTextContent('حالة الاتصال بالنظام: متصل');
   });
 
-  it('ignores an unsupported stored locale and falls back to Arabic', () => {
+  it('ignores an unsupported stored locale and falls back to Arabic', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'fr');
-    renderApp();
+    await renderApp();
     expect(document.documentElement).toHaveAttribute('dir', 'rtl');
   });
 
-  it('gives nav links one style with a visible focus ring and marks the current page', () => {
-    renderApp();
+  it('gives nav links one style with a visible focus ring and marks the current page', async () => {
+    await renderApp();
     const home = within(screen.getByTestId('side-nav')).getByRole('link', { name: 'الرئيسية' });
     expect(home).toHaveAttribute('aria-current', 'page');
     expect(home.className).toMatch(/focus-visible:ring-2/);
@@ -91,21 +93,21 @@ describe('App shell — Arabic first', () => {
 });
 
 describe('Language menu (UX review findings 2 + 3)', () => {
-  it('accessible name contains the visible label (WCAG 2.5.3): "اللغة: العربية"', () => {
-    renderApp();
+  it('accessible name contains the visible label (WCAG 2.5.3): "اللغة: العربية"', async () => {
+    await renderApp();
     const trigger = languageButton('العربية');
     expect(trigger).not.toHaveAttribute('aria-label');
     expect(trigger).toHaveAccessibleName('اللغة: العربية');
   });
 
   it('accessible name follows the language: "Language: English"', async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await switchLanguage(user, 'العربية', 'English');
     expect(languageButton('English')).toHaveAccessibleName('Language: English');
   });
 
   it('opens with dir="rtl" and logical item spacing', async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(languageButton('العربية'));
     const menu = await screen.findByRole('menu');
 
@@ -117,14 +119,14 @@ describe('Language menu (UX review findings 2 + 3)', () => {
   });
 
   it('follows the language: dir="ltr" after switching to English', async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await switchLanguage(user, 'العربية', 'English');
     await user.click(languageButton('English'));
     expect(await screen.findByRole('menu')).toHaveAttribute('dir', 'ltr');
   });
 
   it('keyboard: the highlighted item gets a ring, not only a faint tint; Escape closes', async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     languageButton('العربية').focus();
     await user.keyboard('{Enter}');
     const menu = await screen.findByRole('menu');
@@ -146,8 +148,8 @@ describe('Mobile navigation drawer (UX review finding 1)', () => {
     return screen.getByRole('button', { name });
   }
 
-  it('has a menu button for small screens / 200% zoom, wired with aria-expanded + aria-controls', () => {
-    renderApp();
+  it('has a menu button for small screens / 200% zoom, wired with aria-expanded + aria-controls', async () => {
+    await renderApp();
     const button = menuButton('القائمة');
     expect(button.className).toMatch(/\bmd:hidden\b/);
     expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -155,7 +157,7 @@ describe('Mobile navigation drawer (UX review finding 1)', () => {
   });
 
   it('opens a drawer at the inline-start edge (right in Arabic) with the same nav', async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(menuButton('القائمة'));
 
     const drawer = await screen.findByRole('dialog', { name: 'Datropix HR' });
@@ -170,7 +172,7 @@ describe('Mobile navigation drawer (UX review finding 1)', () => {
   });
 
   it("shows today's date (Hijri · Gregorian) at the top of the drawer, before the links (T-0060)", async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(menuButton('القائمة'));
     const drawer = await screen.findByRole('dialog', { name: 'Datropix HR' });
     const date = within(drawer).getByTestId('today-date-menu');
@@ -181,7 +183,7 @@ describe('Mobile navigation drawer (UX review finding 1)', () => {
   });
 
   it('closes on Escape and returns focus to the menu button', async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(menuButton('القائمة'));
     await screen.findByRole('dialog');
     await user.keyboard('{Escape}');
@@ -191,7 +193,7 @@ describe('Mobile navigation drawer (UX review finding 1)', () => {
   });
 
   it('closes when a nav item is chosen and via its labelled close button', async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(menuButton('القائمة'));
     let drawer = await screen.findByRole('dialog');
     await user.click(within(drawer).getByRole('link', { name: 'الرئيسية' }));
@@ -205,7 +207,7 @@ describe('Mobile navigation drawer (UX review finding 1)', () => {
 
   it('in English the drawer is LTR (start edge = left) and labelled in English', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(menuButton('Menu'));
     const drawer = await screen.findByRole('dialog');
     expect(document.documentElement).toHaveAttribute('dir', 'ltr');

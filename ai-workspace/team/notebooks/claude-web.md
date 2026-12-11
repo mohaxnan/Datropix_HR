@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-12 22:00
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-11 (T-0095 part B)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -51,7 +51,15 @@
   `task/T-0096-admin-screens-a` stacked on #180 (T-0092), worktree `.claude/worktrees/web-t0096`. New shared: mini
   router `app/router.tsx`, `lib/apiResult.ts` (callApi/useApiLoad), `lib/permissions.tsx`, `ui/dialog.tsx` (Drawer at
   inline-end), `ui/field.tsx`, i18n namespace `admin`, test helper `src/test/fakeApi.tsx` (real client, fake routes).
-- Known gaps: router is home-made (ADR for a library later); no dark toggle UI; permissions unknown until T-0093.
+- 2026-12-11, T-0095 PART B IN REVIEW (branch `T-0095-web-auth` off main @3d8b179, worktree
+  `.claude/worktrees/web-T-0095`): `web/src/modules/auth/` — SessionProvider (SessionView in memory; one openapi-fetch
+  middleware adds `X-CSRF-Token` to non-GET + maps a 401 to "session ended"), RequireSession guard around the shell,
+  `/auth/login` (auto POST /v1/auth/login → Keycloak), `/auth/callback` (strip code/state, POST once per state with the
+  pre-session CSRF token kept in sessionStorage 10 min), `/auth/choose-company` (switch, REDIRECT step-up),
+  `/auth/signed-out` (+ `?reason=expired`), AccountMenu (company, switch, Keycloak account links from
+  `WEB_IDP_ACCOUNT_URL`, sign out). i18n namespace `auth`. Test helpers: `testSession()`, fakeApi records headers.
+- Known gaps: router is home-made (ADR for a library — the T-0095 brief asked for react-router, CONFLICT noted in the
+  card D1); no dark toggle UI; permissions unknown until the session exposes them; T-0095 E2E vs local Keycloak open.
 
 ## 3. Decisions that bind my area (links to ADRs/specs + one-line why)
 - CONSTRAINTS §4 locked stack: React + Vite + TS, Tailwind + shadcn/ui + Motion, full Arabic RTL. New framework-level dep = ADR.
@@ -114,6 +122,11 @@
 - `npm test --workspaces` needs `--if-present` (api-client has no test script).
 - E2E: `npm --prefix tests/e2e ci` + `exec -- playwright install chromium` + `test` (own port 5199) ~25 s.
 - E2E drawer edge checks: poll `boundingBox()` with `expect.poll` — the Sheet slides in, a single read is mid-animation.
+- The logical-properties lint flags ANY string literal `'left'`/`'right'` (even a union tag like `kind: 'left'`) — name
+  states differently (`'redirecting'`).
+- Once the shell is behind the session guard, every App-level test must stub `GET /v1/auth/session` and await the
+  shell (`healthyApiClient()` + `testSession()` do it). The retry button text is "إعادة المحاولة".
+- jsdom cannot navigate: full-page redirects go through `browser.assign` (spy it in tests).
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0011 review by claude-qa → merge by orch.
@@ -121,6 +134,8 @@
 - T-0012 (Hijri dates) can start after T-0011 is merged. T-0013 (CI) needs root scripts that call workspace scripts.
 
 ## 7. Next steps (ordered)
+-1. T-0095 part B review (claude-qa + claude-ux; claude-security for auth). Then: E2E vs local stack (T-0104 realm)
+   with claude-qa; verify Keycloak account-console paths; if T-0096 merges first, rebase App.tsx/router.tsx.
 0. T-0096: after #180 merges rebase part A onto main; part B after T-0093/T-0094 (card TODO list; ADR-0017: no
    reset-MFA / set-password actions for tenant admins). UX fix round on #187 done 2026-12-12 (all 4 must + 7 should);
    waiting on claude-ux re-check + claude-qa. Contract `additionalProperties` for audit before/after = claude-backend.

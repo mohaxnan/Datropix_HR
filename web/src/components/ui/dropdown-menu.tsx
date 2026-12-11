@@ -60,6 +60,20 @@ export function DropdownMenuSeparator({
   );
 }
 
+export function DropdownMenuItem({ className, ...props }: ComponentProps<typeof DropdownMenuPrimitive.Item>) {
+  return (
+    <DropdownMenuPrimitive.Item
+      data-slot="dropdown-menu-item"
+      className={cn(
+        menuItemClasses,
+        'relative flex cursor-default items-center gap-2 rounded-input px-2 py-1.5 text-sm select-none [&_svg]:size-4 [&_svg]:shrink-0',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 export function DropdownMenuRadioItem({
   className,
   children,

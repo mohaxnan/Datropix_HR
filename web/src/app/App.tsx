@@ -1,5 +1,8 @@
 import { type ComponentType, Suspense, lazy } from 'react';
 import { LoadingState } from '@/components/states';
+import { RequireSession } from '@/modules/auth/RequireSession';
+import { AUTH_PATHS, isAuthPath } from '@/modules/auth/returnTo';
+import { SessionProvider } from '@/modules/auth/session';
 import { AppShell } from './layout/AppShell';
 import { usePathname } from './router';
 
@@ -15,6 +18,16 @@ const AuditPage = lazy(() => import('@/modules/audit/AuditPage').then((module) =
 const NotFoundPage = lazy(() =>
   import('@/modules/home/NotFoundPage').then((module) => ({ default: module.NotFoundPage })),
 );
+const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
+const CallbackPage = lazy(() =>
+  import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
+);
+const SignedOutPage = lazy(() =>
+  import('@/modules/auth/SignedOutPage').then((module) => ({ default: module.SignedOutPage })),
+);
+const ChooseCompanyPage = lazy(() =>
+  import('@/modules/auth/ChooseCompanyPage').then((module) => ({ default: module.ChooseCompanyPage })),
+);
 
 /** Path → page. Admin pages: ux/02-company-admin.md (users + roles come with T-0096 part B). */
 export const ROUTES: Readonly<Record<string, ComponentType>> = {
@@ -24,21 +37,53 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/audit': AuditPage,
 };
 
+/** Sign-in pages (T-0095): no app shell. `guarded` pages still need a session. */
+export const AUTH_ROUTES: Readonly<Record<string, { page: ComponentType; guarded: boolean }>> = {
+  [AUTH_PATHS.login]: { page: LoginPage, guarded: false },
+  [AUTH_PATHS.callback]: { page: CallbackPage, guarded: false },
+  [AUTH_PATHS.signedOut]: { page: SignedOutPage, guarded: false },
+  [AUTH_PATHS.chooseCompany]: { page: ChooseCompanyPage, guarded: true },
+};
+
+function normalize(pathname: string): string {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+}
+
 /** A trailing slash reaches the same page (`/admin/company/` → `/admin/company`). */
 export function routeFor(pathname: string): ComponentType {
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
-  return ROUTES[path] ?? NotFoundPage;
+  return ROUTES[normalize(pathname)] ?? NotFoundPage;
+}
+
+function AuthRoute({ pathname }: { pathname: string }) {
+  const route = AUTH_ROUTES[normalize(pathname)];
+  const page = route ? <route.page /> : <NotFoundPage />;
+  return (
+    <Suspense fallback={<LoadingState />}>
+      {route?.guarded ? <RequireSession>{page}</RequireSession> : page}
+    </Suspense>
+  );
+}
+
+function Routes() {
+  const pathname = usePathname();
+  if (isAuthPath(pathname)) return <AuthRoute key={pathname} pathname={pathname} />;
+  const Page = routeFor(pathname);
+  return (
+    <RequireSession>
+      <AppShell currentPath={pathname}>
+        <Suspense fallback={<LoadingState />}>
+          {/* key: a new page starts with fresh state */}
+          <Page key={pathname} />
+        </Suspense>
+      </AppShell>
+    </RequireSession>
+  );
 }
 
 export function App() {
-  const pathname = usePathname();
-  const Page = routeFor(pathname);
   return (
-    <AppShell currentPath={pathname}>
-      <Suspense fallback={<LoadingState />}>
-        {/* key: a new page starts with fresh state */}
-        <Page key={pathname} />
-      </Suspense>
-    </AppShell>
+    <SessionProvider>
+      <Routes />
+    </SessionProvider>
   );
 }
