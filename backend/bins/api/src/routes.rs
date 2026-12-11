@@ -13,9 +13,11 @@ pub mod audit;
 pub mod auth;
 pub mod health;
 pub mod leave;
+pub mod payroll;
 pub mod people;
 pub mod roles;
 pub mod tenancy;
+pub mod time;
 pub mod today;
 
 use std::collections::HashSet;
@@ -68,6 +70,8 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::approvals::PERMISSIONS,
     ::people::PERMISSIONS,
     ::leave::PERMISSIONS,
+    ::attendance::PERMISSIONS,
+    ::payroll::PERMISSIONS,
     ::today::PERMISSIONS,
 ]);
 
@@ -158,6 +162,45 @@ pub fn documented() -> OpenApiRouter<AppState> {
             leave::submit_leave_request
         ))
         .routes(routes!(leave::get_leave_request))
+        .routes(routes!(time::list_shifts, time::create_shift))
+        .routes(routes!(time::update_shift))
+        .routes(routes!(
+            time::list_shift_assignments,
+            time::create_shift_assignment
+        ))
+        .routes(routes!(time::delete_shift_assignment))
+        .routes(routes!(time::list_punches, time::create_punch))
+        .routes(routes!(time::import_punches))
+        .routes(routes!(time::get_employee_attendance))
+        .routes(routes!(time::get_attendance_summary))
+        .routes(routes!(
+            time::list_attendance_corrections,
+            time::submit_attendance_correction
+        ))
+        .routes(routes!(time::get_attendance_correction))
+        .routes(routes!(
+            payroll::get_employee_pay,
+            payroll::create_pay_component
+        ))
+        .routes(routes!(payroll::delete_pay_component))
+        .routes(routes!(payroll::list_gosi_rates, payroll::create_gosi_rate))
+        .routes(routes!(
+            payroll::list_payroll_runs,
+            payroll::create_payroll_run
+        ))
+        .routes(routes!(payroll::get_payroll_run))
+        .routes(routes!(
+            payroll::list_payroll_entries,
+            payroll::create_payroll_entry
+        ))
+        .routes(routes!(payroll::delete_payroll_entry))
+        .routes(routes!(payroll::calculate_payroll_run))
+        .routes(routes!(payroll::review_payroll_run))
+        .routes(routes!(payroll::lock_payroll_run))
+        .routes(routes!(payroll::list_payslips))
+        .routes(routes!(payroll::get_payslip))
+        .routes(routes!(payroll::get_payroll_comparison))
+        .routes(routes!(payroll::export_wps_file))
         .routes(routes!(today::get_today_summary))
         .routes(routes!(today::list_today_documents))
         .routes(routes!(today::list_today_contracts))

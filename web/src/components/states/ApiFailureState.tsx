@@ -31,12 +31,12 @@ export function SaveFailureMessage({ failure }: { failure: ApiFailure }) {
   const { t } = useTranslation();
   const text =
     failure.kind === 'unauthenticated'
-      ? t('admin:common.sessionEnded')
+      ? t('save.sessionEnded')
       : failure.kind === 'denied'
-        ? t('admin:common.notAllowed')
+        ? t('save.notAllowed')
         : failure.code === 'VALIDATION_FAILED'
-          ? t('admin:common.saveFailed')
-          : t(`error.codes.${failure.code}`, { defaultValue: t('admin:common.saveFailed') });
+          ? t('save.failed')
+          : t(`error.codes.${failure.code}`, { defaultValue: t('save.failed') });
   return (
     <InlineMessage tone="danger" role="alert">
       <p>{text}</p>

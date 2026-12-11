@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 34] = [
+pub const TENANT_TABLES: [TenantTable; 43] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -215,6 +215,71 @@ pub const TENANT_TABLES: [TenantTable; 34] = [
     TenantTable {
         name: "tenant_settings",
         insert: "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, 'fixture.enabled', 'boolean', 'true')",
+    },
+    // T-0120 attendance tables: parents come from the attacker's own seeded rows (no tenant filter)
+    // or are created in the same statement; codes / instants / dates derive from the user id so the
+    // fixture can run once per runtime role.
+    TenantTable {
+        name: "time_corrections",
+        insert: "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason) \
+                 SELECT $1, id, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), now(), \
+                 'Fixture' FROM employees LIMIT 1",
+    },
+    TenantTable {
+        name: "time_punches",
+        insert: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+                 SELECT $1, id, TIMESTAMPTZ '2030-01-01 00:00Z' + (('x' || left(md5($2::text), 6))::bit(24)::int) \
+                 * interval '1 second', 'IN', 'MANUAL' FROM employees LIMIT 1",
+    },
+    TenantTable {
+        name: "time_shift_assignments",
+        insert: "WITH s AS (INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+                 VALUES ($1, 'FXA_' || upper(left(md5($2::text), 12)), 'وردية', 'Fixture shift', TIME '08:00', \
+                 TIME '17:00', '{1}') RETURNING tenant_id, id) \
+                 INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+                 SELECT s.tenant_id, s.id, e.id, DATE '2026-01-01' FROM s, employees e LIMIT 1",
+    },
+    TenantTable {
+        name: "time_shifts",
+        insert: "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+                 VALUES ($1, 'FX_' || upper(left(md5($2::text), 12)), 'وردية', 'Fixture shift', TIME '08:00', \
+                 TIME '17:00', '{1,2,3}')",
+    },
+    // T-0121 payroll tables: dates derive from the user id (unique per runtime role); the run of
+    // an entry / payslip is created in the same statement.
+    TenantTable {
+        name: "payroll_gosi_rates",
+        insert: "INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, \
+                 max_wage) VALUES ($1, 'NON_SAUDI', DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), \
+                 0, 200, 4500000)",
+    },
+    TenantTable {
+        name: "payroll_pay_components",
+        insert: "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
+                 SELECT $1, id, 'FIXTURE', 'بدل', 'Fixture', 100, DATE '2026-01-01' FROM employees LIMIT 1",
+    },
+    TenantTable {
+        name: "payroll_payslips",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2050-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2060-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
+                 gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+                 SELECT r.tenant_id, r.id, e.id, e.employee_code, 30, 30, 100, 0, 100, 0, '[]', '{}' FROM r, employees e LIMIT 1",
+    },
+    TenantTable {
+        name: "payroll_run_entries",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2040-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2060-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount) \
+                 SELECT r.tenant_id, r.id, e.id, 'ADDITION', 'BONUS', 100 FROM r, employees e LIMIT 1",
+    },
+    TenantTable {
+        name: "payroll_runs",
+        insert: "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2060-01-01' \
+                 FROM legal_entities LIMIT 1",
     },
     // T-0119 today tables: the subject derives from the user id (one alert per runtime role); the
     // receipt's alert is created in the same statement.
@@ -450,6 +515,30 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
            days, pay_breakdown, requested_by_membership_id) \
          SELECT $1, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[]', $3 \
          FROM employees e JOIN leave_types t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
+        // T-0120 attendance tables: a shift, its assignment, a punch and a correction.
+        "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days, is_default) \
+         VALUES ($1, 'SEED', 'وردية تجريبية', 'Seed shift', TIME '08:00', TIME '17:00', '{7,1,2,3,4}', true)",
+        "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+         SELECT $1, s.id, e.id, DATE '2026-01-01' FROM time_shifts s JOIN employees e ON e.tenant_id = s.tenant_id \
+         WHERE s.tenant_id = $1",
+        "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, recorded_by_membership_id) \
+         SELECT $1, id, TIMESTAMPTZ '2026-03-03 05:00Z', 'IN', 'MANUAL', $3 FROM employees WHERE tenant_id = $1",
+        "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_out_at, reason, requested_by_membership_id) \
+         SELECT $1, id, DATE '2026-03-03', TIMESTAMPTZ '2026-03-03 14:00Z', 'Seed', $3 FROM employees WHERE tenant_id = $1",
+        // T-0121 payroll tables: a GOSI rate, a component, a run with an entry and a payslip.
+        "INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, max_wage) \
+         VALUES ($1, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 4500000)",
+        "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
+         SELECT $1, id, 'TRANSPORT', 'بدل نقل', 'Transport', 50000, DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+         SELECT $1, legal_entity_id, DATE '2026-03-01', DATE '2026-03-31', $3 FROM employees WHERE tenant_id = $1 LIMIT 1",
+        "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, overtime_minutes, created_by_membership_id) \
+         SELECT $1, r.id, e.id, 'OVERTIME', 'OVERTIME', 60, $3 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
+         WHERE r.tenant_id = $1",
+        "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
+         gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+         SELECT $1, r.id, e.id, e.employee_code, 31, 31, 100000, 0, 100000, 0, '[]', '{}' \
+         FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
         // T-0119 today tables: one alert about the employee and the owner's receipt of it.
         "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date) \
          SELECT $1, 'DOCUMENT_EXPIRING', 30, e.id, d.id, d.document_type, d.expiry_date \

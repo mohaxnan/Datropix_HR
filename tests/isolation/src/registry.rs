@@ -299,6 +299,91 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, 'qa.' || tag, 'string', to_jsonb(marker) FROM p"
         ),
     },
+    // T-0120 attendance tables: parents created in the same statement (employee via `employee_cte!`,
+    // a shift next to it), so with B's id the FIRST insert is already refused by RLS.
+    TenantTable {
+        name: "public.time_corrections",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason) \
+             SELECT e.tenant_id, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', p.marker FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.time_punches",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+             SELECT tenant_id, id, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'MANUAL' FROM e"
+        ),
+    },
+    TenantTable {
+        name: "public.time_shift_assignments",
+        insert: with_params!(
+            employee_cte!(),
+            ", s AS (INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+                    SELECT tenant_id, 'QA_' || upper(left(md5(tag), 20)), 'وردية', marker, TIME '08:00', TIME '17:00', \
+                    '{1}' FROM p RETURNING tenant_id, id) \
+             INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+             SELECT s.tenant_id, s.id, e.id, DATE '2026-01-01' FROM s, e"
+        ),
+    },
+    TenantTable {
+        name: "public.time_shifts",
+        insert: with_params!(
+            "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+             SELECT tenant_id, 'QA_' || upper(left(md5(tag), 20)), 'وردية', marker, TIME '08:00', TIME '17:00', \
+             '{1}' FROM p"
+        ),
+    },
+    // T-0121 payroll tables: parents created in the same statement (legal entity + employee via
+    // `employee_cte!`, a run next to them), so with B's id the FIRST insert is already refused by RLS.
+    TenantTable {
+        name: "public.payroll_gosi_rates",
+        insert: with_params!(
+            "INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, \
+             max_wage, note) \
+             SELECT tenant_id, 'NON_SAUDI', DATE '2030-01-01' + (('x' || left(md5(tag), 6))::bit(24)::int % 3000), \
+             0, 200, 4500000, marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_pay_components",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
+             SELECT e.tenant_id, e.id, 'QA', 'بدل', p.marker, 100, DATE '2026-01-01' FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_payslips",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
+             gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+             SELECT r.tenant_id, r.id, e.id, 'QA1', 31, 31, 100, 0, 100, 0, '[]', '{}' FROM r, e"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_run_entries",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, note) \
+             SELECT r.tenant_id, r.id, e.id, 'ADDITION', 'BONUS', 100, p.marker FROM r, e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_runs",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+             SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l"
+        ),
+    },
     // T-0119 today tables: the receipt's alert is created in the same statement.
     TenantTable {
         name: "public.today_alert_receipts",
@@ -449,6 +534,10 @@ pub enum FkTarget {
     Employee,
     /// A leave type (version) of B (T-0118).
     LeaveType,
+    /// A shift of B (T-0120).
+    Shift,
+    /// A payroll run of B (T-0121).
+    PayrollRun,
     /// A Today-board alert of B (T-0119).
     TodayAlert,
 }
@@ -610,6 +699,131 @@ pub const FK_PROBES: &[FkProbe] = &[
                     end_date, days, pay_breakdown) \
                     SELECT $2, e.id, $1::uuid, 'annual', DATE '2026-02-01', DATE '2026-02-01', 1, '[]' \
                     FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    // T-0120 attendance FKs (A's own seeded employee / shift for the other FKs of the row).
+    FkProbe {
+        constraint: "public.time_corrections.time_corrections_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason, \
+                    approval_request_id) \
+                    SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', 'probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_corrections.time_corrections_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason) \
+                    VALUES ($2, $1::uuid, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', 'probe')",
+    },
+    FkProbe {
+        constraint: "public.time_corrections.time_corrections_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, reason, \
+                    requested_by_membership_id) \
+                    SELECT $2, e.id, DATE '2026-02-01', TIMESTAMPTZ '2026-02-01 05:00Z', 'probe', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punches.time_punches_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+                    VALUES ($2, $1::uuid, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'MANUAL')",
+    },
+    FkProbe {
+        constraint: "public.time_punches.time_punches_recorded_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, \
+                    recorded_by_membership_id) \
+                    SELECT $2, e.id, TIMESTAMPTZ '2026-02-01 05:00Z', 'IN', 'MANUAL', $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_shift_assignments.time_shift_assignments_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+                    SELECT $2, s.id, $1::uuid, DATE '2026-01-01' FROM time_shifts s WHERE s.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_shift_assignments.time_shift_assignments_org_unit_fk",
+        target: FkTarget::OrgUnit,
+        statement: "INSERT INTO time_shift_assignments (tenant_id, shift_id, org_unit_id, effective_from) \
+                    SELECT $2, s.id, $1::uuid, DATE '2026-01-01' FROM time_shifts s WHERE s.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_shift_assignments.time_shift_assignments_shift_fk",
+        target: FkTarget::Shift,
+        statement: "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
+                    SELECT $2, $1::uuid, e.id, DATE '2026-01-01' FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    // T-0121 payroll FKs (A's own seeded employee / legal entity / DRAFT run for the other FKs of the
+    // row; the run columns that are only UPDATE-able are probed with an UPDATE of A's runs).
+    FkProbe {
+        constraint: "public.payroll_pay_components.payroll_pay_components_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, \
+                    effective_from) VALUES ($2, $1::uuid, 'PROBE', 'بدل', 'probe', 100, DATE '2026-01-01')",
+    },
+    FkProbe {
+        constraint: "public.payroll_runs.payroll_runs_legal_entity_fk",
+        target: FkTarget::LegalEntity,
+        statement: "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    VALUES ($2, $1::uuid, DATE '2032-01-01', DATE '2032-01-31')",
+    },
+    FkProbe {
+        constraint: "public.payroll_runs.payroll_runs_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, \
+                    created_by_membership_id) \
+                    SELECT $2, l.id, DATE '2032-01-01', DATE '2032-01-31', $1::uuid \
+                    FROM legal_entities l WHERE l.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_runs.payroll_runs_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE payroll_runs SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_runs WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_runs.payroll_runs_locked_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_runs SET locked_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_runs WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_entries.payroll_run_entries_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount) \
+                    SELECT $2, $1::uuid, e.id, 'ADDITION', 'BONUS', 100 FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_entries.payroll_run_entries_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount) \
+                    SELECT $2, r.id, $1::uuid, 'ADDITION', 'BONUS', 100 FROM payroll_runs r WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_entries.payroll_run_entries_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, \
+                    created_by_membership_id) \
+                    SELECT $2, r.id, e.id, 'ADDITION', 'BONUS', 100, $1::uuid \
+                    FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_payslips.payroll_payslips_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, \
+                    employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+                    SELECT $2, $1::uuid, e.id, 'P1', 31, 31, 0, 0, 0, 0, '[]', '{}' FROM employees e \
+                    WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_payslips.payroll_payslips_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, \
+                    employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+                    SELECT $2, r.id, $1::uuid, 'P1', 31, 31, 0, 0, 0, 0, '[]', '{}' FROM payroll_runs r \
+                    WHERE r.tenant_id = $2 LIMIT 1",
     },
     FkProbe {
         constraint: "public.employment_events.employment_events_tenant_id_employee_id_fkey",

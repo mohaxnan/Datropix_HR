@@ -44,6 +44,10 @@ pub struct Tenant {
     pub employee: Uuid,
     /// T-0118: a leave type (version) of this tenant (leave FK probes).
     pub leave_type: Uuid,
+    /// T-0120: a shift of this tenant (attendance FK probes).
+    pub shift: Uuid,
+    /// T-0121: a DRAFT payroll run of this tenant (payroll FK probes).
+    pub payroll_run: Uuid,
     /// T-0119: a Today-board alert of this tenant (receipt FK probe).
     pub today_alert: Uuid,
     /// A user who is a member of this tenant only.
@@ -312,6 +316,16 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("leave type");
+    let shift: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+         VALUES ($1, $2, 'وردية', $3, TIME '08:00', TIME '17:00', '{1,2,3,4,7}') RETURNING id",
+    )
+    .bind(id)
+    .bind(format!("SEED_{}", tag.to_uppercase()))
+    .bind(&marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("shift");
     let today_alert: Uuid = sqlx::query_scalar(
         "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, due_date) \
          VALUES ($1, 'CONTRACT_ENDING', 30, $2, gen_random_uuid(), DATE '2027-01-01') RETURNING id",
@@ -321,6 +335,15 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("today alert");
+    let payroll_run: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+         VALUES ($1, $2, DATE '2026-02-01', DATE '2026-02-28') RETURNING id",
+    )
+    .bind(id)
+    .bind(legal_entity)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("payroll run");
     tx.commit().await.expect("commit roles");
 
     let mut tenant = Tenant {
@@ -340,6 +363,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         position,
         employee,
         leave_type,
+        shift,
+        payroll_run,
         today_alert,
         only_user: Uuid::nil(),
     };
