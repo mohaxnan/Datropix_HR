@@ -12,6 +12,8 @@ approvals = { workspace = true }
 db = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
+leave = { workspace = true }
+people = { workspace = true }
 runtime = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
