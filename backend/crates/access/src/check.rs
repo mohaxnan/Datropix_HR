@@ -4,9 +4,14 @@
 //! tenant transaction (RLS: this tenant only):
 //! - the membership is the principal's (same user) and `active`;
 //! - it has an assignment (`membership_roles`) of a role (`roles`, joined by code) that grants the
-//!   code (`role_permissions`); the assignment's scope is the scope of the grant.
+//!   code (`role_permissions`); the scope of the grant is the OVERLAP of the grant's reach
+//!   (`role_permissions.reach`, T-0145) and the assignment's scope ([`DataScope::narrow`]); an
+//!   empty overlap gives nothing. Several roles add up (union). ASSIGNED (the default) = the
+//!   assignment scope, i.e. the behaviour before T-0145.
 //!
 //! Anything else (no membership, suspended, no role, unknown code) gives no grant: deny by default.
+//! Every module checks through [`Grants`] (`covers`, `has_all`, `people::insights::scope_of`), so
+//! a narrower reach limits every existing endpoint on the next request; nothing is cached.
 
 use db::TenantTx;
 use kernel::AppError;
@@ -14,8 +19,70 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{
-    AccessControl, DataScope, Grants, GrantsFuture, Permission, Principal, ScopeKind, query_failed,
+    AccessControl, DataScope, GrantReach, Grants, GrantsFuture, Permission, Principal, ScopeKind,
+    query_failed,
 };
+
+/// One (assignment × grant) row: the role a membership holds, one code of it, the grant's reach
+/// and the assignment's scope. The effective scope is `assignment.narrow(reach)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantRow {
+    pub membership_id: Uuid,
+    pub user_id: Uuid,
+    pub role_code: String,
+    pub code: String,
+    pub reach: GrantReach,
+    pub assignment: DataScope,
+}
+
+impl GrantRow {
+    /// `None` when the overlap is empty.
+    pub fn effective(&self) -> Option<DataScope> {
+        self.assignment.narrow(self.reach)
+    }
+}
+
+/// Every (assignment × grant) row of ACTIVE memberships of the transaction's tenant, optionally of
+/// one membership and/or one code. Ordered by membership, code, role.
+pub(crate) async fn grant_rows(
+    tx: &mut TenantTx,
+    membership: Option<Uuid>,
+    code: Option<&str>,
+) -> Result<Vec<GrantRow>, AppError> {
+    let rows = sqlx::query(
+        "SELECT m.id AS membership_id, m.user_id, mr.role_code, rp.permission_code, rp.reach, \
+           mr.scope, mr.scope_legal_entity_id, mr.scope_org_unit_id \
+         FROM membership_roles mr \
+         JOIN user_memberships m ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
+         JOIN roles r ON r.tenant_id = mr.tenant_id AND r.code = mr.role_code \
+         JOIN role_permissions rp ON rp.tenant_id = r.tenant_id AND rp.role_id = r.id \
+         WHERE mr.tenant_id = $1 AND m.status = 'active' \
+           AND ($2::uuid IS NULL OR mr.membership_id = $2) \
+           AND ($3::text IS NULL OR rp.permission_code = $3) \
+         ORDER BY m.id, rp.permission_code, mr.role_code",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(membership)
+    .bind(code)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read grants"))?;
+    rows.iter()
+        .map(|row| {
+            let reach: String = row.try_get("reach")?;
+            Ok(GrantRow {
+                membership_id: row.try_get("membership_id")?,
+                user_id: row.try_get("user_id")?,
+                role_code: row.try_get("role_code")?,
+                code: row.try_get("permission_code")?,
+                reach: GrantReach::from_db(&reach)
+                    .ok_or_else(|| sqlx::Error::Decode("unknown grant reach".into()))?,
+                assignment: read_scope(row)?,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(query_failed("decode grant"))
+}
 
 /// The real permission check (replaces the T-0092 deny-all default).
 #[derive(Debug, Clone, Copy, Default)]
@@ -35,7 +102,8 @@ impl AccessControl for RoleAccess {
     }
 }
 
-/// (permission code, scope) of every grant the principal holds, or of one code only.
+/// (permission code, effective scope) of every grant the principal holds, or of one code only.
+/// Grants whose overlap is empty are left out.
 pub(crate) async fn held_scopes(
     tx: &mut TenantTx,
     principal: &Principal,
@@ -45,75 +113,39 @@ pub(crate) async fn held_scopes(
         tracing::error!("permission lookup in a transaction of another tenant");
         return Err(AppError::internal());
     }
-    let rows = sqlx::query(
-        "SELECT rp.permission_code, mr.scope, mr.scope_legal_entity_id, mr.scope_org_unit_id \
-         FROM membership_roles mr \
-         JOIN user_memberships m ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
-         JOIN roles r ON r.tenant_id = mr.tenant_id AND r.code = mr.role_code \
-         JOIN role_permissions rp ON rp.tenant_id = r.tenant_id AND rp.role_id = r.id \
-         WHERE mr.tenant_id = $1 AND mr.membership_id = $2 AND m.user_id = $3 \
-           AND m.status = 'active' AND ($4::text IS NULL OR rp.permission_code = $4) \
-         ORDER BY rp.permission_code, mr.scope",
-    )
-    .bind(principal.tenant.tenant_id.as_uuid())
-    .bind(principal.membership_id)
-    .bind(principal.user_id.as_uuid())
-    .bind(only)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read grants"))?;
-    rows.iter()
-        .map(|row| {
-            let code: String = row.try_get("permission_code")?;
-            let scope = read_scope(row)?;
-            Ok((code, scope))
-        })
-        .collect::<Result<Vec<_>, sqlx::Error>>()
-        .map_err(query_failed("decode grant"))
+    let rows = grant_rows(tx, Some(principal.membership_id), only).await?;
+    Ok(rows
+        .into_iter()
+        // The membership must be the principal's own (same user), as before T-0145.
+        .filter(|row| row.user_id == *principal.user_id.as_uuid())
+        .filter_map(|row| row.effective().map(|scope| (row.code, scope)))
+        .collect())
 }
 
-/// Every ACTIVE member of the transaction's tenant who holds `permission`, with the scopes he holds
-/// it under (T-0130: the recipients of an alert are the holders whose grants cover its subject).
-/// Same rule as [`RoleAccess`]: an assignment of a role that grants the code; the assignment's scope
-/// is the scope of the grant. Ordered by membership id.
+/// Every ACTIVE member of the transaction's tenant who holds `permission`, with the effective
+/// scopes he holds it under (T-0130: the recipients of an alert are the holders whose grants cover
+/// its subject). Same rule as [`RoleAccess`] (reach × assignment scope, union over roles); a member
+/// whose every overlap is empty is left out. Ordered by membership id.
 pub async fn permission_holders(
     tx: &mut TenantTx,
     permission: Permission,
 ) -> Result<Vec<(Principal, Grants)>, AppError> {
     let tenant = tx.tenant();
-    let rows = sqlx::query(
-        "SELECT m.id AS membership_id, m.user_id, mr.scope, mr.scope_legal_entity_id, mr.scope_org_unit_id \
-         FROM membership_roles mr \
-         JOIN user_memberships m ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
-         JOIN roles r ON r.tenant_id = mr.tenant_id AND r.code = mr.role_code \
-         JOIN role_permissions rp ON rp.tenant_id = r.tenant_id AND rp.role_id = r.id \
-         WHERE mr.tenant_id = $1 AND m.status = 'active' AND rp.permission_code = $2 \
-         ORDER BY m.id, mr.scope",
-    )
-    .bind(tenant.tenant_id.as_uuid())
-    .bind(permission.code())
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read permission holders"))?;
+    let rows = grant_rows(tx, None, Some(permission.code())).await?;
     let mut holders: Vec<(Principal, Vec<DataScope>)> = Vec::new();
-    for row in &rows {
-        let read = || -> Result<(Uuid, Uuid, DataScope), sqlx::Error> {
-            Ok((
-                row.try_get("membership_id")?,
-                row.try_get("user_id")?,
-                read_scope(row)?,
-            ))
+    for row in rows {
+        let Some(scope) = row.effective() else {
+            continue;
         };
-        let (membership_id, user_id, scope) = read().map_err(query_failed("decode holder"))?;
         match holders.last_mut() {
-            Some((principal, scopes)) if principal.membership_id == membership_id => {
+            Some((principal, scopes)) if principal.membership_id == row.membership_id => {
                 scopes.push(scope);
             }
             _ => holders.push((
                 Principal {
                     tenant,
-                    user_id: kernel::UserId::from_uuid(user_id),
-                    membership_id,
+                    user_id: kernel::UserId::from_uuid(row.user_id),
+                    membership_id: row.membership_id,
                 },
                 vec![scope],
             )),

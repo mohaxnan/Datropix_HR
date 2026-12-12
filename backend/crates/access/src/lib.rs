@@ -16,9 +16,12 @@
 //! Changes of roles and assignments are audited through the [`ChangeLog`] port (the `audit` crate
 //! implements it; `audit` depends on this crate, so this crate cannot call it directly).
 
+pub mod catalog;
 mod change_log;
 mod check;
 mod cursor;
+pub mod editor;
+pub mod effective;
 pub mod registry;
 pub mod roles;
 mod scope;
@@ -35,11 +38,14 @@ use kernel::{AppError, ErrorCode, FieldError, TenantContext, UserId};
 
 pub use change_log::{
     AccessAction, AccessChange, AccessDenial, ChangeLog, DENIAL_ALERT_CODE, DenialReason,
-    RecordFuture,
+    ROLE_DENIAL_ALERT_CODE, RecordFuture,
 };
-pub use check::{RoleAccess, permission_holders};
+pub use check::{GrantRow, RoleAccess, permission_holders};
 pub use registry::{DefaultRole, PermissionDef, Registry};
-pub use scope::{DataScope, Grants, ScopeKind, Subject, Target};
+pub use scope::{
+    Area, DataScope, EffectiveScope, EffectiveScopeKind, GrantReach, Grants, ScopeKind, Subject,
+    Target,
+};
 
 /// The authenticated caller: one user acting as a member of one tenant (ADR-0002 A1.4: a session
 /// is bound to one tenant). Only authentication (identity, T-0093) creates it.
@@ -87,6 +93,8 @@ pub const ROLE_READ: Permission = Permission::new("platform.role.read");
 pub const ROLE_ASSIGN: Permission = Permission::new("platform.role.assign");
 /// View the tenant's users (memberships) and their roles.
 pub const USER_READ: Permission = Permission::new("platform.user.read");
+/// Create, edit and delete roles and their grants (T-0145, spec 06 D2). Owner only by default.
+pub const ROLE_MANAGE: Permission = Permission::new("platform.role.manage");
 
 /// The permissions this crate checks, with their default roles (OWNER holds every permission).
 pub const PERMISSIONS: &[PermissionDef] = &[
@@ -104,6 +112,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: USER_READ,
         description: "View the company's users and their roles",
         roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: ROLE_MANAGE,
+        description: "Create, edit and delete roles and their grants",
+        roles: &[],
     },
 ];
 

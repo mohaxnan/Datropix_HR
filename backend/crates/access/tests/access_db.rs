@@ -115,7 +115,7 @@ async fn default_roles_are_seeded_and_sync_is_idempotent() {
     assert!(log.changes().is_empty());
 
     let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
-    let listed = roles::list_roles(db.app_user(), &caller(owner))
+    let listed = roles::list_roles(db.app_user(), &caller(owner), &REGISTRY)
         .await
         .unwrap();
     let codes: Vec<&str> = listed.iter().map(|role| role.code.as_str()).collect();
@@ -128,6 +128,7 @@ async fn default_roles_are_seeded_and_sync_is_idempotent() {
         listed[0].permissions,
         [
             "platform.role.assign",
+            "platform.role.manage",
             "platform.role.read",
             "platform.user.read"
         ]
@@ -172,7 +173,7 @@ async fn default_roles_are_seeded_and_sync_is_idempotent() {
             .iter()
             .all(|c| c.action == AccessAction::SystemRoleSync)
     );
-    let listed = roles::list_roles(db.app_user(), &caller(owner))
+    let listed = roles::list_roles(db.app_user(), &caller(owner), &next)
         .await
         .unwrap();
     assert_eq!(listed[1].permissions, ["platform.role.read"]);
@@ -455,7 +456,7 @@ async fn assignment_rules_and_errors() {
             input("manager", ScopeKind::OrgUnit, None),
             target.membership_id,
             ErrorCode::ValidationFailed,
-            "scope:NOT_AVAILABLE",
+            "org_unit_id:REQUIRED",
         ),
     ];
     for (body, membership, code, details) in cases {

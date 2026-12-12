@@ -13,7 +13,7 @@ direction and the digits used by `Intl` formatters. No logic beyond that.
 | `resources` | the SHELL strings only: `{ ar: { common, auth }, en: { common, auth } }` from `locales/<locale>/<namespace>.json` (in the web start-up JS) |
 | `SUPPORTED_LOCALES`, `Locale`, `DEFAULT_LOCALE` (`'ar'`), `isSupportedLocale()` | the locale set; Arabic regardless of browser language |
 | `NAMESPACES`, `DEFAULT_NAMESPACE` (`'common'`) | shell namespaces: `common` (shell), `auth` (sign-in pages + account menu, T-0095) |
-| `LAZY_NAMESPACES` + one subpath export per module (`@datropix/i18n/<module>` → `src/<module>.ts` → `<module>Resources`) | module namespaces (`people`, `admin`, `payroll`, …): imported only by the module's lazy chunk, never by the shell (T-0121w, T-0134) |
+| `LAZY_NAMESPACES` + one subpath export per module (`@datropix/i18n/<module>` → `src/<module>.ts` → `<module>Resources`) | module namespaces (`people`, `admin`, `payroll`, `roles` (T-0145w: permission labels `perm.<code_with_underscores>` — a web test fails for a server code without one), …): imported only by the module's lazy chunk, never by the shell (T-0121w, T-0134) |
 | `directionOf(locale)` | `'rtl'` for ar, `'ltr'` for en |
 | `Numerals`, `DEFAULT_NUMERALS` (`'latn'`), `intlLocaleTag(locale, numerals)` | `ar-SA-u-nu-latn` / `en-GB-u-nu-latn` — always pins the digits |
 | `locales/{ar,en}/common.json`, `locales/{ar,en}/admin.json` (T-0096), `locales/{ar,en}/auth.json` (T-0095; keys never contain dots — test) | the strings (key groups: `app`, `nav`, `language`, `apiStatus`, `home`, `state`, `error`, …) |

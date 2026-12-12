@@ -35,9 +35,12 @@ import {
   FilesIcon,
   BellRingIcon,
   ReceiptTextIcon,
+  ShieldCheckIcon,
+  KeyRoundIcon,
   UserRoundIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useSelfServiceOnly } from '@/lib/selfService';
 import { Link, isCurrentPath } from '../router';
 
@@ -56,7 +59,8 @@ export const navItemVariants = cva(
 );
 
 /** `exact`: current only on that very path (a parent path like `/me` would also match `/me/payslips`). */
-type NavItem = { href: string; labelKey: string; icon: LucideIcon; exact?: boolean };
+/** `requires`: permission codes the page needs; the item is hidden when one is KNOWN to be missing. */
+type NavItem = { href: string; labelKey: string; icon: LucideIcon; exact?: boolean; requires?: readonly string[] };
 type NavGroup = { labelKey?: string; items: NavItem[] };
 
 /** The employee's own screens (T-0126): in everyone's menu, and the whole menu of a self-service-only user. */
@@ -66,6 +70,7 @@ const SELF_SERVICE_GROUP: NavGroup = {
     { href: '/me', labelKey: 'nav.me.home', icon: UserRoundIcon, exact: true },
     { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
     { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
+    { href: '/me/access', labelKey: 'nav.me.access', icon: KeyRoundIcon },
   ],
 };
 
@@ -86,6 +91,7 @@ const SELF_SERVICE_NAV: NavGroup[] = [
       { href: '/custody/mine', labelKey: 'nav.approvals.custody', icon: PackageCheckIcon },
       { href: '/loans/mine', labelKey: 'nav.approvals.loans', icon: WalletIcon },
       { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
+      { href: '/me/access', labelKey: 'nav.me.access', icon: KeyRoundIcon },
     ],
   },
 ];
@@ -149,15 +155,16 @@ const NAV_GROUPS: NavGroup[] = [
   {
     labelKey: 'nav.admin.group',
     items: [
-      { href: '/admin/company', labelKey: 'nav.admin.company', icon: Building2Icon },
-      { href: '/admin/settings', labelKey: 'nav.admin.settings', icon: SettingsIcon },
+      { href: '/admin/company', labelKey: 'nav.admin.company', icon: Building2Icon, requires: [PERMISSION.companyRead] },
+      { href: '/admin/settings', labelKey: 'nav.admin.settings', icon: SettingsIcon, requires: [PERMISSION.settingsRead] },
+      { href: '/admin/roles', labelKey: 'nav.admin.roles', icon: ShieldCheckIcon, requires: [PERMISSION.roleRead] },
       { href: '/admin/request-types', labelKey: 'nav.approvals.types', icon: ListChecksIcon },
       { href: '/admin/leave', labelKey: 'nav.leave.admin', icon: CalendarCogIcon },
       { href: '/admin/time', labelKey: 'nav.time.shifts', icon: TimerIcon },
       { href: '/discipline/table', labelKey: 'nav.admin.violations', icon: ScaleIcon },
       { href: '/admin/letter-templates', labelKey: 'nav.admin.letterTemplates', icon: FileCogIcon },
       { href: '/admin/alerts', labelKey: 'nav.admin.alerts', icon: BellRingIcon },
-      { href: '/admin/audit', labelKey: 'nav.admin.audit', icon: ScrollTextIcon },
+      { href: '/admin/audit', labelKey: 'nav.admin.audit', icon: ScrollTextIcon, requires: [PERMISSION.auditRead] },
     ],
   },
 ];
@@ -171,7 +178,11 @@ type NavLinksProps = {
 
 export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
   const { t } = useTranslation();
-  const groups = useSelfServiceOnly() ? SELF_SERVICE_NAV : NAV_GROUPS;
+  const permissions = usePermissions();
+  const allowed = (item: NavItem) => (item.requires ?? []).every((code) => permissions.can(code));
+  const groups = (useSelfServiceOnly() ? SELF_SERVICE_NAV : NAV_GROUPS)
+    .map((group) => ({ ...group, items: group.items.filter(allowed) }))
+    .filter((group) => group.items.length > 0);
   return (
     <nav aria-label={t('nav.label')} className="flex flex-col gap-4 p-2">
       {groups.map((group, index) => {
