@@ -72,6 +72,10 @@ reports/leave 555, today/documents 528, me/summary 520, attendance/summary 415.
 ## Evidence
 - Local: `node --test infra/docker/demo/tests/static.test.mjs` → 15/15 pass (4 new T-0155 tests + 2 fixed regexes).
 - CI on ceec8bc7 (PR #372): ci.yml all green incl. ci-gate, rust, iac (static tests + `bash -n`), isolation.
+- perf.yml re-run 49031009762 on 8186df4b (holidays `year` fix): bench green, **85/85 endpoints, 0 skipped**; sum of
+  medians debug 1461 → release 746 ms. This runner was ~1.7× slower in absolute terms than the first run (e.g.
+  payslip PDF debug 143 → release 13.8 ms, EOS liability 116 → 70 ms), but the debug/release ratios are the same, and
+  the order of the slowest ten did not change. → Absolute CI numbers vary by runner; compare ratios within one run.
 - perf.yml run 49028703379 — all 3 jobs green:
   - `web build` 16 s · `bench` release+debug build 732 s (cold cache), bench release 22 s, debug 50 s ·
     `windows-bundle` release build 1115 s (cold cache) → artifact `demo-bundle-windows-x64`, 60 MB, expires 2026-12-19.
