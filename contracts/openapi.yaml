@@ -4811,11 +4811,11 @@ paths:
             type: string
       responses:
         "200":
-          description: The caller's own violations, newest first (read-only; empty when not linked to an employee).
+          description: "The caller's own violations, newest first, pending ones included (read-only; empty when not linked to an employee). The employee view: no investigation notes or other HR-internal fields."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ViolationPage"
+                $ref: "#/components/schemas/MyViolationPage"
         default:
           description: Any error, in the standard error format.
           content:
@@ -10250,6 +10250,105 @@ components:
           type: array
           items:
             type: string
+    MyViolation:
+      type: object
+      description: |-
+        The employee's own view of a violation (`/v1/me/violations`, T-0131): what was recorded, the
+        penalty and where it stands, so he can answer it. It leaves out HR's internal fields: the
+        investigation notes, the warnings, and the approval request and payroll run references. A
+        separate type on purpose, so a field added to `Violation` never reaches the employee by default.
+      required:
+        - id
+        - employee_id
+        - violation_code
+        - violation_name_ar
+        - violation_name_en
+        - occurred_on
+        - discovered_on
+        - prior_count
+        - occurrence
+        - penalty
+        - daily_wage
+        - deduction_amount
+        - deducted_amount
+        - status
+        - deduction_status
+        - decided_at
+        - notified_at
+        - deduct_month
+        - deducted_at
+        - created_at
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        daily_wage:
+          $ref: "#/components/schemas/Money"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        deduct_month:
+          type:
+            - string
+            - "null"
+          description: "`YYYY-MM`: the first payroll month the approved money penalty may be deducted in."
+        deducted_amount:
+          $ref: "#/components/schemas/Money"
+        deducted_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        deduction_amount:
+          $ref: "#/components/schemas/Money"
+        deduction_status:
+          $ref: "#/components/schemas/DeductionStatus"
+        discovered_on:
+          $ref: "#/components/schemas/CivilDate"
+        employee_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        notified_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: When he was notified of the approved penalty.
+        occurred_on:
+          $ref: "#/components/schemas/CivilDate"
+        occurrence:
+          type: integer
+          format: int32
+        penalty:
+          $ref: "#/components/schemas/Penalty"
+        prior_count:
+          type: integer
+          format: int32
+        status:
+          $ref: "#/components/schemas/ViolationStatus"
+        violation_code:
+          type: string
+        violation_name_ar:
+          type:
+            - string
+            - "null"
+        violation_name_en:
+          type:
+            - string
+            - "null"
+    MyViolationPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MyViolation"
+        page:
+          $ref: "#/components/schemas/PageInfo"
     ViolationInput:
       type: object
       description: Record a violation.
