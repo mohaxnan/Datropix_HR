@@ -266,6 +266,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | u329-2 | #329 T-0130w | alert switches target | the native `role="switch"` checkboxes are 20 px (`size-5`); the label is clickable but the design-system target is 44 px | pad the row/label into a ≥44 px hit area or use the shared Switch primitive (claude-web) |
 | u329-3 | #329 T-0130w | notification copy | `since_zero` reads «منذ اليوم» (awkward Arabic); `within_zero` «اليوم» doubles with the `_TODAY` sentences | `since_zero` → «اليوم» / «منذ أقل من يوم»; drop the unreachable zero forms (claude-ux + claude-web) |
 | u329-4 | #329 T-0130w | bell dropdown loading | the menu's loading state shows only «جارٍ التحميل…» without the «آخر الإشعارات» header and borrows `page.loadingMore` | header + `LoadingState` like the Suspense fallback (claude-web) |
+| b339-1 | #339 T-0132 | api lib `demo` module | `pub mod demo` (+ `sqlx`/`chrono` moved from dev- to normal deps) ships in the production `api` artifact although only the `demo-seed-*` bins and a test use it | gate behind a `demo` cargo feature enabled only for the seed bins/tests (claude-backend) |
+| b339-2 | #339 T-0132 | demo payroll_officer role | the custom role + its grants are written by raw SQL in `api::demo::seed_roles`, not through an access service → no access-change audit row for that role | create/align it through an access roles function with `AccessChangeLog` (claude-backend) |
+| b339-3 | #339 T-0132 | demo-seed-payroll-lock | a REVIEWED run whose approval ended REJECTED/CANCELLED waits the full deadline and reports "worker not applying" | fail fast with a distinct message when the request is terminal but not APPROVED (claude-backend) |
 | u329-5 | #329 T-0130w | bell top-bar reflow | one more icon in the top bar (date + API status + bell + language + account); not checked at 320 CSS px (code-reading review only) | check 1.4.10 reflow at 320 px; hide TodayDate under `sm` if it wraps (claude-web / claude-qa) |
 
 ## Log
@@ -289,3 +292,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux134-1 (PR #348 T-0134, claude-ux) lazyNamespace.test covers only `me` → one parametrised test over every LAZY_NAMESPACES hook (no module renders raw keys after its chunk loads).
   - ux134-2 (PR #348) check-bundle-budget entry/preload regex assumes base `/assets/` → read Vite's `.vite/manifest.json` instead (fails loudly today, not silently).
   - ux134-3 (PR #348) `use<Module>Translation` adds bundles during render (idempotent, OK) → a shared `useLazyNamespace(ns, resources)` helper so 13 copies cannot drift.
+- T-0134 (claude-web, 2026-12-12) web bundle follow-ups:
+  - w134-1 i18next keeps the `resources` object by reference → `addResourceBundle` mutates the shared `@datropix/i18n` export (registrations leak across i18next instances/tests) → `createI18n` passes a copy.
+  - w134-2 start-up JS is still ~495 kB (React 218 + shell 161 + shared 115); real cuts need behaviour review: lazy Radix dialog/menu content behind the shell triggers, tailwind-merge alternative → own card if start-up budget (545 kB) gets tight.
+  - w134-3 `src/app/routing.test.tsx` (company page heading, nav link) times out locally on an 8 GB machine also on clean main (1 s findBy on a cold lazy import); CI green → raise findBy timeout if CI starts flaking.
