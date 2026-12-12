@@ -4,6 +4,7 @@ import { useSelfServiceOnly } from '@/lib/selfService';
 import { RequireSession } from '@/modules/auth/RequireSession';
 import { AUTH_PATHS, isAuthPath } from '@/modules/auth/returnTo';
 import { SessionProvider } from '@/modules/auth/session';
+import { MyPermissionsProvider } from '@/lib/myPermissions';
 import { isPublicPath } from '@/modules/letters/paths';
 import { AppShell } from './layout/AppShell';
 import { usePathname } from './router';
@@ -133,6 +134,14 @@ const MyPayslipsPage = lazy(() =>
 const MyViolationsPage = lazy(() =>
   import('@/modules/me/MyViolationsPage').then((module) => ({ default: module.MyViolationsPage })),
 );
+const RolesPage = lazy(() => import('@/modules/roles/RolesPage').then((module) => ({ default: module.RolesPage })));
+const RolesRoutePage = lazy(() =>
+  import('@/modules/roles/RolesRoutePage').then((module) => ({ default: module.RolesRoutePage })),
+);
+const UserAccessRoutePage = lazy(() =>
+  import('@/modules/roles/RolesRoutePage').then((module) => ({ default: module.UserAccessRoutePage })),
+);
+const MyAccessPage = lazy(() => import('@/modules/roles/UserAccessPage').then((module) => ({ default: module.MyAccessPage })));
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -202,6 +211,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/letter-templates': LetterTemplatesPage,
   '/notifications': NotificationsPage,
   '/admin/alerts': AlertSettingsPage,
+  '/admin/roles': RolesPage,
+  '/me/access': MyAccessPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */
@@ -214,6 +225,8 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/reports/', page: ReportsRoutePage },
   { prefix: '/loans/', page: LoanRoutePage },
   { prefix: '/discipline/violations/', page: ViolationRoutePage },
+  { prefix: '/admin/roles/', page: RolesRoutePage },
+  { prefix: '/admin/users/', page: UserAccessRoutePage },
   { prefix: '/me/violations/', page: MyViolationRoutePage },
 ];
 
@@ -251,12 +264,14 @@ function Routes() {
   const Page = routeFor(pathname);
   return (
     <RequireSession>
-      <AppShell currentPath={pathname}>
-        <Suspense fallback={<LoadingState />}>
-          {/* key: a new page starts with fresh state */}
-          <Page key={pathname} />
-        </Suspense>
-      </AppShell>
+      <MyPermissionsProvider>
+        <AppShell currentPath={pathname}>
+          <Suspense fallback={<LoadingState />}>
+            {/* key: a new page starts with fresh state */}
+            <Page key={pathname} />
+          </Suspense>
+        </AppShell>
+      </MyPermissionsProvider>
     </RequireSession>
   );
 }

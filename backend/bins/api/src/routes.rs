@@ -112,10 +112,21 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(tenancy::list_feature_flags))
         .routes(routes!(audit::list_audit_events))
         .routes(routes!(roles::list_permissions))
-        .routes(routes!(roles::list_roles))
+        .routes(routes!(roles::list_roles, roles::create_role))
         .routes(routes!(roles::list_users))
         .routes(routes!(roles::assign_role))
-        .routes(routes!(roles::unassign_role))
+        .routes(routes!(roles::unassign_role, roles::change_role_scope))
+        .routes(routes!(
+            roles::get_role,
+            roles::update_role,
+            roles::delete_role
+        ))
+        .routes(routes!(roles::replace_role_grants))
+        .routes(routes!(roles::restore_role_defaults))
+        .routes(routes!(roles::preview_role_assignment))
+        .routes(routes!(roles::get_effective_permissions))
+        .routes(routes!(roles::list_permission_holders))
+        .routes(routes!(roles::export_permission_holders))
         .routes(routes!(auth::start_login))
         .routes(routes!(auth::complete_login))
         .routes(routes!(auth::get_session))

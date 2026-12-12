@@ -12,6 +12,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 IN REVIEW: T-0145 part A roles editor (branch task/T-0145-roles-permissions-editor from main 0cd645c3,
+  worktree `.claude/worktrees/be-t0145`). Migration 0031 (0030 = T-0142 → db gapless test red until it merges).
+  Reach per grant (`role_permissions.reach`, default ASSIGNED) applied INSIDE `RoleAccess` via `DataScope::narrow`
+  (new variants `TeamIn(Area)` / `OwnSelfIn(Area)`) → every module narrows for free; `people::insights::scope_of`
+  and `attendance::shifts::list_assignments` updated. New modules `access::{catalog, editor, effective}`;
+  `roles::{get_role, change_scope}`; 11 ops `/v1/access/*`. Only codes whose module checks per person accept
+  SELF/TEAM (catalog.rs `scoped`); people/payroll/eos/time.shift.manage refuse (listed in card).
+  LESSONS: a unique index on role names broke fixtures that reuse names → service check + advisory lock;
+  `cargo check -p api --tests` with -j 1 takes ~28 min on this machine (1 GB free); new composite FKs need an
+  isolation `FkProbe` (tests/isolation coverage test).
 - 2026-12-12 IN REVIEW: T-0142 violations — the employee side (branch task/T-0142-discipline-employee-side from
   main 64f1e995; worktree `.claude/worktrees/be-t0142`). Contract pushed first (6b7fea66). Migration 0030
   (`discipline_violation_responses`, `discipline_objections`, violation `statement_due_on` + `recorded_by_membership_id`,

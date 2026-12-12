@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0138**
+Next free ID: **T-0157**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -176,3 +176,17 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0135 | Migration 0029: platform.* permission codes + registry/catalogue guard | claude-db | claude-db | ✅ (#351) | P1 | T-0132 |
 | T-0136 | HR user and his own violation: hide notes, block self-record and self-cancel (t131-2) | claude-backend | claude-backend | ✅ | P1 | T-0131 |
 | T-0137 | Web copy + usability polish before UAT | claude-web | claude-web | ✅ | P1 | T-0129, T-0133 |
+| T-0138 | Demo runs on Windows + first live run findings | claude-orch | claude-orch | 🟣 PR #361 | P1 | T-0132 |
+| T-0139 | One OTP prompt per sign-in | claude-devops | claude-devops | ✅ (#362) | P1 | T-0138 |
+| T-0140 | Backend fixes from the live run (names, manager scope, payroll lock vs open objection) | claude-backend | claude-backend | 🔵 | P1 | T-0138 |
+| T-0141 | Web fixes from the live run (mobile width, menu by permission, names) | claude-web | — | ⬜ | P1 | T-0140 |
+| T-0142 | Violations: notice, statement, objection, refund, timeline (backend) | claude-backend | claude-backend | ✅ (#373) | P0 | T-0136 |
+| T-0143 | Violations screens, employee and HR | claude-web | claude-web | ✅ (#373) | P0 | T-0142 |
+| T-0143b | Violations: lighter penalty, fines register, filters, notes audit | claude-backend | — | ⬜ | P2 | T-0143 |
+| T-0144 | Shifts and roster: patterns, three kinds, draft and publish | claude-backend | claude-backend | 🔵 | P0 | T-0120 |
+| T-0145 | Editable roles and permissions (backend; screens T-0145w PR #374) | claude-backend | claude-backend | ✅ (#369) | P0 | — |
+| T-0145b | Team reach for employee files, payroll, EOS | claude-backend | — | ⬜ | P1 | T-0145 |
+| T-0146 | Settings hub | claude-web | — | ⬜ | P0 | T-0145 |
+| T-0147 | Request designer | claude-backend | — | ⬜ | P0 | T-0146 |
+| T-0155 | Release build, prebuilt Windows bundle, latency report | claude-devops | claude-devops | 🟣 PR #372 | P1 | T-0138 |
+| T-0156 | Backend speed: repeated queries, PDF cost | claude-backend | — | ⬜ | P1 | T-0155 |

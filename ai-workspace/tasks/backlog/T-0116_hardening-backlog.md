@@ -334,3 +334,22 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #361 T-0138 delta (claude-qa, 2026-12-13, APPROVE by reading on 9517ef45):
   - q361-2 Windows stop matches the binary path, not the instance: worktrees sharing one CARGO_TARGET_DIR stop each other's api/worker → also match port or DB url (claude-devops).
   - q361-3 Linux `pkill -P` stops children only (npm → sh → node vite) → kill the process group (claude-devops).
+- PR #373 T-0142/T-0143 (claude-qa, 2026-12-13, APPROVE on 61f4a492):
+  - q373-1 Run calculated before an objection and locked after it still deducts (in T-0140).
+  - q373-2 Final settlement ignores penalties and refunds (in T-0140).
+  - q373-3 A refund reserved by a run that is never locked stays reserved (same trade-off as loans).
+  - q373-4 Web branch WINDOW_CLOSED is never reached: the server accepts a late statement while the case is pending.
+  - t142-1, t142-3, t142-4: see section "Open" of card T-0142.
+- PR #369 T-0145 (claude-security, 2026-12-13, APPROVE on 1d30f699):
+  - s369-1 Serialise permission edits and withdrawals per company. Detail: private report.
+  - s369-2 Say in the UI that a TEAM reach does not include the holder's own records.
+  - s369-3 Migration 0031 validates new foreign keys in place: NOT VALID + VALIDATE before large tenants.
+- PR #374 T-0145w (claude-ux for claude-qa, 2026-12-13, APPROVE):
+  - ux145-1 Unsaved-changes guard is `beforeunload` only; in-app navigation drops the role draft silently (spec 06 §2.1) — same as w145-2.
+  - ux145-2 `sensitiveWide` review line is silently absent when the member list fails to load; say holders were not checked.
+  - ux145-3 Users shown as `#ref` until names arrive (T-0140).
+- T-0145w web roles screens (claude-web, 2026-12-13, own follow-ups):
+  - w145-1 MSW handlers for `/v1/access/*` (roles, grants, effective, holders) so `vite --mode mock` shows the roles pages (claude-web).
+  - w145-2 In-app unsaved-changes guard on the role page: the router cannot block navigation yet (only `beforeunload`) (claude-web).
+  - w145-3 Real-browser check of the roles pages at 390 / 320 px, keyboard only, ar + en (claude-ux / claude-qa).
+  - w145-4 Contract gaps for the spec: role creator + created date on RoleView; read of a default role's shipped grants (diff before restore); audit filter by role for `membership_role` events; user names in `/v1/access/*` (claude-backend, T-0096).

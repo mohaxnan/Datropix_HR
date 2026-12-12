@@ -898,7 +898,7 @@ paths:
       tags: [access]
       operationId: listPermissions
       summary: Every permission code the API checks (the rows of the roles matrix).
-      description: "Permission: `platform.role.read`."
+      description: "Permission: `platform.role.read`. Each code carries its tree group, whether it takes a reach (`scoped`), whether it is sensitive, and the codes it needs."
       responses:
         "200":
           description: The permission catalog.
@@ -925,6 +925,36 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RoleListResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [access]
+      operationId: createRole
+      summary: Create a custom role - empty, as a copy of a role, or from a starter template.
+      description: |
+        Permission: `platform.role.manage` (scope ALL). The code is generated (`c_` + 8 characters). 400
+        `name_ar` / `name_en` TAKEN (case-insensitive, per company), `copy_from_role_code` UNKNOWN_ROLE,
+        `copy_from_role_code` NOT_ALLOWED together with `template`; copying `owner` is refused (400
+        `copy_from_role_code` READ_ONLY). The copied grants follow the NOT_HELD rule of replacing grants
+        (403 with one detail per code). Audited (`access.role.create`, after) with
+        `security_alert.role.sensitive_grant` when it starts with a sensitive permission.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleCreateInput"
+      responses:
+        "201":
+          description: The new role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleView"
         default:
           description: Any error, in the standard error format.
           content:
@@ -977,9 +1007,9 @@ paths:
         Permission: `platform.role.assign` (scope ALL). The caller must hold every permission of the
         role under a scope covering the requested one, and only an owner (scope ALL) assigns `owner`;
         otherwise 403. 404 when the membership is not one of the company's; 400 names invalid fields
-        (`role_code` UNKNOWN_ROLE, `legal_entity_id` REQUIRED / NOT_ALLOWED / UNKNOWN, `scope`
-        NOT_AVAILABLE for ORG_UNIT, `scope` OWNER_REQUIRES_ALL when `owner` is given any scope but
-        ALL); 409 CONFLICT `role_code` ALREADY_ASSIGNED. Audited
+        (`role_code` UNKNOWN_ROLE, `legal_entity_id` / `org_unit_id` REQUIRED / NOT_ALLOWED / UNKNOWN,
+        `scope` OWNER_REQUIRES_ALL when `owner` is given any scope but ALL); ORG_UNIT covers the unit
+        and every unit below it (T-0145); 409 CONFLICT `role_code` ALREADY_ASSIGNED. Audited
         (`access.role_assignment.create`) with a security alert (`security_alert.role_assignment.create`).
       parameters:
         - name: membership_id
@@ -1032,6 +1062,343 @@ paths:
       responses:
         "204":
           description: The role was removed.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [access]
+      operationId: changeRoleScope
+      summary: Change the data scope of a role a user already holds (one atomic change).
+      description: |
+        Same permission and rules as assigning (T-0145): `platform.role.assign` (scope ALL), the caller
+        holds every permission of the role under a scope covering both the old and the new scope, `owner`
+        only at ALL (400 `scope` OWNER_REQUIRES_ALL). 404 when the user does not hold the role; 400 names
+        invalid fields (`legal_entity_id` / `org_unit_id` REQUIRED / NOT_ALLOWED / UNKNOWN). The
+        assignment keeps its id. Audited (`access.role_assignment.update`, before/after) with a security
+        alert (`security_alert.role_assignment.update`).
+      parameters:
+        - name: membership_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: role_code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9_.]{0,62}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignmentScopeInput"
+      responses:
+        "200":
+          description: The changed role assignment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleAssignment"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/users/{membership_id}/roles/preview:
+    post:
+      tags: [access]
+      operationId: previewRoleAssignment
+      summary: Dry run of an assignment - how many employees each permission of the role would reach.
+      description: |
+        Permission: `platform.role.assign` (scope ALL). Same body and validation as assigning; writes
+        nothing and checks no escalation rule. `people` is null for a permission that is not about people
+        (company-wide codes).
+      parameters:
+        - name: membership_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleAssignmentInput"
+      responses:
+        "200":
+          description: Employees reached per permission of the role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentPreview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/users/{membership_id}/effective-permissions:
+    get:
+      tags: [access]
+      operationId: getEffectivePermissions
+      summary: What one user can really do - every permission held, its effective reach and why.
+      description: |
+        Permissions: `platform.user.read` + `platform.role.read` (scope ALL), or none for the caller's own
+        membership (spec 06 D4). Effective reach = grant reach x assignment scope, union over roles (T-0145).
+        404 when the membership is not one of the company's.
+      parameters:
+        - name: membership_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The user's effective permissions, sorted by code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectivePermissionList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/roles/{role_code}:
+    get:
+      tags: [access]
+      operationId: getRole
+      summary: One role with its grants, version and user count.
+      description: "Permission: `platform.role.read`. 404 when the company has no such role."
+      parameters:
+        - name: role_code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9_.]{0,62}$"
+      responses:
+        "200":
+          description: The role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleView"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags: [access]
+      operationId: updateRole
+      summary: Rename a custom role or change a role's descriptions.
+      description: |
+        Permission: `platform.role.manage` (scope ALL). Names of a default role are read-only (400 `name_ar`
+        / `name_en` SYSTEM_ROLE); 400 `name_ar` / `name_en` TAKEN when another role of the company has the
+        name (case-insensitive). Audited (`access.role.update`, before/after).
+      parameters:
+        - name: role_code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9_.]{0,62}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleUpdateInput"
+      responses:
+        "200":
+          description: The changed role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleView"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [access]
+      operationId: deleteRole
+      summary: Delete a custom role that no user holds.
+      description: |
+        Permission: `platform.role.manage` (scope ALL). 400 `role_code` SYSTEM_ROLE for a default role; 409
+        CONFLICT `role_code` ROLE_IN_USE while any user holds it. Audited (`access.role.delete`, before).
+      parameters:
+        - name: role_code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9_.]{0,62}$"
+      responses:
+        "204":
+          description: The role was deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/roles/{role_code}/grants:
+    put:
+      tags: [access]
+      operationId: replaceRoleGrants
+      summary: Replace the grants of a role (the whole set, each with a reach).
+      description: |
+        Permission: `platform.role.manage` (scope ALL). Rules (spec 06 §2.1, D2), checked on the server:
+        403 FORBIDDEN with one detail per offending code (`field` = the code, `code` NOT_HELD) when the
+        caller adds a code, or widens a reach, of a permission he does not hold over the whole company;
+        403 FORBIDDEN `grants` SELF_ESCALATION when the caller adds anything to a role he holds himself
+        (removing is allowed); 409 CONFLICT `expected_version` STALE_VERSION when the role changed since it
+        was read; 400 `role_code` READ_ONLY for `owner`; 400 per code UNKNOWN_PERMISSION, DUPLICATE, or
+        NOT_SCOPED (SELF / TEAM on a permission that is not about people). A refusal for NOT_HELD or
+        SELF_ESCALATION writes `security_alert.role.denied`. Audited (`access.role.grants_update`,
+        before/after + reason); adding a sensitive permission also writes
+        `security_alert.role.sensitive_grant`. Takes effect on every holder's next request.
+      parameters:
+        - name: role_code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9_.]{0,62}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleGrantsInput"
+      responses:
+        "200":
+          description: The role after the change and the difference.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleGrantsChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/roles/{role_code}/restore-defaults:
+    post:
+      tags: [access]
+      operationId: restoreRoleDefaults
+      summary: Put a default role back to its shipped grants (all at reach ASSIGNED).
+      description: |
+        Permission: `platform.role.manage` (scope ALL). Default roles except `owner` (400 `role_code`
+        READ_ONLY / NOT_SYSTEM_ROLE). Same NOT_HELD / SELF_ESCALATION / STALE_VERSION rules as replacing
+        grants. Audited (`access.role.restore_defaults`, before/after).
+      parameters:
+        - name: role_code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9_.]{0,62}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestoreDefaultsInput"
+      responses:
+        "200":
+          description: The role after the change and the difference.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleGrantsChange"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/permissions/{code}/holders:
+    get:
+      tags: [access]
+      operationId: listPermissionHolders
+      summary: Who holds one permission ("who can...?"), optionally only those whose reach covers an employee.
+      description: |
+        Permissions: `platform.role.read` + `platform.user.read` (scope ALL). Active users only, ordered by
+        membership id; not paged (one row per user of the company at most). 404 for an unknown code; 404
+        when `employee_id` is not an employee of the company. Ids and roles only, no personal data.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+        - name: employee_id
+          in: query
+          required: false
+          description: Keep only users whose effective reach covers this employee.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The holders.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PermissionHolderList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/permissions/{code}/holders/export:
+    get:
+      tags: [access]
+      operationId: exportPermissionHolders
+      summary: The holders list as a CSV file.
+      description: |
+        Same permissions, parameters and rows as listing the holders. Audited (`access.lookup.export`).
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+        - name: employee_id
+          in: query
+          required: false
+          description: Keep only users whose effective reach covers this employee.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The CSV file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HoldersExport"
         default:
           description: Any error, in the standard error format.
           content:
@@ -7487,7 +7854,7 @@ components:
     PermissionView:
       type: object
       description: One entry of the permission catalog.
-      required: [code, module, description]
+      required: [code, module, description, group, scoped, sensitive, requires]
       properties:
         code:
           type: string
@@ -7497,6 +7864,24 @@ components:
         description:
           type: string
           description: English description; the UI shows a translated label by code.
+        group:
+          type: string
+          description: |
+            Tree group of the roles screen (spec 06 §8.3): the module, except `alerts.*` which joins
+            `today`.
+        scoped:
+          type: boolean
+          description: |
+            The permission is about people, so a grant takes a reach (SELF / TEAM / ASSIGNED). false =
+            company-wide or about the holder himself: only ASSIGNED is accepted.
+        sensitive:
+          type: boolean
+          description: Reaches pay data or changes settings that affect everyone (marked in the UI; adding it raises a security alert).
+        requires:
+          type: array
+          description: Codes this permission needs to be useful (shown in the info panel; not enforced on save).
+          items:
+            type: string
     PermissionListResponse:
       type: object
       required: [permissions]
@@ -7509,8 +7894,48 @@ components:
     RoleView:
       type: object
       description: A role of the company with the permission codes it grants.
-      required: [id, code, name_ar, name_en, is_system, permissions]
+      required:
+        - id
+        - code
+        - name_ar
+        - name_en
+        - description_ar
+        - description_en
+        - is_system
+        - customized
+        - version
+        - user_count
+        - permissions
+        - grants
+        - new_codes
       properties:
+        description_ar:
+          type: [string, "null"]
+        description_en:
+          type: [string, "null"]
+        customized:
+          type: boolean
+          description: A default role whose grants the company changed (badge "changed"; restore-defaults is offered).
+        version:
+          type: integer
+          format: int32
+          description: Grows by one on every grants change; send it back as `expected_version`.
+        user_count:
+          type: integer
+          format: int64
+          description: Users (memberships, any status) holding the role.
+        grants:
+          type: array
+          description: Sorted by code.
+          items:
+            $ref: "#/components/schemas/RoleGrant"
+        new_codes:
+          type: array
+          description: |
+            Permission codes added to the system after the role's grants were last saved, and not granted
+            (custom and changed default roles only; empty otherwise). Saving the grants marks them reviewed.
+          items:
+            type: string
         id:
           type: string
           format: uuid
@@ -7621,6 +8046,277 @@ components:
             $ref: "#/components/schemas/Member"
         page:
           $ref: "#/components/schemas/PageInfo"
+
+    # --- access: role editor (T-0145, spec 06) -------------------------------------------------
+    GrantReach:
+      type: string
+      description: |
+        Reach of one grant: SELF = only the holder himself · TEAM = the holder's reports (manager chain) ·
+        ASSIGNED = whatever scope the role was assigned with. The effective reach is the overlap of the
+        grant reach and the assignment scope.
+      enum: [SELF, TEAM, ASSIGNED]
+    RoleGrant:
+      type: object
+      additionalProperties: false
+      required: [code, reach]
+      properties:
+        code:
+          type: string
+          pattern: "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+        reach:
+          $ref: "#/components/schemas/GrantReach"
+    RoleTemplate:
+      type: string
+      description: |
+        Starter template of a new role (spec 06 §8.3): READ_ONLY = every read code + every report ·
+        BRANCH_SUPERVISOR · ATTENDANCE_OFFICER · PAYROLL_MAKER (no lock, no bank file). All at ASSIGNED.
+      enum: [READ_ONLY, BRANCH_SUPERVISOR, ATTENDANCE_OFFICER, PAYROLL_MAKER]
+    RoleCreateInput:
+      type: object
+      additionalProperties: false
+      required: [name_ar, name_en]
+      properties:
+        name_ar:
+          type: string
+          description: 1-100 characters after trimming.
+        name_en:
+          type: string
+          description: 1-100 characters after trimming.
+        description_ar:
+          type: [string, "null"]
+          description: 0-300 characters.
+        description_en:
+          type: [string, "null"]
+          description: 0-300 characters.
+        copy_from_role_code:
+          type: [string, "null"]
+          description: Start with the grants of this role (not `owner`).
+          pattern: "^[a-z][a-z0-9_.]{0,62}$"
+        template:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RoleTemplate"
+    RoleUpdateInput:
+      type: object
+      additionalProperties: false
+      description: Only the fields sent change; a description sent as null is cleared.
+      properties:
+        name_ar:
+          type: [string, "null"]
+        name_en:
+          type: [string, "null"]
+        description_ar:
+          type: [string, "null"]
+        description_en:
+          type: [string, "null"]
+    RoleGrantsInput:
+      type: object
+      additionalProperties: false
+      required: [grants, expected_version]
+      properties:
+        grants:
+          type: array
+          description: The complete new set (at most one entry per code).
+          items:
+            $ref: "#/components/schemas/RoleGrant"
+        expected_version:
+          type: integer
+          format: int32
+          description: The `version` the editor read.
+        reason:
+          type: [string, "null"]
+          description: Optional, 0-300 characters; stored in the audit row.
+    RestoreDefaultsInput:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version:
+          type: integer
+          format: int32
+    ReachChange:
+      type: object
+      required: [code, from, to]
+      properties:
+        code:
+          type: string
+        from:
+          $ref: "#/components/schemas/GrantReach"
+        to:
+          $ref: "#/components/schemas/GrantReach"
+    RoleGrantsChange:
+      type: object
+      required: [role, added, removed, reach_changed]
+      properties:
+        role:
+          $ref: "#/components/schemas/RoleView"
+        added:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoleGrant"
+        removed:
+          type: array
+          items:
+            type: string
+        reach_changed:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReachChange"
+    AssignmentScopeInput:
+      type: object
+      additionalProperties: false
+      required: [scope]
+      properties:
+        scope:
+          $ref: "#/components/schemas/ScopeKind"
+        legal_entity_id:
+          type: [string, "null"]
+          format: uuid
+          description: Required when `scope` is LEGAL_ENTITY, otherwise omitted or null.
+        org_unit_id:
+          type: [string, "null"]
+          format: uuid
+          description: Required when `scope` is ORG_UNIT, otherwise omitted or null.
+    PreviewCount:
+      type: object
+      required: [code, people]
+      properties:
+        code:
+          type: string
+        people:
+          type: [integer, "null"]
+          format: int64
+          description: Employees the permission would reach; null for a permission not about people.
+    AssignmentPreview:
+      type: object
+      required: [counts]
+      properties:
+        counts:
+          type: array
+          description: One entry per permission of the role, sorted by code.
+          items:
+            $ref: "#/components/schemas/PreviewCount"
+    EffectiveScopeKind:
+      type: string
+      description: |
+        ALL / LEGAL_ENTITY / ORG_UNIT / TEAM / SELF as for assignments; TEAM_IN_* = the holder's reports
+        who are also in that legal entity / org unit (and its sub-units); SELF_IN_* = the holder himself
+        while he is in that legal entity / org unit.
+      enum:
+        - ALL
+        - LEGAL_ENTITY
+        - ORG_UNIT
+        - TEAM
+        - SELF
+        - TEAM_IN_LEGAL_ENTITY
+        - TEAM_IN_ORG_UNIT
+        - SELF_IN_LEGAL_ENTITY
+        - SELF_IN_ORG_UNIT
+    EffectiveScope:
+      type: object
+      required: [kind, legal_entity_id, org_unit_id]
+      properties:
+        kind:
+          $ref: "#/components/schemas/EffectiveScopeKind"
+        legal_entity_id:
+          type: [string, "null"]
+          format: uuid
+        org_unit_id:
+          type: [string, "null"]
+          format: uuid
+    GrantSource:
+      type: object
+      description: One role that gives the permission ("why?").
+      required: [role_code, grant_reach, assignment_scope, legal_entity_id, org_unit_id, effective]
+      properties:
+        role_code:
+          type: string
+        grant_reach:
+          $ref: "#/components/schemas/GrantReach"
+        assignment_scope:
+          $ref: "#/components/schemas/ScopeKind"
+        legal_entity_id:
+          type: [string, "null"]
+          format: uuid
+        org_unit_id:
+          type: [string, "null"]
+          format: uuid
+        effective:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EffectiveScope"
+          description: The overlap; null when it is empty (e.g. TEAM grant on a SELF assignment).
+    EffectivePermission:
+      type: object
+      required: [code, scoped, scopes, via]
+      properties:
+        code:
+          type: string
+        scoped:
+          type: boolean
+        scopes:
+          type: array
+          description: The union of the non-empty overlaps.
+          items:
+            $ref: "#/components/schemas/EffectiveScope"
+        via:
+          type: array
+          items:
+            $ref: "#/components/schemas/GrantSource"
+    EffectivePermissionList:
+      type: object
+      required: [membership_id, items]
+      properties:
+        membership_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          description: Sorted by code; codes whose every overlap is empty are left out.
+          items:
+            $ref: "#/components/schemas/EffectivePermission"
+    PermissionHolder:
+      type: object
+      required: [membership_id, user_id, scopes, via]
+      properties:
+        membership_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/EffectiveScope"
+        via:
+          type: array
+          items:
+            $ref: "#/components/schemas/GrantSource"
+    PermissionHolderList:
+      type: object
+      required: [code, items]
+      properties:
+        code:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PermissionHolder"
+    HoldersExport:
+      type: object
+      description: "CSV (header row; columns membership_id, user_id, role_code, grant_reach, assignment_scope, legal_entity_id, org_unit_id, effective_scope)."
+      required: [file_name, content_type, content]
+      properties:
+        file_name:
+          type: string
+          description: e.g. `holders_payroll.run.lock.csv`.
+        content_type:
+          type: string
+          description: "`text/csv`."
+        content:
+          type: string
+          description: The file text (CRLF line ends).
 
     # --- auth (T-0093) -----------------------------------------------------------------------
     LoginPurpose:
