@@ -104,6 +104,30 @@ fn registry(database: &db::Database) -> Result<Registry, JobsError> {
     ] {
         registry.subscribe(event, payroll::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
+    // Loans (T-0122): approved → ACTIVE, rejected / cancelled → closed with the schedule cancelled.
+    registry.register_job(
+        loans::decision::DECISION_JOB,
+        loans::decision::DecisionHandler,
+        JobOptions::default(),
+    )?;
+    // End of service (T-0122): the approval is the human confirmation (loans settled with it).
+    registry.register_job(
+        eos::decision::DECISION_JOB,
+        eos::decision::DecisionHandler,
+        JobOptions::default(),
+    )?;
+    for event in [
+        approvals::REQUEST_APPROVED,
+        approvals::REQUEST_REJECTED,
+        approvals::REQUEST_CANCELLED,
+    ] {
+        registry.subscribe(
+            event.clone(),
+            loans::decision::DECISION_JOB,
+            Retry::UpTo(10),
+        )?;
+        registry.subscribe(event, eos::decision::DECISION_JOB, Retry::UpTo(10))?;
+    }
     // Today board (T-0119): the daily alert run of each company (schedule `today.alerts.daily`).
     registry.register_job(
         today::generate::GENERATE_JOB,

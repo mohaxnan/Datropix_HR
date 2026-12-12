@@ -244,6 +244,21 @@ SELECT e.tenant_id, r.id, e.id, e.employee_code, 'SAUDI_LEGACY', 31, 31, 1000000
        '{"absent_days": 0, "late_minutes": 0, "unpaid_leave_days": 0, "overtime_minutes": 60, "attendance_computed_to": null}'
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0122 loans + end of service (migration 0021): an active loan per employee with 3 installments, the rules,
+-- one draft settlement per employee.
+INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month)
+SELECT tenant_id, id, 'LOAN', 300000, 3, DATE '2026-03-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount)
+SELECT l.tenant_id, l.id, s.seq, (DATE '2026-03-01' + make_interval(months => s.seq - 1))::date, 100000
+FROM loans AS l CROSS JOIN generate_series(1, 3) AS s(seq) WHERE l.tenant_id = :'tenant'::uuid;
+-- status is not an INSERT column (grants): activate the way the decision job does.
+UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO eos_rules (tenant_id, effective_from, rules)
+VALUES (:'tenant'::uuid, DATE '2005-01-01', '{"days_per_year": 365, "first_years": 5, "first_rate_bp": 5000}');
+INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base,
+                             award_amount, leave_encashment, loan_deduction, net_amount, calculation)
+SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
 -- T-0119 today (migration 0018): one alert per identity document and a read receipt of each.
 INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date)
 SELECT tenant_id, 'DOCUMENT_EXPIRING', 90, employee_id, id, document_type, coalesce(expiry_date, DATE '2027-01-01')

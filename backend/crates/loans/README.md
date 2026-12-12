@@ -1,0 +1,19 @@
+# loans (layer 3, module `loans`) — T-0122
+
+Loans and salary advances of employees.
+
+- **Request** (`POST /v1/loans`): the loan, its monthly installment schedule (equal installments, the last
+  one takes the rounding remainder) and its approvals request (type `loan`, default chain direct manager →
+  HR admin) in ONE transaction. Self: `loans.loan.request`; for another employee in scope:
+  `loans.loan.request_on_behalf`.
+- **Decision** (worker job `loans.loan.decided`): approved → ACTIVE; rejected / cancelled → closed, schedule
+  CANCELLED.
+- **Payroll** (`loans::payroll`, called by the payroll crate): a calculated run HOLDS the due SCHEDULED
+  installments (due month ≤ the run's month) and adds `LOAN_INSTALLMENT` / `ADVANCE_RECOVERY` deduction
+  lines; locking the run marks them DEDUCTED; a loan with nothing left is COMPLETED (PAYROLL).
+- **Early settlement** (`POST /v1/loans/{id}/settle`, `loans.loan.manage`): settles every SCHEDULED
+  installment no payroll run holds (held ones stay with their run).
+- **End of service** (`loans::settlement`, called by the eos crate): outstanding balance, settled when the
+  settlement is confirmed (COMPLETED via EOS).
+
+Money in halalas (i64). Notes are free text under RLS, never logged or audited.

@@ -501,6 +501,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEosRules"];
+        put?: never;
+        post: operations["createEosRulesVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEosSettlements"];
+        put?: never;
+        post: operations["createEosSettlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEosSettlement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelEosSettlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEosSettlementDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/recalculate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recalculateEosSettlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["submitEosSettlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/day-count": {
         parameters: {
             query?: never;
@@ -655,6 +767,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createLeaveTypeVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLoans"];
+        put?: never;
+        post: operations["requestLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLoan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["settleLoanEarly"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1810,6 +1970,11 @@ export interface components {
         /** @enum {string} */
         AuthResultKind: "SIGNED_IN" | "REDIRECT";
         /**
+         * @description How the award applies to a termination type.
+         * @enum {string}
+         */
+        AwardPolicy: "FULL" | "NONE" | "RESIGNATION_TIERS";
+        /**
          * @description Add (or with a negative value, remove) days to an ACCRUAL balance — e.g. the opening balance
          *     carried over from the previous system.
          */
@@ -1931,6 +2096,11 @@ export interface components {
             previous_gross: components["schemas"]["Money"] | null;
             previous_net: components["schemas"]["Money"] | null;
         };
+        /**
+         * @description How a completed loan was closed.
+         * @enum {string}
+         */
+        CompletedVia: "PAYROLL" | "EARLY_SETTLEMENT" | "EOS";
         /** @description A contract. */
         Contract: {
             basic_salary: components["schemas"]["Money"];
@@ -2113,12 +2283,32 @@ export interface components {
             /** Format: int64 */
             within_90_days: number;
         };
+        /** @description The employee block of the settlement document. */
+        DocumentEmployee: {
+            employee_code: string;
+            full_name_ar: string;
+            full_name_en: string;
+            hire_date: components["schemas"]["CivilDate"];
+        };
+        /** @description The legal entity block of the settlement document. */
+        DocumentEntity: {
+            name_ar: string;
+            name_en: string;
+        };
         /** @enum {string} */
         DocumentType: "NATIONAL_ID" | "IQAMA" | "PASSPORT" | "BORDER_NUMBER" | "WORK_PERMIT" | "DRIVING_LICENSE" | "HEALTH_CERTIFICATE" | "OTHER";
         DocumentTypeCount: {
             /** Format: int64 */
             count: number;
             document_type: components["schemas"]["DocumentType"];
+        };
+        /** @description The outcome of an early settlement. */
+        EarlySettlement: {
+            /** @description Installments a calculated payroll run already holds: they are deducted by that run. */
+            left_in_payroll: components["schemas"]["Money"];
+            loan: components["schemas"]["Loan"];
+            /** @description The amount settled now (to be paid by the employee outside payroll). */
+            settled_amount: components["schemas"]["Money"];
         };
         /** @description An employee with every field (identity numbers and IBAN decrypted for the reader). */
         Employee: {
@@ -2285,6 +2475,84 @@ export interface components {
         EmploymentEventType: "HIRE" | "TRANSFER" | "POSITION_CHANGE" | "MANAGER_CHANGE" | "SALARY_CHANGE" | "CONTRACT_CHANGE" | "TERMINATION";
         /** @enum {string} */
         EntryKind: "ADDITION" | "DEDUCTION" | "OVERTIME";
+        /** @description One self-describing settlement line (ADR-0005). */
+        EosLine: {
+            /**
+             * Format: int64
+             * @description Halalas, ≥ 0 (the kind gives the direction).
+             */
+            amount: number;
+            /** @description EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING. */
+            code: string;
+            kind: components["schemas"]["EosLineKind"];
+            /** Format: int64 */
+            quantity: number | null;
+            /** @description The rate or fraction applied, e.g. "5000bp" or "1/3". */
+            rate: string | null;
+            unit: components["schemas"]["QuantityUnit"] | null;
+        };
+        /**
+         * @description Earning or deduction.
+         * @enum {string}
+         */
+        EosLineKind: "EARNING" | "DEDUCTION";
+        /** @description The rules (one version). */
+        EosRules: {
+            /**
+             * Format: int64
+             * @description Share of a month's wage per later year, basis points (Art. 84: 10000 = full month).
+             */
+            after_rate_bp: number;
+            /** @description The award policy of EVERY termination type. */
+            awards: {
+                [key: string]: components["schemas"]["AwardPolicy"];
+            };
+            /**
+             * Format: int64
+             * @description Days of a service year (pro rata of partial years), 360–366.
+             */
+            days_per_year: number;
+            /**
+             * Format: int64
+             * @description Share of a month's wage per year in the first period, basis points (Art. 84: 5000 = half).
+             */
+            first_rate_bp: number;
+            /**
+             * Format: int64
+             * @description Years paid at `first_rate_bp` (Art. 84: 5).
+             */
+            first_years: number;
+            /**
+             * Format: int64
+             * @description The day wage of the leave encashment = monthly wage / this (default 30).
+             */
+            leave_days_per_month: number;
+            /** @description The wage the unused annual leave is paid at (default basic + housing + other). */
+            leave_wage_components: components["schemas"]["WageComponent"][];
+            /** @description Art. 85, ascending by `min_years`; the first tier must start at 0. */
+            resignation_tiers: components["schemas"]["ResignationTier"][];
+            /** @description The wage base of the award (default basic + housing). */
+            wage_components: components["schemas"]["WageComponent"][];
+        };
+        /** @description A new rules version. */
+        EosRulesInput: {
+            effective_from: components["schemas"]["CivilDate"];
+            rules: components["schemas"]["EosRules"];
+        };
+        EosRulesList: {
+            /** @description Oldest first. */
+            items: components["schemas"]["EosRulesVersion"][];
+        };
+        /** @description One rules version. */
+        EosRulesVersion: {
+            created_at: components["schemas"]["Timestamp"];
+            effective_from: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            /** @description Seeded values: verify with counsel before production use. */
+            needs_verification: boolean;
+            rules: components["schemas"]["EosRules"];
+        };
         ErrorBody: {
             /** @description Stable machine code; the UI translates it (ADR-0005 rule 8). */
             code: components["schemas"]["ErrorCode"];
@@ -2508,6 +2776,8 @@ export interface components {
         IdentityDocumentList: {
             items: components["schemas"]["IdentityDocument"][];
         };
+        /** @enum {string} */
+        InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
         LeaveBalance: {
             /**
              * Format: int64
@@ -2766,6 +3036,78 @@ export interface components {
          * @enum {string}
          */
         LineUnit: "DAYS" | "MINUTES";
+        /** @description A loan or salary advance with its schedule and balance. */
+        Loan: {
+            /**
+             * Format: uuid
+             * @description `/v1/approvals/requests/{id}`.
+             */
+            approval_request_id: string | null;
+            completed_at: components["schemas"]["Timestamp"] | null;
+            completed_via: components["schemas"]["CompletedVia"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description `YYYY-MM` of the first installment. */
+            first_month: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            installment_count: number;
+            installments: components["schemas"]["LoanInstallment"][];
+            kind: components["schemas"]["LoanKind"];
+            note: string | null;
+            /** @description Still to be repaid (ACTIVE loans only; 0 otherwise). */
+            outstanding: components["schemas"]["Money"];
+            principal: components["schemas"]["Money"];
+            /** @description Deducted by payroll or settled. */
+            repaid: components["schemas"]["Money"];
+            status: components["schemas"]["LoanStatus"];
+        };
+        /** @description A new loan or advance request. */
+        LoanInput: {
+            /**
+             * Format: uuid
+             * @description The employee; omit for yourself.
+             */
+            employee_id?: string | null;
+            /** @description `YYYY-MM` of the first installment: this month or later. */
+            first_month: string;
+            /**
+             * Format: int32
+             * @description 1–120 monthly installments.
+             */
+            installment_count: number;
+            kind: components["schemas"]["LoanKind"];
+            /** @description Up to 500 characters. */
+            note?: string | null;
+            /** @description Halalas, 100 … 1 000 000 000. */
+            principal: components["schemas"]["Money"];
+        };
+        /** @description One installment of the schedule. */
+        LoanInstallment: {
+            amount: components["schemas"]["Money"];
+            closed_at: components["schemas"]["Timestamp"] | null;
+            /** @description `YYYY-MM`: the payroll month it is deducted in. */
+            due_month: string;
+            /**
+             * Format: uuid
+             * @description The payroll run that holds (calculated) or deducted it.
+             */
+            payroll_run_id: string | null;
+            /** Format: int32 */
+            seq: number;
+            status: components["schemas"]["InstallmentStatus"];
+        };
+        /** @enum {string} */
+        LoanKind: "LOAN" | "ADVANCE";
+        LoanPage: {
+            items: components["schemas"]["Loan"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        LoanStatus: "PENDING" | "ACTIVE" | "COMPLETED" | "REJECTED" | "CANCELLED";
         /**
          * @description Why the browser starts a round trip to Keycloak.
          * @enum {string}
@@ -3148,6 +3490,16 @@ export interface components {
         };
         /** @enum {string} */
         PunchSource: "MANUAL" | "IMPORT";
+        /**
+         * @description The unit of a line's quantity.
+         * @enum {string}
+         */
+        QuantityUnit: "DAYS" | "DAYS_X100";
+        /** @description Recalculate a draft, optionally with new terms. */
+        RecalculateInput: {
+            last_working_day?: components["schemas"]["CivilDate"] | null;
+            termination_type?: components["schemas"]["TerminationType"] | null;
+        };
         /** @description A civil date from a document. The Gregorian value always; the Hijri value as written when calendar_source is HIJRI, null otherwise. */
         RecordedDate: {
             calendar_source: components["schemas"]["CalendarSource"];
@@ -3202,6 +3554,15 @@ export interface components {
             name_ar: string;
             name_en: string;
             submit_mode: components["schemas"]["SubmitMode"];
+        };
+        /** @description From `min_years` of service on, `numerator / denominator` of the award is paid. */
+        ResignationTier: {
+            /** Format: int64 */
+            denominator: number;
+            /** Format: int64 */
+            min_years: number;
+            /** Format: int64 */
+            numerator: number;
         };
         ResubmitInput: {
             /** @description Up to 2000 characters. */
@@ -3323,6 +3684,15 @@ export interface components {
          * @enum {string}
          */
         ScopeKind: "ALL" | "LEGAL_ENTITY" | "ORG_UNIT" | "TEAM" | "SELF";
+        /** @description Completed service, calendar years / months / days (hire date … last working day). */
+        ServicePeriod: {
+            /** Format: int32 */
+            days: number;
+            /** Format: int32 */
+            months: number;
+            /** Format: int32 */
+            years: number;
+        };
         /** @description The signed-in session as the SPA sees it. */
         SessionView: {
             /** @description Send it as `X-CSRF-Token` on every state-changing request. Changes with the session. */
@@ -3365,6 +3735,81 @@ export interface components {
             value: unknown;
             value_type: components["schemas"]["ValueType"];
         };
+        /** @description A settlement. */
+        Settlement: {
+            /** Format: uuid */
+            approval_request_id: string | null;
+            award_amount: components["schemas"]["Money"];
+            /** @description The fraction applied ("1/1", "1/3", "0/1", …). */
+            award_fraction: string;
+            calculated_at: components["schemas"]["Timestamp"];
+            confirmed_at: components["schemas"]["Timestamp"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The Art. 84 award before any reduction. */
+            full_award: components["schemas"]["Money"];
+            /** Format: uuid */
+            id: string;
+            last_working_day: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Unused annual leave on the last working day, hundredths of a day.
+             */
+            leave_days_x100: number;
+            leave_encashment: components["schemas"]["Money"];
+            lines: components["schemas"]["EosLine"][];
+            /** @description Outstanding loans deducted by this settlement. */
+            loan_deduction: components["schemas"]["Money"];
+            /** @description Installments a calculated payroll run already holds (deducted by that run, not here). */
+            loans_in_payroll: components["schemas"]["Money"];
+            /** @description award + leave encashment − loan deduction (may be negative: the employee owes the rest). */
+            net_amount: components["schemas"]["Money"];
+            note: string | null;
+            /** @description The rules version used. */
+            rules_effective_from: components["schemas"]["CivilDate"];
+            service: components["schemas"]["ServicePeriod"];
+            /**
+             * Format: int32
+             * @description Hire date … last working day, inclusive.
+             */
+            service_days: number;
+            status: components["schemas"]["SettlementStatus"];
+            submitted_at: components["schemas"]["Timestamp"] | null;
+            termination_type: components["schemas"]["TerminationType"];
+            /** @description Monthly wage the award is based on (the rules' `wage_components` of the last contract). */
+            wage_base: components["schemas"]["Money"];
+            /** @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE. */
+            warnings: string[];
+        };
+        /**
+         * @description Everything the web needs to render (and print to PDF) the settlement: the settlement, who it is
+         *     for and the employer. Rendering stays in the client.
+         */
+        SettlementDocument: {
+            employee: components["schemas"]["DocumentEmployee"];
+            generated_on: components["schemas"]["CivilDate"];
+            /** @description True until the settlement is CONFIRMED: print it as a draft. */
+            is_draft: boolean;
+            legal_entity: components["schemas"]["DocumentEntity"];
+            settlement: components["schemas"]["Settlement"];
+        };
+        /** @description A new settlement draft. */
+        SettlementInput: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description On or after the hire date. */
+            last_working_day: components["schemas"]["CivilDate"];
+            /** @description Up to 500 characters. */
+            note?: string | null;
+            termination_type: components["schemas"]["TerminationType"];
+        };
+        SettlementPage: {
+            items: components["schemas"]["Settlement"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
         Shift: {
             active: boolean;
             code: string;
@@ -3514,6 +3959,11 @@ export interface components {
             tenant_id: string;
         };
         /**
+         * @description Why the employment ends.
+         * @enum {string}
+         */
+        TerminationType: "CONTRACT_END" | "EMPLOYER_TERMINATION" | "ART_80_DISMISSAL" | "ART_81_EMPLOYEE_EXIT" | "RESIGNATION" | "RETIREMENT" | "DEATH" | "FORCE_MAJEURE";
+        /**
          * Format: date-time
          * @description Instant in UTC, RFC 3339 with milliseconds and Z.
          * @example 2026-12-07T09:00:00.000Z
@@ -3582,6 +4032,11 @@ export interface components {
          * @enum {string}
          */
         ValueType: "STRING" | "INTEGER" | "BOOLEAN" | "STRING_LIST" | "INTEGER_LIST";
+        /**
+         * @description A contract wage component.
+         * @enum {string}
+         */
+        WageComponent: "BASIC" | "HOUSING" | "OTHER";
         /** @description The generated file (personal data: IBANs + identity numbers). */
         WpsFile: {
             /** @description The file text (CRLF line ends). */
@@ -4609,6 +5064,296 @@ export interface operations {
             };
         };
     };
+    listEosRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every rules version (Art. 84/85/111 as data), oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EosRulesList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEosRulesVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EosRulesInput"];
+            };
+        };
+        responses: {
+            /** @description The new rules version. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EosRulesVersion"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEosSettlements: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Settlements, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEosSettlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementInput"];
+            };
+        };
+        responses: {
+            /** @description The calculated DRAFT settlement. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEosSettlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settlement. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelEosSettlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settlement, CANCELLED (drafts only). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEosSettlementDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The data of the printable settlement (PDF rendered by the client). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recalculateEosSettlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecalculateInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated with today's data (and new terms when given). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitEosSettlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     countLeaveDays: {
         parameters: {
             query: {
@@ -4989,6 +5734,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLoans: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's loans (needs read on him); omit for the whole company (scope ALL). */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "ACTIVE" | "COMPLETED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Loans and advances with their schedule and balance, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    requestLoan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanInput"];
+            };
+        };
+        responses: {
+            /** @description The PENDING loan with its planned schedule; the approvals request is created in the same transaction. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLoan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The loan with its schedule, repaid and outstanding amounts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    settleLoanEarly: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Early settlement: the installments no payroll run holds are settled; the loan is COMPLETED when nothing is left. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EarlySettlement"];
                 };
             };
             /** @description Any error, in the standard error format. */

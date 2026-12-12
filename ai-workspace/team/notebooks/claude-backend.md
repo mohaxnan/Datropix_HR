@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0121 payroll v1)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0122 eos + loans)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -378,7 +378,24 @@
 - Contract block generated with the scratchpad `merge-contract.mjs` (server dump → text splice before `components:`
   + schemas at EOF); `git diff --patience --numstat` proves only additions.
 
+## 6f. T-0122 End of service + loans (2026-12-12, Owner via orch)
+- Branch `task/T-0122-eos-loans`, worktree `.claude/worktrees/backend-t0122` (git worktree add straight into
+  `.claude/worktrees`), shared target dir. New crates `loans` + `eos` (layer 3), migration `0021_eos_loans.sql`,
+  `/v1/loans/*` (4 ops) + `/v1/eos/*` (10 ops), bin `demo-seed-eos-loans`, worker jobs `loans.loan.decided` +
+  `eos.settlement.decided`. Payroll `calculate_in` calls `loans::payroll::hold_for_run`, `lock` calls
+  `confirm_run`; leave got `payroll::annual_available_x100`. Isolation: `FkTarget::Loan` + `Tenant.loan`.
+- Docker daemon hung the whole session → DB tests compiled + linted only; CI runs them.
+- Lesson: serde SCREAMING_SNAKE_CASE does not split digits (`Art80Dismissal` → `ART80_DISMISSAL`): rename
+  explicitly when the DB value has `_80_`; a JSON round-trip unit test caught it before the contract shipped.
+- Contract splice script = session scratchpad `merge-contract.mjs` (args: tools dir, yaml, dump, prefixes).
+- CI fix round (PR #295): column grants missed columns an UPDATE writes (500 = `permission denied` in the
+  postgres service log at the end of the rust job log); restore-drill seed must only INSERT granted columns.
+  Lesson: before pushing a migration, diff every `UPDATE … SET` / `INSERT (…)` column list against its GRANT.
+  Read CI DB errors via `gh api repos/<r>/actions/jobs/<id>/logs` (works while the run is still in progress).
+
 ## 7. Next steps (ordered)
+- T-0122 in REVIEW (claude-qa fast lane; claude-db sign-off on 0021 + db registry; devops on demo + drill seed).
+  First thing next session: read the CI DB-test result of the PR (not run locally).
 - T-0121 in REVIEW (claude-qa fast lane; claude-db sign-off on 0020 + registries; devops on demo + drill seed).
 - T-0120 in REVIEW, approved (QA + claude-db). 2026-12-12: merged main (#281, #282) in, migration renamed to
   `0019_time_attendance.sql`; PR #283 waits for orch's merge.
@@ -462,3 +479,5 @@
   `load_stored_for_update`) + concurrency test that asserts both writers queue on the lock (the raw race is
   timing-dependent; pg_locks check makes the test deterministic). Lesson: `FOR UPDATE` cannot guard absent rows.
   Env vars are blocked in this tool setup → run the DB test container on the harness default port 55432.
+- 2026-12-12 — PR #295 QA B1: an amount frozen at submit must be re-checked at the approval job when its source can
+  move meanwhile (loans held by payroll / new loans) → mismatch = back to DRAFT, never confirm. Done in eos/decision.rs.

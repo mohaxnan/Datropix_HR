@@ -25,6 +25,8 @@ jobs = { workspace = true }
 kernel = { workspace = true }
 # Unpaid leave days (payroll depends on leave).
 leave = { workspace = true }
+# Loan and advance installments are deducted (payroll depends on loans, T-0122).
+loans = { workspace = true }
 people = { workspace = true }
 secrets = { workspace = true }
 serde = { workspace = true }
