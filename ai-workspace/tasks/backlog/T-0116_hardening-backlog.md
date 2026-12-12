@@ -164,6 +164,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | s306-3 | #306 | api letters verify | no test asserts the 429 on the verify route and `Cache-Control: no-store` on its 200 | add both to api tests (claude-backend / claude-qa) |
 | o306-1 | #306 | letters font licence | `rust-widgets-font` declares `license = "MIT"` but ships OFL-1.1 font data (its NOTICE says so); cargo-deny only sees MIT, and the crate is a single-maintainer GUI toolkit's font pack | add the OFL fonts (Noto Naskh Arabic, Open Sans) to a third-party notices file + cargo-deny `[[licenses.clarify]]` "MIT AND OFL-1.1" with OFL-1.1 allowed; later vendor the two upstream OFL faces (pinned SHA-256) into `documents` and drop the crate (claude-backend + claude-devops) |
 | o306-2 | #306 | demo worker | the local demo (`scripts/demo-up.sh`) starts the api and web but no worker, so letter requests stay PENDING (no PDF) in the demo | start the worker in demo-up with `WEB_ORIGIN=http://localhost:$DEMO_WEB_PORT` + app_worker URL (claude-devops) |
+| w311-1 | #311 | contract layout + typing | `PUT /v1/eos/settlements/{id}/custody` sits under the `# --- tenancy` section comment; `CarriedLine.code` / `CustodyItem.category` are free strings (values only in descriptions) | move the path next to the other `/v1/eos/…` paths; make both enums so the web gets exhaustive types (claude-backend) |
+| w311-2 | #311 | web UI gap | no web screens yet for EOS custody resolution (`resolveEosSettlementCustody`, override reason) or payslip `carried_forward` / violation `deducted_amount` | web card after #311 merges (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
