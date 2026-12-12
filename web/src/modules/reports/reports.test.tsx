@@ -180,6 +180,11 @@ describe('report pages', () => {
     expect(call.searchParams.get('legal_entity_id')).toBe(entity);
     expect(call.searchParams.has('org_unit_id')).toBe(false);
     expect(screen.getByLabelText('في تاريخ')).toHaveValue('2026-12-01');
+    // The empty-filter hint names the default of this report; the movement month is a month name.
+    expect(screen.getByLabelText('في تاريخ')).toHaveAccessibleDescription('اتركه فارغًا ليكون اليوم.');
+    expect(screen.getByLabelText('من تاريخ')).toHaveAccessibleDescription('اتركه فارغًا ليكون أول الشهر قبل 11 شهرًا.');
+    const movement = screen.getByRole('table', { name: 'التعيينات والمغادرون شهريًا' });
+    expect(within(movement).getByRole('rowheader', { name: 'ديسمبر 2026' })).toBeInTheDocument();
   });
 
   it('applying the filters writes them into the URL and reloads the report', async () => {
@@ -227,8 +232,8 @@ describe('report pages', () => {
     const table = await screen.findByRole('table', { name: 'الوثائق المنتهية أو القريبة من الانتهاء' });
     expect(within(table).getByText('منتهية منذ 5 أيام')).toBeInTheDocument();
     expect(within(table).getByText('تنتهي اليوم')).toBeInTheDocument();
-    expect(within(table).getByText('بعد 20 يوماً')).toBeInTheDocument();
-    expect(screen.getByText(/خلال 30 يوماً من/)).toBeInTheDocument();
+    expect(within(table).getByText('بعد 20 يومًا')).toBeInTheDocument();
+    expect(screen.getByText(/خلال 30 يومًا من/)).toBeInTheDocument();
   });
 
   it('eos liability: money from halalas and the verification warning', async () => {
@@ -237,6 +242,13 @@ describe('report pages', () => {
     expect(within(table).getAllByText('10,000.00').length).toBeGreaterThan(0);
     expect(screen.getByText(/awaiting legal verification/)).toBeInTheDocument();
     expect(within(table).getByText('No annual leave type')).toBeInTheDocument();
+    expect(within(table).getAllByText('6 years, 9 months, 11 days').length).toBeGreaterThan(0);
+  });
+
+  it('eos liability: service length with Arabic number agreement', async () => {
+    open('/reports/eos-liability');
+    const table = await screen.findByRole('table', { name: 'الالتزام لكل موظف' });
+    expect(within(table).getAllByText('6 سنوات و9 أشهر و11 يومًا').length).toBeGreaterThan(0);
   });
 });
 
@@ -276,12 +288,14 @@ describe('export to Excel', () => {
 describe('payroll report', () => {
   it('asks for a run first, then shows the run picked (kept in the URL)', async () => {
     const { user, requests, payroll } = open('/reports/payroll');
-    expect(await screen.findByText('اختر مسيراً')).toBeInTheDocument();
+    expect(await screen.findByText('اختر مسيرًا')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تصدير Excel' })).toBeDisabled();
     expect(reportCalls(requests, 'payroll')).toHaveLength(0);
     const run = payroll.runs[0]!;
     const picker = await screen.findByLabelText('المسير');
     await waitFor(() => expect(picker).toBeEnabled());
+    // Run months read as month names, never the raw "YYYY-MM".
+    expect(within(picker).queryByText(/\d{4}-\d{2}/)).toBeNull();
     await user.selectOptions(picker, run.id);
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('run')).toBe(run.id));
     expect(await screen.findByRole('table', { name: 'الرواتب لكل موظف' })).toBeInTheDocument();

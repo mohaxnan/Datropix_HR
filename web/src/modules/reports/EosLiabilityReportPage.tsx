@@ -62,7 +62,11 @@ function Eos({ data }: { data: EosLiabilityReport }) {
               <EmployeeCell employee={row.employee} />
               <DepartmentCell employee={row.employee} />
               <td className={tdClasses}>{dates.civil(row.hire_date)}</td>
-              <td className={tdClasses}>{t('eos.serviceValue', row.service)}</td>
+              <td className={tdClasses}>{t('eos.serviceValue', {
+                years: t('eos.serviceYears', { count: row.service.years }),
+                months: t('eos.serviceMonths', { count: row.service.months }),
+                days: t('eos.serviceDays', { count: row.service.days }),
+              })}</td>
               <td className={numClasses}><Sar halalas={row.wage_base} unit={false} /></td>
               <td className={numClasses}><Sar halalas={row.award} unit={false} /></td>
               <td className={numClasses}><X100 value={row.leave_days_x100} /></td>
