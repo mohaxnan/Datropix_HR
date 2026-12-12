@@ -44,7 +44,7 @@ export const ENDPOINTS = [
   ['admin', '/v1/approvals/request-types'],
   ['admin', '/v1/approvals/delegations'],
   ['admin', '/v1/leave/types'],
-  ['admin', '/v1/leave/holidays'],
+  ['admin', '/v1/leave/holidays?year={year}'],
   ['admin', '/v1/leave/requests'],
   ['admin', '/v1/leave/employees/{employee}/balances'],
   ['employee', '/v1/leave/me'],
@@ -144,7 +144,7 @@ async function discover(api) {
     const r = await api.get(role, path);
     return r.status === 200 ? pick(items(r.json)) : undefined;
   };
-  const v = { ...monthBefore(new Date()) };
+  const v = { ...monthBefore(new Date()), year: String(new Date().getUTCFullYear()) };
   v.employee = await first('admin', '/v1/people/employees?limit=50');
   v.legal_entity = await first('admin', '/v1/tenancy/legal-entities');
   v.run_locked = await first('admin', '/v1/payroll/runs', (l) => l.find((r) => r.status === 'LOCKED')?.id);

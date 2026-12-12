@@ -1,6 +1,16 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-12 (PR #306 area sign-off)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-13 (T-0155 speed)
+
+- 2026-12-13: T-0155 (speed). Branch `task/T-0155-release-speed` stacked on #361 (9517ef45), worktree
+  `.claude/worktrees/do-t0155`, PR #372, card `tasks/review/T-0155_release-speed.md`. `[profile.release]` thin LTO,
+  cu 1, strip, unwind (CatchPanic), overflow-checks on. demo-up `--release` / `--prebuilt <dir>` (vite preview +
+  `infra/docker/demo/vite-preview.config.mjs`). New workflow `perf.yml` (NOT in ci-gate): web → windows-bundle
+  artifact + bench (debug vs release; sign-in = session rows inserted by psql with sha256(token), no Keycloak — the
+  api only needs OIDC_* set to a loopback issuer). Lessons: Vite 8 preview compresses (@polka/compression) and
+  proxies; sirv dev mode sets no Cache-Control, so a configurePreviewServer pre-middleware header survives. The demo
+  static test still had `remember_pid` after #361 (iac does not run on scripts/-only PRs) — fixed here.
+  NOTE: this branch's notebook is the #361-era copy; entries from main (T-0139) merge in when #361/#372 rebase.
 
 - 2026-12-12: PR #306 (letters) infra APPROVE @1e43d29. ECS `common_env` now carries `WEB_ORIGIN = https://<web_domain>`
   (api + worker; PR devops/T-0123-web-origin-ecs). Demo-up starts NO worker (backlog o306-2). `rust-widgets-font` =
