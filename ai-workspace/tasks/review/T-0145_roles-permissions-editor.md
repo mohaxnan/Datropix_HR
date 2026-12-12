@@ -57,6 +57,7 @@ with a reach, and see what any user can really do and who holds any permission �
    request_on_behalf, manage}, custody.assignment.{read,manage}, discipline.violation.{read,record},
    letters.letter.{read, request_on_behalf, revoke}, approvals.request.{submit_on_behalf, read, cancel_any},
    reports.*.read, today.board.read, alerts.hr_alert.receive (`backend/crates/access/src/catalog.rs`).
+   Follow-up card: `tasks/backlog/T-0145b_reach-for-company-wide-modules.md` (orch request 2026-12-13).
 2. NOT_HELD = the editor must hold each ADDED or WIDENED code at effective scope ALL (company-wide). TEAM → SELF counts
    as widening (different people).
 3. «الجديدة» filter: no `added_at` per code (the runtime role cannot read the global catalog's dates). Instead

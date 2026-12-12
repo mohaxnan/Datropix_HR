@@ -5301,17 +5301,17 @@ export interface components {
              * @description Tree group of the roles screen (spec 06 §8.3): the module, except `alerts.*` which joins
              *     `today`.
              */
-            group?: string;
+            group: string;
             module: string;
             /** @description Codes this permission needs to be useful (shown in the info panel; not enforced on save). */
-            requires?: string[];
+            requires: string[];
             /**
              * @description The permission is about people, so a grant takes a reach (SELF / TEAM / ASSIGNED). false =
              *     company-wide or about the holder himself: only ASSIGNED is accepted.
              */
-            scoped?: boolean;
+            scoped: boolean;
             /** @description Reaches pay data or changes settings that affect everyone (marked in the UI; adding it raises a security alert). */
-            sensitive?: boolean;
+            sensitive: boolean;
         };
         /** @description An employee with a date (hire date, this year's birthday). */
         PersonDate: {

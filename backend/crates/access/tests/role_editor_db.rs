@@ -386,7 +386,8 @@ async fn roles_users_and_lookups() {
     let error = access::editor::create_role(as_owner, &new_role("AUDITOR"))
         .await
         .unwrap_err();
-    assert_eq!(detail(&error), "name_en:TAKEN");
+    // Both names collide ("دور AUDITOR" too, case-insensitively).
+    assert_eq!(detail(&error), "name_ar:TAKEN,name_en:TAKEN");
     // Default role names are read-only; descriptions are not.
     let error = access::editor::update_role(
         as_owner,

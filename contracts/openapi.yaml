@@ -6971,7 +6971,7 @@ components:
     PermissionView:
       type: object
       description: One entry of the permission catalog.
-      required: [code, module, description]
+      required: [code, module, description, group, scoped, sensitive, requires]
       properties:
         code:
           type: string
