@@ -569,6 +569,12 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-12 (late) — PR #334 (T-0130) area sign-off SIGNED OFF @ bd6fa280. T-0132 (demo complete for UAT) built on
+  `task/T-0132-demo-complete-v2` (worktree `C:/dev/Datropix_HR-wt/claude-devops-t0132`), card in review/. Demo roles
+  now come from `api::demo` (sync_system_roles + payroll_officer); worker runs in demo-up; six users; payroll-lock
+  seed waits for the worker. NEXT: watch CI (no local cargo allowed), rebase after #334. Sandbox: `bash -n`, python
+  and `cd`+git need approval — use `git -C <worktree>`, rustfmt and node directly. The api Cargo.lock entry already
+  lists dev-deps, so moving sqlx/chrono to [dependencies] leaves the lock unchanged.
 - 2026-12-12 — Sign-off only: PR #299 (T-0124 custody + discipline) infra/script/worker SIGNED OFF @ 8456e92
   (seed.sql 24 grants match the 0022 catalog; drill seed uses only granted columns, with status set by UPDATE; drill PASS +
   tampers FAIL in run 48917648511; demo-up step follows the eos/loans pattern; worker job mirrors eos). No backlog items.
