@@ -773,6 +773,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/custody": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["resolveEosSettlementCustody"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/document": {
         parameters: {
             query?: never;
@@ -2441,6 +2457,29 @@ export interface components {
             /** @description Up to 2000 characters. */
             comment?: string | null;
         };
+        /** @description An amount due this month that a legal cap moved to a later month (T-0125). */
+        CarriedLine: {
+            /**
+             * Format: int64
+             * @description Halalas, > 0.
+             */
+            amount: number;
+            /**
+             * @description The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
+             *     DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID.
+             */
+            code: string;
+            /**
+             * @description Which cap: ART_66_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+             *     ART_92_HALF_WAGE_CAP (deductions ≤ half the wage due).
+             */
+            reason: components["schemas"]["CarryReason"];
+        };
+        /**
+         * @description The legal cap that carried an amount forward.
+         * @enum {string}
+         */
+        CarryReason: "ART_66_MONTHLY_PENALTY_CAP" | "ART_92_HALF_WAGE_CAP";
         Chain: {
             active: boolean;
             condition: Record<string, never> | null;
@@ -2626,6 +2665,33 @@ export interface components {
         };
         /** @enum {string} */
         CorrectionStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /** @description One custody item charged to the employee. */
+        CustodyCharge: {
+            /** @description Halalas, 1 – 100 000 000 000. */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description An un-returned assignment of the settlement's employee.
+             */
+            assignment_id: string;
+        };
+        /** @description One un-returned custody item of the employee on the settlement (T-0125). */
+        CustodyItem: {
+            asset_code: string;
+            /** Format: uuid */
+            asset_id: string;
+            assigned_on: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description The custody assignment (`/v1/custody/assignments/{id}`).
+             */
+            assignment_id: string;
+            /** @description The asset's book value (0 when unknown): a hint for HR, never charged automatically. */
+            book_value: components["schemas"]["Money"];
+            /** @description `LAPTOP`, `VEHICLE` … */
+            category: string;
+            charge: components["schemas"]["Money"] | null;
+        };
         /**
          * @description Which days of a leave count.
          * @enum {string}
@@ -3875,7 +3941,12 @@ export interface components {
             net_amount: components["schemas"]["Money"];
             /** Format: uuid */
             run_id: string;
-            /** @description NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL. */
+            /**
+             * @description NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 66),
+             *     DEDUCTIONS_OVER_HALF_WAGE (Art. 92: loans / penalties carried forward),
+             *     MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed half the wage;
+             *     not cut — HR entered them).
+             */
             warnings: string[];
         };
         /** @description What a payslip was calculated from. */
@@ -3886,6 +3957,11 @@ export interface components {
              */
             absent_days: number;
             attendance_computed_to: components["schemas"]["CivilDate"] | null;
+            /**
+             * @description Loan installments and disciplinary penalties due this month but NOT deducted because of the
+             *     legal caps (T-0125): they carry to the next run. Empty for payslips calculated before.
+             */
+            carried_forward?: components["schemas"]["CarriedLine"][];
             /**
              * Format: int64
              * @description Late minutes of the month (attendance).
@@ -4341,6 +4417,12 @@ export interface components {
             calculated_at: components["schemas"]["Timestamp"];
             confirmed_at: components["schemas"]["Timestamp"] | null;
             created_at: components["schemas"]["Timestamp"];
+            /** @description The un-returned custody of the employee (oldest first) and what HR charges for each. */
+            custody: components["schemas"]["CustodyItem"][];
+            /** @description Sum of the custody charges, deducted by this settlement. */
+            custody_deduction: components["schemas"]["Money"];
+            /** @description Why un-returned, uncharged custody is waived (set by HR, audited); null = not waived. */
+            custody_override_reason: string | null;
             /** Format: uuid */
             employee_id: string;
             /** @description The Art. 84 award before any reduction. */
@@ -4359,7 +4441,10 @@ export interface components {
             loan_deduction: components["schemas"]["Money"];
             /** @description Installments a calculated payroll run already holds (deducted by that run, not here). */
             loans_in_payroll: components["schemas"]["Money"];
-            /** @description award + leave encashment − loan deduction (may be negative: the employee owes the rest). */
+            /**
+             * @description award + leave encashment − loan deduction − custody deduction (may be negative: the employee
+             *     owes the rest).
+             */
             net_amount: components["schemas"]["Money"];
             note: string | null;
             /** @description The rules version used. */
@@ -4375,8 +4460,21 @@ export interface components {
             termination_type: components["schemas"]["TerminationType"];
             /** @description Monthly wage the award is based on (the rules' `wage_components` of the last contract). */
             wage_base: components["schemas"]["Money"];
-            /** @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE. */
+            /**
+             * @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED.
+             */
             warnings: string[];
+        };
+        /** @description How HR resolves the un-returned custody of a draft settlement. Replaces the previous resolution. */
+        SettlementCustodyInput: {
+            /** @description Items deducted from the settlement at the value HR enters (at most 100). */
+            charges?: components["schemas"]["CustodyCharge"][];
+            /**
+             * @description Required to send the settlement while an item is neither returned nor charged: why it may be
+             *     waived (10–1000 characters). Audited.
+             */
+            override_reason?: string | null;
         };
         /**
          * @description Everything the web needs to render (and print to PDF) the settlement: the settlement, who it is
@@ -4640,6 +4738,11 @@ export interface components {
             decided_at: components["schemas"]["Timestamp"] | null;
             /** @description `YYYY-MM`: the first payroll month the approved money penalty may be deducted in. */
             deduct_month: string | null;
+            /**
+             * @description Deducted so far by locked payroll runs. Labour Law Art. 66 / 92 caps may spread a penalty
+             *     over several months (T-0125).
+             */
+            deducted_amount: components["schemas"]["Money"];
             deducted_at: components["schemas"]["Timestamp"] | null;
             deduction_amount: components["schemas"]["Money"];
             deduction_status: components["schemas"]["DeductionStatus"];
@@ -6530,6 +6633,41 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The settlement, CANCELLED (drafts only). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resolveEosSettlementCustody: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementCustodyInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated with the new custody resolution: the charged items are deducted (CUSTODY_CHARGE line); uncharged items need the override reason before the settlement can be sent (409 CUSTODY_OUTSTANDING on submit). */
             200: {
                 headers: {
                     [name: string]: unknown;

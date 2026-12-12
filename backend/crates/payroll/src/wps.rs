@@ -383,6 +383,7 @@ mod tests {
                 unpaid_leave_days: 0,
                 overtime_minutes: 60,
                 attendance_computed_to: None,
+                carried_forward: vec![],
             },
             warnings: vec![],
         };

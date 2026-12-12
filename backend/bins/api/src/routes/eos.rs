@@ -10,8 +10,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use eos::Eos;
 use eos::settlements::{
-    EosRulesInput, EosRulesList, EosRulesVersion, RecalculateInput, Settlement, SettlementDocument,
-    SettlementFilter, SettlementInput, SettlementPage, SettlementStatus,
+    EosRulesInput, EosRulesList, EosRulesVersion, RecalculateInput, Settlement,
+    SettlementCustodyInput, SettlementDocument, SettlementFilter, SettlementInput, SettlementPage,
+    SettlementStatus,
 };
 use kernel::{PageRequest, SystemClock};
 use serde::Deserialize;
@@ -191,6 +192,38 @@ pub async fn recalculate_eos_settlement(
     Ok(ApiJson(
         eos::settlements::recalculate(&module(&state), &caller, &meta, path.settlement_id, &input)
             .await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlements/{settlement_id}/custody",
+    tag = "eos",
+    operation_id = "resolveEosSettlementCustody",
+    params(SettlementPath),
+    request_body = SettlementCustodyInput,
+    responses(
+        (status = 200, description = "The DRAFT recalculated with the new custody resolution: the charged items are deducted (CUSTODY_CHARGE line); uncharged items need the override reason before the settlement can be sent (409 CUSTODY_OUTSTANDING on submit).", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn resolve_eos_settlement_custody(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementCustodyInput>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlements::resolve_custody_of(
+            &module(&state),
+            &caller,
+            &meta,
+            path.settlement_id,
+            &input,
+        )
+        .await?,
     ))
 }
 

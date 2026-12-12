@@ -738,6 +738,17 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"termination_type": "RETIREMENT"})),
             ADMINS,
         ),
+        // T-0125: the fixture employee holds un-returned custody (custody fixture), so the draft
+        // is sent only after HR waives it.
+        case(
+            "PUT",
+            "/v1/eos/settlements/{settlement_id}/custody",
+            format!("/v1/eos/settlements/{draft}/custody"),
+            Some(
+                json!({"charges": [], "override_reason": "Synthetic matrix waiver of the custody"}),
+            ),
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/eos/settlements/{settlement_id}/submit",

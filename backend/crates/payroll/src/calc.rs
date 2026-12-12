@@ -114,6 +114,33 @@ pub struct Calculated {
     pub warnings: Vec<&'static str>,
 }
 
+/// Lines that are pay not earned (no work, no pay) rather than deductions from the wage due.
+const NOT_EARNED: [&str; 3] = ["ABSENCE", "UNPAID_LEAVE", "LATE"];
+
+/// The wage due for the month (Labour Law Art. 92, T-0125): the earnings minus the pay not earned
+/// (absence, unpaid leave, late minutes). Never negative.
+pub fn wage_due(result: &Calculated) -> i64 {
+    let not_earned: i64 = result
+        .lines
+        .iter()
+        .filter(|l| l.kind == LineKind::Deduction && NOT_EARNED.contains(&l.code.as_str()))
+        .map(|l| l.amount)
+        .sum();
+    (result.gross - not_earned).max(0)
+}
+
+/// Art. 92: the deductions from the wage (loans, penalties, the run's deduction entries) stay at
+/// or below half the wage due, rounded down. GOSI (a statutory contribution) is not counted.
+pub fn half_wage_cap(wage_due: i64) -> i64 {
+    wage_due.max(0) / 2
+}
+
+/// Art. 66: the penalties of one kind in one month stay at or below 5 days' wage; the daily wage
+/// is basic / 30 (the discipline module's basis, T-0124 D6), rounded down.
+pub fn monthly_penalty_cap(basic: i64) -> i64 {
+    i64::try_from(i128::from(basic.max(0)) * 5 / DAYS_PER_MONTH_BASIS).unwrap_or(i64::MAX)
+}
+
 /// `value × numerator / denominator`, rounded half away from zero. A zero denominator gives 0.
 pub fn mul_div(value: i128, numerator: i128, denominator: i128) -> i64 {
     if denominator == 0 {
@@ -497,6 +524,36 @@ mod tests {
         assert_eq!(amount(&result, "GOSI_EMPLOYEE"), None);
         assert_eq!(amount(&result, "GOSI_EMPLOYER"), Some(25_000));
         assert_eq!(result.net, 1_300_000);
+    }
+
+    #[test]
+    fn the_wage_due_leaves_out_unearned_pay_but_not_deductions() {
+        let mut input = month();
+        input.absent_days = 3;
+        input.deductions = vec![("ADVANCE".to_owned(), 30_000)];
+        input.gosi = Some(GosiTerms {
+            employee_rate_bp: 975,
+            employer_rate_bp: 1175,
+            min_wage: 150_000,
+            max_wage: 4_500_000,
+        });
+        let result = calculate(&input);
+        // 1 300 000 − absence 130 000; the ADVANCE entry and GOSI do not lower the wage due.
+        assert_eq!(wage_due(&result), 1_170_000);
+        assert_eq!(half_wage_cap(1_170_000), 585_000);
+        assert_eq!(half_wage_cap(1_170_001), 585_000);
+        assert_eq!(half_wage_cap(-5), 0);
+        input.employed_days = 0;
+        input.absent_days = 30;
+        assert_eq!(wage_due(&calculate(&input)), 0);
+    }
+
+    #[test]
+    fn the_monthly_penalty_cap_is_five_days_of_basic() {
+        // 1 000 000 / 30 × 5 = 166 666.67 → 166 666 (down).
+        assert_eq!(monthly_penalty_cap(1_000_000), 166_666);
+        assert_eq!(monthly_penalty_cap(600_000), 100_000);
+        assert_eq!(monthly_penalty_cap(-1), 0);
     }
 
     #[test]

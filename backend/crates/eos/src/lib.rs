@@ -5,8 +5,10 @@
 //!   pure arithmetic;
 //! - [`settlements`] — calculate a DRAFT settlement (wage from the last contract via
 //!   `people::payroll`, unused annual leave via `leave::payroll`, outstanding loans via
-//!   `loans::settlement`), recalculate, send it for confirmation (approvals request type
-//!   `eos_settlement`), cancel, read, the settlement document data;
+//!   `loans::settlement`), the un-returned custody via `custody::clearance` (T-0125: each item
+//!   charged to the settlement at an HR-entered value, or waived with an audited override reason —
+//!   otherwise the settlement cannot be sent), recalculate, send it for confirmation (approvals
+//!   request type `eos_settlement`), cancel, read, the settlement document data;
 //! - [`decision`] — the worker job that applies the approval decision: CONFIRMED (and the loans
 //!   settled) or back to DRAFT;
 //! - [`demo`] — synthetic demo data (local demo only).
