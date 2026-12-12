@@ -128,7 +128,21 @@ JOIN (VALUES ('owner', 'platform.company.read'), ('owner', 'platform.company.upd
              ('hr_officer', 'loans.loan.read'), ('hr_officer', 'loans.loan.request'),
              ('hr_officer', 'loans.loan.request_on_behalf'), ('hr_officer', 'eos.settlement.read'),
              ('manager', 'loans.loan.read'), ('manager', 'loans.loan.request'),
-             ('employee', 'loans.loan.read'), ('employee', 'loans.loan.request'))
+             ('employee', 'loans.loan.read'), ('employee', 'loans.loan.request'),
+             -- T-0124 custody + discipline (catalog rows from migration 0022), as custody::PERMISSIONS and
+             -- discipline::PERMISSIONS declare them.
+             ('owner', 'custody.asset.read'), ('owner', 'custody.asset.manage'), ('owner', 'custody.assignment.read'),
+             ('owner', 'custody.assignment.manage'), ('owner', 'discipline.violation.read'),
+             ('owner', 'discipline.violation.record'), ('owner', 'discipline.rule.manage'),
+             ('hr_admin', 'custody.asset.read'), ('hr_admin', 'custody.asset.manage'),
+             ('hr_admin', 'custody.assignment.read'), ('hr_admin', 'custody.assignment.manage'),
+             ('hr_admin', 'discipline.violation.read'), ('hr_admin', 'discipline.violation.record'),
+             ('hr_admin', 'discipline.rule.manage'),
+             ('hr_officer', 'custody.asset.read'), ('hr_officer', 'custody.asset.manage'),
+             ('hr_officer', 'custody.assignment.read'), ('hr_officer', 'custody.assignment.manage'),
+             ('hr_officer', 'discipline.violation.read'), ('hr_officer', 'discipline.violation.record'),
+             ('manager', 'custody.assignment.read'), ('manager', 'discipline.violation.read'),
+             ('employee', 'custody.assignment.read'), ('employee', 'discipline.violation.read'))
   AS g(role_code, code) ON g.role_code = r.code;
 
 -- tenant.admin = OWNER over the whole company; employee.demo = EMPLOYEE (own data only).
