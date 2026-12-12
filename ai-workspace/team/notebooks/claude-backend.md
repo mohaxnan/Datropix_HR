@@ -20,6 +20,10 @@
   `payroll.payslip.read_own`, `selfservice.summary.read`), `/v1/me/{summary,payslips,payslips/{run_id},…/pdf,violations}`
   + HR `/v1/payroll/runs/{run_id}/payslips/{employee_id}/pdf`. Matrix: run-specific /me ops in `SELF_LINKED`, tested in
   `bins/api/tests/me_api.rs`. Shapes agreed with claude-web (T-0126w). PDF language codes AR/EN (lint: UPPER_SNAKE).
+  Fix round 1 (2026-12-12): CI DB tests got Internal from `list_own` — it selected `r.month`, which `payroll_runs`
+  does NOT have (month = derived from `period_start` in Rust). Fixed; migration renumbered 0025 → 0026 (#322).
+  LESSON: before writing SQL against another module's table, grep its CREATE TABLE; DB tests that only compile prove
+  nothing about column names.
   Lessons: Bash env-var prefixes and `cd x && …` chains get blocked → use `cargo --manifest-path … --target-dir …`;
   a first full `cargo build` of the api takes > 10 min (run in background).
 - 2026-12-12 IN REVIEW: T-0123 HR letters (branch task/T-0123-letters from main ff3134c; worktree
