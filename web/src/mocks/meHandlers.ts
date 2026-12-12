@@ -1,5 +1,5 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { MyPayslipItem, MySummary } from '@/modules/me/meTypes';
+import type { MyPayslipItem, MySummary, MyViolation } from '@/modules/me/meTypes';
 import type { CustodyDb } from './custodyHandlers';
 import type { DisciplineDb } from './disciplineHandlers';
 import type { LettersDb } from './lettersHandlers';
@@ -90,6 +90,32 @@ export function summaryOf(db: MeDb): MySummary {
   };
 }
 
+/** The employee view, as the server sends it (T-0131): HR's internal fields left out. */
+export function toMyViolation(v: DisciplineDb['violations'][number]): MyViolation {
+  return {
+    id: v.id,
+    employee_id: v.employee_id,
+    violation_code: v.violation_code,
+    violation_name_ar: v.violation_name_ar,
+    violation_name_en: v.violation_name_en,
+    occurred_on: v.occurred_on,
+    discovered_on: v.discovered_on,
+    prior_count: v.prior_count,
+    occurrence: v.occurrence,
+    penalty: v.penalty,
+    daily_wage: v.daily_wage,
+    deduction_amount: v.deduction_amount,
+    deducted_amount: v.deducted_amount,
+    status: v.status,
+    deduction_status: v.deduction_status,
+    decided_at: v.decided_at,
+    notified_at: v.notified_at,
+    deduct_month: v.deduct_month,
+    deducted_at: v.deducted_at,
+    created_at: v.created_at,
+  };
+}
+
 function page<T>(items: T[], url: URL) {
   const limit = Number(url.searchParams.get('limit') ?? 50);
   const start = Number(url.searchParams.get('cursor') ?? 0);
@@ -114,9 +140,9 @@ export function createMeHandlers(db: MeDb): RequestHandler[] {
     http.get('*/v1/me/violations', ({ request }) => {
       const url = new URL(request.url);
       const status = url.searchParams.get('status');
-      const mine = db.discipline.violations.filter(
-        (v) => v.employee_id === db.employeeId && (!status || v.status === status),
-      );
+      const mine = db.discipline.violations
+        .filter((v) => v.employee_id === db.employeeId && (!status || v.status === status))
+        .map(toMyViolation);
       return HttpResponse.json(page(mine, url));
     }),
   ];

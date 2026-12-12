@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use discipline::Discipline;
-use discipline::violations::{ViolationPage, ViolationStatus};
+use discipline::violations::{MyViolationPage, ViolationStatus};
 use kernel::{PageRequest, SystemClock};
 use payroll::Payroll;
 use payroll::payslip_pdf::{PayslipLanguage, PayslipPdf};
@@ -201,7 +201,7 @@ pub async fn download_my_payslip_pdf(
     operation_id = "listMyViolations",
     params(MyViolationQuery),
     responses(
-        (status = 200, description = "The caller's own violations, newest first (read-only; empty when not linked to an employee).", body = ViolationPage),
+        (status = 200, description = "The caller's own violations, newest first, pending ones included (read-only; empty when not linked to an employee). The employee view: no investigation notes or other HR-internal fields.", body = MyViolationPage),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -209,7 +209,7 @@ pub async fn list_my_violations(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
     ApiQuery(query): ApiQuery<MyViolationQuery>,
-) -> Result<ApiJson<ViolationPage>, ApiError> {
+) -> Result<ApiJson<MyViolationPage>, ApiError> {
     let page = PageRequest::new(query.limit, query.cursor)?;
     let caller = caller(&state, principal);
     let module = Discipline::new(state.database.clone(), Arc::new(SystemClock));
