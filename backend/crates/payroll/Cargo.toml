@@ -27,6 +27,8 @@ kernel = { workspace = true }
 leave = { workspace = true }
 # Loan and advance installments are deducted (payroll depends on loans, T-0122).
 loans = { workspace = true }
+# Approved disciplinary money penalties are deducted (payroll depends on discipline, T-0124).
+discipline = { workspace = true }
 people = { workspace = true }
 secrets = { workspace = true }
 serde = { workspace = true }

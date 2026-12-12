@@ -128,6 +128,20 @@ fn registry(database: &db::Database) -> Result<Registry, JobsError> {
         )?;
         registry.subscribe(event, eos::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
+    // Discipline (T-0124): approved → the penalty stands (money penalties go to payroll);
+    // rejected / cancelled → closed.
+    registry.register_job(
+        discipline::decision::DECISION_JOB,
+        discipline::decision::DecisionHandler,
+        JobOptions::default(),
+    )?;
+    for event in [
+        approvals::REQUEST_APPROVED,
+        approvals::REQUEST_REJECTED,
+        approvals::REQUEST_CANCELLED,
+    ] {
+        registry.subscribe(event, discipline::decision::DECISION_JOB, Retry::UpTo(10))?;
+    }
     // Today board (T-0119): the daily alert run of each company (schedule `today.alerts.daily`).
     registry.register_job(
         today::generate::GENERATE_JOB,

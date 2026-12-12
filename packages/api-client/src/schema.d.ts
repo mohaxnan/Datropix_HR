@@ -501,6 +501,214 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/custody/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCustodyAssets"];
+        put?: never;
+        post: operations["createCustodyAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assets/{asset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCustodyAsset"];
+        put: operations["updateCustodyAsset"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assets/{asset_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["retireCustodyAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCustodyAssignments"];
+        put?: never;
+        post: operations["assignCustody"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCustodyAssignment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["acknowledgeCustody"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/assignments/{assignment_id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["returnCustody"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custody/employees/{employee_id}/clearance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCustodyClearance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violation-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolationTypes"];
+        put?: never;
+        post: operations["createViolationType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violation-types/{violation_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateViolationType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolations"];
+        put?: never;
+        post: operations["recordViolation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violations/{violation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getViolation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewPenalty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/rules": {
         parameters: {
             query?: never;
@@ -1739,6 +1947,11 @@ export interface components {
             week_start: components["schemas"]["CivilDate"];
         };
         /**
+         * @description How the receipt was acknowledged.
+         * @enum {string}
+         */
+        AcknowledgedVia: "EMPLOYEE" | "SIGNED_FORM";
+        /**
          * @description USER = a signed-in user · SYSTEM = a background job · PLATFORM = a platform administrator.
          * @enum {string}
          */
@@ -1825,6 +2038,105 @@ export interface components {
             subject_ref: string;
             submitted_at: components["schemas"]["Timestamp"];
         };
+        /** @description A custody asset. */
+        Asset: {
+            asset_code: string;
+            assigned_on: components["schemas"]["CivilDate"] | null;
+            category: components["schemas"]["AssetCategory"];
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: uuid
+             * @description The OPEN assignment while ASSIGNED.
+             */
+            current_assignment_id: string | null;
+            /** Format: uuid */
+            current_employee_id: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            note: string | null;
+            retired_at: components["schemas"]["Timestamp"] | null;
+            serial_number: string | null;
+            status: components["schemas"]["AssetStatus"];
+            updated_at: components["schemas"]["Timestamp"];
+            value: components["schemas"]["Money"] | null;
+        };
+        /** @enum {string} */
+        AssetCategory: "LAPTOP" | "PHONE" | "VEHICLE" | "ACCESS_CARD" | "SIM_CARD" | "KEY" | "TOOL" | "UNIFORM" | "OTHER";
+        /** @description A new asset. */
+        AssetInput: {
+            /** @description The company's tag / inventory number, 1–40 characters, unique. */
+            asset_code: string;
+            category: components["schemas"]["AssetCategory"];
+            /** @description 1–200 characters, e.g. "Dell Latitude 5440". */
+            name: string;
+            /** @description Up to 500 characters. */
+            note?: string | null;
+            /** @description Up to 100 characters. */
+            serial_number?: string | null;
+            value?: components["schemas"]["Money"] | null;
+        };
+        AssetPage: {
+            items: components["schemas"]["Asset"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        AssetStatus: "AVAILABLE" | "ASSIGNED" | "RETIRED";
+        /** @description The editable details of an asset (full replacement; the code and the status do not change here). */
+        AssetUpdate: {
+            category: components["schemas"]["AssetCategory"];
+            name: string;
+            note?: string | null;
+            serial_number?: string | null;
+            value?: components["schemas"]["Money"] | null;
+        };
+        /** @description An asset handed to an employee. */
+        Assignment: {
+            /** @description The signed acknowledgement of receipt. */
+            acknowledged: boolean;
+            acknowledged_at: components["schemas"]["Timestamp"] | null;
+            acknowledged_via: components["schemas"]["AcknowledgedVia"] | null;
+            asset_code: string;
+            /** Format: uuid */
+            asset_id: string;
+            asset_name: string;
+            assigned_on: components["schemas"]["CivilDate"];
+            category: components["schemas"]["AssetCategory"];
+            condition_in: components["schemas"]["Condition"] | null;
+            condition_out: components["schemas"]["Condition"];
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            note: string | null;
+            return_note: string | null;
+            returned_on: components["schemas"]["CivilDate"] | null;
+            serial_number: string | null;
+            status: components["schemas"]["AssignmentStatus"];
+            value: components["schemas"]["Money"] | null;
+        };
+        /** @description Hand an asset to an employee. */
+        AssignmentInput: {
+            /** Format: uuid */
+            asset_id: string;
+            /** @description Today or up to a year back; not after today. */
+            assigned_on: components["schemas"]["CivilDate"];
+            /** @description The condition handed over (not LOST). */
+            condition: components["schemas"]["Condition"];
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Up to 500 characters. */
+            note?: string | null;
+            /** @description The employee signed the paper acknowledgement form (otherwise he acknowledges in the app). */
+            signed_form?: boolean;
+        };
+        AssignmentPage: {
+            items: components["schemas"]["Assignment"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        AssignmentStatus: "OPEN" | "RETURNED";
         AttendanceCorrection: {
             /**
              * Format: uuid
@@ -2062,6 +2374,17 @@ export interface components {
          * @example 2027-03-01
          */
         CivilDate: string;
+        /** @description The clearance of one employee. */
+        Clearance: {
+            /** @description No outstanding custody: the employee may be cleared. */
+            cleared: boolean;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The OPEN assignments, oldest first. */
+            outstanding: components["schemas"]["Assignment"][];
+            /** @description Sum of the book values of the outstanding items (items without a value count 0). */
+            outstanding_value: components["schemas"]["Money"];
+        };
         /** @description The company's display names. A name is null until it is first set. */
         CompanyProfile: {
             display_name_ar: string | null;
@@ -2101,6 +2424,8 @@ export interface components {
          * @enum {string}
          */
         CompletedVia: "PAYROLL" | "EARLY_SETTLEMENT" | "EOS";
+        /** @enum {string} */
+        Condition: "NEW" | "GOOD" | "FAIR" | "POOR" | "DAMAGED" | "LOST";
         /** @description A contract. */
         Contract: {
             basic_salary: components["schemas"]["Money"];
@@ -2232,6 +2557,11 @@ export interface components {
             comment?: string | null;
             decision: components["schemas"]["Decision"];
         };
+        /**
+         * @description Where the money of the penalty stands.
+         * @enum {string}
+         */
+        DeductionStatus: "NONE" | "PENDING" | "SCHEDULED" | "IN_PAYROLL" | "DEDUCTED" | "CANCELLED";
         Delegation: {
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
@@ -3385,6 +3715,53 @@ export interface components {
             /** Format: int32 */
             pay_bp: number;
         };
+        /** @description The penalty of one occurrence. */
+        Penalty: {
+            /**
+             * Format: int32
+             * @description DEDUCTION only: share of the daily wage in basis points, 1–50000 (10000 = one day).
+             */
+            deduction_bp: number | null;
+            kind: components["schemas"]["PenaltyKind"];
+            /**
+             * Format: int32
+             * @description SUSPENSION only: days without pay, 1–5.
+             */
+            suspension_days: number | null;
+        };
+        /** @enum {string} */
+        PenaltyKind: "WRITTEN_WARNING" | "DEDUCTION" | "SUSPENSION" | "DISMISSAL_WITH_AWARD" | "DISMISSAL_WITHOUT_AWARD";
+        /** @description Which penalty would apply (nothing is written). */
+        PenaltyPreviewInput: {
+            /** Format: uuid */
+            employee_id: string;
+            occurred_on: components["schemas"]["CivilDate"];
+            violation_code: string;
+        };
+        /** @description The penalty the table proposes for a violation. */
+        PenaltyProposal: {
+            /** @description Basic salary / 30 on `occurred_on` (0 without a contract). */
+            daily_wage: components["schemas"]["Money"];
+            /** @description The money the penalty takes (DEDUCTION / SUSPENSION), else 0. */
+            deduction_amount: components["schemas"]["Money"];
+            /** Format: uuid */
+            employee_id: string;
+            occurred_on: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description 1–4 (the 4th step applies to every later occurrence).
+             */
+            occurrence: number;
+            penalty: components["schemas"]["Penalty"];
+            /**
+             * Format: int32
+             * @description Earlier violations of the same type in the 180 days up to `occurred_on` (pending or approved).
+             */
+            prior_count: number;
+            violation_code: string;
+            /** @description NO_CONTRACT, DISCOVERED_OVER_30_DAYS_AGO, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. */
+            warnings: string[];
+        };
         PeopleEvents: {
             /** @description Birthdays this week; empty when not enabled. */
             birthdays: components["schemas"]["PersonDate"][];
@@ -3569,6 +3946,15 @@ export interface components {
             comment?: string | null;
             /** @description New facts; omit to keep the current ones. */
             facts?: Record<string, never> | null;
+        };
+        /** @description Record the return of an assignment. */
+        ReturnInput: {
+            /** @description LOST = not given back (the asset is then retired by HR). */
+            condition: components["schemas"]["Condition"];
+            /** @description Up to 500 characters. */
+            note?: string | null;
+            /** @description On or after the assignment date, not after today. */
+            returned_on: components["schemas"]["CivilDate"];
         };
         /** @description One role held by a membership. */
         RoleAssignment: {
@@ -4032,6 +4418,105 @@ export interface components {
          * @enum {string}
          */
         ValueType: "STRING" | "INTEGER" | "BOOLEAN" | "STRING_LIST" | "INTEGER_LIST";
+        /** @description A recorded violation. */
+        Violation: {
+            /**
+             * Format: uuid
+             * @description `/v1/approvals/requests/{id}`.
+             */
+            approval_request_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            daily_wage: components["schemas"]["Money"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** @description `YYYY-MM`: the first payroll month the approved money penalty may be deducted in. */
+            deduct_month: string | null;
+            deducted_at: components["schemas"]["Timestamp"] | null;
+            deduction_amount: components["schemas"]["Money"];
+            deduction_status: components["schemas"]["DeductionStatus"];
+            discovered_on: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            investigation_notes: string;
+            occurred_on: components["schemas"]["CivilDate"];
+            /** Format: int32 */
+            occurrence: number;
+            /** Format: uuid */
+            payroll_run_id: string | null;
+            /** @description Frozen when recorded. */
+            penalty: components["schemas"]["Penalty"];
+            /** Format: int32 */
+            prior_count: number;
+            status: components["schemas"]["ViolationStatus"];
+            violation_code: string;
+            violation_name_ar: string | null;
+            violation_name_en: string | null;
+            warnings: string[];
+        };
+        /** @description Record a violation. */
+        ViolationInput: {
+            discovered_on?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The investigation (the employee's statement and the findings), 1–4000 characters. */
+            investigation_notes: string;
+            /** @description Not after today, not before the hire date, at most a year back. */
+            occurred_on: components["schemas"]["CivilDate"];
+            /** @description An active type of `/v1/discipline/violation-types`. */
+            violation_code: string;
+        };
+        ViolationPage: {
+            items: components["schemas"]["Violation"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        ViolationStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /** @description One violation type of the table. */
+        ViolationType: {
+            active: boolean;
+            /** @description The section of the regulation (WORK_HOURS, WORK_ORGANISATION, BEHAVIOUR …). */
+            category: string;
+            code: string;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            /** @description Seeded from the model regulation and not yet saved by a person: verify before relying on it. */
+            needs_verification: boolean;
+            /** @description The penalty of the 1st, 2nd, 3rd and 4th (and every later) occurrence. */
+            penalties: components["schemas"]["Penalty"][];
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description A new violation type. */
+        ViolationTypeInput: {
+            active: boolean;
+            /** @description `^[A-Z][A-Z0-9_]{1,39}$`, e.g. WORK_HOURS. */
+            category: string;
+            /** @description `^[a-z][a-z0-9_]{1,59}$`, unique. */
+            code: string;
+            /** @description 1–300 characters. */
+            name_ar: string;
+            /** @description 1–300 characters. */
+            name_en: string;
+            /** @description Exactly 4 steps: 1st, 2nd, 3rd, 4th-and-later occurrence. */
+            penalties: components["schemas"]["Penalty"][];
+        };
+        ViolationTypeList: {
+            items: components["schemas"]["ViolationType"][];
+        };
+        /** @description The editable part of a violation type (full replacement). */
+        ViolationTypeUpdate: {
+            active: boolean;
+            /** @description `^[A-Z][A-Z0-9_]{1,39}$`, e.g. WORK_HOURS. */
+            category: string;
+            /** @description 1–300 characters. */
+            name_ar: string;
+            /** @description 1–300 characters. */
+            name_en: string;
+            /** @description Exactly 4 steps: 1st, 2nd, 3rd, 4th-and-later occurrence. */
+            penalties: components["schemas"]["Penalty"][];
+        };
         /**
          * @description A contract wage component.
          * @enum {string}
@@ -5051,6 +5536,603 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCustodyAssets: {
+        parameters: {
+            query?: {
+                category?: "LAPTOP" | "PHONE" | "VEHICLE" | "ACCESS_CARD" | "SIM_CARD" | "KEY" | "TOOL" | "UNIFORM" | "OTHER";
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "AVAILABLE" | "ASSIGNED" | "RETIRED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The asset catalog by asset code, with the current holder. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createCustodyAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetInput"];
+            };
+        };
+        responses: {
+            /** @description The new AVAILABLE asset. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustodyAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The asset with its current holder. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCustodyAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated asset (not RETIRED). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    retireCustodyAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The RETIRED asset (it must not be with an employee). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCustodyAssignments: {
+        parameters: {
+            query?: {
+                /** @description The history of one asset. */
+                asset_id?: string;
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's custody (needs read on him); omit for the whole company (scope ALL). */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "OPEN" | "RETURNED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Custody assignments, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignmentPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assignCustody: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentInput"];
+            };
+        };
+        responses: {
+            /** @description The OPEN assignment; the asset is now ASSIGNED. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustodyAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assignment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    acknowledgeCustody: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Receipt acknowledged: by the employee himself (EMPLOYEE) or, by HR, the signed paper form (SIGNED_FORM). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    returnCustody: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnInput"];
+            };
+        };
+        responses: {
+            /** @description The RETURNED assignment; the asset is AVAILABLE again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustodyClearance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's outstanding (not returned) custody; cleared = nothing outstanding. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Clearance"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listViolationTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The violation table (penalty per occurrence), seeded from the model work regulation on first use. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationTypeList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationTypeInput"];
+            };
+        };
+        responses: {
+            /** @description The new violation type. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationTypeUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated violation type (recorded violations keep their penalty). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listViolations: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's violations (needs read on him); omit for the whole company (scope ALL). */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded violations, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordViolation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationInput"];
+            };
+        };
+        responses: {
+            /** @description The violation with its frozen penalty, PENDING_APPROVAL; the approvals request is created in the same transaction. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Violation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getViolation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The violation with its penalty and deduction status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Violation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewPenalty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PenaltyPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description The penalty the table proposes (occurrence in the 180-day look-back, money); nothing is recorded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PenaltyProposal"];
                 };
             };
             /** @description Any error, in the standard error format. */

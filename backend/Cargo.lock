@@ -53,7 +53,9 @@ dependencies = [
  "audit",
  "axum",
  "chrono",
+ "custody",
  "db",
+ "discipline",
  "eos",
  "governor",
  "http-body-util",
@@ -799,6 +801,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "custody"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "audit",
+ "chrono",
+ "db",
+ "kernel",
+ "people",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "darling"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -915,6 +936,32 @@ dependencies = [
  "const-oid 0.10.3",
  "crypto-common 0.2.2",
  "ctutils",
+]
+
+[[package]]
+name = "discipline"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "approvals",
+ "attendance",
+ "audit",
+ "chrono",
+ "custody",
+ "db",
+ "jobs",
+ "kernel",
+ "leave",
+ "payroll",
+ "people",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tenancy",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -2222,6 +2269,7 @@ dependencies = [
  "chrono",
  "csv",
  "db",
+ "discipline",
  "jobs",
  "kernel",
  "leave",
@@ -4178,6 +4226,7 @@ dependencies = [
  "approvals",
  "attendance",
  "db",
+ "discipline",
  "eos",
  "jobs",
  "kernel",
