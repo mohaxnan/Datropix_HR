@@ -9,6 +9,7 @@
 //! | PROBATION_ENDING | the end of probation is within a lead day (nothing once it passed) | HR + direct manager |
 //! | CUSTODY_UNACKNOWLEDGED | an OPEN handover is unacknowledged `custody_ack_days` after it | the employee + HR + direct manager |
 //! | APPROVAL_PENDING_LONG | a request waits `approval_pending_days` after it was submitted | its approver(s) + HR |
+//! | OBJECTION_UNANSWERED | an objection to a penalty is still open after its answer deadline (T-0142) | its deciders + the employee |
 //!
 //! "HR" = the holders of `alerts.hr_alert.receive` whose scope covers the employee; "direct
 //! manager" = manager-chain level 1 when his `today.board.read` grants cover the employee (D3).
@@ -217,6 +218,10 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
         scanned.alerts += 1;
         scanned.created += alerts::notify(tx, &notice, &recipients).await?;
     }
+    // Objections past their answer deadline: marked unanswered once, deciders + employee alerted
+    // (T-0142). Never decided by the scan.
+    let unanswered = discipline::objections::scan_unanswered(tx, now).await?;
+    scanned.alerts += usize::try_from(unanswered).unwrap_or(usize::MAX);
     Ok(scanned)
 }
 

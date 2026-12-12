@@ -44,6 +44,8 @@ pub enum SettingGroup {
     Payroll,
     /// Proactive alerts (card T-0130).
     Alerts,
+    /// Disciplinary procedure (card T-0142).
+    Discipline,
     /// Company profile values: changed through the company-profile endpoint, not listed here.
     #[serde(skip)]
     Company,
@@ -140,13 +142,17 @@ pub const ALERT_SWITCHABLE_KINDS: [&str; 5] = [
     "CUSTODY_UNACKNOWLEDGED",
     "APPROVAL_PENDING_LONG",
 ];
+/// Days the employee has to submit his written statement on a recorded violation before the
+/// penalty may be approved without it (T-0142; Labour Law Art. 71). Default 5.
+pub const DISCIPLINE_STATEMENT_WINDOW_DAYS: &str = "discipline.statement_window_days";
+pub const DISCIPLINE_STATEMENT_WINDOW_DAYS_RANGE: (i64, i64) = (1, 30);
 /// Never switchable: a bank-account change is an anti-fraud alert.
 pub const ALERT_NOT_SWITCHABLE_KINDS: [&str; 1] = ["BANK_ACCOUNT_CHANGED"];
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
 pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
 
 /// Every known setting, in display order.
-pub const SETTINGS: [SettingDef; 22] = [
+pub const SETTINGS: [SettingDef; 23] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -312,6 +318,16 @@ pub const SETTINGS: [SettingDef; 22] = [
         check: check_disabled_kinds,
     },
     SettingDef {
+        key: DISCIPLINE_STATEMENT_WINDOW_DAYS,
+        group: SettingGroup::Discipline,
+        value_type: ValueType::Integer,
+        default: || json!(5),
+        check: |v| {
+            let (min, max) = DISCIPLINE_STATEMENT_WINDOW_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
         key: COMPANY_DISPLAY_NAME_AR,
         group: SettingGroup::Company,
         value_type: ValueType::String,
@@ -385,6 +401,8 @@ pub struct CompanySettings {
     pub alert_approval_pending_days: u16,
     /// Daily-scan alert kinds switched off (codes, T-0130).
     pub alert_disabled_kinds: Vec<String>,
+    /// Days of the employee's statement window on a violation (T-0142).
+    pub discipline_statement_window_days: u16,
 }
 
 /// The typed company settings of the transaction's tenant, defaults filled in.
@@ -440,6 +458,8 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
                     .collect()
             })
             .unwrap_or_default(),
+        discipline_statement_window_days: u16::try_from(int(DISCIPLINE_STATEMENT_WINDOW_DAYS))
+            .unwrap_or(5),
     })
 }
 

@@ -6,7 +6,7 @@
 | Deliverable | discipline: Labour Law Arts. 71–72 procedure (R-DP-03, R-DP-06) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | T-0124, T-0128, T-0130, T-0131, T-0136 (merged) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); claude-db sign-off on migration 0030 |
@@ -80,7 +80,27 @@ one timeline endpoint shows the case.
 - [ ] Demo seed: one waiting for a statement, one inside the objection window, one open objection, one accepted
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Low-memory machine (orch instruction): no Docker, no DB tests, no api build locally. Local checks, all single-job:
+  - `cargo check -p discipline -p payroll -p today --tests` → Finished, 0 warnings
+  - `cargo check -p api -p tenancy -p alerts -p approvals --tests` → Finished, 0 warnings
+  - `cargo clippy -p discipline -p api -p approvals -p tenancy -p alerts -p payroll -p today -p leave --all-targets --all-features -- -D warnings` → Finished, clean
+  - `cargo test -p discipline --lib` → 27 passed (deadlines incl. holiday edge, decision checks, statuses)
+  - `cargo fmt --all` (backend + tests/isolation); `npm --prefix contracts/tools run generate` (client regenerated)
+- CI runs: DB tests `crates/discipline/tests/employee_side_db.rs` (3 tests: statement window + notice + acknowledgement
+  + timeline without notes + only-his-own 404s; objection deadline edge last day allowed / next refused / holiday not
+  counted, recorder + self-decision refused, AMENDED never above, payroll exclusion OBJECTION_PENDING + amended
+  re-pick + refund line DISCIPLINARY_REFUND confirmed by lock, accepted objection out of the recurrence count;
+  unanswered scan once + alerts, never auto-decided, cross-tenant RLS + 404s, DB immutability), isolation suite
+  (2 new tables, 8 FK probes, new `FkTarget::Violation`), db registry, permission matrix, contract drift, restore drill.
+
+## Open (for T-0116 hardening, not blocking)
+- t142-1 An approvals chain configured with OnTimeout SKIP on the last step could approve a penalty inside the
+  statement window (the guard runs on API decisions; discipline's default chain escalates, never skips).
+- t142-2 A refund held for an employee without a contract in that run has no payslip line but is confirmed by the
+  lock (anomaly: NO_CONTRACT payslip) → hold refunds only for employees with a contract.
+- t142-3 File attachment for objections once an employee upload path exists (D9).
+- t142-4 `Objection.overdue` in the timeline path uses the server clock, not the module clock (display only).
 
 ## Log
-- 2026-12-12 claude-backend: card created and claimed (Owner request via orch). Contract first.
+- 2026-12-12 claude-backend: card created and claimed (Owner request via orch). Contract first (6b7fea66).
+- 2026-12-13 claude-backend: implementation + tests; moved to review/.

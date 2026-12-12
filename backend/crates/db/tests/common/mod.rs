@@ -356,6 +356,27 @@ pub const TENANT_TABLES: [TenantTable; 54] = [
                  SELECT $1, id, 'fx_' || left(md5($2::text), 12), DATE '2026-03-01', DATE '2026-03-01', 0, 1, \
                  'WRITTEN_WARNING', 0, 0, 'Fixture' FROM employees LIMIT 1",
     },
+    // T-0142: the employee's statement and his objection, each on a violation created in the same
+    // statement (one per runtime role: the code derives from the user id).
+    TenantTable {
+        name: "discipline_violation_responses",
+        insert: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, \
+                 discovered_on, prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                 SELECT $1, id, 'fr_' || left(md5($2::text), 12), DATE '2026-03-01', DATE '2026-03-01', 0, 1, \
+                 'WRITTEN_WARNING', 0, 0, 'Fixture' FROM employees LIMIT 1 RETURNING tenant_id, id, employee_id) \
+                 INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, statement, statement_at) \
+                 SELECT tenant_id, id, employee_id, 'Fixture statement', now() FROM v",
+    },
+    TenantTable {
+        name: "discipline_objections",
+        insert: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, \
+                 discovered_on, prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                 SELECT $1, id, 'fo_' || left(md5($2::text), 12), DATE '2026-03-01', DATE '2026-03-01', 0, 1, \
+                 'WRITTEN_WARNING', 0, 0, 'Fixture' FROM employees LIMIT 1 RETURNING tenant_id, id, employee_id) \
+                 INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+                 objection_deadline, answer_due_on) \
+                 SELECT tenant_id, id, employee_id, $3, 'Fixture objection', DATE '2026-12-31', DATE '2027-01-15' FROM v",
+    },
     // T-0119 today tables: the subject derives from the user id (one alert per runtime role); the
     // receipt's alert is created in the same statement.
     TenantTable {
@@ -653,6 +674,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          'APPROVED' FROM employees WHERE tenant_id = $1",
         "UPDATE discipline_violations SET deduct_month = DATE '2026-03-01', \
          payroll_run_id = (SELECT id FROM payroll_runs WHERE tenant_id = $1 LIMIT 1) WHERE tenant_id = $1",
+        // T-0142: the employee's statement on it and his objection to it.
+        "INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, statement, statement_at) \
+         SELECT tenant_id, id, employee_id, 'Seed statement', now() FROM discipline_violations WHERE tenant_id = $1",
+        "INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+         objection_deadline, answer_due_on) \
+         SELECT tenant_id, id, employee_id, $3, 'Seed objection', DATE '2026-12-31', DATE '2027-01-15' \
+         FROM discipline_violations WHERE tenant_id = $1",
         // T-0119 today tables: one alert about the employee and the owner's receipt of it.
         "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date) \
          SELECT $1, 'DOCUMENT_EXPIRING', 30, e.id, d.id, d.document_type, d.expiry_date \

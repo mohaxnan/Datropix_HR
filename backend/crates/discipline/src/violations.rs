@@ -19,6 +19,8 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::deadlines;
+use crate::objections::ObjectionStatus;
 use crate::rules::{LOOKBACK_DAYS, Penalty, PenaltyKind, daily_wage, occurrence};
 use crate::types::find;
 use crate::{
@@ -39,13 +41,16 @@ macro_rules! violation_columns {
         "v.id, v.employee_id, v.violation_code, v.occurred_on, v.discovered_on, v.prior_count, v.occurrence, \
          v.penalty_kind, v.deduction_bp, v.suspension_days, v.daily_wage, v.deduction_amount, v.investigation_notes, \
          v.warnings, v.status, v.approval_request_id, v.decided_at, v.notified_at, v.deduct_month, v.payroll_run_id, v.deducted_at, \
-         v.deducted_total, v.created_at, t.name_ar, t.name_en"
+         v.deducted_total, v.created_at, t.name_ar, t.name_en, v.statement_due_on, r.statement, r.statement_at, \
+         r.acknowledged_at, o.id AS objection_id, o.status AS objection_status, o.outcome_amount"
     };
 }
 
 macro_rules! type_join {
     () => {
-        " LEFT JOIN discipline_violation_types t ON t.tenant_id = v.tenant_id AND t.code = v.violation_code"
+        " LEFT JOIN discipline_violation_types t ON t.tenant_id = v.tenant_id AND t.code = v.violation_code \
+         LEFT JOIN discipline_violation_responses r ON r.tenant_id = v.tenant_id AND r.violation_id = v.id \
+         LEFT JOIN discipline_objections o ON o.tenant_id = v.tenant_id AND o.violation_id = v.id"
     };
 }
 
@@ -96,6 +101,8 @@ pub enum DeductionStatus {
     Deducted,
     /// Rejected or cancelled: nothing is deducted.
     Cancelled,
+    /// Approved, but the employee's objection is open: no new payroll run deducts it (T-0142).
+    OnHold,
 }
 
 /// The penalty the table proposes for a violation.
@@ -167,6 +174,32 @@ pub struct Violation {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub deducted_at: Option<Timestamp>,
     pub created_at: Timestamp,
+    /// The last day of the employee's statement window (company setting
+    /// `discipline.statement_window_days`). While it is open and no statement came, the penalty
+    /// cannot be approved (409 STATEMENT_WINDOW_OPEN); rejecting stays possible. `null` for
+    /// violations recorded before T-0142.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub statement_due_on: Option<CivilDate>,
+    /// The employee's written statement (his defence, Labour Law Art. 71); `null` until he submits one.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub statement: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub statement_submitted_at: Option<Timestamp>,
+    /// When the employee confirmed he read the decision.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub acknowledged_at: Option<Timestamp>,
+    /// APPROVED: the last day the employee may object (Labour Law Art. 72: 30 days from `notified_at`,
+    /// official holidays not counted). `null` otherwise.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub objection_deadline: Option<CivilDate>,
+    /// `/v1/discipline/objections/{id}` when the employee objected.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub objection_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub objection_status: Option<ObjectionStatus>,
+    /// The money the penalty takes after an objection decision: 0 when ACCEPTED, the reduced amount
+    /// when AMENDED, else `deduction_amount`.
+    pub effective_amount: Money,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -211,6 +244,28 @@ pub struct MyViolation {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub deducted_at: Option<Timestamp>,
     pub created_at: Timestamp,
+    /// The last day of his statement window; after it the penalty may be decided without his
+    /// statement. `null` for violations recorded before T-0142.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub statement_due_on: Option<CivilDate>,
+    /// His written statement, `null` until he submits one.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub statement: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub statement_submitted_at: Option<Timestamp>,
+    /// When he confirmed he read the decision (`POST …/acknowledge`).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub acknowledged_at: Option<Timestamp>,
+    /// APPROVED: the last day he may object (30 days from `notified_at`, official holidays not
+    /// counted). `null` otherwise.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub objection_deadline: Option<CivilDate>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub objection_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub objection_status: Option<ObjectionStatus>,
+    /// The money the penalty takes after his objection was decided (else `deduction_amount`).
+    pub effective_amount: Money,
 }
 
 impl From<Violation> for MyViolation {
@@ -236,6 +291,14 @@ impl From<Violation> for MyViolation {
             deduct_month: v.deduct_month,
             deducted_at: v.deducted_at,
             created_at: v.created_at,
+            statement_due_on: v.statement_due_on,
+            statement: v.statement,
+            statement_submitted_at: v.statement_submitted_at,
+            acknowledged_at: v.acknowledged_at,
+            objection_deadline: v.objection_deadline,
+            objection_id: v.objection_id,
+            objection_status: v.objection_status,
+            effective_amount: v.effective_amount,
         }
     }
 }
@@ -331,11 +394,14 @@ pub(crate) async fn propose(
     // Labour Law Art. 68: a repeat counts only after the worker was notified of the earlier
     // penalty, and only while fewer than 180 days have passed since that notification. So: the
     // APPROVED penalties of the type notified (else decided; Riyadh calendar day) in the 180 days
-    // up to the occurrence. Pending ones were never notified and do not count (T-0128).
+    // up to the occurrence. Pending ones were never notified and do not count (T-0128); one voided
+    // by an ACCEPTED objection no longer counts either (T-0142).
     let prior: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM discipline_violations WHERE tenant_id = $1 AND employee_id = $2 \
            AND violation_code = $3 AND status = 'APPROVED' \
-           AND (COALESCE(notified_at, decided_at) AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $4 AND $5",
+           AND (COALESCE(notified_at, decided_at) AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $4 AND $5 \
+           AND NOT EXISTS (SELECT 1 FROM discipline_objections o WHERE o.tenant_id = discipline_violations.tenant_id \
+                           AND o.violation_id = discipline_violations.id AND o.status = 'ACCEPTED')",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -478,10 +544,18 @@ pub async fn record(
     };
     let proposal = propose(&mut tx, &employee, &input.violation_code, &facts).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
+    // The employee's statement window (T-0142), frozen on the violation; the holiday list the
+    // objection deadline reads is seeded with the leave setup.
+    let window = tenancy::current_settings(&mut tx)
+        .await?
+        .discipline_statement_window_days;
+    let statement_due_on = deadlines::statement_due_on(today, window);
+    leave::ensure_setup(&mut tx).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
          prior_count, occurrence, penalty_kind, deduction_bp, suspension_days, daily_wage, deduction_amount, \
-         investigation_notes, warnings) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+         investigation_notes, warnings, statement_due_on, recorded_by_membership_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) \
          RETURNING id",
     )
     .bind(tenant)
@@ -498,6 +572,8 @@ pub async fn record(
     .bind(proposal.deduction_amount.halalas())
     .bind(&facts.notes)
     .bind(&proposal.warnings)
+    .bind(statement_due_on)
+    .bind(caller.principal.membership_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert violation"))?;
@@ -540,11 +616,13 @@ pub async fn record(
                 "employee_id": employee.id, "violation_code": proposal.violation_code,
                 "occurred_on": input.occurred_on, "occurrence": proposal.occurrence,
                 "penalty": proposal.penalty, "deduction_amount": proposal.deduction_amount,
-                "approval_request_id": approval.id,
+                "approval_request_id": approval.id, "statement_due_on": statement_due_on,
             })),
         },
     )
     .await?;
+    // The written notice of the charge (Art. 71) in-app: kind + ids + the statement deadline only.
+    crate::case::notify_charge(&mut tx, id, employee.id, statement_due_on).await?;
     let mut created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     hide_own_notes(&mut tx, caller, std::slice::from_mut(&mut created)).await?;
     tx.commit().await?;
@@ -557,7 +635,7 @@ pub async fn record(
 /// violations through them only if he may also record violations on himself (HR); everyone else
 /// reads his own through [`list_own`] (`/v1/me/violations`, the [`MyViolation`] view). 403
 /// otherwise (T-0131).
-async fn forbid_self_read(
+pub(crate) async fn forbid_self_read(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     employee_id: Uuid,
@@ -686,6 +764,7 @@ async fn fetch_page(
         .map(to_violation)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode violation"))?;
+    fill_deadlines(tx, &mut items).await?;
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
         items.truncate(limit);
@@ -765,10 +844,15 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Violation
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find violation"))?;
-    row.as_ref()
+    let mut found = row
+        .as_ref()
         .map(to_violation)
         .transpose()
-        .map_err(query_failed("decode violation"))
+        .map_err(query_failed("decode violation"))?;
+    if let Some(found) = found.as_mut() {
+        fill_deadlines(tx, std::slice::from_mut(found)).await?;
+    }
+    Ok(found)
 }
 
 fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
@@ -787,14 +871,35 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
     let amount: i64 = row.try_get("deduction_amount")?;
     let payroll_run_id: Option<Uuid> = row.try_get("payroll_run_id")?;
     let deducted_at = at("deducted_at")?;
+    // A row deducted before migration 0024 took its whole amount at once.
+    let deducted = if deducted_at.is_some() {
+        amount
+    } else {
+        row.try_get("deducted_total")?
+    };
+    let objection_status: Option<String> = row.try_get("objection_status")?;
+    let objection_status = objection_status
+        .as_deref()
+        .map(|s| ObjectionStatus::from_db(s).ok_or_else(|| decode("unknown objection status")))
+        .transpose()?;
+    let outcome: Option<i64> = row.try_get("outcome_amount")?;
+    let effective = outcome.map_or(amount, |o| o.min(amount));
     let deduction_status = match status {
         _ if amount == 0 => DeductionStatus::None,
         ViolationStatus::PendingApproval => DeductionStatus::Pending,
         ViolationStatus::Rejected | ViolationStatus::Cancelled => DeductionStatus::Cancelled,
         ViolationStatus::Approved if deducted_at.is_some() => DeductionStatus::Deducted,
         ViolationStatus::Approved if payroll_run_id.is_some() => DeductionStatus::InPayroll,
+        ViolationStatus::Approved if objection_status == Some(ObjectionStatus::Submitted) => {
+            DeductionStatus::OnHold
+        }
+        ViolationStatus::Approved if deducted >= effective && deducted == 0 => {
+            DeductionStatus::Cancelled
+        }
+        ViolationStatus::Approved if deducted >= effective => DeductionStatus::Deducted,
         ViolationStatus::Approved => DeductionStatus::Scheduled,
     };
+    let statement_due_on: Option<NaiveDate> = row.try_get("statement_due_on")?;
     Ok(Violation {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
@@ -812,12 +917,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         },
         daily_wage: Money::from_halalas(row.try_get("daily_wage")?),
         deduction_amount: Money::from_halalas(amount),
-        // A row deducted before migration 0024 took its whole amount at once.
-        deducted_amount: Money::from_halalas(if deducted_at.is_some() {
-            amount
-        } else {
-            row.try_get("deducted_total")?
-        }),
+        deducted_amount: Money::from_halalas(deducted),
         investigation_notes: Some(row.try_get("investigation_notes")?),
         warnings: row.try_get("warnings")?,
         status,
@@ -829,7 +929,50 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         payroll_run_id,
         deducted_at,
         created_at: Timestamp::from_datetime(created),
+        statement_due_on: statement_due_on.map(CivilDate::from_naive),
+        statement: row.try_get("statement")?,
+        statement_submitted_at: at("statement_at")?,
+        acknowledged_at: at("acknowledged_at")?,
+        // Filled by `fill_deadlines` (it reads the holiday list).
+        objection_deadline: None,
+        objection_id: row.try_get("objection_id")?,
+        objection_status,
+        effective_amount: Money::from_halalas(effective),
     })
+}
+
+/// The instant the employee was notified of an APPROVED decision (rows approved before T-0128:
+/// the decision time).
+pub(crate) fn notified_instant(v: &Violation) -> Option<DateTime<Utc>> {
+    (v.status == ViolationStatus::Approved)
+        .then(|| v.notified_at.or(v.decided_at))
+        .flatten()
+        .map(|t| t.as_datetime())
+}
+
+/// Sets `objection_deadline` of the APPROVED violations (one holiday read for the page).
+pub(crate) async fn fill_deadlines(
+    tx: &mut TenantTx,
+    violations: &mut [Violation],
+) -> Result<(), AppError> {
+    let days: Vec<NaiveDate> = violations
+        .iter()
+        .filter_map(notified_instant)
+        .map(deadlines::riyadh_day)
+        .collect();
+    let (Some(first), Some(last)) = (days.iter().min(), days.iter().max()) else {
+        return Ok(());
+    };
+    let holidays = deadlines::holidays_from(tx, *first, *last).await?;
+    for v in violations.iter_mut() {
+        v.objection_deadline = notified_instant(v).map(|at| {
+            CivilDate::from_naive(deadlines::objection_deadline(
+                deadlines::riyadh_day(at),
+                &holidays,
+            ))
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

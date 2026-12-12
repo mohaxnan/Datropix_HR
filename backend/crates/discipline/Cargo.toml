@@ -20,10 +20,14 @@ chrono = { workspace = true }
 db = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
+# Official holidays for the Art. 72 objection deadline (T-0142).
+leave = { workspace = true }
 people = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
+# The statement window setting (T-0142).
+tenancy = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
@@ -35,9 +39,7 @@ attendance = { workspace = true }
 custody = { workspace = true }
 db = { workspace = true, features = ["test-util"] }
 kernel = { workspace = true, features = ["test-util"] }
-leave = { workspace = true }
 payroll = { workspace = true }
-tenancy = { workspace = true }
 tokio = { workspace = true }
 
 [lints]
