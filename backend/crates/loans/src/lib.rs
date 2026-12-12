@@ -19,6 +19,7 @@ pub mod demo;
 #[allow(clippy::module_inception)]
 pub mod loans;
 pub mod payroll;
+pub mod reporting;
 pub mod schedule;
 pub mod settlement;
 

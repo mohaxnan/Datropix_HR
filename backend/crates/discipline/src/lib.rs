@@ -19,6 +19,7 @@
 pub mod decision;
 pub mod demo;
 pub mod payroll;
+pub mod reporting;
 pub mod rules;
 pub mod types;
 pub mod violations;
