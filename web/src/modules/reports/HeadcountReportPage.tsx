@@ -13,6 +13,7 @@ import {
   thClasses,
   usePickName,
 } from './reportsUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { useReportsTranslation } from './useReportsTranslation';
 
 /** `/reports/headcount` — employees on a day by department / entity / nationality / gender / title + monthly movement. */
@@ -33,6 +34,7 @@ export function HeadcountReportPage() {
 function Headcount({ data }: { data: HeadcountReport }) {
   const { t } = useReportsTranslation();
   const dates = useDateFormatters();
+  const monthLabel = useMonthLabel();
   const pick = usePickName();
   return (
     <>
@@ -90,7 +92,7 @@ function Headcount({ data }: { data: HeadcountReport }) {
           {data.movement.map((month) => (
             <tr key={month.month} className="border-t border-border">
               <th scope="row" className={`${thClasses} font-normal`}>
-                <bdi dir="ltr" className="tabular-nums">{month.month}</bdi>
+                {monthLabel(month.month)}
               </th>
               <td className={numClasses}>{month.hires}</td>
               <td className={numClasses}>{month.leavers}</td>

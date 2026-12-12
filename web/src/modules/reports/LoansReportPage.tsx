@@ -1,6 +1,7 @@
 import { useDateFormatters } from '@/lib/date';
 import { type LoansReport, reportsApi } from './reportsApi';
 import { DepartmentCell, EmployeeCell, ReportMeta, ReportScreen, ReportSection, ReportTable, Sar, Tiles, numClasses, tdClasses, thClasses } from './reportsUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { useReportsTranslation } from './useReportsTranslation';
 
 /** `/reports/loans` — loans and advances not yet repaid. */
@@ -21,6 +22,7 @@ export function LoansReportPage() {
 function Loans({ data }: { data: LoansReport }) {
   const { t } = useReportsTranslation();
   const dates = useDateFormatters();
+  const monthLabel = useMonthLabel();
   return (
     <>
       <ReportMeta>{t('asOf', { date: dates.civil(data.as_of) })}</ReportMeta>
@@ -81,7 +83,7 @@ function Loans({ data }: { data: LoansReport }) {
               <td className={numClasses}><Sar halalas={row.repaid} unit={false} /></td>
               <td className={`${numClasses} font-semibold`}><Sar halalas={row.outstanding} unit={false} /></td>
               <td className={tdClasses}>{t('loans.installmentsValue', { open: row.open_installments, total: row.installment_count })}</td>
-              <td className={tdClasses}>{row.next_due_month ? <bdi dir="ltr">{row.next_due_month}</bdi> : t('loans.none')}</td>
+              <td className={tdClasses}>{row.next_due_month ? monthLabel(row.next_due_month) : t('loans.none')}</td>
             </tr>
           ))}
         </ReportTable>

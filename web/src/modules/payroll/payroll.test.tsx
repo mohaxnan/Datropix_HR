@@ -164,7 +164,7 @@ describe('Payroll run', () => {
     const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL });
     await user.click(await screen.findByRole('button', { name: 'احسب المسير' }));
     expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
-    expect(screen.getByText(/لدى 1 موظف مبالغ لم تُخصم هذا الشهر بسبب الحدود النظامية/)).toBeInTheDocument();
+    expect(screen.getByText(/لدى موظف واحد مبالغ لم تُخصم هذا الشهر بسبب الحدود النظامية/)).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'رواتب الموظفين في هذا المسير (ر.س)' });
     const row = within(table).getByRole('row', { name: new RegExp(capped.full_name_ar) });
     expect(within(row).getByText(/يُرحَّل للشهر القادم/)).toHaveTextContent(

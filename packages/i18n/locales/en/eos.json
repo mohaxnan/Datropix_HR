@@ -124,7 +124,6 @@
       "charge": "Deduction (SAR)"
     },
     "noValue": "Not set",
-    "waivePlaceholder": "Empty = waive",
     "toWaive": "No deduction: a waiver reason is needed.",
     "notCharged": "Waived",
     "reason": "Reason for waiving the items not deducted ({{n}})",
