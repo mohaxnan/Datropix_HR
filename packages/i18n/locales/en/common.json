@@ -9,6 +9,12 @@
     "openMenu": "Menu",
     "close": "Close",
     "home": "Today",
+    "me": {
+      "group": "My self-service",
+      "home": "My page",
+      "payslips": "My payslips",
+      "violations": "My violations"
+    },
     "people": {
       "group": "People",
       "employees": "Employees",

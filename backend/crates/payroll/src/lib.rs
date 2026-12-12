@@ -9,7 +9,9 @@
 //! - [`runs`] — the monthly run per legal entity: DRAFT → CALCULATED → REVIEWED (sent to the
 //!   approvals engine, request type `payroll_run`) → APPROVED (a human decision, applied by the job
 //!   in [`decision`]) → LOCKED (a manual human click). One-off entries live on the run;
-//! - [`payslips`] — payslips, run totals and the comparison with the previous month;
+//! - [`payslips`] — payslips, run totals and the comparison with the previous month; the
+//!   employee's own payslips of LOCKED runs (T-0126) and the PDF download (HR: any payslip);
+//! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;
 //! - [`demo`] — synthetic demo data (local demo only).
@@ -24,6 +26,7 @@ pub mod components;
 pub mod decision;
 pub mod demo;
 pub mod gosi;
+pub mod payslip_pdf;
 pub mod payslips;
 pub mod runs;
 pub mod wps;
@@ -49,6 +52,9 @@ pub const RUN_LOCK: Permission = Permission::new("payroll.run.lock");
 pub const RUN_EXPORT: Permission = Permission::new("payroll.run.export");
 /// Manage recurring pay components and GOSI rates.
 pub const COMPONENT_MANAGE: Permission = Permission::new("payroll.component.manage");
+/// View and download one's OWN payslips of locked runs (T-0126). Held at any scope; the data is
+/// always the caller's own employee record, never anyone else's.
+pub const PAYSLIP_READ_OWN: Permission = Permission::new("payroll.payslip.read_own");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
 /// descriptions equal the catalog rows of migration 0020.
@@ -77,6 +83,16 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: COMPONENT_MANAGE,
         description: "Manage recurring pay components and GOSI rates",
         roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: PAYSLIP_READ_OWN,
+        description: "View and download one's own payslips of locked payroll runs",
+        roles: &[
+            DefaultRole::HrAdmin,
+            DefaultRole::HrOfficer,
+            DefaultRole::Manager,
+            DefaultRole::Employee,
+        ],
     },
 ];
 

@@ -74,6 +74,7 @@ dependencies = [
  "people",
  "runtime",
  "secrets",
+ "selfservice",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -1254,6 +1255,7 @@ dependencies = [
 name = "documents"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "comemo",
  "qrcode",
  "rust-widgets-font",
@@ -3268,6 +3270,7 @@ dependencies = [
  "csv",
  "db",
  "discipline",
+ "documents",
  "jobs",
  "kernel",
  "leave",
@@ -4216,6 +4219,35 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "selfservice"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "approvals",
+ "attendance",
+ "audit",
+ "chrono",
+ "custody",
+ "db",
+ "discipline",
+ "kernel",
+ "leave",
+ "letters",
+ "loans",
+ "payroll",
+ "people",
+ "secrets",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tenancy",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

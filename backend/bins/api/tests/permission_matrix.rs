@@ -34,6 +34,37 @@ const PUBLIC: [(&str, &str); 8] = [
     ("POST", "/v1/auth/logout"),
 ];
 
+/// T-0126: the self-service operations that need the CALLER to be linked to an employee with a
+/// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
+/// here). Their every-role × endpoint table, with the callers refused everywhere, is
+/// `tests/me_api.rs`.
+const SELF_LINKED: [(&str, &str); 2] = [
+    ("GET", "/v1/me/payslips/{run_id}"),
+    ("GET", "/v1/me/payslips/{run_id}/pdf"),
+];
+
+/// T-0126: `/v1/me/*` that answer for any member holding the self-service permissions, linked or
+/// not (an unlinked member gets empty answers): every default role (`selfservice.summary.read`,
+/// `payroll.payslip.read_own`, `discipline.violation.read`); the callers without a usable
+/// membership are refused.
+fn me_cases() -> Vec<Case> {
+    let case = |template: &'static str, uri: &str| Case {
+        method: "GET",
+        template,
+        uri: uri.to_owned(),
+        body: None,
+        allowed: EVERYONE,
+    };
+    vec![
+        case("/v1/me/summary", "/v1/me/summary"),
+        case("/v1/me/payslips", "/v1/me/payslips?limit=10"),
+        case(
+            "/v1/me/violations",
+            "/v1/me/violations?status=PENDING_APPROVAL",
+        ),
+    ]
+}
+
 /// Ids inside one tenant that the requests point at.
 struct Fixture {
     legal_entity_id: Uuid,
@@ -253,6 +284,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     cases.extend(letters_cases(fixture));
     cases.extend(custody_discipline_cases(fixture));
     cases.extend(today_cases(fixture));
+    cases.extend(me_cases());
     cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
     cases
@@ -518,6 +550,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/payroll/runs/{run_id}/payslips/{employee_id}",
             format!("/v1/payroll/runs/{calculated}/payslips/{employee}"),
+            None,
+            HR,
+        ),
+        // T-0126: HR downloads any payslip (the run is only calculated: DRAFT banner).
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/payslips/{employee_id}/pdf",
+            format!("/v1/payroll/runs/{calculated}/payslips/{employee}/pdf?language=EN"),
             None,
             HR,
         ),
@@ -2053,7 +2093,8 @@ fn the_matrix_lists_every_documented_operation() {
             membership_id: Uuid::nil(),
         },
     };
-    assert_covers_every_operation(&cases(&fixture), &PUBLIC);
+    let elsewhere: Vec<(&str, &str)> = PUBLIC.iter().chain(SELF_LINKED.iter()).copied().collect();
+    assert_covers_every_operation(&cases(&fixture), &elsewhere);
 }
 
 #[test]

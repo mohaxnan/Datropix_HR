@@ -124,6 +124,11 @@ tags:
       for you, a decided request, a ready letter or payslip, custody, violations, bank-account changes) and the daily
       scan (expiring documents, contract / probation ends, unacknowledged custody, approvals pending too long) at the
       company's lead days. In-app only.
+  - name: me
+    description: >-
+      Employee self-service (T-0126): the employee home summary in one call, own payslips of locked payroll runs
+      (JSON + PDF in Arabic or English) and own violations. Only ever the caller's own employee record (resolved
+      from the session, never from the request).
 paths:
   /health:
     get:
@@ -3568,6 +3573,47 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/payslips/{employee_id}/pdf:
+    get:
+      tags:
+        - payroll
+      operationId: downloadPayslipPdf
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          description: The PDF language (default `AR`).
+          required: false
+          schema:
+            type: string
+            description: The language of a payslip PDF (same codes as the letters).
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: One employee's payslip as a PDF (Arabic or English; attachment, not cached). Any calculated run; a run not locked yet prints a DRAFT banner. Audited.
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/review:
     post:
       tags:
@@ -4761,6 +4807,162 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Letter"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/payslips:
+    get:
+      tags:
+        - me
+      operationId: listMyPayslips
+      parameters:
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The caller's payslips of LOCKED payroll runs, newest month first (empty when not linked to an employee).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyPayslipPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/payslips/{run_id}:
+    get:
+      tags:
+        - me
+      operationId: getMyPayslip
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The caller's payslip of a LOCKED run. 404 when the run is unknown, not locked, or has no payslip of the caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payslip"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/payslips/{run_id}/pdf:
+    get:
+      tags:
+        - me
+      operationId: downloadMyPayslipPdf
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          description: The PDF language (default `AR`).
+          required: false
+          schema:
+            type: string
+            description: The language of a payslip PDF (same codes as the letters).
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: The caller's payslip of a LOCKED run as a PDF (Arabic or English; attachment, not cached). 404 as for the JSON payslip. Audited.
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/summary:
+    get:
+      tags:
+        - me
+      operationId: getMySummary
+      responses:
+        "200":
+          description: The caller's employee home in one call. A section is null when the caller may not read it (or is not linked to an employee).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MySummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/violations:
+    get:
+      tags:
+        - me
+      operationId: listMyViolations
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING_APPROVAL
+              - APPROVED
+              - REJECTED
+              - CANCELLED
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The caller's own violations, newest first (read-only; empty when not linked to an employee).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationPage"
         default:
           description: Any error, in the standard error format.
           content:
@@ -10739,3 +10941,160 @@ components:
         key:
           type: string
           description: Written as `{{key}}` in a template.
+    AttendanceToday:
+      type: object
+      description: The punches of today (Saudi time).
+      required:
+        - date
+        - punch_count
+        - first_in
+        - last_out
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        first_in:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: The first IN punch of the day.
+            - type: "null"
+        last_out:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: The last OUT punch of the day.
+            - type: "null"
+        punch_count:
+          type: integer
+          format: int32
+    MyPayslipItem:
+      type: object
+      description: "One of the caller's own payslips (a LOCKED run): the list row of the self-service screens."
+      required:
+        - payslip_id
+        - run_id
+        - month
+        - period_start
+        - period_end
+        - gross_amount
+        - deduction_amount
+        - net_amount
+        - locked_at
+      properties:
+        deduction_amount:
+          $ref: "#/components/schemas/Money"
+        gross_amount:
+          $ref: "#/components/schemas/Money"
+        locked_at:
+          $ref: "#/components/schemas/Timestamp"
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        net_amount:
+          $ref: "#/components/schemas/Money"
+        payslip_id:
+          type: string
+          format: uuid
+        period_end:
+          $ref: "#/components/schemas/CivilDate"
+        period_start:
+          $ref: "#/components/schemas/CivilDate"
+        run_id:
+          type: string
+          format: uuid
+    MyPayslipPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MyPayslipItem"
+          description: Newest month first.
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    MySummary:
+      type: object
+      description: |-
+        The employee home. Every section is `null` when the caller may not read it (or is not linked
+        to an employee).
+      required:
+        - employee_id
+        - employee_code
+        - full_name_ar
+        - full_name_en
+        - as_of
+        - leave_balances
+        - attendance_today
+        - pending_requests
+        - custody_open
+        - custody_unacknowledged
+        - open_violations
+        - latest_payslip
+        - recent_letters
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+          description: Today (Saudi time).
+        attendance_today:
+          oneOf:
+            - $ref: "#/components/schemas/AttendanceToday"
+            - type: "null"
+        custody_open:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: Custody items with the employee (OPEN).
+        custody_unacknowledged:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: Of those, items whose receipt is not acknowledged yet.
+        employee_code:
+          type:
+            - string
+            - "null"
+        employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The caller's employee record; null when the membership is not linked to one.
+        full_name_ar:
+          type:
+            - string
+            - "null"
+        full_name_en:
+          type:
+            - string
+            - "null"
+        latest_payslip:
+          oneOf:
+            - $ref: "#/components/schemas/MyPayslipItem"
+              description: The payslip of the latest LOCKED run.
+            - type: "null"
+        leave_balances:
+          oneOf:
+            - $ref: "#/components/schemas/BalanceList"
+            - type: "null"
+        open_violations:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: Violations waiting for the approval decision (PENDING_APPROVAL).
+        pending_requests:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: The caller's own approval requests still open (IN_APPROVAL or RETURNED to him).
+        recent_letters:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/Letter"
+          description: The latest letters (at most 5), newest first.

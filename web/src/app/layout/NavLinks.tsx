@@ -33,8 +33,11 @@ import {
   FileCogIcon,
   FilesIcon,
   BellRingIcon,
+  ReceiptTextIcon,
+  UserRoundIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useSelfServiceOnly } from '@/lib/selfService';
 import { Link, isCurrentPath } from '../router';
 
 /** One style for every navigation item: hover, current page and a visible keyboard focus ring. */
@@ -51,8 +54,40 @@ export const navItemVariants = cva(
   },
 );
 
-type NavItem = { href: string; labelKey: string; icon: LucideIcon };
+/** `exact`: current only on that very path (a parent path like `/me` would also match `/me/payslips`). */
+type NavItem = { href: string; labelKey: string; icon: LucideIcon; exact?: boolean };
 type NavGroup = { labelKey?: string; items: NavItem[] };
+
+/** The employee's own screens (T-0126): in everyone's menu, and the whole menu of a self-service-only user. */
+const SELF_SERVICE_GROUP: NavGroup = {
+  labelKey: 'nav.me.group',
+  items: [
+    { href: '/me', labelKey: 'nav.me.home', icon: UserRoundIcon, exact: true },
+    { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
+    { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
+  ],
+};
+
+/**
+ * The menu of a user whose roles all are self-service (`employee`): his home at `/` and his own
+ * screens only — no company lists or admin pages he could only open to a "denied" state.
+ */
+const SELF_SERVICE_NAV: NavGroup[] = [
+  { items: [{ href: '/', labelKey: 'nav.me.home', icon: HomeIcon }] },
+  {
+    labelKey: 'nav.me.group',
+    items: [
+      { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
+      { href: '/leave/mine', labelKey: 'nav.leave.mine', icon: TreePalmIcon },
+      { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
+      { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
+      { href: '/letters/mine', labelKey: 'nav.approvals.letters', icon: FileBadgeIcon },
+      { href: '/custody/mine', labelKey: 'nav.approvals.custody', icon: PackageCheckIcon },
+      { href: '/loans/mine', labelKey: 'nav.approvals.loans', icon: WalletIcon },
+      { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
+    ],
+  },
+];
 
 /**
  * Navigation entries, in groups. Modules add theirs here as screens arrive (one list for side nav +
@@ -61,6 +96,7 @@ type NavGroup = { labelKey?: string; items: NavItem[] };
  */
 const NAV_GROUPS: NavGroup[] = [
   { items: [{ href: '/', labelKey: 'nav.home', icon: HomeIcon }] },
+  SELF_SERVICE_GROUP,
   {
     labelKey: 'nav.people.group',
     items: [
@@ -133,9 +169,10 @@ type NavLinksProps = {
 
 export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
   const { t } = useTranslation();
+  const groups = useSelfServiceOnly() ? SELF_SERVICE_NAV : NAV_GROUPS;
   return (
     <nav aria-label={t('nav.label')} className="flex flex-col gap-4 p-2">
-      {NAV_GROUPS.map((group, index) => {
+      {groups.map((group, index) => {
         const headingId = group.labelKey ? `nav-group-${index}` : undefined;
         return (
           <div key={group.labelKey ?? index} className="flex flex-col gap-1">
@@ -146,8 +183,8 @@ export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
               </p>
             ) : null}
             <ul aria-labelledby={headingId} className="flex flex-col gap-1">
-              {group.items.map(({ href, labelKey, icon: Icon }) => {
-                const current = isCurrentPath(href, currentPath);
+              {group.items.map(({ href, labelKey, icon: Icon, exact }) => {
+                const current = exact ? currentPath.replace(/\/+$/, '') === href : isCurrentPath(href, currentPath);
                 return (
                   <li key={href}>
                     <Link

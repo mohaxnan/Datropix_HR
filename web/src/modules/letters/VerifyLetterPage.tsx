@@ -154,7 +154,8 @@ function Answer({ result, civil }: { result: LetterVerification; civil: (date: s
   }
   if (kind === 'REVOKED') {
     return (
-      <ResultBox tone="warning" icon={BanIcon} title={t('verify.revokedTitle')}>
+      // A revoked letter is simply not valid for the checker: danger tone, distinct ban icon (ux312-1).
+      <ResultBox tone="danger" icon={BanIcon} title={t('verify.revokedTitle')}>
         <p className="text-sm">{t('verify.revoked')}</p>
         {facts}
       </ResultBox>

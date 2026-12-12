@@ -1243,6 +1243,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/payslips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMyPayslips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payslips/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMyPayslip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/payslips/{run_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadMyPayslipPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMyViolations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/employees/{employee_id}/pay": {
         parameters: {
             query?: never;
@@ -1427,6 +1507,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getPayslip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payslips/{employee_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadPayslipPdf"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2434,6 +2530,14 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
             totals: components["schemas"]["AttendanceTotals"];
+        };
+        /** @description The punches of today (Saudi time). */
+        AttendanceToday: {
+            date: components["schemas"]["CivilDate"];
+            first_in: components["schemas"]["Timestamp"] | null;
+            last_out: components["schemas"]["Timestamp"] | null;
+            /** Format: int32 */
+            punch_count: number;
         };
         /** @description Totals over a range of days. */
         AttendanceTotals: {
@@ -3859,6 +3963,67 @@ export interface components {
         MyLeave: {
             /** Format: uuid */
             employee_id: string | null;
+        };
+        /** @description One of the caller's own payslips (a LOCKED run): the list row of the self-service screens. */
+        MyPayslipItem: {
+            deduction_amount: components["schemas"]["Money"];
+            gross_amount: components["schemas"]["Money"];
+            locked_at: components["schemas"]["Timestamp"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            net_amount: components["schemas"]["Money"];
+            /** Format: uuid */
+            payslip_id: string;
+            period_end: components["schemas"]["CivilDate"];
+            period_start: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            run_id: string;
+        };
+        MyPayslipPage: {
+            /** @description Newest month first. */
+            items: components["schemas"]["MyPayslipItem"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description The employee home. Every section is `null` when the caller may not read it (or is not linked
+         *     to an employee).
+         */
+        MySummary: {
+            /** @description Today (Saudi time). */
+            as_of: components["schemas"]["CivilDate"];
+            attendance_today: components["schemas"]["AttendanceToday"] | null;
+            /**
+             * Format: int32
+             * @description Custody items with the employee (OPEN).
+             */
+            custody_open: number | null;
+            /**
+             * Format: int32
+             * @description Of those, items whose receipt is not acknowledged yet.
+             */
+            custody_unacknowledged: number | null;
+            employee_code: string | null;
+            /**
+             * Format: uuid
+             * @description The caller's employee record; null when the membership is not linked to one.
+             */
+            employee_id: string | null;
+            full_name_ar: string | null;
+            full_name_en: string | null;
+            latest_payslip: components["schemas"]["MyPayslipItem"] | null;
+            leave_balances: components["schemas"]["BalanceList"] | null;
+            /**
+             * Format: int32
+             * @description Violations waiting for the approval decision (PENDING_APPROVAL).
+             */
+            open_violations: number | null;
+            /**
+             * Format: int32
+             * @description The caller's own approval requests still open (IN_APPROVAL or RETURNED to him).
+             */
+            pending_requests: number | null;
+            /** @description The latest letters (at most 5), newest first. */
+            recent_letters: components["schemas"]["Letter"][] | null;
         };
         Notification: {
             created_at: components["schemas"]["Timestamp"];
@@ -7943,6 +8108,169 @@ export interface operations {
             };
         };
     };
+    listMyPayslips: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's payslips of LOCKED payroll runs, newest month first (empty when not linked to an employee). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPayslipPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyPayslip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's payslip of a LOCKED run. 404 when the run is unknown, not locked, or has no payslip of the caller. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Payslip"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadMyPayslipPdf: {
+        parameters: {
+            query?: {
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's payslip of a LOCKED run as a PDF (Arabic or English; attachment, not cached). 404 as for the JSON payslip. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's employee home in one call. A section is null when the caller may not read it (or is not linked to an employee). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MySummary"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyViolations: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's own violations, newest first (read-only; empty when not linked to an employee). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEmployeePay: {
         parameters: {
             query?: never;
@@ -8444,6 +8772,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Payslip"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadPayslipPdf: {
+        parameters: {
+            query?: {
+                /** @description The PDF language (default `AR`). */
+                language?: "AR" | "EN";
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One employee's payslip as a PDF (Arabic or English; attachment, not cached). Any calculated run; a run not locked yet prints a DRAFT banner. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
                 };
             };
             /** @description Any error, in the standard error format. */

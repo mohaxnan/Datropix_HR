@@ -7,6 +7,7 @@ import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { createLoansDb, createLoansHandlers } from './loansHandlers';
+import { createMeDb, createMeHandlers } from './meHandlers';
 import { createNotificationsDb, createNotificationsHandlers } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers } from './payrollHandlers';
@@ -41,6 +42,9 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const people = createPeopleDb();
   const approvals = createApprovalsDb();
   const loans = createLoansDb({ people });
+  const custody = createCustodyDb({ people });
+  const discipline = createDisciplineDb({ people });
+  const letters = createLettersDb({ people });
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
@@ -70,9 +74,10 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createPayrollHandlers(createPayrollDb({ people })),
     ...createLoansHandlers(loans),
     ...createEosHandlers(createEosDb({ loans })),
-    ...createCustodyHandlers(createCustodyDb({ people })),
-    ...createDisciplineHandlers(createDisciplineDb({ people })),
-    ...createLettersHandlers(createLettersDb({ people })),
+    ...createCustodyHandlers(custody),
+    ...createDisciplineHandlers(discipline),
+    ...createLettersHandlers(letters),
+    ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
     ...createNotificationsHandlers(createNotificationsDb()),
   ];
   return createMockApiClient(handlers, { baseUrl });
