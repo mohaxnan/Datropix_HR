@@ -1,0 +1,209 @@
+import type { EosLine, ServicePeriod, Settlement, SettlementStatus, TerminationType } from './eosTypes';
+
+/**
+ * End-of-service rules (Saudi Labour Law Art. 84, 85, 87, 80) as plain functions. The SERVER is the
+ * source of truth (`backend/crates/eos/src/rules.rs`, default rules): these mirror its arithmetic
+ * for the MSW mock and the display. Integer halalas; one year = 365 days.
+ */
+
+export const DAYS_PER_YEAR = 365;
+export const FIRST_YEARS = 5;
+export const LEAVE_DAYS_PER_MONTH = 30;
+
+const DAY_MS = 86_400_000;
+const toUtc = (civil: string) => Date.parse(`${civil}T00:00:00Z`);
+
+/** Days from `start` to `end`, both counted (2024-01-01 → 2024-01-01 = 1; end before start = 0). */
+export function daysInclusive(start: string, end: string): number {
+  return Math.max(0, Math.round((toUtc(end) - toUtc(start)) / DAY_MS) + 1);
+}
+
+/** Calendar years / months / days from `start` to the day after `end` (the last day is worked). */
+export function serviceLength(start: string, end: string): ServicePeriod {
+  const from = new Date(toUtc(start));
+  const to = toUtc(end) + DAY_MS;
+  // Whole months first (a month added to the 31st ends on the month's last day), then the days left.
+  const plusMonths = (count: number) => {
+    const y = from.getUTCFullYear();
+    const m = from.getUTCMonth() + count;
+    const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return Date.UTC(y, m, Math.min(from.getUTCDate(), last));
+  };
+  const toDate = new Date(to);
+  let months = (toDate.getUTCFullYear() - from.getUTCFullYear()) * 12 + (toDate.getUTCMonth() - from.getUTCMonth());
+  if (plusMonths(months) > to) months -= 1;
+  months = Math.max(0, months);
+  const days = Math.max(0, Math.round((to - plusMonths(months)) / DAY_MS));
+  return { years: Math.floor(months / 12), months: months % 12, days };
+}
+
+/** `value × numerator / denominator`, rounded half away from zero (the backend's `mul_div`). */
+export function mulDiv(value: number, numerator: number, denominator: number): number {
+  if (denominator === 0) return 0;
+  const product = value * numerator;
+  const rounded = Math.floor((Math.abs(product) + Math.floor(Math.abs(denominator) / 2)) / Math.abs(denominator));
+  return (product >= 0) === (denominator > 0) ? rounded : -rounded;
+}
+
+/** The article the termination type falls under (display; the server applies the rules). */
+export function articleOf(type: TerminationType): 'ART_84' | 'ART_85' | 'ART_87' | 'ART_80' {
+  switch (type) {
+    case 'RESIGNATION':
+      return 'ART_85';
+    case 'FORCE_MAJEURE':
+      return 'ART_87';
+    case 'ART_80_DISMISSAL':
+      return 'ART_80';
+    default:
+      return 'ART_84';
+  }
+}
+
+/** The award fraction of the default rules: Art. 85 tiers for a resignation, none under Art. 80, else all. */
+export function fractionFor(type: TerminationType, serviceDays: number): [number, number] {
+  if (type === 'ART_80_DISMISSAL') return [0, 1];
+  if (type !== 'RESIGNATION') return [1, 1];
+  if (serviceDays >= 10 * DAYS_PER_YEAR) return [1, 1];
+  if (serviceDays >= 5 * DAYS_PER_YEAR) return [2, 3];
+  if (serviceDays >= 2 * DAYS_PER_YEAR) return [1, 3];
+  return [0, 1];
+}
+
+export interface EosFacts {
+  termination_type: TerminationType;
+  hire_date: string;
+  last_working_day: string;
+  wage: { basic: number; housing: number; other: number };
+  /** Unused annual leave in days × 100. */
+  leave_days_x100: number;
+  loan_outstanding: number;
+  loans_in_payroll?: number;
+}
+
+type Calculated = Pick<
+  Settlement,
+  | 'service_days'
+  | 'service'
+  | 'wage_base'
+  | 'full_award'
+  | 'award_fraction'
+  | 'award_amount'
+  | 'leave_days_x100'
+  | 'leave_encashment'
+  | 'loan_deduction'
+  | 'loans_in_payroll'
+  | 'net_amount'
+  | 'lines'
+  | 'warnings'
+>;
+
+/** The settlement amounts and lines, as the backend's `calculate` builds them (default rules). */
+export function calculateSettlement(facts: EosFacts): Calculated {
+  const days = daysInclusive(facts.hire_date, facts.last_working_day);
+  const wageBase = facts.wage.basic + facts.wage.housing;
+  const leaveWage = wageBase + facts.wage.other;
+  const firstDays = Math.min(days, FIRST_YEARS * DAYS_PER_YEAR);
+  const laterDays = days - firstDays;
+  const first = mulDiv(wageBase, 5_000 * firstDays, DAYS_PER_YEAR * 10_000);
+  const later = mulDiv(wageBase, 10_000 * laterDays, DAYS_PER_YEAR * 10_000);
+  const fullAward = first + later;
+  const [numerator, denominator] = fractionFor(facts.termination_type, days);
+  const award = mulDiv(fullAward, numerator, denominator);
+  const leaveX100 = Math.max(0, facts.leave_days_x100);
+  const leave = mulDiv(leaveWage, leaveX100, LEAVE_DAYS_PER_MONTH * 100);
+  const loans = Math.max(0, facts.loan_outstanding);
+  const lines: EosLine[] = [{ code: 'EOS_FIRST_PERIOD', kind: 'EARNING', amount: first, quantity: firstDays, unit: 'DAYS', rate: '5000bp' }];
+  if (laterDays > 0) lines.push({ code: 'EOS_LATER_PERIOD', kind: 'EARNING', amount: later, quantity: laterDays, unit: 'DAYS', rate: '10000bp' });
+  if (award !== fullAward) {
+    lines.push({
+      code: numerator === 0 && facts.termination_type !== 'RESIGNATION' ? 'NO_AWARD' : 'RESIGNATION_REDUCTION',
+      kind: 'DEDUCTION',
+      amount: fullAward - award,
+      quantity: null,
+      unit: null,
+      rate: `${numerator}/${denominator}`,
+    });
+  }
+  if (leave > 0) lines.push({ code: 'LEAVE_ENCASHMENT', kind: 'EARNING', amount: leave, quantity: leaveX100, unit: 'DAYS_X100', rate: null });
+  if (loans > 0) lines.push({ code: 'LOAN_OUTSTANDING', kind: 'DEDUCTION', amount: loans, quantity: null, unit: null, rate: null });
+  const net = award + leave - loans;
+  const warnings: string[] = [];
+  if ((facts.loans_in_payroll ?? 0) > 0) warnings.push('LOANS_IN_PAYROLL');
+  if (net < 0) warnings.push('NET_NEGATIVE');
+  return {
+    service_days: days,
+    service: serviceLength(facts.hire_date, facts.last_working_day),
+    wage_base: wageBase,
+    full_award: fullAward,
+    award_fraction: `${numerator}/${denominator}`,
+    award_amount: award,
+    leave_days_x100: leaveX100,
+    leave_encashment: leave,
+    loan_deduction: loans,
+    loans_in_payroll: facts.loans_in_payroll ?? 0,
+    net_amount: net,
+    lines,
+    warnings,
+  };
+}
+
+/** Days → years × 1000 (365-day years), for "5.200 years". */
+export function yearsX1000(days: number): number {
+  return Math.round((days * 1000) / DAYS_PER_YEAR);
+}
+
+/** Years × 1000 → "5.200" (3 decimals, Western digits). */
+export function formatYears(x1000: number): string {
+  return `${Math.floor(x1000 / 1000)}.${(x1000 % 1000).toString().padStart(3, '0')}`;
+}
+
+/** "2/3" → the label key: NONE, THIRD, TWO_THIRDS, FULL, or OTHER (a tenant's own rules). */
+export function fractionKey(fraction: string): 'NONE' | 'THIRD' | 'TWO_THIRDS' | 'FULL' | 'OTHER' {
+  const match = /^(\d+)\/(\d+)$/.exec(fraction);
+  if (!match) return 'OTHER';
+  const [n, d] = [Number(match[1]), Number(match[2])];
+  if (n === 0) return 'NONE';
+  if (n === d) return 'FULL';
+  if (n * 3 === d) return 'THIRD';
+  if (n * 3 === d * 2) return 'TWO_THIRDS';
+  return 'OTHER';
+}
+
+/** "5000bp" → 5000 (null when the rate is not in basis points). */
+export function rateBp(rate: string | null): number | null {
+  const match = /^(\d+)bp$/.exec(rate ?? '');
+  return match ? Number(match[1]) : null;
+}
+
+// --- the calculator form ----------------------------------------------------------------------
+
+export interface CalculatorValues {
+  employee_id: string;
+  termination_type: TerminationType | '';
+  last_working_day: string;
+  note: string;
+}
+
+export const EMPTY_CALCULATOR: CalculatorValues = { employee_id: '', termination_type: '', last_working_day: '', note: '' };
+export const NOTE_MAX = 500;
+
+export type CalculatorErrors = Partial<Record<keyof CalculatorValues, string>>;
+
+const CIVIL = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Checks before the server call; `hireDate` (when known) must not be after the last working day. */
+export function validateCalculator(values: CalculatorValues, hireDate?: string | null): CalculatorErrors {
+  const errors: CalculatorErrors = {};
+  if (!values.employee_id) errors.employee_id = 'form.required';
+  if (!values.termination_type) errors.termination_type = 'form.required';
+  if (!values.last_working_day) errors.last_working_day = 'form.required';
+  else if (!CIVIL.test(values.last_working_day)) errors.last_working_day = 'form.date';
+  else if (hireDate && values.last_working_day < hireDate) errors.last_working_day = 'calc.error.beforeHire';
+  if (values.note.length > NOTE_MAX) errors.note = 'form.tooLong';
+  return errors;
+}
+
+/** Status → what the screen offers (the server re-checks). */
+export function settlementActions(status: SettlementStatus): Array<'recalculate' | 'submit' | 'cancel'> {
+  return status === 'DRAFT' ? ['recalculate', 'submit', 'cancel'] : [];
+}

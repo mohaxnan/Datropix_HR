@@ -53,12 +53,16 @@ dependencies = [
  "audit",
  "axum",
  "chrono",
+ "custody",
  "db",
+ "discipline",
+ "eos",
  "governor",
  "http-body-util",
  "identity",
  "kernel",
  "leave",
+ "loans",
  "payroll",
  "people",
  "runtime",
@@ -797,6 +801,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "custody"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "audit",
+ "chrono",
+ "db",
+ "kernel",
+ "people",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "darling"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -916,6 +939,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "discipline"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "approvals",
+ "attendance",
+ "audit",
+ "chrono",
+ "custody",
+ "db",
+ "jobs",
+ "kernel",
+ "leave",
+ "payroll",
+ "people",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tenancy",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "displaydoc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1006,6 +1055,32 @@ dependencies = [
  "sec1",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "eos"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "approvals",
+ "attendance",
+ "audit",
+ "chrono",
+ "db",
+ "jobs",
+ "kernel",
+ "leave",
+ "loans",
+ "payroll",
+ "people",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tenancy",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -1875,6 +1950,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
+name = "loans"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "approvals",
+ "audit",
+ "chrono",
+ "db",
+ "jobs",
+ "kernel",
+ "people",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2173,9 +2269,11 @@ dependencies = [
  "chrono",
  "csv",
  "db",
+ "discipline",
  "jobs",
  "kernel",
  "leave",
+ "loans",
  "people",
  "secrets",
  "serde",
@@ -4128,9 +4226,12 @@ dependencies = [
  "approvals",
  "attendance",
  "db",
+ "discipline",
+ "eos",
  "jobs",
  "kernel",
  "leave",
+ "loans",
  "payroll",
  "people",
  "runtime",

@@ -83,6 +83,8 @@
       "documents": "Documents",
       "contract": "Contract",
       "pay": "Pay",
+      "custody": "Custody",
+      "discipline": "Violations",
       "history": "History",
       "org": "Organization"
     },

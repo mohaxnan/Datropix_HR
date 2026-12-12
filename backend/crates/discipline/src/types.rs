@@ -1,0 +1,405 @@
+//! The violation table as DATA (card T-0124): one row per violation type with the penalty of the
+//! 1st … 4th occurrence. Seeded from [`crate::rules::DEFAULT_TYPES`] the first time a company uses
+//! discipline (flagged `needs_verification`); HR adds and edits rows (a row a person saved is no
+//! longer flagged). A recorded violation freezes its penalty, so editing the table never changes
+//! the past. Nothing is deleted: a type is deactivated.
+
+use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{DateTime, Utc};
+use db::TenantTx;
+use kernel::{AppError, Timestamp};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::rules::{DEFAULT_TYPES, Penalty, table_problems};
+use crate::{
+    Discipline, RULE_MANAGE, VIOLATION_READ, conflict, ensure_setup, field_error, query_failed,
+};
+
+pub const TYPE_CREATED: Action = Action::new("discipline.violation_type.create");
+pub const TYPE_UPDATED: Action = Action::new("discipline.violation_type.update");
+
+macro_rules! type_columns {
+    () => {
+        "id, code, category, name_ar, name_en, penalties, active, needs_verification, updated_at"
+    };
+}
+
+/// One violation type of the table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ViolationType {
+    pub id: Uuid,
+    pub code: String,
+    /// The section of the regulation (WORK_HOURS, WORK_ORGANISATION, BEHAVIOUR …).
+    pub category: String,
+    pub name_ar: String,
+    pub name_en: String,
+    /// The penalty of the 1st, 2nd, 3rd and 4th (and every later) occurrence.
+    pub penalties: Vec<Penalty>,
+    pub active: bool,
+    /// Seeded from the model regulation and not yet saved by a person: verify before relying on it.
+    pub needs_verification: bool,
+    pub updated_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ViolationTypeList {
+    pub items: Vec<ViolationType>,
+}
+
+/// A new violation type.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ViolationTypeInput {
+    /// `^[a-z][a-z0-9_]{1,59}$`, unique.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^[a-z][a-z0-9_]{1,59}$"))]
+    pub code: String,
+    /// `^[A-Z][A-Z0-9_]{1,39}$`, e.g. WORK_HOURS.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{1,39}$"))]
+    pub category: String,
+    /// 1–300 characters.
+    pub name_ar: String,
+    /// 1–300 characters.
+    pub name_en: String,
+    /// Exactly 4 steps: 1st, 2nd, 3rd, 4th-and-later occurrence.
+    pub penalties: Vec<Penalty>,
+    pub active: bool,
+}
+
+impl ViolationTypeInput {
+    fn details(&self) -> ViolationTypeUpdate {
+        ViolationTypeUpdate {
+            category: self.category.clone(),
+            name_ar: self.name_ar.clone(),
+            name_en: self.name_en.clone(),
+            penalties: self.penalties.clone(),
+            active: self.active,
+        }
+    }
+}
+
+/// The editable part of a violation type (full replacement).
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ViolationTypeUpdate {
+    /// `^[A-Z][A-Z0-9_]{1,39}$`, e.g. WORK_HOURS.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z][A-Z0-9_]{1,39}$"))]
+    pub category: String,
+    /// 1–300 characters.
+    pub name_ar: String,
+    /// 1–300 characters.
+    pub name_en: String,
+    /// Exactly 4 steps: 1st, 2nd, 3rd, 4th-and-later occurrence.
+    pub penalties: Vec<Penalty>,
+    pub active: bool,
+}
+
+fn code_ok(code: &str) -> bool {
+    let mut chars = code.chars();
+    (2..=60).contains(&code.len())
+        && chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn category_ok(category: &str) -> bool {
+    let mut chars = category.chars();
+    (2..=40).contains(&category.len())
+        && chars.next().is_some_and(|c| c.is_ascii_uppercase())
+        && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn check_details(details: &ViolationTypeUpdate, problems: &mut Vec<kernel::FieldError>) {
+    if !category_ok(&details.category) {
+        problems.push(field_error("category", "INVALID_FORMAT"));
+    }
+    for (field, value) in [("name_ar", &details.name_ar), ("name_en", &details.name_en)] {
+        let length = value.trim().chars().count();
+        if length == 0 || length > 300 {
+            problems.push(field_error(field, "INVALID_LENGTH"));
+        }
+    }
+    for (field, code) in table_problems(&details.penalties) {
+        problems.push(field_error(field, code));
+    }
+}
+
+/// Seeds the default table when the company has no violation type yet (caller's transaction).
+pub(crate) async fn seed_defaults(tx: &mut TenantTx) -> Result<(), AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let any: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM discipline_violation_types WHERE tenant_id = $1)",
+    )
+    .bind(tenant)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check violation types"))?;
+    if any {
+        return Ok(());
+    }
+    for row in DEFAULT_TYPES {
+        sqlx::query(
+            "INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties) \
+             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (tenant_id, code) DO NOTHING",
+        )
+        .bind(tenant)
+        .bind(row.code)
+        .bind(row.category)
+        .bind(row.name_ar)
+        .bind(row.name_en)
+        .bind(serde_json::to_value(row.penalties).map_err(|_| AppError::internal())?)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("seed violation types"))?;
+    }
+    Ok(())
+}
+
+/// Needs `discipline.violation.read` at any scope (the regulation is published to every employee).
+/// By category, then code.
+pub async fn list(module: &Discipline, caller: &Caller<'_>) -> Result<ViolationTypeList, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, VIOLATION_READ).await?;
+    ensure_setup(&mut tx).await?;
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        type_columns!(),
+        " FROM discipline_violation_types WHERE tenant_id = $1 ORDER BY category, code"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list violation types"))?;
+    let items = rows
+        .iter()
+        .map(to_type)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode violation type"))?;
+    tx.commit().await?;
+    Ok(ViolationTypeList { items })
+}
+
+/// Needs `discipline.rule.manage` (company-wide). 409 DUPLICATE code. Audited.
+pub async fn create(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &ViolationTypeInput,
+) -> Result<ViolationType, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RULE_MANAGE).await?;
+    let mut problems = Vec::new();
+    if !code_ok(&input.code) {
+        problems.push(field_error("code", "INVALID_FORMAT"));
+    }
+    let d = &input.details();
+    check_details(d, &mut problems);
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+    ensure_setup(&mut tx).await?;
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties, active, \
+         needs_verification) VALUES ($1, $2, $3, $4, $5, $6, $7, false) \
+         ON CONFLICT (tenant_id, code) DO NOTHING RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&input.code)
+    .bind(&d.category)
+    .bind(d.name_ar.trim())
+    .bind(d.name_en.trim())
+    .bind(serde_json::to_value(&d.penalties).map_err(|_| AppError::internal())?)
+    .bind(d.active)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("insert violation type"))?;
+    let Some(id) = id else {
+        return Err(conflict(
+            "A violation type with this code already exists.",
+            "code",
+            "DUPLICATE",
+        ));
+    };
+    let created = find(&mut tx, &input.code)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: TYPE_CREATED,
+            entity_type: "discipline_violation_type",
+            entity_id: Some(id),
+            before: None,
+            after: Some(audit_view(&created)),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// Needs `discipline.rule.manage` (company-wide). 404 unknown code. The row is no longer flagged
+/// `needs_verification`. Recorded violations keep their frozen penalty. Audited.
+pub async fn update(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    code: &str,
+    input: &ViolationTypeUpdate,
+) -> Result<ViolationType, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RULE_MANAGE).await?;
+    let mut problems = Vec::new();
+    check_details(input, &mut problems);
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+    ensure_setup(&mut tx).await?;
+    let before = find(&mut tx, code).await?.ok_or_else(AppError::not_found)?;
+    sqlx::query(
+        "UPDATE discipline_violation_types SET category = $3, name_ar = $4, name_en = $5, penalties = $6, \
+         active = $7, needs_verification = false WHERE tenant_id = $1 AND code = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(code)
+    .bind(&input.category)
+    .bind(input.name_ar.trim())
+    .bind(input.name_en.trim())
+    .bind(serde_json::to_value(&input.penalties).map_err(|_| AppError::internal())?)
+    .bind(input.active)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("update violation type"))?;
+    let after = find(&mut tx, code).await?.ok_or_else(AppError::internal)?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: TYPE_UPDATED,
+            entity_type: "discipline_violation_type",
+            entity_id: Some(after.id),
+            before: Some(audit_view(&before)),
+            after: Some(audit_view(&after)),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+fn audit_view(row: &ViolationType) -> serde_json::Value {
+    json!({
+        "code": row.code, "category": row.category, "penalties": row.penalties, "active": row.active,
+        "needs_verification": row.needs_verification,
+    })
+}
+
+/// The type with this code (caller's transaction).
+pub(crate) async fn find(tx: &mut TenantTx, code: &str) -> Result<Option<ViolationType>, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        type_columns!(),
+        " FROM discipline_violation_types WHERE tenant_id = $1 AND code = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(code)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find violation type"))?;
+    row.as_ref()
+        .map(to_type)
+        .transpose()
+        .map_err(query_failed("decode violation type"))
+}
+
+fn to_type(row: &sqlx::postgres::PgRow) -> Result<ViolationType, sqlx::Error> {
+    let penalties: serde_json::Value = row.try_get("penalties")?;
+    let updated: DateTime<Utc> = row.try_get("updated_at")?;
+    Ok(ViolationType {
+        id: row.try_get("id")?,
+        code: row.try_get("code")?,
+        category: row.try_get("category")?,
+        name_ar: row.try_get("name_ar")?,
+        name_en: row.try_get("name_en")?,
+        penalties: serde_json::from_value(penalties)
+            .map_err(|_| sqlx::Error::Decode("invalid penalties".into()))?,
+        active: row.try_get("active")?,
+        needs_verification: row.try_get("needs_verification")?,
+        updated_at: Timestamp::from_datetime(updated),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_and_categories() {
+        assert!(code_ok("late_15"));
+        assert!(!code_ok("Late"));
+        assert!(!code_ok("l"));
+        assert!(!code_ok("late-15"));
+        assert!(category_ok("WORK_HOURS"));
+        assert!(!category_ok("work"));
+        for row in DEFAULT_TYPES {
+            assert!(
+                code_ok(row.code) && category_ok(row.category),
+                "{}",
+                row.code
+            );
+        }
+    }
+
+    #[test]
+    fn details_are_checked() {
+        let mut problems = Vec::new();
+        check_details(
+            &ViolationTypeUpdate {
+                category: "x".into(),
+                name_ar: " ".into(),
+                name_en: "Ok".into(),
+                penalties: vec![Penalty::warning()],
+                active: true,
+            },
+            &mut problems,
+        );
+        let fields: Vec<_> = problems.into_iter().map(|p| (p.field, p.code)).collect();
+        assert_eq!(
+            fields,
+            vec![
+                ("category".to_owned(), "INVALID_FORMAT".to_owned()),
+                ("name_ar".to_owned(), "INVALID_LENGTH".to_owned()),
+                ("penalties".to_owned(), "MUST_HAVE_4_STEPS".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn input_parses() {
+        let input: ViolationTypeInput = serde_json::from_value(json!({
+            "code": "late_x", "category": "WORK_HOURS", "name_ar": "أ", "name_en": "A", "active": true,
+            "penalties": [{"kind": "WRITTEN_WARNING"}, {"kind": "DEDUCTION", "deduction_bp": 500},
+                          {"kind": "SUSPENSION", "suspension_days": 1}, {"kind": "DISMISSAL_WITH_AWARD"}]
+        }))
+        .unwrap();
+        assert_eq!(input.details().penalties.len(), 4);
+    }
+}
