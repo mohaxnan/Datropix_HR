@@ -373,9 +373,12 @@ describe('alert settings', () => {
   it('is read-only with read permission alone', async () => {
     const { client } = mockApi();
     renderScreen(<AlertSettingsPage />, { client, permissions: grantedPermissions([PERMISSION.settingsRead]) });
-    expect(await screen.findByText('لديك صلاحية العرض فقط.')).toBeInTheDocument();
+    // HR reads; only platform.settings.update (the owner) changes: no Save that would end in a 403.
+    expect(await screen.findByText('لديك صلاحية العرض فقط؛ يغيّر هذه الإعدادات مالك الشركة.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^عدد الأيام رقم 1/)).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'قرب نهاية العقود' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'حفظ الإعدادات' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'إضافة موعد تنبيه' })).toBeNull();
   });
 
   it('validates, then saves lead days and waits', async () => {
@@ -383,6 +386,9 @@ describe('alert settings', () => {
     const { user } = renderScreen(<AlertSettingsPage />, { client, permissions: HR });
     const first = await screen.findByLabelText(/^عدد الأيام رقم 1/);
     expect(first).toHaveValue('60');
+    // With platform.settings.update (owner): editable, no read-only line.
+    expect(first).toBeEnabled();
+    expect(screen.queryByText(/مالك الشركة/)).toBeNull();
     await user.clear(screen.getByLabelText(/^عدد الأيام رقم 2/));
     await user.type(screen.getByLabelText(/^عدد الأيام رقم 2/), '60');
     await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));

@@ -80,6 +80,8 @@ RTL, Arabic plural forms. Main bundle must stay ≤ 500 kB (was 494.6): new page
   with the reason "مفعّل دائمًا: … لحماية الرواتب من التحويل الاحتيالي" (aria-describedby). Mock mirrors the
   server (422 NOT_SWITCHABLE / INVALID_VALUE). Unknown kinds from a newer server are dropped from the draft.
 - Bell hidden on 403 (`alerts.notification.read_own` missing): `useUnreadCount` → `'forbidden'`.
+- `/admin/alerts` follows the permission: without `platform.settings.update` all inputs + switches disabled, no
+  Save / add / remove, one line "لديك صلاحية العرض فقط؛ يغيّر هذه الإعدادات مالك الشركة."; tests for both cases.
 - Tests: notifications + me + discipline 52/52, `packages/i18n` 26/26, typecheck + eslint clean.
 - `npm run build`: largest chunk `index` **499.3 kB ≤ 500 kB** (main itself grew with T-0126/T-0131; headroom is
   now 0.7 kB — next shell addition must move something lazy).
