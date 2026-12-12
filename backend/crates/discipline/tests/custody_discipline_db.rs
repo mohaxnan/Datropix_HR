@@ -516,6 +516,39 @@ async fn custody_end_to_end() {
     assert_eq!(error.code, ErrorCode::NotFound);
 }
 
+/// Sets when the employee was notified of an approved penalty (Riyadh noon of `on`), and its
+/// decision time — the Art. 68 window starts at the notification, else at the decision.
+async fn notified(w: &World, id: Uuid, on: Option<&str>, decided: &str) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE discipline_violations SET notified_at = ($2::text::date + time '12:00') AT TIME ZONE 'Asia/Riyadh', \
+         decided_at = ($3::text::date + time '12:00') AT TIME ZONE 'Asia/Riyadh' WHERE id = $1",
+    )
+    .bind(id)
+    .bind(on)
+    .bind(decided)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The occurrence the table proposes for a `late_15_no_impact` of the senior on `occurred`.
+async fn senior_late_occurrence(w: &World, occurred: CivilDate) -> i32 {
+    discipline::violations::preview(
+        &w.discipline,
+        &caller(&w.hr),
+        &PenaltyPreviewInput {
+            employee_id: w.senior,
+            violation_code: "late_15_no_impact".into(),
+            occurred_on: occurred,
+        },
+    )
+    .await
+    .unwrap()
+    .occurrence
+}
+
 fn violation(employee: Uuid, code: &str, occurred: CivilDate) -> ViolationInput {
     ViolationInput {
         employee_id: employee,
@@ -583,6 +616,37 @@ async fn discipline_end_to_end() {
     .unwrap();
     assert_eq!(first.status, ViolationStatus::PendingApproval);
     assert_eq!(first.deduction_status, DeductionStatus::None);
+    // Labour Law Art. 68 (T-0128): a pending penalty was never notified, so it is no repeat yet.
+    let pending_preview = discipline::violations::preview(
+        &w.discipline,
+        &hr,
+        &PenaltyPreviewInput {
+            employee_id: w.senior,
+            violation_code: "late_15_no_impact".into(),
+            occurred_on: day(2026, 12, 1),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (pending_preview.prior_count, pending_preview.occurrence),
+        (0, 1)
+    );
+    decide_all(
+        engine,
+        &w,
+        first.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.hr, &w.hr2, &w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let approved = discipline::violations::get(&w.discipline, &hr, first.id)
+        .await
+        .unwrap();
+    assert!(approved.notified_at.is_some());
+    // Notified on 22 November (the decision job stamps the real time; pin it).
+    notified(&w, first.id, Some("2026-11-22"), "2026-11-22").await;
     let second = discipline::violations::record(
         &w.discipline,
         &hr,
@@ -597,25 +661,47 @@ async fn discipline_end_to_end() {
     assert_eq!(second.daily_wage.halalas(), 33_333);
     assert_eq!(second.deduction_amount.halalas(), 1_667);
     assert_eq!(second.deduction_status, DeductionStatus::Pending);
-    // More than 180 days before: a fresh 1st occurrence (the later ones are not "earlier").
-    let old = discipline::violations::record(
+    // Labour Law Art. 69 (T-0128): discovered more than 30 days ago (today is 11 December) → 422.
+    let error = discipline::violations::record(
         &w.discipline,
         &hr,
         &meta(),
         &ViolationInput {
-            discovered_on: Some(day(2026, 5, 3)),
-            ..violation(w.senior, "late_15_no_impact", day(2026, 5, 1))
+            discovered_on: Some(day(2026, 11, 10)),
+            ..violation(w.senior, "late_15_no_impact", day(2026, 11, 1))
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(
+        (
+            error.details[0].field.as_str(),
+            error.details[0].code.as_str()
+        ),
+        ("discovered_on", "DISCOVERED_OVER_30_DAYS_AGO")
+    );
+    // Exactly 30 days ago is still allowed.
+    let at_limit = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &ViolationInput {
+            discovered_on: Some(day(2026, 11, 11)),
+            ..violation(w.senior, "late_30_no_impact", day(2026, 11, 1))
         },
     )
     .await
     .unwrap();
-    assert_eq!((old.prior_count, old.occurrence), (0, 1));
+    assert_eq!(at_limit.occurrence, 1);
     assert!(
-        old.warnings
-            .contains(&"DISCOVERED_OVER_30_DAYS_AGO".to_owned())
+        at_limit
+            .warnings
+            .iter()
+            .all(|w| w != "DISCOVERED_OVER_30_DAYS_AGO")
     );
-    // A third one in December: the November and December ones count (the May one is outside the
-    // window), so the 3rd step.
+    // A third one in December while the second is still PENDING: only the notified (approved)
+    // first one counts → the 2nd step again, not the 3rd.
     let third = discipline::violations::record(
         &w.discipline,
         &hr,
@@ -624,9 +710,22 @@ async fn discipline_end_to_end() {
     )
     .await
     .unwrap();
-    assert_eq!((third.prior_count, third.occurrence), (2, 3));
-    assert_eq!(third.deduction_amount.halalas(), 3_333);
-    // Absence of the junior: two days of a 8 000 SAR basic.
+    assert_eq!((third.prior_count, third.occurrence), (1, 2));
+    assert_eq!(third.deduction_amount.halalas(), 1_667);
+    // The 180 days run from the notification: notified 13 June is 181 days before 11 December
+    // (outside), 14 June is 180 days (inside).
+    notified(&w, first.id, Some("2026-06-13"), "2026-06-13").await;
+    assert_eq!(senior_late_occurrence(&w, day(2026, 12, 11)).await, 1);
+    notified(&w, first.id, Some("2026-06-14"), "2026-06-13").await;
+    assert_eq!(senior_late_occurrence(&w, day(2026, 12, 11)).await, 2);
+    // Without a notification time the decision time counts.
+    notified(&w, first.id, None, "2026-11-22").await;
+    assert_eq!(senior_late_occurrence(&w, day(2026, 12, 11)).await, 2);
+    // Notified only after the new violation: no repeat.
+    notified(&w, first.id, Some("2026-12-11"), "2026-11-22").await;
+    assert_eq!(senior_late_occurrence(&w, day(2026, 12, 10)).await, 1);
+    notified(&w, first.id, Some("2026-11-22"), "2026-11-22").await;
+    // Absence of the junior (Annex 1 row 11, T-0128): half a day of a 8 000 SAR basic.
     let absence = discipline::violations::record(
         &w.discipline,
         &hr,
@@ -635,7 +734,8 @@ async fn discipline_end_to_end() {
     )
     .await
     .unwrap();
-    assert_eq!(absence.deduction_amount.halalas(), 53_333);
+    assert_eq!(absence.penalty, Penalty::deduction(5_000));
+    assert_eq!(absence.deduction_amount.halalas(), 13_333);
 
     // Validation and permissions.
     let error = discipline::violations::record(
@@ -698,17 +798,15 @@ async fn discipline_end_to_end() {
     .unwrap();
     assert_eq!(mine.items.len(), 4);
 
-    // --- approvals: approve two, reject the absence -----------------------------------------------
-    for v in [&first, &second] {
-        decide_all(
-            engine,
-            &w,
-            v.approval_request_id.unwrap(),
-            Decision::Approve,
-            &[&w.hr, &w.hr2, &w.owner],
-        )
-        .await;
-    }
+    // --- approvals: approve the second (the first is approved above), reject the absence ----------
+    decide_all(
+        engine,
+        &w,
+        second.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.hr, &w.hr2, &w.owner],
+    )
+    .await;
     decide_all(
         engine,
         &w,

@@ -23,6 +23,11 @@
 - Bash in this session blocks `cd … &&` chains and env-var prefixes; the `-wt` worktree path is outside the allowed
   dirs → worktree moved to `.claude/worktrees/backend-t0126`.
 
+## Fix round 1 (CI `rust` red on PR #323)
+- Root cause: `payroll::payslips::list_own` selected `r.month`; `payroll_runs` has no such column → SQL error →
+  AppError Internal (tests `own_payslips_are_locked_runs_of_the_caller_only`, `the_home_summary`). Month now derived
+  from `period_start` in Rust. Tests unchanged. Migration renumbered 0025 → 0026 (#322 T-0128 takes 0025).
+
 ## HANDOFF
 - PR for T-0126 (not merged). Reviewers: claude-qa (fast lane), claude-db (0025 catalog rows + AREA row).
 - Read the CI DB results first. If 0025 is taken on main by then, renumber (file + AREA row + card + selfservice doc).

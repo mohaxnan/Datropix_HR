@@ -166,12 +166,12 @@ pub fn layout_inputs(
         .iter()
         .map(|c| {
             let reason = match (c.reason, ar) {
-                (CarryReason::Art66MonthlyPenaltyCap, true) => "حد الجزاءات الشهري (المادة 66)",
-                (CarryReason::Art66MonthlyPenaltyCap, false) => {
-                    "monthly penalty cap (Labour Law Art. 66)"
+                (CarryReason::Art70MonthlyPenaltyCap, true) => "حد الجزاءات الشهري (المادة 70)",
+                (CarryReason::Art70MonthlyPenaltyCap, false) => {
+                    "monthly penalty cap (Labour Law Art. 70)"
                 }
-                (CarryReason::Art92HalfWageCap, true) => "حد نصف الأجر (المادة 92)",
-                (CarryReason::Art92HalfWageCap, false) => "half-wage cap (Labour Law Art. 92)",
+                (CarryReason::Art93HalfWageCap, true) => "حد نصف الأجر (المادة 93)",
+                (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
             };
             let label = line_label(&c.code, language);
             if ar {
@@ -363,7 +363,7 @@ mod tests {
                 carried_forward: vec![CarriedLine {
                     code: "LOAN_INSTALLMENT".to_owned(),
                     amount: 25_000,
-                    reason: CarryReason::Art92HalfWageCap,
+                    reason: CarryReason::Art93HalfWageCap,
                 }],
             },
             warnings: vec![],

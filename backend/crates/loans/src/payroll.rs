@@ -2,7 +2,7 @@
 //! architecture/module-boundaries.md), always in the caller's tenant transaction:
 //! - [`hold_for_run`] — while a run is calculated: release what this run held before, then hold
 //!   the SCHEDULED installments of ACTIVE loans due in or before the run's month that no other
-//!   run holds, within the employee's Labour Law Art. 92 budget payroll passes in (T-0125: the
+//!   run holds, within the employee's Labour Law Art. 93 budget payroll passes in (T-0125: the
 //!   deductions of a month stay ≤ half the wage; an installment that does not fit waits for the
 //!   next run), and return the deduction lines per employee;
 //! - [`confirm_run`] — when the run is locked: its held installments become DEDUCTED and loans
@@ -29,7 +29,7 @@ pub type Deduction = (String, i64);
 pub struct Held {
     /// Deducted by this run: one line per kind, summed.
     pub lines: Vec<Deduction>,
-    /// Due but left for a later run (Labour Law Art. 92 budget): one line per kind, summed.
+    /// Due but left for a later run (Labour Law Art. 93 budget): one line per kind, summed.
     pub carried: Vec<Deduction>,
 }
 
@@ -69,7 +69,7 @@ pub fn allocate(due: &[(Uuid, &'static str, i64)], budget: i64) -> (Vec<Uuid>, H
 }
 
 /// Holds the due installments of the employees in `budgets` for `run_id` (month starting
-/// `month_start`), each employee within his Art. 92 budget (halalas; T-0125), and returns what is
+/// `month_start`), each employee within his Art. 93 budget (halalas; T-0125), and returns what is
 /// held / carried per employee.
 pub async fn hold_for_run(
     tx: &mut TenantTx,

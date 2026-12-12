@@ -1,20 +1,22 @@
 //! The pure rules (card T-0124): a penalty step and its validation, the repeat count → occurrence,
 //! the money a penalty takes, and the default violation table seeded on first use.
 //!
-//! The defaults follow the published model work regulation (اللائحة النموذجية لتنظيم العمل) as far as
-//! this card could reproduce it; every seeded type carries `needs_verification` until a person saves
-//! it — verify with counsel before production use (hardening backlog).
+//! The defaults follow the published model work regulation (اللائحة النموذجية لتنظيم العمل), Annex 1
+//! of the Implementing Regulation; the WORK_HOURS rows were compared with its part 1 schedule by
+//! T-0127 and corrected by T-0128. Every seeded type still carries `needs_verification` until a
+//! person saves it — counsel signs off before production use (T-0003); the WORK_ORGANISATION and
+//! BEHAVIOUR rows are not verified at all yet (T-0116 L127-6).
 
 use serde::{Deserialize, Serialize};
 
-/// A repeat counts when the earlier violation of the same type occurred at most this many days
-/// before (the regulation's 180-day rule).
+/// Labour Law Art. 68: a penalty may be increased for a repeat only while fewer than this many
+/// days have passed since the worker was notified of the previous penalty.
 pub const LOOKBACK_DAYS: i64 = 180;
 /// The 4th penalty applies to the 4th and every later occurrence.
 pub const STEPS: usize = 4;
-/// One violation may cost at most 5 days' wage (Labour Law Art. 66).
+/// One violation may cost at most 5 days' wage (Labour Law Art. 70).
 pub const MAX_DEDUCTION_BP: i32 = 50_000;
-/// Suspension without pay: at most 5 days (Labour Law Art. 66).
+/// Suspension without pay: at most 5 days (Labour Law Art. 70).
 pub const MAX_SUSPENSION_DAYS: i32 = 5;
 /// The daily wage is the monthly basic salary / 30.
 pub const DAYS_PER_MONTH: i64 = 30;
@@ -33,6 +35,11 @@ pub enum PenaltyKind {
     DismissalWithAward,
     /// فصل من الخدمة دون مكافأة (Labour Law Art. 80).
     DismissalWithoutAward,
+    /// الحرمان من العلاوة الدورية أو تأجيلها مدة لا تزيد على سنة (Labour Law Art. 66). No money is
+    /// deducted: HR applies it to the next raise.
+    WithholdRaise,
+    /// تأجيل الترقية مدة لا تزيد على سنة (Labour Law Art. 66). No money is deducted.
+    DeferPromotion,
 }
 
 impl PenaltyKind {
@@ -43,6 +50,8 @@ impl PenaltyKind {
             PenaltyKind::Suspension => "SUSPENSION",
             PenaltyKind::DismissalWithAward => "DISMISSAL_WITH_AWARD",
             PenaltyKind::DismissalWithoutAward => "DISMISSAL_WITHOUT_AWARD",
+            PenaltyKind::WithholdRaise => "WITHHOLD_RAISE",
+            PenaltyKind::DeferPromotion => "DEFER_PROMOTION",
         }
     }
 
@@ -53,6 +62,8 @@ impl PenaltyKind {
             "SUSPENSION" => PenaltyKind::Suspension,
             "DISMISSAL_WITH_AWARD" => PenaltyKind::DismissalWithAward,
             "DISMISSAL_WITHOUT_AWARD" => PenaltyKind::DismissalWithoutAward,
+            "WITHHOLD_RAISE" => PenaltyKind::WithholdRaise,
+            "DEFER_PROMOTION" => PenaltyKind::DeferPromotion,
             _ => return None,
         })
     }
@@ -114,6 +125,14 @@ impl Penalty {
             kind: PenaltyKind::Suspension,
             deduction_bp: None,
             suspension_days: Some(days),
+        }
+    }
+
+    pub const fn defer_promotion() -> Self {
+        Penalty {
+            kind: PenaltyKind::DeferPromotion,
+            deduction_bp: None,
+            suspension_days: None,
         }
     }
 
@@ -239,7 +258,8 @@ pub const DEFAULT_TYPES: &[DefaultType] = &[
         category: "WORK_HOURS",
         name_ar: "التأخر عن مواعيد الحضور للعمل لغاية 15 دقيقة دون إذن أو عذر مقبول إذا ترتب على ذلك تعطيل عمال آخرين",
         name_en: "Late arrival up to 15 minutes without permission or acceptable excuse, other workers held up",
-        penalties: [d(500), d(1_000), d(1_500), d(2_000)],
+        // Annex 1 part 1 row 2 (T-0128).
+        penalties: [Penalty::warning(), d(1_500), d(2_500), d(5_000)],
     },
     DefaultType {
         code: "late_30_no_impact",
@@ -255,26 +275,117 @@ pub const DEFAULT_TYPES: &[DefaultType] = &[
         name_en: "Late arrival of 15 to 30 minutes without permission or acceptable excuse, other workers held up",
         penalties: [d(2_500), d(5_000), d(7_500), d(10_000)],
     },
+    // Rows 5 and 6 of Annex 1 part 1 were one row (`late_60`) before T-0128.
     DefaultType {
-        code: "late_60",
+        code: "late_60_no_impact",
         category: "WORK_HOURS",
-        name_ar: "التأخر عن مواعيد الحضور للعمل أكثر من 30 دقيقة لغاية ساعة دون إذن أو عذر مقبول",
-        name_en: "Late arrival of 30 to 60 minutes without permission or acceptable excuse",
+        name_ar: "التأخر عن مواعيد الحضور للعمل أكثر من 30 دقيقة لغاية ساعة دون إذن أو عذر مقبول إذا لم يترتب على ذلك تعطيل عمال آخرين",
+        name_en: "Late arrival of 30 to 60 minutes without permission or acceptable excuse, no other workers held up",
         penalties: [d(2_500), d(5_000), d(7_500), d(10_000)],
+    },
+    DefaultType {
+        code: "late_60_impact",
+        category: "WORK_HOURS",
+        name_ar: "التأخر عن مواعيد الحضور للعمل أكثر من 30 دقيقة لغاية ساعة دون إذن أو عذر مقبول إذا ترتب على ذلك تعطيل عمال آخرين (يحسم أجر دقائق التأخير أيضاً)",
+        name_en: "Late arrival of 30 to 60 minutes without permission or acceptable excuse, other workers held up (the late minutes are unpaid as well)",
+        penalties: [d(3_000), d(5_000), d(10_000), d(20_000)],
+    },
+    DefaultType {
+        code: "late_over_60",
+        category: "WORK_HOURS",
+        name_ar: "التأخر عن مواعيد الحضور للعمل أكثر من ساعة دون إذن أو عذر مقبول (يحسم أجر ساعات التأخير أيضاً)",
+        name_en: "Late arrival of more than an hour without permission or acceptable excuse (the late time is unpaid as well)",
+        penalties: [Penalty::warning(), d(10_000), d(20_000), d(30_000)],
     },
     DefaultType {
         code: "early_leave_15",
         category: "WORK_HOURS",
-        name_ar: "ترك العمل أو الانصراف قبل الميعاد دون إذن أو عذر مقبول بما لا يتجاوز 15 دقيقة",
-        name_en: "Leaving work up to 15 minutes early without permission or acceptable excuse",
-        penalties: [Penalty::warning(), d(1_000), d(2_500), d(5_000)],
+        name_ar: "ترك العمل أو الانصراف قبل الميعاد دون إذن أو عذر مقبول بما لا يتجاوز 15 دقيقة (يحسم أجر مدة ترك العمل أيضاً)",
+        name_en: "Leaving work up to 15 minutes early without permission or acceptable excuse (the time left is unpaid as well)",
+        // Annex 1 part 1 row 8: the 4th step is one day (T-0128).
+        penalties: [Penalty::warning(), d(1_000), d(2_500), d(10_000)],
+    },
+    DefaultType {
+        code: "early_leave_over_15",
+        category: "WORK_HOURS",
+        name_ar: "ترك العمل أو الانصراف قبل الميعاد دون إذن أو عذر مقبول بما يتجاوز 15 دقيقة (يحسم أجر مدة ترك العمل أيضاً)",
+        name_en: "Leaving work more than 15 minutes early without permission or acceptable excuse (the time left is unpaid as well)",
+        penalties: [d(1_000), d(2_500), d(5_000), d(10_000)],
+    },
+    DefaultType {
+        code: "stay_after_hours",
+        category: "WORK_HOURS",
+        name_ar: "البقاء في أماكن العمل أو العودة إليها بعد انتهاء مواعيد العمل دون إذن مسبق",
+        name_en: "Staying at or returning to the workplace after working hours without prior permission",
+        penalties: [Penalty::warning(), d(1_000), d(2_500), d(10_000)],
     },
     DefaultType {
         code: "absence_day",
         category: "WORK_HOURS",
         name_ar: "الغياب دون إذن كتابي أو عذر مقبول لمدة يوم (يحسم أجر يوم الغياب أيضاً)",
         name_en: "One day of absence without written permission or acceptable excuse (the day itself is unpaid as well)",
-        penalties: [d(20_000), d(30_000), d(40_000), Penalty::dismissal(true)],
+        // Annex 1 part 1 row 11 (T-0128): no dismissal step.
+        penalties: [d(5_000), d(10_000), d(20_000), d(30_000)],
+    },
+    DefaultType {
+        code: "absence_2_6_days",
+        category: "WORK_HOURS",
+        name_ar: "الغياب المتصل دون إذن كتابي أو عذر مقبول من يومين إلى ستة أيام (يحسم أجر مدة الغياب أيضاً)",
+        name_en: "Continuous absence of 2 to 6 days without written permission or acceptable excuse (the days are unpaid as well)",
+        // 4th: defer promotion or withhold the raise once; HR may switch the step to WITHHOLD_RAISE.
+        penalties: [d(20_000), d(30_000), d(40_000), Penalty::defer_promotion()],
+    },
+    DefaultType {
+        code: "absence_7_10_days",
+        category: "WORK_HOURS",
+        name_ar: "الغياب المتصل دون إذن كتابي أو عذر مقبول من سبعة أيام إلى عشرة أيام (يحسم أجر مدة الغياب أيضاً)",
+        name_en: "Continuous absence of 7 to 10 days without written permission or acceptable excuse (the days are unpaid as well)",
+        // 4th: dismissal with award when the total absence is at most 30 days.
+        penalties: [
+            d(40_000),
+            d(50_000),
+            Penalty::defer_promotion(),
+            Penalty::dismissal(true),
+        ],
+    },
+    DefaultType {
+        code: "absence_11_14_days",
+        category: "WORK_HOURS",
+        name_ar: "الغياب المتصل دون إذن كتابي أو عذر مقبول من أحد عشر يوماً إلى أربعة عشر يوماً (يحسم أجر مدة الغياب أيضاً)",
+        name_en: "Continuous absence of 11 to 14 days without written permission or acceptable excuse (the days are unpaid as well)",
+        // 1st: 5 days plus a written dismissal warning; then dismissal (Labour Law Art. 80).
+        penalties: [
+            d(50_000),
+            Penalty::dismissal(false),
+            Penalty::dismissal(false),
+            Penalty::dismissal(false),
+        ],
+    },
+    DefaultType {
+        code: "absence_over_15_days",
+        category: "WORK_HOURS",
+        name_ar: "الانقطاع عن العمل دون سبب مشروع مدة تزيد على خمسة عشر يوماً متصلة (بعد إنذار كتابي عند الغياب عشرة أيام)",
+        name_en: "Absence without a lawful reason for more than 15 consecutive days (after a written warning at 10 days)",
+        // Labour Law Art. 80: dismissal without award.
+        penalties: [
+            Penalty::dismissal(false),
+            Penalty::dismissal(false),
+            Penalty::dismissal(false),
+            Penalty::dismissal(false),
+        ],
+    },
+    DefaultType {
+        code: "absence_intermittent_over_30_days",
+        category: "WORK_HOURS",
+        name_ar: "الانقطاع عن العمل دون سبب مشروع أكثر من ثلاثين يوماً متقطعة خلال السنة العقدية (بعد إنذار كتابي عند الغياب عشرين يوماً)",
+        name_en: "Absence without a lawful reason for more than 30 intermittent days in a contract year (after a written warning at 20 days)",
+        // Labour Law Art. 80: dismissal without award.
+        penalties: [
+            Penalty::dismissal(false),
+            Penalty::dismissal(false),
+            Penalty::dismissal(false),
+            Penalty::dismissal(false),
+        ],
     },
     DefaultType {
         code: "smoking_prohibited_area",
@@ -326,6 +437,89 @@ mod tests {
             assert!(table_problems(&row.penalties).is_empty(), "{}", row.code);
             assert!(row.code.len() <= 60 && row.category.len() <= 40);
             assert!(row.name_ar.chars().count() <= 300 && row.name_en.chars().count() <= 300);
+        }
+    }
+
+    fn row(code: &str) -> [Penalty; 4] {
+        DEFAULT_TYPES
+            .iter()
+            .find(|r| r.code == code)
+            .unwrap_or_else(|| panic!("missing {code}"))
+            .penalties
+    }
+
+    #[test]
+    fn the_work_hours_rows_follow_annex_1_part_1() {
+        // T-0127 / T-0128: the 4 corrected rows.
+        assert_eq!(
+            row("late_15_impact"),
+            [Penalty::warning(), d(1_500), d(2_500), d(5_000)]
+        );
+        assert_eq!(
+            row("late_60_impact"),
+            [d(3_000), d(5_000), d(10_000), d(20_000)]
+        );
+        assert_eq!(
+            row("early_leave_15"),
+            [Penalty::warning(), d(1_000), d(2_500), d(10_000)]
+        );
+        assert_eq!(
+            row("absence_day"),
+            [d(5_000), d(10_000), d(20_000), d(30_000)]
+        );
+        // The rows that were missing (official rows 6, 7, 9, 10, 12–16).
+        for code in [
+            "late_60_impact",
+            "late_over_60",
+            "early_leave_over_15",
+            "stay_after_hours",
+            "absence_2_6_days",
+            "absence_7_10_days",
+            "absence_11_14_days",
+            "absence_over_15_days",
+            "absence_intermittent_over_30_days",
+        ] {
+            assert_eq!(
+                DEFAULT_TYPES
+                    .iter()
+                    .find(|r| r.code == code)
+                    .map(|r| r.category),
+                Some("WORK_HOURS"),
+                "{code}"
+            );
+        }
+        assert!(DEFAULT_TYPES.iter().all(|r| r.code != "late_60"));
+        assert_eq!(row("absence_2_6_days")[3].kind, PenaltyKind::DeferPromotion);
+        assert_eq!(
+            row("absence_over_15_days")[0].kind,
+            PenaltyKind::DismissalWithoutAward
+        );
+        // The 3 rows of parts 2–3 stay (unverified, T-0116 L127-6).
+        for code in [
+            "smoking_prohibited_area",
+            "misuse_company_equipment",
+            "assault_colleague",
+        ] {
+            row(code);
+        }
+        // 16 rows of part 1 + the 3 unverified rows.
+        assert_eq!(DEFAULT_TYPES.len(), 19);
+    }
+
+    #[test]
+    fn raise_and_promotion_penalties_take_no_money() {
+        let raise = Penalty {
+            kind: PenaltyKind::WithholdRaise,
+            deduction_bp: None,
+            suspension_days: None,
+        };
+        assert!(raise.problems().is_empty());
+        assert!(Penalty::defer_promotion().problems().is_empty());
+        assert_eq!(raise.amount(500_000), 0);
+        assert_eq!(Penalty::defer_promotion().amount(500_000), 0);
+        assert!(!PenaltyKind::DeferPromotion.is_dismissal());
+        for kind in [PenaltyKind::WithholdRaise, PenaltyKind::DeferPromotion] {
+            assert_eq!(PenaltyKind::from_db(kind.db_value()), Some(kind));
         }
     }
 

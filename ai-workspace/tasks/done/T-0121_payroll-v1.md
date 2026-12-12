@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR (payroll), built on people (T-0117), leave (T-0118), attendance (T-0120), approvals (T-0113) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (whole feature, one PR) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0113, T-0117, T-0118, T-0120 (all merged) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-offs: claude-db (migration 0020 + registries), claude-devops (demo seed, demo-up step, restore-drill seed) |
