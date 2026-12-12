@@ -29,14 +29,18 @@
     "deductionDays": "خصم أجر {{days}} يوم",
     "suspension": "إيقاف عن العمل {{days}} يوم بدون أجر",
     "DISMISSAL_WITH_AWARD": "فصل من الخدمة مع المكافأة",
-    "DISMISSAL_WITHOUT_AWARD": "فصل من الخدمة دون مكافأة"
+    "DISMISSAL_WITHOUT_AWARD": "فصل من الخدمة دون مكافأة",
+    "WITHHOLD_RAISE": "الحرمان من العلاوة الدورية أو تأجيلها مدة لا تزيد على سنة",
+    "DEFER_PROMOTION": "تأجيل الترقية مدة لا تزيد على سنة"
   },
   "penaltyKind": {
     "WRITTEN_WARNING": "إنذار كتابي",
     "DEDUCTION": "خصم من الأجر",
     "SUSPENSION": "إيقاف بدون أجر",
     "DISMISSAL_WITH_AWARD": "فصل مع المكافأة",
-    "DISMISSAL_WITHOUT_AWARD": "فصل دون مكافأة"
+    "DISMISSAL_WITHOUT_AWARD": "فصل دون مكافأة",
+    "WITHHOLD_RAISE": "حرمان من العلاوة",
+    "DEFER_PROMOTION": "تأجيل الترقية"
   },
   "occurrence": {
     "1": "المرة الأولى",

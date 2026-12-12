@@ -1,8 +1,8 @@
 //! T-0125 legal caps on payroll deductions against a real PostgreSQL (TestDb), end to end:
-//! - Labour Law Art. 66: the disciplinary DEDUCTION penalties of one month stay ≤ 5 days' wage
+//! - Labour Law Art. 70: the disciplinary DEDUCTION penalties of one month stay ≤ 5 days' wage
 //!   (basic / 30 × 5); the rest of a penalty carries to the next run (partly deducted penalty);
 //!   SUSPENSION money has its own cap;
-//! - Art. 92: loan installments + penalties stay ≤ half the wage due; an installment that does not
+//! - Art. 93: loan installments + penalties stay ≤ half the wage due; an installment that does not
 //!   fit waits for the next month (never split);
 //! - the payslip shows what was carried and why (`facts.carried_forward` + warnings); locking adds
 //!   the held amounts to `deducted_total`; the next month takes the rest.
@@ -39,7 +39,7 @@ const REGISTRY: Registry = Registry::new(&[
     discipline::PERMISSIONS,
 ]);
 
-/// Basic 30 000 SAR: daily wage 1 000 SAR, Art. 66 cap 5 000 SAR, Art. 92 half wage 15 000 SAR.
+/// Basic 30 000 SAR: daily wage 1 000 SAR, Art. 70 cap 5 000 SAR, Art. 93 half wage 15 000 SAR.
 const BASIC: i64 = 3_000_000;
 
 struct World {
@@ -64,7 +64,9 @@ fn meta() -> RequestMeta {
     RequestMeta::default()
 }
 
-async fn world() -> World {
+/// `nationality` "SAU" (hired 2020: GOSI legacy regime, employee share 9.75 % — inside the Art. 93
+/// cap since T-0128) or another code (no employee share).
+async fn world(nationality: &str) -> World {
     let db = TestDb::create().await;
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
     let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
@@ -82,11 +84,12 @@ async fn world() -> World {
     let employee: Uuid = sqlx::query_scalar(
         "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
          family_name_en, nationality, gender, hire_date, legal_entity_id) \
-         VALUES ($1, 'SAU01', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $2) \
+         VALUES ($1, 'EMP01', 'موظف', 'تجريبي', 'Synthetic', 'Employee', $3, 'MALE', DATE '2020-01-01', $2) \
          RETURNING id",
     )
     .bind(t)
     .bind(entity)
+    .bind(nationality)
     .fetch_one(&mut *tx)
     .await
     .unwrap();
@@ -312,7 +315,7 @@ async fn approve_and_lock(w: &World, run: Uuid) {
 
 #[tokio::test]
 async fn penalties_and_loans_stay_within_the_legal_caps_and_carry_forward() {
-    let w = world().await;
+    let w = world("EGY").await;
     let hr = caller(&w.hr);
     // Penalties 3 000 + 4 000 SAR (deduction) and 1 000 SAR (suspension); loans 9 000 SAR (due
     // December, overdue) and 7 000 SAR (due January).
@@ -328,7 +331,7 @@ async fn penalties_and_loans_stay_within_the_legal_caps_and_carry_forward() {
     assert_eq!(line(&lines, "BASIC"), Some(BASIC));
     assert_eq!(line(&lines, "ABSENCE"), None, "no attendance day counted");
     assert_eq!(line(&lines, "LOAN_INSTALLMENT"), Some(900_000));
-    // Art. 66: 3 000 + 2 000 of the 4 000 (cap 5 000); suspension 1 000 within its own cap.
+    // Art. 70: 3 000 + 2 000 of the 4 000 (cap 5 000); suspension 1 000 within its own cap.
     assert_eq!(line(&lines, "DISCIPLINARY_DEDUCTION"), Some(500_000));
     assert_eq!(line(&lines, "SUSPENSION_UNPAID"), Some(100_000));
     let mut moved = carried(&facts);
@@ -339,12 +342,12 @@ async fn penalties_and_loans_stay_within_the_legal_caps_and_carry_forward() {
             (
                 "DISCIPLINARY_DEDUCTION".to_owned(),
                 200_000,
-                "ART_66_MONTHLY_PENALTY_CAP".to_owned()
+                "ART_70_MONTHLY_PENALTY_CAP".to_owned()
             ),
             (
                 "LOAN_INSTALLMENT".to_owned(),
                 700_000,
-                "ART_92_HALF_WAGE_CAP".to_owned()
+                "ART_93_HALF_WAGE_CAP".to_owned()
             ),
         ]
     );
@@ -427,7 +430,7 @@ async fn penalties_and_loans_stay_within_the_legal_caps_and_carry_forward() {
 
 #[tokio::test]
 async fn deduction_entries_over_half_the_wage_are_flagged_and_leave_no_room() {
-    let w = world().await;
+    let w = world("EGY").await;
     let hr = caller(&w.hr);
     approved_penalty(&w, "DEDUCTION", "2026-12-01", 100_000).await;
     let run = payroll::runs::create(
@@ -470,7 +473,37 @@ async fn deduction_entries_over_half_the_wage_are_flagged_and_leave_no_room() {
         vec![(
             "DISCIPLINARY_DEDUCTION".to_owned(),
             100_000,
-            "ART_92_HALF_WAGE_CAP".to_owned()
+            "ART_93_HALF_WAGE_CAP".to_owned()
         )]
     );
+}
+
+#[tokio::test]
+async fn the_gosi_employee_share_counts_inside_the_half_wage_cap() {
+    // T-0128 (Labour Law Arts. 92 / 93; LEGAL-CONFIRM in T-0116): a Saudi on the legacy regime pays
+    // 9.75 % of 30 000 SAR = 2 925 SAR GOSI, so the half wage of 15 000 SAR leaves 12 075 SAR for
+    // the loan (12 000) and the penalty: 75 of the 3 000 SAR penalty, the rest waits.
+    let w = world("SAU").await;
+    let penalty = approved_penalty(&w, "DEDUCTION", "2026-12-01", 300_000).await;
+    active_loan(&w, "2026-12-01", 1_200_000).await;
+    let january = run_for(&w, "2027-01").await;
+    let (lines, facts, warnings) = payslip(&w, january).await;
+    assert_eq!(line(&lines, "GOSI_EMPLOYEE"), Some(292_500));
+    assert_eq!(line(&lines, "LOAN_INSTALLMENT"), Some(1_200_000));
+    assert_eq!(line(&lines, "DISCIPLINARY_DEDUCTION"), Some(7_500));
+    assert_eq!(
+        carried(&facts),
+        vec![(
+            "DISCIPLINARY_DEDUCTION".to_owned(),
+            292_500,
+            "ART_93_HALF_WAGE_CAP".to_owned()
+        )]
+    );
+    assert!(warnings.contains(&"DEDUCTIONS_OVER_HALF_WAGE".to_owned()));
+    // GOSI + loan + penalty = exactly half the wage due.
+    assert_eq!(292_500 + 1_200_000 + 7_500, BASIC / 2);
+    let held = discipline::violations::get(&w.discipline, &caller(&w.hr), penalty)
+        .await
+        .unwrap();
+    assert_eq!(held.deduction_status, DeductionStatus::InPayroll);
 }

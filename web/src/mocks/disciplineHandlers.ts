@@ -43,18 +43,22 @@ function type(n: number, code: string, category: string, name_ar: string, name_e
   return { id: uuid('d0000000', n), code, category, name_ar, name_en, penalties, active: true, needs_verification, updated_at: T0 };
 }
 
-export function proposalFor(db: DisciplineDb, input: PenaltyPreviewInput, discoveredOn?: string | null): PenaltyProposal | null {
+export function proposalFor(db: DisciplineDb, input: PenaltyPreviewInput): PenaltyProposal | null {
   const kind = db.types.find((candidate) => candidate.code === input.violation_code);
   if (!kind) return null;
+  // Labour Law Art. 68 (T-0128): APPROVED penalties notified (else decided) in the 180 days up to the occurrence.
   const from = addDays(input.occurred_on, -LOOK_BACK_DAYS);
-  const prior = db.violations.filter(
-    (v) =>
+  const prior = db.violations.filter((v) => {
+    const notified = (v.notified_at ?? v.decided_at)?.slice(0, 10);
+    return (
       v.employee_id === input.employee_id &&
       v.violation_code === input.violation_code &&
-      (v.status === 'PENDING_APPROVAL' || v.status === 'APPROVED') &&
-      v.occurred_on >= from &&
-      v.occurred_on <= input.occurred_on,
-  ).length;
+      v.status === 'APPROVED' &&
+      notified !== undefined &&
+      notified >= from &&
+      notified <= input.occurred_on
+    );
+  }).length;
   const occurrence = Math.min(prior + 1, 4);
   const penalty = kind.penalties[occurrence - 1] ?? kind.penalties[kind.penalties.length - 1]!;
   const daily = Math.round(MOCK_BASIC / 30);
@@ -65,7 +69,6 @@ export function proposalFor(db: DisciplineDb, input: PenaltyPreviewInput, discov
         ? Math.round((MOCK_BASIC * (penalty.suspension_days ?? 0)) / 30)
         : 0;
   const warnings: string[] = [];
-  if (discoveredOn && discoveredOn < addDays(db.today, -30)) warnings.push('DISCOVERED_OVER_30_DAYS_AGO');
   if (penalty.kind === 'DISMISSAL_WITH_AWARD' || penalty.kind === 'DISMISSAL_WITHOUT_AWARD') warnings.push('DISMISSAL_NEEDS_EOS');
   if (kind.needs_verification) warnings.push('TABLE_NEEDS_VERIFICATION');
   return {
@@ -82,7 +85,7 @@ export function proposalFor(db: DisciplineDb, input: PenaltyPreviewInput, discov
 }
 
 function record(db: DisciplineDb, input: ViolationInput): Violation {
-  const proposal = proposalFor(db, input, input.discovered_on)!;
+  const proposal = proposalFor(db, input)!;
   const kind = db.types.find((candidate) => candidate.code === input.violation_code)!;
   const money = proposal.penalty.kind === 'DEDUCTION' || proposal.penalty.kind === 'SUSPENSION';
   const violation: Violation = {
@@ -108,6 +111,7 @@ function record(db: DisciplineDb, input: ViolationInput): Violation {
     status: 'PENDING_APPROVAL',
     approval_request_id: uuid('d2000000', db.seq),
     decided_at: null,
+    notified_at: null,
     created_at: T0,
   };
   db.violations.push(violation);
@@ -121,6 +125,8 @@ export function decideViolation(db: DisciplineDb, id: string, approved: boolean)
   Object.assign(violation, {
     status: approved ? 'APPROVED' : 'REJECTED',
     decided_at: T0,
+    // The employee is notified the day after the violation (keeps the seeded repeats inside 180 days).
+    notified_at: approved ? `${addDays(violation.occurred_on, 1)}T09:00:00Z` : null,
     deduction_status: violation.deduction_status === 'NONE' ? 'NONE' : approved ? 'SCHEDULED' : 'CANCELLED',
   });
 }
@@ -192,6 +198,9 @@ export function createDisciplineHandlers(db: DisciplineDb): RequestHandler[] {
       if (!db.types.some((candidate) => candidate.code === input.violation_code && candidate.active))
         return error(422, 'VALIDATION_FAILED', [{ field: 'violation_code', code: 'UNKNOWN' }]);
       if (input.occurred_on > db.today) return error(422, 'VALIDATION_FAILED', [{ field: 'occurred_on', code: 'IN_THE_FUTURE' }]);
+      // Labour Law Art. 69 (T-0128): no charge for a violation discovered more than 30 days ago.
+      if (input.discovered_on && input.discovered_on < addDays(db.today, -30))
+        return error(422, 'VALIDATION_FAILED', [{ field: 'discovered_on', code: 'DISCOVERED_OVER_30_DAYS_AGO' }]);
       return HttpResponse.json(record(db, input), { status: 201 });
     }),
     http.get('*/v1/discipline/violations/:id', ({ params }) => {

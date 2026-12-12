@@ -481,6 +481,37 @@ pub async fn get_payslip(
 
 #[utoipa::path(
     get,
+    path = "/v1/payroll/runs/{run_id}/payslips/{employee_id}/pdf",
+    tag = "payroll",
+    operation_id = "downloadPayslipPdf",
+    params(PayslipPath, crate::routes::me::PdfQuery),
+    responses(
+        (status = 200, description = "One employee's payslip as a PDF (Arabic or English; attachment, not cached). Any calculated run; a run not locked yet prints a DRAFT banner. Audited.", content_type = "application/pdf", body = crate::routes::letters::PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_payslip_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayslipPath>,
+    ApiQuery(query): ApiQuery<crate::routes::me::PdfQuery>,
+) -> Result<axum::response::Response, ApiError> {
+    let caller = caller(&state, principal);
+    let pdf = payroll::payslips::pdf(
+        &module(&state),
+        &caller,
+        &meta,
+        path.run_id,
+        path.employee_id,
+        query.language.unwrap_or_default(),
+    )
+    .await?;
+    crate::routes::me::pdf_response(pdf)
+}
+
+#[utoipa::path(
+    get,
     path = "/v1/payroll/runs/{run_id}/comparison",
     tag = "payroll",
     operation_id = "getPayrollComparison",

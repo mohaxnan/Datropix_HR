@@ -22,6 +22,7 @@ members = [
     "crates/documents",
     "crates/letters",
     "crates/today",
+    "crates/selfservice",
     "bins/api",
     "bins/worker",
     "bins/bootstrap-migrate",
@@ -56,6 +57,7 @@ eos = { path = "crates/eos" }
 documents = { path = "crates/documents" }
 letters = { path = "crates/letters" }
 today = { path = "crates/today" }
+selfservice = { path = "crates/selfservice" }
 
 # HTTP
 # default-features = false drops `tracing` and `tower-log`: axum's built-in rejection events

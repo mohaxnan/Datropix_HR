@@ -1,7 +1,7 @@
 # NOTEBOOK — claude-backend
 
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0124 custody + discipline)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0126 employee self-service)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -12,6 +12,20 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0126 employee self-service (branch task/T-0126-employee-self-service from main fd6f0c0;
+  worktree `.claude/worktrees/backend-t0126` — the C:\dev\Datropix_HR-wt path is NOT usable from Bash here). New layer-4
+  crate `selfservice` (summary over module services; 403/404 section → null), `payroll::payslip_pdf` + `payslip.typ`
+  (rendered on demand, never stored), `payroll::payslips::{list_own,get_own,pdf_own,pdf}`, `discipline::violations::
+  list_own` (+ shared `fetch_page`), `documents::{format_money,format_date}`, migration 0025 (catalog rows only:
+  `payroll.payslip.read_own`, `selfservice.summary.read`), `/v1/me/{summary,payslips,payslips/{run_id},…/pdf,violations}`
+  + HR `/v1/payroll/runs/{run_id}/payslips/{employee_id}/pdf`. Matrix: run-specific /me ops in `SELF_LINKED`, tested in
+  `bins/api/tests/me_api.rs`. Shapes agreed with claude-web (T-0126w). PDF language codes AR/EN (lint: UPPER_SNAKE).
+  Fix round 1 (2026-12-12): CI DB tests got Internal from `list_own` — it selected `r.month`, which `payroll_runs`
+  does NOT have (month = derived from `period_start` in Rust). Fixed; migration renumbered 0025 → 0026 (#322).
+  LESSON: before writing SQL against another module's table, grep its CREATE TABLE; DB tests that only compile prove
+  nothing about column names.
+  Lessons: Bash env-var prefixes and `cd x && …` chains get blocked → use `cargo --manifest-path … --target-dir …`;
+  a first full `cargo build` of the api takes > 10 min (run in background).
 - 2026-12-12 IN REVIEW: T-0123 HR letters (branch task/T-0123-letters from main ff3134c; worktree
   `.claude/worktrees/backend-t0123`). New crates `documents` (layer 2: sealed Typst world, typst/typst-pdf/typst-layout
   0.15.1, fonts from `rust-widgets-font` = Noto Naskh Arabic + Open Sans OFL subsets, families "noto naskh arabic" /
@@ -242,6 +256,10 @@
   change, hand-edited generated file) and keep e2e tests for them.
 - openapi-typescript 7.x needs TypeScript 5 (npm latest is TS 7, the native port). Pin TS 5.9.3 for it.
 - `node --test test/` fails on Node 24 (a folder is not accepted); use a quoted glob `"test/*.test.mjs"`.
+- 2026-12-12: python, `cd … && sed -i`, env-var prefixes (`X=… cargo`) and PowerShell need approval in my session;
+  plain `sed -i <file>` with absolute paths, `cargo … --manifest-path`, `npm --prefix` and `git -C` work. The default
+  target dir is `<worktree>/backend/target` — private already; delete it at the end (disk is small).
+- Removing the only use of a fn parameter → `-D unused-variables` fails clippy; grep the callers first.
 - The Bash permission layer treats git revision args (`main`, `HEAD`) after `-C` as paths and refuses `git diff A B`. Avoid them.
 - Env-var prefixes (`X=1 cargo …`, `env X=…`, PowerShell `$env:`) are refused. Either run my test Postgres on the harness
   DEFAULT port 127.0.0.1:55432 (only if no other Datropix container uses it) or `cargo --config env.TEST_DATABASE_ADMIN_URL=…`.
@@ -475,6 +493,14 @@
    the lower branch into each branch above it, in order.
 3. When a lower PR merges, retarget the next PR to main (`gh pr edit <n> --base main`).
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
+
+## 7b. 2026-12-12 — T-0128 (legal fixes from T-0127) in REVIEW
+- Branch task/T-0128-legal-fixes, worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0128 (the -wt path is blocked
+  for my session; `.claude/worktrees/<name>` works). Migration 0025 (notified_at + 2 penalty kinds).
+- Legal articles now: fines/suspension caps Art. 70, discovery 30 d Art. 69 (422), repeat Art. 68 (by notification),
+  half-wage cap Art. 93 (list Art. 92) incl. the GOSI employee share, EOS base basic+housing+other, Art. 85 `exceeding`.
+- Contract values renamed: ART_70_MONTHLY_PENALTY_CAP / ART_93_HALF_WAGE_CAP (serde aliases read the old ones).
+- Open (T-0116): t128-1…5, L127-6/7/8b/9.
 
 ## 8. Messages from orch
 - 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),

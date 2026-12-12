@@ -2,9 +2,9 @@
 //! architecture/module-boundaries.md), always in the caller's tenant transaction:
 //! - [`hold_for_run`] — while a run is calculated: release what this run held before, then hold
 //!   the APPROVED, not yet deducted money penalties due in or before the run's month that no other
-//!   run holds, WITHIN the employee's limits of the month (T-0125): Labour Law Art. 66 — the
+//!   run holds, WITHIN the employee's limits of the month (T-0125): Labour Law Art. 70 — the
 //!   deduction penalties of one month at most 5 days' wage, the unpaid suspensions at most 5
-//!   days' wage — and the Art. 92 budget payroll passes in (deductions ≤ half the wage). A penalty
+//!   days' wage — and the Art. 93 budget payroll passes in (deductions ≤ half the wage). A penalty
 //!   may be held in part: the rest carries to the next run;
 //! - [`confirm_run`] — when the run is locked: the held amounts are added to `deducted_total`; a
 //!   penalty is DEDUCTED once its whole amount is.
@@ -28,20 +28,20 @@ pub type Deduction = (String, i64);
 /// The limits of one employee's penalties in one payroll month (halalas).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PenaltyLimits {
-    /// Art. 66: DEDUCTION penalties of the month, at most 5 days' wage.
+    /// Art. 70: DEDUCTION penalties of the month, at most 5 days' wage.
     pub deduction_cap: i64,
-    /// Art. 66: SUSPENSION (unpaid days) of the month, at most 5 days' wage.
+    /// Art. 70: SUSPENSION (unpaid days) of the month, at most 5 days' wage.
     pub suspension_cap: i64,
-    /// Art. 92: what is left of half the wage after the other deductions.
+    /// Art. 93: what is left of half the wage after the other deductions.
     pub budget: i64,
 }
 
 /// Which limit kept (part of) a penalty for a later month.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CapReason {
-    /// Art. 66 monthly cap of the penalty kind.
+    /// Art. 70 monthly cap of the penalty kind.
     MonthlyCap,
-    /// Art. 92 half-wage budget.
+    /// Art. 93 half-wage budget.
     HalfWage,
 }
 
