@@ -89,6 +89,12 @@ seed: 3 loans + one draft EOS.
   `tests/isolation`): compiled and linted; NOT run locally — the Docker daemon did not answer in this session
   (`docker ps` / `docker version` hung, cannot be started from my session). They run in CI (`backend` + `isolation`
   jobs); reviewer please read the CI result first.
+- CI fix round (2026-12-12, commits 6b00a44 + next): (1) permission matrix 500 on POST .../recalculate = Postgres
+  `permission denied for table eos_settlements` — the 0021 UPDATE column grant lacked `termination_type`,
+  `last_working_day` (recalculate with new terms writes them); added. (2) restore-drill seed inserted
+  `loans.status/decided_at` (not INSERT-granted) → now inserts PENDING then UPDATEs to ACTIVE like the decision job.
+  (3) `eos_loans_db` "last day before hire" case used the senior (hired 2020) so it did not fail → uses the junior
+  (hired 2025-06-01). Result: see the PR's ci-gate.
 
 ## Follow-ups (hardening backlog, one line each)
 - Unpaid leave > 20 days not deducted from service; recurring payroll components not in the wage base.

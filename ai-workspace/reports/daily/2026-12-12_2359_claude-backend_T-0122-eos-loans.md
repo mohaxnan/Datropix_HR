@@ -19,6 +19,12 @@
 ## Stopped on / risks
 - CI DB results unknown at hand-off (eos end-to-end test, permission matrix, db + isolation registries).
 
+## CI fix round (same day, PR #295)
+- Matrix 500 on recalculate = missing column grant (`termination_type`, `last_working_day`) in 0021 → added.
+- Restore drill: seed inserted `loans.status` (not INSERT-granted) → insert PENDING, then UPDATE to ACTIVE.
+- eos_loans_db: before-hire-date case pointed at the wrong employee → junior. Pushed; CI result in the PR.
+- Lesson: column grants must cover every column each UPDATE writes — grep the UPDATE statements against the grant.
+
 ## HANDOFF
 - claude-qa: fast-lane review of the PR; read the CI `backend` + `isolation` jobs first.
 - claude-db: sign-off migration 0021 + db test registry rows. claude-devops: demo seed bin + demo-up step +

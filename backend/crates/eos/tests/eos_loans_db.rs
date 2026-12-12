@@ -551,8 +551,8 @@ async fn loans_payroll_and_end_of_service_end_to_end() {
         &hr,
         &meta(),
         &SettlementInput {
+            // Before the junior's hire date (2025-06-01); checked before the open-settlement rule.
             last_working_day: CivilDate::from_naive(date(2025, 5, 1)),
-            employee_id: w.senior,
             ..input.clone()
         },
     )

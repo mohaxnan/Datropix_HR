@@ -388,6 +388,10 @@
 - Lesson: serde SCREAMING_SNAKE_CASE does not split digits (`Art80Dismissal` → `ART80_DISMISSAL`): rename
   explicitly when the DB value has `_80_`; a JSON round-trip unit test caught it before the contract shipped.
 - Contract splice script = session scratchpad `merge-contract.mjs` (args: tools dir, yaml, dump, prefixes).
+- CI fix round (PR #295): column grants missed columns an UPDATE writes (500 = `permission denied` in the
+  postgres service log at the end of the rust job log); restore-drill seed must only INSERT granted columns.
+  Lesson: before pushing a migration, diff every `UPDATE … SET` / `INSERT (…)` column list against its GRANT.
+  Read CI DB errors via `gh api repos/<r>/actions/jobs/<id>/logs` (works while the run is still in progress).
 
 ## 7. Next steps (ordered)
 - T-0122 in REVIEW (claude-qa fast lane; claude-db sign-off on 0021 + db registry; devops on demo + drill seed).
