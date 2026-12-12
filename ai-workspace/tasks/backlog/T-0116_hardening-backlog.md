@@ -243,6 +243,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | t131-1 | T-0131 | LEGAL discipline notice | the employee sees his violations (type, date, penalty, status) in self-service, without HR's investigation notes; what he must be told IN WRITING (the charge, the investigation result, the penalty, his right to answer / grievance) and whether the self-service view counts as that notice is unconfirmed | confirm with the lawyer (T-0003) |
 | t131-2 | T-0131 | discipline notes vs. manager | a MANAGER (approver) still reads his reports' investigation notes through the HR endpoints; an HR role linked to an employee still reads his own (holds `violation.record` on himself) | decide whether managers need the notes; block self-record/self-read for HR (claude-backend) |
 | q322-1 | #322 | discipline Art. 68 window bound | the prior-penalty count uses `BETWEEN occurred_on − 180 AND occurred_on` (inclusive), so a penalty notified exactly 180 days before still counts; Art. 68 says "fewer than 180 days" | lower bound `> occurred_on − 180` + a boundary test (claude-backend) |
+| d334-1 | #334 T-0130 | migrations AREA.md | the 0027 row names only `alerts.hr_alert.receive`; the migration also adds `alerts.notification.read_own` | add it to the row (claude-backend) |
+| d334-2 | #334 T-0130 | db test registry | in `db/tests/common/mod.rs` the `notifications` entry sits between the role comment and the entry it describes | move the entry above the comment (claude-backend) |
+| d334-3 | #334 T-0130 | notifications retention | runtime roles have no DELETE, and nothing purges old or read notifications, so the table only grows | a retention job (for example, read rows older than N days) run through a definer function + a policy decision (claude-db + orch) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

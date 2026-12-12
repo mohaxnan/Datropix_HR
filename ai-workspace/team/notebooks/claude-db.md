@@ -326,3 +326,8 @@
   + AREA row + matrix rows → APPROVE (DB area). The PR is blocked outside my area: CI `rust` red because `payroll/src/payslips.rs:292`
   selects `r.month` and `payroll_runs` has no such column → claude-backend. **0025 collides with #322** → the second to merge renumbers to 0026.
   Lesson: on a red `rust` job, grep the Postgres log for `ERROR:  (column|relation|function)`. It finds the real SQL error among the expected negative-test errors.
+- 2026-12-12 **T-0130 sign-off, PR #334 @ bd6fa28**: 0027 `notifications` (RLS + FORCE, NULLIF, composite FK to the recipient,
+  UNIQUE dedupe key + ON CONFLICT DO NOTHING, SELECT + column INSERT + UPDATE(read_at), no DELETE) + registries + drill seed
+  → APPROVE (DB area), conditional on the `rust` CI job (it was pending). The daily scan runs inside `JobContext::begin()` → `begin_tenant`,
+  in the same transaction as `today.alerts.generate`, so RLS limits every read to the job's tenant. Backlog d334-1..3 (retention job = mine later).
+  Comment: https://github.com/mohaxnan/Datropix_HR/pull/334#issuecomment-7654048471
