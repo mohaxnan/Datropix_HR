@@ -314,3 +314,7 @@
   Non-blocking (in the comment, for T-0116): the 0022 back-fill UPDATE runs under FORCE RLS (may touch 0 rows), the
   custody_charges element shape / sum is not checked in the DB, held_amount is not tied to APPROVED.
   Lesson: before signing off a migration, check the open PRs for the same number (`gh pr list` + files).
+- 2026-12-12 **T-0126 sign-off, PR #323 @ 933ca9b**: 0025 (catalog rows `payroll.payslip.read_own`, `selfservice.summary.read`)
+  + AREA row + matrix rows → APPROVE (DB area). The PR is blocked outside my area: CI `rust` red because `payroll/src/payslips.rs:292`
+  selects `r.month` and `payroll_runs` has no such column → claude-backend. **0025 collides with #322** → the second to merge renumbers to 0026.
+  Lesson: on a red `rust` job, grep the Postgres log for `ERROR:  (column|relation|function)`. It finds the real SQL error among the expected negative-test errors.
