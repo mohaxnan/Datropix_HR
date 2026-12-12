@@ -341,3 +341,16 @@
 - Lessons: `contracts/tools run check` builds the whole backend via cargo (slow, disk) — for a client-freshness check
   run `generate` + `git status` instead and rely on CI `contract` for server drift. node_modules borrowed again by `mv`
   from web-t0113b and moved back at the end.
+
+## 18. 2026-12-12 — T-0129w reports screens (IN REVIEW, branch `task/T-0129w-web-reports`, off main b3cccf2)
+- Worktree: the finished `web-t0126` worktree was MOVED to `.claude/worktrees/web-t0129` and switched to the new branch
+  (`git worktree move` + `switch -c`), then `npm ci` there (≈ 4 min). Contract + client copied unchanged from
+  `task/T-0129-reports-export` (based on the same main) with `git checkout <branch> -- <2 files>`.
+- Module `reports`: `ReportsRoutePage` (the only shell route: `/reports` + prefix `/reports/`) lazy-loads the catalog and
+  one chunk per report. `ReportScreen<T>` is the frame every report uses (back link, Print, Export, URL filters,
+  loading / 400 / error / denied / empty); pages only render tiles + tables. Generated types only, `parseAs: 'blob'`
+  for xlsx. `BarChart` = plain CSS bars (`w-(--bar-size)`, declared in todayUi). MSW: `mocks/reportsHandlers.ts`.
+- First use of Arabic plurals on main (same i18n test hunk as #329, byte-identical so it merges).
+- Bundle: shell 495.2 kB (route + nav line only). Tests: nested lazy chunks are slow on first import in jsdom →
+  `configure({ asyncUtilTimeout: 8_000 })` in the test file.
+- Trap: a nav label equal to a report name ("المخالفات والجزاءات") matched page queries → scope to `getByRole('main')`.

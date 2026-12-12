@@ -1,0 +1,246 @@
+{
+  "title": "Reports",
+  "subtitle": "Pick a report to view, print or export to Excel. Only the reports you may open are listed.",
+  "allReports": "All reports",
+  "open": "Open report",
+  "noneTitle": "No reports available to you",
+  "none": "You have not been given access to any report yet. Ask the account owner.",
+  "group": {
+    "people": "People",
+    "time": "Time and leave",
+    "money": "Money",
+    "risk": "Risks and obligations"
+  },
+  "report": {
+    "HEADCOUNT": {
+      "name": "Headcount",
+      "line": "Employees on a given day by department, entity and nationality, with monthly hires and leavers."
+    },
+    "ATTENDANCE": {
+      "name": "Attendance",
+      "line": "Present, absent and late days and missing punches per employee, for up to 62 days."
+    },
+    "LEAVE": {
+      "name": "Leave balances",
+      "line": "Entitled, used, pending and available days per employee and leave type."
+    },
+    "PAYROLL": {
+      "name": "Payroll run report",
+      "line": "Gross, deductions and net of one monthly run by employee, department and pay item."
+    },
+    "EXPIRING_DOCUMENTS": {
+      "name": "Expiring documents and contracts",
+      "line": "IDs, iqamas, work permits and contracts that have expired or expire soon."
+    },
+    "EOS_LIABILITY": {
+      "name": "End-of-service liability",
+      "line": "The end-of-service award and leave pay owed if service ended on a given day."
+    },
+    "LOANS": {
+      "name": "Outstanding loans",
+      "line": "Loans and salary advances not yet repaid, what is left and the next installment."
+    },
+    "DISCIPLINE": {
+      "name": "Violations and penalties",
+      "line": "Violations recorded in the period by status, penalty and violation type, with approved deductions."
+    }
+  },
+  "filters": {
+    "label": "Report filters",
+    "from": "From",
+    "to": "To",
+    "asOf": "On",
+    "entity": "Legal entity",
+    "allEntities": "All entities",
+    "unit": "Department",
+    "allUnits": "All departments",
+    "withinDays": "Within (days)",
+    "withinHint": "1 to 365 days. Expired documents are always included.",
+    "defaultHint": "Leave empty for the default.",
+    "apply": "Show report",
+    "reset": "Clear filters",
+    "fromAfterTo": "The start date is after the end date.",
+    "withinRange": "Enter a number from 1 to 365.",
+    "rejected": "These filters were not accepted: the period may be longer than allowed or a date is not valid. Change them and show the report again."
+  },
+  "actions": {
+    "export": "Export to Excel",
+    "exporting": "Exporting…",
+    "print": "Print"
+  },
+  "period": "Period {{from}} to {{to}}",
+  "asOf": "As of {{date}}",
+  "unassigned": "Not set",
+  "sar": "SAR",
+  "emptyTitle": "No data",
+  "empty": "Nothing matches these filters. Try another period or all departments.",
+  "count": {
+    "employees_one": "{{count}} employee",
+    "employees_other": "{{count}} employees",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days"
+  },
+  "col": {
+    "employee": "Employee",
+    "department": "Department",
+    "count": "Count",
+    "share": "Share"
+  },
+  "chart": {
+    "row": "{{name}}: {{value}}"
+  },
+  "headcount": {
+    "total": "Total employees",
+    "saudi": "Saudis",
+    "nonSaudi": "Non-Saudis",
+    "saudiShare": "Saudization",
+    "byUnit": "Employees by department",
+    "byEntity": "By legal entity",
+    "byNationality": "By nationality",
+    "byGender": "By gender",
+    "byPosition": "By job title",
+    "group": "Group",
+    "movement": "Hires and leavers per month",
+    "month": "Month",
+    "hires": "Hires",
+    "leavers": "Leavers",
+    "end": "Headcount at month end"
+  },
+  "attendance": {
+    "notComputed": "Attendance for this period has not been computed yet.",
+    "computedTo": "Computed up to {{date}}.",
+    "scheduled": "Scheduled work days",
+    "present": "Present",
+    "absent": "Absent",
+    "lateDays": "Late days",
+    "lateMinutes": "Late minutes",
+    "earlyMinutes": "Early-leave minutes",
+    "missingPunch": "Missing punch",
+    "leave": "Leave days",
+    "worked": "Hours worked",
+    "table": "Attendance per employee"
+  },
+  "leave": {
+    "type": "Leave type",
+    "entitled": "Entitled",
+    "used": "Used",
+    "pending": "Pending",
+    "available": "Available",
+    "taken": "Taken in period",
+    "byType": "By leave type",
+    "table": "Balances per employee",
+    "availableDays": "Available (days)",
+    "takenDays": "Taken in period (days)"
+  },
+  "payroll": {
+    "pickTitle": "Pick a run",
+    "pick": "Choose the entity, then the month's run to see its report.",
+    "run": "Run",
+    "pickRun": "Pick a run…",
+    "noRuns": "This entity has no payroll runs yet.",
+    "runsFailed": "The runs could not be loaded.",
+    "provisional": "This run is not approved yet; the figures may change.",
+    "employees": "Employees",
+    "gross": "Gross",
+    "deductions": "Deductions",
+    "net": "Net",
+    "gosiEmployee": "GOSI (employee share)",
+    "gosiEmployer": "GOSI (company share)",
+    "byUnit": "Net pay by department",
+    "byComponent": "By pay item",
+    "component": "Pay item",
+    "kind": "Type",
+    "amount": "Amount",
+    "table": "Pay per employee",
+    "kindName": {
+      "EARNING": "Earning",
+      "DEDUCTION": "Deduction",
+      "EMPLOYER": "Company cost"
+    },
+    "status": {
+      "DRAFT": "Draft",
+      "CALCULATED": "Calculated",
+      "REVIEWED": "Awaiting approval",
+      "APPROVED": "Approved",
+      "LOCKED": "Locked"
+    }
+  },
+  "documents": {
+    "documents": "Documents",
+    "contracts": "Contracts",
+    "expired": "Expired",
+    "type": "Document type",
+    "expiry": "Expiry date",
+    "date": "Date",
+    "kind": "Type",
+    "left": "Remaining",
+    "expiredAgo": "Expired {{days}} ago",
+    "expiresIn": "In {{days}}",
+    "today": "Expires today",
+    "documentsTable": "Expired or expiring documents",
+    "contractsTable": "Contracts and probations ending soon",
+    "within": "Within {{days}} of {{date}}",
+    "typeName": {
+      "NATIONAL_ID": "National ID",
+      "IQAMA": "Iqama",
+      "PASSPORT": "Passport",
+      "BORDER_NUMBER": "Border number",
+      "WORK_PERMIT": "Work permit",
+      "DRIVING_LICENSE": "Driving licence",
+      "HEALTH_CERTIFICATE": "Health certificate",
+      "OTHER": "Other document"
+    },
+    "kindName": {
+      "CONTRACT_END": "Contract end",
+      "PROBATION_END": "Probation end"
+    }
+  },
+  "eos": {
+    "total": "Total liability",
+    "award": "End-of-service award",
+    "encashment": "Leave pay",
+    "employees": "Employees",
+    "rulesWarning": "The calculation rules in force from {{date}} are awaiting legal verification. Use the figures as an estimate only.",
+    "hireDate": "Hire date",
+    "service": "Service",
+    "serviceValue": "{{years}} y {{months}} m {{days}} d",
+    "wage": "Wage base",
+    "leaveDays": "Leave days",
+    "notes": "Notes",
+    "table": "Liability per employee",
+    "warning": {
+      "NO_CONTRACT": "No contract: wage is zero",
+      "NO_ANNUAL_LEAVE_TYPE": "No annual leave type"
+    }
+  },
+  "loans": {
+    "outstanding": "Outstanding",
+    "loans": "Loans",
+    "employees": "Employees",
+    "byKind": "By type",
+    "kind": "Type",
+    "principal": "Principal",
+    "repaid": "Repaid",
+    "installments": "Open installments",
+    "installmentsValue": "{{open}} of {{total}}",
+    "nextDue": "Next installment",
+    "none": "None",
+    "table": "Loans per employee",
+    "kindName": {
+      "LOAN": "Loan",
+      "ADVANCE": "Salary advance"
+    }
+  },
+  "discipline": {
+    "total": "Violations recorded",
+    "deductions": "Approved deductions",
+    "byStatus": "By status",
+    "byPenalty": "By penalty",
+    "byType": "By violation type",
+    "type": "Violation",
+    "violations": "Violations",
+    "approved": "Approved",
+    "pending": "Awaiting approval",
+    "table": "Violations per employee"
+  }
+}

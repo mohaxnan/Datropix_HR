@@ -1,0 +1,293 @@
+import { configure, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '@/app/App';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { createPeopleDb, MOCK_LEGAL_ENTITIES, MOCK_ORG_UNITS } from '@/mocks/peopleData';
+import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { ALL_REPORTS, createReportsDb, createReportsHandlers, XLSX_TYPE } from '@/mocks/reportsHandlers';
+import { testSession } from '@/test/apiStub';
+import { renderScreen } from '@/test/fakeApi';
+import { REPORT_PATHS, reportCodeOf, reportSlug } from './paths';
+import { filtersQuery, formatMinutes, formatSar, formatX100, readFilters, validateFilters } from './reportsModel';
+
+vi.setConfig({ testTimeout: 20_000 });
+// The pages are nested lazy chunks (shell → reports route → report); the first import of each is slow in jsdom.
+configure({ asyncUtilTimeout: 8_000 });
+
+type Code = (typeof ALL_REPORTS)[number];
+
+function mockApi({ allowed = [...ALL_REPORTS], extra = [] }: { allowed?: Code[]; extra?: RequestHandler[] } = {}) {
+  const people = createPeopleDb({ count: 8 });
+  const payroll = createPayrollDb({ people });
+  const requests: URL[] = [];
+  const spy = http.all('*', ({ request }) => {
+    requests.push(new URL(request.url));
+    return undefined;
+  });
+  const client = createMockApiClient([
+    spy,
+    ...extra,
+    http.get('*/v1/auth/session', () => HttpResponse.json(testSession())),
+    ...createPeopleHandlers(people),
+    ...createPayrollHandlers(payroll),
+    ...createReportsHandlers(createReportsDb({ people, allowed })),
+  ]);
+  return { client, people, payroll, requests };
+}
+
+function open(path: string, locale: 'ar' | 'en' = 'ar', api = mockApi()) {
+  window.history.replaceState(null, '', path);
+  return { ...renderScreen(<App />, { client: api.client, locale }), ...api };
+}
+
+function spyDownloads() {
+  const saved: Blob[] = [];
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+    saved.push(blob as Blob);
+    return 'blob:report';
+  });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  const clicks = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  return { saved, clicks };
+}
+
+const reportCalls = (requests: URL[], slug: string) => requests.filter((url) => url.pathname === `/v1/reports/${slug}`);
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('reports model', () => {
+  it('maps codes to paths and back', () => {
+    expect(reportSlug('EXPIRING_DOCUMENTS')).toBe('expiring-documents');
+    expect(REPORT_PATHS.report('EOS_LIABILITY')).toBe('/reports/eos-liability');
+    for (const code of ALL_REPORTS) expect(reportCodeOf(reportSlug(code))).toBe(code);
+    expect(reportCodeOf('salaries')).toBeNull();
+  });
+
+  it('keeps filters in the URL and drops malformed values', () => {
+    const filters = {
+      from: '2026-11-01',
+      to: '2026-11-30',
+      legal_entity_id: MOCK_LEGAL_ENTITIES[0]!.id,
+      org_unit_id: MOCK_ORG_UNITS[1]!.id,
+      within_days: 60,
+    };
+    const query = filtersQuery(filters);
+    expect(query).toBe(`?from=2026-11-01&to=2026-11-30&entity=${filters.legal_entity_id}&unit=${filters.org_unit_id}&within=60`);
+    expect(readFilters(query)).toEqual({ ...filters, as_of: undefined, run_id: undefined });
+    expect(readFilters('?from=11/01/2026&entity=x&within=999&run=not-a-uuid')).toEqual({
+      from: undefined,
+      to: undefined,
+      as_of: undefined,
+      legal_entity_id: undefined,
+      org_unit_id: undefined,
+      within_days: undefined,
+      run_id: undefined,
+    });
+    expect(filtersQuery({})).toBe('');
+  });
+
+  it('validates the filter form', () => {
+    expect(validateFilters({ from: '2026-12-10', to: '2026-12-01' })).toEqual({ ok: false, errors: { to: 'filters.fromAfterTo' } });
+    expect(validateFilters({ within_days: '0' })).toEqual({ ok: false, errors: { within_days: 'filters.withinRange' } });
+    expect(validateFilters({ within_days: '1.5' }).ok).toBe(false);
+    const ok = validateFilters({ from: '2026-12-01', to: '2026-12-01', within_days: '365', legal_entity_id: '' });
+    expect(ok).toEqual({
+      ok: true,
+      filters: { from: '2026-12-01', to: '2026-12-01', as_of: undefined, legal_entity_id: undefined, org_unit_id: undefined, within_days: 365 },
+    });
+  });
+
+  it('formats halalas, x100 values and minutes without floating point', () => {
+    expect(formatSar(123_456_789)).toBe('1,234,567.89');
+    expect(formatSar(-5)).toBe('-0.05');
+    expect(formatSar(0)).toBe('0.00');
+    expect(formatX100(2_150)).toBe('21.5');
+    expect(formatX100(-300)).toBe('-3');
+    expect(formatX100(25)).toBe('0.25');
+    expect(formatX100(6_429)).toBe('64.29');
+    expect(formatMinutes(485)).toBe('8:05');
+  });
+});
+
+describe('/reports catalog', () => {
+  it('lists only the reports the user may open, grouped, one line each', async () => {
+    open('/reports', 'ar', mockApi({ allowed: ['HEADCOUNT', 'PAYROLL', 'LOANS'] }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'التقارير' })).toBeInTheDocument();
+    const people = await screen.findByRole('region', { name: 'الموظفون' });
+    expect(within(people).getByRole('link', { name: 'عدد الموظفين' })).toHaveAttribute('href', '/reports/headcount');
+    const money = screen.getByRole('region', { name: 'المال' });
+    expect(within(money).getAllByRole('link').map((link) => link.textContent)).toEqual(['تقرير مسير الرواتب', 'السلف القائمة']);
+    const main = screen.getByRole('main');
+    expect(within(main).queryByRole('region', { name: 'الوقت والإجازات' })).not.toBeInTheDocument();
+    expect(within(main).queryByRole('link', { name: 'المخالفات والجزاءات' })).not.toBeInTheDocument();
+    expect(within(main).getAllByRole('link')).toHaveLength(3);
+  });
+
+  it('shows the denied state when the user may open no report (403)', async () => {
+    open('/reports', 'en', mockApi({ allowed: [] }));
+    expect(await screen.findByRole('heading', { name: /permission|access/i })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Headcount' })).not.toBeInTheDocument();
+  });
+
+  it('shows an empty state when the catalog is empty', async () => {
+    const api = mockApi({ extra: [http.get('*/v1/reports', () => HttpResponse.json({ items: [] }))] });
+    open('/reports', 'en', api);
+    expect(await screen.findByText('No reports available to you')).toBeInTheDocument();
+  });
+
+  it('is in the main menu', async () => {
+    open('/reports');
+    const nav = await screen.findAllByRole('navigation', { name: 'القائمة الرئيسية' });
+    expect(within(nav[0]!).getByRole('link', { name: 'التقارير' })).toHaveAttribute('aria-current', 'page');
+  });
+});
+
+describe('report pages', () => {
+  it.each(ALL_REPORTS.filter((code) => code !== 'PAYROLL'))('%s renders in English with a table and Export', async (code) => {
+    const { requests } = open(REPORT_PATHS.report(code), 'en');
+    expect(await screen.findByRole('link', { name: 'All reports' })).toHaveAttribute('href', '/reports');
+    expect(await screen.findAllByRole('table')).not.toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Export to Excel' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Print' })).toBeInTheDocument();
+    expect(reportCalls(requests, reportSlug(code))).toHaveLength(1);
+    // Tables scroll inside their own focusable region (phones), never the page.
+    for (const table of screen.getAllByRole('table')) {
+      const region = table.closest('[role="region"]');
+      expect(region).toHaveClass('overflow-x-auto');
+      expect(region).toHaveAttribute('tabindex', '0');
+    }
+  });
+
+  it('headcount: tiles, a bar per department and the filters sent from the URL', async () => {
+    const entity = MOCK_LEGAL_ENTITIES[0]!.id;
+    const { requests } = open(`/reports/headcount?as_of=2026-12-01&entity=${entity}`);
+    expect(await screen.findByRole('heading', { level: 1, name: 'عدد الموظفين' })).toBeInTheDocument();
+    const tiles = await screen.findByRole('region', { name: 'عدد الموظفين' });
+    expect(within(tiles).getByText('إجمالي الموظفين')).toBeInTheDocument();
+    const chart = screen.getByRole('list', { name: 'الموظفون حسب الإدارة' });
+    expect(within(chart).getAllByRole('listitem').length).toBeGreaterThan(0);
+    expect(within(chart).getAllByText(/^.+: \d+$/).length).toBeGreaterThan(0);
+    const call = reportCalls(requests, 'headcount')[0]!;
+    expect(call.searchParams.get('as_of')).toBe('2026-12-01');
+    expect(call.searchParams.get('legal_entity_id')).toBe(entity);
+    expect(call.searchParams.has('org_unit_id')).toBe(false);
+    expect(screen.getByLabelText('في تاريخ')).toHaveValue('2026-12-01');
+  });
+
+  it('applying the filters writes them into the URL and reloads the report', async () => {
+    const { user, requests } = open('/reports/discipline');
+    await screen.findByRole('region', { name: 'المخالفات والجزاءات' });
+    await user.type(screen.getByLabelText('من تاريخ'), '2026-11-01');
+    await user.type(screen.getByLabelText('إلى تاريخ'), '2026-11-30');
+    await user.selectOptions(await screen.findByLabelText('الإدارة'), MOCK_ORG_UNITS[2]!.id);
+    await user.click(screen.getByRole('button', { name: 'عرض التقرير' }));
+    await waitFor(() => expect(window.location.search).toBe(`?from=2026-11-01&to=2026-11-30&unit=${MOCK_ORG_UNITS[2]!.id}`));
+    await waitFor(() => expect(reportCalls(requests, 'discipline')).toHaveLength(2));
+    const last = reportCalls(requests, 'discipline')[1]!;
+    expect(last.searchParams.get('from')).toBe('2026-11-01');
+    expect(last.searchParams.get('org_unit_id')).toBe(MOCK_ORG_UNITS[2]!.id);
+  });
+
+  it('checks the period before asking the server', async () => {
+    const { user, requests } = open('/reports/attendance');
+    await screen.findByRole('region', { name: 'الحضور والانصراف' });
+    await user.type(screen.getByLabelText('من تاريخ'), '2026-12-10');
+    await user.type(screen.getByLabelText('إلى تاريخ'), '2026-12-01');
+    await user.click(screen.getByRole('button', { name: 'عرض التقرير' }));
+    expect(await screen.findByText('تاريخ البداية بعد تاريخ النهاية.')).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    expect(reportCalls(requests, 'attendance')).toHaveLength(1);
+  });
+
+  it('explains a period the server rejects (400)', async () => {
+    open('/reports/attendance?from=2026-12-10&to=2026-12-01');
+    expect(await screen.findByRole('alert')).toHaveTextContent('لم يقبل النظام هذه المرشحات');
+  });
+
+  it('shows the empty state when nothing matches', async () => {
+    open('/reports/loans?unit=0a000000-0000-4000-8000-000000000099');
+    expect(await screen.findByText('لا توجد بيانات')).toBeInTheDocument();
+  });
+
+  it('shows the denied state on a report the user may not open', async () => {
+    open('/reports/eos-liability', 'en', mockApi({ allowed: ['HEADCOUNT'] }));
+    expect(await screen.findByRole('heading', { name: /permission|access/i })).toBeInTheDocument();
+  });
+
+  it('expiring documents: Arabic plural forms and words for expired / today', async () => {
+    open('/reports/expiring-documents?within=30');
+    const table = await screen.findByRole('table', { name: 'الوثائق المنتهية أو القريبة من الانتهاء' });
+    expect(within(table).getByText('منتهية منذ 5 أيام')).toBeInTheDocument();
+    expect(within(table).getByText('تنتهي اليوم')).toBeInTheDocument();
+    expect(within(table).getByText('بعد 20 يوماً')).toBeInTheDocument();
+    expect(screen.getByText(/خلال 30 يوماً من/)).toBeInTheDocument();
+  });
+
+  it('eos liability: money from halalas and the verification warning', async () => {
+    open('/reports/eos-liability', 'en');
+    const table = await screen.findByRole('table', { name: 'Liability per employee' });
+    expect(within(table).getAllByText('10,000.00').length).toBeGreaterThan(0);
+    expect(screen.getByText(/awaiting legal verification/)).toBeInTheDocument();
+    expect(within(table).getByText('No annual leave type')).toBeInTheDocument();
+  });
+});
+
+describe('export to Excel', () => {
+  it('downloads the workbook with the same filters, showing progress', async () => {
+    const { saved, clicks } = spyDownloads();
+    const { user, requests } = open('/reports/loans?entity=' + MOCK_LEGAL_ENTITIES[0]!.id);
+    const button = await screen.findByRole('button', { name: 'تصدير Excel' });
+    await screen.findByRole('table', { name: 'السلف لكل موظف' });
+    await user.click(button);
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+    expect(saved[0]!.type).toBe(XLSX_TYPE);
+    expect((clicks.mock.contexts[0] as HTMLAnchorElement).download).toMatch(/^loans-\d{4}-\d{2}-\d{2}\.xlsx$/);
+    const xlsx = requests.find((url) => url.pathname === '/v1/reports/loans/xlsx')!;
+    expect(xlsx.searchParams.get('legal_entity_id')).toBe(MOCK_LEGAL_ENTITIES[0]!.id);
+  });
+
+  it('shows the busy text while exporting and the error when it fails', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const failing = http.get('*/v1/reports/leave/xlsx', async () => {
+      await gate;
+      return HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'req-42', details: [] } }, { status: 500 });
+    });
+    const { user } = open('/reports/leave', 'en', mockApi({ extra: [failing] }));
+    await screen.findByRole('table', { name: 'Balances per employee' });
+    await user.click(screen.getByRole('button', { name: 'Export to Excel' }));
+    expect(await screen.findByRole('button', { name: 'Exporting…' })).toBeDisabled();
+    release();
+    expect(await screen.findByText('req-42')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export to Excel' })).toBeEnabled();
+  });
+});
+
+describe('payroll report', () => {
+  it('asks for a run first, then shows the run picked (kept in the URL)', async () => {
+    const { user, requests, payroll } = open('/reports/payroll');
+    expect(await screen.findByText('اختر مسيراً')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'تصدير Excel' })).toBeDisabled();
+    expect(reportCalls(requests, 'payroll')).toHaveLength(0);
+    const run = payroll.runs[0]!;
+    const picker = await screen.findByLabelText('المسير');
+    await waitFor(() => expect(picker).toBeEnabled());
+    await user.selectOptions(picker, run.id);
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('run')).toBe(run.id));
+    expect(await screen.findByRole('table', { name: 'الرواتب لكل موظف' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'صافي الرواتب حسب الإدارة' })).toBeInTheDocument();
+    expect(screen.getByText('هذا المسير لم يُعتمد بعد، والأرقام قد تتغير.')).toBeInTheDocument();
+    expect(reportCalls(requests, 'payroll')[0]!.searchParams.get('run_id')).toBe(run.id);
+    expect(screen.getByRole('button', { name: 'تصدير Excel' })).toBeEnabled();
+  });
+});
