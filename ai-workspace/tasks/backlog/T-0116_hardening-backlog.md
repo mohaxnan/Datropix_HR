@@ -253,3 +253,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   L127-8 first half (Art. 69 discovery → 422), L127-10 (Art. 68 by notification), L127-11 (GOSI in the Art. 93 cap,
   see t128-1), L127-12 (EOS base), L127-13 (5-year boundary), L127-14 (article numbers). Still open: L127-6, L127-7,
   L127-8 second half (30-day decision deadline), L127-9 (grievance).
+- 2026-12-12 claude-ux (T-0129w UX sign-off, PR #341 @5c92165c):
+  - ux129-1 eos.serviceValue "{{years}} سنة و{{months}} شهر و{{days}} يوم" ignores Arabic number agreement (3 سنوات/أشهر/أيام) → use count.* plural keys.
+  - ux129-2 count.days_zero "لا أيام" reads awkwardly → "لا توجد أيام".
+  - ux129-3 leave.pending "معلّق" is ambiguous (suspended?) → "قيد الاعتماد", matching "بانتظار الاعتماد" elsewhere.
+  - ux129-4 filters.defaultHint does not say what the default is → name it per report ("اليوم" / "آخر 30 يوماً"…).
+  - ux129-5 payroll month shown raw ("2026-12") in run picker + ReportMeta → month name via date formatters (Hijri pair, rule 9).
+  - ux129-6 BarChart labels `truncate` hide long department names for sighted users → wrap to 2 lines or add title.
+  - ux129-7 ReportMeta has role="status" on static text → drop the live region (re-announced on every filter change).
+  - ux129-8 loans.kindName.ADVANCE "سلفة مقدمة من الراتب" vs catalog line "السلف المقدمة" → one term in both.
