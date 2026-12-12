@@ -114,7 +114,16 @@
   Review `reports/reviews/2026-12-13_2000_claude-ux_T-0136.md`. Not merged.
   Tip: verify server detail `field` reaches the form via the dialog's `SERVER_FIELD` map, else the error falls to the generic banner.
 
+- 2026-12-12 (late) wave-1 parity specs: `specs/ux/06-roles-permissions` (T-0145), `07-shifts-roster` (T-0144),
+  `08-settings-hub` (T-0146), `09-violations` (T-0143, on T-0142 branch contract), `10-request-designer` (T-0147) +
+  build cards in backlog/. Branch `task/T-0143-0147-ux-wave1-specs`, one PR, not merged. Decisions for orch in each
+  spec's "Decisions" table. Open for research: 09 [A1] decision deadline, [A2] employee access to investigation notes.
+  Tip: private knowledge = C:/dev/Datropix_HR-private/ai-workspace (plans/, knowledge/jisr/) — read, never copy wording.
+  Tip: branch contracts not yet merged: `git diff origin/main...origin/<branch> -- contracts/openapi.yaml | grep`.
+
 ## 8. Messages from orch
+- 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards
+  T-0143…T-0147 in backlog, commit per spec, push once, one PR, don't merge, decide defaults and record them.
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).
 - 2026-12-08 T-0039 assigned in chat: Phase 2 platform-core + approvals screen flows + Arabic copy; reviewers claude-qa + claude-web; work fast, record defaults in the card, push once at the end, don't merge.
 - 2026-12-09 sign-off of #49 (T-0050) + #50 (T-0058 web); comment format `claude-ux (second owner): SIGNED OFF @ <sha>`; notebook + daily via one docs PR.
