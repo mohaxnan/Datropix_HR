@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Civil dates for the shared date format.
+chrono = { workspace = true }
 # Typst (locked stack, CONSTRAINTS §4 "PDF generation: Typst"), embedded as a library: the
 # compiler + the PDF exporter. Apache-2.0. The `World` is ours (fonts from memory, one in-memory
 # main file, no file system, no packages) — no wrapper crate (typst-as-lib pulls `dirs` → MPL-2.0).

@@ -512,6 +512,18 @@ pub async fn list(
         }
         None => caller.require(&mut tx, VIOLATION_READ).await?,
     }
+    let result = fetch_page(&mut tx, &filter, after, page.limit).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// One page of violations matching `filter` (no permission check: the callers checked theirs).
+async fn fetch_page(
+    tx: &mut TenantTx,
+    filter: &ViolationFilter,
+    after: Option<(DateTime<Utc>, Uuid)>,
+    limit: u32,
+) -> Result<ViolationPage, AppError> {
     let (after_at, after_id) = after.unzip();
     let rows = sqlx::query(concat!(
         "SELECT ",
@@ -528,8 +540,8 @@ pub async fn list(
     .bind(filter.status.map(ViolationStatus::db_value))
     .bind(after_at)
     .bind(after_id)
-    .bind(i64::from(page.limit) + 1)
-    .fetch_all(&mut *tx)
+    .bind(i64::from(limit) + 1)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list violations"))?;
     let mut items = rows
@@ -537,8 +549,7 @@ pub async fn list(
         .map(to_violation)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode violation"))?;
-    tx.commit().await?;
-    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
         items.truncate(limit);
         match items.last() {
@@ -554,6 +565,41 @@ pub async fn list(
         PageInfo::last()
     };
     Ok(ViolationPage { items, page })
+}
+
+/// Needs `discipline.violation.read` at any scope (T-0126 self-service). The caller's OWN
+/// violations, newest first; an empty page when the caller is not linked to an employee. Never
+/// another employee's, whatever the caller's scope.
+pub async fn list_own(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    status: Option<ViolationStatus>,
+    page: &PageRequest,
+) -> Result<ViolationPage, AppError> {
+    let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, VIOLATION_READ).await?;
+    let own =
+        people::directory::employee_of_membership(&mut tx, caller.principal.membership_id).await?;
+    let result = match own {
+        // The filter is always the caller's own employee: no other employee's row can match.
+        Some(employee) => {
+            let filter = ViolationFilter {
+                employee_id: Some(employee),
+                status,
+            };
+            fetch_page(&mut tx, &filter, after, page.limit).await?
+        }
+        None => ViolationPage {
+            items: Vec::new(),
+            page: PageInfo::last(),
+        },
+    };
+    tx.commit().await?;
+    Ok(result)
 }
 
 fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
