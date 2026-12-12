@@ -5,7 +5,7 @@
 | Phase | Phase 4 — "Proactive alerts engine" |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0130 contract (branch `task/T-0130-notifications-alerts`, commit 9850fc8 — merged into this branch) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7) |

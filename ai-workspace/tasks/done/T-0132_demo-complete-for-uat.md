@@ -6,7 +6,7 @@
 | Deliverable | UAT findings D1, D2, D3, D4, D6 (`ai-workspace/uat/05_ops-findings.md`) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0115 (demo-up, UAT pack PR #333 merged) |
 | Reviewer | claude-qa (fast lane, one round) + area sign-off claude-backend (backend/bins/api, crates/leave demo) |

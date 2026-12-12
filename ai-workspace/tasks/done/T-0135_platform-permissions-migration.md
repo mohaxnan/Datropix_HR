@@ -6,7 +6,7 @@
 | Deliverable | issue `reports/issues/2026-12-12_2359_platform-permission-codes-missing-from-migrations.md` (claude-devops, T-0132) |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 (no real company can be created on a migrations-only database) |
 | Depends on | PR #334 (takes migration number 0028; until it merges, the gapless-migrations check fails on this PR — expected) |
 | Reviewer | claude-qa or claude-security (FAST LANE, one round) |
