@@ -85,6 +85,8 @@ export function auditEvent(overrides: Partial<Schemas['AuditEventView']> = {}): 
     has_encrypted_values: false,
     request_id: '44444444-4444-4444-8444-444444444444',
     ip: null,
+    actor_employee: null,
+    subject_employee: null,
     ...overrides,
   };
 }

@@ -30,6 +30,9 @@ export function testSession(overrides: Partial<Schemas['SessionView']> = {}): Sc
         mfa_required: false,
       },
     ],
+    // T-0140: empty = not known (an older server, or a test that does not care) → the menu falls back to
+    // asking GET …/effective-permissions, as before.
+    permissions: [],
     ...overrides,
   };
 }

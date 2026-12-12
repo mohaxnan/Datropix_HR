@@ -221,9 +221,11 @@
     "wage": "Wage base",
     "leaveDays": "Leave days",
     "notes": "Notes",
+    "missing": "Missing",
+    "missingWages": "Employees without a wage base (left out of the totals): {{n}}",
     "table": "Liability per employee",
     "warning": {
-      "NO_CONTRACT": "No contract: wage is zero",
+      "NO_CONTRACT": "No contract in force on this date: the wage is missing and the employee is left out of the totals",
       "NO_ANNUAL_LEAVE_TYPE": "No annual leave type"
     }
   },

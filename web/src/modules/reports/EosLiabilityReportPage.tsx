@@ -30,6 +30,11 @@ function Eos({ data }: { data: EosLiabilityReport }) {
           {t('eos.rulesWarning', { date: dates.civil(data.rules_effective_from) })}
         </InlineMessage>
       ) : null}
+      {data.missing_wage_count > 0 ? (
+        <InlineMessage tone="warning" role="status" className="mb-4">
+          {t('eos.missingWages', { n: data.missing_wage_count })}
+        </InlineMessage>
+      ) : null}
       <Tiles
         label={t('report.EOS_LIABILITY.name')}
         tiles={[
@@ -67,11 +72,11 @@ function Eos({ data }: { data: EosLiabilityReport }) {
                 months: t('eos.serviceMonths', { count: row.service.months }),
                 days: t('eos.serviceDays', { count: row.service.days }),
               })}</td>
-              <td className={numClasses}><Sar halalas={row.wage_base} unit={false} /></td>
-              <td className={numClasses}><Sar halalas={row.award} unit={false} /></td>
+              <td className={numClasses}><MaybeSar halalas={row.wage_base} /></td>
+              <td className={numClasses}><MaybeSar halalas={row.award} /></td>
               <td className={numClasses}><X100 value={row.leave_days_x100} /></td>
-              <td className={numClasses}><Sar halalas={row.leave_encashment} unit={false} /></td>
-              <td className={`${numClasses} font-semibold`}><Sar halalas={row.total} unit={false} /></td>
+              <td className={numClasses}><MaybeSar halalas={row.leave_encashment} /></td>
+              <td className={`${numClasses} font-semibold`}><MaybeSar halalas={row.total} /></td>
               <td className={`${tdClasses} text-warning-fg`}>
                 {row.warnings.map((code) => (
                   <span key={code} className="block">{t(`eos.warning.${code}`, { defaultValue: code })}</span>
@@ -83,4 +88,11 @@ function Eos({ data }: { data: EosLiabilityReport }) {
       </ReportSection>
     </>
   );
+}
+
+/** An amount that may be missing (T-0140: no contract on the date): shown as missing, never as 0. */
+function MaybeSar({ halalas }: { halalas: number | null }) {
+  const { t } = useReportsTranslation();
+  if (halalas === null) return <span className="font-normal text-warning-fg">{t('eos.missing')}</span>;
+  return <Sar halalas={halalas} unit={false} />;
 }
