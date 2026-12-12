@@ -1,0 +1,14 @@
+/** Loans screen paths (one place; the app routes and every link use these). */
+export const LOANS_PATHS = {
+  mine: '/loans/mine',
+  manage: '/loans/manage',
+  loan: (id: string) => `/loans/${encodeURIComponent(id)}`,
+} as const;
+
+const ID = '[0-9a-f-]{36}';
+
+/** `/loans/<id>` → the id (null when the path is not one). */
+export function readLoanPath(pathname: string): string | null {
+  const match = new RegExp(`^/loans/(${ID})/?$`, 'i').exec(pathname);
+  return match ? match[1]! : null;
+}

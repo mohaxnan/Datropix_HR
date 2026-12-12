@@ -1,0 +1,313 @@
+import { BanIcon, PrinterIcon, RefreshCwIcon, SendIcon } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useLocationSearch } from '@/app/router';
+import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Field, InlineMessage, Input } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
+import { CustodyClearanceNotice } from '@/modules/custody/EmployeeCustody';
+import { TerminationSelect, eosFieldErrors } from './EosCalculatorPage';
+import { eosApi } from './eosApi';
+import { type CalculatorErrors, settlementActions } from './eosModel';
+import type { Settlement, SettlementDocument, TerminationType } from './eosTypes';
+import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
+import { EOS_PATHS } from './paths';
+import { useEosTranslation } from './useEosTranslation';
+
+/**
+ * `/eos/settlements/<id>` — one settlement: status and actions (recalculate / change terms, send for
+ * approval, cancel while DRAFT), then the settlement document laid out for one A4 page (print hides
+ * the app shell, the buttons and the warnings). Arabic RTL first. Data: GET …/document.
+ */
+export function EosSettlementPage({ id }: { id: string }) {
+  const client = useApiClient();
+  const load = useApiLoad(() => eosApi.document(client, id), [client, id]);
+  const [local, setLocal] = useState<Settlement | null>(null);
+
+  if (load.state.status === 'loading') return <LoadingState lines={10} />;
+  if (load.state.status === 'failed') return <ApiFailureState failure={load.state.failure} onRetry={load.reload} />;
+  const doc = load.state.data;
+  const settlement = local && local.id === doc.settlement.id ? local : doc.settlement;
+  return <SettlementView doc={doc} settlement={settlement} onChange={setLocal} />;
+}
+
+function SettlementView({
+  doc,
+  settlement,
+  onChange,
+}: {
+  doc: SettlementDocument;
+  settlement: Settlement;
+  onChange: (settlement: Settlement) => void;
+}) {
+  const { t } = useEosTranslation();
+  const client = useApiClient();
+  const permissions = usePermissions();
+  const dates = useDateFormatters();
+  const pick = usePick();
+  const serviceText = useServiceText();
+  const isNew = new URLSearchParams(useLocationSearch()).get('new') === '1';
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [notice, setNotice] = useState<string | null>(isNew ? t('detail.saved') : null);
+  const [dialog, setDialog] = useState<'terms' | 'cancel' | null>(null);
+
+  const s = settlement;
+  const name = pick(doc.employee.full_name_ar, doc.employee.full_name_en) || t('common.unknownEmployee');
+  const actions = permissions.can(PERMISSION.eosManage) ? settlementActions(s.status) : [];
+  const draft = s.status !== 'CONFIRMED';
+
+  async function submit() {
+    setBusy(true);
+    setFailure(null);
+    setNotice(null);
+    const outcome = await callApi(() => eosApi.submit(client, s.id));
+    setBusy(false);
+    if (outcome.ok) {
+      onChange(outcome.data);
+      setNotice(t('detail.submitted'));
+    } else setFailure(outcome.failure);
+  }
+
+  return (
+    <>
+      <div className="mb-4 flex flex-col gap-3 print:hidden">
+        <Link href={EOS_PATHS.list} className="text-sm text-primary underline-offset-4 hover:underline">
+          {t('detail.back')}
+        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <SettlementStatusBadge status={s.status} />
+          <div className="ms-auto flex flex-wrap gap-2">
+            {actions.includes('recalculate') ? (
+              <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog('terms')}>
+                <RefreshCwIcon aria-hidden="true" />
+                {t('detail.recalculate')}
+              </Button>
+            ) : null}
+            {actions.includes('cancel') ? (
+              <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog('cancel')}>
+                <BanIcon aria-hidden="true" />
+                {t('detail.cancel')}
+              </Button>
+            ) : null}
+            <Button type="button" variant="outline" onClick={() => window.print()}>
+              <PrinterIcon aria-hidden="true" />
+              {t('detail.print')}
+            </Button>
+            {actions.includes('submit') ? (
+              <Button type="button" disabled={busy} onClick={() => void submit()}>
+                <SendIcon aria-hidden="true" />
+                {busy ? t('detail.submitting') : t('detail.submit')}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        <Notice text={notice} />
+        {failure ? <SaveFailureMessage failure={failure} /> : null}
+        {s.status === 'PENDING_APPROVAL' && s.approval_request_id ? (
+          <InlineMessage tone="info">
+            {t('detail.waiting')}{' '}
+            <Link href={`/requests/${s.approval_request_id}`} className="underline underline-offset-4">
+              {t('detail.openRequest')}
+            </Link>
+          </InlineMessage>
+        ) : null}
+        {s.status === 'DRAFT' ? <InlineMessage tone="info">{t('detail.draftHint')}</InlineMessage> : null}
+        {s.status === 'CANCELLED' ? <InlineMessage tone="warning">{t('detail.cancelledHint')}</InlineMessage> : null}
+        {/* Custody clearance (T-0124): un-returned items are a warning, not a block. */}
+        {s.status !== 'CANCELLED' ? <CustodyClearanceNotice employeeId={s.employee_id} /> : null}
+      </div>
+
+      {draft ? (
+        <InlineMessage tone="warning" role="status" className="mb-4">
+          {t('detail.provisional')}
+        </InlineMessage>
+      ) : null}
+
+      <article
+        aria-labelledby="eos-title"
+        className="mx-auto flex max-w-3xl flex-col gap-6 rounded-card border border-border bg-card p-6 print:max-w-none print:border-0 print:p-0"
+      >
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
+          <div>
+            <p className="text-sm text-muted-foreground">{pick(doc.legal_entity.name_ar, doc.legal_entity.name_en)}</p>
+            <h1 id="eos-title" className="text-xl font-semibold">
+              {t('doc.title')}
+            </h1>
+          </div>
+          <dl className="text-sm">
+            <div className="flex gap-2">
+              <dt className="text-muted-foreground">{t('doc.ref')}</dt>
+              <dd>
+                <bdi dir="ltr" className="font-mono">{s.id.slice(-8).toUpperCase()}</bdi>
+              </dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="text-muted-foreground">{t('doc.date')}</dt>
+              <dd>{dates.civil(doc.generated_on)}</dd>
+            </div>
+          </dl>
+        </header>
+
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+          <div>
+            <dt className="text-muted-foreground">{t('doc.employee')}</dt>
+            <dd className="font-medium">{name}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">{t('doc.code')}</dt>
+            <dd className="font-medium">
+              <bdi dir="ltr" className="font-mono">{doc.employee.employee_code}</bdi>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">{t('doc.service')}</dt>
+            <dd className="font-medium">{serviceText(s.service)}</dd>
+          </div>
+        </dl>
+
+        <EosBreakdown settlement={s} hireDate={doc.employee.hire_date} />
+
+        {s.note ? (
+          <p className="text-sm">
+            <span className="text-muted-foreground">{t('doc.note')}: </span>
+            {s.note}
+          </p>
+        ) : null}
+
+        <section aria-labelledby="eos-ack" className="break-inside-avoid text-sm">
+          <h2 id="eos-ack" className="mb-2 text-base font-semibold">{t('doc.ackTitle')}</h2>
+          <p className="leading-relaxed">{t('doc.ack', { name })}</p>
+          <div className="mt-8 grid grid-cols-3 gap-6">
+            {(['employee', 'hr', 'finance'] as const).map((who) => (
+              <div key={who} className="flex flex-col gap-8">
+                <span className="font-medium">{t(`doc.sign.${who}`)}</span>
+                <span className="border-t border-border pt-1 text-xs text-muted-foreground">{t('doc.signature')}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <footer className="border-t border-border pt-3 text-xs text-muted-foreground">
+          {t('doc.footer', { date: dates.civil(s.rules_effective_from) })}
+        </footer>
+      </article>
+
+      {dialog === 'terms' ? (
+        <TermsDialog
+          settlement={s}
+          onClose={() => setDialog(null)}
+          onDone={(next) => {
+            onChange(next);
+            setDialog(null);
+            setNotice(t('detail.recalculated'));
+          }}
+        />
+      ) : null}
+      {dialog === 'cancel' ? (
+        <CancelDialog
+          settlement={s}
+          onClose={() => setDialog(null)}
+          onDone={(next) => {
+            onChange(next);
+            setDialog(null);
+            setNotice(t('detail.cancelled'));
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Recalculate with today's data; the reason and the last working day can change too. */
+function TermsDialog({ settlement, onClose, onDone }: { settlement: Settlement; onClose: () => void; onDone: (s: Settlement) => void }) {
+  const { t } = useEosTranslation();
+  const client = useApiClient();
+  const [type, setType] = useState<TerminationType>(settlement.termination_type);
+  const [day, setDay] = useState(settlement.last_working_day);
+  const [errors, setErrors] = useState<CalculatorErrors>({});
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+
+  async function submit() {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      setErrors({ last_working_day: 'form.required' });
+      return true;
+    }
+    setErrors({});
+    setSaving(true);
+    setFailure(null);
+    const body = {
+      ...(type !== settlement.termination_type ? { termination_type: type } : {}),
+      ...(day !== settlement.last_working_day ? { last_working_day: day } : {}),
+    };
+    const outcome = await callApi(() => eosApi.recalculate(client, settlement.id, body));
+    setSaving(false);
+    if (outcome.ok) {
+      onDone(outcome.data);
+      return false;
+    }
+    const fields = eosFieldErrors(outcome.failure.details);
+    if (Object.keys(fields).length > 0) {
+      setErrors(fields);
+      return true;
+    }
+    setFailure(outcome.failure);
+    return false;
+  }
+
+  return (
+    <FormDialog
+      title={t('terms.title')}
+      description={t('terms.hint')}
+      saving={saving}
+      failure={failure}
+      hasErrors={Object.keys(errors).length > 0}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={t('terms.submit')}
+    >
+      <Field label={t('calc.type')} required error={errors.termination_type ? t(errors.termination_type) : undefined}>
+        {(control) => <TerminationSelect control={control} value={type} onChange={setType} />}
+      </Field>
+      <Field label={t('calc.endDate')} required error={errors.last_working_day ? t(errors.last_working_day) : undefined}>
+        {(control) => <Input {...control} type="date" name="last_working_day" value={day} onChange={(event) => setDay(event.target.value)} />}
+      </Field>
+    </FormDialog>
+  );
+}
+
+function CancelDialog({ settlement, onClose, onDone }: { settlement: Settlement; onClose: () => void; onDone: (s: Settlement) => void }) {
+  const { t } = useEosTranslation();
+  const client = useApiClient();
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+
+  async function submit() {
+    setSaving(true);
+    setFailure(null);
+    const outcome = await callApi(() => eosApi.cancel(client, settlement.id));
+    setSaving(false);
+    if (outcome.ok) onDone(outcome.data);
+    else setFailure(outcome.failure);
+    return false;
+  }
+
+  return (
+    <FormDialog
+      title={t('detail.cancelTitle')}
+      description={t('detail.cancelHint')}
+      saving={saving}
+      failure={failure}
+      hasErrors={false}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={t('detail.cancelConfirm')}
+      submitVariant="destructive"
+    />
+  );
+}
