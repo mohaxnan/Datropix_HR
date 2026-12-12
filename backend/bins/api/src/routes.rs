@@ -21,6 +21,7 @@ pub mod loans;
 pub mod me;
 pub mod payroll;
 pub mod people;
+pub mod reports;
 pub mod roles;
 pub mod tenancy;
 pub mod time;
@@ -85,6 +86,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::discipline::PERMISSIONS,
     ::today::PERMISSIONS,
     ::selfservice::PERMISSIONS,
+    ::reports::PERMISSIONS,
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -277,6 +279,23 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(me::get_my_payslip))
         .routes(routes!(me::download_my_payslip_pdf))
         .routes(routes!(me::list_my_violations))
+        .routes(routes!(reports::list_reports))
+        .routes(routes!(reports::get_headcount_report))
+        .routes(routes!(reports::export_headcount_report))
+        .routes(routes!(reports::get_attendance_report))
+        .routes(routes!(reports::export_attendance_report))
+        .routes(routes!(reports::get_leave_report))
+        .routes(routes!(reports::export_leave_report))
+        .routes(routes!(reports::get_payroll_report))
+        .routes(routes!(reports::export_payroll_report))
+        .routes(routes!(reports::get_expiring_documents_report))
+        .routes(routes!(reports::export_expiring_documents_report))
+        .routes(routes!(reports::get_eos_liability_report))
+        .routes(routes!(reports::export_eos_liability_report))
+        .routes(routes!(reports::get_loans_report))
+        .routes(routes!(reports::export_loans_report))
+        .routes(routes!(reports::get_discipline_report))
+        .routes(routes!(reports::export_discipline_report))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the
