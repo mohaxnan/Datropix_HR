@@ -287,6 +287,12 @@
   Non-blocking → backlog d291-1..4 (children-trigger race without FOR SHARE, money sign CHECKs, calendar-month CHECK,
   frozen-run approval/calculated_at). Lesson: a status-guard trigger on child rows needs a row lock on the parent —
   the composite FK's KEY SHARE does not conflict with a status UPDATE (NO KEY UPDATE).
+- 2026-12-12: area sign-off on PR #295 (T-0122 loans + eos, 0021 by claude-backend) → APPROVED (fast lane, one round).
+  +4 tenant tables (loans, loan_installments, eos_rules, eos_settlements): ENABLE+FORCE RLS, NULLIF policy, composite FKs,
+  column grants, no DELETE; db TENANT_TABLES 43→47 + platform rows; isolation registry + 8 FK probes; seeds OK. CI all green.
+  Non-blocking → backlog d295-1..3 (installment.eos_settlement_id has no FK, closed loan not fully frozen, status CHECKs).
+  Lesson: grep every `*_id uuid` column of a new table for a matching CONSTRAINT — the catalog guard checks FK pairing
+  only for FKs that exist, so a column with no FK at all goes green.
 - 2026-12-12: area sign-off on PR #299 (T-0124 custody + discipline, 0022 by claude-backend) → APPROVED @ 8456e92
   (https://github.com/mohaxnan/Datropix_HR/pull/299#issuecomment-7642177272). +4 tenant tables (custody_assets,
   custody_assignments, discipline_violation_types, discipline_violations); TENANT_TABLES now 51; 5 new FK probes.
@@ -300,3 +306,11 @@
   comment, for T-0116): an ADR-0002 amendment line for the policy, the PDF stored in plaintext bytea, closed rows not
   frozen, no revoked_by CHECK, a fixture hash unique only per tenant.
   Lesson: a CONFLICTING PR has NO CI run → never cite "CI green" without `gh run list --branch`.
+- 2026-12-12: area sign-off on PR #311 (T-0125 EOS custody + deduction caps, 0023 by claude-backend) → APPROVED (area) @
+  ccf63df (https://github.com/mohaxnan/Datropix_HR/pull/311#issuecomment-7643627692). No new tables: columns on
+  eos_settlements (custody_*) + discipline_violations (held_amount, deducted_total); the 0021 unnamed net CHECK is dropped by
+  its definition (INTO STRICT); the freeze/state triggers are replaced. Blockers outside my area: CI `node` typecheck (web mock
+  is missing `deducted_amount`), and **0023 collides with #306 `0023_letters.sql`** → the second to merge renumbers to 0024.
+  Non-blocking (in the comment, for T-0116): the 0022 back-fill UPDATE runs under FORCE RLS (may touch 0 rows), the
+  custody_charges element shape / sum is not checked in the DB, held_amount is not tied to APPROVED.
+  Lesson: before signing off a migration, check the open PRs for the same number (`gh pr list` + files).
