@@ -1,0 +1,218 @@
+import { useEffect, useState } from 'react';
+import { Field, Input, Select } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, type CallOutcome, callApi, useApiLoad } from '@/lib/apiResult';
+import { useTodayCivilDate } from '@/lib/date';
+import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
+import { disciplineApi } from './disciplineApi';
+import { type Errors, NOTES_MAX, SERVER_CODE, type ViolationFormValues, canPreview, takesMoney, validateViolation } from './disciplineModel';
+import type { PenaltyProposal, Violation } from './disciplineTypes';
+import { Money, WarningsList, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
+import { useDisciplineTranslation } from './useDisciplineTranslation';
+
+const SERVER_FIELD: Record<string, keyof ViolationFormValues> = {
+  employee_id: 'employee_id',
+  violation_code: 'violation_code',
+  occurred_on: 'occurred_on',
+  discovered_on: 'discovered_on',
+  investigation_notes: 'investigation_notes',
+};
+
+/**
+ * Record a violation (HR): employee, violation type, date, investigation notes. While it is typed,
+ * the table's proposed penalty is shown (occurrence within 180 days, amount from the basic salary,
+ * warnings). Saving records it and sends the penalty for approval in one step.
+ */
+export function RecordViolationDialog({
+  employeeId,
+  onClose,
+  onCreated,
+}: {
+  employeeId?: string;
+  onClose: () => void;
+  onCreated: (violation: Violation) => void;
+}) {
+  const { t } = useDisciplineTranslation();
+  const client = useApiClient();
+  const today = useTodayCivilDate();
+  const typeName = useTypeName();
+  const directory = useEmployeeDirectory({ activeOnly: true });
+  const types = useApiLoad(() => disciplineApi.listTypes(client), [client]);
+  const activeTypes = types.state.status === 'ready' ? types.state.data.items.filter((type) => type.active) : [];
+  const [values, setValues] = useState<ViolationFormValues>({
+    employee_id: employeeId ?? '',
+    violation_code: '',
+    occurred_on: today,
+    discovered_on: '',
+    investigation_notes: '',
+  });
+  const [errors, setErrors] = useState<Errors<keyof ViolationFormValues>>({});
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const set = (key: keyof ViolationFormValues, value: string) => setValues((current) => ({ ...current, [key]: value }));
+  const err = (key: keyof ViolationFormValues) => (errors[key] ? t(errors[key]!) : undefined);
+
+  async function submit() {
+    const { errors: next, body } = validateViolation(values, today);
+    setErrors(next);
+    if (!body) return true;
+    setSaving(true);
+    setFailure(null);
+    const outcome = await callApi(() => disciplineApi.record(client, body));
+    setSaving(false);
+    if (outcome.ok) {
+      onCreated(outcome.data);
+      return false;
+    }
+    const fields: Errors<keyof ViolationFormValues> = {};
+    for (const detail of outcome.failure.details) {
+      const key = SERVER_FIELD[detail.field];
+      if (key) fields[key] = SERVER_CODE[detail.code] ?? 'form.invalid';
+    }
+    if (Object.keys(fields).length > 0) {
+      setErrors(fields);
+      return true;
+    }
+    setFailure(outcome.failure);
+    return false;
+  }
+
+  return (
+    <FormDialog
+      title={t('record.title')}
+      description={t('record.hint')}
+      saving={saving}
+      failure={failure}
+      hasErrors={Object.keys(errors).length > 0}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={t('record.submit')}
+      wide
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        {employeeId ? null : (
+          <Field label={t('record.employee')} required error={err('employee_id')}>
+            {(control) => (
+              <EmployeeSelect
+                control={control}
+                employees={directory.list}
+                value={values.employee_id}
+                onChange={(id) => set('employee_id', id)}
+                placeholder={t('record.pickEmployee')}
+              />
+            )}
+          </Field>
+        )}
+        <Field
+          label={t('record.type')}
+          hint={types.state.status === 'failed' ? t('record.typesFailed') : undefined}
+          required
+          error={err('violation_code')}
+        >
+          {(control) => (
+            <Select {...control} name="violation_code" value={values.violation_code} onChange={(event) => set('violation_code', event.target.value)}>
+              <option value="">{types.state.status === 'loading' ? t('common.loading') : t('record.pickType')}</option>
+              {activeTypes.map((type) => (
+                <option key={type.code} value={type.code}>
+                  {typeName(type)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label={t('record.occurredOn')} required error={err('occurred_on')}>
+          {(control) => (
+            <Input {...control} type="date" name="occurred_on" max={today} value={values.occurred_on} onChange={(event) => set('occurred_on', event.target.value)} />
+          )}
+        </Field>
+        <Field label={t('record.discoveredOn')} hint={t('record.discoveredHint')} error={err('discovered_on')}>
+          {(control) => (
+            <Input
+              {...control}
+              type="date"
+              name="discovered_on"
+              min={values.occurred_on || undefined}
+              max={today}
+              value={values.discovered_on}
+              onChange={(event) => set('discovered_on', event.target.value)}
+            />
+          )}
+        </Field>
+      </div>
+      <Field label={t('record.notes')} hint={t('record.notesHint', { max: NOTES_MAX })} required error={err('investigation_notes')}>
+        {(control) => (
+          <textarea
+            {...control}
+            name="investigation_notes"
+            rows={4}
+            maxLength={NOTES_MAX}
+            className="min-h-24 w-full rounded-input border border-input bg-card px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-invalid:border-danger-border"
+            value={values.investigation_notes}
+            onChange={(event) => set('investigation_notes', event.target.value)}
+          />
+        )}
+      </Field>
+      <ProposalPreview values={values} today={today} />
+    </FormDialog>
+  );
+}
+
+/** The table's proposal for the current inputs (asked again whenever employee, type or date change). */
+function ProposalPreview({ values, today }: { values: ViolationFormValues; today: string }) {
+  const { t } = useDisciplineTranslation();
+  const client = useApiClient();
+  const penaltyLabel = usePenaltyLabel();
+  const occurrenceLabel = useOccurrenceLabel();
+  const ready = canPreview(values, today);
+  const { employee_id: employeeId, violation_code: code, occurred_on: occurredOn } = values;
+  const [outcome, setOutcome] = useState<{ key: string; result: CallOutcome<PenaltyProposal> } | null>(null);
+  const key = `${employeeId}|${code}|${occurredOn}`;
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    void callApi(() => disciplineApi.preview(client, { employee_id: employeeId, violation_code: code, occurred_on: occurredOn })).then((result) => {
+      if (active) setOutcome({ key, result });
+    });
+    return () => {
+      active = false;
+    };
+  }, [client, ready, employeeId, code, occurredOn, key]);
+
+  const current = outcome?.key === key ? outcome.result : null;
+  let body;
+  if (!ready) body = <p className="text-muted-foreground">{t('record.previewEmpty')}</p>;
+  else if (!current) body = <p className="text-muted-foreground">{t('record.previewLoading')}</p>;
+  else if (!current.ok) body = <p className="text-muted-foreground">{t('record.previewFailed')}</p>;
+  else {
+    const proposal = current.data;
+    body = (
+      <div className="flex flex-col gap-2">
+        <p className="font-semibold">
+          {t('record.proposed')} {penaltyLabel(proposal.penalty)}
+        </p>
+        <p>
+          {occurrenceLabel(proposal.occurrence)}
+          {' — '}
+          {proposal.prior_count === 0 ? t('record.noPrior') : t('record.prior', { count: proposal.prior_count })}
+        </p>
+        {takesMoney(proposal.penalty.kind) ? (
+          <p>
+            {t('record.amount')} <Money halalas={proposal.deduction_amount} unit />{' '}
+            <span className="text-muted-foreground">
+              ({t('record.dailyWage')} <Money halalas={proposal.daily_wage} unit />)
+            </span>
+          </p>
+        ) : null}
+        <WarningsList warnings={proposal.warnings} />
+      </div>
+    );
+  }
+  return (
+    <section aria-label={t('record.previewTitle')} aria-live="polite" className="rounded-card bg-muted p-3 text-sm">
+      <h3 className="mb-1 text-xs font-medium text-muted-foreground">{t('record.previewTitle')}</h3>
+      {body}
+    </section>
+  );
+}

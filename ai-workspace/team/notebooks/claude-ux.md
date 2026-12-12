@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-10 22:40 (delta re-check #187)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-12 12:00 (#303 sign-off + merge)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -86,6 +86,10 @@
 2. Next specs/ux revision: add today's date (Hijri · Gregorian) to the §2 shell wireframe, inline-end group before status (N3).
 3. T-0012 review (when assigned): display-preferences menu label, keep label-in-name (2.5.3); pin `-u-ca-` calendar in `intlLocaleTag`.
 4. Next UX card candidates (for orch): Workspace Today + Employee 360 flows (specs/workspace-today-and-employee-360.md); start `docs/user-guide/` skeleton for platform core.
+
+## 7b. Log 2026-12-12
+- PR #303 (T-0124w) area sign-off APPROVE on 7cade39, merged → main 74147cb (local merge, noreply identity, never `gh pr merge`).
+  Backlog ux303-1..4. Fast lane: block only isolation/auth/data-loss/broken build; rest → T-0116 one line each.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).

@@ -1,0 +1,168 @@
+{
+  "common": {
+    "sar": "SAR",
+    "unknownEmployee": "Unknown employee",
+    "loading": "Loading…",
+    "saving": "Saving…"
+  },
+  "form": {
+    "required": "This field is required.",
+    "invalid": "This value is not valid.",
+    "tooLong": "The text is too long."
+  },
+  "error": {
+    "future": "The date cannot be after today.",
+    "tooOld": "The date is more than a year ago.",
+    "beforeAssigned": "The return date is before the handover date.",
+    "beforeHire": "The date is before the employee's start date.",
+    "duplicateCode": "Another asset already has this asset number.",
+    "notAvailable": "This asset is no longer available (handed over or retired).",
+    "inactive": "The employee is not active."
+  },
+  "category": {
+    "LAPTOP": "Laptop",
+    "PHONE": "Phone",
+    "VEHICLE": "Vehicle",
+    "ACCESS_CARD": "Access card",
+    "SIM_CARD": "SIM card",
+    "KEY": "Key",
+    "TOOL": "Tool",
+    "UNIFORM": "Uniform",
+    "OTHER": "Other"
+  },
+  "condition": {
+    "NEW": "New",
+    "GOOD": "Good",
+    "FAIR": "Fair",
+    "POOR": "Poor",
+    "DAMAGED": "Damaged",
+    "LOST": "Lost"
+  },
+  "assetStatus": {
+    "AVAILABLE": "Available",
+    "ASSIGNED": "With an employee",
+    "RETIRED": "Retired"
+  },
+  "assignment": {
+    "OPEN": "With the employee",
+    "RETURNED": "Returned",
+    "lost": "Lost",
+    "acknowledged": "Receipt acknowledged",
+    "signedForm": "Signed receipt form",
+    "notAcknowledged": "Waiting for acknowledgement",
+    "stillWithEmployee": "Not returned yet"
+  },
+  "col": {
+    "asset": "Asset",
+    "handedOver": "Handed over",
+    "returned": "Returned",
+    "value": "Book value",
+    "status": "Status",
+    "holder": "Held by",
+    "actions": "Actions"
+  },
+  "asset": {
+    "addTitle": "Add an asset",
+    "editTitle": "Edit asset",
+    "hint": "Assets handed to employees in custody: devices, vehicles, cards, keys and more."
+  },
+  "field": {
+    "code": "Asset number",
+    "codeHint": "The company's inventory or tag number, unique, up to 40 characters.",
+    "codeFixed": "The asset number does not change once saved.",
+    "category": "Category",
+    "pickCategory": "Choose a category",
+    "name": "Description",
+    "nameHint": "For example: 14-inch laptop.",
+    "serial": "Serial number",
+    "value": "Book value in SAR",
+    "valueHint": "Optional. Shown in the end-of-service clearance.",
+    "note": "Note",
+    "employee": "Employee",
+    "pickEmployee": "Choose an employee",
+    "asset": "Asset",
+    "pickAsset": "Choose an available asset",
+    "assignedOn": "Handover date",
+    "conditionOut": "Condition at handover",
+    "signedForm": "The employee signed the paper receipt form",
+    "signedFormOn": "The receipt is recorded as acknowledged now.",
+    "signedFormOff": "The employee acknowledges the receipt himself on the My custody page.",
+    "returnedOn": "Return date",
+    "conditionIn": "Condition at return",
+    "pickCondition": "Choose the condition"
+  },
+  "assign": {
+    "title": "Hand over custody",
+    "titleAsset": "Hand over {{name}}",
+    "hint": "An asset is with one employee at a time, until its return is recorded.",
+    "submit": "Hand over",
+    "noneAvailable": "No assets are available. Add one to the custody list first.",
+    "assetsFailed": "The available assets could not be loaded. Close this window and try again."
+  },
+  "return": {
+    "title": "Return {{name}}",
+    "hint": "Handed over on {{date}} in “{{condition}}” condition.",
+    "submit": "Record the return",
+    "lostHint": "The asset is recorded as lost and shows as available again; retire it afterwards. Nothing is deducted from the employee automatically.",
+    "bookValue": "Its book value"
+  },
+  "retire": {
+    "title": "Retire {{name}}",
+    "hint": "The asset leaves the list for good and cannot be handed over again. Its custody history is kept.",
+    "submit": "Retire the asset"
+  },
+  "assets": {
+    "title": "Custody",
+    "subtitle": "Company assets handed to employees, and who holds them now.",
+    "caption": "Custody assets",
+    "add": "Add an asset",
+    "filter": "Filter by status",
+    "all": "All",
+    "emptyTitle": "No assets yet",
+    "emptyFiltered": "No assets with this status",
+    "empty": "Add the devices, vehicles and cards you hand to employees to keep track of who holds what.",
+    "since": "Since {{date}}",
+    "assign": "Hand over",
+    "return": "Return",
+    "edit": "Edit",
+    "retire": "Retire"
+  },
+  "done": {
+    "added": "{{name}} was added.",
+    "edited": "{{name}} was saved.",
+    "assigned": "{{name}} was handed to {{employee}}.",
+    "assignedShort": "{{name}} was handed over.",
+    "returned": "The return of {{name}} was recorded.",
+    "lost": "{{name}} was recorded as lost. Retire it from the custody list.",
+    "retired": "{{name}} was retired.",
+    "signedForm": "The signed receipt form for {{name}} was recorded.",
+    "acknowledged": "Thank you, your receipt of {{name}} was recorded."
+  },
+  "tab": {
+    "caption": "Employee custody",
+    "assign": "Hand over custody",
+    "recordSignedForm": "Record signed form",
+    "emptyTitle": "No custody",
+    "empty": "No asset has been handed to this employee."
+  },
+  "clearance": {
+    "cleared": "The employee holds no custody.",
+    "holding": "Items in custody: {{count}}",
+    "bookValue": "book value",
+    "failed": "The employee's custody could not be checked.",
+    "retry": "Try again",
+    "eosCleared": "Custody clearance: the employee holds no custody.",
+    "eosWarning": "Warning: the employee still holds custody items ({{count}}). Collect them before the settlement is approved.",
+    "openRecord": "Open the employee record to record the return"
+  },
+  "mine": {
+    "title": "My custody",
+    "subtitle": "Company assets handed to you.",
+    "caption": "My custody",
+    "notLinked": "Your account is not linked to an employee record, so there is no custody to show. Contact HR.",
+    "waiting": "Some items are waiting for your acknowledgement ({{count}}). Check each one, then choose “I received it”.",
+    "emptyTitle": "You hold no custody",
+    "empty": "When the company hands you a device, a card or anything else, it shows here.",
+    "acknowledge": "I received it"
+  }
+}

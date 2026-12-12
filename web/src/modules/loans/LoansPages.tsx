@@ -1,0 +1,195 @@
+import { HandCoinsIcon, PlusIcon } from 'lucide-react';
+import { useState } from 'react';
+import { Link, navigate } from '@/app/router';
+import { PageHeader } from '@/components/common/PageHeader';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { FilterTabs, LoadMore, TableRegion } from '@/modules/approvals/approvalsUi';
+import { usePaged } from '@/modules/approvals/usePaged';
+import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
+import { loansApi } from './loansApi';
+import { regularInstallment } from './loansModel';
+import { LoanStatusBadge, Money, RepaidBar, moneyClasses, tdClasses, thClasses, useMonthLabel } from './loansUi';
+import type { Loan, LoanStatus } from './loanTypes';
+import { LOANS_PATHS } from './paths';
+import { RequestLoanDialog } from './RequestLoanDialog';
+import { useLoansTranslation } from './useLoansTranslation';
+
+type Filter = 'ALL' | LoanStatus;
+const FILTERS: Filter[] = ['ALL', 'PENDING', 'ACTIVE', 'COMPLETED', 'REJECTED'];
+
+/** One table for both lists; `withEmployee` adds the employee column (HR view). */
+function LoansTable({ loans, caption, withEmployee }: { loans: readonly Loan[]; caption: string; withEmployee: boolean }) {
+  const { t } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
+  const directory = useEmployeeDirectory();
+  const outstanding = loans.reduce((sum, loan) => sum + loan.outstanding, 0);
+  return (
+    <TableRegion label={caption}>
+      <table className="w-full text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead className="bg-muted text-muted-foreground">
+          <tr>
+            <th scope="col" className={thClasses}>{withEmployee ? t('col.employee') : t('col.loan')}</th>
+            <th scope="col" className={moneyClasses}>{t('col.amount')}</th>
+            <th scope="col" className={moneyClasses}>{t('col.installment')}</th>
+            <th scope="col" className={thClasses}>{t('col.start')}</th>
+            <th scope="col" className={thClasses}>{t('col.status')}</th>
+            <th scope="col" className={thClasses}>{t('col.repaid')}</th>
+            <th scope="col" className={moneyClasses}>{t('col.outstanding')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {loans.map((loan) => {
+            const employee = directory.byId.get(loan.employee_id);
+            return (
+              <tr key={loan.id} className="border-t border-border">
+                <th scope="row" className={thClasses}>
+                  <Link href={LOANS_PATHS.loan(loan.id)} className="text-primary underline-offset-4 hover:underline">
+                    {withEmployee ? directory.name(loan.employee_id) || t('common.unknownEmployee') : t(`kind.${loan.kind}`)}
+                  </Link>
+                  <span className="block text-xs text-muted-foreground">
+                    {withEmployee ? (
+                      <>
+                        {t(`kind.${loan.kind}`)}
+                        {employee ? (
+                          <>
+                            {' · '}
+                            <bdi dir="ltr" className="font-mono">{employee.employee_code}</bdi>
+                          </>
+                        ) : null}
+                      </>
+                    ) : (
+                      t('col.requestedOn', { month: monthLabel(loan.created_at.slice(0, 7)) })
+                    )}
+                  </span>
+                </th>
+                <td className={moneyClasses}><Money halalas={loan.principal} /></td>
+                <td className={moneyClasses}>
+                  {t('col.times', { n: loan.installment_count })} <Money halalas={regularInstallment(loan)} />
+                </td>
+                <td className={tdClasses}>{monthLabel(loan.first_month)}</td>
+                <td className={tdClasses}><LoanStatusBadge status={loan.status} /></td>
+                <td className={tdClasses}>{loan.status === 'ACTIVE' || loan.status === 'COMPLETED' ? <RepaidBar loan={loan} /> : '—'}</td>
+                <td className={`${moneyClasses} font-semibold`}><Money halalas={loan.outstanding} /></td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot className="border-t border-border font-semibold">
+          <tr>
+            <th scope="row" colSpan={6} className={thClasses}>{t('col.totalOutstanding')}</th>
+            <td className={moneyClasses}><Money halalas={outstanding} unit /></td>
+          </tr>
+        </tfoot>
+      </table>
+    </TableRegion>
+  );
+}
+
+/** `/loans/mine` — the signed-in employee's loans + "Request a loan". */
+export function MyLoansPage() {
+  const { t } = useLoansTranslation();
+  const me = useMyEmployee();
+  if (me.state.status === 'loading') return <LoadingState lines={5} />;
+  if (me.state.status === 'failed') return <ApiFailureState failure={me.state.failure} onRetry={me.reload} />;
+  const employeeId = me.state.data.employee_id;
+  if (!employeeId) {
+    return (
+      <>
+        <PageHeader title={t('mine.title')} subtitle={t('mine.subtitle')} />
+        <InlineMessage tone="info">{t('mine.notLinked')}</InlineMessage>
+      </>
+    );
+  }
+  return <MyLoans employeeId={employeeId} />;
+}
+
+function MyLoans({ employeeId }: { employeeId: string }) {
+  const { t } = useLoansTranslation();
+  const client = useApiClient();
+  const permissions = usePermissions();
+  const list = usePaged((cursor) => loansApi.list(client, { employee_id: employeeId, cursor }), [client, employeeId]);
+  const [requesting, setRequesting] = useState(false);
+  const mayRequest = permissions.can(PERMISSION.loansRequest);
+  const requestButton = (variant: 'default' | 'outline') =>
+    mayRequest ? (
+      <Button type="button" variant={variant} onClick={() => setRequesting(true)}>
+        <PlusIcon aria-hidden="true" />
+        {t('mine.request')}
+      </Button>
+    ) : null;
+
+  return (
+    <>
+      <PageHeader title={t('mine.title')} subtitle={t('mine.subtitle')} actions={requestButton('default')} />
+      {list.state.status === 'loading' ? (
+        <LoadingState lines={5} />
+      ) : list.state.status === 'failed' ? (
+        <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
+      ) : list.items.length === 0 ? (
+        <EmptyState icon={HandCoinsIcon} title={t('mine.emptyTitle')} description={t('mine.empty')} action={requestButton('outline') ?? undefined} />
+      ) : (
+        <>
+          <LoansTable loans={list.items} caption={t('mine.caption')} withEmployee={false} />
+          <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
+        </>
+      )}
+      {requesting ? (
+        <RequestLoanDialog onBehalf={false} onClose={() => setRequesting(false)} onCreated={(loan) => navigate(LOANS_PATHS.loan(loan.id))} />
+      ) : null}
+    </>
+  );
+}
+
+/** `/loans/manage` — every employee's loans with the outstanding balance (HR). */
+export function LoansPage() {
+  const { t } = useLoansTranslation();
+  const client = useApiClient();
+  const permissions = usePermissions();
+  const [filter, setFilter] = useState<Filter>('ALL');
+  const list = usePaged((cursor) => loansApi.list(client, { status: filter === 'ALL' ? undefined : filter, cursor }), [client, filter]);
+  const [requesting, setRequesting] = useState(false);
+  const mayFile = permissions.can(PERMISSION.loansRequestOnBehalf);
+
+  return (
+    <>
+      <PageHeader
+        title={t('manage.title')}
+        subtitle={t('manage.subtitle')}
+        actions={
+          mayFile ? (
+            <Button type="button" onClick={() => setRequesting(true)}>
+              <PlusIcon aria-hidden="true" />
+              {t('manage.new')}
+            </Button>
+          ) : null
+        }
+      />
+      <FilterTabs
+        label={t('manage.filter')}
+        tabs={FILTERS.map((key) => ({ key, label: key === 'ALL' ? t('manage.all') : t(`status.${key}`) }))}
+        value={filter}
+        onChange={setFilter}
+      />
+      {list.state.status === 'loading' ? (
+        <LoadingState lines={6} />
+      ) : list.state.status === 'failed' ? (
+        <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
+      ) : list.items.length === 0 ? (
+        <EmptyState icon={HandCoinsIcon} title={filter === 'ALL' ? t('manage.emptyTitle') : t('manage.emptyFiltered')} description={t('manage.empty')} />
+      ) : (
+        <>
+          <LoansTable loans={list.items} caption={t('manage.caption')} withEmployee />
+          <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
+        </>
+      )}
+      {requesting ? (
+        <RequestLoanDialog onBehalf onClose={() => setRequesting(false)} onCreated={(loan) => navigate(LOANS_PATHS.loan(loan.id))} />
+      ) : null}
+    </>
+  );
+}

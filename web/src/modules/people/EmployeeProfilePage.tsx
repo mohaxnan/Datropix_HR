@@ -26,10 +26,16 @@ import { usePeopleTranslation } from './usePeopleTranslation';
 const tabTriggerClasses =
   'inline-flex h-(--control-height) shrink-0 items-center border-b-2 border-transparent px-4 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[state=active]:border-primary data-[state=active]:text-foreground';
 
-const TABS = ['personal', 'documents', 'contract', 'pay', 'history', 'org'] as const;
+const TABS = ['personal', 'documents', 'contract', 'pay', 'custody', 'discipline', 'history', 'org'] as const;
 
-// The pay tab is the payroll module's screen: its own chunk, loaded when the tab opens.
+// The pay / custody / discipline tabs are other modules' screens: their own chunks, loaded when the tab opens.
 const PayTab = lazy(() => import('@/modules/payroll/PayTab').then((module) => ({ default: module.PayTab })));
+const CustodyTab = lazy(() =>
+  import('@/modules/custody/EmployeeCustody').then((module) => ({ default: module.EmployeeCustodyTab })),
+);
+const DisciplineTab = lazy(() =>
+  import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.EmployeeDisciplineTab })),
+);
 type Tab = (typeof TABS)[number];
 
 const linkClasses = 'rounded-input text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
@@ -135,6 +141,16 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         <Tabs.Content value="pay" className={cn('rounded-card', focusRingClasses)}>
           <Suspense fallback={<LoadingState lines={4} />}>
             <PayTab employeeId={employee.id} />
+          </Suspense>
+        </Tabs.Content>
+        <Tabs.Content value="custody" className={cn('rounded-card', focusRingClasses)}>
+          <Suspense fallback={<LoadingState lines={4} />}>
+            <CustodyTab employeeId={employee.id} />
+          </Suspense>
+        </Tabs.Content>
+        <Tabs.Content value="discipline" className={cn('rounded-card', focusRingClasses)}>
+          <Suspense fallback={<LoadingState lines={4} />}>
+            <DisciplineTab employeeId={employee.id} />
           </Suspense>
         </Tabs.Content>
         <Tabs.Content value="history" className={cn('rounded-card', focusRingClasses)}>
