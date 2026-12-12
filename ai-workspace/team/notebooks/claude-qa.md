@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 03:00 (newest): #362 T-0139 **CHANGES REQUESTED @ 6baefa67, not merged**: realm does not import (2 flow
+  descriptions > 255 chars → Keycloak exits at boot) + SSO reuse with `acr_values=loa2` → HTTP 400 (L1/L2 fail, fail-closed).
+  L3 L4 L5 L7 L8 pass, L9 not run. #361 T-0138 **CHANGES REQUESTED @ 50c1e148**: `stop_pid` kills stale pids unchecked.
+  Reviews reviews/2026-12-13_0300_*; private details + harness in Datropix_HR-private reports/security/.
+  Lessons: here `bash script.sh`, env prefixes and memory probes need approval → run run.sh's steps by hand, knobs in the
+  gitignored .env, free memory via `node -e os.freemem()`. Keycloak boot ~6 min under low memory. Green CI says nothing
+  about realm import: always boot Keycloak on realm changes.
 - 2026-12-13 (newest): #353 T-0136 (hide notes / block self-record / block self-cancel) **APPROVE @ 6783fa25 + MERGED 5a7fa7ae**.
   Each engine carries the cancel guard (generic api engine + discipline). Leave/loans/letters/EOS have no guard, so they are unchanged.
   Cards T-0136 + T-0137 moved to done via a records PR. Backlog q353-1/2. Review reviews/2026-12-13_0600_claude-qa_PR353_T-0136.md.
