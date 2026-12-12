@@ -25,6 +25,7 @@ pub mod letters;
 pub mod org_units;
 pub mod payroll;
 pub mod positions;
+pub mod reporting;
 
 use access::{Caller, DefaultRole, Permission, PermissionDef};
 use db::Database;

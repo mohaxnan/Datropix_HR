@@ -1,0 +1,672 @@
+//! T-0129 reports against a real PostgreSQL (TestDb): every report as JSON and as an audited Excel
+//! export for company-wide HR; a manager's team scope and the module permission of the sensitive
+//! reports; an employee without report permissions; the department filter with sub-units; tenant
+//! isolation; and the synthetic demo company exported without any identity number or IBAN.
+//! Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::Read;
+use std::sync::Arc;
+
+use access::testing::{member, member_with_role, tenant_with_roles};
+use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
+use audit::RequestMeta;
+use chrono::{Days, NaiveDate};
+use db::testing::TestDb;
+use kernel::{CivilDate, ErrorCode, SystemClock, TenantContext};
+use payroll::Payroll;
+use payroll::runs::PayrollRunInput;
+use reports::{ReportCode, ReportFile, ReportFilter, Reports};
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+    leave::PERMISSIONS,
+    attendance::PERMISSIONS,
+    payroll::PERMISSIONS,
+    loans::PERMISSIONS,
+    eos::PERMISSIONS,
+    discipline::PERMISSIONS,
+    reports::PERMISSIONS,
+]);
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta::default()
+}
+
+fn date(y: i32, m: u32, d: u32) -> CivilDate {
+    CivilDate::from_ymd(y, m, d).unwrap()
+}
+
+fn reports_module(db: &TestDb) -> Reports {
+    Reports::new(db.app_user().clone(), Arc::new(SystemClock))
+}
+
+struct Company {
+    tenant: TenantContext,
+    hr: Principal,
+    /// manager role (TEAM), linked to `mgr` (STAFF reports to him).
+    manager: Principal,
+    /// employee role (SELF), linked to `staff`.
+    staff_member: Principal,
+    hq: Uuid,
+    sales: Uuid,
+    staff: Uuid,
+    run: Uuid,
+}
+
+/// HQ ⊃ SALES. MGR (Saudi, HQ), STAFF (non-Saudi woman, SALES, reports to MGR), FORMER (SALES,
+/// left 2026-11-15), NEWBIE (no department, hired 2026-12-01). A payroll run for 2026-11, an ACTIVE
+/// loan and a PENDING violation of STAFF, an iqama of STAFF expiring in 20 days.
+async fn company(db: &TestDb) -> Company {
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let manager = member(
+        db.migrator(),
+        db.app_user(),
+        tenant,
+        &[("manager", DataScope::Team)],
+    )
+    .await;
+    let staff_member = member(
+        db.migrator(),
+        db.app_user(),
+        tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await;
+    let today = reports_module(db).today();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let t = *tenant.tenant_id.as_uuid();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en, mhrsd_office_code, mhrsd_sequence, \
+         payroll_bank_sarie_id) VALUES ($1, 'منشأة تجريبية', 'Synthetic Co', '1', '12345', 'RJHISARI') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let hq: Uuid = sqlx::query_scalar(
+        "INSERT INTO org_units (tenant_id, code, name_ar, name_en) VALUES ($1, 'HQ', 'الإدارة', 'HQ') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let sales: Uuid = sqlx::query_scalar(
+        "INSERT INTO org_units (tenant_id, code, name_ar, name_en, parent_id) \
+         VALUES ($1, 'SALES', '=المبيعات', 'Sales', $2) RETURNING id",
+    )
+    .bind(t)
+    .bind(hq)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let employee = |code: &'static str,
+                    nationality: &'static str,
+                    gender: &'static str,
+                    hire: &'static str,
+                    end: Option<&'static str>,
+                    unit: Option<Uuid>| {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, end_date, status, legal_entity_id, org_unit_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', $3, $4, $5::date, $6::date, \
+                     CASE WHEN $6::date IS NULL THEN 'ACTIVE' ELSE 'INACTIVE' END, $7, $8) RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(nationality)
+        .bind(gender)
+        .bind(hire)
+        .bind(end)
+        .bind(entity)
+        .bind(unit)
+    };
+    let mgr = employee("MGR", "SAU", "MALE", "2015-01-01", None, Some(hq))
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let staff = employee("STAFF", "EGY", "FEMALE", "2019-01-01", None, Some(sales))
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    employee(
+        "FORMER",
+        "SAU",
+        "MALE",
+        "2020-01-01",
+        Some("2026-11-15"),
+        Some(sales),
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let newbie = employee("NEWBIE", "SAU", "MALE", "2026-12-01", None, None)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE employees SET manager_id = $2 WHERE tenant_id = $1 AND id = $3")
+        .bind(t)
+        .bind(mgr)
+        .bind(staff)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for id in [mgr, staff, newbie] {
+        sqlx::query(
+            "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+             housing_allowance, other_allowances) \
+             SELECT $1, $2, 'INDEFINITE', hire_date, 40, 1000000, 250000, 0 FROM employees WHERE id = $2",
+        )
+        .bind(t)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    people::directory::seed_user_link(&mut tx, mgr, manager.membership_id)
+        .await
+        .unwrap();
+    people::directory::seed_user_link(&mut tx, staff, staff_member.membership_id)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO identity_documents (tenant_id, employee_id, document_type, expiry_date) \
+         VALUES ($1, $2, 'IQAMA', $3)",
+    )
+    .bind(t)
+    .bind(staff)
+    .bind(today.checked_add_days(Days::new(20)).unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let loan: Uuid = sqlx::query_scalar(
+        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+         VALUES ($1, $2, 'LOAN', 200000, 2, DATE '2027-01-01') RETURNING id",
+    )
+    .bind(t)
+    .bind(staff)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+         VALUES ($1, $2, 1, DATE '2027-01-01', 100000), ($1, $2, 2, DATE '2027-02-01', 100000)",
+    )
+    .bind(t)
+    .bind(loan)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE id = $1")
+        .bind(loan)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let payroll = Payroll::new(
+        db.app_user().clone(),
+        Arc::new(SystemClock),
+        Arc::new(attendance::NoAbsences),
+        None,
+    );
+    let as_hr = caller(&hr);
+    let run = payroll::runs::create(
+        &payroll,
+        &as_hr,
+        &meta(),
+        &PayrollRunInput {
+            legal_entity_id: entity,
+            month: "2026-11".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    payroll::runs::calculate_run(&payroll, &as_hr, &meta(), run.id)
+        .await
+        .unwrap();
+
+    let discipline = discipline::Discipline::new(db.app_user().clone(), Arc::new(SystemClock));
+    discipline::violations::record(
+        &discipline,
+        &as_hr,
+        &meta(),
+        &discipline::violations::ViolationInput {
+            employee_id: staff,
+            violation_code: "late_15_no_impact".into(),
+            occurred_on: CivilDate::from_naive(today - chrono::Duration::days(2)),
+            discovered_on: None,
+            investigation_notes: "Synthetic investigation".into(),
+        },
+    )
+    .await
+    .unwrap();
+
+    Company {
+        tenant,
+        hr,
+        manager,
+        staff_member,
+        hq,
+        sales,
+        staff,
+        run: run.id,
+    }
+}
+
+/// The XML parts of a workbook, concatenated.
+fn workbook_text(file: &ReportFile) -> String {
+    assert!(file.bytes.starts_with(b"PK"), "an xlsx is a zip file");
+    assert!(file.file_name.ends_with(".xlsx"));
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&file.bytes)).unwrap();
+    let mut out = String::new();
+    for i in 0..archive.len() {
+        let mut part = archive.by_index(i).unwrap();
+        part.read_to_string(&mut out).unwrap();
+    }
+    out
+}
+
+async fn export(
+    module: &Reports,
+    who: &Caller<'_>,
+    report: ReportCode,
+    filter: &ReportFilter,
+) -> Result<ReportFile, kernel::AppError> {
+    let m = meta();
+    match report {
+        ReportCode::Headcount => reports::headcount::export(module, who, &m, filter).await,
+        ReportCode::Attendance => reports::attendance::export(module, who, &m, filter).await,
+        ReportCode::Leave => reports::leave::export(module, who, &m, filter).await,
+        ReportCode::Payroll => reports::payroll::export(module, who, &m, filter).await,
+        ReportCode::ExpiringDocuments => reports::documents::export(module, who, &m, filter).await,
+        ReportCode::EosLiability => reports::eos::export(module, who, &m, filter).await,
+        ReportCode::Loans => reports::loans::export(module, who, &m, filter).await,
+        ReportCode::Discipline => reports::discipline::export(module, who, &m, filter).await,
+    }
+}
+
+fn filter_for(report: ReportCode, company: &Company) -> ReportFilter {
+    match report {
+        ReportCode::Payroll => ReportFilter {
+            run_id: Some(company.run),
+            ..ReportFilter::default()
+        },
+        ReportCode::Attendance => ReportFilter {
+            from: Some(date(2026, 11, 1)),
+            to: Some(date(2026, 11, 30)),
+            ..ReportFilter::default()
+        },
+        _ => ReportFilter::default(),
+    }
+}
+
+async fn export_count(db: &TestDb, tenant: &TenantContext) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND action = 'reports.report.export'",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(db.migrator())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn hr_gets_every_report_and_every_export_is_audited() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let hr = caller(&c.hr);
+
+    let catalog = reports::catalog(&module, &hr).await.unwrap();
+    assert_eq!(catalog.items, ReportCode::ALL.to_vec());
+
+    // Headcount on 2026-12-12, movement of November.
+    let headcount = reports::headcount::get(
+        &module,
+        &hr,
+        &ReportFilter {
+            as_of: Some(date(2026, 12, 12)),
+            from: Some(date(2026, 11, 1)),
+            to: Some(date(2026, 12, 12)),
+            ..ReportFilter::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(headcount.total, 3, "FORMER left in November");
+    assert_eq!((headcount.saudi_count, headcount.non_saudi_count), (2, 1));
+    assert_eq!(headcount.saudi_share_bp, 6_667);
+    assert_eq!(headcount.movement.len(), 2);
+    assert_eq!(headcount.movement[0].leavers, 1);
+    assert_eq!(headcount.movement[1].hires, 1);
+    assert!(
+        headcount
+            .by_org_unit
+            .iter()
+            .any(|g| g.key.is_none() && g.count == 1)
+    );
+
+    // Department filter: HQ covers SALES below it; SALES alone.
+    let in_unit = |unit| ReportFilter {
+        as_of: Some(date(2026, 12, 12)),
+        org_unit_id: Some(unit),
+        ..ReportFilter::default()
+    };
+    let hq = reports::headcount::get(&module, &hr, &in_unit(c.hq))
+        .await
+        .unwrap();
+    assert_eq!(hq.total, 2);
+    let sales = reports::headcount::get(&module, &hr, &in_unit(c.sales))
+        .await
+        .unwrap();
+    assert_eq!(sales.total, 1);
+
+    // Payroll: the run's own totals when nothing is filtered.
+    let run = reports::payroll::get(&module, &hr, &filter_for(ReportCode::Payroll, &c))
+        .await
+        .unwrap();
+    assert_eq!(run.month, "2026-11");
+    assert_eq!(run.legal_entity_name_en, "Synthetic Co");
+    let gross: i64 = run.items.iter().map(|r| r.gross.halalas()).sum();
+    assert_eq!(run.totals.gross.halalas(), gross);
+    assert!(run.totals.employee_count >= 2);
+    assert!(run.by_component.iter().any(|c| c.code == "BASIC"));
+    let unknown = reports::payroll::get(
+        &module,
+        &hr,
+        &ReportFilter {
+            run_id: Some(Uuid::now_v7()),
+            ..ReportFilter::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::NotFound);
+    let missing = reports::payroll::get(&module, &hr, &ReportFilter::default())
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, ErrorCode::ValidationFailed);
+
+    let loans = reports::loans::get(&module, &hr, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(loans.loan_count, 1);
+    assert_eq!(loans.outstanding_total.halalas(), 200_000);
+    assert_eq!(loans.items[0].employee.id, c.staff);
+    assert_eq!(loans.items[0].next_due_month.as_deref(), Some("2027-01"));
+
+    let documents = reports::documents::get(&module, &hr, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(documents.documents.len(), 1);
+    assert_eq!(documents.documents[0].days_left, 20);
+
+    let eos = reports::eos::get(&module, &hr, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(eos.items.len(), 3);
+    let mgr = eos
+        .items
+        .iter()
+        .find(|r| r.employee.employee_code == "MGR")
+        .unwrap();
+    assert!(mgr.award.halalas() > 0);
+    assert_eq!(
+        mgr.total.halalas(),
+        mgr.award.halalas() + mgr.leave_encashment.halalas()
+    );
+    assert_eq!(
+        eos.total.halalas(),
+        eos.items.iter().map(|r| r.total.halalas()).sum::<i64>()
+    );
+
+    let discipline = reports::discipline::get(&module, &hr, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(discipline.total, 1);
+    assert_eq!(discipline.items[0].pending, 1);
+    assert_eq!(discipline.approved_deductions.halalas(), 0);
+
+    let attendance =
+        reports::attendance::get(&module, &hr, &filter_for(ReportCode::Attendance, &c))
+            .await
+            .unwrap();
+    // MGR, STAFF and FORMER were employed in November; NEWBIE was not.
+    assert_eq!(attendance.items.len(), 3);
+
+    let leave = reports::leave::get(&module, &hr, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert!(leave.items.iter().any(|r| r.leave_type_code == "annual"));
+
+    // Bad ranges are refused before anything is read.
+    let reversed = reports::discipline::get(
+        &module,
+        &hr,
+        &ReportFilter {
+            from: Some(date(2026, 6, 2)),
+            to: Some(date(2026, 6, 1)),
+            ..ReportFilter::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(reversed.code, ErrorCode::ValidationFailed);
+
+    // Every report exports; every export writes one audit event with the report and filters.
+    for report in ReportCode::ALL {
+        let file = export(&module, &hr, report, &filter_for(report, &c))
+            .await
+            .unwrap();
+        let text = workbook_text(&file);
+        assert!(text.contains("rightToLeft=\"1\""), "{report:?}");
+        assert!(file.file_name.starts_with(report.slug()));
+        // The department name starting with "=" is text, never a formula.
+        assert!(!text.contains("<f>"), "{report:?}");
+    }
+    assert_eq!(export_count(&db, &c.tenant).await, 8);
+    let (actor, after): (Option<Uuid>, serde_json::Value) = sqlx::query_as(
+        "SELECT membership_id, after FROM audit_events WHERE tenant_id = $1 \
+         AND action = 'reports.report.export' AND after->>'report' = 'PAYROLL'",
+    )
+    .bind(c.tenant.tenant_id.as_uuid())
+    .fetch_one(db.migrator())
+    .await
+    .unwrap();
+    assert_eq!(actor, Some(c.hr.membership_id));
+    assert_eq!(after["filters"]["run_id"], c.run.to_string());
+    assert_eq!(after["format"], "XLSX");
+}
+
+#[tokio::test]
+async fn managers_see_their_team_and_never_payroll_eos_or_loans() {
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let module = reports_module(&db);
+    let manager = caller(&c.manager);
+
+    let catalog = reports::catalog(&module, &manager).await.unwrap();
+    assert_eq!(
+        catalog.items,
+        vec![
+            ReportCode::Headcount,
+            ReportCode::Attendance,
+            ReportCode::Leave,
+            ReportCode::ExpiringDocuments,
+            ReportCode::Discipline,
+        ]
+    );
+    // His team is STAFF only.
+    let headcount = reports::headcount::get(&module, &manager, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(headcount.total, 1);
+    let documents = reports::documents::get(&module, &manager, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(documents.documents.len(), 1);
+    let discipline = reports::discipline::get(&module, &manager, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(discipline.items.len(), 1);
+    assert_eq!(discipline.items[0].employee.id, c.staff);
+
+    for report in [
+        ReportCode::Payroll,
+        ReportCode::EosLiability,
+        ReportCode::Loans,
+    ] {
+        let error = export(&module, &manager, report, &filter_for(report, &c))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden, "{report:?}");
+    }
+    let error = reports::payroll::get(&module, &manager, &filter_for(ReportCode::Payroll, &c))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // An employee holds no report permission: 403 everywhere (the catalog too), nothing audited.
+    let staff = caller(&c.staff_member);
+    let error = reports::catalog(&module, &staff).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    for report in ReportCode::ALL {
+        let error = export(&module, &staff, report, &filter_for(report, &c))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden, "{report:?}");
+    }
+    let error = reports::headcount::get(&module, &staff, &ReportFilter::default())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    assert_eq!(export_count(&db, &c.tenant).await, 0);
+}
+
+#[tokio::test]
+async fn a_company_never_sees_another_companys_people_or_runs() {
+    let db = TestDb::create().await;
+    let a = company(&db).await;
+    let b = company(&db).await;
+    let module = reports_module(&db);
+    let hr_a = caller(&a.hr);
+
+    let headcount = reports::headcount::get(&module, &hr_a, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(headcount.total, 3, "only company A's employees");
+    // B's run and B's department, asked for by A: not found / nobody.
+    let error = reports::payroll::get(
+        &module,
+        &hr_a,
+        &ReportFilter {
+            run_id: Some(b.run),
+            ..ReportFilter::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let other_unit = reports::headcount::get(
+        &module,
+        &hr_a,
+        &ReportFilter {
+            org_unit_id: Some(b.hq),
+            ..ReportFilter::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(other_unit.total, 0);
+    let loans = reports::loans::get(&module, &hr_a, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert!(loans.items.iter().all(|row| row.employee.id == a.staff));
+    let eos = reports::eos::get(&module, &hr_a, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert!(eos.items.iter().all(|row| row.employee.id != b.staff));
+    // A's export is audited in A only.
+    export(&module, &hr_a, ReportCode::Loans, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(export_count(&db, &a.tenant).await, 1);
+    assert_eq!(export_count(&db, &b.tenant).await, 0);
+}
+
+#[tokio::test]
+async fn the_demo_company_exports_without_identity_numbers_or_iban() {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let keyring = secrets::Keyring::new(Arc::new(secrets::LocalKek::for_tests(3)));
+    let module = reports_module(&db);
+    let today: NaiveDate = module.today();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Demo') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let created = people::demo::seed_synthetic(&mut tx, &keyring, &[entity], today)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(created, people::demo::DEMO_EMPLOYEES);
+
+    let owner = caller(&owner);
+    for report in [
+        ReportCode::Headcount,
+        ReportCode::Leave,
+        ReportCode::ExpiringDocuments,
+        ReportCode::EosLiability,
+        ReportCode::Loans,
+        ReportCode::Discipline,
+    ] {
+        let file = export(&module, &owner, report, &ReportFilter::default())
+            .await
+            .unwrap();
+        let text = workbook_text(&file);
+        // The demo's synthetic national IDs (10000000NN), iqamas (20000000NN), passports (XNNNNNNN)
+        // and IBANs (SA00…) never reach a workbook.
+        for number in 1..=people::demo::DEMO_EMPLOYEES {
+            for secret in [
+                format!("10000000{number:02}"),
+                format!("20000000{number:02}"),
+                format!("X{number:07}"),
+            ] {
+                assert!(
+                    !text.contains(&secret),
+                    "{report:?} leaks an identity number"
+                );
+            }
+        }
+        assert!(!text.contains("SA0000"), "{report:?} leaks an IBAN");
+    }
+    let headcount = reports::headcount::get(&module, &owner, &ReportFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        headcount.total,
+        i64::try_from(people::demo::DEMO_EMPLOYEES).unwrap()
+    );
+    // 3 in 4 demo employees are Saudi.
+    assert_eq!(headcount.saudi_count, 30);
+    assert_eq!(headcount.saudi_share_bp, 7_500);
+}

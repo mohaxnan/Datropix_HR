@@ -28,6 +28,7 @@ pub mod demo;
 pub mod gosi;
 pub mod payslip_pdf;
 pub mod payslips;
+pub mod reporting;
 pub mod runs;
 pub mod wps;
 

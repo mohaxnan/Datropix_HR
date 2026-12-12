@@ -65,6 +65,81 @@ fn me_cases() -> Vec<Case> {
     ]
 }
 
+/// T-0129: `/v1/reports/*`. Headcount, attendance, leave, expiring documents and discipline:
+/// hr_admin, hr_officer, manager (`reports.X.read`; discipline also needs
+/// `discipline.violation.read`, which the manager holds); payroll, EOS liability and loans: HR only
+/// (`reports.X.read` + the module's read permission). The catalog answers whoever may open at least
+/// one report. A manager's TEAM scope gives 200 with only his team (tested in crates/reports).
+fn reports_cases(fixture: &Fixture) -> Vec<Case> {
+    const WITH_MANAGERS: &[&str] = &["owner", "hr_admin", "hr_officer", "manager"];
+    let run = fixture.payroll.calculated;
+    let unit = fixture.org_unit_id;
+    let entity = fixture.legal_entity_id;
+    let get = |template: &'static str, uri: String, allowed: &'static [&'static str]| Case {
+        method: "GET",
+        template,
+        uri,
+        body: None,
+        allowed,
+    };
+    let mut cases = vec![get("/v1/reports", "/v1/reports".into(), WITH_MANAGERS)];
+    let reports: [(&'static str, &'static str, String, &'static [&'static str]); 8] = [
+        (
+            "/v1/reports/headcount",
+            "/v1/reports/headcount/xlsx",
+            format!("?as_of=2026-12-01&from=2026-01-01&to=2026-12-01&legal_entity_id={entity}"),
+            WITH_MANAGERS,
+        ),
+        (
+            "/v1/reports/attendance",
+            "/v1/reports/attendance/xlsx",
+            format!("?from=2026-11-01&to=2026-11-30&org_unit_id={unit}"),
+            WITH_MANAGERS,
+        ),
+        (
+            "/v1/reports/leave",
+            "/v1/reports/leave/xlsx",
+            "?as_of=2026-12-01&from=2026-01-01&to=2026-12-01".to_owned(),
+            WITH_MANAGERS,
+        ),
+        (
+            "/v1/reports/payroll",
+            "/v1/reports/payroll/xlsx",
+            format!("?run_id={run}"),
+            HR,
+        ),
+        (
+            "/v1/reports/expiring-documents",
+            "/v1/reports/expiring-documents/xlsx",
+            "?within_days=60".to_owned(),
+            WITH_MANAGERS,
+        ),
+        (
+            "/v1/reports/eos-liability",
+            "/v1/reports/eos-liability/xlsx",
+            "?as_of=2026-12-01".to_owned(),
+            HR,
+        ),
+        (
+            "/v1/reports/loans",
+            "/v1/reports/loans/xlsx",
+            format!("?org_unit_id={unit}"),
+            HR,
+        ),
+        (
+            "/v1/reports/discipline",
+            "/v1/reports/discipline/xlsx",
+            "?from=2026-01-01&to=2026-12-01".to_owned(),
+            WITH_MANAGERS,
+        ),
+    ];
+    for (json, xlsx, query, allowed) in reports {
+        cases.push(get(json, format!("{json}{query}"), allowed));
+        cases.push(get(xlsx, format!("{xlsx}{query}"), allowed));
+    }
+    cases
+}
+
 /// Ids inside one tenant that the requests point at.
 struct Fixture {
     legal_entity_id: Uuid,
@@ -285,6 +360,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     cases.extend(custody_discipline_cases(fixture));
     cases.extend(today_cases(fixture));
     cases.extend(me_cases());
+    cases.extend(reports_cases(fixture));
     cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
     cases
