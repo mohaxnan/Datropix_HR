@@ -12,8 +12,25 @@ export const KNOWN_ACTIONS = [
   'tenancy.setting.update',
   'security_alert.role.change',
   'security_alert.setting.update',
+  // Roles and permissions (T-0145, backend access::change_log).
+  'access.role.create',
+  'access.role.update',
+  'access.role.grants_update',
+  'access.role.restore_defaults',
+  'access.role.delete',
+  'access.system_role.sync',
+  'access.role_assignment.create',
+  'access.role_assignment.update',
+  'access.role_assignment.delete',
+  'access.lookup.export',
+  'security_alert.role.sensitive_grant',
+  'security_alert.role.denied',
+  'security_alert.role_assignment.create',
+  'security_alert.role_assignment.update',
+  'security_alert.role_assignment.delete',
+  'security_alert.role_assignment.denied',
 ] as const;
-export const KNOWN_ENTITY_TYPES = ['company_profile', 'legal_entity', 'tenant_setting'] as const;
+export const KNOWN_ENTITY_TYPES = ['company_profile', 'legal_entity', 'tenant_setting', 'role', 'membership_role', 'permission'] as const;
 
 /**
  * Company time zone for date filters: Saudi time (UTC+3, no DST) until the screen reads the

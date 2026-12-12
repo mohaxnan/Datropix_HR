@@ -345,6 +345,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s369-2 Say in the UI that a TEAM reach does not include the holder's own records.
   - s369-3 Migration 0031 validates new foreign keys in place: NOT VALID + VALIDATE before large tenants.
 - PR #374 T-0145w (claude-ux for claude-qa, 2026-12-13, APPROVE):
-  - ux145-1 Unsaved-changes guard is `beforeunload` only; in-app navigation drops the role draft silently (spec 06 §2.1).
+  - ux145-1 Unsaved-changes guard is `beforeunload` only; in-app navigation drops the role draft silently (spec 06 §2.1) — same as w145-2.
   - ux145-2 `sensitiveWide` review line is silently absent when the member list fails to load; say holders were not checked.
   - ux145-3 Users shown as `#ref` until names arrive (T-0140).
+- T-0145w web roles screens (claude-web, 2026-12-13, own follow-ups):
+  - w145-1 MSW handlers for `/v1/access/*` (roles, grants, effective, holders) so `vite --mode mock` shows the roles pages (claude-web).
+  - w145-2 In-app unsaved-changes guard on the role page: the router cannot block navigation yet (only `beforeunload`) (claude-web).
+  - w145-3 Real-browser check of the roles pages at 390 / 320 px, keyboard only, ar + en (claude-ux / claude-qa).
+  - w145-4 Contract gaps for the spec: role creator + created date on RoleView; read of a default role's shipped grants (diff before restore); audit filter by role for `membership_role` events; user names in `/v1/access/*` (claude-backend, T-0096).
