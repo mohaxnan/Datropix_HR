@@ -135,9 +135,35 @@ pub async fn apply(job: &JobContext, web_origin: &str) -> Result<Applied, JobFai
     .execute(&mut *tx)
     .await
     .map_err(failed)?;
+    // LETTER_READY to the employee's own user (T-0130).
+    notify_ready(&mut tx, &request)
+        .await
+        .map_err(|_| JobFailure::retry("letter notification failed"))?;
     tx.commit().await?;
     tracing::info!(letter_id = %letter_id, bytes = rendered.pdf.len(), "letter issued");
     Ok(Applied::Moved(LetterStatus::Issued))
+}
+
+async fn notify_ready(
+    tx: &mut db::TenantTx,
+    request: &LetterRequest,
+) -> Result<(), kernel::AppError> {
+    let memberships = people::directory::memberships_of(tx, &[request.employee_id]).await?;
+    let Some(membership) = memberships.get(&request.employee_id) else {
+        return Ok(());
+    };
+    let notice = alerts::Notice::new(
+        alerts::NotificationKind::LetterReady,
+        alerts::EntityType::HrLetter,
+        request.id,
+    )
+    .about(Some(request.employee_id))
+    .with(alerts::NotificationParams {
+        letter_type: Some(request.letter_type.db_value().to_owned()),
+        ..alerts::NotificationParams::default()
+    });
+    alerts::notify(tx, &notice, &[*membership]).await?;
+    Ok(())
 }
 
 fn failed(error: sqlx::Error) -> JobFailure {

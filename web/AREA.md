@@ -26,8 +26,8 @@ data; every rule lives in the API. It reaches the API only through the generated
 | `src/lib/date.ts` | `useDateFormatters()` over `@datropix/date-utils` + the user's display settings; `useTodayCivilDate()` (Saudi time, turns over at midnight) | any screen that shows a date |
 | `src/modules/<module>/` | one folder per product module: `home` (+ NotFoundPage), `company` (`/admin/company`), `settings` (`/admin/settings`), `audit` (`/admin/audit`) (T-0096), `auth` (T-0095: `SessionProvider` + CSRF/401 client middleware, `RequireSession` guard, `/auth/login`, `/auth/callback`, `/auth/choose-company`, `/auth/signed-out`, `AccountMenu` in TopBar), `eos` (T-0122w: `/eos/settlements`, `/eos/new` calculator, `/eos/settlements/<id>` printable A4 settlement), `loans` (T-0122w: `/loans/mine`, `/loans/manage`, `/loans/<id>` schedule + early settlement), `custody` (T-0124w: `/custody/assets` catalog + assign/return/retire, `/custody/mine`, employee custody tab, EOS clearance warning), `discipline` (T-0124w: `/discipline/violations` + `/<id>`, `/discipline/table` violations and penalties table, employee violations tab), `letters` (T-0123w: `/letters/mine` request + status + PDF, `/letters/manage` HR list + revoke, `/admin/letter-templates` AR/EN template editor, PUBLIC `/verify` + `/verify/<code>` — no session, no shell) | — |
 | `lint-rules/` | ESLint plugin `datropix` (`logical-properties-only`, `no-hardcoded-design-values`) + Stylelint config | `npm run lint` |
-| `scripts/check-built-css.js`, `scripts/check-bundle-budget.js` | build guards (no physical CSS shipped; JS chunk ≤ 500 kB) | `npm run build` |
-| `vite.config.ts` | `@` alias, dev/preview proxy of `/health` + `/v1` to `WEB_API_PROXY_TARGET` | developers |
+| `scripts/check-built-css.js`, `scripts/check-bundle-budget.js` | build guards (no physical CSS shipped; JS chunk ≤ 500 kB, entry ≤ 180 kB, start-up JS ≤ 545 kB, no MSW in production) | `npm run build` |
+| `vite.config.ts` | `@` alias, dev/preview proxy of `/health` + `/v1` to `WEB_API_PROXY_TARGET`, `vendor-react` chunk (T-0134) | developers |
 
 ## 3. Invariants (must never break)
 | # | Invariant | Guarded by |
@@ -40,13 +40,16 @@ data; every rule lives in the API. It reaches the API only through the generated
 | W6 | Every screen has loading / empty / error / denied (+ stale) states, using `src/components/states/` | `src/components/states/states.test.tsx` (components); use on each screen = **manual check** (QUALITY.md §E) |
 | W7 | The server's English error `message` is never shown; every `ErrorCode` has ar + en text | `states.test.tsx` → `%s has a message in ar and en`, `falls back to the generic message for an unknown code, …` |
 | W8 | Accessibility: visible label inside the accessible name, focus ring ≥ 3:1, keyboard operable, drawer for small screens | `App.test.tsx` → `accessible name contains the visible label (WCAG 2.5.3): "اللغة: العربية"`, `keyboard: the highlighted item gets a ring, not only a faint tint; Escape closes`, `has a menu button for small screens / 200% zoom, wired with aria-expanded + aria-controls` |
-| W9 | No JS chunk > 500 kB | build step `scripts/check-bundle-budget.js` |
+| W9 | No JS chunk > 500 kB; entry (shell) chunk ≤ 180 kB; start-up JS (entry + modulepreloads) ≤ 545 kB; no MSW/mock code in the production build (T-0134: measured + ~10 %) | build step `scripts/check-bundle-budget.js` |
+| W12 | A module's strings load with its lazy chunk and render translated on first paint (ar + en) | `src/app/lazyNamespace.test.tsx` → `renders translated text in %s on the first render after the chunk loads` |
 | W10 | No personal data, no company-specific values, no secrets in code or fixtures (CONSTRAINTS rules 30–31) | **manual check** |
 | W11 | A crash shows a translated message, never a blank page | `src/app/AppErrorBoundary.test.tsx` → `shows an Arabic message instead of a blank page, and reloads on request` |
 
 ## 4. How to change things safely
 - **Add a page:** folder in `src/modules/<module>/`, `lazy()` import in `App.tsx`, nav entry in `layout/NavLinks`,
-  strings in both locale files, all states from `src/components/states/`. Run test + lint + build (bundle budget).
+  strings in the module's LAZY namespace (`packages/i18n/AREA.md` §4; only nav labels in `common`), all states from
+  `src/components/states/`. Never import a module file from the shell (`app/`, `layout/`, `components/`) — anything
+  the shell imports lands in the start-up JS. Run test + lint + build (bundle budget).
 - **Call a new endpoint:** the contract changes first (claude-backend, `contracts/openapi.yaml`), regenerate
   `packages/api-client`, then call it via `useApiClient()`; test with `createStubApiClient` (`src/test/apiStub.ts`) —
   a real client with a stubbed network layer, never a mock of the client.

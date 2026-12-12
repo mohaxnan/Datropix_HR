@@ -416,7 +416,8 @@ async fn qa5_retry_and_backoff_boundaries() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    for (attempt, low, high) in [(1, 24.0, 30.5), (2, 48.0, 60.5)] {
+    // Lower bounds leave room for the time between rescheduling and the now() of the measurement.
+    for (attempt, low, high) in [(1, 22.0, 30.5), (2, 46.0, 60.5)] {
         run_due(&real, &db).await;
         let wait: f64 = sqlx::query_scalar(
             "SELECT extract(epoch FROM run_at - now())::float8 FROM job_claims WHERE job_id = $1",

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stops the local demo (T-0115) and REMOVES its volumes: the next scripts/demo-up.sh starts from clean synthetic data.
 #
-#   bash scripts/demo-down.sh            # stop api + web, docker compose down -v (keeps infra/docker/demo/.env)
+#   bash scripts/demo-down.sh            # stop api + worker + web, docker compose down -v (keeps infra/docker/demo/.env)
 #   bash scripts/demo-down.sh --purge    # same, and delete infra/docker/demo/.env (new passwords next time)
 #
 # Touches only the demo's own compose project (DEMO_PROJECT, default datropix-demo) and the processes it started.
@@ -25,7 +25,8 @@ stop_pid() {
 }
 stop_pid "$state/web.pid"
 stop_pid "$state/api.pid"
-echo "stopped api + web"
+stop_pid "$state/worker.pid"
+echo "stopped api + worker + web"
 
 # `down` needs the variables the file references; without a .env (never started) use throwaway placeholders.
 if [ -s "$env_file" ]; then

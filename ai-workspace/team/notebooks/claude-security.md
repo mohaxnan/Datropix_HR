@@ -638,3 +638,10 @@
 - Checklist for later public endpoints: entropy + hash-only storage, identical answer for every miss state, column
   grant on the definer, rate limit before DB, no-store, no raw URI/IP in logs, code-in-URL leakage (Referer/edge logs).
 - Sandbox: `C:\dev\Datropix_HR-wt\` blocked for file tools again → `.claude/worktrees/sec-306`.
+
+## 7z7. 2026-12-12 — PR #339 T-0132 demo complete (fast lane)
+- APPROVE @ 4e9001e (comment 7655311142). Static only (low memory). APP_ENV=local gate in new bins; Dockerfile ships
+  api/worker/bootstrap-migrate only; api::demo unused by routes; passwords urandom → ignored .env; 127.0.0.1 binds;
+  payroll approval via real services (officer review → owner decide via RoleAccess → worker → lock). T-0116 s339-1..3.
+- Checklist for demo/seed PRs: env gate before connect, Dockerfile bin list, grep `demo::` outside bins, pid-file-only
+  stop, compose project name, nothing printed but names/counts, approval by a different person through the engine.

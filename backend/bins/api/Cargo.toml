@@ -22,6 +22,8 @@ approvals = { workspace = true, features = ["openapi"] }
 attendance = { workspace = true, features = ["openapi"] }
 audit = { workspace = true, features = ["openapi"] }
 axum = { workspace = true }
+# The local demo seeds (src/demo.rs, src/bin/demo-seed-*.rs, T-0132): month arithmetic + their few queries.
+chrono = { workspace = true }
 db = { workspace = true }
 # Per-source rate limit of the sign-in routes (GCRA, keyed). MIT/Apache-2.0; the engine under
 # tower_governor, used directly because only two routes are limited (src/throttle.rs).
@@ -36,12 +38,14 @@ letters = { workspace = true, features = ["openapi"] }
 custody = { workspace = true, features = ["openapi"] }
 discipline = { workspace = true, features = ["openapi"] }
 people = { workspace = true, features = ["openapi"] }
+alerts = { workspace = true, features = ["openapi"] }
 runtime = { workspace = true }
 # The tenant key-encryption key guard at startup (T-0109); no aws-kms feature yet.
 secrets = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = { workspace = true }
+sqlx = { workspace = true }
 tenancy = { workspace = true, features = ["openapi"] }
 today = { workspace = true, features = ["openapi"] }
 selfservice = { workspace = true, features = ["openapi"] }
@@ -55,7 +59,6 @@ utoipa-axum = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-chrono = { workspace = true }
 identity = { path = "../../crates/identity", features = ["openapi", "test-util"] }
 access = { workspace = true, features = ["openapi", "test-util"] }
 db ={ workspace = true, features = ["test-util"] }
@@ -63,7 +66,6 @@ http-body-util = { workspace = true }
 kernel = { workspace = true, features = ["openapi", "test-util"] }
 runtime = { workspace = true, features = ["test-util"] }
 secrets = { workspace = true, features = ["test-util"] }
-sqlx = { workspace = true }
 tokio = { workspace = true, features = ["io-util"] }
 tower = { workspace = true }
 tracing-subscriber = { workspace = true }

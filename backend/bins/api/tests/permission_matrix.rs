@@ -65,6 +65,58 @@ fn me_cases() -> Vec<Case> {
     ]
 }
 
+/// T-0130: own notifications need `alerts.notification.read_own` (every default role; the callers
+/// without a usable membership are refused). The alert settings are company settings:
+/// `platform.settings.read` (HR) and `platform.settings.update` (OWNER). Marking ONE notification
+/// read needs a notification of the caller (another's id is a 404): see [`SELF_OWNED`].
+fn alerts_cases() -> Vec<Case> {
+    let own = |method: &'static str, template: &'static str, uri: &str| Case {
+        method,
+        template,
+        uri: uri.to_owned(),
+        body: None,
+        allowed: EVERYONE,
+    };
+    vec![
+        own(
+            "GET",
+            "/v1/me/notifications",
+            "/v1/me/notifications?unread_only=true&limit=10",
+        ),
+        own(
+            "GET",
+            "/v1/me/notifications/unread-count",
+            "/v1/me/notifications/unread-count",
+        ),
+        own(
+            "POST",
+            "/v1/me/notifications/read-all",
+            "/v1/me/notifications/read-all",
+        ),
+        Case {
+            method: "GET",
+            template: "/v1/alerts/settings",
+            uri: "/v1/alerts/settings".to_owned(),
+            body: None,
+            allowed: HR,
+        },
+        Case {
+            method: "PUT",
+            template: "/v1/alerts/settings",
+            uri: "/v1/alerts/settings".to_owned(),
+            body: Some(
+                json!({"lead_days": [60, 30, 7], "custody_ack_days": 3, "approval_pending_days": 3}),
+            ),
+            allowed: OWNER,
+        },
+    ]
+}
+
+/// T-0130: marking ONE notification read needs a notification of the caller himself (any other id
+/// is a 404 for everyone); its own-only rule, the 404 and the refused callers are tested in
+/// `crates/alerts/tests/notifications_db.rs`.
+const SELF_OWNED: [(&str, &str); 1] = [("POST", "/v1/me/notifications/{notification_id}/read")];
+
 /// T-0129: `/v1/reports/*`. Headcount, attendance, leave, expiring documents and discipline:
 /// hr_admin, hr_officer, manager (`reports.X.read`; discipline also needs
 /// `discipline.violation.read`, which the manager holds); payroll, EOS liability and loans: HR only
@@ -360,6 +412,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     cases.extend(custody_discipline_cases(fixture));
     cases.extend(today_cases(fixture));
     cases.extend(me_cases());
+    cases.extend(alerts_cases());
     cases.extend(reports_cases(fixture));
     cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
@@ -2169,7 +2222,12 @@ fn the_matrix_lists_every_documented_operation() {
             membership_id: Uuid::nil(),
         },
     };
-    let elsewhere: Vec<(&str, &str)> = PUBLIC.iter().chain(SELF_LINKED.iter()).copied().collect();
+    let elsewhere: Vec<(&str, &str)> = PUBLIC
+        .iter()
+        .chain(SELF_LINKED.iter())
+        .chain(SELF_OWNED.iter())
+        .copied()
+        .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);
 }
 

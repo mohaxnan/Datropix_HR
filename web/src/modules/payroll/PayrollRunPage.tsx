@@ -10,6 +10,7 @@ import { type ApiFailure, type LoadState, callApi, useApiLoad } from '@/lib/apiR
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Badge, CheckboxField, FilterTabs, FormDialog, Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { CarriedForwardNote } from './CarriedForward';
 import { PAYROLL_PATHS } from './paths';
 import { PAYROLL_MAX_PAGE, callDelete, payrollApi } from './payrollApi';
 import {
@@ -17,6 +18,8 @@ import {
   type EntryErrors,
   type EntryValues,
   actionsFor,
+  carriedOf,
+  carriedTotal,
   comparisonByEmployee,
   downloadText,
   formatHours,
@@ -371,6 +374,9 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
     });
   const sum = (pickColumn: (c: (typeof rows)[number]['columns']) => number) => rows.reduce((total, row) => total + pickColumn(row.columns), 0);
   const caption = t('table.caption');
+  const carriedLists = payslips.state.data.map(carriedOf).filter((lines) => lines.length > 0);
+  const carriedCount = carriedLists.length;
+  const carriedSum = carriedLists.reduce((total, lines) => total + carriedTotal(lines), 0);
 
   return (
     <>
@@ -384,6 +390,11 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
       <p className="mb-2 text-sm text-muted-foreground" role="status">
         {t('table.count', { shown: rows.length, total: payslips.state.data.length })}
       </p>
+      {carriedCount > 0 ? (
+        <InlineMessage tone="info" className="mb-2">
+          {t('carried.runSummary', { n: carriedCount })} <Sar halalas={carriedSum} unit />
+        </InlineMessage>
+      ) : null}
       {rows.length === 0 ? (
         <EmptyState icon={UsersIcon} title={t('table.emptyTitle')} description={t('table.empty')} />
       ) : (
@@ -420,6 +431,7 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
                           </span>
                         ) : null}
                       </span>
+                      <CarriedForwardNote lines={carriedOf(payslip)} />
                     </th>
                     <td className={moneyClasses}><Sar halalas={columns.basic} /></td>
                     <td className={moneyClasses}><Sar halalas={columns.allowances} /></td>

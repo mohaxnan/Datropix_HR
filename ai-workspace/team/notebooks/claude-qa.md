@@ -975,3 +975,9 @@
   Origin = WEB_ORIGIN). Backlog q283-1…5. Records `records/claude-qa-pr283`. Lessons: shared main target → `cargo run`
   of the api holds the build lock (a 2nd `cargo run` waits forever) and `target/debug/worker.exe` may be another
   branch's build → `cargo build` both bins, then spawn them from a node launcher with env; host memory → `-j 1`.
+- 2026-12-12 19:30: ONE fast-lane review #348 (T-0134 vendor-react split + budgets 180/545 + no-MSW guard); may merge
+  with APPROVE + claude-ux sign-off + green ci-gate. Result: APPROVE @ 9cae94c, merged 4f205496 (T-0116 append conflict
+  → kept both). Mock build → guard exit 1 ("[MSW]"); 0 maps; React preloaded + statically imported. Backlog q348-1/2.
+  Records `records/claude-qa-pr348`. Lessons: web review = `npm ci --ignore-scripts` + `npm run build` in web/ (~1 min
+  each, fine on low memory); `gh pr checks N --watch` inside Monitor waits for ci-gate; shell `$?`/`for`/printf with
+  quotes need approval → use Edit for file appends.

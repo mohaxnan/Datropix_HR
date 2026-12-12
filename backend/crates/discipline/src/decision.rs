@@ -64,9 +64,9 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     };
     let mut tx = job.begin().await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let current: Option<String> = sqlx::query_scalar(
-        "SELECT status FROM discipline_violations WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 \
-         FOR UPDATE",
+    let current: Option<(String, Uuid)> = sqlx::query_as(
+        "SELECT status, employee_id FROM discipline_violations \
+         WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 FOR UPDATE",
     )
     .bind(tenant)
     .bind(violation_id)
@@ -74,7 +74,10 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     .fetch_optional(&mut *tx)
     .await
     .map_err(failed)?;
-    if current.as_deref() != Some(ViolationStatus::PendingApproval.db_value()) {
+    let Some((status, employee_id)) = current else {
+        return Ok(Applied::Ignored);
+    };
+    if status != ViolationStatus::PendingApproval.db_value() {
         return Ok(Applied::Ignored);
     }
     // An approved money penalty is due from the month the violation occurred in: the next run of
@@ -94,9 +97,39 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     .execute(&mut *tx)
     .await
     .map_err(failed)?;
+    // VIOLATION_DECIDED to the employee's own user when approved or rejected (T-0130).
+    if matches!(next, ViolationStatus::Approved | ViolationStatus::Rejected) {
+        notify_employee(&mut tx, violation_id, employee_id, next)
+            .await
+            .map_err(|_| JobFailure::retry("violation notification failed"))?;
+    }
     tx.commit().await?;
     tracing::info!(violation_id = %violation_id, status = next.db_value(), "violation decided");
     Ok(Applied::Moved(next))
+}
+
+async fn notify_employee(
+    tx: &mut db::TenantTx,
+    violation_id: Uuid,
+    employee_id: Uuid,
+    decision: ViolationStatus,
+) -> Result<(), kernel::AppError> {
+    let memberships = people::directory::memberships_of(tx, &[employee_id]).await?;
+    let Some(membership) = memberships.get(&employee_id) else {
+        return Ok(());
+    };
+    let notice = alerts::Notice::new(
+        alerts::NotificationKind::ViolationDecided,
+        alerts::EntityType::Violation,
+        violation_id,
+    )
+    .about(Some(employee_id))
+    .with(alerts::NotificationParams {
+        decision: Some(decision.db_value().to_owned()),
+        ..alerts::NotificationParams::default()
+    });
+    alerts::notify(tx, &notice, &[*membership]).await?;
+    Ok(())
 }
 
 fn failed(error: sqlx::Error) -> JobFailure {

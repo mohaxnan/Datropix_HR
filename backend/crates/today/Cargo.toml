@@ -13,8 +13,10 @@ openapi = ["dep:utoipa", "kernel/openapi", "people/openapi", "leave/openapi", "a
 
 [dependencies]
 access = { workspace = true }
+alerts = { workspace = true }
 approvals = { workspace = true }
 chrono = { workspace = true }
+custody = { workspace = true }
 db = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }

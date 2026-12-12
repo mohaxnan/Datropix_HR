@@ -6,7 +6,18 @@ import { useTodayCivilDate } from '@/lib/date';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
 import { disciplineApi } from './disciplineApi';
-import { type Errors, NOTES_MAX, SERVER_CODE, type ViolationFormValues, canPreview, takesMoney, validateViolation } from './disciplineModel';
+import {
+  DISCOVERY_WINDOW_DAYS,
+  type Errors,
+  NOTES_MAX,
+  SERVER_CODE,
+  type ViolationFormValues,
+  canPreview,
+  discoveredTooLate,
+  earliestDiscovery,
+  takesMoney,
+  validateViolation,
+} from './disciplineModel';
 import type { PenaltyProposal, Violation } from './disciplineTypes';
 import { Money, WarningsList, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
@@ -18,6 +29,9 @@ const SERVER_FIELD: Record<string, keyof ViolationFormValues> = {
   discovered_on: 'discovered_on',
   investigation_notes: 'investigation_notes',
 };
+
+/** The later of two `YYYY-MM-DD` dates (an empty one is ignored). */
+const laterOf = (a: string, b: string) => (a && a > b ? a : b);
 
 /**
  * Record a violation (HR): employee, violation type, date, investigation notes. While it is typed,
@@ -51,7 +65,24 @@ export function RecordViolationDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const set = (key: keyof ViolationFormValues, value: string) => setValues((current) => ({ ...current, [key]: value }));
-  const err = (key: keyof ViolationFormValues) => (errors[key] ? t(errors[key]!) : undefined);
+  const err = (key: keyof ViolationFormValues) => (errors[key] ? t(errors[key]!, { days: DISCOVERY_WINDOW_DAYS }) : undefined);
+
+  /**
+   * The discovery date is checked as soon as it is typed (Art. 69: more than 30 days ago is refused by
+   * the server), so HR sees why before pressing save. Other fields keep their errors.
+   */
+  function checkDiscovered(value: string) {
+    setErrors((current) => {
+      const next = { ...current };
+      if (discoveredTooLate(value, today)) next.discovered_on = 'record.error.discoveredTooLate';
+      else if (current.discovered_on === 'record.error.discoveredTooLate') delete next.discovered_on;
+      return next;
+    });
+  }
+  function changeDiscovered(value: string) {
+    set('discovered_on', value);
+    checkDiscovered(value);
+  }
 
   async function submit() {
     const { errors: next, body } = validateViolation(values, today);
@@ -132,10 +163,11 @@ export function RecordViolationDialog({
               {...control}
               type="date"
               name="discovered_on"
-              min={values.occurred_on || undefined}
+              min={laterOf(values.occurred_on, earliestDiscovery(today))}
               max={today}
               value={values.discovered_on}
-              onChange={(event) => set('discovered_on', event.target.value)}
+              onChange={(event) => changeDiscovered(event.target.value)}
+              onBlur={() => checkDiscovered(values.discovered_on)}
             />
           )}
         </Field>

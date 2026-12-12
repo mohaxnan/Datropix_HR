@@ -1077,11 +1077,45 @@ pub async fn lock(
         },
     )
     .await?;
+    notify_payslips(&mut tx, &run).await?;
     let updated = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(updated)
+}
+
+/// PAYSLIP_AVAILABLE to the own user of every employee with a payslip in the locked run (T-0130).
+/// No amount is part of the notification.
+async fn notify_payslips(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+    let payslips: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, employee_id FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list payslips to notify"))?;
+    let employees: Vec<Uuid> = payslips.iter().map(|(_, employee)| *employee).collect();
+    let memberships = people::directory::memberships_of(tx, &employees).await?;
+    for (payslip_id, employee_id) in payslips {
+        let Some(membership) = memberships.get(&employee_id) else {
+            continue;
+        };
+        let notice = alerts::Notice::new(
+            alerts::NotificationKind::PayslipAvailable,
+            alerts::EntityType::Payslip,
+            payslip_id,
+        )
+        .about(Some(employee_id))
+        .with(alerts::NotificationParams {
+            period: Some(run.month.clone()),
+            run_id: Some(run.id),
+            ..alerts::NotificationParams::default()
+        });
+        alerts::notify(tx, &notice, &[*membership]).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
