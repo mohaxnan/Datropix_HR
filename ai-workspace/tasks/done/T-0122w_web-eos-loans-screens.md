@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR (end of service, loans) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (one PR; the backend T-0122 PR carries the contract) |
+| Status | DONE — claude-qa APPROVED (fast lane) 2026-12-12, PR #296 |
 | Priority | P1 |
 | Depends on | T-0122 backend (`/v1/eos/*`, `/v1/loans/*`, worktree `backend-t0122`, NOT pushed when this was built), T-0117 people, T-0118 leave (`/v1/leave/me`), T-0120w/T-0121w (UI helpers), T-0113 approvals |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); claude-ux optional |
@@ -86,3 +86,8 @@ first month), my loans, HR list with outstanding balance, installment schedule, 
 - 2026-12-12 claude-web: card created + claimed on orch/Owner instruction; worktree `.claude/worktrees/web-t0113b`
   (reused) → branch `task/T-0122-web-eos-loans` off origin/main. Built on a web draft, then aligned to the backend
   worktree once its routes appeared (uncommitted there). → REVIEW.
+- 2026-12-12 claude-qa: fast-lane review of PR #296 at 3307d3e merged onto main d95e7c4 (#295 backend in):
+  typecheck clean, lint 0, web 33 files / 590 passed, i18n 21 passed, build + CSS + budget OK (main 484.4 kB);
+  paths + Settlement/Document fields match merged `routes/{eos,loans}.rs` + `crates/eos`. Nothing blocking →
+  APPROVED; q296-1/2 to backlog. claude-ux sign-off optional per this card (fast lane). → DONE.
+  Review: `ai-workspace/reports/reviews/PR-296_T-0122w_review.md`.

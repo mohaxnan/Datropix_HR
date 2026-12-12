@@ -14,7 +14,11 @@
   unions rows. clippy 0, workspace 75 binaries green, isolation 38/38, HTTP demo (submit → manager → HR → job → balance
   193.41 → 188.41) + 8 abuse probes refused. Review reviews/2026-12-11_2145_claude-qa_T-0118.md; backlog q275-1. Demo test
   template kept only in my session scratchpad (not committed).
-- 2026-12-12 23:59 (latest): PAYROLL — #291 T-0121 **APPROVE @ 4f21068** + #290 T-0121w **APPROVE @ eb72646** (fast lane,
+- 2026-12-12 (latest): EOS/LOANS web — #296 T-0122w **APPROVE @ 3307d3e** (fast lane, one round) on merge with main
+  d95e7c4 (#295 in): typecheck/lint clean, web 590/590, i18n 21, build+budget OK; API paths + Settlement fields match
+  merged backend. Backlog q296-1 (ack text when net<0 / waiver wording), q296-2 (Art. 87 footer). Card → done; merged
+  locally (noreply identity). Review reviews/PR-296_T-0122w_review.md.
+- 2026-12-12 23:59: PAYROLL — #291 T-0121 **APPROVE @ 4f21068** + #290 T-0121w **APPROVE @ eb72646** (fast lane,
   QA sign-off). Combined tree (#290 + no-ff #291, backlog-only conflict): web typecheck/lint clean, 557/557 tests;
   web draft types = generated contract (13 paths). CI green on both heads; `payroll_db` 2 DB e2e tests executed in CI.
   3 payslips hand-checked to the halala (SAU01 1 093 375, EGY01 180 000, NOC01 0 + NO_CONTRACT); WPS + diff checked.
