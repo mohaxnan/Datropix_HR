@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 18:00 (latest): #328 orch records **APPROVE + merged b3cccf24** (noreply, --no-ff). **T-0115** UAT round-1
+  pack (Arabic) in `ai-workspace/uat/` → card review/, PR from `task/T-0115-uat-pack` (worktree `-wt/qa-t0115`).
+  Demo findings D1–D6 in `uat/05_*.md` (seed misses today/letters/self-service perms; no worker; no locked run; 2 users
+  only → owner-submitted approvals stuck; web EOS custody block). Next: triage results within 24 h of each session.
+  Lesson: `git worktree add` into `C:\dev\Datropix_HR-wt\` + Read/Write/Grep there worked this session.
 - 2026-12-12 (latest): EOS + LOANS — #295 T-0122 **CHANGES REQUESTED @ d82f429** (B1 only: settlement `loan_deduction`
   frozen at submit but `decision.rs` settles whatever is free at approval → double deduction if a payroll run holds an
   installment meanwhile, or a new loan closed unpaid; fix = compare in `decision::apply`, back to DRAFT if changed) +
