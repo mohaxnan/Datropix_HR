@@ -52,7 +52,7 @@ required actions.
 | Password | 12–64 chars (64 × 4 bytes = 256 bytes max), not username/e-mail, last 3 refused, blacklist, **Argon2id** (Keycloak defaults m=7168 KiB, t=5, p=1 = OWASP minimum; asserted live) |
 | Lockout | brute-force on, 5 failures → 15 min temporary lockout, never permanent, counter reset after 12 h |
 | OTP | TOTP 6 digits / 30 s / look-around 1, **a used code is refused**; recovery codes offered after OTP set-up (tenant) |
-| Levels (`acr`) | `acr.loa.map` = `{"loa1":1,"loa2":2,"loa2-required":3}` (T-0139). `loa1` = password, **plus OTP for every user who has OTP** (sub-flow `datropix user otp`, OTP or recovery code). `loa2` (`datropix loa2`) = reached **only** when `datropix user otp` succeeded in the same authentication: no factor of its own, never enrols, max age 0 (never reused from an earlier login). `loa2-required` (`datropix loa2 required`) = OTP unless `datropix user otp` already ran in this authentication; a user without OTP must enrol. Our API asks `loa2` at every sign-in and `loa2-required` for step-up / re-auth into a company that needs MFA, so a user with OTP is asked **once** per sign-in. Both second-factor levels end with `allow-access-authenticator` (26.8.2 fails a sub-flow in which no step succeeded); the static test pins it as the last step after the conditions above and nowhere else. Why and the case-by-case proof: task card T-0139 |
+| Levels (`acr`) | `acr.loa.map` = `{"loa1":1,"loa2":2,"loa2-required":3}` (T-0139). `loa1` = password, **plus OTP for every user who has OTP** (sub-flow `datropix user otp`, OTP or recovery code). `loa2` (`datropix loa2`) = reached **only** when `datropix user otp` succeeded in the same authentication: no factor of its own, never enrols, max age 0 (never reused from an earlier login). `loa2-required` (`datropix loa2 required`) = OTP unless `datropix user otp` already ran in this authentication; a user without OTP must enrol. Our API asks `loa2` at every sign-in and `loa2-required` for step-up / re-auth into a company that needs MFA, so a user with OTP is asked **once** per sign-in. Both second-factor levels end with `allow-access-authenticator` (26.8.2 fails a sub-flow in which no step succeeded), and so does `datropix browser forms` after all levels: with an existing Keycloak session asking a level its user cannot reach in that request (e.g. `loa2` after a sign-in that did not ask the OTP), every level is skipped and the request would end in HTTP 400; the closing step completes it **without setting a level**, so the token keeps the level reached (`loa1`). The static test pins these three places and nothing else; the live suite (CI job `keycloak-live`) checks every case. Why and the case-by-case proof: task card T-0139 |
 | Self-service | registration off; username and e-mail editable by admins only (user profile); `UPDATE_EMAIL` and delete-account off; account console kept (tenant) for password/OTP/recovery codes, with re-auth ≤ 5 min (`max_auth_age` 300) |
 | Reset | e-mail link to the address on record, action token ≤ 30 min, flow has **no Reset-OTP step** (OTP kept) |
 | Brokering | first-broker-login flow never creates a user, never links by e-mail alone: existing account's password **and** OTP; every IdP must have trust-e-mail off (test) |
@@ -87,11 +87,14 @@ required actions.
 
 ## Migration notes for an existing realm
 ### T-0139 — one OTP prompt per sign-in (levels `loa2` / `loa2-required`)
-Order matters: the realm change goes **before** the API that asks `loa2-required` (an old realm does not know that
-value: Keycloak 26.8.2 treats an unmapped value as level 0 and answers `loa1`, which the API refuses for an MFA
-company — fails closed, no session). An old API against the new realm asks `loa1`/`loa2`: still safe (`loa1` keeps the OTP of OTP users; `loa2`
-is granted only after a second factor), but a user without OTP in an MFA company could not enrol until the API is
-updated. Deploy realm and API together.
+**Deploy the realm change and the API that asks `loa2` / `loa2-required` together, in one maintenance step.**
+Neither order is unsafe (both fail closed), but each one alone breaks sign-in for some users until the other lands:
+- new realm, old API: the old step-up asks `loa2` without a fresh login, which the new realm grants only with a
+  factor of the same request → the token says `loa1`, the API refuses → no sign-in into a company that needs MFA;
+- new API, old realm: the API asks `loa2` at every sign-in, which in the old realm is the enrolling level → every
+  password-only user of a company without MFA is made to enrol OTP.
+
+So: stop sign-ins (maintenance page) → apply the realm steps below → deploy the API → prove it (step 4) → reopen.
 1. Admin console (master realm, private admin host) → realm `datropix` → Realm settings → General → ACR to LoA
    mapping: set `loa1`=1, `loa2`=2, add `loa2-required`=3.
 2. Authentication → `datropix browser` → in `datropix browser forms`:
@@ -102,6 +105,8 @@ updated. Deploy realm and API together.
      this order: Condition - Level of Authentication (REQUIRED, config `datropix-loa2`: level `2`, max age `0`),
      Condition - sub-flow executed (REQUIRED, config `datropix-user-otp-executed`: flow `datropix user otp`, check
      result `executed`), Allow access (REQUIRED).
+   - add **Allow access** (REQUIRED) as the **last** step of `datropix browser forms` itself, after all three level
+     sub-flows.
 3. Leave every other setting as it is (OTP policy, code reuse off, brute force, required actions).
 4. Prove it: KC-8 (`tests/keycloak-config`, live) must show no difference with `datropix-realm.json`; then one
    sign-in of a user with OTP shows the OTP page once.

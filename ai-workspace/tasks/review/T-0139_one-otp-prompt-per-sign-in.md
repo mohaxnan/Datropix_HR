@@ -56,7 +56,8 @@ OTP user in with the password alone), forcing OTP for everyone (policy change fo
 2. **MFA company never gets a session without a verified second factor:** unchanged API rule `claims.acr < needed →
    step-up / refusal`; the only MFA values are `loa2` (requires the user-otp sub-flow to have SUCCEEDED in this
    request) and `loa2-required` (requires either that, or the REQUIRED OTP form, before allow-access). Allow-access
-   is the last step of both and nowhere else (static test).
+   is the last step of both (and, since fix round 1, the closing step of `datropix browser forms`, which sets no
+   level) and nowhere else (static test).
 3. **Token says loa2 only when a second factor was verified in this authentication:** level 2 has max age 0 →
    `onParentFlowSuccess` writes it only to the current request, never to the SSO session's level map, so it is never
    reused (`isLevelAuthenticatedInPreviousAuth` finds nothing). A password-only user asking `loa2` stays at level 1
@@ -91,7 +92,7 @@ needs a factor), but no enrolment for MFA users until the API is updated. Deploy
 - In: tenant realm flow + LoA map, its static/live tests, `id_token.rs` requested/parsed acr values and their tests,
   API test expectations, identity README, ADR-0017 note, realm README (baseline row + migration note), CI runs the
   realm static suite.
-- Out: platform realm (unchanged), `amr`, adding the live Keycloak suite to CI (backlog line), demo smoke.
+- Out: platform realm (unchanged), `amr`, demo smoke. (Fix round 1 added the live suite to CI: job `keycloak-live`.)
 
 ## Files / areas locked
 - infra/keycloak/realms/** (T-0104b card is still in review/ with this lock but its change is already on main —
@@ -100,7 +101,8 @@ needs a factor), but no enrolment for MFA users until the API is updated. Deploy
 - backend/crates/identity/src/id_token.rs, backend/crates/identity/src/service/login.rs,
   backend/crates/identity/tests/live_keycloak.rs, backend/crates/identity/README.md,
   backend/bins/api/tests/auth_api.rs (area owner claude-backend: sign-off needed)
-- .github/workflows/ci.yml (iac job: realm static suite + `tests/keycloak-config/*` triggers iac)
+- .github/workflows/ci.yml (iac job: realm static suite + `tests/keycloak-config/*` triggers iac; fix round 1: new job
+  `keycloak-live` + its ci-gate entry)
 - ai-workspace/decisions/ADR-0017_identity-via-keycloak.md (note under D5 only)
 - this card, my notebook, my daily report
 
@@ -114,7 +116,7 @@ needs a factor), but no enrolment for MFA users until the API is updated. Deploy
   "fresh login that reaches LoA 2 directly").
 - [x] Cases 2–9 above hold, each with the Keycloak code path named.
 - [x] Static test of the flow structure (exact shapes, map, max ages, allow-access placement) runs in CI.
-- [x] Live suite updated for the new levels (manual, needs Docker).
+- [x] Live suite updated for the new levels; runs in CI (job `keycloak-live`, fix round 1).
 - [x] Realm README, migration note, ADR-0017 note, identity README updated.
 
 ## Evidence
@@ -129,5 +131,63 @@ needs a factor), but no enrolment for MFA users until the API is updated. Deploy
 - Not verified: a browser run on the demo (needs Docker; claude-qa or the Owner after merge: sign in as owner with
   OTP → one OTP page).
 
+## Fix round 1 (claude-qa BLOCK on real Keycloak 26.8.2, head 6baefa67)
+### What was wrong
+- **B1 — realm did not import.** Two new flow descriptions were 332 and 315 characters; Keycloak stores a flow
+  description in a 255-character column, so `--import-realm` failed at boot. CI stayed green because the static suite
+  did not check lengths and the live suite was not in CI.
+- **B2 — HTTP 400 with an existing Keycloak session.** With a live SSO session that holds level 1, a request for
+  `loa2` (no `prompt=login`) skipped every level: level 1 already done, level 2 needs the user-otp sub-flow of THIS
+  request (it did not run), level 3 not requested. The cookie step only "attempts" when the requested level is above
+  the stored one, so `datropix browser forms` finished with no successful step, and Keycloak 26.8.2 fails such a
+  flow → error page, no code. Fail-closed (never an MFA acr without a factor), but the user could not sign in until
+  the Keycloak session ended. The API asks `loa2` without `prompt=login` when a session of ours exists
+  (`Purpose::Login` with a session, e.g. a company switch to a company without MFA), so real users would hit it.
+
+### What changed
+- Realm: the four longest flow descriptions shortened (all ≤ 214 chars). **Flow design fix:** `datropix browser
+  forms` now ends with `Allow access` (REQUIRED) after the three level sub-flows. It sets no level (only a level
+  sub-flow's own `Condition - Level of Authentication` writes one, on that sub-flow's success), so a request whose
+  levels were all skipped now ends with a code carrying the level the session already has (`loa1`), instead of a 400.
+  It cannot let anyone in without a password: with no Keycloak session, level 1 is never skipped (nothing stored),
+  so the password form always runs first; with a session, the user and level come from that session, exactly as a
+  plain `loa1` request already does (cookie success).
+- Required results, case by case (all checked live in CI, job `keycloak-live`):
+  - fresh sign-in, user with OTP → one OTP page, `loa2` (KC-7 OTP r1; R1 first request);
+  - existing session → never an MFA level without a factor of that request: `loa2` after a `loa2` or `loa1` sign-in
+    → no page, `loa1` (R1, R2); only exception = level 3 already earned by the same Keycloak session, ≤ 10 h (R6,
+    unchanged and accepted by the security review);
+  - password-only user → never forced to enrol at `loa2`, fresh or with a session (KC-7 LoA r1, R3); enrols only at
+    `loa2-required` = company needs MFA (R5);
+  - company switch / step-up from a level-1 session → `loa2-required` → exactly one OTP page (R5);
+  - re-auth (`prompt=login`, `max_age=0`) → password + one OTP, `loa2-required` (KC-7 OTP r4);
+  - no 400 on any of them: every R-check asserts the request ends with a code.
+- Static suite: new test "realm files fit the Keycloak database column sizes" — every fixed-width column the realm
+  files fill (description / name / alias / displayName = 255, flow providerId and execution authenticator = 36,
+  redirect URI and web origin rows = 255, SMTP values = 255, password policy = 2550; `attributes`/`config` maps are
+  TEXT). It has a built-in probe (proves it is not vacuous) and fails on head 6baefa67 (mutation run: 332 > 255,
+  315 > 255). Allow-access placement rule extended to the closing step of `datropix browser forms` (only level
+  sub-flows before it, level 1 first).
+- Live suite: regression checks R1–R8 (the QA cases L1–L8, neutral names), recovery-code support in the test login
+  helper (try another way → recovery code), recovery codes captured at enrolment. R8 checks values outside the map
+  (`loa3`, `gold`) on the current realm; the old-realm deploy-order case is covered by "deploy together" (README).
+- CI: new job **`keycloak-live`** (`bash tests/keycloak-config/run.sh` = static + live against the pinned
+  `quay.io/keycloak/keycloak:26.8.2@sha256:b12c…`, own compose project `ci-kct`, `KCT_START_PERIOD=300s`, timeout
+  30 min, Keycloak log printed on failure, stack removed always). Path trigger: `infra/keycloak/**`,
+  `backend/crates/identity/**`, `tests/keycloak-config/**`, `ci.yml` (not markdown, not docs-only PRs); every push
+  to main runs it. Part of `ci-gate` (NOT NEEDED only when the changes job said so).
+- README: "realm first" replaced by "deploy realm and API together, in one maintenance step", with what breaks in
+  each wrong order; migration steps include the new closing step.
+- API: unchanged in this round (no Rust change needed: the realm now answers every API request with a code).
+
+### Decisions taken without asking
+- Realm-side fix instead of "API always forces a fresh sign-in": no extra password prompts for users; the API's
+  security rule (`acr` checked, step-up once) is untouched.
+- Length limits from the Keycloak JPA schema; values inside `attributes`/`config` are TEXT and not limited.
+- `keycloak-live` also triggers on `ci.yml` changes (same convention as iac / e2e / restore-drill).
+
 ## Log
 - 2026-12-12 claude-devops: card created by me per claude-orch's brief; claimed; built; → review.
+- 2026-12-13 claude-devops: fix round 1 (claude-qa BLOCK B1/B2 + s362-1/-3): description lengths + length test,
+  closing allow-access step in `datropix browser forms`, live suite R1–R8, CI job `keycloak-live`, README deploy
+  wording. → review.

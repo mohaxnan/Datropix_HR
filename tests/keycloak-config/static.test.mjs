@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadRealmFile, REALMS_DIR, HERE, TEST_ENV, composeText } from './lib.mjs';
+import { loadRealmFile, REALMS_DIR, HERE, TEST_ENV, composeText, resolvePlaceholders } from './lib.mjs';
 
 const tenant = loadRealmFile('datropix');
 const platform = loadRealmFile('datropix-platform');
@@ -42,6 +42,50 @@ test('only documented per-environment placeholders are used', () => {
       if (/^[A-Z0-9_]+$/.test(name)) assert.ok(name in TEST_ENV, `${f}: undocumented placeholder ${name}`);
     }
   }
+});
+
+// Keycloak stores these realm-file fields in fixed-width columns (JPA changelogs of the pinned 26.8.2): a longer
+// value makes `--import-realm` fail at boot ("value too long for type character varying(255)"). Values inside
+// `attributes` / `config` maps are TEXT columns and are not limited here.
+const COLUMN_LIMITS = {
+  description: 255, name: 255, alias: 255, displayName: 255, flowAlias: 255, clientId: 255, rootUrl: 255,
+  baseUrl: 255, adminUrl: 255, protocol: 255, protocolMapper: 255, authenticatorConfig: 255, loginTheme: 255,
+  accountTheme: 255, adminTheme: 255, emailTheme: 255, sslRequired: 255, browserFlow: 255, directGrantFlow: 255,
+  resetCredentialsFlow: 255, firstBrokerLoginFlow: 255, registrationFlow: 255, clientAuthenticationFlow: 255,
+  dockerAuthenticationFlow: 255, passwordPolicy: 2550,
+};
+const LIST_LIMITS = { redirectUris: 255, webOrigins: 255 }; // one row per entry
+function columnLengthViolations(realm) {
+  const out = [];
+  const check = (path, value, max) => {
+    for (const v of new Set([value, resolvePlaceholders(value)])) {
+      if (typeof v === 'string' && v.length > max) out.push(`${path}: ${v.length} > ${max}`);
+    }
+  };
+  const walk = (node, path, parentKey) => {
+    if (Array.isArray(node)) { node.forEach((v, i) => walk(v, `${path}[${i}]`, parentKey)); return; }
+    if (!node || typeof node !== 'object') return;
+    for (const [k, v] of Object.entries(node)) {
+      const p = `${path}.${k}`;
+      if (k === 'attributes' || k === 'config') continue; // TEXT columns
+      if (k === 'smtpServer') { for (const [sk, sv] of Object.entries(v)) check(`${p}.${sk}`, sv, 255); continue; }
+      if (k in LIST_LIMITS && Array.isArray(v)) { v.forEach((x, i) => check(`${p}[${i}]`, x, LIST_LIMITS[k])); continue; }
+      // Flow provider ids and execution authenticators are varchar(36).
+      if (k === 'providerId') { check(p, v, parentKey === 'authenticationFlows' ? 36 : 255); continue; }
+      if (k === 'authenticator') { check(p, v, 36); continue; }
+      if (k in COLUMN_LIMITS && typeof v === 'string') { check(p, v, COLUMN_LIMITS[k]); continue; }
+      walk(v, p, k);
+    }
+  };
+  walk(realm, realm.realm, '');
+  return out;
+}
+
+test('realm files fit the Keycloak database column sizes (import would fail at boot)', () => {
+  // The check itself catches an over-long value (proof it is not vacuous).
+  const probe = { realm: 'probe', authenticationFlows: [{ alias: 'x', description: 'd'.repeat(256), providerId: 'basic-flow', authenticationExecutions: [{ authenticator: 'a'.repeat(37) }] }], clients: [{ clientId: 'c', redirectUris: ['u'.repeat(256)] }] };
+  assert.equal(columnLengthViolations(probe).length, 3, columnLengthViolations(probe).join('; '));
+  for (const r of realms) assert.deepEqual(columnLengthViolations(r), [], `${r.realm}: value longer than its column`);
 });
 
 test('password policy: >= 12, <= 64 chars (<= 256 bytes), not username/e-mail, history, blacklist, Argon2', () => {
@@ -203,8 +247,12 @@ test('flows: LoA mapping pinned; reset never removes OTP; first broker login nev
     assert.ok(!fbl.includes('idp-email-verification'), `${r.realm}: no link-by-e-mail-only`);
     assert.deepEqual(providers(r, r.directGrantFlow), [['deny-access-authenticator', 'REQUIRED']]);
   }
-  // allow-access-authenticator: only in the two second-factor levels, always the LAST step, after something that
-  // proves a second factor in THIS authentication (T-0139):
+  // allow-access-authenticator: always the LAST step, only in the two second-factor levels (after something that
+  // proves a second factor in THIS authentication) and as the closing step of 'datropix browser forms' (T-0139):
+  //  - 'datropix browser forms': after ALL level sub-flows. It sets no level (only a level sub-flow's own condition
+  //    does), so the acr stays the level reached; it only stops a request whose levels were all skipped (existing
+  //    session asking a level its user cannot reach in that request) from failing with HTTP 400. With no session,
+  //    level 1 is never skipped, so the password always runs before it;
   //  - 'datropix loa2' (level 2): only after BOTH conditions "level 2 requested" and "datropix user otp
   //    EXECUTED" (that sub-flow succeeds only when the user's own OTP or recovery code was accepted);
   //  - 'datropix loa2 required' (level 3): only after the conditional OTP sub-flow whose only condition is
@@ -236,10 +284,16 @@ test('flows: LoA mapping pinned; reset never removes OTP; first broker login nev
         const otp = flows(r)['datropix loa2 otp'].authenticationExecutions;
         assert.deepEqual(otp.map((e) => [e.authenticator, e.requirement]), [['conditional-sub-flow-executed', 'REQUIRED'], ['auth-otp-form', 'REQUIRED']]);
         assert.deepEqual(cfgOf(r, otp[0].authenticatorConfig), { flow_to_check: 'datropix user otp', check_result: 'not-executed' });
+      } else if (f.alias === 'datropix browser forms') {
+        // Every step before it is a level sub-flow (CONDITIONAL, gated by its own level condition); nothing else.
+        assert.ok(ex.slice(0, -1).every((e) => e.authenticatorFlow && e.requirement === 'CONDITIONAL'), 'only level sub-flows before allow-access');
+        assert.equal(ex[0].flowAlias, 'datropix loa1', 'level 1 (password) is the first step');
       }
     }
   }
-  assert.deepEqual(allowFlows.sort(), ['datropix/datropix loa2', 'datropix/datropix loa2 required'], 'allow-access only in the second-factor levels');
+  assert.deepEqual(allowFlows.sort(), ['datropix/datropix browser forms', 'datropix/datropix loa2', 'datropix/datropix loa2 required'], 'allow-access only where pinned');
+  // The browser flow's forms are the only path to a user besides the SSO cookie (and the IdP redirector).
+  assert.deepEqual(flows(tenant)['datropix browser'].authenticationExecutions.map((e) => e.authenticator ?? e.flowAlias), ['auth-cookie', 'identity-provider-redirector', 'datropix browser forms']);
   // The sub-flow the second-factor levels trust: user-has-a-second-factor condition, then ONLY real factors
   // (OTP or recovery code), and it sits inside level 1 after the password, so "executed" means password + factor.
   const userOtp = flows(tenant)['datropix user otp'].authenticationExecutions;
@@ -252,7 +306,8 @@ test('flows: LoA mapping pinned; reset never removes OTP; first broker login nev
   const userOtpRefs = tenant.authenticationFlows.flatMap((f) => f.authenticationExecutions).filter((e) => e.flowAlias === 'datropix user otp');
   assert.equal(userOtpRefs.length, 1);
   // Levels in ascending order in the browser forms; each level sub-flow is gated by its own level condition.
-  const forms = [...flows(tenant)['datropix browser forms'].authenticationExecutions].sort((a, b) => a.priority - b.priority);
+  const forms = [...flows(tenant)['datropix browser forms'].authenticationExecutions].sort((a, b) => a.priority - b.priority)
+    .filter((e) => e.authenticatorFlow);
   const levelOf = (alias) => Number(cfgOf(tenant, flows(tenant)[alias].authenticationExecutions.find((e) => e.authenticator === 'conditional-level-of-authentication').authenticatorConfig)['loa-condition-level']);
   assert.deepEqual(forms.map((e) => [e.flowAlias, levelOf(e.flowAlias)]), [['datropix loa1', 1], ['datropix loa2', 2], ['datropix loa2 required', 3]]);
   // Every level of the map has exactly one level condition, and the reachable acr values are exactly the map's.
@@ -408,7 +463,7 @@ const FLOWS = {
     bindings: { browserFlow: 'datropix browser', directGrantFlow: 'datropix direct grant deny', resetCredentialsFlow: 'datropix reset credentials', firstBrokerLoginFlow: 'datropix first broker login', registrationFlow: 'registration', clientAuthenticationFlow: 'clients', dockerAuthenticationFlow: 'docker auth' },
     flows: {
       'datropix browser': [['auth-cookie', 'ALTERNATIVE'], ['identity-provider-redirector', 'ALTERNATIVE'], ['datropix browser forms', 'ALTERNATIVE']],
-      'datropix browser forms': [['datropix loa1', 'CONDITIONAL'], ['datropix loa2', 'CONDITIONAL'], ['datropix loa2 required', 'CONDITIONAL']],
+      'datropix browser forms': [['datropix loa1', 'CONDITIONAL'], ['datropix loa2', 'CONDITIONAL'], ['datropix loa2 required', 'CONDITIONAL'], ['allow-access-authenticator', 'REQUIRED']],
       'datropix loa1': [['conditional-level-of-authentication', 'REQUIRED', 'datropix-loa1'], ['auth-username-password-form', 'REQUIRED'], ['datropix user otp', 'CONDITIONAL']],
       'datropix user otp': [['conditional-user-configured', 'REQUIRED'], ['auth-otp-form', 'ALTERNATIVE'], ['auth-recovery-authn-code-form', 'ALTERNATIVE']],
       'datropix loa2': [['conditional-level-of-authentication', 'REQUIRED', 'datropix-loa2'], ['conditional-sub-flow-executed', 'REQUIRED', 'datropix-user-otp-executed'], ['allow-access-authenticator', 'REQUIRED']],

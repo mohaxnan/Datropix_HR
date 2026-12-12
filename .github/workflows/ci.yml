@@ -63,6 +63,7 @@ jobs:
       e2e: ${{ steps.classify.outputs.e2e }}
       drill: ${{ steps.classify.outputs.drill }}
       deps: ${{ steps.classify.outputs.deps }}
+      kc: ${{ steps.classify.outputs.kc }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,8 +81,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
-            printf '%s\n' heavy=true infra=true e2e=true drill=true deps=true >> "$GITHUB_OUTPUT"
-            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac + e2e + restore-drill + supply-chain (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' heavy=true infra=true e2e=true drill=true deps=true kc=true >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac + e2e + restore-drill + supply-chain + keycloak-live (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           # T-0106: markdown that is compiled in (include_str!/include_bytes!) is NOT docs. Fails the job on error.
@@ -94,7 +95,7 @@ jobs:
             echo "::warning title=markdown build inputs unresolved::$(jq -r '.unresolved | join(", ")' "$RUNNER_TEMP/md-inputs.json") — an include_str!/include_bytes! argument is not one plain path literal, so EVERY .md counts as non-docs on this PR (fail closed)."
           fi
           git diff -z --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.z"
-          docs=0; other=0; infra=0; e2e=0; drill=0; deps=0; mdin=0
+          docs=0; other=0; infra=0; e2e=0; drill=0; deps=0; kc=0; mdin=0
           while IFS= read -r -d '' path; do
             case "$path" in
               *$'\n'*) other=$((other + 1)) ;;               # odd names never count as docs
@@ -134,8 +135,15 @@ jobs:
               # T-0106: + the isolation suite's own workspace (a second dependency graph, own Cargo.lock).
               backend/Cargo.lock|backend/*Cargo.toml|backend/.cargo/*|.cargo/*|rust-toolchain.toml|.github/cargo-deny/*|.github/scripts/cargo-deny-fixtures.sh|.github/workflows/ci.yml|tests/isolation/Cargo.toml|tests/isolation/Cargo.lock|tests/isolation/.cargo/*) deps=$((deps + 1)) ;;
             esac
+            # keycloak-live (T-0139) runs the live Keycloak config suite (pinned image) when the realm baseline, the
+            # identity crate (it relies on the realm's levels), the suite itself or this workflow changes — not for
+            # markdown, and not on a docs-only PR (rule below).
+            case "$path" in
+              *.md) ;;
+              infra/keycloak/*|backend/crates/identity/*|tests/keycloak-config/*|.github/workflows/ci.yml) kc=$((kc + 1)) ;;
+            esac
           done < "$RUNNER_TEMP/changed.z"
-          echo "changed paths: docs=$docs other=$other (markdown build inputs: $mdin) infra=$infra e2e=$e2e drill=$drill deps=$deps"
+          echo "changed paths: docs=$docs other=$other (markdown build inputs: $mdin) infra=$infra e2e=$e2e drill=$drill deps=$deps kc=$kc"
           if [ "$mdin" -gt 0 ]; then
             echo "### Change scope: $mdin markdown build input(s) changed (include_str!/include_bytes!, e.g. SYSTEM_FUNCTIONS.md) → counted as non-docs" >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -154,6 +162,7 @@ jobs:
             e2e=0     # docs-only PRs skip e2e like the other heavy jobs
             drill=0   # … and the restore drill
             deps=0    # … and the supply-chain check
+            kc=0      # … and the live Keycloak suite
           else
             echo "heavy=true" >> "$GITHUB_OUTPUT"
             echo "### Change scope: $other non-docs path(s), $docs docs path(s) → full pipeline" >> "$GITHUB_STEP_SUMMARY"
@@ -181,6 +190,14 @@ jobs:
             echo "deps=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=supply-chain NOT NEEDED::no Cargo.toml / Cargo.lock / cargo config / toolchain / cargo-deny policy / ci.yml changed, or docs-only. ci-gate lists supply-chain as NOT NEEDED (not as passed). Every push to main runs it."
             echo "### Change scope: Rust dependency graph and its policy untouched (or docs-only) → supply-chain NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$kc" -gt 0 ]; then
+            echo "kc=true" >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $kc path(s) under infra/keycloak/, backend/crates/identity/, tests/keycloak-config/ or ci.yml → keycloak-live runs" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "kc=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=keycloak-live NOT NEEDED::no non-markdown path under infra/keycloak/, backend/crates/identity/, tests/keycloak-config/ (nor ci.yml) changed, or docs-only. ci-gate lists keycloak-live as NOT NEEDED (not as passed)."
+            echo "### Change scope: realm baseline, identity crate and Keycloak suite untouched (or docs-only) → keycloak-live NOT NEEDED" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   rust:
@@ -689,7 +706,7 @@ jobs:
         run: |
           node --test infra/docker/keycloak/tests/static.test.mjs
           # T-0139: realm baseline (infra/keycloak/realms) offline suite: exact flow shapes, the LoA map and the
-          # "one OTP prompt" structure of the second-factor levels. The live suite (Docker Keycloak) stays manual.
+          # "one OTP prompt" structure of the second-factor levels, database column sizes. Live suite: job keycloak-live.
           node --test tests/keycloak-config/static.test.mjs
           # T-0115: one-command local demo (infra/docker/demo, scripts/demo-*.sh): static rules + bash syntax.
           node --test infra/docker/demo/tests/static.test.mjs
@@ -698,6 +715,54 @@ jobs:
           docker run --rm -v "$PWD/infra/docker/keycloak:/src:ro" -v "$PWD/infra/docker/keycloak/tests:/t:ro" \
             alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
             sh -c 'apk add -q bash git && bash /t/up-script.test.sh'
+
+  # T-0139: the live Keycloak config suite (tests/keycloak-config: KC-7 / KC-8 + level checks) against the pinned
+  # Keycloak image of tests/keycloak-config/compose.yml (same tag + digest as the dev stack; static test). Own compose
+  # project + loopback ports, synthetic users on *.invalid only, throwaway generated passwords (never printed).
+  # Runs only when the realm baseline, the identity crate, the suite or this workflow changes.
+  keycloak-live:
+    name: keycloak-live
+    needs: changes
+    if: needs.changes.outputs.kc == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      KCT_PROJECT: ci-kct
+      # Fail fast if Keycloak does not become healthy (a realm that does not import never does).
+      KCT_START_PERIOD: 300s
+      # Keep the stack after the suite so a failure can print the Keycloak log; the last step removes it.
+      KCT_KEEP: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Live Keycloak config suite (static + live, pinned Keycloak)
+        run: |
+          set +e
+          bash tests/keycloak-config/run.sh 2>&1 | tee "$RUNNER_TEMP/kct.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          # node --test prints one summary per suite: the static one first, the live one last.
+          {
+            echo "### keycloak-live (exit $code)"
+            echo '```'
+            grep -E '^ℹ (tests|pass|fail|cancelled|skipped)' "$RUNNER_TEMP/kct.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - name: Keycloak log (on failure)
+        if: failure()
+        run: docker compose -f tests/keycloak-config/compose.yml --env-file tests/keycloak-config/.env logs --no-color --tail 300 keycloak || true
+
+      - name: Remove the test stack
+        if: always()
+        run: docker compose -f tests/keycloak-config/compose.yml --env-file tests/keycloak-config/.env down -v || true
 
   # T-0081: infra/scripts/test-guardrails.sh (G0–G15: real infra passes, every seeded violation fails, terraform
   # proofs of the G0 forms, event patterns) took ~7.5 of the old 10-minute iac job. It runs here as parallel shards:
@@ -1194,7 +1259,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, isolation, node, e2e, contract, iac, iac-guardrails, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
+    needs: [changes, rust, isolation, node, e2e, contract, iac, iac-guardrails, keycloak-live, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1208,6 +1273,7 @@ jobs:
             | (.changes.result == "success" and .changes.outputs.e2e == "false") as $no_e2e
             | (.changes.result == "success" and .changes.outputs.drill == "false") as $no_drill
             | (.changes.result == "success" and .changes.outputs.deps == "false") as $no_deps
+            | (.changes.result == "success" and .changes.outputs.kc == "false") as $no_kc
             | to_entries[]
             | .key as $job | .value.result as $result
             | if $result == "success" then "\($job)\tPASS"
@@ -1219,6 +1285,8 @@ jobs:
                 then "\($job)\tNOT NEEDED (web/, packages/, tests/e2e/ untouched or docs-only)"
               elif $result == "skipped" and $no_drill and $job == "restore-drill"
                 then "\($job)\tNOT NEEDED (migrations, roles.sql, drill untouched or docs-only)"
+              elif $result == "skipped" and $no_kc and $job == "keycloak-live"
+                then "\($job)\tNOT NEEDED (realm baseline, identity crate, Keycloak suite untouched or docs-only)"
               elif $result == "skipped" and $no_deps and $job == "supply-chain"
                 then "\($job)\tNOT NEEDED (Cargo manifests/lock, cargo config, toolchain, cargo-deny policy untouched or docs-only)"
               else "\($job)\tFAIL (\($result))"

@@ -35,37 +35,58 @@ async function clientSecret(realm, cid) {
   return (await api('GET', `/realms/${realm}/clients/${c.id}/client-secret`)).value;
 }
 
-// Drive a browser login. Returns { pages: [...kinds], final, browser, otpSecret, otpCodes }.
+// Drive a browser login. Returns { pages: [...kinds], final, browser, otpSecret, otpCodes, recoveryCodes }.
 // `otpCode` replays a fixed code on the OTP page instead of computing the current one (reuse test).
-async function login(realm, client, redirect, u, { acr, otpSecret, otpCode, browser = new Browser(), extra = {}, password } = {}) {
+// `recovery`: on the OTP page choose "try another way" → recovery code, and enter this code.
+async function login(realm, client, redirect, u, { acr, otpSecret, otpCode, browser = new Browser(), extra = {}, password, recovery } = {}) {
   const pages = [];
   const otpCodes = [];
+  let recoveryCodes;
   let r = await browser.go(authUrl(realm, client, redirect, { ...(acr ? { acr_values: acr } : {}), ...extra }), { stopAt: redirect });
   let secret = otpSecret;
-  for (let i = 0; i < 8 && r.status === 200; i++) {
-    const kind = pageKind(r.body);
+  for (let i = 0; i < 10 && r.status === 200; i++) {
+    let kind = pageKind(r.body);
+    if (/name="recoveryCodeInput"/.test(r.body)) kind = 'recovery-input';
+    else if (kind === 'other' && /name="authenticationExecution"/.test(r.body)) kind = 'select-authenticator';
     pages.push(kind);
-    const action = formAction(r.body);
+    let action = formAction(r.body);
     if (!action) break;
-    const f = formFields(r.body);
+    let f = formFields(r.body);
     if (kind === 'login') Object.assign(f, { username: u.username, password: password ?? u.password });
     else if (kind === 'password') f.password = password ?? u.password;
     else if (kind === 'username') f.username = u.username;
-    else if (kind === 'otp') { f.otp = otpCode ?? totp(secret); otpCodes.push(f.otp); }
+    else if (kind === 'otp' && recovery) {
+      const m = /<form[^>]*action="([^"]+)"[^>]*>(?:(?!<\/form>)[\s\S])*name="tryAnotherWay"/i.exec(r.body);
+      assert.ok(m, 'the OTP page offers another way');
+      action = m[1].replace(/&amp;/g, '&');
+      f = { tryAnotherWay: 'on' };
+    } else if (kind === 'otp') { f.otp = otpCode ?? totp(secret); otpCodes.push(f.otp); }
+    else if (kind === 'select-authenticator') {
+      // One form per option; the current (OTP) execution is the one named in the form action. Take the other one.
+      f = {};
+      for (const fm of [...r.body.matchAll(/<form[\s\S]*?<\/form>/gi)].map((x) => x[0])) {
+        const cur = /execution=([0-9a-f-]+)/.exec(formAction(fm) ?? '')?.[1];
+        const values = [...fm.matchAll(/name="authenticationExecution"[^>]*?value="([^"]+)"|value="([^"]+)"[^>]*?name="authenticationExecution"/g)]
+          .map((m) => m[1] ?? m[2]);
+        for (const v of values) if (v !== cur) { f = { authenticationExecution: v }; action = formAction(fm); }
+      }
+      assert.ok(f.authenticationExecution, 'a recovery-code option is offered');
+    } else if (kind === 'recovery-input') f.recoveryCodeInput = recovery;
     else if (kind === 'configure-totp') {
       secret = f.totpSecret;
       Object.assign(f, { totp: totp(secret), userLabel: 'kct' });
     } else if (kind === 'other' && /generatedRecoveryAuthnCodes/.test(r.body)) {
       pages[pages.length - 1] = 'recovery-codes';
+      recoveryCodes = (f.generatedRecoveryAuthnCodes ?? '').split(',').filter(Boolean);
     } else break;
     const prev = r.body;
     r = await browser.go(action, { method: 'POST', form: f, stopAt: redirect });
     if (r.status === 200 && pageKind(r.body) === kind && kind !== 'other' && errorText(r.body)) {
       pages.push(`${kind}-error`);
-      return { pages, final: r, browser, otpSecret: secret, otpCodes, error: errorText(r.body), prev };
+      return { pages, final: r, browser, otpSecret: secret, otpCodes, recoveryCodes, error: errorText(r.body), prev };
     }
   }
-  return { pages, final: r, browser, otpSecret: secret, otpCodes };
+  return { pages, final: r, browser, otpSecret: secret, otpCodes, recoveryCodes };
 }
 
 async function exchange(realm, client, redirect, location, secret) {
@@ -85,7 +106,7 @@ async function enrolOtp(realm = TENANT) {
   const r = await login(realm, client, redirect, u);
   assert.ok(r.final.location?.startsWith(redirect), `enrolment ended at ${r.pages.join('>')}`);
   await sleep(31_000 - (Date.now() % 30_000)); // next TOTP window, so the next login's code is fresh
-  return { ...u, otpSecret: r.otpSecret };
+  return { ...u, otpSecret: r.otpSecret, recoveryCodes: r.recoveryCodes ?? [] };
 }
 
 // ---------------------------------------------------------------- KC-8 drift ----------------------------------
@@ -526,6 +547,131 @@ test('KC-7 LoA (T-0139): password-only user asking loa2 gets loa1 without OTP or
   assert.ok(r2.final.location?.startsWith(API_REDIRECT), `enrolment ended on a page: ${endedAt(r2)}`);
   const t2 = await exchange(TENANT, 'datropix-api', API_REDIRECT, r2.final.location, secret);
   assert.equal(claims(t2.body.id_token).acr, 'loa2-required');
+});
+
+// ---- Levels with an existing Keycloak session (T-0139 regression checks R1–R8). Every request must end with a
+// code (never an error page), and an MFA acr only ever follows a factor page of the same request (or level 3
+// stored by the same session, R6).
+const factorPages = ['otp', 'configure-totp', 'recovery-input'];
+const kindsOf = (r) => r.pages.filter((p) => p !== 'other');
+const MFA = ['loa2', 'loa2-required'];
+async function acrOf(r) {
+  assert.ok(r.final.location?.startsWith(API_REDIRECT), `request must end with a code: ${endedAt(r)} (HTTP ${r.final.status})`);
+  const t = await exchange(TENANT, 'datropix-api', API_REDIRECT, r.final.location, await clientSecret(TENANT, 'datropix-api'));
+  assert.equal(t.status, 200);
+  return claims(t.body.id_token).acr;
+}
+const nextTotpWindow = () => sleep(31_000 - (Date.now() % 30_000));
+let levelOneSession; // { browser, user } from R2, reused by R5/R6
+
+test('KC-7 levels R1: loa2 again in the same browser after a fresh loa2 sign-in gives loa1, no page', async () => {
+  const u = await enrolOtp();
+  await freshTotpWindow();
+  const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, acr: 'loa2', extra: { prompt: 'login', max_age: '0' } });
+  assert.deepEqual(kindsOf(r1), ['login', 'otp']);
+  assert.equal(await acrOf(r1), 'loa2');
+  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { browser: r1.browser, otpSecret: u.otpSecret, acr: 'loa2' });
+  assert.deepEqual(kindsOf(r2), [], 'no page with the existing session');
+  assert.equal(await acrOf(r2), 'loa1');
+});
+
+test('KC-7 levels R2: loa2 in the same browser after a loa1 sign-in gives loa1, no page', async () => {
+  const u = await enrolOtp();
+  await freshTotpWindow();
+  const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, acr: 'loa1' });
+  assert.deepEqual(kindsOf(r1), ['login', 'otp']);
+  assert.equal(await acrOf(r1), 'loa1');
+  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { browser: r1.browser, otpSecret: u.otpSecret, acr: 'loa2' });
+  assert.deepEqual(kindsOf(r2), [], 'no page with the existing session');
+  assert.equal(await acrOf(r2), 'loa1');
+  levelOneSession = { browser: r1.browser, user: u };
+});
+
+test('KC-7 levels R3: password-only user, loa2 and "loa2 loa2-required", fresh and with a session', async () => {
+  const u = await user(TENANT);
+  const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { acr: 'loa2', extra: { prompt: 'login' } });
+  assert.deepEqual(kindsOf(r1), ['login'], 'no OTP page, no enrolment');
+  assert.equal(await acrOf(r1), 'loa1');
+  const u2 = await user(TENANT);
+  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u2, { acr: 'loa2 loa2-required', extra: { prompt: 'login' } });
+  const r3 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { browser: r1.browser, acr: 'loa2 loa2-required' });
+  for (const [name, r] of [['fresh', r2], ['session', r3]]) {
+    const acr = await acrOf(r);
+    facts[`levelsR3_${name}`] = { pages: kindsOf(r), acr };
+    if (MFA.includes(acr)) assert.ok(kindsOf(r).some((p) => factorPages.includes(p)), `${name}: ${acr} after ${kindsOf(r).join('>')}`);
+  }
+});
+
+test('KC-7 levels R4: a recovery code at a loa2 sign-in gives loa2; the same code is refused the second time', async () => {
+  const u = await enrolOtp();
+  assert.ok(u.recoveryCodes.length > 0, 'recovery codes shown at enrolment');
+  const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { acr: 'loa2', recovery: u.recoveryCodes[0] });
+  assert.ok(kindsOf(r1).includes('recovery-input'), kindsOf(r1).join('>'));
+  assert.equal(await acrOf(r1), 'loa2');
+  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { acr: 'loa2', recovery: u.recoveryCodes[0] });
+  assert.ok(!r2.final.location?.startsWith(API_REDIRECT), `a used recovery code must not sign in: ${endedAt(r2)}`);
+});
+
+test('KC-7 levels R5 + R6: loa2-required from a level-1 session asks one OTP; loa2 afterwards ends with a code', async () => {
+  if (!levelOneSession) {
+    const u = await enrolOtp();
+    await freshTotpWindow();
+    const s = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, acr: 'loa1' });
+    assert.equal(await acrOf(s), 'loa1');
+    levelOneSession = { browser: s.browser, user: u };
+  }
+  const { browser, user: u } = levelOneSession;
+  await nextTotpWindow();
+  const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { browser, otpSecret: u.otpSecret, acr: 'loa2-required' });
+  assert.deepEqual(kindsOf(r1), ['otp'], 'exactly one OTP page');
+  assert.equal(await acrOf(r1), 'loa2-required');
+  // R6: level 3 is kept by this session (max age 10 h), so loa2 is answered from it without a page (documented).
+  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { browser, otpSecret: u.otpSecret, acr: 'loa2' });
+  facts.levelsR6 = { pages: kindsOf(r2), acr: await acrOf(r2) };
+  // Password-only user with a session: loa2-required makes them enrol, then loa2-required.
+  const p = await user(TENANT);
+  const s = await login(TENANT, 'datropix-api', API_REDIRECT, p, { acr: 'loa2' });
+  assert.equal(await acrOf(s), 'loa1');
+  const pr = await login(TENANT, 'datropix-api', API_REDIRECT, p, { browser: s.browser, acr: 'loa2-required' });
+  assert.ok(kindsOf(pr).includes('configure-totp'), kindsOf(pr).join('>'));
+  assert.equal(await acrOf(pr), 'loa2-required');
+});
+
+test('KC-7 levels R7: 5 wrong OTPs at a loa2 sign-in lock the account temporarily', async () => {
+  const u = await enrolOtp();
+  const b = new Browser();
+  let r = await b.go(authUrl(TENANT, 'datropix-api', API_REDIRECT, { acr_values: 'loa2' }), { stopAt: API_REDIRECT });
+  r = await b.go(formAction(r.body), { method: 'POST', form: { ...formFields(r.body), username: u.username, password: u.password }, stopAt: API_REDIRECT });
+  assert.equal(pageKind(r.body), 'otp');
+  const wrong = String((Number(totp(u.otpSecret)) + 500_000) % 1_000_000).padStart(6, '0');
+  for (let i = 0; i < 5 && r.status === 200 && formAction(r.body); i++) {
+    r = await b.go(formAction(r.body), { method: 'POST', form: { ...formFields(r.body), otp: wrong }, stopAt: API_REDIRECT });
+  }
+  const status = await api('GET', `/realms/${TENANT}/attack-detection/brute-force/users/${u.id}`);
+  assert.equal(status.disabled, true, 'temporarily locked');
+  await nextTotpWindow();
+  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, acr: 'loa2' });
+  assert.ok(!r2.final.location?.startsWith(API_REDIRECT), `locked user must not sign in: ${endedAt(r2)}`);
+  await api('DELETE', `/realms/${TENANT}/attack-detection/brute-force/users/${u.id}`);
+});
+
+test('KC-7 levels R8: acr values outside the map never give an MFA acr without a factor page', async () => {
+  for (const acr of ['loa3', 'gold']) {
+    const p = await user(TENANT);
+    const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, p, { acr });
+    const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, p, { browser: r1.browser, acr });
+    for (const r of [r1, r2]) {
+      const got = await acrOf(r);
+      if (MFA.includes(got)) assert.ok(kindsOf(r).some((k) => factorPages.includes(k)), `${acr}: ${got} after ${kindsOf(r).join('>')}`);
+    }
+  }
+  const u = await enrolOtp();
+  await freshTotpWindow();
+  const s = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, acr: 'loa1' });
+  assert.equal(await acrOf(s), 'loa1');
+  const r = await login(TENANT, 'datropix-api', API_REDIRECT, u, { browser: s.browser, otpSecret: u.otpSecret, acr: 'loa3' });
+  const got = await acrOf(r);
+  if (MFA.includes(got)) assert.ok(kindsOf(r).some((k) => factorPages.includes(k)), `loa3 with a session: ${got} after ${kindsOf(r).join('>')}`);
 });
 
 test('KC-7 no offline or refresh token for the login clients, even when offline_access is asked for', async () => {
