@@ -133,6 +133,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | d299-2 | #299 | 0022 violation code | `discipline_violations.violation_code` is free text, no FK to `discipline_violation_types` (types are never deleted) | composite FK `(tenant_id, violation_code)` → `(tenant_id, code)` (claude-db) |
 | d299-3 | #299 | 0022 decided violation | trigger does not freeze `approval_request_id`/`decided_at`/`warnings` after decision; `payroll_run_id` may point to an already-LOCKED run | freeze after decision + lock the run row when holding (cf. d291-1) (claude-backend + claude-db) |
 | d299-4 | #299 | 0022 penalties jsonb | DB checks only array-of-4 + size; element shape validated only in Rust (fixtures insert `[{},{},{},{}]`) | per-element `kind` CHECK if another writer appears (claude-db) |
+| q303-1 | #303 | web custody assign dialog | from an employee, the asset picker lists only the first 200 AVAILABLE assets (one page), no search | searchable picker with paging (claude-web) |
+| q303-2 | #303 | web discipline preview | penalty preview calls `/v1/discipline/violations/preview` on every change of the date input (no debounce) | debounce ~300 ms (claude-web) |
+| q303-3 | #303 | web custody + discipline | no real-browser RTL check and no run against the real API | QA demo-up run with w121-2 / w122-2 (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
