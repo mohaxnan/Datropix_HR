@@ -6,7 +6,7 @@ import type { LettersDb } from './lettersHandlers';
 import type { PeopleDb } from './peopleData';
 
 /**
- * `/v1/me/*` (T-0126, DRAFT shapes) for `vite --mode mock`: the signed-in user is employee 0 (as
+ * `/v1/me/*` (T-0126) for `vite --mode mock`: the signed-in user is employee 0 (as
  * `/v1/leave/me` answers); custody, letters and violations come from those modules' mock DBs, so a
  * confirmation on the home page shows on "My custody" too. Synthetic data only.
  */

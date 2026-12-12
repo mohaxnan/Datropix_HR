@@ -60,4 +60,14 @@ A mobile-first, Arabic RTL home for the employee: leave balance, today's attenda
 - Not done: real-browser pass against the real API (backend branch not pushed yet); the demo mock
   (`vite --mode mock`) serves `/v1/me/*`.
 
-## Follow-ups (hardening backlog T-0116: w126-1 … w126-5)
+### Evidence — w126-2 closed (2026-12-12, after area sign-off of backend #323 @ 933ca9b)
+- Branch merged `task/T-0126-employee-self-service` (#323 head 933ca9b; clean merge). `contracts/tools generate` on
+  that tree → zero diff (client matches contract).
+- `meApi` cast removed: plain `client.GET('/v1/me/…')` typed by the generated `paths`; `meTypes.ts` = `Schemas[…]`
+  aliases (`MySummary`, `MyPayslipItem`, `MyPayslipPage`, `AttendanceToday`); `PdfLanguage` derived from operation
+  `downloadMyPayslipPdf` (`AR|EN`, matches the backend). No UI change.
+- `tsc -p web` clean; eslint on `me` + mock clean; `vitest run` 40 files 671/671 (3 untouched files hit the 5 s
+  timeout in the parallel run, re-run alone 52/52).
+- Merge order: #323 first, then this PR (it carries #323's commits until then).
+
+## Follow-ups (hardening backlog T-0116: w126-1 … w126-5; w126-2 done)

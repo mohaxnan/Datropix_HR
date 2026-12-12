@@ -333,3 +333,11 @@
   `{{…}}` example. Accessible name: put the space OUTSIDE the sr-only span (`{text} <span className="sr-only">…`).
   FilterTabs are `button`s with aria-pressed, not `tab`s. The full suite times out 5 s tests on this machine (7 in
   untouched files) — rerun those files alone. Worktree needed its own `npm ci` (3 min, 463 packages); delete at end.
+
+## 17. 2026-12-12 — area sign-off #323 (T-0126 contract) APPROVE @ 933ca9b + w126-2 closed on #321
+- #323 contract/client additive only (+722/-0); `contracts/tools generate` → zero diff; CI `contract` green.
+- #321 merged #323's branch, dropped the `meApi` draft cast, `meTypes` = `Schemas[…]` aliases, `PdfLanguage` from
+  `operations['downloadMyPayslipPdf']`. 671/671 tests.
+- Lessons: `contracts/tools run check` builds the whole backend via cargo (slow, disk) — for a client-freshness check
+  run `generate` + `git status` instead and rely on CI `contract` for server drift. node_modules borrowed again by `mv`
+  from web-t0113b and moved back at the end.
