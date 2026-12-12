@@ -15,6 +15,16 @@
   #296 T-0122w **APPROVE @ dcd539c** (merge after #295). Art. 84/85 4 cases hand-checked OK; unit 15+8+25 green locally;
   eos_loans_db green in CI. Review reviews/2026-12-12_2359_claude-qa_T-0122_eos-loans.md; backlog q122-1..3. Next: delta
   re-check of B1 only on the new #295 head.
+- 2026-12-12 01:00 (latest): #281 T-0118b **CHANGES REQUESTED @ 8b38435** and #282 T-0119 **CHANGES REQUESTED @ 8fc6835**,
+  both ONLY for B1 = web mock `leaveHandlers.ts` lacks `forfeited_x100` (CI node/build red). #282 demo PASS (probe
+  through the real router, counts = seed, job 5→0, cross-tenant OK); isolation-registry sign-off APPROVED. Backlog
+  q281-1..3, q282-1..3. Not merged. Records branch `records/claude-qa-pr281-pr282`.
+  Lessons: shared target `C:/dev/Datropix_HR/backend/target` can be locked by other sessions for 20+ min and OOM
+  (paging file) with many parallel rustc → own target with `profile.*.debug=0`, `-j 3` (cold ~6 min). Reading a
+  FORCE-RLS table via `db.migrator()` returns no rows — read inside `begin_tenant`. Do not make the review worktree
+  the session cwd (it cannot be deleted afterwards).
+- 2026-12-13 05:00: #269 T-0113 approvals engine — fast lane **APPROVE @ f225bd3** + qa area sign-off
+- 2026-12-12 23:59 (latest): PAYROLL — #291 T-0121 **APPROVE @ 4f21068** + #290 T-0121w **APPROVE @ eb72646** (fast lane,
 - 2026-12-11 21:45: #275 T-0118 leave v1 **APPROVE (QA sign-off) @ 4944f0c**, NOT merged (Owner sign-off batched; needs
   claude-db + claude-devops sign-offs + green ci-gate). PR CONFLICTING with main (backlog file only) → no CI yet; merger
   unions rows. clippy 0, workspace 75 binaries green, isolation 38/38, HTTP demo (submit → manager → HR → job → balance

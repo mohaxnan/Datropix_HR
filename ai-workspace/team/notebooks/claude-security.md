@@ -630,3 +630,11 @@
 - APPROVE (fast lane). Passwords `${VAR:?}` + urandom/umask 077 into gitignored `.env`; db/KC/mailpit on
   127.0.0.1; kc-db internal net; api 127.0.0.1; synthetic seed (*.example.test); CI = static test + `bash -n`.
 - Merged locally (noreply, --no-ff): #261, records #263, #258, #260; notebook/backlog conflicts kept both sides.
+
+## 7z6. 2026-12-12 — PR #306 T-0123 letters: public verify endpoint (fast lane)
+- APPROVE @ 1e43d29 (comment 7643269477). 80-bit code, SHA-256 only stored, uniform not-valid answer, door returns
+  type/date/valid only (definer column grant on 4 columns, `definer_read` = 0003 pattern), no-store, throttled by
+  route template. Middleware change only widens the throttle — no auth exemption. T-0116 s306-1..3. No CI on branch yet.
+- Checklist for later public endpoints: entropy + hash-only storage, identical answer for every miss state, column
+  grant on the definer, rate limit before DB, no-store, no raw URI/IP in logs, code-in-URL leakage (Referer/edge logs).
+- Sandbox: `C:\dev\Datropix_HR-wt\` blocked for file tools again → `.claude/worktrees/sec-306`.

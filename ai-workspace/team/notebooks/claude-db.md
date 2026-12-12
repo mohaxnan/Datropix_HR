@@ -287,9 +287,22 @@
   Non-blocking → backlog d291-1..4 (children-trigger race without FOR SHARE, money sign CHECKs, calendar-month CHECK,
   frozen-run approval/calculated_at). Lesson: a status-guard trigger on child rows needs a row lock on the parent —
   the composite FK's KEY SHARE does not conflict with a status UPDATE (NO KEY UPDATE).
+- 2026-12-12: area sign-off on PR #295 (T-0122 loans + eos, 0021 by claude-backend) → APPROVED (fast lane, one round).
+  +4 tenant tables (loans, loan_installments, eos_rules, eos_settlements): ENABLE+FORCE RLS, NULLIF policy, composite FKs,
+  column grants, no DELETE; db TENANT_TABLES 43→47 + platform rows; isolation registry + 8 FK probes; seeds OK. CI all green.
+  Non-blocking → backlog d295-1..3 (installment.eos_settlement_id has no FK, closed loan not fully frozen, status CHECKs).
+  Lesson: grep every `*_id uuid` column of a new table for a matching CONSTRAINT — the catalog guard checks FK pairing
+  only for FKs that exist, so a column with no FK at all goes green.
 - 2026-12-12: area sign-off on PR #299 (T-0124 custody + discipline, 0022 by claude-backend) → APPROVED @ 8456e92
   (https://github.com/mohaxnan/Datropix_HR/pull/299#issuecomment-7642177272). +4 tenant tables (custody_assets,
   custody_assignments, discipline_violation_types, discipline_violations); TENANT_TABLES now 51; 5 new FK probes.
   CI rust/isolation/restore-drill green on head (local Docker hung). Non-blocking → backlog d299-1..4 (asset status ⇄
   OPEN assignment in Rust only, violation_code no FK, decided-violation fields + LOCKED-run hold, penalties shape).
   Note: a parallel letters PR may also claim 0022 — the later one renumbers.
+- 2026-12-12: area sign-off on PR #306 (T-0123 letters, 0023 by claude-backend) → APPROVED @ 1e43d29, conditional on CI
+  green after a rebase (https://github.com/mohaxnan/Datropix_HR/pull/306#issuecomment-7643267652). The PR conflicted on the
+  backlog file only, so no CI run existed. +2 tenant tables (letter_templates, hr_letters); TENANT_TABLES now 53; a 3rd
+  `definer_read` (hr_letters, 4-column grant to app_definer) behind the door `letters_verify(bytea)`. Non-blocking (in the
+  comment, for T-0116): an ADR-0002 amendment line for the policy, the PDF stored in plaintext bytea, closed rows not
+  frozen, no revoked_by CHECK, a fixture hash unique only per tenant.
+  Lesson: a CONFLICTING PR has NO CI run → never cite "CI green" without `gh run list --branch`.
