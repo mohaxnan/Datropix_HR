@@ -26,7 +26,7 @@ async fn main() -> ExitCode {
     let database = db::Database::connect_lazy(&config.database);
     let mut worker_config = WorkerConfig::new(format!("worker-{}", Uuid::now_v7()));
     worker_config.shutdown_grace = config.runtime.shutdown_timeout;
-    let worker = match registry(&database)
+    let worker = match registry(&database, &config.web_origin)
         .and_then(|registry| Worker::new(database.clone(), registry, worker_config.clone()))
     {
         Ok(worker) => worker,
@@ -51,7 +51,7 @@ async fn main() -> ExitCode {
 /// The composition root: every module registers its job handlers, external writes, event
 /// subscriptions and system tasks here (architecture/module-boundaries.md: bins wire, crates own
 /// the logic). Built-in kinds (outbox dispatch, external read-back) need no registration.
-fn registry(database: &db::Database) -> Result<Registry, JobsError> {
+fn registry(database: &db::Database, web_origin: &str) -> Result<Registry, JobsError> {
     let mut registry = Registry::new();
     // Approvals (T-0113): step timeouts. A subject is an employee (people directory, T-0118); a
     // subject that is not an employee is still read as a membership.
@@ -128,6 +128,15 @@ fn registry(database: &db::Database) -> Result<Registry, JobsError> {
         )?;
         registry.subscribe(event, eos::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
+    // HR letters (T-0123): approved → the PDF is rendered and stored (ISSUED); rejected /
+    // cancelled → closed. The QR code points at `<WEB_ORIGIN>/verify/<code>`.
+    registry.register_job(
+        letters::decision::DECISION_JOB,
+        letters::decision::DecisionHandler {
+            web_origin: web_origin.to_owned(),
+        },
+        JobOptions::default(),
+    )?;
     // Discipline (T-0124): approved → the penalty stands (money penalties go to payroll);
     // rejected / cancelled → closed.
     registry.register_job(
@@ -140,6 +149,11 @@ fn registry(database: &db::Database) -> Result<Registry, JobsError> {
         approvals::REQUEST_REJECTED,
         approvals::REQUEST_CANCELLED,
     ] {
+        registry.subscribe(
+            event.clone(),
+            letters::decision::DECISION_JOB,
+            Retry::UpTo(10),
+        )?;
         registry.subscribe(event, discipline::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
     // Today board (T-0119): the daily alert run of each company (schedule `today.alerts.daily`).

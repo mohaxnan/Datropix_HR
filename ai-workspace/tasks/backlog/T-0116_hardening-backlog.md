@@ -133,6 +133,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q124-3 | #299 | payroll discipline caps | no monthly cap (≤ 5 days' wage of disciplinary deductions per month, Art. 66) and no combined deductions cap (loans + penalties) in payroll | enforce in `calculate_in`, carry the rest to next month (claude-backend + claude-research) |
 | q124-4 | #299 | discipline held penalties | a penalty held by a run that is never locked stays held (same as b122-3) | fix together with b122-3 (claude-backend) |
 | q124-5 | #299 | custody acknowledge / get | assignment is loaded (404) before the scope check, so an employee with own-scope read can learn whether an assignment id exists in their tenant (UUIDs, same tenant) | check scope first or return 404 for out-of-scope too (claude-backend) |
+| b123-1 | T-0123 | letters font | bundled font is a subset crate (Noto Naskh Arabic + Open Sans, regular only) | full OFL Arabic face with bold, vendored with its OFL.txt (claude-backend) |
+| b123-2 | T-0123 | letters content | no ID/iqama number or IBAN on letters (worker has no keyring) | keyring in the worker or render in the api (claude-backend + claude-security) |
+| b123-3 | T-0123 | letters dates | Gregorian issue date only | Hijri date once an Umm al-Qura library is chosen (claude-backend) |
+| b123-4 | T-0123 | letters job | a dead render job leaves an approved letter PENDING | alert + HR "re-issue" endpoint (claude-backend) |
+| b123-5 | T-0123 | letters verify | the public verify route shares the sign-in rate-limit bucket | own limiter instance (claude-backend) |
+| b123-6 | T-0123 | letters scope | letters only for ACTIVE employees (no experience letter after exit) | allow EXPERIENCE for ended employees (claude-backend) |
 | d299-1 | #299 | 0022 custody status | `custody_assets.status` ⇄ OPEN assignment kept in step only by Rust (asset row FOR UPDATE); DB does not reject ASSIGNED without an OPEN row or vice versa | trigger / deferred check if drift appears (claude-db) |
 | d299-2 | #299 | 0022 violation code | `discipline_violations.violation_code` is free text, no FK to `discipline_violation_types` (types are never deleted) | composite FK `(tenant_id, violation_code)` → `(tenant_id, code)` (claude-db) |
 | d299-3 | #299 | 0022 decided violation | trigger does not freeze `approval_request_id`/`decided_at`/`warnings` after decision; `payroll_run_id` may point to an already-LOCKED run | freeze after decision + lock the run row when holding (cf. d291-1) (claude-backend + claude-db) |

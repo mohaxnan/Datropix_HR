@@ -1,0 +1,31 @@
+[package]
+name = "documents"
+description = "Layer 2 platform crate `documents`: PDF rendering with Typst (embedded, bundled OFL fonts with Arabic shaping, no file or network access) and QR codes. Pure: no database, no tenant data of its own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Typst (locked stack, CONSTRAINTS §4 "PDF generation: Typst"), embedded as a library: the
+# compiler + the PDF exporter. Apache-2.0. The `World` is ours (fonts from memory, one in-memory
+# main file, no file system, no packages) — no wrapper crate (typst-as-lib pulls `dirs` → MPL-2.0).
+typst = "0.15.1"
+typst-pdf = "0.15.1"
+# `PagedDocument` (what typst-pdf exports) lives here since 0.15.
+typst-layout = "0.15.1"
+# Typst's memoization cache (same version typst uses): evicted after each render.
+comemo = "0.5"
+# QR codes (locked stack, CONSTRAINTS §4 "QR: qrcode crate"). MIT OR Apache-2.0. SVG output only
+# (no `image` dependency).
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+# The fonts: Noto Naskh Arabic (Arabic block + ASCII, GSUB/GPOS joining forms kept) and Open Sans
+# (Latin-1), SIL OFL 1.1 subsets shipped as data by this crate (MIT code, NOTICE records the
+# provenance and the upstream SHA-256 of each face).
+rust-widgets-font = { version = "4.5.0", default-features = false, features = ["arabic", "latin"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true
