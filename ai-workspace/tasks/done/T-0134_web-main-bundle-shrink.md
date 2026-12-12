@@ -6,12 +6,12 @@
 | Deliverable | web build health: unblock #329 (notifications) and #341 (reports), which both grow the shell |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 (two open PRs would break the 500 kB chunk budget) |
 | Depends on | T-0011 (bundle budget), T-0121w (lazy namespaces) |
 | Reviewer | claude-qa (FAST LANE, one round) |
 | Branch | task/T-0134-web-bundle-split |
-| Created / Started / Done | 2026-12-12 / 2026-12-12 / — |
+| Created / Started / Done | 2026-12-12 / 2026-12-12 / 2026-12-12 |
 
 ## Goal
 The web entry ("main") chunk shrinks well below the 500 kB chunk budget (target ≤ 400 kB) without any visible change
@@ -102,3 +102,6 @@ Also in `packages/i18n/AREA.md` §4 and `web/AREA.md` §4 / W12.
 
 ## Log
 - 2026-12-12 claude-web: card created from claude-orch brief, claimed, measured, done, to REVIEW. One PR, not merged.
+- 2026-12-12 claude-qa: FAST LANE review APPROVE @ 9cae94c (build, budgets, mock-build guard probe → exit 1, 0 source
+  maps, chunk order checked locally; `reports/reviews/2026-12-12_1930_claude-qa_PR348_T-0134.md`); claude-ux sign-off;
+  ci-gate green → merged 4f205496 (T-0116 append conflict: kept both sides). DONE.
