@@ -1,3 +1,5 @@
+import type { Schemas } from '@datropix/api-client';
+
 /**
  * Payroll shapes — DRAFT of the T-0121 contract (`/v1/payroll/*`), mirrored from the backend crate
  * `payroll` (runs.rs, components.rs, payslips.rs, calc.rs, gosi.rs) while `contracts/openapi.yaml`
@@ -91,13 +93,11 @@ export interface PayLine {
 
 export type GosiRegime = 'SAUDI_LEGACY' | 'SAUDI_NEW' | 'NON_SAUDI';
 
-export interface PayslipFacts {
-  absent_days: number;
-  late_minutes: number;
-  unpaid_leave_days: number;
-  overtime_minutes: number;
-  attendance_computed_to: string | null;
-}
+/** What a payslip was calculated from, incl. the amounts a legal cap carried to next month (T-0125). */
+export type PayslipFacts = Schemas['PayslipFacts'];
+/** An amount due this month that Art. 70 / Art. 93 moved to a later month. */
+export type CarriedLine = Schemas['CarriedLine'];
+export type CarryReason = Schemas['CarryReason'];
 
 export interface Payslip {
   id: string;

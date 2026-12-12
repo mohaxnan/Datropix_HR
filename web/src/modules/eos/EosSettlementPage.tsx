@@ -1,5 +1,5 @@
 import { BanIcon, PrinterIcon, RefreshCwIcon, SendIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -9,10 +9,10 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
-import { CustodyClearanceNotice } from '@/modules/custody/EmployeeCustody';
 import { TerminationSelect, eosFieldErrors } from './EosCalculatorPage';
+import { EosCustodySection } from './EosCustodySection';
 import { eosApi } from './eosApi';
-import { type CalculatorErrors, settlementActions } from './eosModel';
+import { type CalculatorErrors, isCustodyOutstanding, settlementActions } from './eosModel';
 import type { Settlement, SettlementDocument, TerminationType } from './eosTypes';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
@@ -55,22 +55,44 @@ function SettlementView({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(isNew ? t('detail.saved') : null);
   const [dialog, setDialog] = useState<'terms' | 'cancel' | null>(null);
+  const [custodyBlocked, setCustodyBlocked] = useState(false);
+  const custodyHeading = useRef<HTMLHeadingElement | null>(null);
 
   const s = settlement;
   const name = pick(doc.employee.full_name_ar, doc.employee.full_name_en) || t('common.unknownEmployee');
   const actions = permissions.can(PERMISSION.eosManage) ? settlementActions(s.status) : [];
   const draft = s.status !== 'CONFIRMED';
 
+  function jumpToCustody() {
+    const heading = custodyHeading.current;
+    if (!heading) return;
+    heading.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    heading.focus({ preventScroll: true });
+  }
+
   async function submit() {
     setBusy(true);
     setFailure(null);
     setNotice(null);
+    setCustodyBlocked(false);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
-    setBusy(false);
     if (outcome.ok) {
+      setBusy(false);
       onChange(outcome.data);
       setNotice(t('detail.submitted'));
-    } else setFailure(outcome.failure);
+      return;
+    }
+    if (isCustodyOutstanding(outcome.failure)) {
+      // The server's custody list is the truth: reload it, then take HR to the section.
+      const fresh = await callApi(() => eosApi.get(client, s.id));
+      setBusy(false);
+      if (fresh.ok) onChange(fresh.data);
+      setCustodyBlocked(true);
+      requestAnimationFrame(jumpToCustody);
+      return;
+    }
+    setBusy(false);
+    setFailure(outcome.failure);
   }
 
   return (
@@ -108,6 +130,20 @@ function SettlementView({
         </div>
         <Notice text={notice} />
         {failure ? <SaveFailureMessage failure={failure} /> : null}
+        {custodyBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            <p className="font-medium">{t('custody.outstandingTitle')}</p>
+            <p>{t('custody.outstandingBody')}</p>
+            <button type="button" className="mt-1 underline underline-offset-4" onClick={jumpToCustody}>
+              {t('custody.goTo')}
+            </button>
+          </InlineMessage>
+        ) : null}
+        {s.status === 'DRAFT' && s.warnings.includes('CUSTODY_CHANGED') ? (
+          <InlineMessage tone="warning" role="status">
+            {t('warning.CUSTODY_CHANGED')}
+          </InlineMessage>
+        ) : null}
         {s.status === 'PENDING_APPROVAL' && s.approval_request_id ? (
           <InlineMessage tone="info">
             {t('detail.waiting')}{' '}
@@ -118,8 +154,21 @@ function SettlementView({
         ) : null}
         {s.status === 'DRAFT' ? <InlineMessage tone="info">{t('detail.draftHint')}</InlineMessage> : null}
         {s.status === 'CANCELLED' ? <InlineMessage tone="warning">{t('detail.cancelledHint')}</InlineMessage> : null}
-        {/* Custody clearance (T-0124): un-returned items are a warning, not a block. */}
-        {s.status !== 'CANCELLED' ? <CustodyClearanceNotice employeeId={s.employee_id} /> : null}
+        {/* Un-returned custody (T-0125): charged or waived before the settlement can be sent. */}
+        {s.status !== 'CANCELLED' ? (
+          <EosCustodySection
+            key={`${s.id}-${s.calculated_at}-${s.status}`}
+            settlement={s}
+            editable={s.status === 'DRAFT' && permissions.can(PERMISSION.eosManage)}
+            headingRef={custodyHeading}
+            onSaved={(next) => {
+              onChange(next);
+              setCustodyBlocked(false);
+              setFailure(null);
+              setNotice(t('custody.saved'));
+            }}
+          />
+        ) : null}
       </div>
 
       {draft ? (

@@ -84,7 +84,10 @@
     "noLoans": "No open loans",
     "loansInPayroll": "Installments in a calculated payroll run (deducted there)",
     "total": "Net due to the employee",
-    "owes": "The employee still owes"
+    "owes": "The employee still owes",
+    "custody": "Deduction for unreturned custody",
+    "custodyWaived": "Unreturned custody waived ({{n}})",
+    "custodyWaivedValue": "No deduction"
   },
   "col": {
     "tier": "Period",
@@ -102,7 +105,46 @@
     "NET_NEGATIVE": "Open loans are larger than the dues. Agree with the employee how to pay the rest.",
     "LOANS_IN_PAYROLL": "Some loan installments are in a calculated payroll run; that run deducts them, not this settlement.",
     "RULES_NEED_VERIFICATION": "The end-of-service rules are the defaults and were not reviewed yet. Check them before approving.",
-    "NO_ANNUAL_LEAVE_TYPE": "There is no annual leave type, so no leave balance was paid out."
+    "NO_ANNUAL_LEAVE_TYPE": "There is no annual leave type, so no leave balance was paid out.",
+    "CUSTODY_OUTSTANDING": "The employee has custody items not returned. Deduct their value from the settlement or write the reason for waiving them before sending for approval.",
+    "CUSTODY_WAIVED": "Some unreturned custody items were waived with a written, audited reason.",
+    "CUSTODY_CHANGED": "The unreturned custody changed after the settlement was sent, so it is back to draft. Review the custody section, then send it again.",
+    "LOANS_CHANGED": "The loans changed after the settlement was sent, so it is back to draft. Review the calculation, then send it again."
+  },
+  "custody": {
+    "title": "Unreturned custody",
+    "none": "The employee has no unreturned custody.",
+    "hint": "For each item: type an amount to deduct from the settlement, or leave it empty and write the reason for waiving it below. The book value is a guide only and is never deducted automatically.",
+    "readOnlyHint": "The custody items as calculated in the settlement. They can be changed only in a draft.",
+    "caption": "Unreturned custody and the amount deducted for each",
+    "col": {
+      "item": "Item",
+      "assignedOn": "Handed over on",
+      "bookValue": "Book value",
+      "charge": "Deduction (SAR)"
+    },
+    "noValue": "Not set",
+    "waivePlaceholder": "Empty = waive",
+    "toWaive": "No deduction: a waiver reason is needed.",
+    "notCharged": "Waived",
+    "reason": "Reason for waiving the items not deducted ({{n}})",
+    "reasonHint": "{{min}} to {{max}} characters. Kept in the audit log under your name.",
+    "savedReason": "Waiver reason",
+    "blocking": "The settlement cannot be sent for approval until every item is deducted or a waiver reason is written and saved.",
+    "waived": "The waiver reason for the items not deducted is saved.",
+    "save": "Save custody decision",
+    "saving": "Saving…",
+    "saved": "The custody decision was saved and the settlement recalculated.",
+    "outstandingTitle": "The settlement was not sent: the employee has custody items not dealt with.",
+    "outstandingBody": "Deduct the value of each item from the settlement, or write the reason for waiving it, then save and send again.",
+    "goTo": "Go to the custody section",
+    "error": {
+      "amount": "Type an amount above zero with at most 2 decimals.",
+      "notOutstanding": "This item was returned after the calculation. Recalculate, then save.",
+      "reasonRequired": "Write the reason for waiving the items not deducted.",
+      "reasonShort": "The reason is too short: at least {{min}} characters.",
+      "reasonLong": "The reason is too long: at most {{max}} characters."
+    }
   },
   "calc": {
     "title": "End-of-service calculator",

@@ -3,6 +3,9 @@ import { readPayrollPath, readRunsQuery } from './paths';
 import {
   EMPTY_ENTRY,
   actionsFor,
+  carriedOf,
+  carriedTotal,
+  carryReasons,
   formatHours,
   formatSar,
   isChanged,
@@ -178,5 +181,25 @@ describe('paths', () => {
   it('keeps only a valid entity id from the query', () => {
     expect(readRunsQuery(`?entity=${RUN}`)).toEqual({ entity: RUN });
     expect(readRunsQuery('?entity=x')).toEqual({ entity: null });
+  });
+});
+
+describe('carried to next month (T-0125)', () => {
+  const facts = { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: 0, attendance_computed_to: null };
+
+  it('reads the carried lines (none on old payslips), totals them and lists each cap once', () => {
+    expect(carriedOf({ facts })).toEqual([]);
+    const carried = carriedOf({
+      facts: {
+        ...facts,
+        carried_forward: [
+          { code: 'LOAN_INSTALLMENT', amount: 50_000, reason: 'ART_93_HALF_WAGE_CAP' },
+          { code: 'DISCIPLINARY_DEDUCTION', amount: 15_000, reason: 'ART_70_MONTHLY_PENALTY_CAP' },
+          { code: 'SALARY_ADVANCE', amount: 10_000, reason: 'ART_93_HALF_WAGE_CAP' },
+        ],
+      },
+    });
+    expect(carriedTotal(carried)).toBe(75_000);
+    expect(carryReasons(carried)).toEqual(['ART_70_MONTHLY_PENALTY_CAP', 'ART_93_HALF_WAGE_CAP']);
   });
 });

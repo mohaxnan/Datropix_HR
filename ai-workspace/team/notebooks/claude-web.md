@@ -104,6 +104,10 @@
   space OUTSIDE the sr-only span (accname trims it). A tint alone is not a focus indicator; add a ring ≥ 3:1.
   Tailwind v4 scans every file, incl. test fixtures — exclude with `@source not`. Hidden-below-md nav needs a drawer
   (also 200% zoom). Arabic needs looser line heights. Copy for HR users, not developers.
+- 2026-12-12 (T-0133): worktrees under `C:/dev/Datropix_HR-wt/` are outside the session's allowed dirs → file-level
+  git and test runs are blocked. Use `C:/dev/Datropix_HR/.claude/worktrees/<name>` and run vitest with `--root`
+  on that worktree (never `npm --prefix` from the main repo: vitest then globs every worktree). 8 GB RAM →
+  `vitest run --maxWorkers=1 <file>`.
 - Modal Radix dialogs aria-hide the page: in tests query the trigger with `{ hidden: true }` while open.
 - Real-browser checks: headless Edge + `playwright-core` installed in the scratchpad (not the repo), `vite preview`.
 - From QA review: a lint rule is only as good as its probes — for every guard, write the bad case as a fixture test
@@ -220,6 +224,7 @@
   Lesson: when the backend stacks on another branch, merging it brings that branch's contract changes too → typecheck all mocks.
 
 ## 8. Messages from orch
+- 2026-12-12 T-0133 (EOS custody UI, payroll carried amounts, discipline Art. 69 check): done, PR in review.
 - 2026-12-07 named session created (onboarding only, no card claimed).
 - 2026-12-07 T-0011 assigned: worktree only, placeholder home, no API calls, PR but do NOT merge.
 - 2026-12-07 UX review CHANGES REQUESTED → fix all; finding 10 my call (kept dropdown); error boundary now, shared

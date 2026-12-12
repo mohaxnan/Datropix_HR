@@ -10,7 +10,8 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
-import { formatHours, linesOfKind } from './payrollModel';
+import { CarriedForwardSection } from './CarriedForward';
+import { carriedOf, formatHours, linesOfKind } from './payrollModel';
 import type { PayLine } from './payrollTypes';
 import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -197,6 +198,8 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             </p>
           ) : null}
         </section>
+
+        <CarriedForwardSection lines={carriedOf(slip)} />
 
         {employer.length > 0 ? section(t('payslip.employer'), employer, slip.employer_contribution) : null}
 
