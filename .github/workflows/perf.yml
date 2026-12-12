@@ -1,0 +1,312 @@
+# Release build + api latency report (T-0155). NOT part of the merge gate (ci.yml / ci-gate): report only, no budget.
+#   web            builds the web app once (artifact web-dist, 1 day) for the two jobs below
+#   windows-bundle release api, worker, migrate + the demo seed binaries for Windows x64 + the built web app
+#                  → artifact demo-bundle-windows-x64 (7 days): unzip, then `bash scripts/demo-up.sh --prebuilt <dir>`
+#                  on the Owner's laptop, which then never compiles (T-0155 item 3)
+#   bench          release AND debug api against the seeded demo company on PostgreSQL 17.6; 50 sequential calls per
+#                  main read endpoint; median/p95 table in the job summary (debug = what the demo ran before)
+#                  + checks that `vite preview` (demo-up --release/--prebuilt) compresses and caches the built app.
+# Synthetic data only. No secrets.*: the database, its passwords and the session rows are throwaway, CI-only.
+name: release build + perf
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - backend/**
+      - web/**
+      - packages/**
+      - package-lock.json
+      - rust-toolchain.toml
+      - scripts/demo-*
+      - infra/docker/demo/**
+      - .github/workflows/perf.yml
+      - .github/scripts/api-bench.mjs
+  pull_request:
+    paths:
+      - backend/Cargo.toml
+      - infra/docker/demo/vite-preview.config.mjs
+      - .github/workflows/perf.yml
+      - .github/scripts/api-bench.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  web:
+    name: web build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Build the web app (same command as the node job of ci.yml)
+        run: |
+          npm ci
+          npm run build --workspaces --if-present
+          test -f web/dist/index.html
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: web/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-bundle:
+    name: windows-bundle (release, x64)
+    needs: web
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend -> target
+          shared-key: perf-release
+      - name: Build release binaries (api, worker, migrate + every demo seed of scripts/demo-up.sh)
+        working-directory: backend
+        run: |
+          seeds=$(grep -E '^seed "' ../scripts/demo-up.sh | sed -E 's/^seed "[^"]*" ([a-z-]+).*/\1/' | sort -u)
+          args=()
+          for name in $seeds; do args+=(--bin "$name"); done
+          cargo build --release --locked -p api --bin api "${args[@]}" -p worker --bin worker -p db --bin migrate
+          mkdir -p "$RUNNER_TEMP/bundle/bin"
+          for name in api worker migrate $seeds; do cp "target/release/$name.exe" "$RUNNER_TEMP/bundle/bin/"; done
+          ls -l "$RUNNER_TEMP/bundle/bin"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/bundle/web
+      - name: BUILD-INFO.txt (demo-up --prebuilt compares the commit with the checkout)
+        env:
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "commit=$SHA"
+            echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "rustc=$(rustc --version)"
+            echo "profile=release (backend/Cargo.toml [profile.release])"
+            echo "run=$RUN_URL"
+            echo "use=git checkout <commit>; bash scripts/demo-up.sh --prebuilt <this folder>"
+          } > "$RUNNER_TEMP/bundle/BUILD-INFO.txt"
+          cat "$RUNNER_TEMP/bundle/BUILD-INFO.txt"
+          du -sh "$RUNNER_TEMP/bundle"/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-bundle-windows-x64
+          path: ${{ runner.temp }}/bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  bench:
+    name: bench (api read latency, debug vs release)
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    services:
+      # Same image + digest as ci.yml and the demo (restore-drill requires ONE distinct Postgres image).
+      postgres:
+        image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-throwaway
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      # One throwaway password for the superuser and every app role: seed.sql's \connect then needs no other.
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGPASSWORD: ci-throwaway
+      TENANT: d3000000-0000-4000-a000-000000000001
+      APP_URL: postgres://app_user:ci-throwaway@127.0.0.1:5432/datropix
+      WEB_ORIGIN: http://localhost:5180
+      API_PORT: "18300"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend -> target
+          shared-key: perf-bench
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Build release (api, worker, migrate, seeds) and debug (api)
+        working-directory: backend
+        run: |
+          seeds=$(grep -E '^seed "' ../scripts/demo-up.sh | sed -E 's/^seed "[^"]*" ([a-z-]+).*/\1/' | sort -u)
+          args=()
+          for name in $seeds; do args+=(--bin "$name"); done
+          start=$(date +%s)
+          cargo build --release --locked -p api --bin api "${args[@]}" -p worker --bin worker -p db --bin migrate
+          mid=$(date +%s)
+          cargo build --locked -p api --bin api
+          end=$(date +%s)
+          ls -l target/release/api target/debug/api
+          {
+            echo "### build"
+            echo "- release (api, worker, migrate, $(echo $seeds | wc -w) seeds): $((mid - start)) s (cache: see rust-cache step)"
+            echo "- debug api: $((end - mid)) s"
+            echo "- size: release api $(du -h target/release/api | cut -f1), debug api $(du -h target/debug/api | cut -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Database, migrations and the synthetic demo company (same seeds as scripts/demo-up.sh)
+        run: |
+          psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -f backend/crates/db/bootstrap/roles.sql
+          psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q <<'SQL'
+          ALTER ROLE app_migrator PASSWORD 'ci-throwaway';
+          ALTER ROLE app_user PASSWORD 'ci-throwaway';
+          ALTER ROLE app_worker PASSWORD 'ci-throwaway';
+          CREATE DATABASE datropix OWNER app_migrator;
+          SQL
+          DATABASE_MIGRATOR_URL=postgres://app_migrator:ci-throwaway@127.0.0.1:5432/datropix APP_ENV=local \
+            backend/target/release/migrate
+          head -c 32 /dev/urandom | base64 > "$RUNNER_TEMP/dev-kek.key"
+          # Keycloak is not started: the users get invented subjects, the bench signs in with session rows below.
+          subs=()
+          for key in admin employee hr payroll manager employee2; do subs+=(-v "${key}_sub=$(cat /proc/sys/kernel/random/uuid)"); done
+          psql -U postgres -d datropix -v ON_ERROR_STOP=1 -q -v issuer=http://127.0.0.1:9/realms/datropix "${subs[@]}" \
+            -f infra/docker/demo/seed.sql
+          APP_ENV=local LOG_LEVEL=warn WEB_ORIGIN="$WEB_ORIGIN" \
+            DATABASE_URL=postgres://app_worker:ci-throwaway@127.0.0.1:5432/datropix \
+            nohup backend/target/release/worker > "$RUNNER_TEMP/worker.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/worker.pid"
+          grep -E '^seed "' scripts/demo-up.sh | sed -E 's/^seed "[^"]*" //' | while read -r name rest; do
+            echo "--- $name $rest"
+            # shellcheck disable=SC2086 # rest = the binary's arguments
+            APP_ENV=local DEMO_TENANT_ID="$TENANT" DATABASE_URL="$APP_URL" SECRETS_LOCAL_KEK_FILE="$RUNNER_TEMP/dev-kek.key" \
+              DEMO_ADMIN_USER_ID=d3000000-0000-4000-b000-000000000001 DEMO_EMPLOYEE_USER_ID=d3000000-0000-4000-b000-000000000002 \
+              DEMO_MANAGER_USER_ID=d3000000-0000-4000-b000-000000000005 \
+              "backend/target/release/$name" $rest < /dev/null
+          done
+
+      - name: Session rows for five demo users (throwaway tokens; this is how the bench signs in)
+        run: |
+          node -e '
+            const { randomBytes } = require("node:crypto");
+            const t = {}; for (const k of ["admin","employee","hr","payroll","manager"]) t[k] = randomBytes(32).toString("base64url");
+            require("node:fs").writeFileSync(process.argv[1], JSON.stringify(t));' "$RUNNER_TEMP/tokens.json"
+          n=1
+          for role in admin employee hr payroll manager; do
+            token=$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1]))[process.argv[2]])' "$RUNNER_TEMP/tokens.json" "$role")
+            psql -U postgres -d datropix -v ON_ERROR_STOP=1 -q -v token="$token" -v user_id="d3000000-0000-4000-b000-00000000000$n" -v tenant="$TENANT" <<'SQL'
+          INSERT INTO sessions (token_hash, user_id, tenant_id, expires_at, authenticated_at, mfa_verified, idle_timeout_s,
+                                idle_expires_at, last_seen_at)
+          VALUES (sha256(convert_to(:'token', 'UTF8')), :'user_id'::uuid, :'tenant'::uuid, now() + interval '6 hours', now(),
+                  true, 3600, now() + interval '1 hour', now());
+          SQL
+            n=$((n + 1))
+          done
+          psql -U postgres -d datropix -Atc "SELECT count(*) || ' sessions' FROM sessions"
+
+      - name: Start the release api
+        run: |
+          cat > "$RUNNER_TEMP/api.sh" <<'EOF'
+          # $1 = path of the api binary. Sign-in configured against an unreachable loopback Keycloak: sessions are
+          # resolved from the database only, so the session rows above are enough.
+          APP_ENV=local LOG_LEVEL=warn API_BIND_ADDR="127.0.0.1:$API_PORT" DATABASE_URL="$APP_URL" \
+            OIDC_ISSUER=http://127.0.0.1:9/realms/datropix OIDC_CLIENT_ID=datropix-api OIDC_CLIENT_SECRET=ci-unused \
+            OIDC_REDIRECT_URI="$WEB_ORIGIN/auth/callback" KEYCLOAK_PROVISIONING_CLIENT_ID=datropix-provisioning \
+            KEYCLOAK_PROVISIONING_CLIENT_SECRET=ci-unused WEB_ORIGIN="$WEB_ORIGIN" \
+            SECRETS_KEK=local SECRETS_LOCAL_KEK_FILE="$RUNNER_TEMP/dev-kek.key" \
+            nohup "$1" > "$RUNNER_TEMP/api-$(basename "$(dirname "$1")").log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/api.pid"
+          for _ in $(seq 1 100); do curl -fsS -o /dev/null "http://127.0.0.1:$API_PORT/health" && exit 0; sleep 0.2; done
+          echo "::error::api did not answer /health"; exit 1
+          EOF
+          bash "$RUNNER_TEMP/api.sh" backend/target/release/api
+
+      - name: Issue one HR letter (request + approvals + worker PDF), so the letter PDF can be measured
+        run: node .github/scripts/api-bench.mjs prepare --base "http://127.0.0.1:$API_PORT" --tokens "$RUNNER_TEMP/tokens.json" --origin "$WEB_ORIGIN"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/web-dist
+
+      - name: Built web app on vite preview (demo-up --release/--prebuilt) — compression, cache headers, api proxy
+        run: |
+          npm ci --no-audit --no-fund
+          DEMO_WEB_DIST="$RUNNER_TEMP/web-dist" WEB_API_PROXY_TARGET="http://127.0.0.1:$API_PORT" \
+            nohup npm --prefix web run preview -- --config ../infra/docker/demo/vite-preview.config.mjs \
+            --host localhost --port 5180 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
+          for _ in $(seq 1 100); do curl -fsS -o /dev/null http://localhost:5180/ && break; sleep 0.2; done
+          asset=$(grep -oE '/assets/[^"]+\.js' "$RUNNER_TEMP/web-dist/index.html" | head -n 1)
+          hdr() { curl -sS -o /dev/null -D - -H 'Accept-Encoding: br, gzip' "$1" | tr -d '\r' | grep -iE '^(HTTP/|content-encoding|cache-control|content-type)'; }
+          {
+            echo "### vite preview (built app)"
+            echo '```'
+            echo "GET /";            hdr http://localhost:5180/
+            echo "GET $asset";       hdr "http://localhost:5180$asset"
+            echo "GET /health (proxied to the api)"; hdr http://localhost:5180/health
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          hdr "http://localhost:5180$asset" | grep -qi '^cache-control: public, max-age=31536000, immutable' \
+            || { echo "::error::hashed asset not cached as immutable"; cat "$RUNNER_TEMP/preview.log"; exit 1; }
+          hdr "http://localhost:5180$asset" | grep -qiE '^content-encoding: (br|gzip)' \
+            || { echo "::error::asset not compressed"; exit 1; }
+          hdr http://localhost:5180/ | grep -qi '^cache-control: no-cache' || { echo "::error::index.html not no-cache"; exit 1; }
+          curl -fsS http://localhost:5180/health | grep -q OK || { echo "::error::api proxy"; exit 1; }
+
+      - name: Bench the release api (50 calls per endpoint)
+        run: node .github/scripts/api-bench.mjs run --base "http://127.0.0.1:$API_PORT" --tokens "$RUNNER_TEMP/tokens.json" --origin "$WEB_ORIGIN" --runs 50 --label release --out "$RUNNER_TEMP/release.json"
+
+      - name: Bench the debug api (what the demo ran before T-0155)
+        run: |
+          kill "$(cat "$RUNNER_TEMP/api.pid")"; sleep 2
+          bash "$RUNNER_TEMP/api.sh" backend/target/debug/api
+          node .github/scripts/api-bench.mjs run --base "http://127.0.0.1:$API_PORT" --tokens "$RUNNER_TEMP/tokens.json" --origin "$WEB_ORIGIN" --runs 50 --label debug --out "$RUNNER_TEMP/debug.json"
+          kill "$(cat "$RUNNER_TEMP/api.pid")" || true
+
+      - name: Report (job summary)
+        run: node .github/scripts/api-bench.mjs compare --before "$RUNNER_TEMP/debug.json" --after "$RUNNER_TEMP/release.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Logs on failure
+        if: failure()
+        run: for f in "$RUNNER_TEMP"/*.log; do echo "--- $f"; tail -40 "$f"; done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: api-bench
+          path: |
+            ${{ runner.temp }}/release.json
+            ${{ runner.temp }}/debug.json
+          if-no-files-found: ignore
+          retention-days: 7
