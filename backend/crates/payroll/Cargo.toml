@@ -21,6 +21,8 @@ chrono = { workspace = true }
 # The WPS bank file is written with the maintained CSV writer (quoting), not by hand.
 csv = { workspace = true }
 db = { workspace = true }
+# The payslip PDF (Typst, bundled OFL fonts) — T-0126.
+documents = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 # Unpaid leave days (payroll depends on leave).
@@ -35,6 +37,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 tenancy = { workspace = true }
+# The PDF compile runs on a blocking thread.
+tokio = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
@@ -44,7 +48,6 @@ access = { workspace = true, features = ["test-util"] }
 db = { workspace = true, features = ["test-util"] }
 kernel = { workspace = true, features = ["test-util"] }
 secrets = { workspace = true, features = ["test-util"] }
-tokio = { workspace = true }
 
 [lints]
 workspace = true

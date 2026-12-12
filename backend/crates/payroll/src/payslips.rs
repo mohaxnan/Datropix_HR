@@ -5,17 +5,20 @@
 use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Months, NaiveDate};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest};
+use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::calc::{LineKind, PayLine};
 use crate::gosi::GosiRegime;
-use crate::runs::{PayrollRun, load};
-use crate::{Payroll, RUN_READ, invalid, query_failed};
+use crate::payslip_pdf::{self, PayslipLanguage, PayslipPdf};
+use crate::runs::{PayrollRun, RunStatus, load};
+use crate::{PAYSLIP_READ_OWN, Payroll, RUN_READ, invalid, query_failed};
 
 macro_rules! payslip_columns {
     () => {
@@ -227,6 +230,236 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         facts: serde_json::from_value(facts).map_err(|_| decode("facts"))?,
         warnings: row.try_get("warnings")?,
     })
+}
+
+// --- the employee's own payslips (T-0126) ---------------------------------------------------------
+
+/// Audited on every PDF download (who downloaded which payslip; never its content).
+pub const PAYSLIP_DOWNLOADED: Action = Action::new("payroll.payslip.download");
+
+/// One of the caller's own payslips (a LOCKED run): the list row of the self-service screens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MyPayslipItem {
+    pub payslip_id: Uuid,
+    pub run_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+    pub period_start: CivilDate,
+    pub period_end: CivilDate,
+    pub gross_amount: Money,
+    pub deduction_amount: Money,
+    pub net_amount: Money,
+    pub locked_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MyPayslipPage {
+    /// Newest month first.
+    pub items: Vec<MyPayslipItem>,
+    pub page: PageInfo,
+}
+
+/// `payroll.payslip.read_own` held (any scope) → the caller's own employee id (`None` = the
+/// membership is not linked to an employee).
+async fn own_employee(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Option<Uuid>, AppError> {
+    caller.grants(tx, PAYSLIP_READ_OWN).await?;
+    people::directory::employee_of_membership(tx, caller.principal.membership_id).await
+}
+
+/// Needs `payroll.payslip.read_own`. The caller's payslips of LOCKED runs, newest month first;
+/// an empty page when the caller is not linked to an employee. Never another employee's.
+pub async fn list_own(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    page: &PageRequest,
+) -> Result<MyPayslipPage, AppError> {
+    let after = page.cursor.as_deref().map(decode_own_cursor).transpose()?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let Some(employee) = own_employee(&mut tx, caller).await? else {
+        tx.commit().await?;
+        return Ok(MyPayslipPage {
+            items: Vec::new(),
+            page: PageInfo::last(),
+        });
+    };
+    let (after_start, after_id) = after.unzip();
+    let rows = sqlx::query(
+        "SELECT p.id, p.run_id, r.month, r.period_start, r.period_end, p.gross_amount, \
+                p.deduction_amount, p.net_amount, r.locked_at \
+         FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.status = 'LOCKED' \
+           AND r.locked_at IS NOT NULL \
+           AND ($3::date IS NULL OR (r.period_start, p.id) < ($3, $4)) \
+         ORDER BY r.period_start DESC, p.id DESC LIMIT $5",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(after_start)
+    .bind(after_id)
+    .bind(i64::from(page.limit) + 1)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list own payslips"))?;
+    tx.commit().await?;
+    let mut items = rows
+        .iter()
+        .map(to_my_item)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode own payslip"))?;
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let page = if items.len() > limit {
+        items.truncate(limit);
+        match items.last() {
+            Some(last) => PageInfo::more(format!(
+                "{}_{}",
+                last.period_start,
+                last.payslip_id.simple()
+            ))
+            .map_err(|_| AppError::internal())?,
+            None => PageInfo::last(),
+        }
+    } else {
+        PageInfo::last()
+    };
+    Ok(MyPayslipPage { items, page })
+}
+
+fn decode_own_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
+    let bad = || invalid("cursor", "INVALID_VALUE");
+    let (date, id) = cursor.split_once('_').ok_or_else(bad)?;
+    let date: CivilDate = date.parse().map_err(|_| bad())?;
+    Ok((date.as_naive(), Uuid::try_parse(id).map_err(|_| bad())?))
+}
+
+fn to_my_item(row: &sqlx::postgres::PgRow) -> Result<MyPayslipItem, sqlx::Error> {
+    let start: NaiveDate = row.try_get("period_start")?;
+    let end: NaiveDate = row.try_get("period_end")?;
+    let locked_at: chrono::DateTime<chrono::Utc> = row.try_get("locked_at")?;
+    Ok(MyPayslipItem {
+        payslip_id: row.try_get("id")?,
+        run_id: row.try_get("run_id")?,
+        month: row.try_get("month")?,
+        period_start: CivilDate::from_naive(start),
+        period_end: CivilDate::from_naive(end),
+        gross_amount: Money::from_halalas(row.try_get("gross_amount")?),
+        deduction_amount: Money::from_halalas(row.try_get("deduction_amount")?),
+        net_amount: Money::from_halalas(row.try_get("net_amount")?),
+        locked_at: Timestamp::from_datetime(locked_at),
+    })
+}
+
+/// The caller's own payslip of a LOCKED run with its run, or 404 (unknown run, not locked, or no
+/// payslip of the caller in it — the same answer, so nothing leaks about other runs).
+async fn own_payslip(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+) -> Result<(Payslip, PayrollRun), AppError> {
+    let employee = own_employee(tx, caller)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let run = load(tx, run_id)
+        .await?
+        .filter(|run| run.status == RunStatus::Locked)
+        .ok_or_else(AppError::not_found)?;
+    let payslip = payslips_of(tx, run_id, Some(employee))
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(AppError::not_found)?;
+    Ok((payslip, run))
+}
+
+/// Needs `payroll.payslip.read_own`. The caller's payslip of a LOCKED run. 404 otherwise.
+pub async fn get_own(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+) -> Result<Payslip, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let (payslip, _) = own_payslip(&mut tx, caller, run_id).await?;
+    tx.commit().await?;
+    Ok(payslip)
+}
+
+/// Needs `payroll.payslip.read_own`. The PDF of the caller's payslip of a LOCKED run. 404
+/// otherwise. Audited.
+pub async fn pdf_own(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    language: PayslipLanguage,
+) -> Result<PayslipPdf, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let (payslip, run) = own_payslip(&mut tx, caller, run_id).await?;
+    finish_pdf(module, tx, caller, meta, &payslip, &run, language).await
+}
+
+/// Needs `payroll.run.read` (company-wide). The PDF of any payslip of the tenant, in any state
+/// after calculation (not locked → a DRAFT banner). 404 unknown run or no payslip of that
+/// employee. Audited.
+pub async fn pdf(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    employee_id: Uuid,
+    language: PayslipLanguage,
+) -> Result<PayslipPdf, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    let run = load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let payslip = payslips_of(&mut tx, run_id, Some(employee_id))
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(AppError::not_found)?;
+    finish_pdf(module, tx, caller, meta, &payslip, &run, language).await
+}
+
+async fn finish_pdf(
+    module: &Payroll,
+    mut tx: TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    payslip: &Payslip,
+    run: &PayrollRun,
+    language: PayslipLanguage,
+) -> Result<PayslipPdf, AppError> {
+    let rendered = payslip_pdf::render(&mut tx, payslip, run, language, module.today()).await?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: PAYSLIP_DOWNLOADED,
+            entity_type: "payroll_payslip",
+            entity_id: Some(payslip.id),
+            before: None,
+            after: Some(json!({ "run_id": run.id, "language": language })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(rendered)
 }
 
 // --- comparison ---------------------------------------------------------------------------------

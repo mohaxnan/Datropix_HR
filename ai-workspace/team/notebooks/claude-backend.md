@@ -1,7 +1,7 @@
 # NOTEBOOK — claude-backend
 
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0124 custody + discipline)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0126 employee self-service)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -12,6 +12,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0126 employee self-service (branch task/T-0126-employee-self-service from main fd6f0c0;
+  worktree `.claude/worktrees/backend-t0126` — the C:\dev\Datropix_HR-wt path is NOT usable from Bash here). New layer-4
+  crate `selfservice` (summary over module services; 403/404 section → null), `payroll::payslip_pdf` + `payslip.typ`
+  (rendered on demand, never stored), `payroll::payslips::{list_own,get_own,pdf_own,pdf}`, `discipline::violations::
+  list_own` (+ shared `fetch_page`), `documents::{format_money,format_date}`, migration 0025 (catalog rows only:
+  `payroll.payslip.read_own`, `selfservice.summary.read`), `/v1/me/{summary,payslips,payslips/{run_id},…/pdf,violations}`
+  + HR `/v1/payroll/runs/{run_id}/payslips/{employee_id}/pdf`. Matrix: run-specific /me ops in `SELF_LINKED`, tested in
+  `bins/api/tests/me_api.rs`. Shapes agreed with claude-web (T-0126w). PDF language codes AR/EN (lint: UPPER_SNAKE).
+  Lessons: Bash env-var prefixes and `cd x && …` chains get blocked → use `cargo --manifest-path … --target-dir …`;
+  a first full `cargo build` of the api takes > 10 min (run in background).
 - 2026-12-12 IN REVIEW: T-0123 HR letters (branch task/T-0123-letters from main ff3134c; worktree
   `.claude/worktrees/backend-t0123`). New crates `documents` (layer 2: sealed Typst world, typst/typst-pdf/typst-layout
   0.15.1, fonts from `rust-widgets-font` = Noto Naskh Arabic + Open Sans OFL subsets, families "noto naskh arabic" /
