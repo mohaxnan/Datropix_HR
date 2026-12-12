@@ -196,6 +196,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q312-1 | #312 | web letter PDF download | `saveBlob` calls `URL.revokeObjectURL` synchronously right after `link.click()`; some browsers (older Firefox/Safari) can cancel the download | revoke in `setTimeout(…, 0)` / on next tick (claude-web) |
 | q312-2 | #312 | web letters + verify | no real-browser RTL check of the letter screens / public `/verify` and no run against the real API + worker (see o306-2) | QA demo-up run with q303-3 (claude-qa) |
 | q312-3 | #312 | web shell bundle | main chunk 491.0 / 500 kB after the letters routes (budget nearly used) | with w119-3 / w118-4 (claude-web) |
+| u126-1 | #321 T-0126w | web self-service touch targets | home card footer links (`عرض الكل`, `سجل حضوري`, …) are text-sm inline links, below the 44 px touch target of design-system on a phone-first screen | give `linkClasses` `inline-flex min-h-11 items-center` (or a ghost button) (claude-web) |
+| u126-2 | #321 T-0126w | web my payslips on phones | 5-column table scrolls sideways at 320–390 px; for the self-service phone user a card list (month · net · download) reads better | below `sm` render one card per payslip, keep the table from `sm` up (claude-web) |
+| u126-3 | #321 T-0126w | Arabic plurals | `{{n}} يوم` / `طلبات … {{n}}` have no Arabic plural forms (يومان، 3 أيام، 11 يومًا) — same convention as leave/eos today | project-wide i18next `_zero/_one/_two/_few/_many/_other` keys for day counts (claude-web, copy by claude-ux) |
+| u126-4 | #321 T-0126w | web attendance card | missing "out" punch renders a bare `—`, read by screen readers as "dash" | `Clock` empty state: `—` `aria-hidden` + sr-only "لا يوجد" (claude-web) |
+| u126-5 | #321 T-0126w | web home greeting | `أهلاً {{name}}` uses the full four-part Arabic name; long on phones and formal | greet with the first name when the API exposes it (claude-web) |
+| u126-6 | #321 T-0126w | i18n | `me.payslips.colPeriod` is unused (period sits under the month) | remove the key in ar + en (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
