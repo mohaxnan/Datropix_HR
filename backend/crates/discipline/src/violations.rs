@@ -172,6 +172,77 @@ pub struct ViolationPage {
     pub page: PageInfo,
 }
 
+/// The employee's own view of a violation (`/v1/me/violations`, T-0131): what was recorded, the
+/// penalty and where it stands, so he can answer it. It leaves out HR's internal fields: the
+/// investigation notes, the warnings, and the approval request and payroll run references. A
+/// separate type on purpose, so a field added to `Violation` never reaches the employee by default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MyViolation {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    pub violation_code: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub violation_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub violation_name_en: Option<String>,
+    pub occurred_on: CivilDate,
+    pub discovered_on: CivilDate,
+    pub prior_count: i32,
+    pub occurrence: i32,
+    pub penalty: Penalty,
+    pub daily_wage: Money,
+    pub deduction_amount: Money,
+    pub deducted_amount: Money,
+    pub status: ViolationStatus,
+    pub deduction_status: DeductionStatus,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub decided_at: Option<Timestamp>,
+    /// When he was notified of the approved penalty.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub notified_at: Option<Timestamp>,
+    /// `YYYY-MM`: the first payroll month the approved money penalty may be deducted in.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub deduct_month: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub deducted_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+}
+
+impl From<Violation> for MyViolation {
+    fn from(v: Violation) -> Self {
+        MyViolation {
+            id: v.id,
+            employee_id: v.employee_id,
+            violation_code: v.violation_code,
+            violation_name_ar: v.violation_name_ar,
+            violation_name_en: v.violation_name_en,
+            occurred_on: v.occurred_on,
+            discovered_on: v.discovered_on,
+            prior_count: v.prior_count,
+            occurrence: v.occurrence,
+            penalty: v.penalty,
+            daily_wage: v.daily_wage,
+            deduction_amount: v.deduction_amount,
+            deducted_amount: v.deducted_amount,
+            status: v.status,
+            deduction_status: v.deduction_status,
+            decided_at: v.decided_at,
+            notified_at: v.notified_at,
+            deduct_month: v.deduct_month,
+            deducted_at: v.deducted_at,
+            created_at: v.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MyViolationPage {
+    pub items: Vec<MyViolation>,
+    pub page: PageInfo,
+}
+
 /// Which penalty would apply (nothing is written).
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -475,8 +546,24 @@ pub async fn record(
 
 // --- read ---------------------------------------------------------------------------------------
 
-/// Needs `discipline.violation.read` on the violation's employee (the employee reads his own). 404
-/// unknown.
+/// The HR views carry the internal investigation notes and warnings, so a caller reads his OWN
+/// violations through them only if he may also record violations on himself (HR); everyone else
+/// reads his own through [`list_own`] (`/v1/me/violations`, the [`MyViolation`] view). 403
+/// otherwise (T-0131).
+async fn forbid_self_read(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+) -> Result<(), AppError> {
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if own == Some(employee_id) {
+        require_on_employee(tx, caller, VIOLATION_RECORD, employee_id).await?;
+    }
+    Ok(())
+}
+
+/// Needs `discipline.violation.read` on the violation's employee; one's own violation also needs
+/// `discipline.violation.record` on oneself (see `forbid_self_read`). 404 unknown.
 pub async fn get(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -489,12 +576,14 @@ pub async fn get(
     caller.grants(&mut tx, VIOLATION_READ).await?;
     let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, VIOLATION_READ, found.employee_id).await?;
+    forbid_self_read(&mut tx, caller, found.employee_id).await?;
     tx.commit().await?;
     Ok(found)
 }
 
-/// With `employee_id`: needs `discipline.violation.read` on that employee; without it:
-/// company-wide read (scope ALL). Newest first.
+/// With `employee_id`: needs `discipline.violation.read` on that employee (one's own also needs
+/// `discipline.violation.record` on oneself); without it: company-wide read (scope ALL). Newest
+/// first.
 pub async fn list(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -509,6 +598,7 @@ pub async fn list(
     match filter.employee_id {
         Some(employee) => {
             require_on_employee(&mut tx, caller, VIOLATION_READ, employee).await?;
+            forbid_self_read(&mut tx, caller, employee).await?;
         }
         None => caller.require(&mut tx, VIOLATION_READ).await?,
     }
@@ -569,13 +659,15 @@ async fn fetch_page(
 
 /// Needs `discipline.violation.read` at any scope (T-0126 self-service). The caller's OWN
 /// violations, newest first; an empty page when the caller is not linked to an employee. Never
-/// another employee's, whatever the caller's scope.
+/// another employee's, whatever the caller's scope. The employee view ([`MyViolation`]): no
+/// investigation notes or other HR-internal fields. PENDING_APPROVAL ones are listed too, so he
+/// can answer them.
 pub async fn list_own(
     module: &Discipline,
     caller: &Caller<'_>,
     status: Option<ViolationStatus>,
     page: &PageRequest,
-) -> Result<ViolationPage, AppError> {
+) -> Result<MyViolationPage, AppError> {
     let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
     let mut tx = module
         .database
@@ -591,9 +683,13 @@ pub async fn list_own(
                 employee_id: Some(employee),
                 status,
             };
-            fetch_page(&mut tx, &filter, after, page.limit).await?
+            let found = fetch_page(&mut tx, &filter, after, page.limit).await?;
+            MyViolationPage {
+                items: found.items.into_iter().map(MyViolation::from).collect(),
+                page: found.page,
+            }
         }
-        None => ViolationPage {
+        None => MyViolationPage {
             items: Vec::new(),
             page: PageInfo::last(),
         },
