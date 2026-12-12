@@ -29,3 +29,6 @@ Walked: all six demo users, every route of the menu (desktop 1366 px), the emplo
 | L14 | low | Custody alert: "not confirmed for 3 days" for an item handed over months ago (shows the threshold, not the real days) | T-0140 |
 | L15 | check | EOS liability report: EMP-0004 has wage 0.00 and entitlement 0.00 after 2 years and 7 months | T-0140 |
 | L16 | low | Employee pages call `/v1/people/employees` and get 403 (attendance, letters): noise, no visible effect | T-0141 |
+| L17 | fixed here | On Windows `demo-down.sh` left the old api running (stale process id). After down + up the new api could not bind, the old one answered with the old client secret, and nobody could sign in | T-0138 |
+
+Second walk, same evening, visible Chrome, demo started from an empty database: employee, manager, HR and payroll parts passed. Owner account not walked the second time.

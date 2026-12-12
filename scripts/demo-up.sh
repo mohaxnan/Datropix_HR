@@ -30,18 +30,20 @@ tenant_id=d3000000-0000-4000-a000-000000000001
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'demo-up: %s\n' "$*" >&2; exit 1; }
 stop_pid() { # pid file → stop that process tree (Windows: taskkill /T; else kill)
-  local file="$1" pid winpid
+  local file="$1" pid winpid now
   [ -f "$file" ] || return 0
   read -r pid winpid <"$file" || true
-  if [ -n "${winpid:-}" ] && command -v taskkill >/dev/null 2>&1; then
-    taskkill //PID "$winpid" //T //F >/dev/null 2>&1 || true
-  elif [ -n "${pid:-}" ]; then
-    kill "$pid" 2>/dev/null || true
+  # Git Bash: `nohup x.exe &` gets its real Windows pid only after the exec, so ask again now.
+  now="$(cat "/proc/${pid:-0}/winpid" 2>/dev/null || true)"
+  if command -v taskkill >/dev/null 2>&1; then
+    for id in $now $winpid; do taskkill //PID "$id" //T //F >/dev/null 2>&1 || true; done
   fi
+  [ -z "${pid:-}" ] || kill "$pid" 2>/dev/null || true
   rm -f "$file"
 }
 remember_pid() { # $1 pid file, $2 pid
   local winpid=""
+  sleep 1 # after the exec, so the Windows pid is the real one
   [ -r "/proc/$2/winpid" ] && winpid="$(cat "/proc/$2/winpid")"
   printf '%s %s\n' "$2" "$winpid" >"$1"
 }
@@ -192,6 +194,10 @@ seed "payroll: last month approved by the owner + LOCKED, this month a DRAFT (T-
 # --- 8. api + web (background) ---------------------------------------------------------------------------------------
 say "starting the api on 127.0.0.1:$DEMO_API_PORT"
 stop_pid "$state/api.pid"
+sleep 1
+if curl -sS -m 3 -o /dev/null "http://127.0.0.1:$DEMO_API_PORT/health" 2>/dev/null; then
+  die "port $DEMO_API_PORT is already in use: another (older) api still answers there; stop it first"
+fi
 APP_ENV=local LOG_LEVEL=info API_BIND_ADDR="127.0.0.1:$DEMO_API_PORT" \
   DATABASE_URL="$app_url" \
   OIDC_ISSUER="$issuer" OIDC_CLIENT_ID=datropix-api OIDC_CLIENT_SECRET="$DEMO_OIDC_CLIENT_SECRET" \

@@ -12,15 +12,16 @@ demo="$root/infra/docker/demo"
 env_file="$demo/.env"
 state="$demo/.state"
 
-stop_pid() {
-  local file="$1" pid winpid
+stop_pid() { # pid file → stop that process tree (Windows: taskkill /T; else kill)
+  local file="$1" pid winpid now
   [ -f "$file" ] || return 0
   read -r pid winpid <"$file" || true
-  if [ -n "${winpid:-}" ] && command -v taskkill >/dev/null 2>&1; then
-    taskkill //PID "$winpid" //T //F >/dev/null 2>&1 || true
-  elif [ -n "${pid:-}" ]; then
-    kill "$pid" 2>/dev/null || true
+  # Git Bash: `nohup x.exe &` gets its real Windows pid only after the exec, so ask again now.
+  now="$(cat "/proc/${pid:-0}/winpid" 2>/dev/null || true)"
+  if command -v taskkill >/dev/null 2>&1; then
+    for id in $now $winpid; do taskkill //PID "$id" //T //F >/dev/null 2>&1 || true; done
   fi
+  [ -z "${pid:-}" ] || kill "$pid" 2>/dev/null || true
   rm -f "$file"
 }
 stop_pid "$state/web.pid"
