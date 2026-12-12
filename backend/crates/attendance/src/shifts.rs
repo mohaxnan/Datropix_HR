@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use access::Caller;
+use access::{Caller, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{NaiveDate, NaiveTime};
 use db::TenantTx;
@@ -438,7 +438,9 @@ fn to_shift(row: &sqlx::postgres::PgRow) -> Result<Shift, sqlx::Error> {
 // --- assignments ----------------------------------------------------------------------------------
 
 /// Needs `time.attendance.read` (any scope). Filtered by employee, org unit and/or shift; newest
-/// first.
+/// first. Without a company-wide grant, assignments of one employee are listed only when the
+/// caller's grants cover that employee (T-0145: a TEAM / SELF reach limits the rows); org-unit and
+/// company assignments (no person) are listed for every holder.
 pub async fn list_assignments(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -448,7 +450,7 @@ pub async fn list_assignments(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.grants(&mut tx, ATTENDANCE_READ).await?;
+    let grants = caller.grants(&mut tx, ATTENDANCE_READ).await?;
     let rows = sqlx::query(concat!(
         "SELECT ",
         assignment_columns!(),
@@ -463,12 +465,29 @@ pub async fn list_assignments(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list shift assignments"))?;
-    tx.commit().await?;
-    let items = rows
+    let mut items = rows
         .iter()
         .map(to_assignment)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("read shift assignment"))?;
+    if !grants.has_all() {
+        let mut covered: HashMap<Uuid, bool> = HashMap::new();
+        for id in items.iter().filter_map(|item| item.employee_id) {
+            if covered.contains_key(&id) {
+                continue;
+            }
+            let ok = match people::directory::subject_of_employee(&mut tx, id).await? {
+                Some(subject) => grants.covers(&caller.principal, &Target::Subject(subject)),
+                None => false,
+            };
+            covered.insert(id, ok);
+        }
+        items.retain(|item| {
+            item.employee_id
+                .is_none_or(|id| covered.get(&id).copied().unwrap_or(false))
+        });
+    }
+    tx.commit().await?;
     Ok(ShiftAssignmentList { items })
 }
 

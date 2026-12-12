@@ -422,6 +422,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             OWNER,
         ),
     ];
+    cases.extend(role_editor_cases(fixture));
     // Leave first: the people cases deactivate the fixture employee.
     cases.extend(leave_cases(fixture));
     cases.extend(time_cases(fixture));
@@ -437,6 +438,106 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     cases.extend(approval_cases(fixture));
     cases
 }
+
+/// T-0145: the role editor. Writing roles needs `platform.role.manage` (OWNER only by default);
+/// changing / previewing an assignment `platform.role.assign` (OWNER); reading a role, a user's
+/// effective permissions and the holders of a code `platform.role.read` + `platform.user.read`
+/// (owner, hr_admin). Runs after the assignment cases: the target then holds `employee` (SELF).
+/// The rules themselves (NOT_HELD, SELF_ESCALATION, STALE_VERSION, reach) are tested in
+/// `crates/access/tests/role_editor_db.rs`; reach limiting real rows in
+/// `crates/attendance/tests/reach_db.rs`.
+fn role_editor_cases(fixture: &Fixture) -> Vec<Case> {
+    let target = fixture.target.membership_id;
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    vec![
+        case(
+            "POST",
+            "/v1/access/roles",
+            "/v1/access/roles".into(),
+            Some(json!({"name_ar": "دور تجريبي", "name_en": "Synthetic role"})),
+            OWNER,
+        ),
+        case(
+            "GET",
+            "/v1/access/roles/{role_code}",
+            "/v1/access/roles/manager".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/access/roles/{role_code}",
+            "/v1/access/roles/manager".into(),
+            Some(json!({"description_en": "Synthetic description"})),
+            OWNER,
+        ),
+        case(
+            "PUT",
+            "/v1/access/roles/{role_code}/grants",
+            "/v1/access/roles/employee/grants".into(),
+            Some(json!({"grants": [], "expected_version": 1})),
+            OWNER,
+        ),
+        case(
+            "POST",
+            "/v1/access/roles/{role_code}/restore-defaults",
+            "/v1/access/roles/employee/restore-defaults".into(),
+            Some(json!({"expected_version": 2})),
+            OWNER,
+        ),
+        case(
+            "DELETE",
+            "/v1/access/roles/{role_code}",
+            format!("/v1/access/roles/{MATRIX_ROLE}"),
+            None,
+            OWNER,
+        ),
+        case(
+            "PUT",
+            "/v1/access/users/{membership_id}/roles/{role_code}",
+            format!("/v1/access/users/{target}/roles/employee"),
+            Some(json!({"scope": "ALL"})),
+            OWNER,
+        ),
+        case(
+            "POST",
+            "/v1/access/users/{membership_id}/roles/preview",
+            format!("/v1/access/users/{target}/roles/preview"),
+            Some(json!({"role_code": "manager", "scope": "TEAM"})),
+            OWNER,
+        ),
+        case(
+            "GET",
+            "/v1/access/users/{membership_id}/effective-permissions",
+            format!("/v1/access/users/{target}/effective-permissions"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/access/permissions/{code}/holders",
+            "/v1/access/permissions/platform.role.read/holders".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/access/permissions/{code}/holders/export",
+            "/v1/access/permissions/platform.role.read/holders/export".into(),
+            None,
+            ADMINS,
+        ),
+    ]
+}
+
+/// A custom role without users, created by [`make_fixture`] (deleted by the matrix).
+const MATRIX_ROLE: &str = "c_matrix0";
 
 /// T-0120: `/v1/time/*`. Shifts, assignments, the summary and the own corrections list: everyone
 /// (`time.attendance.read`, filtered by scope); the fixture employee's punches, days and correction:
@@ -1937,6 +2038,14 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
          FROM identity_documents WHERE tenant_id = $1 RETURNING id",
     )
     .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, $2, 'دور للحذف', 'Role to delete')",
+    )
+    .bind(tenant_uuid)
+    .bind(MATRIX_ROLE)
+    .execute(&mut *tx)
     .await
     .unwrap();
     tx.commit().await.unwrap();

@@ -66,7 +66,21 @@ function member(id: string, roles: string[]): Member {
 }
 
 function role(code: string, name_ar: string, name_en: string): RoleView {
-  return { id: uuid('bbbbbbbb', code.length), code, name_ar, name_en, is_system: true, permissions: [] };
+  return {
+    id: uuid('bbbbbbbb', code.length),
+    code,
+    name_ar,
+    name_en,
+    description_ar: null,
+    description_en: null,
+    is_system: true,
+    customized: false,
+    version: 1,
+    user_count: 0,
+    permissions: [],
+    grants: [],
+    new_codes: [],
+  };
 }
 
 export function createApprovalsDb({ withRequests = true }: { withRequests?: boolean } = {}): ApprovalsDb {

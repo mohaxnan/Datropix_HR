@@ -22,13 +22,37 @@ pub enum AccessAction {
     AssignmentDelete,
     /// A default role was created or its permissions were aligned with the registry.
     SystemRoleSync,
+    /// The scope of an assignment was changed in place (T-0145).
+    AssignmentUpdate,
+    /// A custom role was created (T-0145).
+    RoleCreate,
+    /// A role's names or descriptions changed.
+    RoleUpdate,
+    /// A role's grants (codes and reaches) were replaced.
+    RoleGrantsUpdate,
+    /// A default role went back to its shipped grants.
+    RoleRestoreDefaults,
+    /// A custom role was deleted.
+    RoleDelete,
+    /// A role gained a sensitive permission (written next to the change itself; alert only).
+    SensitiveGrant,
+    /// The "who can" list was exported.
+    LookupExport,
 }
 
 impl AccessAction {
-    pub const ALL: [AccessAction; 3] = [
+    pub const ALL: [AccessAction; 11] = [
         AccessAction::AssignmentCreate,
         AccessAction::AssignmentDelete,
         AccessAction::SystemRoleSync,
+        AccessAction::AssignmentUpdate,
+        AccessAction::RoleCreate,
+        AccessAction::RoleUpdate,
+        AccessAction::RoleGrantsUpdate,
+        AccessAction::RoleRestoreDefaults,
+        AccessAction::RoleDelete,
+        AccessAction::SensitiveGrant,
+        AccessAction::LookupExport,
     ];
 
     /// The audit action code.
@@ -37,6 +61,14 @@ impl AccessAction {
             AccessAction::AssignmentCreate => "access.role_assignment.create",
             AccessAction::AssignmentDelete => "access.role_assignment.delete",
             AccessAction::SystemRoleSync => "access.system_role.sync",
+            AccessAction::AssignmentUpdate => "access.role_assignment.update",
+            AccessAction::RoleCreate => "access.role.create",
+            AccessAction::RoleUpdate => "access.role.update",
+            AccessAction::RoleGrantsUpdate => "access.role.grants_update",
+            AccessAction::RoleRestoreDefaults => "access.role.restore_defaults",
+            AccessAction::RoleDelete => "access.role.delete",
+            AccessAction::SensitiveGrant => "security_alert.role.sensitive_grant",
+            AccessAction::LookupExport => "access.lookup.export",
         }
     }
 
@@ -45,15 +77,43 @@ impl AccessAction {
         match self {
             AccessAction::AssignmentCreate => Some("security_alert.role_assignment.create"),
             AccessAction::AssignmentDelete => Some("security_alert.role_assignment.delete"),
-            AccessAction::SystemRoleSync => None,
+            AccessAction::AssignmentUpdate => Some("security_alert.role_assignment.update"),
+            AccessAction::SystemRoleSync
+            | AccessAction::RoleCreate
+            | AccessAction::RoleUpdate
+            | AccessAction::RoleGrantsUpdate
+            | AccessAction::RoleRestoreDefaults
+            | AccessAction::RoleDelete
+            | AccessAction::SensitiveGrant
+            | AccessAction::LookupExport => None,
         }
     }
 
     pub const fn entity_type(self) -> &'static str {
         match self {
-            AccessAction::AssignmentCreate | AccessAction::AssignmentDelete => "membership_role",
-            AccessAction::SystemRoleSync => "role",
+            AccessAction::AssignmentCreate
+            | AccessAction::AssignmentDelete
+            | AccessAction::AssignmentUpdate => "membership_role",
+            AccessAction::SystemRoleSync
+            | AccessAction::RoleCreate
+            | AccessAction::RoleUpdate
+            | AccessAction::RoleGrantsUpdate
+            | AccessAction::RoleRestoreDefaults
+            | AccessAction::RoleDelete
+            | AccessAction::SensitiveGrant => "role",
+            AccessAction::LookupExport => "permission",
         }
+    }
+
+    /// Whether a refusal of this action is a role-editor refusal (`security_alert.role.denied`)
+    /// rather than an assignment refusal.
+    pub const fn is_role_edit(self) -> bool {
+        matches!(
+            self,
+            AccessAction::RoleCreate
+                | AccessAction::RoleGrantsUpdate
+                | AccessAction::RoleRestoreDefaults
+        )
     }
 }
 
@@ -80,14 +140,20 @@ pub enum DenialReason {
     ExceedsHeld,
     /// The change would remove the company's last active owner.
     LastOwner,
+    /// A role edit adds a code (or widens a reach) the editor does not hold company-wide (T-0145).
+    NotHeld,
+    /// A role edit adds to a role the editor holds himself (T-0145).
+    SelfEscalation,
 }
 
 impl DenialReason {
-    pub const ALL: [DenialReason; 4] = [
+    pub const ALL: [DenialReason; 6] = [
         DenialReason::MissingPermission,
         DenialReason::OwnerOnly,
         DenialReason::ExceedsHeld,
         DenialReason::LastOwner,
+        DenialReason::NotHeld,
+        DenialReason::SelfEscalation,
     ];
 
     pub const fn code(self) -> &'static str {
@@ -96,9 +162,14 @@ impl DenialReason {
             DenialReason::OwnerOnly => "OWNER_ONLY",
             DenialReason::ExceedsHeld => "EXCEEDS_HELD",
             DenialReason::LastOwner => "LAST_OWNER",
+            DenialReason::NotHeld => "NOT_HELD",
+            DenialReason::SelfEscalation => "SELF_ESCALATION",
         }
     }
 }
+
+/// Security alert action of a REFUSED role edit (T-0145).
+pub const ROLE_DENIAL_ALERT_CODE: &str = "security_alert.role.denied";
 
 /// A refused role assignment change. Recorded in its OWN transaction (the request's transaction
 /// rolls back), as one `security_alert.role_assignment.denied` row; the recorder may collapse
@@ -108,7 +179,7 @@ pub struct AccessDenial {
     /// The change that was attempted ([`AccessAction::AssignmentCreate`] or `AssignmentDelete`).
     pub attempted: AccessAction,
     pub reason: DenialReason,
-    /// The membership whose roles the caller tried to change.
+    /// The membership whose roles the caller tried to change; for a role edit, the editor's own.
     pub membership_id: Uuid,
     /// The attempted values (ids and codes only, no personal data).
     pub target: Value,

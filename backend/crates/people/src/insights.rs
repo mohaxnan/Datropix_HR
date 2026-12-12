@@ -5,7 +5,7 @@
 //!
 //! Names are returned for display; identity numbers never are.
 
-use access::{DataScope, Grants, Principal};
+use access::{Area, DataScope, Grants, Principal};
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
@@ -126,20 +126,45 @@ pub async fn scope_of(
     let units: Vec<Uuid> = scopes.iter().filter_map(|s| s.org_unit_id()).collect();
     let team = scopes.contains(&DataScope::Team);
     let own = scopes.contains(&DataScope::OwnSelf);
+    // T-0145: a TEAM / SELF grant reach on a LEGAL_ENTITY / ORG_UNIT assignment = the overlap.
+    let (mut team_entities, mut team_units, mut own_entities, mut own_units) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for scope in scopes {
+        match *scope {
+            DataScope::TeamIn(Area::LegalEntity(id)) => team_entities.push(id),
+            DataScope::TeamIn(Area::OrgUnit(id)) => team_units.push(id),
+            DataScope::OwnSelfIn(Area::LegalEntity(id)) => own_entities.push(id),
+            DataScope::OwnSelfIn(Area::OrgUnit(id)) => own_units.push(id),
+            _ => {}
+        }
+    }
+    let any_team = team || !team_entities.is_empty() || !team_units.is_empty();
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "WITH RECURSIVE units (id) AS ( \
            SELECT id FROM org_units WHERE tenant_id = $1 AND id = ANY($3) \
            UNION \
            SELECT o.id FROM org_units o JOIN units u ON o.parent_id = u.id WHERE o.tenant_id = $1), \
+         team_units (id) AS ( \
+           SELECT id FROM org_units WHERE tenant_id = $1 AND id = ANY($9) \
+           UNION \
+           SELECT o.id FROM org_units o JOIN team_units u ON o.parent_id = u.id WHERE o.tenant_id = $1), \
+         own_units (id) AS ( \
+           SELECT id FROM org_units WHERE tenant_id = $1 AND id = ANY($11) \
+           UNION \
+           SELECT o.id FROM org_units o JOIN own_units u ON o.parent_id = u.id WHERE o.tenant_id = $1), \
          me AS (SELECT id FROM employees WHERE tenant_id = $1 AND membership_id = $4), \
          team (id, depth) AS ( \
-           SELECT e.id, 1 FROM employees e JOIN me ON e.manager_id = me.id WHERE e.tenant_id = $1 AND $5 \
+           SELECT e.id, 1 FROM employees e JOIN me ON e.manager_id = me.id WHERE e.tenant_id = $1 AND $12 \
            UNION ALL \
            SELECT e.id, t.depth + 1 FROM employees e JOIN team t ON e.manager_id = t.id \
            WHERE e.tenant_id = $1 AND t.depth < $7) \
          SELECT id FROM employees WHERE tenant_id = $1 \
            AND (legal_entity_id = ANY($2) OR org_unit_id IN (SELECT id FROM units) \
-                OR id IN (SELECT id FROM team) OR ($6 AND membership_id = $4)) \
+                OR ($5 AND id IN (SELECT id FROM team)) OR ($6 AND membership_id = $4) \
+                OR (id IN (SELECT id FROM team) \
+                    AND (legal_entity_id = ANY($8) OR org_unit_id IN (SELECT id FROM team_units))) \
+                OR (membership_id = $4 \
+                    AND (legal_entity_id = ANY($10) OR org_unit_id IN (SELECT id FROM own_units)))) \
          ORDER BY id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -149,6 +174,11 @@ pub async fn scope_of(
     .bind(team)
     .bind(own)
     .bind(MAX_TEAM_DEPTH)
+    .bind(&team_entities)
+    .bind(&team_units)
+    .bind(&own_entities)
+    .bind(&own_units)
+    .bind(any_team)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("resolve board scope"))?;

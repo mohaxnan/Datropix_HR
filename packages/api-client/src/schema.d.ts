@@ -51,9 +51,51 @@ export interface paths {
         };
         /**
          * Every permission code the API checks (the rows of the roles matrix).
-         * @description Permission: `platform.role.read`.
+         * @description Permission: `platform.role.read`. Each code carries its tree group, whether it takes a reach (`scoped`), whether it is sensitive, and the codes it needs.
          */
         get: operations["listPermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/permissions/{code}/holders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who holds one permission ("who can...?"), optionally only those whose reach covers an employee.
+         * @description Permissions: `platform.role.read` + `platform.user.read` (scope ALL). Active users only, ordered by
+         *     membership id; not paged (one row per user of the company at most). 404 for an unknown code; 404
+         *     when `employee_id` is not an employee of the company. Ids and roles only, no personal data.
+         */
+        get: operations["listPermissionHolders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/permissions/{code}/holders/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The holders list as a CSV file.
+         * @description Same permissions, parameters and rows as listing the holders. Audited (`access.lookup.export`).
+         */
+        get: operations["exportPermissionHolders"];
         put?: never;
         post?: never;
         delete?: never;
@@ -75,7 +117,98 @@ export interface paths {
          */
         get: operations["listRoles"];
         put?: never;
+        /**
+         * Create a custom role - empty, as a copy of a role, or from a starter template.
+         * @description Permission: `platform.role.manage` (scope ALL). The code is generated (`c_` + 8 characters). 400
+         *     `name_ar` / `name_en` TAKEN (case-insensitive, per company), `copy_from_role_code` UNKNOWN_ROLE,
+         *     `copy_from_role_code` NOT_ALLOWED together with `template`; copying `owner` is refused (400
+         *     `copy_from_role_code` READ_ONLY). The copied grants follow the NOT_HELD rule of replacing grants
+         *     (403 with one detail per code). Audited (`access.role.create`, after) with
+         *     `security_alert.role.sensitive_grant` when it starts with a sensitive permission.
+         */
+        post: operations["createRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/roles/{role_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One role with its grants, version and user count.
+         * @description Permission: `platform.role.read`. 404 when the company has no such role.
+         */
+        get: operations["getRole"];
+        put?: never;
         post?: never;
+        /**
+         * Delete a custom role that no user holds.
+         * @description Permission: `platform.role.manage` (scope ALL). 400 `role_code` SYSTEM_ROLE for a default role; 409
+         *     CONFLICT `role_code` ROLE_IN_USE while any user holds it. Audited (`access.role.delete`, before).
+         */
+        delete: operations["deleteRole"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a custom role or change a role's descriptions.
+         * @description Permission: `platform.role.manage` (scope ALL). Names of a default role are read-only (400 `name_ar`
+         *     / `name_en` SYSTEM_ROLE); 400 `name_ar` / `name_en` TAKEN when another role of the company has the
+         *     name (case-insensitive). Audited (`access.role.update`, before/after).
+         */
+        patch: operations["updateRole"];
+        trace?: never;
+    };
+    "/v1/access/roles/{role_code}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the grants of a role (the whole set, each with a reach).
+         * @description Permission: `platform.role.manage` (scope ALL). Rules (spec 06 §2.1, D2), checked on the server:
+         *     403 FORBIDDEN with one detail per offending code (`field` = the code, `code` NOT_HELD) when the
+         *     caller adds a code, or widens a reach, of a permission he does not hold over the whole company;
+         *     403 FORBIDDEN `grants` SELF_ESCALATION when the caller adds anything to a role he holds himself
+         *     (removing is allowed); 409 CONFLICT `expected_version` STALE_VERSION when the role changed since it
+         *     was read; 400 `role_code` READ_ONLY for `owner`; 400 per code UNKNOWN_PERMISSION, DUPLICATE, or
+         *     NOT_SCOPED (SELF / TEAM on a permission that is not about people). A refusal for NOT_HELD or
+         *     SELF_ESCALATION writes `security_alert.role.denied`. Audited (`access.role.grants_update`,
+         *     before/after + reason); adding a sensitive permission also writes
+         *     `security_alert.role.sensitive_grant`. Takes effect on every holder's next request.
+         */
+        put: operations["replaceRoleGrants"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/roles/{role_code}/restore-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a default role back to its shipped grants (all at reach ASSIGNED).
+         * @description Permission: `platform.role.manage` (scope ALL). Default roles except `owner` (400 `role_code`
+         *     READ_ONLY / NOT_SYSTEM_ROLE). Same NOT_HELD / SELF_ESCALATION / STALE_VERSION rules as replacing
+         *     grants. Audited (`access.role.restore_defaults`, before/after).
+         */
+        post: operations["restoreRoleDefaults"];
         delete?: never;
         options?: never;
         head?: never;
@@ -103,6 +236,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/access/users/{membership_id}/effective-permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What one user can really do - every permission held, its effective reach and why.
+         * @description Permissions: `platform.user.read` + `platform.role.read` (scope ALL), or none for the caller's own
+         *     membership (spec 06 D4). Effective reach = grant reach x assignment scope, union over roles (T-0145).
+         *     404 when the membership is not one of the company's.
+         */
+        get: operations["getEffectivePermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/access/users/{membership_id}/roles": {
         parameters: {
             query?: never;
@@ -117,9 +272,9 @@ export interface paths {
          * @description Permission: `platform.role.assign` (scope ALL). The caller must hold every permission of the
          *     role under a scope covering the requested one, and only an owner (scope ALL) assigns `owner`;
          *     otherwise 403. 404 when the membership is not one of the company's; 400 names invalid fields
-         *     (`role_code` UNKNOWN_ROLE, `legal_entity_id` REQUIRED / NOT_ALLOWED / UNKNOWN, `scope`
-         *     NOT_AVAILABLE for ORG_UNIT, `scope` OWNER_REQUIRES_ALL when `owner` is given any scope but
-         *     ALL); 409 CONFLICT `role_code` ALREADY_ASSIGNED. Audited
+         *     (`role_code` UNKNOWN_ROLE, `legal_entity_id` / `org_unit_id` REQUIRED / NOT_ALLOWED / UNKNOWN,
+         *     `scope` OWNER_REQUIRES_ALL when `owner` is given any scope but ALL); ORG_UNIT covers the unit
+         *     and every unit below it (T-0145); 409 CONFLICT `role_code` ALREADY_ASSIGNED. Audited
          *     (`access.role_assignment.create`) with a security alert (`security_alert.role_assignment.create`).
          */
         post: operations["assignRole"];
@@ -137,7 +292,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Change the data scope of a role a user already holds (one atomic change).
+         * @description Same permission and rules as assigning (T-0145): `platform.role.assign` (scope ALL), the caller
+         *     holds every permission of the role under a scope covering both the old and the new scope, `owner`
+         *     only at ALL (400 `scope` OWNER_REQUIRES_ALL). 404 when the user does not hold the role; 400 names
+         *     invalid fields (`legal_entity_id` / `org_unit_id` REQUIRED / NOT_ALLOWED / UNKNOWN). The
+         *     assignment keeps its id. Audited (`access.role_assignment.update`, before/after) with a security
+         *     alert (`security_alert.role_assignment.update`).
+         */
+        put: operations["changeRoleScope"];
         post?: never;
         /**
          * Remove a role from a user.
@@ -146,6 +310,28 @@ export interface paths {
          *     (`access.role_assignment.delete`) with a security alert (`security_alert.role_assignment.delete`).
          */
         delete: operations["unassignRole"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/users/{membership_id}/roles/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dry run of an assignment - how many employees each permission of the role would reach.
+         * @description Permission: `platform.role.assign` (scope ALL). Same body and validation as assigning; writes
+         *     nothing and checks no escalation rule. `people` is null for a permission that is not about people
+         *     (company-wide codes).
+         */
+        post: operations["previewRoleAssignment"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2894,6 +3080,23 @@ export interface components {
             items: components["schemas"]["Assignment"][];
             page: components["schemas"]["PageInfo"];
         };
+        AssignmentPreview: {
+            /** @description One entry per permission of the role, sorted by code. */
+            counts: components["schemas"]["PreviewCount"][];
+        };
+        AssignmentScopeInput: {
+            /**
+             * Format: uuid
+             * @description Required when `scope` is LEGAL_ENTITY, otherwise omitted or null.
+             */
+            legal_entity_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Required when `scope` is ORG_UNIT, otherwise omitted or null.
+             */
+            org_unit_id?: string | null;
+            scope: components["schemas"]["ScopeKind"];
+        };
         /** @enum {string} */
         AssignmentStatus: "OPEN" | "RETURNED";
         AttendanceCorrection: {
@@ -3530,6 +3733,33 @@ export interface components {
             /** @description The amount settled now (to be paid by the employee outside payroll). */
             settled_amount: components["schemas"]["Money"];
         };
+        EffectivePermission: {
+            code: string;
+            scoped: boolean;
+            /** @description The union of the non-empty overlaps. */
+            scopes: components["schemas"]["EffectiveScope"][];
+            via: components["schemas"]["GrantSource"][];
+        };
+        EffectivePermissionList: {
+            /** @description Sorted by code; codes whose every overlap is empty are left out. */
+            items: components["schemas"]["EffectivePermission"][];
+            /** Format: uuid */
+            membership_id: string;
+        };
+        EffectiveScope: {
+            kind: components["schemas"]["EffectiveScopeKind"];
+            /** Format: uuid */
+            legal_entity_id: string | null;
+            /** Format: uuid */
+            org_unit_id: string | null;
+        };
+        /**
+         * @description ALL / LEGAL_ENTITY / ORG_UNIT / TEAM / SELF as for assignments; TEAM_IN_* = the holder's reports
+         *     who are also in that legal entity / org unit (and its sub-units); SELF_IN_* = the holder himself
+         *     while he is in that legal entity / org unit.
+         * @enum {string}
+         */
+        EffectiveScopeKind: "ALL" | "LEGAL_ENTITY" | "ORG_UNIT" | "TEAM" | "SELF" | "TEAM_IN_LEGAL_ENTITY" | "TEAM_IN_ORG_UNIT" | "SELF_IN_LEGAL_ENTITY" | "SELF_IN_ORG_UNIT";
         /** @description An employee with every field (identity numbers and IBAN decrypted for the reader). */
         Employee: {
             birth_date: components["schemas"]["RecordedDate"] | null;
@@ -3939,6 +4169,25 @@ export interface components {
         /** @enum {string} */
         GosiRegime: "SAUDI_LEGACY" | "SAUDI_NEW" | "NON_SAUDI";
         /**
+         * @description Reach of one grant: SELF = only the holder himself · TEAM = the holder's reports (manager chain) ·
+         *     ASSIGNED = whatever scope the role was assigned with. The effective reach is the overlap of the
+         *     grant reach and the assignment scope.
+         * @enum {string}
+         */
+        GrantReach: "SELF" | "TEAM" | "ASSIGNED";
+        /** @description One role that gives the permission ("why?"). */
+        GrantSource: {
+            assignment_scope: components["schemas"]["ScopeKind"];
+            /** @description The overlap; null when it is empty (e.g. TEAM grant on a SELF assignment). */
+            effective: null | components["schemas"]["EffectiveScope"];
+            grant_reach: components["schemas"]["GrantReach"];
+            /** Format: uuid */
+            legal_entity_id: string | null;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            role_code: string;
+        };
+        /**
          * @description A count per group (department, position, gender, …). `key` is the group's id or code; null =
          *     employees without one (e.g. no department).
          */
@@ -4033,6 +4282,15 @@ export interface components {
         HistoryPage: {
             items: components["schemas"]["HistoryEntry"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description CSV (header row; columns membership_id, user_id, role_code, grant_reach, assignment_scope, legal_entity_id, org_unit_id, effective_scope). */
+        HoldersExport: {
+            /** @description The file text (CRLF line ends). */
+            content: string;
+            /** @description `text/csv`. */
+            content_type: string;
+            /** @description e.g. `holders_payroll.run.lock.csv`. */
+            file_name: string;
         };
         Holiday: {
             /** @description e.g. `EID_AL_FITR`, `NATIONAL_DAY`. */
@@ -5268,6 +5526,18 @@ export interface components {
             week_end: components["schemas"]["CivilDate"];
             week_start: components["schemas"]["CivilDate"];
         };
+        PermissionHolder: {
+            /** Format: uuid */
+            membership_id: string;
+            scopes: components["schemas"]["EffectiveScope"][];
+            /** Format: uuid */
+            user_id: string;
+            via: components["schemas"]["GrantSource"][];
+        };
+        PermissionHolderList: {
+            code: string;
+            items: components["schemas"]["PermissionHolder"][];
+        };
         PermissionListResponse: {
             /** @description Sorted by code. */
             permissions: components["schemas"]["PermissionView"][];
@@ -5278,7 +5548,21 @@ export interface components {
             code: string;
             /** @description English description; the UI shows a translated label by code. */
             description: string;
+            /**
+             * @description Tree group of the roles screen (spec 06 §8.3): the module, except `alerts.*` which joins
+             *     `today`.
+             */
+            group: string;
             module: string;
+            /** @description Codes this permission needs to be useful (shown in the info panel; not enforced on save). */
+            requires: string[];
+            /**
+             * @description The permission is about people, so a grant takes a reach (SELF / TEAM / ASSIGNED). false =
+             *     company-wide or about the holder himself: only ASSIGNED is accepted.
+             */
+            scoped: boolean;
+            /** @description Reaches pay data or changes settings that affect everyone (marked in the UI; adding it raises a security alert). */
+            sensitive: boolean;
         };
         /** @description An employee with a date (hire date, this year's birthday). */
         PersonDate: {
@@ -5318,6 +5602,14 @@ export interface components {
         /** @description Every position of the company, by English title. */
         PositionList: {
             items: components["schemas"]["Position"][];
+        };
+        PreviewCount: {
+            code: string;
+            /**
+             * Format: int64
+             * @description Employees the permission would reach; null for a permission not about people.
+             */
+            people: number | null;
         };
         /** @enum {string} */
         PunchDirection: "IN" | "OUT";
@@ -5375,6 +5667,11 @@ export interface components {
          * @enum {string}
          */
         QuantityUnit: "DAYS" | "DAYS_X100";
+        ReachChange: {
+            code: string;
+            from: components["schemas"]["GrantReach"];
+            to: components["schemas"]["GrantReach"];
+        };
         /** @description Recalculate a draft, optionally with new terms. */
         RecalculateInput: {
             last_working_day?: components["schemas"]["CivilDate"] | null;
@@ -5474,6 +5771,10 @@ export interface components {
             /** Format: int64 */
             numerator: number;
         };
+        RestoreDefaultsInput: {
+            /** Format: int32 */
+            expected_version: number;
+        };
         ResubmitInput: {
             /** @description Up to 2000 characters. */
             comment?: string | null;
@@ -5518,22 +5819,90 @@ export interface components {
             role_code: string;
             scope: components["schemas"]["ScopeKind"];
         };
+        RoleCreateInput: {
+            /** @description Start with the grants of this role (not `owner`). */
+            copy_from_role_code?: string | null;
+            /** @description 0-300 characters. */
+            description_ar?: string | null;
+            /** @description 0-300 characters. */
+            description_en?: string | null;
+            /** @description 1-100 characters after trimming. */
+            name_ar: string;
+            /** @description 1-100 characters after trimming. */
+            name_en: string;
+            template?: null | components["schemas"]["RoleTemplate"];
+        };
+        RoleGrant: {
+            code: string;
+            reach: components["schemas"]["GrantReach"];
+        };
+        RoleGrantsChange: {
+            added: components["schemas"]["RoleGrant"][];
+            reach_changed: components["schemas"]["ReachChange"][];
+            removed: string[];
+            role: components["schemas"]["RoleView"];
+        };
+        RoleGrantsInput: {
+            /**
+             * Format: int32
+             * @description The `version` the editor read.
+             */
+            expected_version: number;
+            /** @description The complete new set (at most one entry per code). */
+            grants: components["schemas"]["RoleGrant"][];
+            /** @description Optional, 0-300 characters; stored in the audit row. */
+            reason?: string | null;
+        };
         RoleListResponse: {
             /** @description Default roles first (owner, hr_admin, hr_officer, manager, employee), then others by code. */
             roles: components["schemas"]["RoleView"][];
+        };
+        /**
+         * @description Starter template of a new role (spec 06 §8.3): READ_ONLY = every read code + every report ·
+         *     BRANCH_SUPERVISOR · ATTENDANCE_OFFICER · PAYROLL_MAKER (no lock, no bank file). All at ASSIGNED.
+         * @enum {string}
+         */
+        RoleTemplate: "READ_ONLY" | "BRANCH_SUPERVISOR" | "ATTENDANCE_OFFICER" | "PAYROLL_MAKER";
+        /** @description Only the fields sent change; a description sent as null is cleared. */
+        RoleUpdateInput: {
+            description_ar?: string | null;
+            description_en?: string | null;
+            name_ar?: string | null;
+            name_en?: string | null;
         };
         /** @description A role of the company with the permission codes it grants. */
         RoleView: {
             /** @description Stable code, e.g. `owner`, `hr_admin`. */
             code: string;
+            /** @description A default role whose grants the company changed (badge "changed"; restore-defaults is offered). */
+            customized: boolean;
+            description_ar: string | null;
+            description_en: string | null;
+            /** @description Sorted by code. */
+            grants: components["schemas"]["RoleGrant"][];
             /** Format: uuid */
             id: string;
             /** @description A default role (cannot be deleted or renamed). */
             is_system: boolean;
             name_ar: string;
             name_en: string;
+            /**
+             * @description Permission codes added to the system after the role's grants were last saved, and not granted
+             *     (custom and changed default roles only; empty otherwise). Saving the grants marks them reviewed.
+             */
+            new_codes: string[];
             /** @description Sorted permission codes. */
             permissions: string[];
+            /**
+             * Format: int64
+             * @description Users (memberships, any status) holding the role.
+             */
+            user_count: number;
+            /**
+             * Format: int32
+             * @description Grows by one on every grants change; send it back as `expected_version`.
+             */
+            version: number;
         };
         /** @description This run against the same legal entity's run of the previous month. */
         RunComparison: {
@@ -6307,6 +6676,74 @@ export interface operations {
             };
         };
     };
+    listPermissionHolders: {
+        parameters: {
+            query?: {
+                /** @description Keep only users whose effective reach covers this employee. */
+                employee_id?: string;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The holders. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionHolderList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportPermissionHolders: {
+        parameters: {
+            query?: {
+                /** @description Keep only users whose effective reach covers this employee. */
+                employee_id?: string;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The CSV file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldersExport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listRoles: {
         parameters: {
             query?: never;
@@ -6323,6 +6760,204 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoleListResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleCreateInput"];
+            };
+        };
+        responses: {
+            /** @description The new role. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The role. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The role was deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description The changed role. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceRoleGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleGrantsInput"];
+            };
+        };
+        responses: {
+            /** @description The role after the change and the difference. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleGrantsChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreRoleDefaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreDefaultsInput"];
+            };
+        };
+        responses: {
+            /** @description The role after the change and the difference. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleGrantsChange"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -6357,6 +6992,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEffectivePermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's effective permissions, sorted by code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivePermissionList"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -6405,6 +7071,42 @@ export interface operations {
             };
         };
     };
+    changeRoleScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentScopeInput"];
+            };
+        };
+        responses: {
+            /** @description The changed role assignment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleAssignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     unassignRole: {
         parameters: {
             query?: never;
@@ -6423,6 +7125,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewRoleAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleAssignmentInput"];
+            };
+        };
+        responses: {
+            /** @description Employees reached per permission of the role. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignmentPreview"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {
