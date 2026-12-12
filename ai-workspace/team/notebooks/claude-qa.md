@@ -9,6 +9,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (newest): NOTIFICATIONS — #334 T-0130 **CHANGES REQUESTED @ bd6fa28** (only blocker: 2 red DB tests in
+  alerts/notifications_db — a fake legal-entity FK, and the HrAdmin settings update returns 403 because the permission is owner-only; cargo
+  stopped there, so other DB suites never ran). Isolation/recipients/PII/dedupe/bank-switch/T-0131 all PASS by reading.
+  #329 T-0130w web code **APPROVE @ 62fed9d** (merge after #334 + green gate + claude-ux). Not merged. Review
+  reviews/2026-12-12_claude-qa_PR334-PR329_T-0130.md, branch review/T-0130 (stacked on review/T-0131 = PR #335); backlog q334-1..4.
+  Lesson: a red `rust` job hides later suites (no --no-fail-fast) → always count the test binaries that ran.
 - 2026-12-12 (newest): #332 T-0129 reports **APPROVE @ 37046c4b + MERGED cf7f0648** (local --no-ff, noreply id).
   The delta after my CR @ f15238ef was test-only (audit_events read in a tenant tx, real column names). The CI log shows
   reports_db 4/4 + permission_matrix 4/4, 0 FAILED. Hand checks: payroll 1,500,001 h gross; EOS for STAFF is 68,167.81 SAR
