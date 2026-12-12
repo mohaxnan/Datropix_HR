@@ -102,6 +102,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b121-4 | T-0121 | payroll WPS layout | the file follows the SIF EDR/SCR layout; the exact columns differ per bank / Mudad | verify with the pilot's payroll bank spec, add a per-bank format setting (claude-backend + claude-research) |
 | b121-5 | T-0121 | payroll employee self-service | payslips are HR-only (`payroll.run.read`, scope ALL); employees cannot see their own payslip yet | `GET /v1/payroll/my-payslips` for APPROVED / LOCKED runs (claude-backend) |
 | b121-6 | T-0121 | payroll mid-month changes | a recurring component counts when valid on the last paid day; a contract change mid-month pays the whole month at the contract valid at month end | day-weighted proration across versions (claude-backend) |
+| b122-1 | T-0122 | eos service period | unpaid leave (Art. 116 > 20 days) is not deducted from the service days | subtract long unpaid leave via `leave::payroll` (claude-backend + claude-research) |
+| b122-2 | T-0122 | eos wage base | recurring payroll components (transport, …) can not be part of the wage base, only contract BASIC / HOUSING / OTHER | expose recurring components through a payroll read helper (claude-backend) |
+| b122-3 | T-0122 | loans held installments | an installment held by a run that is never locked stays held (not settled early / by EOS) | release holds of stale open runs, or settle them with a run recalculation (claude-backend) |
+| b122-4 | T-0122 | eos → people | confirming a settlement does not end the employment in people (end date / status) | an event `eos.settlement.confirmed` the people module reacts to (claude-backend) |
+| b122-5 | T-0122 | eos rules legal check | seeded Art. 84/85/111 defaults are flagged `needs_verification` | counsel review of the defaults + termination-type map (claude-research) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

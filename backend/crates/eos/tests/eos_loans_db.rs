@@ -1,0 +1,749 @@
+//! T-0122 loans + end of service against a real PostgreSQL (TestDb), end to end: an employee
+//! requests a loan, HR requests an advance on behalf → approvals → worker job → ACTIVE; the
+//! December payroll run deducts the due installments (held by the run), HR settles the rest
+//! early, the run is approved and locked → installments DEDUCTED, loans COMPLETED. Then an
+//! end-of-service DRAFT (resignation under 2 years = no award, leave encashment, outstanding loan
+//! deducted), recalculation, submit → reject → DRAFT, submit → confirm → loans settled by EOS,
+//! the document data, database-level freezing, the rules as data, permissions and tenant
+//! isolation. Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use access::testing::{member, member_with_role, tenant_with_roles};
+use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
+use approvals::Approvals;
+use approvals::requests::{Decision, DecisionInput, RequestStatus};
+use audit::RequestMeta;
+use chrono::{NaiveDate, TimeZone, Utc};
+use db::testing::TestDb;
+use eos::Eos;
+use eos::rules::{TerminationType, default_rules};
+use eos::settlements::{
+    EosRulesInput, RecalculateInput, SettlementFilter, SettlementInput, SettlementStatus,
+};
+use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
+use kernel::{CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
+use loans::Loans;
+use loans::loans::{CompletedVia, InstallmentStatus, LoanFilter, LoanInput, LoanKind, LoanStatus};
+use payroll::Payroll;
+use payroll::runs::{PayrollRunInput, RunStatus};
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+    leave::PERMISSIONS,
+    attendance::PERMISSIONS,
+    payroll::PERMISSIONS,
+    loans::PERMISSIONS,
+    eos::PERMISSIONS,
+]);
+
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    loans: Loans,
+    eos: Eos,
+    payroll: Payroll,
+    owner: Principal,
+    hr: Principal,
+    officer: Principal,
+    staff: Principal,
+    entity: Uuid,
+    /// Hired 2020-01-01, linked to `staff`.
+    senior: Uuid,
+    /// Hired 2025-06-01.
+    junior: Uuid,
+}
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta::default()
+}
+
+fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+}
+
+async fn world() -> World {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let officer =
+        member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrOfficer).await;
+    let staff = member(
+        db.migrator(),
+        db.app_user(),
+        tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let t = *tenant.tenant_id.as_uuid();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة تجريبية', 'Synthetic Co') \
+         RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let employee = |code: &'static str, hire: &'static str| {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', $3::date, $4) RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(hire)
+        .bind(entity)
+    };
+    let senior = employee("SAU01", "2020-01-01")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let junior = employee("SAU02", "2025-06-01")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    for (id, start, basic, housing, other) in [
+        (senior, "2020-01-01", 1_000_000i64, 250_000i64, 50_000i64),
+        (junior, "2025-06-01", 800_000, 200_000, 0),
+    ] {
+        sqlx::query(
+            "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+             housing_allowance, other_allowances) VALUES ($1, $2, 'INDEFINITE', $3::date, 40, $4, $5, $6)",
+        )
+        .bind(t)
+        .bind(id)
+        .bind(start)
+        .bind(basic)
+        .bind(housing)
+        .bind(other)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    people::directory::seed_user_link(&mut tx, senior, staff.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // 2026-12-11 12:00 Riyadh.
+    let clock = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
+    ));
+    World {
+        loans: Loans::new(db.app_user().clone(), clock.clone()),
+        eos: Eos::new(db.app_user().clone(), clock.clone()),
+        payroll: Payroll::new(
+            db.app_user().clone(),
+            clock,
+            Arc::new(leave::calendar::LeaveCalendar),
+            None,
+        ),
+        db,
+        tenant,
+        owner,
+        hr,
+        officer,
+        staff,
+        entity,
+        senior,
+        junior,
+    }
+}
+
+async fn drain(w: &World) {
+    let mut registry = JobRegistry::new();
+    registry
+        .register_job(
+            payroll::decision::DECISION_JOB,
+            payroll::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    registry
+        .register_job(
+            loans::decision::DECISION_JOB,
+            loans::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    registry
+        .register_job(
+            eos::decision::DECISION_JOB,
+            eos::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    for kind in [
+        payroll::decision::DECISION_JOB,
+        loans::decision::DECISION_JOB,
+        eos::decision::DECISION_JOB,
+    ] {
+        for event in [
+            approvals::REQUEST_APPROVED,
+            approvals::REQUEST_REJECTED,
+            approvals::REQUEST_CANCELLED,
+        ] {
+            registry
+                .subscribe(event, kind.clone(), Retry::UpTo(3))
+                .unwrap();
+        }
+    }
+    let worker = Worker::new(
+        w.db.app_worker().clone(),
+        registry,
+        WorkerConfig::new("eos-loans-test"),
+    )
+    .unwrap();
+    for _ in 0..30 {
+        if worker.run_once().await.unwrap() == 0 {
+            break;
+        }
+    }
+}
+
+/// Decides `request` until it leaves IN_APPROVAL, by whichever of `deciders` may decide the step.
+async fn decide_all(
+    engine: &Approvals,
+    w: &World,
+    request: Uuid,
+    decision: Decision,
+    deciders: &[&Principal],
+) {
+    for _ in 0..4 {
+        let detail = approvals::requests::get(engine, &caller(&w.owner), request)
+            .await
+            .unwrap();
+        if detail.request.status != RequestStatus::InApproval {
+            return;
+        }
+        let mut decided = false;
+        for principal in deciders {
+            let result = approvals::requests::decide(
+                engine,
+                &caller(principal),
+                &meta(),
+                request,
+                &DecisionInput {
+                    decision,
+                    activation: detail.request.activation,
+                    comment: None,
+                },
+            )
+            .await;
+            if result.is_ok() {
+                decided = true;
+                break;
+            }
+        }
+        assert!(decided, "nobody could decide the step");
+    }
+}
+
+async fn payslip_line(w: &World, run: Uuid, employee: Uuid, code: &str) -> Option<i64> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let lines: serde_json::Value = sqlx::query_scalar(
+        "SELECT lines FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 AND employee_id = $3",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(run)
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["code"] == code)
+        .map(|l| l["amount"].as_i64().unwrap())
+}
+
+fn loan_input(employee: Option<Uuid>, kind: LoanKind, principal: i64, count: i32) -> LoanInput {
+    LoanInput {
+        employee_id: employee,
+        kind,
+        principal: Money::from_halalas(principal),
+        installment_count: count,
+        first_month: "2026-12".to_owned(),
+        note: Some("synthetic".to_owned()),
+    }
+}
+
+#[tokio::test]
+async fn loans_payroll_and_end_of_service_end_to_end() {
+    let w = world().await;
+    let (owner, hr, officer, staff) = (
+        caller(&w.owner),
+        caller(&w.hr),
+        caller(&w.officer),
+        caller(&w.staff),
+    );
+    let engine = &w.loans.approvals;
+
+    // --- loans: request, validation, scope ------------------------------------------------------
+    let loan = loans::loans::request(
+        &w.loans,
+        &staff,
+        &meta(),
+        &loan_input(None, LoanKind::Loan, 1_200_000, 3),
+    )
+    .await
+    .unwrap();
+    assert_eq!(loan.employee_id, w.senior);
+    assert_eq!(loan.status, LoanStatus::Pending);
+    assert_eq!(loan.outstanding.halalas(), 0);
+    let amounts: Vec<i64> = loan
+        .installments
+        .iter()
+        .map(|i| i.amount.halalas())
+        .collect();
+    assert_eq!(amounts, vec![400_000, 400_000, 400_000]);
+    assert_eq!(loan.installments[2].due_month, "2027-02");
+
+    let mut past = loan_input(None, LoanKind::Loan, 100_000, 1);
+    past.first_month = "2026-11".to_owned();
+    let error = loans::loans::request(&w.loans, &staff, &meta(), &past)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    // Staff: own loans only; on behalf is HR's.
+    let error = loans::loans::request(
+        &w.loans,
+        &staff,
+        &meta(),
+        &loan_input(Some(w.junior), LoanKind::Advance, 100_000, 1),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let page = PageRequest::new(None, None).unwrap();
+    let error = loans::loans::list(&w.loans, &staff, LoanFilter::default(), &page)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let mine = loans::loans::list(
+        &w.loans,
+        &staff,
+        LoanFilter {
+            employee_id: Some(w.senior),
+            status: None,
+        },
+        &page,
+    )
+    .await
+    .unwrap();
+    assert_eq!(mine.items.len(), 1);
+
+    // Approved (missing manager → HR admin; HR then OWNER) → the job makes it ACTIVE.
+    decide_all(
+        engine,
+        &w,
+        loan.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.hr, &w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let loan = loans::loans::get(&w.loans, &staff, loan.id).await.unwrap();
+    assert_eq!(loan.status, LoanStatus::Active);
+    assert_eq!(loan.outstanding.halalas(), 1_200_000);
+
+    // HR asks an advance for the junior; the owner approves; a rejected one closes its schedule.
+    let advance = loans::loans::request(
+        &w.loans,
+        &hr,
+        &meta(),
+        &loan_input(Some(w.junior), LoanKind::Advance, 300_000, 1),
+    )
+    .await
+    .unwrap();
+    let refused = loans::loans::request(
+        &w.loans,
+        &hr,
+        &meta(),
+        &loan_input(Some(w.junior), LoanKind::Loan, 900_000, 9),
+    )
+    .await
+    .unwrap();
+    decide_all(
+        engine,
+        &w,
+        advance.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    decide_all(
+        engine,
+        &w,
+        refused.approval_request_id.unwrap(),
+        Decision::Reject,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let refused = loans::loans::get(&w.loans, &hr, refused.id).await.unwrap();
+    assert_eq!(refused.status, LoanStatus::Rejected);
+    assert!(
+        refused
+            .installments
+            .iter()
+            .all(|i| i.status == InstallmentStatus::Cancelled)
+    );
+
+    // --- payroll: the December run deducts the due installments ---------------------------------
+    let run = payroll::runs::create(
+        &w.payroll,
+        &hr,
+        &meta(),
+        &PayrollRunInput {
+            legal_entity_id: w.entity,
+            month: "2026-12".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        payslip_line(&w, run.id, w.senior, "LOAN_INSTALLMENT").await,
+        Some(400_000)
+    );
+    assert_eq!(
+        payslip_line(&w, run.id, w.junior, "ADVANCE_RECOVERY").await,
+        Some(300_000)
+    );
+    let held = loans::loans::get(&w.loans, &hr, loan.id).await.unwrap();
+    assert_eq!(held.installments[0].payroll_run_id, Some(run.id));
+
+    // Early settlement: the two later installments; the first stays with the run.
+    let error = loans::loans::settle_early(&w.loans, &officer, &meta(), loan.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let settled = loans::loans::settle_early(&w.loans, &hr, &meta(), loan.id)
+        .await
+        .unwrap();
+    assert_eq!(settled.settled_amount.halalas(), 800_000);
+    assert_eq!(settled.left_in_payroll.halalas(), 400_000);
+    assert_eq!(settled.loan.status, LoanStatus::Active);
+    let error = loans::loans::settle_early(&w.loans, &hr, &meta(), loan.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+
+    // Re-calculation holds the same installment again; review → owner approves → lock.
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        payslip_line(&w, run.id, w.senior, "LOAN_INSTALLMENT").await,
+        Some(400_000)
+    );
+    let reviewed = payroll::runs::review(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    decide_all(
+        &w.payroll.attendance.approvals,
+        &w,
+        reviewed.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let locked = payroll::runs::lock(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    assert_eq!(locked.status, RunStatus::Locked);
+    let loan = loans::loans::get(&w.loans, &hr, loan.id).await.unwrap();
+    assert_eq!(loan.status, LoanStatus::Completed);
+    assert_eq!(loan.completed_via, Some(CompletedVia::Payroll));
+    assert_eq!(loan.repaid.halalas(), 1_200_000);
+    assert_eq!(loan.installments[0].status, InstallmentStatus::Deducted);
+    assert_eq!(loan.installments[1].status, InstallmentStatus::Settled);
+    let advance = loans::loans::get(&w.loans, &hr, advance.id).await.unwrap();
+    assert_eq!(advance.status, LoanStatus::Completed);
+
+    // --- end of service --------------------------------------------------------------------------
+    // The junior has one more loan, 500 SAR × 5 from January (nothing held by a run).
+    let mut later = loan_input(Some(w.junior), LoanKind::Loan, 500_000, 5);
+    later.first_month = "2027-01".to_owned();
+    let later = loans::loans::request(&w.loans, &hr, &meta(), &later)
+        .await
+        .unwrap();
+    decide_all(
+        engine,
+        &w,
+        later.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+
+    let input = SettlementInput {
+        employee_id: w.junior,
+        termination_type: TerminationType::Resignation,
+        last_working_day: CivilDate::from_naive(date(2026, 12, 31)),
+        note: None,
+    };
+    let error = eos::settlements::create(&w.eos, &officer, &meta(), &input)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let draft = eos::settlements::create(&w.eos, &hr, &meta(), &input)
+        .await
+        .unwrap();
+    assert_eq!(draft.status, SettlementStatus::Draft);
+    // 2025-06-01 … 2026-12-31 = 579 days: a resignation under 2 years earns no award.
+    assert_eq!(draft.service_days, 579);
+    assert_eq!(
+        (
+            draft.service.years,
+            draft.service.months,
+            draft.service.days
+        ),
+        (1, 7, 0)
+    );
+    assert_eq!(draft.wage_base.halalas(), 1_000_000);
+    assert_eq!(draft.award_amount.halalas(), 0);
+    assert_eq!(draft.award_fraction, "0/1");
+    assert!(draft.leave_days_x100 > 0);
+    // Leave encashment at basic + housing + other (10 000 SAR) / 30 per day.
+    assert_eq!(
+        draft.leave_encashment.halalas(),
+        eos::rules::mul_div(1_000_000, i128::from(draft.leave_days_x100), 3_000)
+    );
+    assert_eq!(draft.loan_deduction.halalas(), 500_000);
+    assert_eq!(
+        draft.net_amount.halalas(),
+        draft.leave_encashment.halalas() - 500_000
+    );
+    assert!(
+        draft
+            .warnings
+            .contains(&"RULES_NEED_VERIFICATION".to_owned())
+    );
+    let error = eos::settlements::create(&w.eos, &hr, &meta(), &input)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    let error = eos::settlements::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &SettlementInput {
+            last_working_day: CivilDate::from_naive(date(2025, 5, 1)),
+            employee_id: w.senior,
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+
+    // A different termination type: the full Art. 84 award (½ month × 579/365 years).
+    let draft = eos::settlements::recalculate(
+        &w.eos,
+        &hr,
+        &meta(),
+        draft.id,
+        &RecalculateInput {
+            termination_type: Some(TerminationType::ContractEnd),
+            last_working_day: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(draft.award_amount.halalas(), 793_151);
+    assert_eq!(draft.award_fraction, "1/1");
+
+    // Reads: officer yes, staff no.
+    eos::settlements::get(&w.eos, &officer, draft.id)
+        .await
+        .unwrap();
+    let error = eos::settlements::get(&w.eos, &staff, draft.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // Submit → frozen (service and database) → rejected → DRAFT again.
+    let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    assert_eq!(pending.status, SettlementStatus::PendingApproval);
+    let error =
+        eos::settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &RecalculateInput::default())
+            .await
+            .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let refused = sqlx::query("UPDATE eos_settlements SET award_amount = 1, net_amount = net_amount - award_amount + 1 WHERE id = $1")
+        .bind(draft.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused
+            .as_database_error()
+            .and_then(|e| e.code())
+            .as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
+    decide_all(
+        &w.eos.approvals,
+        &w,
+        pending.approval_request_id.unwrap(),
+        Decision::Reject,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let back = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(back.status, SettlementStatus::Draft);
+
+    // Submit again → the owner confirms → CONFIRMED, the loan settled by EOS.
+    let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    decide_all(
+        &w.eos.approvals,
+        &w,
+        pending.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let confirmed = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(confirmed.status, SettlementStatus::Confirmed);
+    assert!(confirmed.confirmed_at.is_some());
+    let later = loans::loans::get(&w.loans, &hr, later.id).await.unwrap();
+    assert_eq!(later.status, LoanStatus::Completed);
+    assert_eq!(later.completed_via, Some(CompletedVia::Eos));
+    assert_eq!(later.outstanding.halalas(), 0);
+    let error = eos::settlements::cancel(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+
+    // The document data.
+    let document = eos::settlements::document(&w.eos, &officer, draft.id)
+        .await
+        .unwrap();
+    assert!(!document.is_draft);
+    assert_eq!(document.employee.employee_code, "SAU02");
+    assert_eq!(document.legal_entity.name_en, "Synthetic Co");
+    let listed = eos::settlements::list(
+        &w.eos,
+        &hr,
+        SettlementFilter {
+            employee_id: Some(w.junior),
+            status: Some(SettlementStatus::Confirmed),
+        },
+        &page,
+    )
+    .await
+    .unwrap();
+    assert_eq!(listed.items.len(), 1);
+
+    // --- rules as data ---------------------------------------------------------------------------
+    let rules = eos::settlements::list_rules(&w.eos, &officer)
+        .await
+        .unwrap();
+    assert_eq!(rules.items.len(), 1);
+    assert!(rules.items[0].needs_verification);
+    let mut bad = default_rules();
+    bad.first_years = 99;
+    let error = eos::settlements::create_rules_version(
+        &w.eos,
+        &hr,
+        &meta(),
+        &EosRulesInput {
+            effective_from: CivilDate::from_naive(date(2027, 1, 1)),
+            rules: bad,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    let mut richer = default_rules();
+    richer.first_rate_bp = 6_000;
+    let version = EosRulesInput {
+        effective_from: CivilDate::from_naive(date(2027, 1, 1)),
+        rules: richer,
+    };
+    let error = eos::settlements::create_rules_version(&w.eos, &officer, &meta(), &version)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let created = eos::settlements::create_rules_version(&w.eos, &owner, &meta(), &version)
+        .await
+        .unwrap();
+    assert!(!created.needs_verification);
+    let error = eos::settlements::create_rules_version(&w.eos, &hr, &meta(), &version)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    // A 2027 last day uses the new version (60 % of a month per year).
+    let senior = eos::settlements::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &SettlementInput {
+            employee_id: w.senior,
+            termination_type: TerminationType::Art80Dismissal,
+            last_working_day: CivilDate::from_naive(date(2027, 1, 31)),
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(senior.award_amount.halalas(), 0);
+    assert_eq!(senior.award_fraction, "0/1");
+    assert_eq!(
+        senior.rules_effective_from,
+        CivilDate::from_naive(date(2027, 1, 1))
+    );
+    assert!(senior.full_award.halalas() > 0);
+    eos::settlements::cancel(&w.eos, &hr, &meta(), senior.id)
+        .await
+        .unwrap();
+
+    // --- tenant isolation ------------------------------------------------------------------------
+    let other_tenant = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        other_tenant,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let error = eos::settlements::get(&w.eos, &caller(&stranger), draft.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = loans::loans::get(&w.loans, &caller(&stranger), later.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+}

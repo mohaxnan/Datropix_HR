@@ -739,6 +739,9 @@ pub async fn calculate_in(
         .collect();
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
     let entries = entries_of(tx, run_id).await?;
+    // Loan / advance installments due in (or before) this month: held by this run until it is
+    // locked (T-0122, the loans module).
+    let mut loan_deductions = loans::payroll::hold_for_run(tx, run_id, from, &ids).await?;
 
     sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -776,6 +779,7 @@ pub async fn calculate_in(
                 }
             }
         }
+        minus.extend(loan_deductions.remove(&employee.id).unwrap_or_default());
         let unpaid_leave_days = unpaid.get(&employee.id).copied().unwrap_or(0);
         let facts = PayslipFacts {
             absent_days: attendance.absent_days,
@@ -975,6 +979,8 @@ pub async fn lock(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("lock run"))?;
+    // The loan installments this run held are now deducted (T-0122).
+    let installments = loans::payroll::confirm_run(&mut tx, run_id).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -984,7 +990,10 @@ pub async fn lock(
             entity_type: "payroll_run",
             entity_id: Some(run_id),
             before: Some(json!({ "status": run.status })),
-            after: Some(json!({ "status": RunStatus::Locked, "net_total": run.net_total })),
+            after: Some(json!({
+                "status": RunStatus::Locked, "net_total": run.net_total,
+                "loan_installments_deducted": installments,
+            })),
         },
     )
     .await?;

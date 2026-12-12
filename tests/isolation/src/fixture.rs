@@ -48,6 +48,8 @@ pub struct Tenant {
     pub shift: Uuid,
     /// T-0121: a DRAFT payroll run of this tenant (payroll FK probes).
     pub payroll_run: Uuid,
+    /// T-0122: a PENDING loan of this tenant (installment FK probe).
+    pub loan: Uuid,
     /// T-0119: a Today-board alert of this tenant (receipt FK probe).
     pub today_alert: Uuid,
     /// A user who is a member of this tenant only.
@@ -344,6 +346,15 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("payroll run");
+    let loan: Uuid = sqlx::query_scalar(
+        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+         VALUES ($1, $2, 'LOAN', 1000, 1, DATE '2027-01-01') RETURNING id",
+    )
+    .bind(id)
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("loan");
     tx.commit().await.expect("commit roles");
 
     let mut tenant = Tenant {
@@ -365,6 +376,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         leave_type,
         shift,
         payroll_run,
+        loan,
         today_alert,
         only_user: Uuid::nil(),
     };

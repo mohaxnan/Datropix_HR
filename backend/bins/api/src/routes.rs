@@ -11,8 +11,10 @@
 pub mod approvals;
 pub mod audit;
 pub mod auth;
+pub mod eos;
 pub mod health;
 pub mod leave;
+pub mod loans;
 pub mod payroll;
 pub mod people;
 pub mod roles;
@@ -72,6 +74,8 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::leave::PERMISSIONS,
     ::attendance::PERMISSIONS,
     ::payroll::PERMISSIONS,
+    ::loans::PERMISSIONS,
+    ::eos::PERMISSIONS,
     ::today::PERMISSIONS,
 ]);
 
@@ -201,6 +205,19 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_payslip))
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::export_wps_file))
+        .routes(routes!(loans::list_loans, loans::request_loan))
+        .routes(routes!(loans::get_loan))
+        .routes(routes!(loans::settle_loan_early))
+        .routes(routes!(eos::list_eos_rules, eos::create_eos_rules_version))
+        .routes(routes!(
+            eos::list_eos_settlements,
+            eos::create_eos_settlement
+        ))
+        .routes(routes!(eos::get_eos_settlement))
+        .routes(routes!(eos::recalculate_eos_settlement))
+        .routes(routes!(eos::submit_eos_settlement))
+        .routes(routes!(eos::cancel_eos_settlement))
+        .routes(routes!(eos::get_eos_settlement_document))
         .routes(routes!(today::get_today_summary))
         .routes(routes!(today::list_today_documents))
         .routes(routes!(today::list_today_contracts))

@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 43] = [
+pub const TENANT_TABLES: [TenantTable; 47] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -280,6 +280,36 @@ pub const TENANT_TABLES: [TenantTable; 43] = [
         insert: "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
                  SELECT $1, id, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2060-01-01' \
                  FROM legal_entities LIMIT 1",
+    },
+    // T-0122 loans + end of service: the rules date derives from the user id; a settlement gets
+    // its own employee in the same statement (one open settlement per employee); an installment's
+    // loan is created in the same statement.
+    TenantTable {
+        name: "eos_rules",
+        insert: "INSERT INTO eos_rules (tenant_id, effective_from, rules) \
+                 VALUES ($1, DATE '2030-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), '{}')",
+    },
+    TenantTable {
+        name: "eos_settlements",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fx_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                 wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                 SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e",
+    },
+    TenantTable {
+        name: "loan_installments",
+        insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                 SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+                 SELECT tenant_id, id, 1, DATE '2027-01-01', 1000 FROM l",
+    },
+    TenantTable {
+        name: "loans",
+        insert: "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
+                 requested_by_membership_id) SELECT $1, id, 'ADVANCE', 1000, 1, DATE '2027-01-01', $3 FROM employees LIMIT 1",
     },
     // T-0119 today tables: the subject derives from the user id (one alert per runtime role); the
     // receipt's alert is created in the same statement.
@@ -539,6 +569,18 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
          SELECT $1, r.id, e.id, e.employee_code, 31, 31, 100000, 0, 100000, 0, '[]', '{}' \
          FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
+        // T-0122 loans + end of service: a loan with its installment held by the run, the rules, a draft.
+        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
+         requested_by_membership_id) SELECT $1, id, 'LOAN', 120000, 1, DATE '2026-03-01', $3 FROM employees WHERE tenant_id = $1",
+        "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+         SELECT $1, id, 1, DATE '2026-03-01', 120000 FROM loans WHERE tenant_id = $1",
+        "UPDATE loan_installments SET payroll_run_id = (SELECT id FROM payroll_runs WHERE tenant_id = $1 LIMIT 1) \
+         WHERE tenant_id = $1",
+        "INSERT INTO eos_rules (tenant_id, effective_from, rules) VALUES ($1, DATE '2005-01-01', '{\"days_per_year\": 365}')",
+        "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base, \
+         award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
+         SELECT $1, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100000, 50000, 0, 0, 50000, '{}', $3 \
+         FROM employees WHERE tenant_id = $1",
         // T-0119 today tables: one alert about the employee and the owner's receipt of it.
         "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date) \
          SELECT $1, 'DOCUMENT_EXPIRING', 30, e.id, d.id, d.document_type, d.expiry_date \
