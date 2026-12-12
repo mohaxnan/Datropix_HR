@@ -23,6 +23,10 @@
   Lessons: typst 0.15 `PagedDocument` is in `typst_layout`; `typst-as-lib` pulls MPL (`option-ext`) → own World;
   utoipa 6 binary body = hand `PartialSchema` (KnownFormat::Binary); the shared target gets "invalid metadata" when
   the disk fills mid-write or another session builds with another toolchain → use a private target dir.
+  Fix round (QA B1–B4, orch instruction incl. 0023 + deny.toml edits): merged main, verification index now
+  UNIQUE (tenant_id, hash) + plain lookup index, door fails closed on >1 match, deny.toml +0BSD/BSD-2-Clause/CC0-1.0.
+  Lesson: catalog guard `id_problems` rejects ANY unique index on a tenant table without tenant_id — public
+  lookups need a plain index + per-tenant unique.
 - 2026-12-12 IN REVIEW: T-0124 custody + discipline (branch `task/T-0124-custody-discipline` from main ff3134c;
   worktree C:\dev\Datropix_HR-wt\backend-t0124). Crates `custody` (assets / assignments / clearance — EOS calls
   `custody::clearance::outstanding_of`) and `discipline` (rules / types / violations / decision job / payroll hold),

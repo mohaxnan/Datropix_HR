@@ -82,8 +82,11 @@ CREATE TABLE hr_letters (
 );
 CREATE INDEX hr_letters_employee ON hr_letters (tenant_id, employee_id, created_at);
 CREATE UNIQUE INDEX hr_letters_approval ON hr_letters (tenant_id, approval_request_id) WHERE approval_request_id IS NOT NULL;
--- Global: the public lookup has no tenant; a code identifies exactly one letter.
-CREATE UNIQUE INDEX hr_letters_verification ON hr_letters (verification_hash) WHERE verification_hash IS NOT NULL;
+-- Unique per tenant (catalog guard: every tenant-table unique key leads with tenant_id). The public lookup has
+-- no tenant, so a plain index serves the door; the door answers only when exactly one letter matches.
+CREATE UNIQUE INDEX hr_letters_verification ON hr_letters (tenant_id, verification_hash)
+    WHERE verification_hash IS NOT NULL;
+CREATE INDEX hr_letters_verification_lookup ON hr_letters (verification_hash) WHERE verification_hash IS NOT NULL;
 CREATE TRIGGER hr_letters_updated_at BEFORE UPDATE ON hr_letters FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 COMMENT ON TABLE hr_letters IS
     'Tenant-owned. HR letter requested by / for an employee; approval through approval_requests; issued PDF + verification hash (T-0123).';
@@ -152,15 +155,21 @@ GRANT SELECT (verification_hash, letter_type, issued_on, status) ON hr_letters T
 
 -- Public verification of a printed letter: the SHA-256 of the code (never the code itself). One row for an ISSUED
 -- (valid) or REVOKED (not valid) letter; no row for anything else (unknown, pending, rejected) — the caller answers
--- "not valid" without telling which.
+-- "not valid" without telling which. Codes are unique per tenant only; if two tenants ever held the same code
+-- (80 random bits, not expected) the door fails closed and answers no row.
 CREATE FUNCTION letters_verify(p_code_hash bytea)
 RETURNS TABLE (letter_type text, issued_on date, valid boolean)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $fn$
-    SELECT l.letter_type, l.issued_on, l.status = 'ISSUED'
-    FROM public.hr_letters AS l
-    WHERE l.verification_hash = p_code_hash AND l.status IN ('ISSUED', 'REVOKED');
+    WITH m AS (
+        SELECT l.letter_type, l.issued_on, l.status
+        FROM public.hr_letters AS l
+        WHERE l.verification_hash = p_code_hash
+    )
+    SELECT m.letter_type, m.issued_on, m.status = 'ISSUED'
+    FROM m
+    WHERE m.status IN ('ISSUED', 'REVOKED') AND (SELECT count(*) FROM m) = 1;
 $fn$;
 SELECT migration_assign_definer('letters_verify(bytea)', ARRAY['app_user']);
 
