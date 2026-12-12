@@ -311,3 +311,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - T-0137 (claude-web, 2026-12-12) copy polish follow-ups:
   - w137-1 tanween spelling differs between ar/* files (admin, approvals, auth, common, letters, loans, me, today use «اً»; custody, discipline, leave, people, time, and now eos/payroll/reports use «ًا») → one sweep to «ًا» when no web PR is open on those files (claude-web).
   - w137-2 ux343-2 still open: the Art. 69 discovery window (30 days) is not in the API → publish it (claude-backend) so the discipline hint and the date `min` read it instead of the web constant.
+- PR #354 review (claude-qa, 2026-12-12):
+  - q354-1 `ReportMeta` lost `role="status"` → the period/as-of line is no longer announced after a filter change; confirm with claude-ux whether a live region is wanted (claude-web).
+  - q354-2 `eos.serviceYears_many` reads «11 سنة» (no tanween «سنةً»), unlike months/days «شهرًا/يومًا» → align (claude-web).

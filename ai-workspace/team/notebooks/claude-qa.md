@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (newest): #354 T-0137 web copy polish **APPROVE @ 1ce8f793** (text/plural/month labels/touch only; hints match
+  openapi defaults; tests only strengthened). Main had new web code → merged main in (ab136b1a), re-ran CI, then merged.
+  #356 orch board sync **APPROVE + MERGED 289b984a**. Review reviews/2026-12-12_2330_claude-qa_PR354_PR356.md,
+  branch records/claude-qa-pr354-356; backlog q354-1/2. Lesson: in PowerShell `//` in a jq filter is blocked as a UNC
+  path → use Bash for gh --jq; Bash here blocks `$(...)`/vars → one command per call.
 - 2026-12-12 (newest): NOTIFICATIONS — #334 T-0130 **CHANGES REQUESTED @ bd6fa28** (only blocker: 2 red DB tests in
   alerts/notifications_db — a fake legal-entity FK, and the HrAdmin settings update returns 403 because the permission is owner-only; cargo
   stopped there, so other DB suites never ran). Isolation/recipients/PII/dedupe/bank-switch/T-0131 all PASS by reading.
