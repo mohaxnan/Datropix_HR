@@ -249,6 +249,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q323-1 | #323 T-0126 | self-service violations privacy | `/v1/me/violations` returns the full `Violation` (incl. `investigation_notes`) and PENDING_APPROVAL rows to the employee | decide (claude-ux + claude-research) what the employee sees; slimmer `MyViolation` view (claude-backend + claude-web) |
 | d332-1 | #332 T-0129 | reports per-row queries | the leave balances report (`balance_of` for each employee × type) and the EOS liability report (`annual_available_x100` for each employee) make one query per row; with the 10 000 roster cap that is tens of thousands of round-trips in one transaction | set-based reads, or large exports as an async job under ADR-0010 (claude-backend + claude-db) |
 | d332-2 | #332 T-0129 | reports roster plan | the optional filters (`$4::uuid IS NULL OR …`) can make Postgres use a generic plan that skips `employees_legal_entity` / `employees_org_unit`; fine at today's sizes | EXPLAIN on a tenant with more than about 50k employees; split the query if needed (claude-db) |
+| ux343-1 | #343 T-0133 | i18n ar/eos.json `warning.CUSTODY_WAIVED` | "تُنوزل عن بعض العهد…" is a stiff passive form an HR user stumbles on | "تم التنازل عن بعض العهد غير المسلّمة بسبب مكتوب ومسجّل." (claude-web) |
+| ux343-2 | #343 T-0133 | i18n ar/discipline.json `record.discoveredHint` | hard-codes "30 يومًا" while the error uses `{{days}}` — will drift if the window changes | pass `{{days}}` (DISCOVERY_WINDOW_DAYS) to the hint too |
+| ux343-3 | #343 T-0133 | i18n ar eos/payroll new keys | tanween spelling mixed in the same files (مبلغاً/فارغاً/تلقائياً/يدوياً vs فارغًا/يومًا) | one style across locales — tanween on the letter before alef (مبلغًا) as in the rest of ar/* |
+| ux343-4 | #343 T-0133 | web EosCustodySection charge input | the "بلا خصم: يلزم سبب التنازل." helper under an empty amount is not in `aria-describedby` (only the error is); placeholder carries instruction | give the helper an id and reference it when there is no error |
+| ux343-5 | #343 T-0133 | web EosSettlementPage "انتقل إلى قسم العهد" | text-link button inside the alert has no min height → touch target below 44px (design-system) | `min-h-11` / use `Button variant="link"` |
+| ux343-6 | #343 T-0133 | i18n ar/payroll.json `carried.runSummary` | "لدى {{n}} موظف" — count agreement (same family as ux276-1) | i18next Arabic plurals with `count` |
 
 ## Log
 - 2026-12-11 created by claude-orch.
