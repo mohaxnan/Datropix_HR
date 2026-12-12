@@ -98,11 +98,12 @@ describe('Record a violation', () => {
     await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(5));
     await user.selectOptions(within(dialog).getByLabelText(/^الموظف/), people.employees[0]!.id);
     await user.selectOptions(within(dialog).getByLabelText(/^المخالفة/), 'late_up_to_15_min');
-    // Two earlier lates within 180 days → the 3rd step: 10% of a 300 SAR day = 30 SAR.
-    expect(await within(dialog).findByText(/خصم 10٪ من أجر يوم/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/المرة الثالثة/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/سبقتها مخالفات مماثلة خلال 180 يومًا: 2/)).toBeInTheDocument();
-    expect(within(dialog).getByText('30.00')).toBeInTheDocument();
+    // Two earlier lates, but only the approved (notified) one counts (Labour Law Art. 68, T-0128)
+    // → the 2nd step: 5% of a 300 SAR day = 15 SAR.
+    expect(await within(dialog).findByText(/خصم 5٪ من أجر يوم/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/المرة الثانية/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/سبقتها مخالفات مماثلة خلال 180 يومًا: 1/)).toBeInTheDocument();
+    expect(within(dialog).getByText('15.00')).toBeInTheDocument();
     expect(within(dialog).getByText('300.00')).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'سجّل وأرسل للاعتماد' }));
@@ -111,7 +112,7 @@ describe('Record a violation', () => {
     await user.click(within(dialog).getByRole('button', { name: 'سجّل وأرسل للاعتماد' }));
     await waitFor(() => expect(db.violations).toHaveLength(4));
     const created = db.violations[3]!;
-    expect(created).toMatchObject({ occurrence: 3, prior_count: 2, deduction_amount: 3_000, status: 'PENDING_APPROVAL' });
+    expect(created).toMatchObject({ occurrence: 2, prior_count: 1, deduction_amount: 1_500, status: 'PENDING_APPROVAL' });
     expect(window.location.pathname).toBe(DISCIPLINE_PATHS.violation(created.id));
     expect(window.location.search).toBe('?new=1');
   });

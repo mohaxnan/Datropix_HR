@@ -29,14 +29,18 @@
     "deductionDays": "Deduction of {{days}} days' wage",
     "suspension": "Suspension for {{days}} days without pay",
     "DISMISSAL_WITH_AWARD": "Dismissal with the end-of-service award",
-    "DISMISSAL_WITHOUT_AWARD": "Dismissal without the end-of-service award"
+    "DISMISSAL_WITHOUT_AWARD": "Dismissal without the end-of-service award",
+    "WITHHOLD_RAISE": "Withholding or deferring the periodic raise for up to a year",
+    "DEFER_PROMOTION": "Deferring promotion for up to a year"
   },
   "penaltyKind": {
     "WRITTEN_WARNING": "Written warning",
     "DEDUCTION": "Wage deduction",
     "SUSPENSION": "Suspension without pay",
     "DISMISSAL_WITH_AWARD": "Dismissal with award",
-    "DISMISSAL_WITHOUT_AWARD": "Dismissal without award"
+    "DISMISSAL_WITHOUT_AWARD": "Dismissal without award",
+    "WITHHOLD_RAISE": "Withhold raise",
+    "DEFER_PROMOTION": "Defer promotion"
   },
   "occurrence": {
     "1": "1st time",

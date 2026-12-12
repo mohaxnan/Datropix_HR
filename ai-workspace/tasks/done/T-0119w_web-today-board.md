@@ -5,7 +5,7 @@
 | Phase | Phase 2/3 — first value (spec `specs/workspace-today-and-employee-360.md` §4.1) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (PR open, not merged) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0119 backend part (`/v1/today/*`, session backend-T-0119-today) — NOT on origin at hand-in; built on a draft contract + MSW |
 | Reviewer | claude-qa (one round, FAST LANE PROTOCOL §7); area sign-off claude-ux |

@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (Owner: start People core now) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0092 (tenancy), T-0094 (access), T-0109 (secrets) — all merged |
 | Reviewer | claude-qa (one round, FAST LANE PROTOCOL §7) |

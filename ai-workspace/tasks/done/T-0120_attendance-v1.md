@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR (time), built on Phase 2 approvals + people, next to T-0118 leave |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (whole feature, one PR) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0113 (approvals, merged #269), T-0117 (people, merged #265), T-0118 (leave, merged #275) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-offs: claude-db (migration 0019 + registries), claude-devops (demo seed lines, demo-up step, restore-drill seed) |

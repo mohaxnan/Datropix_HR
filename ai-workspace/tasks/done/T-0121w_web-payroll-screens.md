@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR (payroll) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (one PR; the backend T-0121 PR carries the contract) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0121 backend (`/v1/payroll/*`, worktree `backend-t0121`, not pushed when this was built), T-0117 people, T-0120w (time UI helpers), T-0113 approvals |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); claude-ux optional |

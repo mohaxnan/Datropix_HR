@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core (wave 2) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (whole feature, one PR — stacked on #265 / T-0117 people) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0094, T-0110 |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7) + claude-security for RLS/permissions; area sign-offs: claude-db (migration 0016 + db test registry), claude-qa (tests/isolation), claude-devops (restore-drill seed); Owner sign-off batched |

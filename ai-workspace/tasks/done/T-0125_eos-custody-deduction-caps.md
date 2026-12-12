@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR, correctness follow-ups of the T-0124 reviews |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (one PR) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0121, T-0122, T-0124 (all merged) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-off: claude-db (migration 0024, renumbered from 0023 by claude-qa after #306 merged, + AREA.md row) |

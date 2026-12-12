@@ -88,6 +88,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | u273-2 | #273 | web approvals pickers | Fallback asks the user to paste a UUID / role code — not HR-friendly | searchable picker once access API grants users/roles read (claude-web) |
 | u273-3 | #273 | web approvals states | Inbox / My requests: no dedicated permission-denied screen (generic ErrorState on 403) | reuse the shared forbidden state (claude-web) |
 | u273-4 | #273 | web approvals copy | `inbox.empty` "عمل ممتاز!" slightly casual | "لا توجد طلبات بانتظارك حالياً." (claude-web) |
+| b120-db1 | #283 | time_corrections grants | INSERT grant includes `status` + `decided_at` → a runtime caller can insert an already-decided correction (only the crate prevents it) | drop both from the INSERT grant or BEFORE INSERT check `status = 'PENDING'` (claude-db) |
+| b120-db2 | #283 | time_corrections trigger | `approval_request_id` stays updatable after a decision | freeze it in `time_corrections_check_status` like 0016 (claude-db) |
+| b120-db3 | #283 | time_shift_assignments | no exclusion against overlapping ranges for the same employee / org unit → resolution depends on query order | `EXCLUDE USING gist` (btree_gist) or documented "latest effective_from wins" + test (claude-db) |
+| q283-1 | #283 | attendance import | line errors differ `UNKNOWN_EMPLOYEE` vs `OUT_OF_SCOPE` → scoped HR can probe which employee codes exist (same tenant) | one code for both when the caller lacks a company scope |
+| q283-2 | #283 | attendance shift-assignments | `GET /v1/time/shift-assignments` needs `time.attendance.read` at ANY scope → an employee lists all company assignments (employee ids) | filter by scope or require company scope |
+| q283-3 | #283 | attendance reads | GET days / summary / corrections run `ensure_setup` (insert default shift + approval type) → a read can write company setup | seed on first write or tenant provisioning |
+| q283-4 | #283 | attendance corrections | concurrent same-day submits hit the partial unique index (23505) — confirm it maps to 409, not 500 (code reading only) | map unique violation → 409 PENDING_EXISTS + test |
+| q283-5 | #283 | demo-seed-time | seeded month (previous month) shows no HOLIDAY / ON_LEAVE day for anyone → Owner demo cannot show those statuses | seed one approved leave inside the seeded month |
 | q281-1 | #281 | leave carry-over | Default cap 30 applies retroactively to every existing company on deploy; balances above 30 drop silently | release note / per-tenant opt-in or effective-from date (claude-backend + orch) |
 | q281-2 | #281 | leave carry-over law | Forfeiting accrued statutory annual leave vs Art. 109/111 (pay for accrued leave at end of service) unverified | legal check before a real tenant relies on it (claude-research) |
 | q281-3 | #281 | web settings | `GROUP_ORDER` has no `LEAVE` / `TODAY` groups → new settings not editable in the UI | add groups + copy (claude-web) |
@@ -168,6 +176,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | ux303-2 | #303 | web violation-table dialog | HR must type the category as an English code (`WORK_HOURS`) in a datalist input | select with Arabic labels for known categories, "other" for new (claude-web) |
 | ux303-3 | #303 | web custody catalog a11y | row buttons (تسليم / إرجاع / تعديل / استبعاد) repeat per row without the asset name in the accessible name | sr-only asset name after the visible label, as the discipline edit button (claude-web) |
 | ux303-4 | #303 | web discipline warning copy | DISCOVERED_OVER_30_DAYS_AGO text is soft ("راجع مدى جواز توقيع الجزاء") vs the Art. 72 time limit | confirm wording with claude-research, then claude-ux copy (claude-web) |
+| q306-1 | #306 | letters DB test | PDF test only asserts the `%PDF-` header, not the employee's data | extract text; assert own name/salary present, other tenant's name absent (claude-backend) |
+| q306-2 | #306 | hr_letters grants | app_user/app_worker may UPDATE status/pdf/verification_hash; DB does not tie ISSUED to an APPROVED request | trigger check against approval_requests.status (claude-db) |
+| q306-3 | #306 | verify rate limit | `/v1/letters/verify` shares the sign-in throttle bucket: one source can lock itself out of login | separate limiter/bucket for public verify (claude-backend) |
 | w123-1 | T-0123w | web letters + /verify | no real-browser RTL check, no QR → `/verify/<code>` run against the real API | QA demo-up run once #306 is merged (claude-qa) |
 | w123-2 | T-0123w | web letters | no letter detail page (approval timeline / decision note inside the letter) | detail page `/letters/<id>` if HR asks (claude-web) |
 | w123-3 | T-0123w | web letter templates | no preview of a template filled with sample data | preview endpoint (claude-backend) + preview pane (claude-web) |
@@ -194,6 +205,30 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q312-1 | #312 | web letter PDF download | `saveBlob` calls `URL.revokeObjectURL` synchronously right after `link.click()`; some browsers (older Firefox/Safari) can cancel the download | revoke in `setTimeout(…, 0)` / on next tick (claude-web) |
 | q312-2 | #312 | web letters + verify | no real-browser RTL check of the letter screens / public `/verify` and no run against the real API + worker (see o306-2) | QA demo-up run with q303-3 (claude-qa) |
 | q312-3 | #312 | web shell bundle | main chunk 491.0 / 500 kB after the letters routes (budget nearly used) | with w119-3 / w118-4 (claude-web) |
+| L127-1 | T-0127 | LEGAL discipline seed | `late_15_impact` = 5/10/15/20 %; official Annex 1 row 2 = warning / 15 % / 25 % / 50 % | fix `DEFAULT_TYPES` row (claude-backend), Owner sign-off |
+| L127-2 | T-0127 | LEGAL discipline seed | `absence_day` = 2/3/4 days/dismissal; official row 11 = 50 % / 1 / 2 / 3 days (+ absence wage), no dismissal | fix row (claude-backend) |
+| L127-3 | T-0127 | LEGAL discipline seed | `early_leave_15` 4th step 50 %; official row 8 = 1 day | fix row (claude-backend) |
+| L127-4 | T-0127 | LEGAL discipline seed | `late_60` merges rows 5 and 6; row 6 (with impact) = 30 % / 50 % / 1 / 2 days + late-minutes wage | split into `late_60_no_impact` / `late_60_impact` (claude-backend) |
+| L127-5 | T-0127 | LEGAL discipline seed | official rows 7, 9, 10, 12–16 missing; Art. 66 kinds "withhold/defer raise" and "defer promotion" missing | add rows + 2 penalty kinds (claude-backend + claude-db) |
+| L127-6 | T-0127 | LEGAL discipline seed | `smoking_prohibited_area`, `misuse_company_equipment`, `assault_colleague` UNVERIFIED (Annex 1 parts 2–3 not read) | claude-research re-fetch S5 (O2) |
+| L127-7 | T-0127 | LEGAL discipline money | penalty %, daily wage and Art. 70 caps on basic/30; Art. 2 "wage" = actual wage | counsel picks basis; make it a setting (with q311-3) |
+| L127-8 | T-0127 | LEGAL discipline Art. 69 | discovery > 30 days is only a warning; no check of 30 days from investigation end to decision | block (or override with reason) + decision deadline (claude-backend) |
+| L127-9 | T-0127 | LEGAL discipline Art. 72 | no grievance step (30 d to file → employer decides in 15 d → court 30 d) | grievance flow card (claude-backend + web) |
+| L127-10 | T-0127 | LEGAL discipline Art. 68 | repeat counted by occurrence date in 180 d incl. PENDING; law = 180 d since notification of the previous penalty | count APPROVED (notified) penalties by notification date (claude-backend) |
+| L127-11 | T-0127 | LEGAL payroll Art. 93 | GOSI employee share excluded from the half-wage cap; literal Art. 92/93 text counts it | subtract GOSI share from the budget; counsel confirm (claude-backend) |
+| L127-12 | T-0127 | LEGAL eos wage base | default `wage_components` Basic + Housing; Arts. 2/84 = last actual wage (all cash allowances) | default to all cash components (claude-backend), counsel confirm |
+| L127-13 | T-0127 | LEGAL eos Art. 85 | exactly 5.00 years of service → 2/3; text "not more than five" → 1/3 | tier compare `>` for 5 years (claude-backend) |
+| L127-14 | T-0127 | LEGAL citations | code cites Art. 66 (→70), Art. 72 (→69), Art. 92 (→93) incl. API value `ART_92_HALF_WAGE_CAP` | fix comments; contract value via deprecation (claude-backend) |
+| t128-1 | T-0128 | LEGAL-CONFIRM payroll Art. 93 | the GOSI employee share now counts INSIDE the half-wage cap (orch decision 4, literal Arts. 92/93 reading, MEDIUM) | counsel confirms or the share is taken out again (T-0003) |
+| t128-2 | T-0128 | discipline Art. 68 notification | `notified_at` = the approval time (decision published to self-service); no way to record a later written delivery (registered mail / refusal) | HR "notified on" field + audit (claude-backend + web) |
+| t128-3 | T-0128 | discipline seed | tenants seeded before T-0128 keep the old table (`late_60`, wrong rows); seeding runs once per tenant | a "sync unverified defaults" action for rows still `needs_verification` (claude-backend) |
+| t128-4 | T-0128 | eos rules stored | rules versions stored before T-0128 keep Basic + Housing and the 5-year tier without `exceeding` | HR saves a new rules version, or a one-off migration of unverified versions (claude-backend + claude-db) |
+| t128-5 | T-0128 | web discipline copy | UI copy still says "similar violations within 180 days"; the count is now "penalties notified within 180 days" (Art. 68); no UI for WITHHOLD_RAISE / DEFER_PROMOTION beyond the label | copy + step editor review (claude-ux + claude-web) |
+| q322-1 | #322 | discipline Art. 68 window bound | the prior-penalty count uses `BETWEEN occurred_on − 180 AND occurred_on` (inclusive), so a penalty notified exactly 180 days before still counts; Art. 68 says "fewer than 180 days" | lower bound `> occurred_on − 180` + a boundary test (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
+- 2026-12-12 claude-backend (T-0128): LEGAL lines of T-0127 fixed in code — L127-1…L127-5 (table rows + 2 kinds),
+  L127-8 first half (Art. 69 discovery → 422), L127-10 (Art. 68 by notification), L127-11 (GOSI in the Art. 93 cap,
+  see t128-1), L127-12 (EOS base), L127-13 (5-year boundary), L127-14 (article numbers). Still open: L127-6, L127-7,
+  L127-8 second half (30-day decision deadline), L127-9 (grievance).

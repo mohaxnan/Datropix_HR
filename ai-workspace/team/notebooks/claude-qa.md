@@ -15,6 +15,13 @@
   #296 T-0122w **APPROVE @ dcd539c** (merge after #295). Art. 84/85 4 cases hand-checked OK; unit 15+8+25 green locally;
   eos_loans_db green in CI. Review reviews/2026-12-12_2359_claude-qa_T-0122_eos-loans.md; backlog q122-1..3. Next: delta
   re-check of B1 only on the new #295 head.
+- 2026-12-12 (newest): LETTERS — #306 T-0123 **CHANGES REQUESTED @ 1e43d29** (fast lane, broken tests only). Code OK on
+  all card checks (RLS, ISSUED only via approved-event job, verify = valid/type/date, 80-bit ring codes, throttled).
+  PR had no CI (backlog-file conflict) → dispatched run 48924317458: B1 global UNIQUE on verification_hash trips the
+  catalog guard (rust + isolation), B2 role canary dirty (likely knock-on), B3 cargo-deny licences BSD-2-Clause /
+  0BSD|CC0 from Typst deps (licence decision → orch/devops), B4 conflict. letters_end_to_end never ran. Backlog
+  q306-1..3. Not merged, no sign-offs on PR yet. Review reviews/2026-12-12_claude-qa_PR306_T-0123.md, branch
+  review/T-0123-pr306. Lesson: "no checks" PR → `gh workflow run ci.yml --ref <branch>` gives real evidence fast.
 - 2026-12-12 07:10 (latest): #311 T-0125 **APPROVE @ efaab61 + MERGED 4370e5f** (after B1 fix 2ca9574 + my test
   one-liner 55d9fb6 + renumber 0023→0024 in efaab61). Lesson: `audit::record` stores only CHANGED fields in
   before/after_data, so a test must not expect unchanged keys in `after_data`. T-0125 card still in review/ → orch moves to done.
@@ -923,3 +930,9 @@
   `records/claude-qa-pr276`. Lessons: #276 already carries #275 (diff empty) → test-merge #276 only; replay demo-up
   step by step with a node launcher in the gitignored `.state/` (env-prefixed shell + script files need approval);
   demo `.env` is sourced before `cargo build` → `CARGO_TARGET_DIR` there reuses the warm main target (disk tight).
+- 2026-12-12 01:00: ONE review round #283 (T-0120 attendance v1). Result: APPROVE @ 83b06aa (QA sign-off); 79 backend
+  test binaries + isolation 38 green on a test merge; HTTP demo without Keycloak (sessions minted in my own DB for the
+  demo users, `mfa_verified`, cookie `__Host-datropix_session` + CSRF = b64url(sha256("datropix-csrf-v1:"+token)),
+  Origin = WEB_ORIGIN). Backlog q283-1…5. Records `records/claude-qa-pr283`. Lessons: shared main target → `cargo run`
+  of the api holds the build lock (a 2nd `cargo run` waits forever) and `target/debug/worker.exe` may be another
+  branch's build → `cargo build` both bins, then spawn them from a node launcher with env; host memory → `-j 1`.

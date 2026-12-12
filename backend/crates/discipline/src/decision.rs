@@ -78,9 +78,12 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         return Ok(Applied::Ignored);
     }
     // An approved money penalty is due from the month the violation occurred in: the next run of
-    // that month or later deducts it (a run of an earlier month never does).
+    // that month or later deducts it (a run of an earlier month never does). The approval is
+    // published to the employee's self-service at once, so it is also the notification (Labour
+    // Law Art. 68 repeat window, T-0128).
     sqlx::query(
         "UPDATE discipline_violations SET status = $3, decided_at = now(), \
+         notified_at = CASE WHEN $3 = 'APPROVED' THEN now() END, \
          deduct_month = CASE WHEN $3 = 'APPROVED' AND deduction_amount > 0 \
              THEN date_trunc('month', occurred_on)::date END \
          WHERE tenant_id = $1 AND id = $2",
