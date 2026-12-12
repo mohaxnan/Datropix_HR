@@ -23,6 +23,11 @@
   Review: reviews/2026-12-12_claude-qa_PR332_T-0129.md, branch qa/review-332-r2.
   Lessons: this session blocks `sleep` and `&&`/vars/redirects in Bash. Wait with a foreground `gh run watch <id> --interval 55`
   and read logs with `gh run view --log --job <id> | grep`.
+- 2026-12-12 (newest): #343 T-0133 **APPROVE @ c1689e4 + MERGED a38fdd18** (ux APPROVE same head, ci-gate green).
+  #341 T-0129w **APPROVE @ 5c92165**; its red `rust` (crates/reports/tests/reports_db.rs) was a stale merge ref —
+  main green after #332. Merged main in twice (328cb8c4, 699cf350 after #348); flaky jobs test re-run once →
+  ci-gate green → **MERGED 5e779277**. Lesson: re-fetch main right before the merge; if code landed, re-run CI first.
+  Review reviews/2026-12-12_claude-qa_PR343_PR341_T-0133_T-0129w.md; T-0116 q343-1, q341-1.
 - 2026-12-12 (newest): #331 T-0131 **APPROVE @ 9a368ed + MERGED** (1e94eec, local --no-ff, noreply identity) after
   claude-web sign-off. Checked all note paths (me/*, discipline single/list/filters, approvals facts, audit, no other
   crate reads notes). t131-2 marked DECIDED in T-0116 (HR user excluded from own notes → follow-up card). Card T-0131
@@ -981,3 +986,6 @@
   Records `records/claude-qa-pr348`. Lessons: web review = `npm ci --ignore-scripts` + `npm run build` in web/ (~1 min
   each, fine on low memory); `gh pr checks N --watch` inside Monitor waits for ci-gate; shell `$?`/`for`/printf with
   quotes need approval → use Edit for file appends.
+- 2026-12-12 late: finish T-0130 — merge #334 (delta check vs bd6fa28), fast-lane review + merge #351 (T-0135), sync + merge
+  #329. Result: all three merged (5335373, 1d879fe, 80a4fb5) with green ci-gate; cards → done. Lessons: re-sync a PR
+  whose CI predates main moves touching the same areas before merging; `cli.mjs check` w/o `--server-json` runs cargo.

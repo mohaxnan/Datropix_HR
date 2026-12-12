@@ -18,6 +18,7 @@
     "./custody": "./src/custody.ts",
     "./discipline": "./src/discipline.ts",
     "./letters": "./src/letters.ts",
+    "./notifications": "./src/notifications.ts",
     "./me": "./src/me.ts",
     "./reports": "./src/reports.ts"
   },

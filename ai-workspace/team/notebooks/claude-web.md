@@ -328,6 +328,29 @@
 - Root `node_modules` has no typescript; typecheck needs a worktree with its own node_modules (e.g. web-t0113b).
 - Backlog rows w311-1, w311-2 added to T-0116.
 
+## 18. 2026-12-12 — T-0130w notifications screens (IN REVIEW, branch `task/T-0130w-web-notifications`)
+- Branch = origin/main + merge of `task/T-0130-notifications-alerts` (contract 9850fc8). Worktree
+  `.claude/worktrees/web-t0130`; node_modules borrowed by `mv` from `web-t0113b` + `npm install --prefer-offline
+  --ignore-scripts` (then `git checkout -- package-lock.json`). MOVE IT BACK at the end.
+- Module `notifications`: NotificationBell (shell: button + `useUnreadCount` poller only), NotificationsDropdown
+  (lazy chunk), NotificationsPage `/notifications`, AlertSettingsPage `/admin/alerts`, model (links, sentence keys,
+  settings validation), MSW `mocks/notificationsHandlers.ts`. Profile accepts `?tab=`.
+- ARABIC PLURALS now supported: i18next `_zero/_one/_two/_few/_many/_other` keys (en `_one/_other`) with `count`;
+  the i18n test folds suffixes and requires the full set per language → backlog items ux276-1 / w119-1 / ux303-1 /
+  q285-2 can now be fixed with this pattern.
+- Bundle: shell 495.5 kB after the bell (+0.9). Keep shell additions to tiny components; strings in lazy namespaces.
+- Lessons: a Radix modal menu hides the rest of the page from the a11y tree → close it (Escape) before querying
+  the trigger; `getByLabelText(/x 1/)` also matches an `aria-label` "remove x 1" → anchor with `^`. Under machine load
+  the full web suite times out at the default 5 s in unrelated modules; rerun with `--testTimeout=30000`.
+- Contract gap: no per-alert on/off in `AlertSettings` → issue 2026-12-12_1900 (proposal `disabled_kinds`).
+- Round 2: merged main + backend bd6fa28; links by recipient (own-user kinds → `/me/*`, `…/mine`); switches for
+  `disabled_kinds`; bell hidden on 403. Area sign-offs: #331 APPROVE @ 9a368ed, #334 APPROVE @ bd6fa28 (rust red).
+- Lessons: after a textual merge of `schema.d.ts` ALWAYS run `contracts/tools generate` — ordering drift otherwise.
+  Verify a PR's client = generated: `git show pr:contracts/openapi.yaml > contracts/openapi.yaml`, generate, diff,
+  `git checkout HEAD -- contracts packages/api-client`. Shell bundle 499.3/500 kB: NO headroom left.
+  routing.test fails locally on pure main too (machine load) — control-run against main before "fixing" it.
+  node_modules borrowed by `mv` from web-t0113b (root only); move back at the end.
+
 ## 16. 2026-12-12 — T-0126w employee self-service (IN REVIEW, branch `task/T-0126-web-ess`, off main e16127a)
 - Module `me`: `/me` home (one `GET /v1/me/summary`, null section = hidden card), `/me/payslips` (PDF per row,
   `?language=AR|EN`), `/me/violations` (reuses the exported discipline `ViolationsTable`). `lib/selfService.ts`:

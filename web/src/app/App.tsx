@@ -114,6 +114,12 @@ const LetterTemplatesPage = lazy(() =>
 const VerifyLetterPage = lazy(() =>
   import('@/modules/letters/VerifyLetterPage').then((module) => ({ default: module.VerifyLetterPage })),
 );
+const NotificationsPage = lazy(() =>
+  import('@/modules/notifications/NotificationsPage').then((module) => ({ default: module.NotificationsPage })),
+);
+const AlertSettingsPage = lazy(() =>
+  import('@/modules/notifications/AlertSettingsPage').then((module) => ({ default: module.AlertSettingsPage })),
+);
 const MyHomePage = lazy(() => import('@/modules/me/MyHomePage').then((module) => ({ default: module.MyHomePage })));
 const MyPayslipsPage = lazy(() =>
   import('@/modules/me/MyPayslipsPage').then((module) => ({ default: module.MyPayslipsPage })),
@@ -187,6 +193,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/letters/mine': MyLettersPage,
   '/letters/manage': LettersPage,
   '/admin/letter-templates': LetterTemplatesPage,
+  '/notifications': NotificationsPage,
+  '/admin/alerts': AlertSettingsPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */

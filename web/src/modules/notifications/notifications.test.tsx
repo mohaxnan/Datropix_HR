@@ -1,0 +1,467 @@
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createI18n } from '@/app/i18n';
+import { AppProviders } from '@/app/providers';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import {
+  type NotificationsDb,
+  createNotificationsDb,
+  createNotificationsHandlers,
+  notificationId,
+  sampleNotifications,
+} from '@/mocks/notificationsHandlers';
+import { initialTab } from '@/modules/people/EmployeeProfilePage';
+import { renderScreen } from '@/test/fakeApi';
+import { AlertSettingsPage } from './AlertSettingsPage';
+import { NotificationBell, badgeText } from './NotificationBell';
+import { NotificationsPage } from './NotificationsPage';
+import type { Notification } from './notificationsApi';
+import { draftFrom, notificationHref, parseSettings, sentenceKey, serverErrors } from './notificationsModel';
+import { UNREAD_POLL_MS, useUnreadCount } from './useUnreadCount';
+
+vi.setConfig({ testTimeout: 20_000 });
+
+function mockApi(db: NotificationsDb = createNotificationsDb(), extra: RequestHandler[] = []) {
+  const seen: string[] = [];
+  const spy = http.all('*', ({ request }) => {
+    seen.push(`${request.method} ${new URL(request.url).pathname}${new URL(request.url).search}`);
+  });
+  const client = createMockApiClient([spy, ...extra, ...createNotificationsHandlers(db)]);
+  return { client, db, seen };
+}
+
+type Over = Omit<Partial<Notification>, 'params'> & { params?: Partial<Notification['params']> };
+const base = sampleNotifications()[0]!;
+function notification(over: Over): Notification {
+  return { ...base, ...over, params: { ...base.params, ...(over.params ?? {}) } };
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/notifications');
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('notification model', () => {
+  it('links each entity to its screen', () => {
+    const employee = base.employee!.id;
+    const href = (over: Over, managesCustody = false) =>
+      notificationHref(notification(over), { managesCustody });
+    expect(href({ entity_type: 'APPROVAL_REQUEST', entity_id: 'r1' })).toBe('/requests/r1');
+    expect(href({ entity_type: 'HR_LETTER' })).toBe('/letters/mine');
+    // Sent to the employee's own user: his own pages, never the HR screens (payroll / discipline).
+    expect(href({ kind: 'PAYSLIP_AVAILABLE', entity_type: 'PAYSLIP', params: { run_id: 'run1' } }, true)).toBe('/me/payslips');
+    expect(href({ kind: 'PAYSLIP_AVAILABLE', entity_type: 'PAYSLIP', employee: null })).toBe('/me/payslips');
+    expect(href({ kind: 'VIOLATION_DECIDED', entity_type: 'VIOLATION', entity_id: 'v1' }, true)).toBe('/me/violations');
+    expect(href({ kind: 'LETTER_READY', entity_type: 'HR_LETTER' }, true)).toBe('/letters/mine');
+    // Sent to HR: the HR screens.
+    expect(href({ kind: 'BANK_ACCOUNT_CHANGED', entity_type: 'EMPLOYEE', entity_id: 'x1' })).toBe('/people/employees/x1');
+    expect(href({ kind: 'CUSTODY_ASSIGNED', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe('/custody/mine');
+    expect(href({ kind: 'CUSTODY_UNACKNOWLEDGED', entity_type: 'CUSTODY_ASSIGNMENT' })).toBe('/custody/mine');
+    expect(href({ kind: 'CUSTODY_UNACKNOWLEDGED', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe(
+      `/people/employees/${employee}?tab=custody`,
+    );
+    expect(href({ entity_type: 'VIOLATION', entity_id: 'v1' })).toBe('/discipline/violations/v1');
+    expect(href({ entity_type: 'EMPLOYEE', entity_id: 'x1' })).toBe('/people/employees/x1');
+    expect(href({ entity_type: 'IDENTITY_DOCUMENT' })).toBe(`/people/employees/${employee}?tab=documents`);
+    expect(href({ entity_type: 'CONTRACT' })).toBe(`/people/employees/${employee}?tab=contract`);
+    expect(href({ entity_type: 'CONTRACT', employee: null })).toBeNull();
+    expect(href({ entity_type: 'SOMETHING_NEW' as Notification['entity_type'] })).toBeNull();
+  });
+
+  it('picks the sentence: today vs within N days, violation decision, unknown kind', () => {
+    expect(sentenceKey(notification({ kind: 'CONTRACT_ENDING', params: { threshold_days: 0 } }))).toEqual({
+      key: 'kind.CONTRACT_ENDING_TODAY',
+    });
+    expect(sentenceKey(notification({ kind: 'CONTRACT_ENDING', params: { threshold_days: 30 } }))).toEqual({
+      key: 'kind.CONTRACT_ENDING',
+      counted: { key: 'within', count: 30 },
+    });
+    expect(sentenceKey(notification({ kind: 'VIOLATION_DECIDED', params: { decision: 'REJECTED' } })).key).toBe(
+      'kind.VIOLATION_DECIDED_REJECTED',
+    );
+    expect(sentenceKey(notification({ kind: 'VIOLATION_DECIDED', params: { decision: 'ODD' } })).key).toBe(
+      'kind.VIOLATION_DECIDED',
+    );
+    expect(sentenceKey(notification({ kind: 'BRAND_NEW' as Notification['kind'] })).key).toBe('kind.UNKNOWN');
+  });
+
+  it('validates settings like the server and sends lead days largest first', () => {
+    expect(
+      parseSettings({
+        leadDays: ['7', '٣٠', '60'],
+        custodyAckDays: '3',
+        approvalPendingDays: '5',
+        disabledKinds: ['PROBATION_ENDING', 'DOCUMENT_EXPIRING'],
+      }),
+    ).toEqual({
+      ok: true,
+      body: {
+        lead_days: [60, 30, 7],
+        custody_ack_days: 3,
+        approval_pending_days: 5,
+        disabled_kinds: ['DOCUMENT_EXPIRING', 'PROBATION_ENDING'],
+      },
+    });
+    const bad = parseSettings({ leadDays: ['7', '7', '400', ''], custodyAckDays: '91', approvalPendingDays: '2.5', disabledKinds: [] });
+    expect(bad.ok).toBe(false);
+    if (bad.ok) return;
+    expect(bad.errors.leadDays).toEqual([
+      null,
+      { code: 'duplicate' },
+      { code: 'range', min: 1, max: 365 },
+      { code: 'required' },
+    ]);
+    expect(bad.errors.custodyAckDays).toEqual({ code: 'range', min: 1, max: 90 });
+    expect(bad.errors.approvalPendingDays).toEqual({ code: 'range', min: 1, max: 90 });
+    const six = parseSettings({ leadDays: ['1', '2', '3', '4', '5', '6'], custodyAckDays: '3', approvalPendingDays: '3', disabledKinds: [] });
+    expect(six.ok ? null : six.errors.leadDaysList).toEqual({ code: 'count' });
+    expect(
+      serverErrors([{ field: 'lead_days[1]', code: 'DUPLICATE' }], {
+        leadDays: ['1', '1'],
+        custodyAckDays: '',
+        approvalPendingDays: '',
+        disabledKinds: [],
+      })?.leadDays[1],
+    ).toEqual({ code: 'duplicate' });
+    expect(
+      serverErrors([{ field: 'other', code: 'X' }], { leadDays: [], custodyAckDays: '', approvalPendingDays: '', disabledKinds: [] }),
+    ).toBeNull();
+  });
+
+  it('reads disabled kinds leniently: omitted = none off, unknown or always-on kinds dropped', () => {
+    const settings = { lead_days: [30], custody_ack_days: 3, approval_pending_days: 3 };
+    expect(draftFrom(settings).disabledKinds).toEqual([]);
+    expect(
+      draftFrom({ ...settings, disabled_kinds: ['CONTRACT_ENDING', 'BANK_ACCOUNT_CHANGED', 'NEW_KIND' as Notification['kind']] })
+        .disabledKinds,
+    ).toEqual(['CONTRACT_ENDING']);
+  });
+
+  it('opens the profile tab named in the URL', () => {
+    expect(initialTab('?tab=documents')).toBe('documents');
+    expect(initialTab('?tab=contract')).toBe('contract');
+    expect(initialTab('?tab=nope')).toBe('personal');
+    expect(initialTab('')).toBe('personal');
+  });
+
+  it('caps the badge at 9+', () => {
+    expect(badgeText(3)).toBe('3');
+    expect(badgeText(12)).toBe('9+');
+  });
+});
+
+describe('/notifications', () => {
+  it('lists unread first with Arabic sentences and links, marks one read, then all read', async () => {
+    const { client, db, seen } = mockApi();
+    const changed = vi.fn();
+    window.addEventListener('datropix:notifications-changed', changed);
+    const { user } = renderScreen(<NotificationsPage />, { client, permissions: grantedPermissions([]) });
+    expect(await screen.findByRole('heading', { level: 1, name: 'الإشعارات' })).toBeInTheDocument();
+    const list = await screen.findByRole('list', { name: 'قائمة الإشعارات' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(7);
+    expect(rows[0]).toHaveTextContent('طلب الإجازة لـموظف تجريبي بانتظار قرارك.');
+    expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', `/requests/${db.items[0]!.entity_id}`);
+    expect(screen.getByRole('link', { name: /تنتهي صلاحية الإقامة لـموظف تجريبي خلال 30 يومًا/ })).toHaveAttribute(
+      'href',
+      `/people/employees/${db.items[0]!.employee!.id}?tab=documents`,
+    );
+    expect(screen.getByText(/ينتهي عقد موظف تجريبي خلال 7 أيام/)).toBeInTheDocument();
+    expect(screen.getByText(/قسيمة راتب شهر نوفمبر 2026 متاحة الآن/)).toBeInTheDocument();
+    expect(screen.getByText(/لم يُؤكَّد استلام عهدة موظف تجريبي منذ 3 أيام/)).toBeInTheDocument();
+    expect(screen.getByText('تم اعتماد الجزاء في مخالفة موظف تجريبي.')).toBeInTheDocument();
+    expect(seen).toContain('GET /v1/me/notifications?limit=25');
+
+    await user.click(within(rows[0]!).getByRole('button', { name: /^تعليم كمقروء: طلب الإجازة/ }));
+    await waitFor(() => expect(db.items[0]!.read).toBe(true));
+    expect(within(rows[0]!).queryByRole('button', { name: /تعليم كمقروء/ })).toBeNull();
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'تعليم الكل كمقروء' }));
+    await waitFor(() => expect(db.items.every((item) => item.read)).toBe(true));
+    expect(screen.queryByRole('button', { name: 'تعليم الكل كمقروء' })).toBeNull();
+    expect(await screen.findByText('تم تعليم كل الإشعارات كمقروءة.')).toBeInTheDocument();
+    window.removeEventListener('datropix:notifications-changed', changed);
+  });
+
+  it('uses every Arabic plural form for the days', async () => {
+    const days = [1, 2, 3, 11, 100];
+    const db = createNotificationsDb(
+      days.map((threshold, index) =>
+        notification({
+          id: notificationId(100 + index),
+          kind: 'PROBATION_ENDING',
+          entity_type: 'EMPLOYEE',
+          params: { due_date: '2027-01-01', threshold_days: threshold },
+        }),
+      ),
+    );
+    const { client } = mockApi(db);
+    renderScreen(<NotificationsPage />, { client });
+    await screen.findByRole('list', { name: 'قائمة الإشعارات' });
+    for (const phrase of ['خلال يوم واحد', 'خلال يومين', 'خلال 3 أيام', 'خلال 11 يومًا', 'خلال 100 يوم']) {
+      expect(screen.getByText(new RegExp(`تنتهي فترة تجربة موظف تجريبي ${phrase} \\(`))).toBeInTheDocument();
+    }
+  });
+
+  it('writes English sentences with English plurals', async () => {
+    const { client } = mockApi();
+    renderScreen(<NotificationsPage />, { client, locale: 'en' });
+    expect(await screen.findByText(/Test Employee's Iqama expires in 30 days/)).toBeInTheDocument();
+    expect(screen.getByText(/The leave request for Test Employee is waiting for your decision\./)).toBeInTheDocument();
+    expect(screen.getByText(/The payslip for November 2026 is available\./)).toBeInTheDocument();
+  });
+
+  it('shows a generic sentence for an unknown kind and a missing employee, never a crash', async () => {
+    const db = createNotificationsDb([
+      notification({ kind: 'SOMETHING_NEW' as Notification['kind'], entity_type: 'SOMETHING' as Notification['entity_type'] }),
+      notification({ id: notificationId(2), kind: 'BANK_ACCOUNT_CHANGED', entity_type: 'EMPLOYEE', employee: null }),
+      notification({ id: notificationId(3), kind: 'APPROVAL_WAITING', params: { request_type_code: 'custom_thing' } }),
+    ]);
+    const { client } = mockApi(db);
+    renderScreen(<NotificationsPage />, { client });
+    expect(await screen.findByText('لديك إشعار جديد.')).toBeInTheDocument();
+    expect(screen.getByText('تم تغيير الحساب البنكي (الآيبان) لـموظف غير معروف.')).toBeInTheDocument();
+    expect(screen.getByText('طلب لـموظف تجريبي بانتظار قرارك.')).toBeInTheDocument();
+  });
+
+  it('pages with "show more" and filters unread in the URL', async () => {
+    const many = Array.from({ length: 30 }, (_, index) =>
+      notification({ id: notificationId(200 + index), read: index >= 28 }),
+    );
+    const { client, seen } = mockApi(createNotificationsDb(many));
+    const { user } = renderScreen(<NotificationsPage />, { client });
+    const list = await screen.findByRole('list', { name: 'قائمة الإشعارات' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(25);
+    await user.click(screen.getByRole('button', { name: 'عرض المزيد' }));
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(30));
+    expect(seen).toContain('GET /v1/me/notifications?limit=25&cursor=25');
+    expect(screen.queryByRole('button', { name: 'عرض المزيد' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'غير المقروءة' }));
+    expect(window.location.search).toBe('?unread=1');
+    await waitFor(() => expect(seen).toContain('GET /v1/me/notifications?limit=25&unread_only=true'));
+    expect(screen.getByRole('button', { name: 'غير المقروءة' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('has designed empty and error states', async () => {
+    const { client } = mockApi(createNotificationsDb([]));
+    renderScreen(<NotificationsPage />, { client });
+    expect(await screen.findByText('لا توجد إشعارات')).toBeInTheDocument();
+
+    const failing = mockApi(createNotificationsDb(), [
+      http.get('*/v1/me/notifications', () =>
+        HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'req-1', details: [] } }, { status: 500 }),
+      ),
+    ]);
+    renderScreen(<NotificationsPage />, { client: failing.client });
+    expect(await screen.findByRole('button', { name: /إعادة المحاولة/ })).toBeInTheDocument();
+  });
+});
+
+describe('bell', () => {
+  function hidden(value: boolean) {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  afterEach(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+  });
+
+  it('shows the unread count and the latest items; choosing one marks it read and opens it', async () => {
+    const { client, db } = mockApi();
+    window.history.replaceState(null, '', '/');
+    const { user } = renderScreen(<NotificationBell />, { client });
+    const bell = await screen.findByRole('button', { name: 'الإشعارات، غير المقروءة: 4' });
+    expect(bell).toHaveTextContent('4');
+    await user.click(bell);
+    const menu = await screen.findByRole('menu');
+    expect(await within(menu).findByText('آخر الإشعارات')).toBeInTheDocument();
+    const first = await within(menu).findByRole('menuitem', { name: /طلب الإجازة لـموظف تجريبي بانتظار قرارك/ });
+    await user.click(first);
+    await waitFor(() => expect(db.items[0]!.read).toBe(true));
+    expect(window.location.pathname).toBe(`/requests/${db.items[0]!.entity_id}`);
+    expect(await screen.findByRole('button', { name: 'الإشعارات، غير المقروءة: 3' })).toBeInTheDocument();
+  });
+
+  it('marks all read from the menu and links to the full page', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<NotificationBell />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Notifications, unread: 4' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Mark all as read' }));
+    await waitFor(() => expect(db.items.every((item) => item.read)).toBe(true));
+    expect(screen.getByRole('menuitem', { name: 'View all notifications' })).toHaveAttribute('href', '/notifications');
+    expect(screen.queryByRole('menuitem', { name: 'Mark all as read' })).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument();
+  });
+
+  it('polls every minute while visible, pauses while hidden, stops on 403', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { client, seen } = mockApi();
+    const i18n = createI18n();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <AppProviders i18n={i18n} apiClient={client}>
+        {children}
+      </AppProviders>
+    );
+    const count = () => seen.filter((line) => line.includes('unread-count')).length;
+    const { result, unmount } = renderHook(() => useUnreadCount(), { wrapper });
+    await waitFor(() => expect(result.current).toBe(4));
+    expect(count()).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(UNREAD_POLL_MS));
+    expect(count()).toBe(2);
+
+    act(() => hidden(true));
+    await act(() => vi.advanceTimersByTimeAsync(UNREAD_POLL_MS * 3));
+    expect(count()).toBe(2);
+    act(() => hidden(false));
+    await waitFor(() => expect(count()).toBe(3));
+    unmount();
+
+    const denied = mockApi(createNotificationsDb(), [
+      http.get('*/v1/me/notifications/unread-count', () =>
+        HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 }),
+      ),
+    ]);
+    const deniedWrapper = ({ children }: { children: ReactNode }) => (
+      <AppProviders i18n={i18n} apiClient={denied.client}>
+        {children}
+      </AppProviders>
+    );
+    const deniedCount = () => denied.seen.filter((line) => line.includes('unread-count')).length;
+    const second = renderHook(() => useUnreadCount(), { wrapper: deniedWrapper });
+    await waitFor(() => expect(deniedCount()).toBe(1));
+    await act(() => vi.advanceTimersByTimeAsync(UNREAD_POLL_MS * 5));
+    expect(deniedCount()).toBe(1);
+    expect(second.result.current).toBe('forbidden');
+    second.unmount();
+  });
+
+  it('hides the bell when the user may not read his notifications (403)', async () => {
+    const { client } = mockApi(createNotificationsDb(), [
+      http.get('*/v1/me/notifications/unread-count', () =>
+        HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 }),
+      ),
+    ]);
+    renderScreen(<NotificationBell />, { client });
+    // Shown while the count is unknown, gone once the server answers 403.
+    expect(screen.getByRole('button', { name: 'الإشعارات' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'الإشعارات' })).toBeNull());
+  });
+});
+
+describe('alert settings', () => {
+  const HR = grantedPermissions([PERMISSION.settingsRead, PERMISSION.settingsUpdate]);
+
+  it('is denied without the settings permission (no call made)', async () => {
+    const { client, seen } = mockApi();
+    renderScreen(<AlertSettingsPage />, { client, permissions: grantedPermissions([]) });
+    expect(await screen.findByRole('heading', { level: 1, name: 'إعدادات التنبيهات' })).toBeInTheDocument();
+    expect(screen.getByText("لا تملك صلاحية لعرض هذه الصفحة")).toBeInTheDocument();
+    expect(seen.filter((line) => line.includes('/v1/alerts/settings'))).toHaveLength(0);
+  });
+
+  it('is read-only with read permission alone', async () => {
+    const { client } = mockApi();
+    renderScreen(<AlertSettingsPage />, { client, permissions: grantedPermissions([PERMISSION.settingsRead]) });
+    // HR reads; only platform.settings.update (the owner) changes: no Save that would end in a 403.
+    expect(await screen.findByText('لديك صلاحية العرض فقط؛ يغيّر هذه الإعدادات مالك الشركة.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^عدد الأيام رقم 1/)).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'قرب نهاية العقود' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'حفظ الإعدادات' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'إضافة موعد تنبيه' })).toBeNull();
+  });
+
+  it('validates, then saves lead days and waits', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<AlertSettingsPage />, { client, permissions: HR });
+    const first = await screen.findByLabelText(/^عدد الأيام رقم 1/);
+    expect(first).toHaveValue('60');
+    // With platform.settings.update (owner): editable, no read-only line.
+    expect(first).toBeEnabled();
+    expect(screen.queryByText(/مالك الشركة/)).toBeNull();
+    await user.clear(screen.getByLabelText(/^عدد الأيام رقم 2/));
+    await user.type(screen.getByLabelText(/^عدد الأيام رقم 2/), '60');
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    expect(await screen.findByText('هذه القيمة مكرّرة.')).toBeInTheDocument();
+    expect(db.settings.lead_days).toEqual([60, 30, 7]);
+
+    await user.clear(screen.getByLabelText(/^عدد الأيام رقم 2/));
+    await user.type(screen.getByLabelText(/^عدد الأيام رقم 2/), '14');
+    await user.click(screen.getByRole('button', { name: 'إضافة موعد تنبيه' }));
+    await user.type(screen.getByLabelText(/^عدد الأيام رقم 4/), '90');
+    await user.click(screen.getByRole('button', { name: 'حذف عدد الأيام رقم 3' }));
+    const custody = screen.getByLabelText(/تنبيه العهدة غير المؤكَّدة/);
+    await user.clear(custody);
+    await user.type(custody, '5');
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    expect(await screen.findByText('تم حفظ إعدادات التنبيهات.')).toBeInTheDocument();
+    expect(db.settings).toEqual({ lead_days: [90, 60, 14], custody_ack_days: 5, approval_pending_days: 3, disabled_kinds: [] });
+    expect(screen.getByLabelText(/^عدد الأيام رقم 1/)).toHaveValue('90');
+  });
+
+  it('switches daily-scan alerts off and on; the bank-account alert stays on with its reason', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<AlertSettingsPage />, { client, permissions: HR });
+    const contract = await screen.findByRole('switch', { name: 'قرب نهاية العقود' });
+    expect(contract).toBeChecked();
+    expect(screen.getAllByRole('switch')).toHaveLength(6);
+    const bank = screen.getByRole('switch', { name: 'تغيير الحساب البنكي لموظف' });
+    expect(bank).toBeChecked();
+    expect(bank).toBeDisabled();
+    expect(bank).toHaveAccessibleDescription(/مفعّل دائمًا/);
+
+    await user.click(contract);
+    await user.click(screen.getByRole('switch', { name: 'طلبات تأخر اعتمادها' }));
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    expect(await screen.findByText('تم حفظ إعدادات التنبيهات.')).toBeInTheDocument();
+    expect(db.settings.disabled_kinds).toEqual(['CONTRACT_ENDING', 'APPROVAL_PENDING_LONG']);
+    expect(screen.getByRole('switch', { name: 'قرب نهاية العقود' })).not.toBeChecked();
+
+    // Back on: an empty list is sent, so the change is saved.
+    await user.click(screen.getByRole('switch', { name: 'قرب نهاية العقود' }));
+    await user.click(screen.getByRole('switch', { name: 'طلبات تأخر اعتمادها' }));
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await waitFor(() => expect(db.settings.disabled_kinds).toEqual([]));
+  });
+
+  it('read-only users see the switches disabled', async () => {
+    const db = createNotificationsDb();
+    db.settings = { ...db.settings, disabled_kinds: ['DOCUMENT_EXPIRING'] };
+    const { client } = mockApi(db);
+    renderScreen(<AlertSettingsPage />, { client, permissions: grantedPermissions([PERMISSION.settingsRead]) });
+    const documents = await screen.findByRole('switch', { name: 'قرب انتهاء المستندات' });
+    expect(documents).not.toBeChecked();
+    expect(documents).toBeDisabled();
+  });
+
+  it('shows the server field errors', async () => {
+    const { client } = mockApi(createNotificationsDb(), [
+      http.put('*/v1/alerts/settings', () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'VALIDATION_FAILED',
+              message: 'x',
+              request_id: null,
+              details: [{ field: 'approval_pending_days', code: 'OUT_OF_RANGE' }],
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    ]);
+    const { user } = renderScreen(<AlertSettingsPage />, { client, permissions: HR, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Enter a whole number from 1 to 90.')).toBeInTheDocument();
+  });
+});

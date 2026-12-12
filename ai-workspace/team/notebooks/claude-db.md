@@ -11,6 +11,11 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12: **T-0135** (P1) → REVIEW: migration `0029_platform_permissions.sql` (8 `platform.*` codes that were in
+  no migration → `sync_system_roles` failed on migrations-only DBs) + guard `bins/api/tests/permission_catalog.rs`
+  (registry == migrated catalog both ways, full row; + sync test). 0028 = PR #334 → merge #334 first; gapless
+  check red on my PR until then. Lesson: `seed_catalog` in test fixtures hides missing catalog rows — the guard
+  never calls it.
 - Built (T-0009, **merged to main as PR #1**; review follow-up PR #3 also merged):
   - `infra/docker/docker-compose.yml`: postgres:17.6-alpine on 127.0.0.1:55432, init creates roles + db `datropix`.
   - `backend/crates/db/bootstrap/roles.sql`: the 4 roles (run once per server by an admin).

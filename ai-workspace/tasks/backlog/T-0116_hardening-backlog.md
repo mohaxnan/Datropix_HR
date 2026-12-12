@@ -270,6 +270,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b339-2 | #339 T-0132 | demo payroll_officer role | the custom role + its grants are written by raw SQL in `api::demo::seed_roles`, not through an access service → no access-change audit row for that role | create/align it through an access roles function with `AccessChangeLog` (claude-backend) |
 | b339-3 | #339 T-0132 | demo-seed-payroll-lock | a REVIEWED run whose approval ended REJECTED/CANCELLED waits the full deadline and reports "worker not applying" | fail fast with a distinct message when the request is terminal but not APPROVED (claude-backend) |
 | u329-5 | #329 T-0130w | bell top-bar reflow | one more icon in the top bar (date + API status + bell + language + account); not checked at 320 CSS px (code-reading review only) | check 1.4.10 reflow at 320 px; hide TodayDate under `sm` if it wraps (claude-web / claude-qa) |
+| q343-1 | #343 T-0133 | web discipline Art. 69 early check | the client-side 30-day check uses the browser's civil "today"; near midnight it can differ by a day from the server (server still decides, 422 mapped) | use the tenant time zone for `today` if users report it (claude-web) |
+| q341-2 | CI (seen on #341) | flaky test `jobs/tests/kill_recovery.rs:428` `qa5_retry_and_backoff_boundaries` | "attempt 1: backoff 23.997816 s" — the DB clock vs. the test clock differs by a few ms at the lower bound; failed once on run 48996079497, green on re-run | fix in #334 @ 98dbc65 (claude-orch) |
+| q341-1 | #341 T-0129w | web reports nav | the "Reports" nav link is shown to every user; one with no report permission lands on the empty/denied catalog | hide the link when `GET /v1/reports` is empty / no report permission (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
