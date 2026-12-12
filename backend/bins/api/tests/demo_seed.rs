@@ -1,17 +1,22 @@
-//! T-0132: the local demo stays complete. Against the REAL permission catalog (every migration,
-//! nothing seeded by the test), the demo's role plan (`api::demo`) must give every catalog code to
-//! at least one demo user, so no screen of the demo answers 403 to everybody. A new module that
-//! adds codes to the catalog without registering them fails here. Synthetic data only.
+//! T-0132: the local demo stays complete. Against the real permission catalog (every migration,
+//! plus the registry's own rows exactly as infra/docker/demo/seed.sql adds the platform codes that
+//! no migration holds), the demo's role plan (`api::demo`) must give every catalog code to at least
+//! one demo user, so no screen of the demo answers 403 to everybody. A module that adds codes to
+//! the catalog without registering them fails here. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use access::testing::member;
+use access::testing::{member, seed_catalog};
 use api::demo::{DEMO_USERS, PAYROLL_OFFICER_ROLE};
+use api::routes::PERMISSION_REGISTRY;
 use db::testing::TestDb;
 use kernel::{TenantContext, TenantId};
 
 #[tokio::test]
 async fn every_catalog_permission_reaches_a_demo_user() {
+    // Statement failures log their SQLSTATE; show them in the test output.
+    let _ = tracing_subscriber::fmt().with_test_writer().try_init();
     let db = TestDb::create().await;
+    seed_catalog(db.migrator(), &PERMISSION_REGISTRY).await;
     let tenant = TenantContext {
         tenant_id: TenantId::generate(),
     };
