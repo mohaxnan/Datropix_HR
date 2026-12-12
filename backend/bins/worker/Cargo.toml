@@ -16,6 +16,7 @@ eos = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 leave = { workspace = true }
+letters = { workspace = true }
 loans = { workspace = true }
 payroll = { workspace = true }
 people = { workspace = true }

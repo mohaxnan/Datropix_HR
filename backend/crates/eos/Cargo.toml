@@ -16,6 +16,8 @@ access = { workspace = true }
 approvals = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
+# Un-returned custody is listed, charged or waived on the settlement (eos depends on custody, T-0125).
+custody = { workspace = true }
 db = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }

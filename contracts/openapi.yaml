@@ -112,6 +112,12 @@ tags:
     description: "Custody (asset catalog): assign assets to employees with condition and signed acknowledgement, returns, outstanding custody and the end-of-service clearance."
   - name: discipline
     description: "Discipline: the violation and penalty table of the work regulation as data, recorded violations with investigation, 180-day repeat count, penalty approval through approvals, payroll deduction of approved money penalties."
+  - name: letters
+    description: >-
+      HR letters (T-0123): company templates per letter type in Arabic and English (plain text with placeholders),
+      requests through the approvals engine, the PDF generated on approval (Typst, bundled Arabic font) with a
+      verification code + QR code, revocation, and the PUBLIC check of a printed letter (no sign-in; validity,
+      letter type and issue date only; rate limited per source).
 paths:
   /health:
     get:
@@ -162,6 +168,37 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
   # --- tenancy (T-0092) ------------------------------------------------------------------------
+  /v1/eos/settlements/{settlement_id}/custody:
+    put:
+      tags:
+        - eos
+      operationId: resolveEosSettlementCustody
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementCustodyInput"
+        required: true
+      responses:
+        "200":
+          description: "The DRAFT recalculated with the new custody resolution: the charged items are deducted (CUSTODY_CHARGE line); uncharged items need the override reason before the settlement can be sent (409 CUSTODY_OUTSTANDING on submit)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/day-count:
     get:
       tags: [ leave ]
@@ -4344,6 +4381,245 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters:
+    get:
+      tags:
+        - letters
+      operationId: listLetters
+      parameters:
+        - name: employee_id
+          in: query
+          description: One employee's letters (needs read on him); omit for the whole company (scope ALL).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - ISSUED
+              - REJECTED
+              - CANCELLED
+              - REVOKED
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: HR letters, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - letters
+      operationId: requestLetter
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LetterInput"
+        required: true
+      responses:
+        "201":
+          description: The PENDING letter; the approvals request is created in the same transaction. The PDF is generated when it is approved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Letter"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/templates:
+    get:
+      tags:
+        - letters
+      operationId: listLetterTemplates
+      responses:
+        "200":
+          description: Every letter template of the company (Arabic + English per type; built-in wording seeded on first use) and the placeholder list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterTemplateList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/templates/{letter_type}/{language}:
+    put:
+      tags:
+        - letters
+      operationId: updateLetterTemplate
+      parameters:
+        - name: letter_type
+          in: path
+          required: true
+          schema:
+            type: string
+            description: The letter types (wire value = DB value).
+            enum:
+              - SALARY_CERTIFICATE
+              - EXPERIENCE
+              - NOC
+              - EMBASSY
+              - SALARY_TRANSFER
+        - name: language
+          in: path
+          required: true
+          schema:
+            type: string
+            description: The language variant of a letter.
+            enum:
+              - AR
+              - EN
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LetterTemplateInput"
+        required: true
+      responses:
+        "200":
+          description: The template with its new wording (plain text with placeholders; an unknown placeholder is refused).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterTemplate"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/verify/{code}:
+    get:
+      tags:
+        - letters
+      operationId: verifyLetter
+      parameters:
+        - name: code
+          in: path
+          description: The code printed on the letter (`XXXX-XXXX-XXXX-XXXX`; case, dashes and spaces ignored).
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Public check of a printed letter, no sign-in: valid or not, and for an issued or revoked letter its type and issue date. Nothing else. Rate limited per source (429)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterVerification"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/{letter_id}:
+    get:
+      tags:
+        - letters
+      operationId: getLetter
+      parameters:
+        - name: letter_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The letter and its status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Letter"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/{letter_id}/pdf:
+    get:
+      tags:
+        - letters
+      operationId: downloadLetterPdf
+      parameters:
+        - name: letter_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The PDF of an ISSUED letter (attachment, not cached). 409 NOT_ISSUED / REVOKED otherwise.
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/{letter_id}/revoke:
+    post:
+      tags:
+        - letters
+      operationId: revokeLetter
+      parameters:
+        - name: letter_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The REVOKED letter: the public check answers not valid from now on."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Letter"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     session:
@@ -4394,6 +4670,83 @@ components:
       type: string
       description: How a type's balance works.
       enum: [ ACCRUAL, SICK_TIERS, NONE ]
+    CarriedLine:
+      type: object
+      description: An amount due this month that a legal cap moved to a later month (T-0125).
+      required:
+        - code
+        - amount
+        - reason
+      properties:
+        amount:
+          type: integer
+          format: int64
+          description: Halalas, > 0.
+        code:
+          type: string
+          description: |-
+            The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
+            DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID.
+        reason:
+          $ref: "#/components/schemas/CarryReason"
+          description: |-
+            Which cap: ART_66_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+            ART_92_HALF_WAGE_CAP (deductions ≤ half the wage due).
+    CarryReason:
+      type: string
+      description: The legal cap that carried an amount forward.
+      enum:
+        - ART_66_MONTHLY_PENALTY_CAP
+        - ART_92_HALF_WAGE_CAP
+    CustodyCharge:
+      type: object
+      description: One custody item charged to the employee.
+      required:
+        - assignment_id
+        - amount
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Halalas, 1 – 100 000 000 000.
+        assignment_id:
+          type: string
+          format: uuid
+          description: An un-returned assignment of the settlement's employee.
+      additionalProperties: false
+    CustodyItem:
+      type: object
+      description: One un-returned custody item of the employee on the settlement (T-0125).
+      required:
+        - assignment_id
+        - asset_id
+        - asset_code
+        - category
+        - assigned_on
+        - book_value
+        - charge
+      properties:
+        asset_code:
+          type: string
+        asset_id:
+          type: string
+          format: uuid
+        assigned_on:
+          $ref: "#/components/schemas/CivilDate"
+        assignment_id:
+          type: string
+          format: uuid
+          description: The custody assignment (`/v1/custody/assignments/{id}`).
+        book_value:
+          $ref: "#/components/schemas/Money"
+          description: "The asset's book value (0 when unknown): a hint for HR, never charged automatically."
+        category:
+          type: string
+          description: "`LAPTOP`, `VEHICLE` …"
+        charge:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: The value HR charges the employee for it (a settlement deduction); null = not charged.
+            - type: "null"
     DayCount:
       type: string
       description: Which days of a leave count.
@@ -4777,6 +5130,23 @@ components:
         pay_bp:
           type: integer
           format: int32
+      additionalProperties: false
+    SettlementCustodyInput:
+      type: object
+      description: How HR resolves the un-returned custody of a draft settlement. Replaces the previous resolution.
+      properties:
+        charges:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustodyCharge"
+          description: Items deducted from the settlement at the value HR enters (at most 100).
+        override_reason:
+          type:
+            - string
+            - "null"
+          description: |-
+            Required to send the settlement while an item is neither returned nor charged: why it may be
+            waived (10–1000 characters). Audited.
       additionalProperties: false
     Timestamp:
       type: string
@@ -8224,7 +8594,11 @@ components:
           type: array
           items:
             type: string
-          description: NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL.
+          description: |-
+            NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 66),
+            DEDUCTIONS_OVER_HALF_WAGE (Art. 92: loans / penalties carried forward),
+            MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed half the wage;
+            not cut — HR entered them).
     PayslipFacts:
       type: object
       description: What a payslip was calculated from.
@@ -8244,6 +8618,13 @@ components:
             - $ref: "#/components/schemas/CivilDate"
               description: The last day attendance was counted for (yesterday for a running month); null when none.
             - type: "null"
+        carried_forward:
+          type: array
+          items:
+            $ref: "#/components/schemas/CarriedLine"
+          description: |-
+            Loan installments and disciplinary penalties due this month but NOT deducted because of the
+            legal caps (T-0125): they carry to the next run. Empty for payslips calculated before.
         late_minutes:
           type: integer
           format: int64
@@ -8911,6 +9292,9 @@ components:
         - leave_encashment
         - loan_deduction
         - loans_in_payroll
+        - custody
+        - custody_deduction
+        - custody_override_reason
         - net_amount
         - lines
         - rules_effective_from
@@ -8940,6 +9324,19 @@ components:
             - type: "null"
         created_at:
           $ref: "#/components/schemas/Timestamp"
+        custody:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustodyItem"
+          description: The un-returned custody of the employee (oldest first) and what HR charges for each.
+        custody_deduction:
+          $ref: "#/components/schemas/Money"
+          description: Sum of the custody charges, deducted by this settlement.
+        custody_override_reason:
+          type:
+            - string
+            - "null"
+          description: Why un-returned, uncharged custody is waived (set by HR, audited); null = not waived.
         employee_id:
           type: string
           format: uuid
@@ -8969,7 +9366,9 @@ components:
           description: Installments a calculated payroll run already holds (deducted by that run, not here).
         net_amount:
           $ref: "#/components/schemas/Money"
-          description: "award + leave encashment − loan deduction (may be negative: the employee owes the rest)."
+          description: |-
+            award + leave encashment − loan deduction − custody deduction (may be negative: the employee
+            owes the rest).
         note:
           type:
             - string
@@ -8998,7 +9397,9 @@ components:
           type: array
           items:
             type: string
-          description: NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE.
+          description: |-
+            NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+            CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED.
     SettlementDocument:
       type: object
       description: |-
@@ -9539,6 +9940,7 @@ components:
         - penalty
         - daily_wage
         - deduction_amount
+        - deducted_amount
         - investigation_notes
         - warnings
         - status
@@ -9569,6 +9971,11 @@ components:
             - string
             - "null"
           description: "`YYYY-MM`: the first payroll month the approved money penalty may be deducted in."
+        deducted_amount:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Deducted so far by locked payroll runs. Labour Law Art. 66 / 92 caps may spread a penalty
+            over several months (T-0125).
         deducted_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -9773,3 +10180,229 @@ components:
             $ref: "#/components/schemas/Penalty"
           description: "Exactly 4 steps: 1st, 2nd, 3rd, 4th-and-later occurrence."
       additionalProperties: false
+    Language:
+      type: string
+      description: The language variant of a letter.
+      enum:
+        - AR
+        - EN
+    Letter:
+      type: object
+      description: "An HR letter (the PDF itself: `GET /v1/letters/{id}/pdf`)."
+      required:
+        - id
+        - reference
+        - employee_id
+        - letter_type
+        - language
+        - addressee
+        - purpose
+        - status
+        - approval_request_id
+        - issued_on
+        - issued_at
+        - decided_at
+        - revoked_at
+        - created_at
+      properties:
+        addressee:
+          type:
+            - string
+            - "null"
+        approval_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "`/v1/approvals/requests/{id}`."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        issued_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        issued_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        language:
+          $ref: "#/components/schemas/Language"
+        letter_type:
+          $ref: "#/components/schemas/LetterType"
+        purpose:
+          type:
+            - string
+            - "null"
+        reference:
+          type: string
+          description: "Printed on the letter: `HR-` + 8 hex digits."
+        revoked_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        status:
+          $ref: "#/components/schemas/LetterStatus"
+    LetterInput:
+      type: object
+      description: A new letter request.
+      required:
+        - letter_type
+        - language
+      properties:
+        addressee:
+          type:
+            - string
+            - "null"
+          description: "To whom (≤ 200 characters): required for EMBASSY (the country) and SALARY_TRANSFER (the bank)."
+        employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The employee; omit for yourself.
+        language:
+          $ref: "#/components/schemas/Language"
+        letter_type:
+          $ref: "#/components/schemas/LetterType"
+        purpose:
+          type:
+            - string
+            - "null"
+          description: "Why (≤ 500 characters): required for NOC."
+      additionalProperties: false
+    LetterPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Letter"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    LetterStatus:
+      type: string
+      enum:
+        - PENDING
+        - ISSUED
+        - REJECTED
+        - CANCELLED
+        - REVOKED
+    LetterTemplate:
+      type: object
+      description: A letter template.
+      required:
+        - id
+        - letter_type
+        - language
+        - title
+        - body
+        - active
+        - updated_at
+      properties:
+        active:
+          type: boolean
+          description: An inactive template cannot be requested.
+        body:
+          type: string
+          description: Paragraphs separated by blank lines, with `{{placeholder}}` tokens.
+        id:
+          type: string
+          format: uuid
+        language:
+          $ref: "#/components/schemas/Language"
+        letter_type:
+          $ref: "#/components/schemas/LetterType"
+        title:
+          type: string
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    LetterTemplateInput:
+      type: object
+      description: A new wording of one template.
+      required:
+        - title
+        - body
+        - active
+      properties:
+        active:
+          type: boolean
+        body:
+          type: string
+          description: 1–8000 characters; only placeholders from the list.
+        title:
+          type: string
+          description: 1–200 characters.
+      additionalProperties: false
+    LetterTemplateList:
+      type: object
+      description: Every template of the company with the placeholder list.
+      required:
+        - items
+        - placeholders
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LetterTemplate"
+        placeholders:
+          type: array
+          items:
+            $ref: "#/components/schemas/Placeholder"
+    LetterType:
+      type: string
+      description: The letter types (wire value = DB value).
+      enum:
+        - SALARY_CERTIFICATE
+        - EXPERIENCE
+        - NOC
+        - EMBASSY
+        - SALARY_TRANSFER
+    LetterVerification:
+      type: object
+      description: The answer of the public check.
+      required:
+        - valid
+        - letter_type
+        - issued_on
+      properties:
+        issued_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        letter_type:
+          oneOf:
+            - $ref: "#/components/schemas/LetterType"
+              description: Present for an issued or revoked letter.
+            - type: "null"
+        valid:
+          type: boolean
+          description: True only for an issued letter that was not revoked.
+    PdfDocument:
+      type: string
+      format: binary
+      description: A PDF document.
+    Placeholder:
+      type: object
+      description: One placeholder a template may use.
+      required:
+        - key
+        - description
+      properties:
+        description:
+          type: string
+        key:
+          type: string
+          description: Written as `{{key}}` in a template.

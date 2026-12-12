@@ -99,6 +99,7 @@ function record(db: DisciplineDb, input: ViolationInput): Violation {
     penalty: proposal.penalty,
     daily_wage: proposal.daily_wage,
     deduction_amount: proposal.deduction_amount,
+    deducted_amount: 0,
     deduction_status: money ? 'PENDING' : 'NONE',
     deduct_month: money ? input.occurred_on.slice(0, 7) : null,
     deducted_at: null,

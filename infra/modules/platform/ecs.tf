@@ -14,6 +14,9 @@ locals {
   common_env = [
     { name = "APP_ENV", value = var.environment },
     { name = "LOG_LEVEL", value = var.log_level },
+    # The web app's public origin (always https behind CloudFront). api: the only Origin accepted on
+    # state-changing cookie requests; worker (T-0123): QR link <WEB_ORIGIN>/verify/<code> on HR letters.
+    { name = "WEB_ORIGIN", value = "https://${var.web_domain}" },
   ]
 }
 

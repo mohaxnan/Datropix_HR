@@ -22,13 +22,16 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::calc::{EmployeeMonth, LateRule, calculate};
+use crate::calc::{
+    EmployeeMonth, LateRule, calculate, half_wage_cap, monthly_penalty_cap, wage_due,
+};
 use crate::gosi::{GosiRegime, terms_on};
-use crate::payslips::PayslipFacts;
+use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
 use crate::{
     APPROVAL_TYPE_CODE, Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, conflict, ensure_setup,
     field_error, invalid, is_code, query_failed,
 };
+use discipline::payroll::CapReason;
 
 pub const RUN_CREATED: Action = Action::new("payroll.run.create");
 pub const RUN_CALCULATED: Action = Action::new("payroll.run.calculate");
@@ -739,21 +742,14 @@ pub async fn calculate_in(
         .collect();
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
     let entries = entries_of(tx, run_id).await?;
-    // Loan / advance installments due in (or before) this month: held by this run until it is
-    // locked (T-0122, the loans module).
-    let mut loan_deductions = loans::payroll::hold_for_run(tx, run_id, from, &ids).await?;
-    // Approved disciplinary money penalties due in (or before) this month (T-0124).
-    let mut penalty_deductions = discipline::payroll::hold_for_run(tx, run_id, from, &ids).await?;
 
-    sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(run_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(query_failed("clear payslips"))?;
-
-    let (mut gross, mut deductions, mut net, mut employer, mut warned) =
-        (0i64, 0i64, 0i64, 0i64, 0i32);
+    // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage
+    // due and the legal room for loans and penalties — Labour Law Art. 92 (deductions ≤ half the
+    // wage due) and Art. 66 (penalties ≤ 5 days' wage a month per kind).
+    let mut prepared = Vec::with_capacity(employees.len());
+    let mut budgets: HashMap<Uuid, i64> = HashMap::new();
+    let mut penalty_caps: HashMap<Uuid, i64> = HashMap::new();
+    let mut manual_over_half: Vec<Uuid> = Vec::new();
     for employee in &employees {
         let first = employee.hire_date.max(from);
         let last = employee.end_date.map_or(to, |end| end.min(to));
@@ -781,8 +777,6 @@ pub async fn calculate_in(
                 }
             }
         }
-        minus.extend(loan_deductions.remove(&employee.id).unwrap_or_default());
-        minus.extend(penalty_deductions.remove(&employee.id).unwrap_or_default());
         let unpaid_leave_days = unpaid.get(&employee.id).copied().unwrap_or(0);
         let facts = PayslipFacts {
             absent_days: attendance.absent_days,
@@ -791,32 +785,113 @@ pub async fn calculate_in(
             overtime_minutes,
             attendance_computed_to: (attendance_to >= from)
                 .then(|| CivilDate::from_naive(attendance_to)),
+            carried_forward: Vec::new(),
         };
+        let month = employee.contract.map(|contract| EmployeeMonth {
+            days_in_period,
+            employed_days,
+            basic: contract.basic_salary,
+            housing: contract.housing_allowance,
+            other: contract.other_allowances,
+            recurring: recurring.get(&employee.id).cloned().unwrap_or_default(),
+            weekly_hours: i64::from(contract.weekly_hours),
+            work_days_per_week,
+            absent_days: attendance.absent_days,
+            late_minutes: attendance.late_minutes,
+            unpaid_leave_days,
+            overtime_minutes,
+            additions,
+            deductions: minus,
+            gosi: terms_on(&rates, regime, to),
+            late_rule,
+        });
+        // Without a contract there is no pay: nothing is held (the budget stays 0).
+        if let Some(month) = &month {
+            let half = half_wage_cap(wage_due(&calculate(month)));
+            let manual: i64 = month.deductions.iter().map(|(_, amount)| amount).sum();
+            if manual > half {
+                manual_over_half.push(employee.id);
+            }
+            budgets.insert(employee.id, (half - manual).max(0));
+            penalty_caps.insert(employee.id, monthly_penalty_cap(month.basic));
+        } else {
+            budgets.insert(employee.id, 0);
+        }
+        prepared.push((employee, regime, employed_days, facts, month));
+    }
+
+    // Loan / advance installments due in (or before) this month, within the budget: held by this
+    // run until it is locked (T-0122, the loans module).
+    let mut loan_held = loans::payroll::hold_for_run(tx, run_id, from, &budgets).await?;
+    // Approved disciplinary money penalties due in (or before) this month (T-0124), within the
+    // monthly caps and what the loans left of the budget.
+    let limits: HashMap<Uuid, discipline::payroll::PenaltyLimits> = budgets
+        .iter()
+        .map(|(employee, budget)| {
+            let cap = penalty_caps.get(employee).copied().unwrap_or(0);
+            let loans = loan_held
+                .get(employee)
+                .map_or(0, loans::payroll::Held::total);
+            let limits = discipline::payroll::PenaltyLimits {
+                deduction_cap: cap,
+                suspension_cap: cap,
+                budget: (budget - loans).max(0),
+            };
+            (*employee, limits)
+        })
+        .collect();
+    let mut penalty_held = discipline::payroll::hold_for_run(tx, run_id, from, &limits).await?;
+
+    sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("clear payslips"))?;
+
+    // Pass 2: the payslips with what was held; what the caps kept back is shown as carried.
+    let (mut gross, mut deductions, mut net, mut employer, mut warned) =
+        (0i64, 0i64, 0i64, 0i64, 0i32);
+    for (employee, regime, employed_days, mut facts, month) in prepared {
+        let loans = loan_held.remove(&employee.id).unwrap_or_default();
+        let penalties = penalty_held.remove(&employee.id).unwrap_or_default();
         let mut warnings: Vec<&str> = Vec::new();
-        let (lines, body) = match employee.contract {
+        for (code, amount) in &loans.carried {
+            facts.carried_forward.push(CarriedLine {
+                code: code.clone(),
+                amount: *amount,
+                reason: CarryReason::Art92HalfWageCap,
+            });
+        }
+        for (code, amount, why) in &penalties.carried {
+            facts.carried_forward.push(CarriedLine {
+                code: code.clone(),
+                amount: *amount,
+                reason: match why {
+                    CapReason::MonthlyCap => CarryReason::Art66MonthlyPenaltyCap,
+                    CapReason::HalfWage => CarryReason::Art92HalfWageCap,
+                },
+            });
+        }
+        let carried = |reason| facts.carried_forward.iter().any(|c| c.reason == reason);
+        if carried(CarryReason::Art66MonthlyPenaltyCap) {
+            warnings.push("PENALTIES_OVER_MONTHLY_CAP");
+        }
+        if carried(CarryReason::Art92HalfWageCap) {
+            warnings.push("DEDUCTIONS_OVER_HALF_WAGE");
+        }
+        if manual_over_half.contains(&employee.id) {
+            warnings.push("MANUAL_DEDUCTIONS_OVER_HALF_WAGE");
+        }
+        let (lines, body) = match month {
             None => {
-                warnings.push("NO_CONTRACT");
+                warnings.insert(0, "NO_CONTRACT");
                 (Vec::new(), None)
             }
-            Some(contract) => {
-                let result = calculate(&EmployeeMonth {
-                    days_in_period,
-                    employed_days,
-                    basic: contract.basic_salary,
-                    housing: contract.housing_allowance,
-                    other: contract.other_allowances,
-                    recurring: recurring.get(&employee.id).cloned().unwrap_or_default(),
-                    weekly_hours: i64::from(contract.weekly_hours),
-                    work_days_per_week,
-                    absent_days: attendance.absent_days,
-                    late_minutes: attendance.late_minutes,
-                    unpaid_leave_days,
-                    overtime_minutes,
-                    additions,
-                    deductions: minus,
-                    gosi: terms_on(&rates, regime, to),
-                    late_rule,
-                });
+            Some(mut month) => {
+                month.deductions.extend(loans.lines);
+                month.deductions.extend(penalties.lines);
+                let result = calculate(&month);
                 warnings.extend(result.warnings.iter().copied());
                 (result.lines.clone(), Some(result))
             }

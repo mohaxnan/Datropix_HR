@@ -10,6 +10,9 @@
 //! ACTIVE — the approval does NOT confirm: the settlement goes back to DRAFT with the warning
 //! [`LOANS_CHANGED`] and no loan is touched (no double deduction, no loan closed unpaid).
 //!
+//! The same holds for the custody (T-0125): if the un-returned custody at approval is not exactly
+//! the list resolved at submit, the settlement goes back to DRAFT with [`CUSTODY_CHANGED`].
+//!
 //! Idempotent: a settlement that is no longer PENDING_APPROVAL with that request is left alone (the
 //! row is locked while the job decides). Events of other modules are ignored.
 
@@ -18,7 +21,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::MODULE;
-use crate::settlements::SettlementStatus;
+use crate::settlements::{self, SettlementStatus};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("eos.settlement.decided");
@@ -39,6 +42,18 @@ struct Event {
 /// The warning set when an approval found the loan balance changed since submit (QA B1, PR #295):
 /// the settlement went back to DRAFT and must be recalculated and re-sent.
 pub const LOANS_CHANGED: &str = "LOANS_CHANGED";
+
+/// The warning set when an approval found the un-returned custody changed since submit (T-0125):
+/// the settlement went back to DRAFT; HR resolves the custody again and re-sends it.
+pub const CUSTODY_CHANGED: &str = "CUSTODY_CHANGED";
+
+/// The same assignments, in any order.
+fn same_items(a: &[Uuid], b: &[Uuid]) -> bool {
+    let (mut a, mut b) = (a.to_vec(), b.to_vec());
+    a.sort_unstable();
+    b.sort_unstable();
+    a == b
+}
 
 /// What a decision event did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,8 +87,8 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     };
     let mut tx = job.begin().await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let current: Option<(String, Uuid, i64)> = sqlx::query_as(
-        "SELECT status, employee_id, loan_deduction FROM eos_settlements WHERE tenant_id = $1 \
+    let current: Option<(String, Uuid, i64, serde_json::Value)> = sqlx::query_as(
+        "SELECT status, employee_id, loan_deduction, calculation FROM eos_settlements WHERE tenant_id = $1 \
          AND id = $2 AND approval_request_id = $3 FOR UPDATE",
     )
     .bind(tenant)
@@ -82,7 +97,7 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     .fetch_optional(&mut *tx)
     .await
     .map_err(failed)?;
-    let Some((status, employee_id, frozen_deduction)) = current else {
+    let Some((status, employee_id, frozen_deduction, calculation)) = current else {
         return Ok(Applied::Ignored);
     };
     if status != SettlementStatus::PendingApproval.db_value() {
@@ -100,6 +115,24 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         if now.free != frozen_deduction {
             next = SettlementStatus::Draft;
             warning = Some(LOANS_CHANGED);
+        }
+    }
+    if next == SettlementStatus::Confirmed {
+        // The custody resolution (charges / override) was fixed at submit for the items then
+        // outstanding (T-0125). If the un-returned custody is no longer exactly that list — an item
+        // was assigned (not charged, not waived) or returned (charged for nothing) — send the
+        // settlement back to DRAFT instead of confirming.
+        let frozen = settlements::frozen_custody_ids(calculation)
+            .ok_or_else(|| JobFailure::retry("decode settlement calculation failed"))?;
+        let now: Vec<Uuid> = custody::clearance::outstanding_of(&mut tx, employee_id)
+            .await
+            .map_err(|_| JobFailure::retry("read outstanding custody failed"))?
+            .into_iter()
+            .map(|item| item.assignment_id)
+            .collect();
+        if !same_items(&frozen, &now) {
+            next = SettlementStatus::Draft;
+            warning = Some(CUSTODY_CHANGED);
         }
     }
     sqlx::query(
@@ -133,4 +166,19 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
 
 fn failed(error: sqlx::Error) -> JobFailure {
     db::DbError::from(error).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custody_lists_compare_as_sets() {
+        let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        assert!(same_items(&[], &[]));
+        assert!(same_items(&[a, b], &[b, a]));
+        assert!(!same_items(&[a, b], &[a]));
+        assert!(!same_items(&[a], &[a, c]));
+        assert!(!same_items(&[a, b], &[a, c]));
+    }
 }

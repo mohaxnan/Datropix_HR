@@ -1,0 +1,185 @@
+{
+  "status": {
+    "PENDING": "Awaiting approval",
+    "ISSUED": "Issued",
+    "REJECTED": "Rejected",
+    "CANCELLED": "Cancelled",
+    "REVOKED": "Revoked"
+  },
+  "type": {
+    "SALARY_CERTIFICATE": "Salary certificate",
+    "EXPERIENCE": "Experience letter",
+    "NOC": "No-objection letter",
+    "EMBASSY": "Embassy letter",
+    "SALARY_TRANSFER": "Salary transfer letter"
+  },
+  "typeHint": {
+    "SALARY_CERTIFICATE": "States your job title, hire date and salary details.",
+    "EXPERIENCE": "States how long you have worked here and your job title.",
+    "NOC": "The company states it has no objection; say what it is for.",
+    "EMBASSY": "Addressed to an embassy for a visa; name the country.",
+    "SALARY_TRANSFER": "Addressed to a bank to transfer your salary there; name the bank."
+  },
+  "language": {
+    "AR": "Arabic",
+    "EN": "English"
+  },
+  "col": {
+    "letter": "Letter",
+    "employee": "Employee",
+    "language": "Language",
+    "requested": "Requested",
+    "status": "Status",
+    "actions": "Actions",
+    "issuedOn": "Issued on {{date}}",
+    "openRequest": "Open the approval request"
+  },
+  "action": {
+    "download": "Download PDF",
+    "downloading": "Downloading…",
+    "revoke": "Revoke"
+  },
+  "form": {
+    "required": "This field is required.",
+    "tooLong": "Too long (at most {{max}} characters).",
+    "invalid": "This value is not valid; check it."
+  },
+  "common": {
+    "unknownEmployee": "Unknown employee"
+  },
+  "request": {
+    "title": "Request a letter",
+    "titleFor": "Letter for an employee",
+    "hint": "The request goes for approval. Once approved, the letter is issued and you can download it as a PDF from this page.",
+    "submit": "Send request",
+    "employee": "Employee",
+    "pickEmployee": "Choose the employee",
+    "type": "Letter type",
+    "language": "Letter language",
+    "languageHint": "The language the letter is written in, whatever the screen language.",
+    "addressee": {
+      "EMBASSY": "Country (embassy)",
+      "SALARY_TRANSFER": "Bank name"
+    },
+    "addresseeHint": {
+      "EMBASSY": "For example: Embassy of France. Printed as you type it.",
+      "SALARY_TRANSFER": "For example: Saudi National Bank. Printed as you type it."
+    },
+    "purpose": "Purpose (optional)",
+    "purposeRequired": "Purpose of the letter",
+    "purposeHint": "Up to {{max}} characters.",
+    "error": {
+      "inactive": "A letter cannot be issued for an inactive employee.",
+      "notLinked": "Your account is not linked to an employee record, so you cannot request a letter for yourself.",
+      "noContract": "This employee has no contract in force, and this letter needs the salary details.",
+      "templateInactive": "This letter type is switched off in your company."
+    }
+  },
+  "mine": {
+    "title": "My letters",
+    "subtitle": "Request an official letter from HR, follow its status and download it once issued.",
+    "notLinked": "Your account is not linked to an employee record yet, so no letters are shown. Contact HR.",
+    "request": "Request a letter",
+    "sent": "Letter request {{reference}} sent for approval.",
+    "emptyTitle": "You have no letters",
+    "empty": "Request a salary certificate, an embassy letter or a bank letter; it shows here with its status.",
+    "caption": "My letters"
+  },
+  "manage": {
+    "title": "Employee letters",
+    "subtitle": "Every letter requested in the company and its status. Download an issued letter or revoke it.",
+    "new": "Letter for an employee",
+    "filter": "Filter by status",
+    "all": "All",
+    "emptyTitle": "No letters yet",
+    "emptyFiltered": "No letters with this status",
+    "empty": "Letters employees request, or you request for them, show here.",
+    "caption": "Employee letters",
+    "filed": "Letter request {{reference}} sent for approval."
+  },
+  "revoke": {
+    "title": "Revoke the letter",
+    "hint": "Once letter {{reference}} is revoked, anyone who checks it sees it is not valid, and it can no longer be downloaded. This cannot be undone.",
+    "submit": "Revoke the letter",
+    "done": "Letter {{reference}} was revoked and is no longer valid."
+  },
+  "templates": {
+    "title": "Letter templates",
+    "subtitle": "The wording of each letter type in Arabic and English. Changes apply to future letters only.",
+    "saved": "Template {{name}} saved.",
+    "emptyTitle": "No templates",
+    "empty": "The default templates are created automatically; reload the page.",
+    "caption": "Letter templates",
+    "col": {
+      "title": "Title",
+      "state": "State",
+      "updated": "Last changed"
+    },
+    "active": "On",
+    "inactive": "Off",
+    "edit": "Edit",
+    "editTitle": "Edit template: {{type}} — {{language}}",
+    "editHint": "Plain text: separate paragraphs with a blank line, and write fields between double braces, like {{example}}.",
+    "field": {
+      "title": "Letter title",
+      "body": "Letter text",
+      "bodyHint": "Up to {{max}} characters. Fields are filled from the employee's data when the letter is issued.",
+      "active": "On (employees can request this letter)"
+    },
+    "unknownNow": "Unknown fields:",
+    "placeholders": "Fields",
+    "placeholdersHint": "Click a field to insert it at the cursor in the letter text.",
+    "error": {
+      "unknown": "The text has unknown fields: {{keys}}. Use fields from the list only."
+    }
+  },
+  "placeholder": {
+    "employee": {
+      "name": "Employee's full name in the letter's language",
+      "name_ar": "Employee's full Arabic name",
+      "name_en": "Employee's full English name",
+      "code": "Employee code",
+      "honorific": "Title: Mr. / Ms. (or السيد / السيدة)",
+      "nationality": "Nationality in the letter's language",
+      "job_title": "Job title in the letter's language",
+      "hire_date": "Hire date",
+      "service_end": "End of service date, or \"date\" while still employed",
+      "contract_type": "Contract type in the letter's language"
+    },
+    "salary": {
+      "basic": "Basic salary in SAR",
+      "housing": "Housing allowance in SAR",
+      "other": "Other allowances in SAR",
+      "total": "Total salary in SAR"
+    },
+    "company": {
+      "name": "Name of the employee's legal entity"
+    },
+    "letter": {
+      "addressee": "Who the letter is addressed to (or \"To whom it may concern\")",
+      "purpose": "The purpose given in the request",
+      "date": "Issue date of the letter"
+    }
+  },
+  "verify": {
+    "title": "Check a letter",
+    "intro": "Check that a letter issued by the HR system is genuine and was not revoked. No personal data is shown here.",
+    "code": "Verification code",
+    "codeHint": "The code printed at the bottom of the letter next to the QR code, like ABCD-EFGH-JKMN-PQRS.",
+    "submit": "Check",
+    "privacy": "The check shows only whether the letter is valid, its type and its issue date.",
+    "checking": "Checking the letter…",
+    "rateLimitedTitle": "Too many checks",
+    "rateLimited": "Too many checks in a short time. Try again in a minute.",
+    "errorTitle": "Cannot check right now",
+    "error": "We could not reach the system. Check your internet connection and try again.",
+    "type": "Letter type",
+    "issuedOn": "Issued on",
+    "validTitle": "The letter is valid",
+    "valid": "This letter was issued by the company and is still valid.",
+    "revokedTitle": "The letter was revoked",
+    "revoked": "This letter was issued and later revoked by the company, so it is no longer valid.",
+    "notValidTitle": "No valid letter with this code",
+    "notValid": "Make sure the code is typed exactly as printed on the letter. If the problem persists, contact whoever issued it."
+  }
+}

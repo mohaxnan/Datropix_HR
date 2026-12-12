@@ -17,7 +17,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::rules::{
-    ContractWage, EosInput, EosLine, EosRules, TerminationType, calculate as calculate_award,
+    ContractWage, EosInput, EosLine, EosLineKind, EosRules, TerminationType,
+    calculate as calculate_award,
 };
 use crate::{
     APPROVAL_TYPE_CODE, Eos, RULE_MANAGE, SETTLEMENT_MANAGE, SETTLEMENT_READ, conflict,
@@ -28,14 +29,23 @@ pub const SETTLEMENT_CREATED: Action = Action::new("eos.settlement.create");
 pub const SETTLEMENT_RECALCULATED: Action = Action::new("eos.settlement.recalculate");
 pub const SETTLEMENT_SUBMITTED: Action = Action::new("eos.settlement.submit");
 pub const SETTLEMENT_CANCELLED: Action = Action::new("eos.settlement.cancel");
+pub const SETTLEMENT_CUSTODY_RESOLVED: Action = Action::new("eos.settlement.custody_resolve");
 pub const RULES_VERSION_CREATED: Action = Action::new("eos.rule.version_create");
 const MAX_NOTE: usize = 500;
+const MIN_OVERRIDE_REASON: usize = 10;
+const MAX_OVERRIDE_REASON: usize = 1000;
+const MAX_CHARGES: usize = 100;
+const MAX_CHARGE: i64 = 100_000_000_000;
+/// Un-returned custody that is neither charged nor waived: the settlement cannot be sent.
+pub const CUSTODY_OUTSTANDING: &str = "CUSTODY_OUTSTANDING";
+/// Un-returned custody waived with an override reason.
+pub const CUSTODY_WAIVED: &str = "CUSTODY_WAIVED";
 
 macro_rules! settlement_columns {
     () => {
         "id, employee_id, termination_type, last_working_day, status, service_days, wage_base, award_amount, \
          leave_encashment, loan_deduction, net_amount, calculation, warnings, approval_request_id, note, \
-         calculated_at, submitted_at, confirmed_at, created_at"
+         calculated_at, submitted_at, confirmed_at, created_at, custody_deduction, custody_override_reason"
     };
 }
 
@@ -93,6 +103,51 @@ struct Calculation {
     loans_in_payroll: i64,
     rules_effective_from: NaiveDate,
     service: ServicePeriod,
+    /// The un-returned custody when calculated (T-0125; absent in older rows).
+    #[serde(default)]
+    custody: Vec<CustodyItem>,
+}
+
+/// One un-returned custody item of the employee on the settlement (T-0125).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CustodyItem {
+    /// The custody assignment (`/v1/custody/assignments/{id}`).
+    pub assignment_id: Uuid,
+    pub asset_id: Uuid,
+    pub asset_code: String,
+    /// `LAPTOP`, `VEHICLE` …
+    pub category: String,
+    pub assigned_on: CivilDate,
+    /// The asset's book value (0 when unknown): a hint for HR, never charged automatically.
+    pub book_value: Money,
+    /// The value HR charges the employee for it (a settlement deduction); null = not charged.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub charge: Option<Money>,
+}
+
+/// One custody item charged to the employee.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CustodyCharge {
+    /// An un-returned assignment of the settlement's employee.
+    pub assignment_id: Uuid,
+    /// Halalas, 1 – 100 000 000 000.
+    pub amount: Money,
+}
+
+/// How HR resolves the un-returned custody of a draft settlement. Replaces the previous resolution.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SettlementCustodyInput {
+    /// Items deducted from the settlement at the value HR enters (at most 100).
+    #[serde(default)]
+    pub charges: Vec<CustodyCharge>,
+    /// Required to send the settlement while an item is neither returned nor charged: why it may be
+    /// waived (10–1000 characters). Audited.
+    pub override_reason: Option<String>,
 }
 
 /// A settlement.
@@ -121,12 +176,21 @@ pub struct Settlement {
     pub loan_deduction: Money,
     /// Installments a calculated payroll run already holds (deducted by that run, not here).
     pub loans_in_payroll: Money,
-    /// award + leave encashment − loan deduction (may be negative: the employee owes the rest).
+    /// The un-returned custody of the employee (oldest first) and what HR charges for each.
+    pub custody: Vec<CustodyItem>,
+    /// Sum of the custody charges, deducted by this settlement.
+    pub custody_deduction: Money,
+    /// Why un-returned, uncharged custody is waived (set by HR, audited); null = not waived.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub custody_override_reason: Option<String>,
+    /// award + leave encashment − loan deduction − custody deduction (may be negative: the employee
+    /// owes the rest).
     pub net_amount: Money,
     pub lines: Vec<EosLine>,
     /// The rules version used.
     pub rules_effective_from: CivilDate,
-    /// NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE.
+    /// NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+    /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED.
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -244,9 +308,53 @@ struct Computed {
     award: i64,
     leave_encashment: i64,
     loan_deduction: i64,
+    custody_deduction: i64,
+    /// The charges that still apply (items returned since are dropped).
+    custody_charges: Vec<CustodyCharge>,
     net: i64,
     calculation: Calculation,
     warnings: Vec<&'static str>,
+}
+
+/// The custody part of a settlement (pure; T-0125): the items with their charges, the charges that
+/// still apply, the deduction, and the warning when uncharged items remain.
+pub(crate) fn resolve_custody(
+    outstanding: &[custody::clearance::OutstandingItem],
+    charges: &[CustodyCharge],
+    waived: bool,
+) -> (
+    Vec<CustodyItem>,
+    Vec<CustodyCharge>,
+    i64,
+    Option<&'static str>,
+) {
+    let mut kept = Vec::new();
+    let items: Vec<CustodyItem> = outstanding
+        .iter()
+        .map(|item| {
+            let charge = charges
+                .iter()
+                .find(|c| c.assignment_id == item.assignment_id);
+            kept.extend(charge.copied());
+            CustodyItem {
+                assignment_id: item.assignment_id,
+                asset_id: item.asset_id,
+                asset_code: item.asset_code.clone(),
+                category: item.category.to_owned(),
+                assigned_on: CivilDate::from_naive(item.assigned_on),
+                book_value: Money::from_halalas(item.value),
+                charge: charge.map(|c| c.amount),
+            }
+        })
+        .collect();
+    let deduction = kept.iter().map(|c| c.amount.halalas()).sum();
+    let unresolved = items.iter().any(|i| i.charge.is_none());
+    let warning = match (unresolved, waived) {
+        (false, _) => None,
+        (true, false) => Some(CUSTODY_OUTSTANDING),
+        (true, true) => Some(CUSTODY_WAIVED),
+    };
+    (items, kept, deduction, warning)
 }
 
 /// Calendar years / months / days from `from` to `to` (inclusive).
@@ -305,6 +413,8 @@ async fn compute(
     employee_id: Uuid,
     termination: TerminationType,
     last_day: NaiveDate,
+    charges: &[CustodyCharge],
+    waived: bool,
 ) -> Result<Computed, AppError> {
     let facts = people::directory::employee_facts(tx, employee_id)
         .await?
@@ -353,7 +463,25 @@ async fn compute(
             loan_outstanding: owed.free,
         },
     );
-    if result.net < 0 {
+    // Un-returned custody (T-0125): charged items are deducted; the rest blocks sending unless HR
+    // waived it with a reason.
+    let outstanding = custody::clearance::outstanding_of(tx, employee_id).await?;
+    let (custody, custody_charges, custody_deduction, custody_warning) =
+        resolve_custody(&outstanding, charges, waived);
+    warnings.extend(custody_warning);
+    let mut lines = result.lines;
+    if custody_deduction > 0 {
+        lines.push(EosLine {
+            code: "CUSTODY_CHARGE".to_owned(),
+            kind: EosLineKind::Deduction,
+            amount: custody_deduction,
+            quantity: Some(i64::try_from(custody_charges.len()).unwrap_or(i64::MAX)),
+            unit: None,
+            rate: None,
+        });
+    }
+    let net = result.net - custody_deduction;
+    if net < 0 {
         warnings.push("NET_NEGATIVE");
     }
     if needs_verification {
@@ -365,9 +493,11 @@ async fn compute(
         award: result.award,
         leave_encashment: result.leave_encashment,
         loan_deduction: result.loan_deduction,
-        net: result.net,
+        custody_deduction,
+        custody_charges,
+        net,
         calculation: Calculation {
-            lines: result.lines,
+            lines,
             full_award: result.full_award,
             fraction: result.fraction,
             leave_wage: result.leave_wage,
@@ -375,6 +505,7 @@ async fn compute(
             loans_in_payroll: owed.in_payroll,
             rules_effective_from: rules_from,
             service: service_period(facts.hire_date, last_day),
+            custody,
         },
         warnings,
     })
@@ -435,7 +566,8 @@ fn amounts(s: &Settlement) -> serde_json::Value {
         "employee_id": s.employee_id, "termination_type": s.termination_type,
         "last_working_day": s.last_working_day, "status": s.status, "service_days": s.service_days,
         "award_amount": s.award_amount, "leave_encashment": s.leave_encashment,
-        "loan_deduction": s.loan_deduction, "net_amount": s.net_amount,
+        "loan_deduction": s.loan_deduction, "custody_deduction": s.custody_deduction,
+        "net_amount": s.net_amount,
     })
 }
 
@@ -449,7 +581,7 @@ pub async fn create_in(
     note: Option<&str>,
     created_by: Option<Uuid>,
 ) -> Result<Settlement, AppError> {
-    let computed = compute(tx, employee_id, termination, last_day).await?;
+    let computed = compute(tx, employee_id, termination, last_day, &[], false).await?;
     let open: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM eos_settlements WHERE tenant_id = $1 AND employee_id = $2 \
          AND status <> 'CANCELLED')",
@@ -465,7 +597,8 @@ pub async fn create_in(
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
          wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation, warnings, \
-         created_by_membership_id, note) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+         created_by_membership_id, note, custody_deduction) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
          ON CONFLICT (tenant_id, employee_id) WHERE status <> 'CANCELLED' DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -482,6 +615,7 @@ pub async fn create_in(
     .bind(warning_texts(&computed.warnings))
     .bind(created_by)
     .bind(note)
+    .bind(computed.custody_deduction)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("insert settlement"))?;
@@ -549,11 +683,54 @@ async fn recalculate_in(
     termination: TerminationType,
     last_day: NaiveDate,
 ) -> Result<Settlement, AppError> {
-    let computed = compute(tx, current.employee_id, termination, last_day).await?;
+    let charges = charges_of(current);
+    recalculate_with(
+        tx,
+        current,
+        termination,
+        last_day,
+        &charges,
+        current.custody_override_reason.as_deref(),
+    )
+    .await
+}
+
+/// The charges a settlement carries (from its custody items).
+fn charges_of(settlement: &Settlement) -> Vec<CustodyCharge> {
+    settlement
+        .custody
+        .iter()
+        .filter_map(|item| {
+            item.charge.map(|amount| CustodyCharge {
+                assignment_id: item.assignment_id,
+                amount,
+            })
+        })
+        .collect()
+}
+
+async fn recalculate_with(
+    tx: &mut TenantTx,
+    current: &Settlement,
+    termination: TerminationType,
+    last_day: NaiveDate,
+    charges: &[CustodyCharge],
+    override_reason: Option<&str>,
+) -> Result<Settlement, AppError> {
+    let computed = compute(
+        tx,
+        current.employee_id,
+        termination,
+        last_day,
+        charges,
+        override_reason.is_some(),
+    )
+    .await?;
     sqlx::query(
         "UPDATE eos_settlements SET termination_type = $3, last_working_day = $4, service_days = $5, wage_base = $6, \
          award_amount = $7, leave_encashment = $8, loan_deduction = $9, net_amount = $10, calculation = $11, \
-         warnings = $12, calculated_at = now() WHERE tenant_id = $1 AND id = $2",
+         warnings = $12, custody_deduction = $13, custody_charges = $14, custody_override_reason = $15, \
+         calculated_at = now() WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(current.id)
@@ -567,6 +744,9 @@ async fn recalculate_in(
     .bind(computed.net)
     .bind(serde_json::to_value(&computed.calculation).map_err(|_| AppError::internal())?)
     .bind(warning_texts(&computed.warnings))
+    .bind(computed.custody_deduction)
+    .bind(serde_json::to_value(&computed.custody_charges).map_err(|_| AppError::internal())?)
+    .bind(override_reason)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update settlement"))?;
@@ -616,6 +796,13 @@ pub async fn submit(
         before.last_working_day.as_naive(),
     )
     .await?;
+    if fresh.warnings.iter().any(|w| w == CUSTODY_OUTSTANDING) {
+        return Err(conflict(
+            "The employee has un-returned custody: charge each item to the settlement or record an override reason.",
+            "custody",
+            CUSTODY_OUTSTANDING,
+        ));
+    }
     let approval = approvals::requests::submit_in(
         &module.approvals,
         &mut tx,
@@ -698,6 +885,126 @@ pub async fn cancel(
     .await?;
     tx.commit().await?;
     Ok(after)
+}
+
+// --- custody (T-0125) ---------------------------------------------------------------------------
+
+/// The trimmed override reason of a valid input; 400 for a bad shape (pure).
+fn check_custody_input(input: &SettlementCustodyInput) -> Result<Option<&str>, AppError> {
+    let mut problems = Vec::new();
+    if input.charges.len() > MAX_CHARGES {
+        problems.push(field_error("charges", "TOO_MANY"));
+    }
+    for (i, charge) in input.charges.iter().enumerate() {
+        if !(1..=MAX_CHARGE).contains(&charge.amount.halalas()) {
+            problems.push(field_error(format!("charges[{i}].amount"), "OUT_OF_RANGE"));
+        }
+        if input.charges[..i]
+            .iter()
+            .any(|c| c.assignment_id == charge.assignment_id)
+        {
+            problems.push(field_error(
+                format!("charges[{i}].assignment_id"),
+                "DUPLICATE",
+            ));
+        }
+    }
+    let reason = input
+        .override_reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    if let Some(r) = reason {
+        let length = r.chars().count();
+        if length < MIN_OVERRIDE_REASON {
+            problems.push(field_error("override_reason", "TOO_SHORT"));
+        } else if length > MAX_OVERRIDE_REASON {
+            problems.push(field_error("override_reason", "TOO_LONG"));
+        }
+    }
+    if problems.is_empty() {
+        Ok(reason)
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
+/// Needs `eos.settlement.manage`. 404 unknown; 409 NOT_DRAFT; 400 bad input or a charge for an
+/// assignment that is not an un-returned item of the employee (NOT_OUTSTANDING). Replaces the
+/// custody charges and the override reason, then recalculates. Audited (the charges and the
+/// reason: the reason is the accountability record of the waiver).
+pub async fn resolve_custody_of(
+    module: &Eos,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &SettlementCustodyInput,
+) -> Result<Settlement, AppError> {
+    let reason = check_custody_input(input)?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
+    let before = lock_draft(&mut tx, id).await?;
+    let outstanding = custody::clearance::outstanding_of(&mut tx, before.employee_id).await?;
+    let unknown: Vec<_> = input
+        .charges
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            !outstanding
+                .iter()
+                .any(|o| o.assignment_id == c.assignment_id)
+        })
+        .map(|(i, _)| field_error(format!("charges[{i}].assignment_id"), "NOT_OUTSTANDING"))
+        .collect();
+    if !unknown.is_empty() {
+        return Err(AppError::validation(unknown));
+    }
+    let after = recalculate_with(
+        &mut tx,
+        &before,
+        before.termination_type,
+        before.last_working_day.as_naive(),
+        &input.charges,
+        reason,
+    )
+    .await?;
+    let resolution = |s: &Settlement| {
+        json!({
+            "charges": charges_of(s), "custody_deduction": s.custody_deduction,
+            "override_reason": s.custody_override_reason, "net_amount": s.net_amount,
+        })
+    };
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: SETTLEMENT_CUSTODY_RESOLVED,
+            entity_type: "eos_settlement",
+            entity_id: Some(id),
+            before: Some(resolution(&before)),
+            after: Some(resolution(&after)),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// The assignment ids of the custody a settlement row was frozen with (the decision job compares
+/// them with the custody outstanding at approval).
+pub(crate) fn frozen_custody_ids(calculation: serde_json::Value) -> Option<Vec<Uuid>> {
+    let calculation: Calculation = serde_json::from_value(calculation).ok()?;
+    Some(
+        calculation
+            .custody
+            .iter()
+            .map(|item| item.assignment_id)
+            .collect(),
+    )
 }
 
 // --- read ---------------------------------------------------------------------------------------
@@ -869,6 +1176,9 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
         leave_encashment: money("leave_encashment")?,
         loan_deduction: money("loan_deduction")?,
         loans_in_payroll: Money::from_halalas(calculation.loans_in_payroll),
+        custody: calculation.custody,
+        custody_deduction: money("custody_deduction")?,
+        custody_override_reason: row.try_get("custody_override_reason")?,
         net_amount: money("net_amount")?,
         lines: calculation.lines,
         rules_effective_from: CivilDate::from_naive(calculation.rules_effective_from),
@@ -1002,6 +1312,119 @@ mod tests {
         assert_eq!(p(d(2026, 1, 10), d(2026, 2, 8)), (0, 0, 30));
         assert_eq!(p(d(2026, 5, 1), d(2026, 5, 1)), (0, 0, 1));
         assert_eq!(p(d(2026, 5, 2), d(2026, 5, 1)), (0, 0, 0));
+    }
+
+    fn item(n: u128, value: i64) -> custody::clearance::OutstandingItem {
+        custody::clearance::OutstandingItem {
+            assignment_id: Uuid::from_u128(n),
+            asset_id: Uuid::from_u128(100 + n),
+            asset_code: format!("A-{n}"),
+            category: "LAPTOP",
+            assigned_on: d(2025, 1, 1),
+            value,
+        }
+    }
+
+    fn charge(n: u128, amount: i64) -> CustodyCharge {
+        CustodyCharge {
+            assignment_id: Uuid::from_u128(n),
+            amount: Money::from_halalas(amount),
+        }
+    }
+
+    #[test]
+    fn no_custody_needs_nothing() {
+        let (items, kept, deduction, warning) = resolve_custody(&[], &[], false);
+        assert!(items.is_empty() && kept.is_empty());
+        assert_eq!((deduction, warning), (0, None));
+    }
+
+    #[test]
+    fn uncharged_custody_blocks_unless_waived() {
+        let outstanding = [item(1, 350_000), item(2, 0)];
+        let (items, _, deduction, warning) = resolve_custody(&outstanding, &[], false);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].book_value, Money::from_halalas(350_000));
+        assert_eq!(items[0].charge, None);
+        assert_eq!((deduction, warning), (0, Some(CUSTODY_OUTSTANDING)));
+        let (_, _, _, warning) = resolve_custody(&outstanding, &[], true);
+        assert_eq!(warning, Some(CUSTODY_WAIVED));
+    }
+
+    #[test]
+    fn charges_are_deducted_and_stale_charges_dropped() {
+        let outstanding = [item(1, 350_000), item(2, 0)];
+        // Item 3 was returned since: its charge no longer applies.
+        let charges = [charge(1, 200_000), charge(2, 5_000), charge(3, 99)];
+        let (items, kept, deduction, warning) = resolve_custody(&outstanding, &charges, false);
+        assert_eq!(deduction, 205_000);
+        assert_eq!(kept, vec![charge(1, 200_000), charge(2, 5_000)]);
+        assert_eq!(items[1].charge, Some(Money::from_halalas(5_000)));
+        assert_eq!(warning, None);
+        // A partly charged list still blocks.
+        let (_, _, deduction, warning) = resolve_custody(&outstanding, &charges[..1], false);
+        assert_eq!((deduction, warning), (200_000, Some(CUSTODY_OUTSTANDING)));
+    }
+
+    #[test]
+    fn custody_input_is_validated() {
+        let ok = SettlementCustodyInput {
+            charges: vec![charge(1, 100)],
+            override_reason: Some(
+                "  Laptop lost in the field, written off by the CFO  ".to_owned(),
+            ),
+        };
+        assert_eq!(
+            check_custody_input(&ok).unwrap(),
+            Some("Laptop lost in the field, written off by the CFO")
+        );
+        let empty_reason = SettlementCustodyInput {
+            charges: vec![],
+            override_reason: Some("   ".to_owned()),
+        };
+        assert_eq!(check_custody_input(&empty_reason).unwrap(), None);
+        let bad = SettlementCustodyInput {
+            charges: vec![charge(1, 0), charge(1, 5), charge(2, MAX_CHARGE + 1)],
+            override_reason: Some("short".to_owned()),
+        };
+        let error = check_custody_input(&bad).unwrap_err();
+        let found: Vec<_> = error
+            .details
+            .iter()
+            .map(|d| (d.field.as_str(), d.code.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                ("charges[0].amount", "OUT_OF_RANGE"),
+                ("charges[1].assignment_id", "DUPLICATE"),
+                ("charges[2].amount", "OUT_OF_RANGE"),
+                ("override_reason", "TOO_SHORT"),
+            ]
+        );
+        let long = SettlementCustodyInput {
+            charges: vec![],
+            override_reason: Some("x".repeat(MAX_OVERRIDE_REASON + 1)),
+        };
+        assert!(check_custody_input(&long).is_err());
+        let many = SettlementCustodyInput {
+            charges: (0..=MAX_CHARGES as u128).map(|n| charge(n, 1)).collect(),
+            override_reason: None,
+        };
+        assert_eq!(
+            check_custody_input(&many).unwrap_err().details[0].code,
+            "TOO_MANY"
+        );
+    }
+
+    #[test]
+    fn older_calculations_without_custody_still_decode() {
+        let old = json!({
+            "lines": [], "full_award": 0, "fraction": [1, 1], "leave_wage": 0, "leave_days_x100": 0,
+            "loans_in_payroll": 0, "rules_effective_from": "2005-01-01",
+            "service": {"years": 1, "months": 0, "days": 0},
+        });
+        assert_eq!(frozen_custody_ids(old), Some(vec![]));
     }
 
     #[test]

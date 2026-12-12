@@ -259,6 +259,17 @@ INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_work
                              award_amount, leave_encashment, loan_deduction, net_amount, calculation)
 SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0123 letters (migration 0023): one template, one ISSUED salary certificate per employee (status, PDF and hashes
+-- are not INSERT columns: issued the way the decision job does; the hash derives from the letter id, globally unique).
+INSERT INTO letter_templates (tenant_id, letter_type, language, title, body)
+VALUES (:'tenant'::uuid, 'SALARY_CERTIFICATE', 'AR', 'شهادة تعريف بالراتب', 'تشهد {{company.name}} بأن {{employee.name}} يعمل لديها.');
+INSERT INTO hr_letters (tenant_id, employee_id, letter_type, language)
+SELECT tenant_id, id, 'SALARY_CERTIFICATE', 'AR' FROM employees WHERE tenant_id = :'tenant'::uuid;
+UPDATE hr_letters SET status = 'ISSUED', decided_at = now(), issued_at = now(), issued_on = DATE '2026-12-12',
+       template_id = (SELECT id FROM letter_templates WHERE tenant_id = :'tenant'::uuid LIMIT 1),
+       pdf = '\x255044462d312e370a'::bytea, pdf_sha256 = sha256('\x255044462d312e370a'::bytea),
+       verification_hash = sha256(convert_to(id::text, 'UTF8'))
+WHERE tenant_id = :'tenant'::uuid;
 -- T-0124 custody + discipline (migration 0022): a laptop per employee with its OPEN assignment, one violation
 -- type and one approved money penalty per employee. status columns are not INSERT columns (grants): set them the
 -- way the services / the decision job do.
