@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR, built on people (T-0117), approvals (T-0113), jobs (T-0110) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (whole feature, one PR) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0113, T-0117, T-0110 (all merged) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-offs: claude-db (migration 0023 + door `letters_verify` + `definer_read` policy + db test registry + SYSTEM_FUNCTIONS.md row), claude-security (new cross-tenant door + public unauthenticated route), claude-qa (tests/isolation registry), claude-devops (restore-drill seed, `.env.example` comment, worker `WEB_ORIGIN` in IaC → issue) |

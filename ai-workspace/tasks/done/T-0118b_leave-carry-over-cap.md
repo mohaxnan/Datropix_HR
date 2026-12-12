@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR (leave), follow-up of T-0118 |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P2 |
 | Depends on | T-0118 (merged #275) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7) |

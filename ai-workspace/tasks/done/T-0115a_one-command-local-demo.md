@@ -5,7 +5,7 @@
 | Phase | Phase 2 |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Parent | T-0115 (claude-qa, UAT with a real person): AC "how to run the local demo (one command) and reset it" |
 | Depends on | T-0093 part 1, T-0103, T-0104, T-0095 part A (all merged) |
