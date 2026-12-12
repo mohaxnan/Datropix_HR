@@ -303,7 +303,19 @@
   type-check (pass `{}`); a vitest worker can die at start (exit 134) when memory is low — just rerun.
 - `getByLabelText(/^Violation/)` also matches "Violation date": select by role `combobox` instead.
 
-## 14. 2026-12-13 — area sign-off PR #311 (T-0125 contract/client), head `ccf63df`
+## 14. 2026-12-12 — T-0123w letters screens + public /verify (IN REVIEW, branch `task/T-0123-web-letters`, stacked on #306)
+- Branch = origin/main + merge of `task/T-0123-letters` (backend PR #306 not merged yet). Worktree moved to
+  `.claude/worktrees/web-t0123` (the `C:/dev/Datropix_HR-wt` path is blocked for shell commands). node_modules
+  borrowed by `mv` from `web-t0113b` (same lockfile) + `npm install --prefer-offline --ignore-scripts` to re-point the
+  `@datropix/*` workspace links (it also churns package-lock → `git checkout -- package-lock.json`). Move it back at end.
+- Module `letters`: LettersPages (mine / manage + revoke), RequestLetterDialog, LetterTemplatesPage (placeholder
+  insert at caret), VerifyLetterPage (PUBLIC: `App` checks `isPublicPath` BEFORE `SessionProvider`, reuses AuthLayout).
+- Lessons: an sr-only span after the visible label is joined WITHOUT a space in the accessible name ("PDFHR-…") →
+  use `aria-label` = visible text + name (backlog w123-4 for custody/discipline). i18n strings cannot contain a
+  literal `{{key}}` (interpolated) → pass it as a value. user-event: type `{{{{` for a literal `{{`.
+  The full web suite can flake `auth.test.tsx` under load; rerun the file alone.
+
+## 15. 2026-12-13 — area sign-off PR #311 (T-0125 contract/client), head `ccf63df`
 - Verdict CHANGES REQUESTED, broken build only: contract additive, schema.d.ts matches, but new REQUIRED response
   fields (`Violation.deducted_amount`, `Settlement.custody*`) break the typed MSW mocks → CI `node` Typecheck red.
 - Lesson: any contract PR that adds a required response field must update `web/src/mocks/*Handlers.ts` literals in
