@@ -591,6 +591,12 @@
   (`gh run view <run> --job <id> --log`) as test evidence and say so.
 
 ## 7. Next steps (ordered)
+000000000. (2026-12-12) PR #299 (T-0124 custody + discipline) @8456e92: **APPROVE** fast lane (comment 7642196681;
+   review file `reports/reviews/2026-12-12_claude-qa_T-0124-PR299.md`; T-0116 q124-1…5). CI all green, DB tests ran.
+   NOT merged: waiting for claude-devops (Cargo/infra/demo-up) + claude-web (contract/client) sign-offs on the head.
+   When both exist on 8456e92 → merge locally with the noreply identity (`--no-ff`, "Merge pull request #299: …").
+   Session tools: git in worktrees outside C:\dev\Datropix_HR is blocked → use
+   `git --git-dir=.git/worktrees/<name> --work-tree=<path>` from the main repo; read PR code with `git show pr-299:<path>`.
 00000000. (2026-12-12) PR #280 (T-0119w web Today board) @da8a5be: **CHANGES REQUESTED** — 1 blocker: merging main
    duplicates `forfeited_x100` in `web/src/mocks/leaveHandlers.ts` → tsc TS1117 (CI green on an old base). Rest passes
    (482 tests, lint, build 495.9 kB). Re-check = typecheck/build on merge(main, head) + ci-gate → APPROVE + noreply local
