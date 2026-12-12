@@ -645,3 +645,12 @@
   payroll approval via real services (officer review → owner decide via RoleAccess → worker → lock). T-0116 s339-1..3.
 - Checklist for demo/seed PRs: env gate before connect, Dockerfile bin list, grep `demo::` outside bins, pid-file-only
   stop, compose project name, nothing printed but names/counts, approval by a different person through the engine.
+
+## 7z8. 2026-12-13 — PR #362 T-0139 one OTP prompt per sign-in (fast lane)
+- APPROVE @ 6baefa67, merge gated on QA live checks L0–L9 (report 2026-12-13_0100_pr362-t0139-one-otp-prompt.md).
+  New level 2 = LoA cond (max age 0) AND sub-flow-executed(user otp) → allow; old loa2 → level 3 `loa2-required`.
+  API: only requested string changed; parse exact 3 values; gate `acr < needed` unchanged. Static 24/24 run by me.
+- Reading-only assumptions: sub-flow-executed=SUCCESS only; max-age-0 level never reused (incl. token level on SSO
+  reuse); skipped level 2 then level 3 OK. Wrong (a)/(b) = bypass → live L1–L3 mandatory.
+- Checklist for LoA/realm PRs: which levels are stored (max age), what SSO reuse yields with no prompt, acr_values
+  tampering by the user, enrolment reachable from password only, both deploy orders.
