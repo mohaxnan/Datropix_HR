@@ -36,8 +36,27 @@ import { useDisciplineTranslation } from './useDisciplineTranslation';
 type Filter = 'ALL' | ViolationStatus;
 const FILTERS: Filter[] = ['ALL', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'CANCELLED'];
 
-/** Recorded violations; `withEmployee` adds the employee column (company list). Also "My violations" (T-0126). */
-export function ViolationsTable({ items, caption, withEmployee }: { items: readonly Violation[]; caption: string; withEmployee: boolean }) {
+/** The fields the table shows: present in both the HR `Violation` and the employee's `MyViolation` (T-0131). */
+type ViolationRow = Pick<
+  Violation,
+  'id' | 'employee_id' | 'violation_code' | 'violation_name_ar' | 'violation_name_en' | 'occurred_on' | 'penalty' | 'occurrence' | 'deduction_amount' | 'status'
+>;
+
+/**
+ * Recorded violations; `withEmployee` adds the employee column (company list). Also "My violations" (T-0126):
+ * there `linkToDetail={false}`, because the HR detail page (with the investigation notes) is not the employee's.
+ */
+export function ViolationsTable({
+  items,
+  caption,
+  withEmployee,
+  linkToDetail = true,
+}: {
+  items: readonly ViolationRow[];
+  caption: string;
+  withEmployee: boolean;
+  linkToDetail?: boolean;
+}) {
   const { t } = useDisciplineTranslation();
   const dates = useDateFormatters();
   const directory = useEmployeeDirectory();
@@ -61,10 +80,13 @@ export function ViolationsTable({ items, caption, withEmployee }: { items: reado
         <tbody>
           {items.map((violation) => {
             const employee = directory.byId.get(violation.employee_id);
-            const link = (
+            const label = withEmployee ? directory.name(violation.employee_id) || t('common.unknownEmployee') : typeName(violation);
+            const link = linkToDetail ? (
               <Link href={DISCIPLINE_PATHS.violation(violation.id)} className="text-primary underline-offset-4 hover:underline">
-                {withEmployee ? directory.name(violation.employee_id) || t('common.unknownEmployee') : typeName(violation)}
+                {label}
               </Link>
+            ) : (
+              label
             );
             return (
               <tr key={violation.id} className="border-t border-border">

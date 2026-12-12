@@ -46,7 +46,7 @@ export function MyViolationsPage() {
         />
       ) : (
         <>
-          <ViolationsTable items={list.items} caption={t('violations.caption')} withEmployee={false} />
+          <ViolationsTable items={list.items} caption={t('violations.caption')} withEmployee={false} linkToDetail={false} />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
