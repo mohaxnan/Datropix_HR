@@ -25,7 +25,7 @@ export const resources = {
  * the module's lazy screens, so their strings load with those screens, not with the app shell.
  * `admin` moved here in T-0121w (the shell bundle hit its 500 kB budget).
  */
-export const LAZY_NAMESPACES = ['people', 'approvals', 'leave', 'time', 'today', 'admin', 'payroll', 'eos', 'loans', 'custody', 'discipline'] as const;
+export const LAZY_NAMESPACES = ['people', 'approvals', 'leave', 'time', 'today', 'admin', 'payroll', 'eos', 'loans', 'custody', 'discipline', 'letters'] as const;
 export type LazyNamespace = (typeof LAZY_NAMESPACES)[number];
 
 export function isSupportedLocale(value: unknown): value is Locale {

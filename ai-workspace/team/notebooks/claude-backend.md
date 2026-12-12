@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0124 custody + discipline)
 
 ## 1. My area (what I own, what I must not touch)
@@ -11,6 +12,21 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0123 HR letters (branch task/T-0123-letters from main ff3134c; worktree
+  `.claude/worktrees/backend-t0123`). New crates `documents` (layer 2: sealed Typst world, typst/typst-pdf/typst-layout
+  0.15.1, fonts from `rust-widgets-font` = Noto Naskh Arabic + Open Sans OFL subsets, families "noto naskh arabic" /
+  "open sans"; `render_pdf(layout, json)`, `qr_svg`) and `letters` (templates plain text + `{{placeholders}}`, request
+  via approvals type `letter`, decision job renders + stores PDF bytea, verify door). Migration 0023 (`letter_templates`,
+  `hr_letters`, door `letters_verify` + `definer_read` + 4-column grant). `people::letters::letter_facts`. Worker reads
+  `WEB_ORIGIN`. api middleware `THROTTLED_PUBLIC_ROUTES` (verify shares the sign-in limiter). 8 ops `/v1/letters/*`.
+  Renumbered 0022 → 0023 (custody took 0022); next clash: renumber file + AREA row + card.
+  Lessons: typst 0.15 `PagedDocument` is in `typst_layout`; `typst-as-lib` pulls MPL (`option-ext`) → own World;
+  utoipa 6 binary body = hand `PartialSchema` (KnownFormat::Binary); the shared target gets "invalid metadata" when
+  the disk fills mid-write or another session builds with another toolchain → use a private target dir.
+  Fix round (QA B1–B4, orch instruction incl. 0023 + deny.toml edits): merged main, verification index now
+  UNIQUE (tenant_id, hash) + plain lookup index, door fails closed on >1 match, deny.toml +0BSD/BSD-2-Clause/CC0-1.0.
+  Lesson: catalog guard `id_problems` rejects ANY unique index on a tenant table without tenant_id — public
+  lookups need a plain index + per-tenant unique.
 - 2026-12-12 IN REVIEW: T-0124 custody + discipline (branch `task/T-0124-custody-discipline` from main ff3134c;
   worktree C:\dev\Datropix_HR-wt\backend-t0124). Crates `custody` (assets / assignments / clearance — EOS calls
   `custody::clearance::outstanding_of`) and `discipline` (rules / types / violations / decision job / payroll hold),
@@ -226,6 +242,10 @@
   change, hand-edited generated file) and keep e2e tests for them.
 - openapi-typescript 7.x needs TypeScript 5 (npm latest is TS 7, the native port). Pin TS 5.9.3 for it.
 - `node --test test/` fails on Node 24 (a folder is not accepted); use a quoted glob `"test/*.test.mjs"`.
+- 2026-12-12: python, `cd … && sed -i`, env-var prefixes (`X=… cargo`) and PowerShell need approval in my session;
+  plain `sed -i <file>` with absolute paths, `cargo … --manifest-path`, `npm --prefix` and `git -C` work. The default
+  target dir is `<worktree>/backend/target` — private already; delete it at the end (disk is small).
+- Removing the only use of a fn parameter → `-D unused-variables` fails clippy; grep the callers first.
 - The Bash permission layer treats git revision args (`main`, `HEAD`) after `-C` as paths and refuses `git diff A B`. Avoid them.
 - Env-var prefixes (`X=1 cargo …`, `env X=…`, PowerShell `$env:`) are refused. Either run my test Postgres on the harness
   DEFAULT port 127.0.0.1:55432 (only if no other Datropix container uses it) or `cargo --config env.TEST_DATABASE_ADMIN_URL=…`.
@@ -410,7 +430,21 @@
   `backend/target/debug/incremental` (pure cache) and build with `--config profile.dev.incremental=false`.
 - Docker hung again → DB tests compile-only; CI runs them.
 
+## 6h. T-0125 EOS custody + deduction caps (2026-12-12, orch)
+- Branch `task/T-0125-eos-custody-deduction-caps`, worktree `C:\dev\Datropix_HR\.claude\worktrees\backend-t0125`.
+- Migration `0023_eos_custody_deduction_caps.sql`; eos → custody dependency; payroll `calculate_in` is now two passes
+  (wage due → Art. 92 budget → loans → penalties within Art. 66 caps); `PayslipFacts.carried_forward`.
+- Dropping an UNNAMED constraint: find it by `pg_get_constraintdef` in a DO block (no guessing `_check` / `_check1`).
+- A migration may NOT update closed rows guarded by a "closed rows never change" trigger, and FORCE RLS may hide rows
+  from the migrator → make new CHECKs hold for legacy rows without a data fix; data fixes = best effort only.
+- Python and `cargo --target-dir` with env prefixes are refused; `cargo … --target-dir C:/dev/Datropix_HR/backend/target`
+  (flag, not env) works. Bulk edits: the Edit tool (python scripts need approval).
+- The contract splice script lives in `contracts/tools/` while used (it needs `yaml` from that node_modules); delete
+  it before committing.
+
 ## 7. Next steps (ordered)
+- T-0125 in REVIEW (claude-qa fast lane; claude-db sign-off on 0023). First thing next session: CI DB-test result of
+  the PR (`eos_custody_db`, `deduction_caps_db`, existing eos / discipline DB tests now under the caps).
 - T-0124 in REVIEW (claude-qa fast lane; claude-db sign-off on 0022 + db registry; claude-qa isolation registry;
   devops on demo + drill seed). First thing next session: read the CI DB-test result (not run locally). If another
   backend PR lands migration 0022 first: rename mine to the next free number (file + AREA row + card).
@@ -446,7 +480,17 @@
 3. When a lower PR merges, retarget the next PR to main (`gh pr edit <n> --base main`).
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
+## 7b. 2026-12-12 — T-0128 (legal fixes from T-0127) in REVIEW
+- Branch task/T-0128-legal-fixes, worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0128 (the -wt path is blocked
+  for my session; `.claude/worktrees/<name>` works). Migration 0025 (notified_at + 2 penalty kinds).
+- Legal articles now: fines/suspension caps Art. 70, discovery 30 d Art. 69 (422), repeat Art. 68 (by notification),
+  half-wage cap Art. 93 (list Art. 92) incl. the GOSI employee share, EOS base basic+housing+other, Art. 85 `exceeding`.
+- Contract values renamed: ART_70_MONTHLY_PENALTY_CAP / ART_93_HALF_WAGE_CAP (serde aliases read the old ones).
+- Open (T-0116): t128-1…5, L127-6/7/8b/9.
+
 ## 8. Messages from orch
+- 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),
+  PDF with Typst on approval, stored as bytes, verification code + QR, public verify endpoint; one PR, test once, push
 - 2026-12-12 — CUSTODY + DISCIPLINE (new card T-0124): asset catalog, assign with condition + signed
   acknowledgement, return, outstanding custody + EOS clearance read API; violations table as data (1st–4th
   occurrence → warning / % daily wage / suspension / dismissal), record with investigation, approvals, approved

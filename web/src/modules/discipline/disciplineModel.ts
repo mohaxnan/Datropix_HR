@@ -5,7 +5,7 @@ import type { Penalty, PenaltyKind, ViolationInput, ViolationType, ViolationType
 /** Contract limits (T-0124 `ViolationTypeInput`, `ViolationInput`, `Penalty`). */
 export const NAME_MAX = 300;
 export const NOTES_MAX = 4000;
-/** A deduction is 1–50000 bp of the daily wage (10000 = one day; at most 5 days — Labour Law Art. 66). */
+/** A deduction is 1–50000 bp of the daily wage (10000 = one day; at most 5 days — Labour Law Art. 70). */
 export const BP_PER_DAY = 10_000;
 export const MAX_DEDUCTION_BP = 50_000;
 export const MAX_SUSPENSION_DAYS = 5;

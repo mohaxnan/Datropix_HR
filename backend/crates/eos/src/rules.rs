@@ -3,14 +3,16 @@
 //!
 //! - Art. 84: half a month's wage for each of the first five years, a full month for each later
 //!   year; parts of a year count pro rata (by days);
-//! - Art. 85: on resignation the award is reduced: under 2 years nothing, 2 to under 5 years one
-//!   third, 5 to under 10 years two thirds, 10 years or more the full award;
+//! - Art. 85: on resignation the award is reduced: under 2 years nothing, 2 to 5 years (5 included)
+//!   one third, more than 5 to under 10 years two thirds, 10 years or more the full award (T-0128:
+//!   the text reads "not less than two … and not more than five" → exactly 5 years is one third);
 //! - Art. 80 dismissal: no award; the other termination types: the full award (each type maps to
 //!   FULL / NONE / RESIGNATION_TIERS in the rules, so a company can follow counsel's reading);
 //! - Art. 111: unused annual leave is paid out at the wage (`leave_wage_components`).
 //!
-//! The wage base is the last contract's components listed in `wage_components` (default basic +
-//! housing). Every value is stored per tenant in `eos_rules` (effective-dated) and seeded from
+//! The wage base is the last contract's components listed in `wage_components`: by default the last
+//! ACTUAL wage (Arts. 2, 84) = basic + housing + the other regular cash allowances (T-0128; before:
+//! basic + housing). A company leaves a component out per counsel's reading. Every value is stored per tenant in `eos_rules` (effective-dated) and seeded from
 //! [`default_rules`], flagged "verify before production".
 
 use std::collections::BTreeMap;
@@ -92,7 +94,8 @@ pub enum WageComponent {
     Other,
 }
 
-/// From `min_years` of service on, `numerator / denominator` of the award is paid.
+/// From `min_years` of service on (or only when the service EXCEEDS `min_years`, with
+/// `exceeding`), `numerator / denominator` of the award is paid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -100,6 +103,11 @@ pub struct ResignationTier {
     pub min_years: i64,
     pub numerator: i64,
     pub denominator: i64,
+    /// true: the tier applies only when the service is MORE than `min_years` (Art. 85: two thirds
+    /// for more than 5 years). Default false (`min_years` or more). T-0128.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(default = false))]
+    pub exceeding: bool,
 }
 
 /// The rules (one version).
@@ -115,7 +123,7 @@ pub struct EosRules {
     pub first_rate_bp: i64,
     /// Share of a month's wage per later year, basis points (Art. 84: 10000 = full month).
     pub after_rate_bp: i64,
-    /// The wage base of the award (default basic + housing).
+    /// The wage base of the award (default the last actual wage: basic + housing + other).
     pub wage_components: Vec<WageComponent>,
     /// The wage the unused annual leave is paid at (default basic + housing + other).
     pub leave_wage_components: Vec<WageComponent>,
@@ -145,7 +153,12 @@ pub fn default_rules() -> EosRules {
         first_years: 5,
         first_rate_bp: 5_000,
         after_rate_bp: 10_000,
-        wage_components: vec![WageComponent::Basic, WageComponent::Housing],
+        // Arts. 2 / 84: the last actual wage (T-0128, LEGAL L127-12; counsel confirms, T-0003).
+        wage_components: vec![
+            WageComponent::Basic,
+            WageComponent::Housing,
+            WageComponent::Other,
+        ],
         leave_wage_components: vec![
             WageComponent::Basic,
             WageComponent::Housing,
@@ -157,21 +170,26 @@ pub fn default_rules() -> EosRules {
                 min_years: 0,
                 numerator: 0,
                 denominator: 1,
+                exceeding: false,
             },
             ResignationTier {
                 min_years: 2,
                 numerator: 1,
                 denominator: 3,
+                exceeding: false,
             },
+            // "more than five years" (T-0128, LEGAL L127-13): exactly 5 years stays at 1/3.
             ResignationTier {
                 min_years: 5,
                 numerator: 2,
                 denominator: 3,
+                exceeding: true,
             },
             ResignationTier {
                 min_years: 10,
                 numerator: 1,
                 denominator: 1,
+                exceeding: false,
             },
         ],
         awards,
@@ -348,7 +366,14 @@ pub fn fraction_for(rules: &EosRules, policy: AwardPolicy, service_days: i64) ->
             .resignation_tiers
             .iter()
             .rev()
-            .find(|t| service_days >= t.min_years * rules.days_per_year)
+            .find(|t| {
+                let threshold = t.min_years * rules.days_per_year;
+                if t.exceeding {
+                    service_days > threshold
+                } else {
+                    service_days >= threshold
+                }
+            })
             .map_or((0, 1), |t| (t.numerator, t.denominator)),
     }
 }
@@ -482,19 +507,19 @@ mod tests {
     #[test]
     fn half_month_per_year_for_the_first_five_years() {
         let rules = default_rules();
-        // Exactly 3 years, contract end: 3 × ½ × 12 500 SAR = 18 750 SAR.
+        // Exactly 3 years, contract end: 3 × ½ × 13 000 SAR (basic + housing + other) = 19 500 SAR.
         let r = calculate(&rules, &input(3 * 365, TerminationType::ContractEnd));
-        assert_eq!(r.wage_base, 1_250_000);
-        assert_eq!(r.award, 1_875_000);
+        assert_eq!(r.wage_base, 1_300_000);
+        assert_eq!(r.award, 1_950_000);
         assert_eq!(r.lines.len(), 1);
     }
 
     #[test]
     fn a_full_month_per_year_after_five_years() {
         let rules = default_rules();
-        // 7 years: 5 × ½ + 2 × 1 = 4.5 months = 56 250 SAR.
+        // 7 years: 5 × ½ + 2 × 1 = 4.5 months = 58 500 SAR.
         let r = calculate(&rules, &input(7 * 365, TerminationType::Retirement));
-        assert_eq!(r.award, 5_625_000);
+        assert_eq!(r.award, 5_850_000);
         assert_eq!(r.lines[1].code, "EOS_LATER_PERIOD");
         assert_eq!(r.lines[1].quantity, Some(2 * 365));
     }
@@ -502,9 +527,9 @@ mod tests {
     #[test]
     fn partial_years_count_pro_rata() {
         let rules = default_rules();
-        // 1.5 years (547.5 → 547 days): 12 500 × ½ × 547 / 365 = 9 366.44 SAR.
+        // 1.5 years (547.5 → 547 days): 13 000 × ½ × 547 / 365 = 9 741.10 SAR.
         let r = calculate(&rules, &input(547, TerminationType::ContractEnd));
-        assert_eq!(r.award, 936_644);
+        assert_eq!(r.award, 974_110);
     }
 
     #[test]
@@ -519,14 +544,19 @@ mod tests {
         };
         // Under 2 years: nothing.
         assert_eq!(award(1, 364), 0);
-        // 2 years: one third of 2 × ½ month = 1/3 × 12 500 SAR.
-        assert_eq!(award(2, 0), 416_667);
+        // 2 years: one third of 2 × ½ month = 1/3 × 13 000 SAR.
+        assert_eq!(award(2, 0), 433_333);
         // 4 years: one third of 2 months.
-        assert_eq!(award(4, 0), 833_333);
-        // 5 years: two thirds of 2.5 months.
-        assert_eq!(award(5, 0), 2_083_333);
+        assert_eq!(award(4, 0), 866_667);
+        // Exactly 5 years (T-0128, "not more than five"): still one third of 2.5 months.
+        assert_eq!(award(5, 0), 1_083_333);
+        // One day more: two thirds of (2.5 months + 1 day at a full month a year).
+        // 3 250 000 + 1 300 000 / 365 (3 562) = 3 253 562 × 2/3 = 2 169 041.33.
+        assert_eq!(award(5, 1), 2_169_041);
         // 10 years: the full 7.5 months.
-        assert_eq!(award(10, 0), 9_375_000);
+        assert_eq!(award(10, 0), 9_750_000);
+        // Exactly 2 years is already one third ("not less than two"); a day less is nothing.
+        assert_eq!(award(1, 364), 0);
         let r = calculate(&rules, &input(4 * 365, TerminationType::Resignation));
         let reduction = r
             .lines
@@ -559,7 +589,7 @@ mod tests {
             TerminationType::Retirement,
             TerminationType::EmployerTermination,
         ] {
-            assert_eq!(calculate(&rules, &input(365, t)).award, 625_000);
+            assert_eq!(calculate(&rules, &input(365, t)).award, 650_000);
         }
     }
 
@@ -572,7 +602,50 @@ mod tests {
         let r = calculate(&rules, &i);
         assert_eq!(r.leave_encashment, 0);
         assert_eq!(r.loan_deduction, 1_000_000);
-        assert_eq!(r.net, 625_000 - 1_000_000);
+        assert_eq!(r.net, 650_000 - 1_000_000);
+    }
+
+    #[test]
+    fn the_default_wage_base_is_the_last_actual_wage() {
+        // T-0128 (Arts. 2 / 84): basic + housing + the other regular allowances.
+        let rules = default_rules();
+        assert_eq!(
+            rules.wage_components,
+            vec![
+                WageComponent::Basic,
+                WageComponent::Housing,
+                WageComponent::Other
+            ]
+        );
+        let r = calculate(&rules, &input(365, TerminationType::ContractEnd));
+        assert_eq!(r.wage_base, 1_300_000);
+        // The old basic + housing base is still a per-component choice.
+        let mut old = default_rules();
+        old.wage_components = vec![WageComponent::Basic, WageComponent::Housing];
+        assert_eq!(
+            calculate(&old, &input(365, TerminationType::ContractEnd)).award,
+            625_000
+        );
+    }
+
+    #[test]
+    fn a_tier_without_exceeding_reads_as_min_years_or_more() {
+        // Rules stored before T-0128 have no `exceeding`: it defaults to false.
+        let tier: ResignationTier = serde_json::from_value(
+            serde_json::json!({"min_years": 5, "numerator": 2, "denominator": 3}),
+        )
+        .unwrap();
+        assert!(!tier.exceeding);
+        let mut rules = default_rules();
+        rules.resignation_tiers[2] = tier;
+        assert_eq!(
+            fraction_for(&rules, AwardPolicy::ResignationTiers, 5 * 365),
+            (2, 3)
+        );
+        assert_eq!(
+            fraction_for(&default_rules(), AwardPolicy::ResignationTiers, 5 * 365),
+            (1, 3)
+        );
     }
 
     #[test]
@@ -609,7 +682,7 @@ mod tests {
         assert_eq!(json["awards"]["ART_80_DISMISSAL"], "NONE");
         assert_eq!(
             json["wage_components"],
-            serde_json::json!(["BASIC", "HOUSING"])
+            serde_json::json!(["BASIC", "HOUSING", "OTHER"])
         );
         let back: EosRules = serde_json::from_value(json).unwrap();
         assert_eq!(back, rules);

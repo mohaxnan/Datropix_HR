@@ -39,6 +39,40 @@ pub struct PayslipFacts {
     /// The last day attendance was counted for (yesterday for a running month); null when none.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub attendance_computed_to: Option<CivilDate>,
+    /// Loan installments and disciplinary penalties due this month but NOT deducted because of the
+    /// legal caps (T-0125): they carry to the next run. Empty for payslips calculated before.
+    #[serde(default)]
+    pub carried_forward: Vec<CarriedLine>,
+}
+
+/// An amount due this month that a legal cap moved to a later month (T-0125).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CarriedLine {
+    /// The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
+    /// DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID.
+    pub code: String,
+    /// Halalas, > 0.
+    pub amount: i64,
+    /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+    /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due).
+    pub reason: CarryReason,
+}
+
+/// The legal cap that carried an amount forward.
+// T-0128 fixed the article numbers (Labour Law Art. 70 / Art. 93); payslips stored before read
+// their old values (ART_66_… / ART_92_…) through the aliases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CarryReason {
+    #[serde(
+        rename = "ART_70_MONTHLY_PENALTY_CAP",
+        alias = "ART_66_MONTHLY_PENALTY_CAP"
+    )]
+    Art70MonthlyPenaltyCap,
+    #[serde(rename = "ART_93_HALF_WAGE_CAP", alias = "ART_92_HALF_WAGE_CAP")]
+    Art93HalfWageCap,
 }
 
 /// One employee's payslip in a run.
@@ -63,7 +97,10 @@ pub struct Payslip {
     pub employer_contribution: Money,
     pub lines: Vec<PayLine>,
     pub facts: PayslipFacts,
-    /// NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL.
+    /// NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
+    /// DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
+    /// MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
+    /// wage leaves after the GOSI employee share; not cut — HR entered them).
     pub warnings: Vec<String>,
 }
 
@@ -444,6 +481,7 @@ mod tests {
                 unpaid_leave_days: 0,
                 overtime_minutes: 0,
                 attendance_computed_to: None,
+                carried_forward: vec![],
             },
             warnings: vec![],
         }

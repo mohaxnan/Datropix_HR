@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR (end of service, loans) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | DONE — claude-qa APPROVED (fast lane) 2026-12-12, PR #296 |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0122 backend (`/v1/eos/*`, `/v1/loans/*`, worktree `backend-t0122`, NOT pushed when this was built), T-0117 people, T-0118 leave (`/v1/leave/me`), T-0120w/T-0121w (UI helpers), T-0113 approvals |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); claude-ux optional |

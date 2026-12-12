@@ -773,6 +773,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/custody": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["resolveEosSettlementCustody"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/document": {
         parameters: {
             query?: never;
@@ -975,6 +991,118 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createLeaveTypeVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLetters"];
+        put?: never;
+        post: operations["requestLetter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/{letter_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLetter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/{letter_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadLetterPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/{letter_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revokeLetter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLetterTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/templates/{letter_type}/{language}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateLetterTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/verify/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["verifyLetter"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2329,6 +2457,29 @@ export interface components {
             /** @description Up to 2000 characters. */
             comment?: string | null;
         };
+        /** @description An amount due this month that a legal cap moved to a later month (T-0125). */
+        CarriedLine: {
+            /**
+             * Format: int64
+             * @description Halalas, > 0.
+             */
+            amount: number;
+            /**
+             * @description The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
+             *     DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID.
+             */
+            code: string;
+            /**
+             * @description Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+             *     ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due).
+             */
+            reason: components["schemas"]["CarryReason"];
+        };
+        /**
+         * @description The legal cap that carried an amount forward.
+         * @enum {string}
+         */
+        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP";
         Chain: {
             active: boolean;
             condition: Record<string, never> | null;
@@ -2514,6 +2665,33 @@ export interface components {
         };
         /** @enum {string} */
         CorrectionStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /** @description One custody item charged to the employee. */
+        CustodyCharge: {
+            /** @description Halalas, 1 – 100 000 000 000. */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description An un-returned assignment of the settlement's employee.
+             */
+            assignment_id: string;
+        };
+        /** @description One un-returned custody item of the employee on the settlement (T-0125). */
+        CustodyItem: {
+            asset_code: string;
+            /** Format: uuid */
+            asset_id: string;
+            assigned_on: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description The custody assignment (`/v1/custody/assignments/{id}`).
+             */
+            assignment_id: string;
+            /** @description The asset's book value (0 when unknown): a hint for HR, never charged automatically. */
+            book_value: components["schemas"]["Money"];
+            /** @description `LAPTOP`, `VEHICLE` … */
+            category: string;
+            charge: components["schemas"]["Money"] | null;
+        };
         /**
          * @description Which days of a leave count.
          * @enum {string}
@@ -2861,7 +3039,7 @@ export interface components {
             leave_wage_components: components["schemas"]["WageComponent"][];
             /** @description Art. 85, ascending by `min_years`; the first tier must start at 0. */
             resignation_tiers: components["schemas"]["ResignationTier"][];
-            /** @description The wage base of the award (default basic + housing). */
+            /** @description The wage base of the award (default the last actual wage: basic + housing + other). */
             wage_components: components["schemas"]["WageComponent"][];
         };
         /** @description A new rules version. */
@@ -3108,6 +3286,11 @@ export interface components {
         };
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
+        /**
+         * @description The language variant of a letter.
+         * @enum {string}
+         */
+        Language: "AR" | "EN";
         LeaveBalance: {
             /**
              * Format: int64
@@ -3346,6 +3529,88 @@ export interface components {
          * @enum {string}
          */
         LegalEntityStatus: "ACTIVE" | "INACTIVE";
+        /** @description An HR letter (the PDF itself: `GET /v1/letters/{id}/pdf`). */
+        Letter: {
+            addressee: string | null;
+            /**
+             * Format: uuid
+             * @description `/v1/approvals/requests/{id}`.
+             */
+            approval_request_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            issued_at: components["schemas"]["Timestamp"] | null;
+            issued_on: components["schemas"]["CivilDate"] | null;
+            language: components["schemas"]["Language"];
+            letter_type: components["schemas"]["LetterType"];
+            purpose: string | null;
+            /** @description Printed on the letter: `HR-` + 8 hex digits. */
+            reference: string;
+            revoked_at: components["schemas"]["Timestamp"] | null;
+            status: components["schemas"]["LetterStatus"];
+        };
+        /** @description A new letter request. */
+        LetterInput: {
+            /** @description To whom (≤ 200 characters): required for EMBASSY (the country) and SALARY_TRANSFER (the bank). */
+            addressee?: string | null;
+            /**
+             * Format: uuid
+             * @description The employee; omit for yourself.
+             */
+            employee_id?: string | null;
+            language: components["schemas"]["Language"];
+            letter_type: components["schemas"]["LetterType"];
+            /** @description Why (≤ 500 characters): required for NOC. */
+            purpose?: string | null;
+        };
+        LetterPage: {
+            items: components["schemas"]["Letter"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        LetterStatus: "PENDING" | "ISSUED" | "REJECTED" | "CANCELLED" | "REVOKED";
+        /** @description A letter template. */
+        LetterTemplate: {
+            /** @description An inactive template cannot be requested. */
+            active: boolean;
+            /** @description Paragraphs separated by blank lines, with `{{placeholder}}` tokens. */
+            body: string;
+            /** Format: uuid */
+            id: string;
+            language: components["schemas"]["Language"];
+            letter_type: components["schemas"]["LetterType"];
+            title: string;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description A new wording of one template. */
+        LetterTemplateInput: {
+            active: boolean;
+            /** @description 1–8000 characters; only placeholders from the list. */
+            body: string;
+            /** @description 1–200 characters. */
+            title: string;
+        };
+        /** @description Every template of the company with the placeholder list. */
+        LetterTemplateList: {
+            items: components["schemas"]["LetterTemplate"][];
+            placeholders: components["schemas"]["Placeholder"][];
+        };
+        /**
+         * @description The letter types (wire value = DB value).
+         * @enum {string}
+         */
+        LetterType: "SALARY_CERTIFICATE" | "EXPERIENCE" | "NOC" | "EMBASSY" | "SALARY_TRANSFER";
+        /** @description The answer of the public check. */
+        LetterVerification: {
+            issued_on: components["schemas"]["CivilDate"] | null;
+            letter_type: components["schemas"]["LetterType"] | null;
+            /** @description True only for an issued letter that was not revoked. */
+            valid: boolean;
+        };
         /** @description One refused line. */
         LineError: {
             /** @description `MISSING_COLUMNS`, `INVALID_EMPLOYEE_CODE`, `INVALID_TIMESTAMP`, `INVALID_DIRECTION`, `UNREADABLE`, `UNKNOWN_EMPLOYEE`, `FUTURE_TIMESTAMP`, `OUT_OF_SCOPE`. */
@@ -3676,7 +3941,12 @@ export interface components {
             net_amount: components["schemas"]["Money"];
             /** Format: uuid */
             run_id: string;
-            /** @description NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL. */
+            /**
+             * @description NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
+             *     DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
+             *     MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
+             *     wage leaves after the GOSI employee share; not cut — HR entered them).
+             */
             warnings: string[];
         };
         /** @description What a payslip was calculated from. */
@@ -3687,6 +3957,11 @@ export interface components {
              */
             absent_days: number;
             attendance_computed_to: components["schemas"]["CivilDate"] | null;
+            /**
+             * @description Loan installments and disciplinary penalties due this month but NOT deducted because of the
+             *     legal caps (T-0125): they carry to the next run. Empty for payslips calculated before.
+             */
+            carried_forward?: components["schemas"]["CarriedLine"][];
             /**
              * Format: int64
              * @description Late minutes of the month (attendance).
@@ -3715,6 +3990,11 @@ export interface components {
             /** Format: int32 */
             pay_bp: number;
         };
+        /**
+         * Format: binary
+         * @description A PDF document.
+         */
+        PdfDocument: string;
         /** @description The penalty of one occurrence. */
         Penalty: {
             /**
@@ -3730,7 +4010,7 @@ export interface components {
             suspension_days: number | null;
         };
         /** @enum {string} */
-        PenaltyKind: "WRITTEN_WARNING" | "DEDUCTION" | "SUSPENSION" | "DISMISSAL_WITH_AWARD" | "DISMISSAL_WITHOUT_AWARD";
+        PenaltyKind: "WRITTEN_WARNING" | "DEDUCTION" | "SUSPENSION" | "DISMISSAL_WITH_AWARD" | "DISMISSAL_WITHOUT_AWARD" | "WITHHOLD_RAISE" | "DEFER_PROMOTION";
         /** @description Which penalty would apply (nothing is written). */
         PenaltyPreviewInput: {
             /** Format: uuid */
@@ -3755,11 +4035,15 @@ export interface components {
             penalty: components["schemas"]["Penalty"];
             /**
              * Format: int32
-             * @description Earlier violations of the same type in the 180 days up to `occurred_on` (pending or approved).
+             * @description Earlier APPROVED penalties of the same type whose notification date (else decision date)
+             *     lies in the 180 days up to `occurred_on` (Labour Law Art. 68).
              */
             prior_count: number;
             violation_code: string;
-            /** @description NO_CONTRACT, DISCOVERED_OVER_30_DAYS_AGO, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. */
+            /**
+             * @description NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. (DISCOVERED_OVER_30_DAYS_AGO is
+             *     a 422 since T-0128; violations recorded before may still carry it.)
+             */
             warnings: string[];
         };
         PeopleEvents: {
@@ -3787,6 +4071,12 @@ export interface components {
         PersonDate: {
             date: components["schemas"]["CivilDate"];
             employee: components["schemas"]["EmployeeRef"];
+        };
+        /** @description One placeholder a template may use. */
+        Placeholder: {
+            description: string;
+            /** @description Written as `{{key}}` in a template. */
+            key: string;
         };
         /** @description A position. */
         Position: {
@@ -3932,10 +4222,19 @@ export interface components {
             name_en: string;
             submit_mode: components["schemas"]["SubmitMode"];
         };
-        /** @description From `min_years` of service on, `numerator / denominator` of the award is paid. */
+        /**
+         * @description From `min_years` of service on (or only when the service EXCEEDS `min_years`, with
+         *     `exceeding`), `numerator / denominator` of the award is paid.
+         */
         ResignationTier: {
             /** Format: int64 */
             denominator: number;
+            /**
+             * @description true: the tier applies only when the service is MORE than `min_years` (Art. 85: two thirds
+             *     for more than 5 years). Default false (`min_years` or more). T-0128.
+             * @default false
+             */
+            exceeding: boolean;
             /** Format: int64 */
             min_years: number;
             /** Format: int64 */
@@ -4131,6 +4430,12 @@ export interface components {
             calculated_at: components["schemas"]["Timestamp"];
             confirmed_at: components["schemas"]["Timestamp"] | null;
             created_at: components["schemas"]["Timestamp"];
+            /** @description The un-returned custody of the employee (oldest first) and what HR charges for each. */
+            custody: components["schemas"]["CustodyItem"][];
+            /** @description Sum of the custody charges, deducted by this settlement. */
+            custody_deduction: components["schemas"]["Money"];
+            /** @description Why un-returned, uncharged custody is waived (set by HR, audited); null = not waived. */
+            custody_override_reason: string | null;
             /** Format: uuid */
             employee_id: string;
             /** @description The Art. 84 award before any reduction. */
@@ -4149,7 +4454,10 @@ export interface components {
             loan_deduction: components["schemas"]["Money"];
             /** @description Installments a calculated payroll run already holds (deducted by that run, not here). */
             loans_in_payroll: components["schemas"]["Money"];
-            /** @description award + leave encashment − loan deduction (may be negative: the employee owes the rest). */
+            /**
+             * @description award + leave encashment − loan deduction − custody deduction (may be negative: the employee
+             *     owes the rest).
+             */
             net_amount: components["schemas"]["Money"];
             note: string | null;
             /** @description The rules version used. */
@@ -4165,8 +4473,21 @@ export interface components {
             termination_type: components["schemas"]["TerminationType"];
             /** @description Monthly wage the award is based on (the rules' `wage_components` of the last contract). */
             wage_base: components["schemas"]["Money"];
-            /** @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE. */
+            /**
+             * @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED.
+             */
             warnings: string[];
+        };
+        /** @description How HR resolves the un-returned custody of a draft settlement. Replaces the previous resolution. */
+        SettlementCustodyInput: {
+            /** @description Items deducted from the settlement at the value HR enters (at most 100). */
+            charges?: components["schemas"]["CustodyCharge"][];
+            /**
+             * @description Required to send the settlement while an item is neither returned nor charged: why it may be
+             *     waived (10–1000 characters). Audited.
+             */
+            override_reason?: string | null;
         };
         /**
          * @description Everything the web needs to render (and print to PDF) the settlement: the settlement, who it is
@@ -4430,6 +4751,11 @@ export interface components {
             decided_at: components["schemas"]["Timestamp"] | null;
             /** @description `YYYY-MM`: the first payroll month the approved money penalty may be deducted in. */
             deduct_month: string | null;
+            /**
+             * @description Deducted so far by locked payroll runs. Labour Law Art. 70 / 93 caps may spread a penalty
+             *     over several months (T-0125).
+             */
+            deducted_amount: components["schemas"]["Money"];
             deducted_at: components["schemas"]["Timestamp"] | null;
             deduction_amount: components["schemas"]["Money"];
             deduction_status: components["schemas"]["DeductionStatus"];
@@ -4439,6 +4765,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             investigation_notes: string;
+            /**
+             * @description When the employee was notified of the approved penalty (set with the approval: the decision
+             *     is published to the employee's self-service). Starts the Art. 68 180-day repeat window.
+             */
+            notified_at: components["schemas"]["Timestamp"] | null;
             occurred_on: components["schemas"]["CivilDate"];
             /** Format: int32 */
             occurrence: number;
@@ -6339,6 +6670,41 @@ export interface operations {
             };
         };
     };
+    resolveEosSettlementCustody: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementCustodyInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated with the new custody resolution: the charged items are deducted (CUSTODY_CHARGE line); uncharged items need the override reason before the settlement can be sent (409 CUSTODY_OUTSTANDING on submit). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEosSettlementDocument: {
         parameters: {
             query?: never;
@@ -6816,6 +7182,266 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLetters: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's letters (needs read on him); omit for the whole company (scope ALL). */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "ISSUED" | "REJECTED" | "CANCELLED" | "REVOKED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HR letters, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    requestLetter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterInput"];
+            };
+        };
+        responses: {
+            /** @description The PENDING letter; the approvals request is created in the same transaction. The PDF is generated when it is approved. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Letter"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLetter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The letter and its status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Letter"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadLetterPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF of an ISSUED letter (attachment, not cached). 409 NOT_ISSUED / REVOKED otherwise. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeLetter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The REVOKED letter: the public check answers not valid from now on. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Letter"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLetterTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every letter template of the company (Arabic + English per type; built-in wording seeded on first use) and the placeholder list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterTemplateList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateLetterTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                language: "AR" | "EN";
+                letter_type: "SALARY_CERTIFICATE" | "EXPERIENCE" | "NOC" | "EMBASSY" | "SALARY_TRANSFER";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterTemplateInput"];
+            };
+        };
+        responses: {
+            /** @description The template with its new wording (plain text with placeholders; an unknown placeholder is refused). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterTemplate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verifyLetter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The code printed on the letter (`XXXX-XXXX-XXXX-XXXX`; case, dashes and spaces ignored). */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public check of a printed letter, no sign-in: valid or not, and for an issued or revoked letter its type and issue date. Nothing else. Rate limited per source (429). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterVerification"];
                 };
             };
             /** @description Any error, in the standard error format. */
