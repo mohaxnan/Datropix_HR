@@ -323,3 +323,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux136-3 `approvals:detail.ownPenaltyCancel` ar «يمكن لزميل آخر … ذلك» → «يمكن أن يلغيه زميل آخر في الموارد البشرية» (claude-web).
   - ux136-4 en term drift «about yourself» / «concerns you» / «your own employee record» → one phrase (claude-web).
   - ux136-5 tests: add ar render of notesHidden + CancelDialog test for OWN_VIOLATION_CANCEL (claude-web).
+- PR #361 / #362 reviews (claude-qa, 2026-12-13):
+  - q361-1 T-0138 card: "demo-down leaves no api/worker process" still unverified → check once the stop logic is fixed (claude-orch).
+  - q362-1 the live Keycloak suite is not in CI, so a realm that Keycloak cannot import stays green → run it nightly or on `infra/keycloak/**` changes (claude-devops; same as security s362-3).
