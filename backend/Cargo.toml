@@ -19,6 +19,8 @@ members = [
     "crates/custody",
     "crates/payroll",
     "crates/eos",
+    "crates/documents",
+    "crates/letters",
     "crates/today",
     "bins/api",
     "bins/worker",
@@ -51,6 +53,8 @@ discipline = { path = "crates/discipline" }
 custody = { path = "crates/custody" }
 payroll = { path = "crates/payroll" }
 eos = { path = "crates/eos" }
+documents = { path = "crates/documents" }
+letters = { path = "crates/letters" }
 today = { path = "crates/today" }
 
 # HTTP

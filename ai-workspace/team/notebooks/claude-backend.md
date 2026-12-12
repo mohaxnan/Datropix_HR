@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0124 custody + discipline)
 
 ## 1. My area (what I own, what I must not touch)
@@ -11,6 +12,21 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0123 HR letters (branch task/T-0123-letters from main ff3134c; worktree
+  `.claude/worktrees/backend-t0123`). New crates `documents` (layer 2: sealed Typst world, typst/typst-pdf/typst-layout
+  0.15.1, fonts from `rust-widgets-font` = Noto Naskh Arabic + Open Sans OFL subsets, families "noto naskh arabic" /
+  "open sans"; `render_pdf(layout, json)`, `qr_svg`) and `letters` (templates plain text + `{{placeholders}}`, request
+  via approvals type `letter`, decision job renders + stores PDF bytea, verify door). Migration 0023 (`letter_templates`,
+  `hr_letters`, door `letters_verify` + `definer_read` + 4-column grant). `people::letters::letter_facts`. Worker reads
+  `WEB_ORIGIN`. api middleware `THROTTLED_PUBLIC_ROUTES` (verify shares the sign-in limiter). 8 ops `/v1/letters/*`.
+  Renumbered 0022 → 0023 (custody took 0022); next clash: renumber file + AREA row + card.
+  Lessons: typst 0.15 `PagedDocument` is in `typst_layout`; `typst-as-lib` pulls MPL (`option-ext`) → own World;
+  utoipa 6 binary body = hand `PartialSchema` (KnownFormat::Binary); the shared target gets "invalid metadata" when
+  the disk fills mid-write or another session builds with another toolchain → use a private target dir.
+  Fix round (QA B1–B4, orch instruction incl. 0023 + deny.toml edits): merged main, verification index now
+  UNIQUE (tenant_id, hash) + plain lookup index, door fails closed on >1 match, deny.toml +0BSD/BSD-2-Clause/CC0-1.0.
+  Lesson: catalog guard `id_problems` rejects ANY unique index on a tenant table without tenant_id — public
+  lookups need a plain index + per-tenant unique.
 - 2026-12-12 IN REVIEW: T-0124 custody + discipline (branch `task/T-0124-custody-discipline` from main ff3134c;
   worktree C:\dev\Datropix_HR-wt\backend-t0124). Crates `custody` (assets / assignments / clearance — EOS calls
   `custody::clearance::outstanding_of`) and `discipline` (rules / types / violations / decision job / payroll hold),
@@ -447,6 +463,8 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),
+  PDF with Typst on approval, stored as bytes, verification code + QR, public verify endpoint; one PR, test once, push
 - 2026-12-12 — CUSTODY + DISCIPLINE (new card T-0124): asset catalog, assign with condition + signed
   acknowledgement, return, outstanding custody + EOS clearance read API; violations table as data (1st–4th
   occurrence → warning / % daily wage / suspension / dismissal), record with investigation, approvals, approved
