@@ -34,9 +34,19 @@ async fn every_catalog_permission_reaches_a_demo_user() {
         memberships.push((demo.user_id, principal.membership_id));
     }
 
+    // The whole global catalog (every migration + the registry rows), read as the migrator: the
+    // runtime role has no grant on it.
+    let catalog: Vec<String> = sqlx::query_scalar("SELECT code FROM permissions ORDER BY code")
+        .fetch_all(db.migrator())
+        .await
+        .unwrap();
+    assert!(catalog.len() >= api::demo::registry_codes().len());
+
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
     let first = api::demo::seed_roles(&mut tx, &memberships).await.unwrap();
-    let missing = api::demo::unreachable_codes(&mut tx).await.unwrap();
+    let missing = api::demo::unreachable_codes(&mut tx, &catalog)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     assert!(
         missing.is_empty(),

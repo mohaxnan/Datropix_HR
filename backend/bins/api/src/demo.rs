@@ -241,20 +241,34 @@ pub async fn seed_roles(
     })
 }
 
-/// Catalog codes (global `permissions`) that no demo user holds through any role in the
-/// transaction's tenant. Empty = every screen of every module is reachable by somebody.
-pub async fn unreachable_codes(tx: &mut TenantTx) -> Result<Vec<String>, AppError> {
+/// The `codes` that no demo user holds through any role in the transaction's tenant. Empty =
+/// every screen of every module is reachable by somebody. The runtime role cannot read the global
+/// `permissions` catalog, so the caller passes the codes: the seed passes the registry's, the CI
+/// test (`tests/demo_seed.rs`) the whole catalog read as the migrator.
+pub async fn unreachable_codes(
+    tx: &mut TenantTx,
+    codes: &[String],
+) -> Result<Vec<String>, AppError> {
     sqlx::query_scalar(
-        "SELECT p.code FROM permissions AS p WHERE NOT EXISTS ( \
+        "SELECT c.code FROM unnest($2::text[]) AS c(code) WHERE NOT EXISTS ( \
            SELECT 1 FROM role_permissions AS rp \
            JOIN membership_roles AS mr ON mr.tenant_id = rp.tenant_id AND mr.role_id = rp.role_id \
-           WHERE rp.tenant_id = $1 AND rp.permission_code = p.code) \
-         ORDER BY p.code",
+           WHERE rp.tenant_id = $1 AND rp.permission_code = c.code) \
+         ORDER BY c.code",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(codes)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find unreachable codes"))
+}
+
+/// Every code of [`PERMISSION_REGISTRY`].
+pub fn registry_codes() -> Vec<String> {
+    PERMISSION_REGISTRY
+        .iter()
+        .map(|def| def.permission.code().to_owned())
+        .collect()
 }
 
 /// Links the demo users marked [`EmployeeLink::Unit`] / [`EmployeeLink::AnotherReport`] to

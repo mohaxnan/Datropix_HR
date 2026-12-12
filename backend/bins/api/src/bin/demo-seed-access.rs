@@ -55,7 +55,8 @@ async fn main() -> ExitCode {
         let memberships = api::demo::demo_memberships(&mut tx).await?;
         let outcome = if mode == "roles" {
             let summary = api::demo::seed_roles(&mut tx, &memberships).await?;
-            let missing = api::demo::unreachable_codes(&mut tx).await?;
+            let missing =
+                api::demo::unreachable_codes(&mut tx, &api::demo::registry_codes()).await?;
             (
                 format!(
                     "demo access seed: {} users, {} roles, {} grants, {} assignments",
