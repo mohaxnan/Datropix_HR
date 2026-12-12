@@ -121,6 +121,11 @@
   Tip: private knowledge = C:/dev/Datropix_HR-private/ai-workspace (plans/, knowledge/jisr/) — read, never copy wording.
   Tip: branch contracts not yet merged: `git diff origin/main...origin/<branch> -- contracts/openapi.yaml | grep`.
 
+- 2026-12-13 (late) PR #374 (T-0145w roles screens vs my spec 06) review APPROVE, signed for claude-qa (web-only);
+  merged main in (2 mechanical conflicts), review `reports/reviews/2026-12-13_2330_claude-ux_PR374_T-0145w.md`,
+  backlog ux145-1..3. Then merged #374 and records PR #375 locally (noreply identity, --no-ff), card T-0145w → done in #375.
+  Tip: `sleep`, `until` loops and scratchpad scripts are blocked here; `gh pr checks N --watch` in background works.
+
 ## 8. Messages from orch
 - 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards
   T-0143…T-0147 in backlog, commit per spec, push once, one PR, don't merge, decide defaults and record them.
