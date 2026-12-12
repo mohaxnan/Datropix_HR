@@ -88,6 +88,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | u273-2 | #273 | web approvals pickers | Fallback asks the user to paste a UUID / role code — not HR-friendly | searchable picker once access API grants users/roles read (claude-web) |
 | u273-3 | #273 | web approvals states | Inbox / My requests: no dedicated permission-denied screen (generic ErrorState on 403) | reuse the shared forbidden state (claude-web) |
 | u273-4 | #273 | web approvals copy | `inbox.empty` "عمل ممتاز!" slightly casual | "لا توجد طلبات بانتظارك حالياً." (claude-web) |
+| q281-1 | #281 | leave carry-over | Default cap 30 applies retroactively to every existing company on deploy; balances above 30 drop silently | release note / per-tenant opt-in or effective-from date (claude-backend + orch) |
+| q281-2 | #281 | leave carry-over law | Forfeiting accrued statutory annual leave vs Art. 109/111 (pay for accrued leave at end of service) unverified | legal check before a real tenant relies on it (claude-research) |
+| q281-3 | #281 | web settings | `GROUP_ORDER` has no `LEAVE` / `TODAY` groups → new settings not editable in the UI | add groups + copy (claude-web) |
+| q282-1 | #282 | today job | Due date changes inside the same bucket (e.g. document renewed to another date still ≤ 90 d): INSERT hits the unique key (DO NOTHING) and the DELETE removes the old row → alert missing until the next run | DO UPDATE SET due_date (or delete before insert) (claude-backend) |
+| q282-2 | #282 | today board | Manager (TEAM scope) sees APPROVAL_OVERDUE alerts for team members' requests he is not an approver of (request id + due date only) | confirm intended or filter by inbox rule (claude-backend) |
+| q282-3 | #282 | today tests | Worker binary path (schedule → claim → GenerateHandler) not run end to end; handler only called directly | one worker-level test (claude-backend) |
 | d282-1 | #282 | 0018 today_alerts grants | app_user has INSERT + DELETE on `today_alerts` although only the job (app_worker) writes/removes alerts | grant INSERT/DELETE to app_worker only (new migration) |
 | d282-2 | #282 | 0018 today_alerts checks | no CHECK tying `employee_id` / `detail_code` to `kind` | CHECK: employee_id NOT NULL unless APPROVAL_OVERDUE; detail_code only for DOCUMENT_EXPIRING |
 | d282-3 | #282 | 0018 receipts → memberships FK | no ON DELETE: a hard-deleted membership with receipts is blocked (OK while memberships are only deactivated) | ON DELETE CASCADE when membership deletion is introduced |
