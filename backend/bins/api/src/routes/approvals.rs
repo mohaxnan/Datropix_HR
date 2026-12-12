@@ -38,16 +38,25 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
 
 /// The engine with the people directory (T-0118): a subject is an employee; a `subject_ref` that
 /// is not an employee is still read as a membership (design delta D2). Carries every owning
-/// module's cancel guard, so the generic cancel endpoint enforces their rules (T-0136: discipline).
+/// module's cancel guard, so the generic cancel endpoint enforces their rules (T-0136: discipline),
+/// and every decide guard (T-0142: no penalty approval inside the employee's statement window).
 fn engine(state: &AppState) -> Approvals {
-    cancel_guards().into_iter().fold(
+    let engine = cancel_guards().into_iter().fold(
         Approvals::new(
             state.database.clone(),
             Arc::new(PeopleDirectory),
             Arc::new(SystemClock),
         ),
         Approvals::with_cancel_guard,
-    )
+    );
+    decide_guards()
+        .into_iter()
+        .fold(engine, Approvals::with_decide_guard)
+}
+
+/// The modules' decide guards of the generic engine.
+fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
+    vec![discipline::decide_guard(Arc::new(SystemClock))]
 }
 
 /// The modules' cancel guards of the generic engine.

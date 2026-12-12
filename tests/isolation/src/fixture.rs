@@ -56,6 +56,8 @@ pub struct Tenant {
     pub today_alert: Uuid,
     /// T-0124: an AVAILABLE custody asset of this tenant (assignment FK probe).
     pub custody_asset: Uuid,
+    /// T-0142: a violation of this tenant (statement / objection FK probes).
+    pub violation: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -377,6 +379,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("custody asset");
+    let violation: Uuid = sqlx::query_scalar(
+        "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+         prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+         VALUES ($1, $2, 'seed', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(employee)
+    .bind(&marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("violation");
     tx.commit().await.expect("commit roles");
 
     let mut tenant = Tenant {
@@ -402,6 +415,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         letter_template,
         today_alert,
         custody_asset,
+        violation,
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {

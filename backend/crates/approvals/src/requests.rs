@@ -418,6 +418,20 @@ async fn select(
 
 // --- decide / cancel / resubmit -------------------------------------------------------------------
 
+/// The membership that submitted request `id` (in the caller's transaction, no permission check):
+/// for module rules such as "the person who recorded a violation never decides its objection"
+/// (discipline, T-0142). `None` for an unknown request.
+pub async fn requester_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT requester_membership_id FROM approval_requests WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| AppError::from(db::DbError::from(error)))
+}
+
 /// APPROVE / REJECT / RETURN the active step. Only the step's assignee, a member of its role pool
 /// (with a scope covering the subject) or an active delegate of the assigned person may decide;
 /// the requester and the subject never can (spec §6).
@@ -451,6 +465,17 @@ pub async fn decide(
             "This request changed since you opened it. Reload it.",
         ));
     }
+    engine
+        .check_decide(
+            &mut tx,
+            crate::DecideAttempt {
+                request_type_code: &request.type_code,
+                module: request.module.as_deref(),
+                entity_ref: request.entity_ref,
+                decision: input.decision,
+            },
+        )
+        .await?;
     let event = match input.decision {
         Decision::Approve => HistoryEvent::Approve,
         Decision::Reject => HistoryEvent::Reject,

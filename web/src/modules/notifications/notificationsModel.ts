@@ -22,6 +22,10 @@ export const KNOWN_KINDS = [
   'PROBATION_ENDING',
   'CUSTODY_UNACKNOWLEDGED',
   'APPROVAL_PENDING_LONG',
+  'VIOLATION_RECORDED',
+  'OBJECTION_SUBMITTED',
+  'OBJECTION_DECIDED',
+  'OBJECTION_UNANSWERED',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -55,7 +59,12 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
       if (managesCustody && employeeId && n.kind === 'CUSTODY_UNACKNOWLEDGED') return profile(employeeId, 'custody');
       return CUSTODY_PATHS.mine;
     case 'VIOLATION':
-      return n.kind === 'VIOLATION_DECIDED' ? ME_PATHS.violations : DISCIPLINE_PATHS.violation(n.entity_id);
+      // T-0142: the charge and the objection answer go to the employee (his own case page); a new or
+      // unanswered objection to the deciders (the case, at its objection section).
+      if (n.kind === 'VIOLATION_DECIDED') return ME_PATHS.violations;
+      if (n.kind === 'VIOLATION_RECORDED' || n.kind === 'OBJECTION_DECIDED') return ME_PATHS.violation(n.entity_id);
+      if (n.kind === 'OBJECTION_SUBMITTED' || n.kind === 'OBJECTION_UNANSWERED') return `${DISCIPLINE_PATHS.violation(n.entity_id)}#objection`;
+      return DISCIPLINE_PATHS.violation(n.entity_id);
     case 'EMPLOYEE':
       return profile(n.entity_id);
     case 'IDENTITY_DOCUMENT':
@@ -91,6 +100,10 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'PAYSLIP_AVAILABLE':
     case 'CUSTODY_ASSIGNED':
     case 'BANK_ACCOUNT_CHANGED':
+    case 'VIOLATION_RECORDED': // Discipline (T-0142): fixed sentences, no names / amounts / text (spec 09 §9).
+    case 'OBJECTION_SUBMITTED':
+    case 'OBJECTION_DECIDED':
+    case 'OBJECTION_UNANSWERED':
       return { key: `kind.${n.kind}` };
     case 'VIOLATION_DECIDED':
       return p.decision === 'APPROVED' || p.decision === 'REJECTED'

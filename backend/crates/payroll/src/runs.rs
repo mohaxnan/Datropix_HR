@@ -869,6 +869,7 @@ pub async fn calculate_in(
                 reason: match why {
                     CapReason::MonthlyCap => CarryReason::Art70MonthlyPenaltyCap,
                     CapReason::HalfWage => CarryReason::Art93HalfWageCap,
+                    CapReason::Objection => CarryReason::ObjectionPending,
                 },
             });
         }
@@ -890,6 +891,8 @@ pub async fn calculate_in(
             Some(mut month) => {
                 month.deductions.extend(loans.lines);
                 month.deductions.extend(penalties.lines);
+                // Penalty money deducted above an objection decision comes back (T-0142).
+                month.additions.extend(penalties.refunds);
                 let result = calculate(&month);
                 warnings.extend(result.warnings.iter().copied());
                 (result.lines.clone(), Some(result))

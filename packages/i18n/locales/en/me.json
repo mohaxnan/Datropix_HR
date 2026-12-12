@@ -83,5 +83,75 @@
     "emptyFiltered": "No violations with this status.",
     "filter": "Filter by status",
     "all": "All"
+  },
+  "disc": {
+    "subtitle": "Violations recorded against you and where each one stands. You can give your statement and object to a decision on time.",
+    "banner": "A violation needs your action before its deadline.",
+    "empty": "You have no recorded violations.",
+    "back": "Back to my violations",
+    "notFoundTitle": "Violation not found",
+    "notFound": "The link may be wrong.",
+    "statusLabel": "Status:",
+    "what": "What was recorded?",
+    "occurred": "Date of the violation: {{date}}.",
+    "occurrence": "This is occurrence {{n}} of this type within 180 days.",
+    "proposed": "Proposed penalty: {{penalty}}",
+    "penalty": "Penalty: {{penalty}}",
+    "money": {
+      "will": "Will be deducted from {{month}} pay",
+      "did": "Deducted from {{month}} pay",
+      "held": "On hold until your objection is answered",
+      "refund": "SAR {{amount}} will be refunded in your next pay"
+    },
+    "rights": "Your rights",
+    "rightsS1": "You may give your statement before a decision. The penalty won't be approved before {{date}} unless you send it earlier.",
+    "rightsS3": "You can file one written objection until {{date}} (public holidays not counted). The company answers within 15 days.",
+    "windowClosed": "The statement window ended on {{date}}.",
+    "myStatement": "My statement",
+    "myObjection": "My objection",
+    "companyAnswer": "Company answer",
+    "accepted": "Your objection was accepted and the penalty cancelled.",
+    "court": "If the answer doesn't satisfy you, you may object before the labour court within 30 days of it (public holidays not counted).",
+    "changed": "This case has moved on. The page now shows its current step.",
+    "timeline": "Timeline",
+    "textHint": "Up to {{max}} characters.",
+    "action": {
+      "statement": "Give my statement",
+      "acknowledge": "Acknowledge receipt",
+      "object": "File an objection",
+      "withdraw": "Withdraw objection"
+    },
+    "submit": {
+      "statement": "Send statement",
+      "acknowledge": "I have read it",
+      "object": "Send objection",
+      "withdraw": "Withdraw objection"
+    },
+    "label": {
+      "statement": "Your statement",
+      "object": "Objection text"
+    },
+    "done": {
+      "statement": "Your statement was sent.",
+      "acknowledge": "Your acknowledgement was recorded.",
+      "object": "Your objection was sent. The company answers within 15 days.",
+      "withdraw": "Your objection was withdrawn."
+    },
+    "statement": {
+      "confirm": "The statement can't be edited after sending."
+    },
+    "ack": {
+      "help": "Acknowledging means you have seen the decision only. It is not agreement and doesn't stop you from objecting.",
+      "done": "You acknowledged the decision on {{date}}."
+    },
+    "obj": {
+      "confirm": "Only one objection per case. After sending it can't be edited; you can withdraw it before it is answered.",
+      "tooLate": "The objection period ended on {{date}}.",
+      "withdrawConfirm": "If you withdraw, you can't file another objection on this case."
+    },
+    "err": {
+      "required": "Write the text before sending.",
+      "tooLong": "The text is too long."
+    }
   }
 }

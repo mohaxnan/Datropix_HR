@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/app/App';
 import { isSelfServiceOnly } from '@/lib/selfService';
 import { createCustodyDb, createCustodyHandlers } from '@/mocks/custodyHandlers';
-import { createDisciplineDb, createDisciplineHandlers } from '@/mocks/disciplineHandlers';
+import { createDisciplineDb, createDisciplineHandlers, decideObjection, fileObjection } from '@/mocks/disciplineHandlers';
 import { createLettersDb, createLettersHandlers } from '@/mocks/lettersHandlers';
 import { type MeDb, createMeDb, createMeHandlers, summaryOf } from '@/mocks/meHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -13,6 +13,7 @@ import { testSession } from '@/test/apiStub';
 import { renderScreen } from '@/test/fakeApi';
 import { isStaleDay, MyHomePage } from './MyHomePage';
 import { MyPayslipsPage } from './MyPayslipsPage';
+import { MyViolationPage } from './MyViolationPage';
 import { MyViolationsPage } from './MyViolationsPage';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -196,21 +197,154 @@ describe('My payslips', () => {
 });
 
 describe('My violations', () => {
-  it('lists only my violations, read only, filtered by status', async () => {
-    const { client, requests } = mockApi();
+  it('lists my cases as cards with the stage in my words, the one action and the countdown (spec 09 §7)', async () => {
+    const { client, requests, discipline, db } = mockApi();
     const { user } = renderScreen(<MyViolationsPage />, { client });
     expect(await screen.findByRole('heading', { level: 1, name: 'مخالفاتي' })).toBeInTheDocument();
-    const table = await screen.findByRole('table', { name: 'المخالفات المسجّلة عليّ' });
-    expect(within(table).getAllByRole('row')).toHaveLength(1 + 2);
+    const list = await screen.findByRole('list', { name: 'المخالفات المسجّلة عليّ' });
+    const cards = within(list).getAllByRole('listitem');
+    expect(cards).toHaveLength(2);
+    expect(screen.getByText('لديك مخالفة تحتاج إجراءً منك قبل انتهاء مهلتها.')).toBeInTheDocument();
+    const [pending, decided] = [discipline.violations[1]!, discipline.violations[0]!];
+    expect(pending.employee_id).toBe(db.employeeId);
+    const pendingCard = within(list).getByRole('link', { name: 'تقديم إفادتي' }).closest('li')!;
+    expect(within(pendingCard).getByText('بانتظار إفادتك')).toBeInTheDocument();
+    expect(within(pendingCard).getByText(/متبقٍ 5 أيام/)).toBeInTheDocument();
+    expect(within(pendingCard).getByRole('link', { name: 'تقديم إفادتي' })).toHaveAttribute('href', `/me/violations/${pending.id}`);
+    const decidedCard = within(list).getByRole('link', { name: 'الاطلاع والإقرار' }).closest('li')!;
+    expect(within(decidedCard).getByText('صدر القرار · يمكنك الاعتراض')).toBeInTheDocument();
+    expect(within(decidedCard).getByText(/متبقٍ يوم واحد/)).toBeInTheDocument();
+    expect(within(decidedCard).getAllByRole('link')[0]).toHaveAttribute('href', `/me/violations/${decided.id}`);
+    // No HR page link (T-0131) and nothing to record.
+    expect(within(list).queryAllByRole('link').some((link) => link.getAttribute('href')?.startsWith('/discipline'))).toBe(false);
     expect(screen.queryByRole('button', { name: /تسجيل/ })).toBeNull();
-    // T-0131: no link to the HR detail page (it holds the investigation notes).
-    expect(within(table).queryAllByRole('link')).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'بانتظار الاعتماد' }));
-    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(1 + 1));
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'المخالفات المسجّلة عليّ' })).getAllByRole('listitem')).toHaveLength(1));
     expect(requests.some((url) => url.pathname === '/v1/me/violations' && url.searchParams.get('status') === 'PENDING_APPROVAL')).toBe(true);
   });
+
+  it('says so, positively, when nothing is recorded', async () => {
+    const { client, discipline } = mockApi();
+    discipline.violations.length = 0;
+    renderScreen(<MyViolationsPage />, { client, locale: 'en' });
+    expect(await screen.findByText('You have no recorded violations.')).toBeInTheDocument();
+  });
 });
+
+describe('My violation page (spec 09 §8)', () => {
+  it('S1: shows my rights and the days left, takes my statement once, and HR sees it in the timeline (check 1)', async () => {
+    const { client, discipline } = mockApi();
+    const pending = discipline.violations[1]!;
+    const { user } = renderScreen(<MyViolationPage id={pending.id} />, { client });
+    expect(await screen.findByRole('heading', { level: 1, name: 'التأخر عن العمل حتى 15 دقيقة' })).toBeInTheDocument();
+    expect(screen.getByText('بانتظار إفادتك')).toBeInTheDocument();
+    expect(screen.getByText(/متبقٍ 5 أيام/)).toBeInTheDocument();
+    expect(screen.getByText('هذه المرة 2 لهذا النوع خلال 180 يوماً.')).toBeInTheDocument();
+    expect(screen.getByText(/الجزاء المقترح: خصم 5٪ من أجر يوم/)).toBeInTheDocument();
+    expect(screen.getByText(/لن يُعتمد الجزاء قبل .* إلا إذا قدّمت إفادتك قبل ذلك/)).toBeInTheDocument();
+    // Never the investigation notes (D4/A2).
+    expect(screen.queryByText(/زحمة الطريق/)).toBeNull();
+    // One primary action.
+    expect(screen.getAllByRole('button', { name: /تقديم|الاطلاع|سحب/ })).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'تقديم إفادتي' }));
+    const dialog = await screen.findByRole('dialog', { name: 'تقديم إفادتي' });
+    expect(within(dialog).getByText('لا يمكن تعديل الإفادة بعد إرسالها.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'إرسال الإفادة' }));
+    expect(within(dialog).getByText('اكتب النص قبل الإرسال.')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^إفادتك/), 'تأخرت بسبب حادث على الطريق.');
+    await user.click(within(dialog).getByRole('button', { name: 'إرسال الإفادة' }));
+    await waitFor(() => expect(pending.statement).toBe('تأخرت بسبب حادث على الطريق.'));
+    expect(await screen.findByText('أُرسلت إفادتك.')).toBeInTheDocument();
+    expect(await screen.findByText('قيد القرار')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تقديم إفادتي' })).toBeNull();
+    expect(discipline.events.get(pending.id)!.map((event) => event.kind)).toContain('STATEMENT_SUBMITTED');
+    // The timeline is collapsed by default.
+    const toggle = screen.getByRole('button', { name: /السجل الزمني/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(await screen.findByText('قدّم الموظف إفادته')).toBeInTheDocument();
+  });
+
+  it('S3 → S4 → S5: acknowledge (not agreement), file one objection, then withdraw it (check 4)', async () => {
+    const { client, discipline } = mockApi();
+    const decided = discipline.violations[0]!;
+    const { user } = renderScreen(<MyViolationPage id={decided.id} />, { client, locale: 'en' });
+    expect(await screen.findByText('Decided · you can object')).toBeInTheDocument();
+    expect(screen.getByText(/You can file one written objection until/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Acknowledge receipt' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Acknowledge receipt' }));
+    const ack = await screen.findByRole('dialog', { name: 'Acknowledge receipt' });
+    expect(within(ack).getByText(/It is not agreement and doesn't stop you from objecting/)).toBeInTheDocument();
+    await user.click(within(ack).getByRole('button', { name: 'I have read it' }));
+    await waitFor(() => expect(decided.acknowledged_at).not.toBeNull());
+    expect(await screen.findByText('Your acknowledgement was recorded.')).toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: 'File an objection' }));
+    const objection = await screen.findByRole('dialog', { name: 'File an objection' });
+    expect(within(objection).getByText(/Only one objection per case/)).toBeInTheDocument();
+    await user.type(within(objection).getByLabelText(/^Objection text/), 'I was on an approved errand.');
+    await user.click(within(objection).getByRole('button', { name: 'Send objection' }));
+    await waitFor(() => expect(decided.objection_status).toBe('SUBMITTED'));
+    expect(await screen.findByText('Your objection is under review')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'File an objection' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Withdraw objection' }));
+    const withdraw = await screen.findByRole('dialog', { name: 'Withdraw objection' });
+    expect(within(withdraw).getByText(/you can't file another objection/)).toBeInTheDocument();
+    await user.click(within(withdraw).getByRole('button', { name: 'Withdraw objection' }));
+    await waitFor(() => expect(decided.objection_status).toBe('WITHDRAWN'));
+    expect(await screen.findByText('Final')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /objection/i })).toBeNull();
+  });
+
+  it('a day after the deadline the server refuses the objection (409) and the page explains it', async () => {
+    const { client, discipline } = mockApi();
+    const decided = discipline.violations[0]!;
+    // Still open on the screen (deadline = today) but the server has turned the day.
+    decided.objection_deadline = discipline.today;
+    discipline.today = shiftDay(discipline.today, 1);
+    const { user } = renderScreen(<MyViolationPage id={decided.id} />, { client });
+    await user.click(await screen.findByRole('button', { name: 'تقديم اعتراض' }));
+    const dialog = await screen.findByRole('dialog', { name: 'تقديم اعتراض' });
+    await user.type(within(dialog).getByLabelText(/^نص الاعتراض/), 'اعتراض.');
+    await user.click(within(dialog).getByRole('button', { name: 'إرسال الاعتراض' }));
+    expect(await screen.findByText(/^انتهت مهلة الاعتراض في/)).toBeInTheDocument();
+    expect(decided.objection_id).toBeNull();
+  });
+
+  it('after an amended answer: the reasons, the refund line and the labour-court note (check 5)', async () => {
+    const { client, discipline } = mockApi();
+    const decided = discipline.violations[0]!;
+    Object.assign(decided, {
+      penalty: { kind: 'DEDUCTION', deduction_bp: 2_500, suspension_days: null },
+      deduction_amount: 6_250,
+      effective_amount: 6_250,
+      deducted_amount: 6_250,
+      deduction_status: 'DEDUCTED',
+    });
+    const objection = fileObjection(discipline, decided.id, 'اعتراض على المبلغ.');
+    decideObjection(discipline, objection, { outcome: 'AMENDED', amended_amount: 2_500, reason: 'خُفّض الجزاء لثبوت العذر جزئياً.' });
+    renderScreen(<MyViolationPage id={decided.id} />, { client });
+    const answer = (await screen.findByRole('heading', { name: 'رد الشركة' })).parentElement!;
+    expect(within(answer).getByText('خُفّض الجزاء لثبوت العذر جزئياً.')).toBeInTheDocument();
+    expect(screen.getByText('سيُرد لك 37.50 ر.س في الراتب القادم')).toBeInTheDocument();
+    expect(screen.getByText(/المحكمة العمالية خلال 30 يوماً/)).toBeInTheDocument();
+    expect(screen.getByText('نهائي')).toBeInTheDocument();
+  });
+
+  it("someone else's case is a not-found page", async () => {
+    const { client, discipline } = mockApi();
+    renderScreen(<MyViolationPage id={discipline.violations[2]!.id} />, { client });
+    expect(await screen.findByText('المخالفة غير موجودة')).toBeInTheDocument();
+  });
+});
+
+function shiftDay(civil: string, days: number): string {
+  return new Date(Date.parse(`${civil}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
 
 describe('self-service navigation', () => {
   it('an employee-only user lands on his home and sees only his own menu', async () => {

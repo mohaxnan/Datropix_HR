@@ -21,7 +21,8 @@
     "SCHEDULED": "In a coming payroll",
     "IN_PAYROLL": "In a calculated payroll",
     "DEDUCTED": "Deducted from salary",
-    "CANCELLED": "Deduction cancelled"
+    "CANCELLED": "Deduction cancelled",
+    "ON_HOLD": "On hold (objection)"
   },
   "penalty": {
     "WRITTEN_WARNING": "Written warning",
@@ -107,7 +108,10 @@
   "record": {
     "title": "Record a violation",
     "hint": "The table proposes the penalty by how often the violation was repeated within 180 days. Saving sends the penalty for approval.",
-    "submit": "Record and send for approval",
+    "submit": "Record and notify the employee",
+    "confirmSubmit": "Confirm and notify the employee",
+    "notice": "The employee is notified now and can give a statement within the company window ({{days}} days by default). The penalty can't be approved before then unless the statement comes in.",
+    "confirm": "Facts can't be edited after recording. To fix a mistake, cancel the case and record it again. Press “Confirm” to continue.",
     "employee": "Employee",
     "pickEmployee": "Choose an employee",
     "type": "Violation",
@@ -143,7 +147,9 @@
     "occurredOn": "Violation date",
     "penalty": "Penalty",
     "amount": "Deduction",
-    "status": "Status"
+    "status": "Status",
+    "stage": "Stage",
+    "money": "Deduction status"
   },
   "list": {
     "title": "Violations and penalties",
@@ -186,5 +192,204 @@
     "notes": "Investigation record",
     "notesHidden": "The investigation record is hidden from you because this violation concerns you.",
     "frozen": "The penalty stays as recorded, even if the table changes later."
+  },
+  "stage": {
+    "hr": {
+      "S1": "Awaiting employee statement",
+      "S2": "Awaiting decision",
+      "S3": "Decided · objection period open",
+      "S4": "Objection under review",
+      "S5": "Final",
+      "S6": "Penalty cancelled after objection",
+      "S7": "Penalty not approved",
+      "S8": "Cancelled"
+    },
+    "employee": {
+      "S1": "Waiting for your statement",
+      "S2": "Being decided",
+      "S3": "Decided · you can object",
+      "S4": "Your objection is under review",
+      "S5": "Final",
+      "S6": "Penalty cancelled",
+      "S7": "Penalty not approved",
+      "S8": "Cancelled"
+    }
+  },
+  "overdue": "Answer overdue",
+  "money": {
+    "none": "No deduction",
+    "pending": "Awaiting deduction",
+    "scheduled": "Scheduled for {{month}} pay",
+    "in_payroll": "In a payroll being calculated",
+    "deducted": "Deducted",
+    "on_hold": "On hold (objection)",
+    "refund": "SAR {{amount}} to refund",
+    "cancelled": "Cancelled",
+    "onHoldNote": "This penalty won't be deducted until the objection is answered.",
+    "refundNote": "SAR {{amount}} will be refunded in the next payroll.",
+    "capped": "Deductions in one month can't exceed 5 days' wage, so the rest may be deducted in a later month."
+  },
+  "days": {
+    "left_one": "{{count}} day left",
+    "left_other": "{{count}} days left",
+    "today": "Ends today",
+    "passed": "Deadline passed",
+    "until": "(until {{date}})"
+  },
+  "step": {
+    "label": "Case steps",
+    "of": "Step {{n}} of {{total}}: {{name}}",
+    "recorded": "Recorded",
+    "statement": "Statement",
+    "decision": "Decision",
+    "objection": "Objection",
+    "final": "Final",
+    "done": "done",
+    "current": "current step",
+    "upcoming": "upcoming",
+    "stopped": "stopped here"
+  },
+  "timeline": {
+    "title": "Timeline",
+    "empty": "No events yet.",
+    "showText": "Show text"
+  },
+  "event": {
+    "RECORDED": "Violation recorded",
+    "CHARGE_NOTIFIED": "Employee notified of the charge",
+    "STATEMENT_SUBMITTED": "Employee gave a statement",
+    "DECIDED": "Decision made",
+    "DECISION_NOTIFIED": "Employee notified of the decision",
+    "ACKNOWLEDGED": "Employee acknowledged the decision",
+    "OBJECTION_SUBMITTED": "Employee filed an objection",
+    "OBJECTION_WITHDRAWN": "Employee withdrew the objection",
+    "OBJECTION_UNANSWERED": "Objection answer deadline passed",
+    "OBJECTION_ANSWERED": "Objection answered"
+  },
+  "outcome": {
+    "APPROVED": "penalty approved",
+    "REJECTED": "rejected",
+    "CANCELLED": "cancelled",
+    "ACCEPTED": "objection accepted, penalty cancelled",
+    "AMENDED": "penalty reduced"
+  },
+  "needs": {
+    "title": "Needs action",
+    "decision": "Awaiting decision",
+    "objections": "Objections to answer",
+    "overdue": "Overdue",
+    "decisionSoon": "Decision deadline soon"
+  },
+  "case": {
+    "actions": "Actions",
+    "openRequest": "Open the approval request",
+    "print": "Print notice form",
+    "recorded": "The violation was recorded and the employee notified. He can give a statement until {{date}}.",
+    "notifiedAt": "Notified of the decision on",
+    "acknowledgedAt": "Acknowledged the decision on",
+    "effective": "Amount after objection",
+    "deducted": "Deducted so far",
+    "penaltyMoney": "Penalty and money",
+    "facts": "Facts",
+    "notesHrOnly": "(HR and the decision maker only)",
+    "notesReveal": "Show the record",
+    "notesHide": "Hide the record",
+    "notesCollapsed": "The record is hidden. Press “Show the record” to read it.",
+    "statement": "Employee statement",
+    "statementAt": "Given {{date}}",
+    "statementLegacy": "This case was recorded before statement windows existed.",
+    "statementWaiting": "No statement yet. The window is open until {{date}}.",
+    "statementMissed": "The statement window ended on {{date}} without a statement.",
+    "objection": "Objection",
+    "objectionNone": "No objection.",
+    "statementDue": "Employee statement window: until {{date}}",
+    "decisionDue": "Last date to impose the penalty: {{date}}",
+    "objectionDue": "Last day to object: {{date}}",
+    "answerDue": "Answer the objection by: {{date}}",
+    "decisionDueNote": "Shown for guidance: 30 days after the investigation ends (Art. 69), from the later of the statement date and the end of the statement window."
+  },
+  "inbox": {
+    "windowOpen": "The employee's statement window is open until {{date}}. You can reject now; approval waits for the statement or the end of the window."
+  },
+  "obj": {
+    "queue": "Objections",
+    "subtitle": "Employees' objections to penalties. Answer within 15 days of submission (Art. 72).",
+    "filter": "Filter objections",
+    "caption": "Employees' objections",
+    "tab": {
+      "OPEN": "Open",
+      "OVERDUE": "Overdue only",
+      "ANSWERED": "Answered",
+      "WITHDRAWN": "Withdrawn"
+    },
+    "empty": "No open objections.",
+    "emptyFiltered": "No objections match this filter.",
+    "col": {
+      "penalty": "Penalty amount",
+      "submitted": "Submitted",
+      "answerDue": "Answer due",
+      "status": "Status"
+    },
+    "status": {
+      "SUBMITTED": "Open",
+      "ACCEPTED": "Accepted",
+      "AMENDED": "Penalty reduced",
+      "REJECTED": "Rejected",
+      "WITHDRAWN": "Withdrawn"
+    },
+    "answer": "Answer objection",
+    "answerTitle": "Answer {{name}}'s objection",
+    "text": "Objection text",
+    "meta": "Submitted {{submitted}} · answer due {{due}}",
+    "decision": "Decision",
+    "outcome": {
+      "ACCEPTED": "Accept and cancel the penalty",
+      "AMENDED": "Reduce the penalty",
+      "REJECTED": "Reject and keep the penalty"
+    },
+    "newAmount": "New amount in SAR (less than {{amount}})",
+    "reason": "Reasons (the employee sees them)",
+    "reasonHint": "Up to {{max}} characters.",
+    "reasonShown": "Company answer (the employee sees it)",
+    "refundHint": "Anything already deducted above the new amount is refunded in the next payroll.",
+    "final": "The answer can't be changed once confirmed. Press “Confirm answer” to continue.",
+    "submit": "Send answer",
+    "confirmSubmit": "Confirm answer",
+    "answered": "The answer was saved and the employee notified.",
+    "decidedAt": "Answered on",
+    "withdrawnAt": "Withdrawn on",
+    "amendedTo": "Reduced amount",
+    "refundDue": "To refund",
+    "refunded": "Refunded",
+    "err": {
+      "self": "You can't answer an objection about yourself.",
+      "recorder": "The person who recorded the case can't answer its objection. Another officer must.",
+      "decided": "This objection was already answered.",
+      "amount": "Enter a valid amount in SAR, up to 2 decimals.",
+      "notReduced": "The new amount must be less than {{amount}}.",
+      "amendNeedsMoney": "Only money penalties can be reduced."
+    }
+  },
+  "cancel": {
+    "action": "Cancel the case",
+    "title": "Cancel the case",
+    "confirm": "The case and its approval request will be cancelled, and the employee notified.",
+    "reason": "Reason for cancelling",
+    "submit": "Cancel the case",
+    "done": "The case was cancelled."
+  },
+  "print": {
+    "chargeTitle": "Notice of a violation",
+    "decisionTitle": "Notice of a penalty decision",
+    "to": "To: {{name}}",
+    "charge": "A violation “{{type}}” dated {{date}} has been recorded.",
+    "penalty": "Penalty: {{penalty}}",
+    "statementUntil": "You may give a written statement until {{date}}.",
+    "objectionUntil": "You may object in writing until {{date}} (public holidays not counted).",
+    "received": "Received by: ____________   Date: ____________"
+  },
+  "sheet": {
+    "title": "Penalties",
+    "print": "Print penalty sheet"
   }
 }

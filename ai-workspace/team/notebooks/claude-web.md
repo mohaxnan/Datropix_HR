@@ -402,3 +402,17 @@
   `.claude/worktrees/<name>`; `git worktree move` fixes a worktree made in the wrong place.
   `src/app/routing.test.tsx` times out locally on clean main too (w134-3).
 - Next: if the start-up budget gets tight → lazy Radix dialog/menu content (w134-2, needs behaviour review).
+
+## 20. 2026-12-13 — T-0143 violations screens (IN REVIEW, branch `task/T-0143-violations-screens`, on T-0142 6b7fea66 + main)
+- Contract-first branch: based on the backend's contract commit, then `merge origin/main` (card + spec came from main;
+  delete the untracked copies first or the merge refuses). Card moved backlog → review with `git mv` after the merge.
+- Case stage S1–S8 lives in ONE place: `discipline/caseModel.ts` (+ money status, refund, employee actions); UI pieces
+  in `caseUi.tsx` (StageBadge hr/employee wording, MoneyChip, Countdown with Arabic plural `days.left_*`, CaseStepper,
+  CaseTimeline). HR case page = `ViolationCasePage.tsx`; dialogs = `CaseDialogs.tsx`; queue = `ObjectionsPage.tsx`;
+  employee = `me/MyViolationPage.tsx`.
+- Trap: a reload via `useApiLoad` flips to `loading` → a page that returns a skeleton unmounts the child and loses its
+  success message. Keep the last data in a ref and keep rendering it while reloading.
+- Trap: a `<section aria-labelledby>` around a `role=region aria-label` with the same text = two regions with one name.
+- Trap: piping `vitest`/`tsc` output through `tail`/`head` in this Bash sometimes printed nothing; `grep -E` worked.
+- Radix DropdownMenu works in jsdom with user-event (`findByRole('menuitem')`); `asChild` Link keeps the href.
+- Gaps waiting for T-0143b are listed in the card ("Not built"), not dropped.

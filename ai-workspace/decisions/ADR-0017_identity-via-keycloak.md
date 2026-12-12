@@ -228,6 +228,12 @@ ADR-0016 D6.10). The Keycloak `master` realm is used only to bootstrap and admin
     even in a tenant that does not require MFA:
     1. **Keycloak flow:** the LoA 1 step of the browser flow contains "Condition — user configured → OTP form",
        so a user with an OTP credential is asked for OTP at every login, whatever level we request;
+       - *Note T-0139 (2026-12-12, finding L3):* that OTP used to leave the login at LoA 1, so an MFA company made
+         the API step up and Keycloak asked the same OTP again. The realm now has a level `loa2` reached only when
+         that OTP step succeeded **in the same authentication** (no factor of its own, never enrols, never reused
+         from an earlier login) and a level `loa2-required` (OTP, enrolment if missing) for step-up / re-auth into
+         an MFA company. The API asks `loa2` at every sign-in and accepts both as LoA 2. One OTP prompt per
+         sign-in; the trust rule above is unchanged (realm README + card T-0139);
     2. **Our API:** `users.mfa_enabled` becomes a **mirror** of "this user has an OTP credential in Keycloak",
        written only by the D2.12 event feed (credential added/removed). If the mirror is true, the API requests
        LoA 2 and requires `acr` ≥ LoA 2. A stale `false` (≤ 2 min) is covered by (1); a stale `true` only asks for
