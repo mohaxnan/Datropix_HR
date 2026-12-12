@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0124 custody + discipline)
 
 ## 1. My area (what I own, what I must not touch)
@@ -11,6 +12,21 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0123 HR letters (branch task/T-0123-letters from main ff3134c; worktree
+  `.claude/worktrees/backend-t0123`). New crates `documents` (layer 2: sealed Typst world, typst/typst-pdf/typst-layout
+  0.15.1, fonts from `rust-widgets-font` = Noto Naskh Arabic + Open Sans OFL subsets, families "noto naskh arabic" /
+  "open sans"; `render_pdf(layout, json)`, `qr_svg`) and `letters` (templates plain text + `{{placeholders}}`, request
+  via approvals type `letter`, decision job renders + stores PDF bytea, verify door). Migration 0023 (`letter_templates`,
+  `hr_letters`, door `letters_verify` + `definer_read` + 4-column grant). `people::letters::letter_facts`. Worker reads
+  `WEB_ORIGIN`. api middleware `THROTTLED_PUBLIC_ROUTES` (verify shares the sign-in limiter). 8 ops `/v1/letters/*`.
+  Renumbered 0022 → 0023 (custody took 0022); next clash: renumber file + AREA row + card.
+  Lessons: typst 0.15 `PagedDocument` is in `typst_layout`; `typst-as-lib` pulls MPL (`option-ext`) → own World;
+  utoipa 6 binary body = hand `PartialSchema` (KnownFormat::Binary); the shared target gets "invalid metadata" when
+  the disk fills mid-write or another session builds with another toolchain → use a private target dir.
+  Fix round (QA B1–B4, orch instruction incl. 0023 + deny.toml edits): merged main, verification index now
+  UNIQUE (tenant_id, hash) + plain lookup index, door fails closed on >1 match, deny.toml +0BSD/BSD-2-Clause/CC0-1.0.
+  Lesson: catalog guard `id_problems` rejects ANY unique index on a tenant table without tenant_id — public
+  lookups need a plain index + per-tenant unique.
 - 2026-12-12 IN REVIEW: T-0124 custody + discipline (branch `task/T-0124-custody-discipline` from main ff3134c;
   worktree C:\dev\Datropix_HR-wt\backend-t0124). Crates `custody` (assets / assignments / clearance — EOS calls
   `custody::clearance::outstanding_of`) and `discipline` (rules / types / violations / decision job / payroll hold),
@@ -410,7 +426,21 @@
   `backend/target/debug/incremental` (pure cache) and build with `--config profile.dev.incremental=false`.
 - Docker hung again → DB tests compile-only; CI runs them.
 
+## 6h. T-0125 EOS custody + deduction caps (2026-12-12, orch)
+- Branch `task/T-0125-eos-custody-deduction-caps`, worktree `C:\dev\Datropix_HR\.claude\worktrees\backend-t0125`.
+- Migration `0023_eos_custody_deduction_caps.sql`; eos → custody dependency; payroll `calculate_in` is now two passes
+  (wage due → Art. 92 budget → loans → penalties within Art. 66 caps); `PayslipFacts.carried_forward`.
+- Dropping an UNNAMED constraint: find it by `pg_get_constraintdef` in a DO block (no guessing `_check` / `_check1`).
+- A migration may NOT update closed rows guarded by a "closed rows never change" trigger, and FORCE RLS may hide rows
+  from the migrator → make new CHECKs hold for legacy rows without a data fix; data fixes = best effort only.
+- Python and `cargo --target-dir` with env prefixes are refused; `cargo … --target-dir C:/dev/Datropix_HR/backend/target`
+  (flag, not env) works. Bulk edits: the Edit tool (python scripts need approval).
+- The contract splice script lives in `contracts/tools/` while used (it needs `yaml` from that node_modules); delete
+  it before committing.
+
 ## 7. Next steps (ordered)
+- T-0125 in REVIEW (claude-qa fast lane; claude-db sign-off on 0023). First thing next session: CI DB-test result of
+  the PR (`eos_custody_db`, `deduction_caps_db`, existing eos / discipline DB tests now under the caps).
 - T-0124 in REVIEW (claude-qa fast lane; claude-db sign-off on 0022 + db registry; claude-qa isolation registry;
   devops on demo + drill seed). First thing next session: read the CI DB-test result (not run locally). If another
   backend PR lands migration 0022 first: rename mine to the next free number (file + AREA row + card).
@@ -447,6 +477,8 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),
+  PDF with Typst on approval, stored as bytes, verification code + QR, public verify endpoint; one PR, test once, push
 - 2026-12-12 — CUSTODY + DISCIPLINE (new card T-0124): asset catalog, assign with condition + signed
   acknowledgement, return, outstanding custody + EOS clearance read API; violations table as data (1st–4th
   occurrence → warning / % daily wage / suspension / dismissal), record with investigation, approvals, approved

@@ -16,6 +16,7 @@ pub mod discipline;
 pub mod eos;
 pub mod health;
 pub mod leave;
+pub mod letters;
 pub mod loans;
 pub mod payroll;
 pub mod people;
@@ -78,6 +79,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::payroll::PERMISSIONS,
     ::loans::PERMISSIONS,
     ::eos::PERMISSIONS,
+    ::letters::PERMISSIONS,
     ::custody::PERMISSIONS,
     ::discipline::PERMISSIONS,
     ::today::PERMISSIONS,
@@ -219,9 +221,17 @@ pub fn documented() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(eos::get_eos_settlement))
         .routes(routes!(eos::recalculate_eos_settlement))
+        .routes(routes!(eos::resolve_eos_settlement_custody))
         .routes(routes!(eos::submit_eos_settlement))
         .routes(routes!(eos::cancel_eos_settlement))
         .routes(routes!(eos::get_eos_settlement_document))
+        .routes(routes!(letters::list_letters, letters::request_letter))
+        .routes(routes!(letters::list_letter_templates))
+        .routes(routes!(letters::update_letter_template))
+        .routes(routes!(letters::verify_letter))
+        .routes(routes!(letters::get_letter))
+        .routes(routes!(letters::download_letter_pdf))
+        .routes(routes!(letters::revoke_letter))
         .routes(routes!(
             custody::list_custody_assets,
             custody::create_custody_asset

@@ -3,6 +3,7 @@ import { LoadingState } from '@/components/states';
 import { RequireSession } from '@/modules/auth/RequireSession';
 import { AUTH_PATHS, isAuthPath } from '@/modules/auth/returnTo';
 import { SessionProvider } from '@/modules/auth/session';
+import { isPublicPath } from '@/modules/letters/paths';
 import { AppShell } from './layout/AppShell';
 import { usePathname } from './router';
 
@@ -99,6 +100,16 @@ const ViolationRoutePage = lazy(() =>
 const ViolationTypesPage = lazy(() =>
   import('@/modules/discipline/ViolationTypesPage').then((module) => ({ default: module.ViolationTypesPage })),
 );
+const MyLettersPage = lazy(() =>
+  import('@/modules/letters/LettersPages').then((module) => ({ default: module.MyLettersPage })),
+);
+const LettersPage = lazy(() => import('@/modules/letters/LettersPages').then((module) => ({ default: module.LettersPage })));
+const LetterTemplatesPage = lazy(() =>
+  import('@/modules/letters/LetterTemplatesPage').then((module) => ({ default: module.LetterTemplatesPage })),
+);
+const VerifyLetterPage = lazy(() =>
+  import('@/modules/letters/VerifyLetterPage').then((module) => ({ default: module.VerifyLetterPage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -149,6 +160,10 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/discipline': ViolationsPage,
   '/discipline/violations': ViolationsPage,
   '/discipline/table': ViolationTypesPage,
+  '/letters': MyLettersPage,
+  '/letters/mine': MyLettersPage,
+  '/letters/manage': LettersPage,
+  '/admin/letter-templates': LetterTemplatesPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */
@@ -206,7 +221,21 @@ function Routes() {
   );
 }
 
+/**
+ * Public pages (no sign-in, no session request, no app shell): the letter check the QR code on an
+ * HR letter opens (`/verify/<code>`, T-0123).
+ */
+function PublicRoute() {
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <VerifyLetterPage />
+    </Suspense>
+  );
+}
+
 export function App() {
+  const pathname = usePathname();
+  if (isPublicPath(pathname)) return <PublicRoute />;
   return (
     <SessionProvider>
       <Routes />
