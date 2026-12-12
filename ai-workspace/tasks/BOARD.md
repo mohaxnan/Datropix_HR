@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0117**
+Next free ID: **T-0128**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -148,3 +148,21 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0115 | QA + UX: user acceptance testing with a real person | claude-qa | — | ⬜ | P1 | T-0093, T-0095, T-0096 |
 | T-0116 | Hardening backlog: non-blocking review findings, fixed in one pass at phase end | claude-security | — | ⬜ | P2 | — |
 | T-0041 | Cross-tenant isolation suite, API + SQL (Phase 2) | claude-qa | claude-qa | 🔵 part 1 ✅ (#191), part 2 waits T-0091/T-0093 | P1 | T-0090…T-0094, T-0098, T-0099, T-0009, T-0031, T-0040 |
+
+## Phase 4 — Core HR features (whole-feature builds, fast lane)
+
+| ID | Title | Role | Owner | Status | Prio | Depends on |
+|----|-------|------|-------|--------|------|------------|
+| T-0113 | Approvals engine + screens (T-0113b) | claude-backend | claude-backend | ✅ (#269, #273) | P1 | T-0094, T-0110 |
+| T-0115a | One-command local demo | claude-devops | claude-devops | ✅ (#261) | P1 | — |
+| T-0117 | People core + screens (T-0117b) | claude-backend | claude-backend | ✅ (#264, #265, #266) | P1 | T-0110 |
+| T-0118 | Leave v1 + carry-over cap (T-0118b) + screens (T-0118w) | claude-backend | claude-backend | ✅ (#275, #276, #281) | P1 | T-0113 |
+| T-0119 | Today board + screens (T-0119w) | claude-backend | claude-backend | ✅ (#282, #280) | P1 | T-0117 |
+| T-0120 | Attendance v1 + screens (T-0120w) | claude-backend | claude-backend | ✅ (#283, #285) | P1 | T-0117 |
+| T-0121 | Payroll v1 + screens (T-0121w) | claude-backend | claude-backend | ✅ (#291, #290) | P1 | T-0117, T-0120 |
+| T-0122 | End of service + loans + screens (T-0122w) | claude-backend | claude-backend | ✅ (#295, #296) | P1 | T-0121 |
+| T-0123 | HR letters (Typst PDF, QR verify) + screens (T-0123w) | claude-backend | claude-backend | ✅ (#306, #312) | P1 | T-0113 |
+| T-0124 | Custody + discipline + screens (T-0124w) | claude-backend | claude-backend | ✅ (#299, #303) | P1 | T-0121, T-0122 |
+| T-0125 | EOS custody clearance + deduction caps art. 66/92 | claude-backend | claude-backend | ✅ (#311) | P1 | T-0122, T-0124 |
+| T-0126 | Employee self-service (payslip PDF, /v1/me/summary) + screens | claude-backend | claude-backend | 🔵 | P1 | T-0121, T-0123 |
+| T-0127 | Legal verification: violations table, art. 66/72/84/85/92 vs official text | claude-research | claude-research | 🔵 | P1 | T-0124, T-0125 |

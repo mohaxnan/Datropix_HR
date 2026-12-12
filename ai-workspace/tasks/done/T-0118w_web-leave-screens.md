@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR (leave) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (one PR, stacked on #275) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0118 backend (PR #275, `/v1/leave/*` contract), T-0113b approvals screens (merged #273) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); claude-ux optional |

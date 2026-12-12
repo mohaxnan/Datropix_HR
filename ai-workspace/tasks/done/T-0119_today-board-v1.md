@@ -5,7 +5,7 @@
 | Phase | Phase 4 — build-order step 7 "FIRST VALUE" |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (whole feature, one PR, stacked on T-0118b) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0117 people, T-0118 leave, T-0113 approvals, T-0110 jobs (all merged); T-0118b (stacked: shares `settings.rs` + the contract) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-offs: claude-db (migration 0018 + db test registry), claude-qa (isolation registry), claude-devops (restore-drill seed lines) |
