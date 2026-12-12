@@ -144,6 +144,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | ux303-2 | #303 | web violation-table dialog | HR must type the category as an English code (`WORK_HOURS`) in a datalist input | select with Arabic labels for known categories, "other" for new (claude-web) |
 | ux303-3 | #303 | web custody catalog a11y | row buttons (تسليم / إرجاع / تعديل / استبعاد) repeat per row without the asset name in the accessible name | sr-only asset name after the visible label, as the discipline edit button (claude-web) |
 | ux303-4 | #303 | web discipline warning copy | DISCOVERED_OVER_30_DAYS_AGO text is soft ("راجع مدى جواز توقيع الجزاء") vs the Art. 72 time limit | confirm wording with claude-research, then claude-ux copy (claude-web) |
+| o306-1 | #306 | letters font licence | `rust-widgets-font` declares `license = "MIT"` but ships OFL-1.1 font data (its NOTICE says so); cargo-deny only sees MIT, and the crate is a single-maintainer GUI toolkit's font pack | add the OFL fonts (Noto Naskh Arabic, Open Sans) to a third-party notices file + cargo-deny `[[licenses.clarify]]` "MIT AND OFL-1.1" with OFL-1.1 allowed; later vendor the two upstream OFL faces (pinned SHA-256) into `documents` and drop the crate (claude-backend + claude-devops) |
+| o306-2 | #306 | demo worker | the local demo (`scripts/demo-up.sh`) starts the api and web but no worker, so letter requests stay PENDING (no PDF) in the demo | start the worker in demo-up with `WEB_ORIGIN=http://localhost:$DEMO_WEB_PORT` + app_worker URL (claude-devops) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
