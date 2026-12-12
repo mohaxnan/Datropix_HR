@@ -1,123 +1,187 @@
-import { ArrowRightIcon, GavelIcon, PlusIcon, SearchXIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
-import { Link, navigate, useLocationSearch, usePathname } from '@/app/router';
+import { GavelIcon, PlusIcon, PrinterIcon } from 'lucide-react';
+import { useState } from 'react';
+import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Field, InlineMessage } from '@/components/ui/field';
+import { Field } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
-import { useDateFormatters } from '@/lib/date';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, Ltr, TableRegion } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
-import { NotFoundPage } from '@/modules/home/NotFoundPage';
-import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
+import { caseStage, moneyState, stageDeadline } from './caseModel';
+import { Countdown, MoneyChip, StageBadge } from './caseUi';
 import { disciplineApi } from './disciplineApi';
-import { isDismissal, takesMoney } from './disciplineModel';
+import { takesMoney } from './disciplineModel';
 import type { Violation, ViolationStatus } from './disciplineTypes';
-import {
-  DeductionStatusBadge,
-  Money,
-  ViolationStatusBadge,
-  WarningsList,
-  moneyClasses,
-  tdClasses,
-  thClasses,
-  useOccurrenceLabel,
-  usePenaltyLabel,
-  useTypeName,
-} from './disciplineUi';
-import { DISCIPLINE_PATHS, readViolationPath } from './paths';
+import { Money, moneyClasses, tdClasses, thClasses, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
+import { DISCIPLINE_PATHS } from './paths';
 import { RecordViolationDialog } from './RecordViolationDialog';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
+
+export { ViolationPage, ViolationRoutePage } from './ViolationCasePage';
 
 type Filter = 'ALL' | ViolationStatus;
 const FILTERS: Filter[] = ['ALL', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'CANCELLED'];
 
-/** The fields the table shows: present in both the HR `Violation` and the employee's `MyViolation` (T-0131). */
-type ViolationRow = Pick<
-  Violation,
-  'id' | 'employee_id' | 'violation_code' | 'violation_name_ar' | 'violation_name_en' | 'occurred_on' | 'penalty' | 'occurrence' | 'deduction_amount' | 'status'
->;
-
 /**
- * Recorded violations; `withEmployee` adds the employee column (company list). Also "My violations" (T-0126):
- * there `linkToDetail={false}`, because the HR detail page (with the investigation notes) is not the employee's.
+ * Recorded violations (HR): table on wide screens, cards at phone width (spec 09 §1). Each row: employee,
+ * type + occurrence, date, stage badge + countdown, penalty + amount, money chip. `withEmployee=false` is the
+ * employee's penalty sheet (profile tab, §6.3).
  */
-export function ViolationsTable({
-  items,
-  caption,
-  withEmployee,
-  linkToDetail = true,
-}: {
-  items: readonly ViolationRow[];
-  caption: string;
-  withEmployee: boolean;
-  linkToDetail?: boolean;
-}) {
+export function ViolationsTable({ items, caption, withEmployee }: { items: readonly Violation[]; caption: string; withEmployee: boolean }) {
   const { t } = useDisciplineTranslation();
   const dates = useDateFormatters();
+  const today = useTodayCivilDate();
   const directory = useEmployeeDirectory();
   const typeName = useTypeName();
   const penaltyLabel = usePenaltyLabel();
   const occurrenceLabel = useOccurrenceLabel();
+  const rows = items.map((violation) => {
+    const stage = caseStage(violation, today);
+    const due = stageDeadline(stage, violation);
+    return { violation, stage, due, money: moneyState(violation), label: withEmployee ? directory.name(violation.employee_id) || t('common.unknownEmployee') : typeName(violation) };
+  });
+  const link = (id: string, label: string) => (
+    <Link href={DISCIPLINE_PATHS.violation(id)} className="text-primary underline-offset-4 hover:underline">
+      {label}
+    </Link>
+  );
   return (
-    <TableRegion label={caption}>
-      <table className="w-full text-sm">
-        <caption className="sr-only">{caption}</caption>
-        <thead className="bg-muted text-muted-foreground">
-          <tr>
-            <th scope="col" className={thClasses}>{withEmployee ? t('col.employee') : t('col.violation')}</th>
-            {withEmployee ? <th scope="col" className={thClasses}>{t('col.violation')}</th> : null}
-            <th scope="col" className={thClasses}>{t('col.occurredOn')}</th>
-            <th scope="col" className={thClasses}>{t('col.penalty')}</th>
-            <th scope="col" className={moneyClasses}>{t('col.amount')}</th>
-            <th scope="col" className={thClasses}>{t('col.status')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((violation) => {
-            const employee = directory.byId.get(violation.employee_id);
-            const label = withEmployee ? directory.name(violation.employee_id) || t('common.unknownEmployee') : typeName(violation);
-            const link = linkToDetail ? (
-              <Link href={DISCIPLINE_PATHS.violation(violation.id)} className="text-primary underline-offset-4 hover:underline">
-                {label}
-              </Link>
-            ) : (
-              label
-            );
-            return (
-              <tr key={violation.id} className="border-t border-border">
-                <th scope="row" className={thClasses}>
-                  {link}
-                  {withEmployee && employee ? (
-                    <span className="block text-xs text-muted-foreground">
-                      <Ltr>{employee.employee_code}</Ltr>
-                    </span>
-                  ) : null}
-                </th>
-                {withEmployee ? <td className={tdClasses}>{typeName(violation)}</td> : null}
-                <td className={tdClasses}>{dates.civil(violation.occurred_on)}</td>
-                <td className={tdClasses}>
-                  {penaltyLabel(violation.penalty)}
-                  <span className="block text-xs text-muted-foreground">{occurrenceLabel(violation.occurrence)}</span>
-                </td>
-                <td className={moneyClasses}>{takesMoney(violation.penalty.kind) ? <Money halalas={violation.deduction_amount} /> : '—'}</td>
-                <td className={tdClasses}>
-                  <ViolationStatusBadge status={violation.status} />
-                </td>
+    <>
+      <ul aria-label={caption} className="flex flex-col gap-3 sm:hidden">
+        {rows.map(({ violation, stage, due, money, label }) => (
+          <li key={violation.id} className="flex flex-col gap-2 rounded-card border border-border bg-card p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium">{link(violation.id, label)}</span>
+              <span className="text-xs text-muted-foreground">{dates.civil(violation.occurred_on)}</span>
+            </div>
+            {withEmployee ? <span>{typeName(violation)} · {occurrenceLabel(violation.occurrence)}</span> : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <StageBadge stage={stage} />
+              <MoneyChip money={money} />
+            </div>
+            {due ? <Countdown today={today} due={due} /> : null}
+          </li>
+        ))}
+      </ul>
+      <div className="hidden sm:block">
+        <TableRegion label={caption}>
+          <table className="w-full text-sm">
+            <caption className="sr-only">{caption}</caption>
+            <thead className="bg-muted text-muted-foreground">
+              <tr>
+                <th scope="col" className={thClasses}>{withEmployee ? t('col.employee') : t('col.violation')}</th>
+                {withEmployee ? <th scope="col" className={thClasses}>{t('col.violation')}</th> : null}
+                <th scope="col" className={thClasses}>{t('col.occurredOn')}</th>
+                <th scope="col" className={thClasses}>{t('col.stage')}</th>
+                <th scope="col" className={thClasses}>{t('col.penalty')}</th>
+                <th scope="col" className={moneyClasses}>{t('col.amount')}</th>
+                <th scope="col" className={thClasses}>{t('col.money')}</th>
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </TableRegion>
+            </thead>
+            <tbody>
+              {rows.map(({ violation, stage, due, money, label }) => {
+                const employee = directory.byId.get(violation.employee_id);
+                return (
+                  <tr key={violation.id} className="border-t border-border">
+                    <th scope="row" className={thClasses}>
+                      {link(violation.id, label)}
+                      {withEmployee && employee ? (
+                        <span className="block text-xs text-muted-foreground">
+                          <Ltr>{employee.employee_code}</Ltr>
+                        </span>
+                      ) : null}
+                    </th>
+                    {withEmployee ? (
+                      <td className={tdClasses}>
+                        {typeName(violation)}
+                        <span className="block text-xs text-muted-foreground">{occurrenceLabel(violation.occurrence)}</span>
+                      </td>
+                    ) : null}
+                    <td className={tdClasses}>{dates.civil(violation.occurred_on)}</td>
+                    <td className={tdClasses}>
+                      <StageBadge stage={stage} />
+                      {due ? (
+                        <span className="mt-1 block">
+                          <Countdown today={today} due={due} withDate={false} />
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className={tdClasses}>{penaltyLabel(violation.penalty)}</td>
+                    <td className={moneyClasses}>{takesMoney(violation.penalty.kind) ? <Money halalas={violation.effective_amount} /> : '—'}</td>
+                    <td className={tdClasses}>
+                      <MoneyChip money={money} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </TableRegion>
+      </div>
+    </>
   );
 }
 
-/** `/discipline/violations` — every recorded violation (HR), by status and employee; "Record a violation". */
+/** "50+" when the first page is full (no count call in the contract — spec 09 §10.2 `summary`, T-0143b). */
+function countText(items: number, hasMore: boolean): string {
+  return hasMore ? `${items}+` : String(items);
+}
+
+/**
+ * «بحاجة لإجراء» (spec 09 §1): awaiting decision (company-wide until `GET /v1/discipline/summary` gives the
+ * caller's own count), objections to answer, overdue objections — the last two only for deciders. A chip
+ * with 0 is not shown.
+ */
+function NeedsActionChips({ onAwaitingDecision }: { onAwaitingDecision: () => void }) {
+  const { t } = useDisciplineTranslation();
+  const client = useApiClient();
+  const { can } = usePermissions();
+  const decider = can(PERMISSION.disciplineObjectionDecide);
+  const pending = useApiLoad(() => disciplineApi.listViolations(client, { status: 'PENDING_APPROVAL', limit: 50 }), [client]);
+  // Without the permission the server answers 403 → no chip.
+  const open = useApiLoad(() => disciplineApi.listObjections(client, { status: 'SUBMITTED', limit: 50 }), [client]);
+  const overdue = useApiLoad(() => disciplineApi.listObjections(client, { overdue: true, limit: 50 }), [client]);
+  const chips: Array<{ key: string; label: string; count: string; onClick: () => void; danger?: boolean }> = [];
+  if (pending.state.status === 'ready' && pending.state.data.items.length > 0)
+    chips.push({ key: 'decision', label: t('needs.decision'), count: countText(pending.state.data.items.length, pending.state.data.page.has_more), onClick: onAwaitingDecision });
+  if (decider && open.state.status === 'ready' && open.state.data.items.length > 0)
+    chips.push({ key: 'objections', label: t('needs.objections'), count: countText(open.state.data.items.length, open.state.data.page.has_more), onClick: () => navigate(DISCIPLINE_PATHS.objections) });
+  if (decider && overdue.state.status === 'ready' && overdue.state.data.items.length > 0)
+    chips.push({
+      key: 'overdue',
+      label: t('needs.overdue'),
+      count: countText(overdue.state.data.items.length, overdue.state.data.page.has_more),
+      onClick: () => navigate(`${DISCIPLINE_PATHS.objections}?overdue=1`),
+      danger: true,
+    });
+  if (chips.length === 0) return null;
+  return (
+    <div className="mb-4">
+      <h2 id="needs-action-title" className="mb-2 text-sm font-medium text-muted-foreground">
+        {t('needs.title')}
+      </h2>
+      <div className="overflow-x-auto" role="region" aria-labelledby="needs-action-title" tabIndex={0}>
+        <ul className="flex w-max gap-2">
+          {chips.map((chip) => (
+            <li key={chip.key}>
+              <Button type="button" size="sm" variant="outline" onClick={chip.onClick} className={chip.danger ? 'border-danger-border text-danger-fg' : undefined}>
+                {chip.label}
+                <span className="rounded-badge bg-muted px-1.5 text-xs tabular-nums">{chip.count}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** `/discipline/violations` — every recorded violation (HR) with its stage and money status; "Record a violation". */
 export function ViolationsPage() {
   const { t } = useDisciplineTranslation();
   const client = useApiClient();
@@ -143,6 +207,11 @@ export function ViolationsPage() {
             <Button asChild variant="outline">
               <Link href={DISCIPLINE_PATHS.table}>{t('list.openTable')}</Link>
             </Button>
+            {can(PERMISSION.disciplineObjectionDecide) ? (
+              <Button asChild variant="outline">
+                <Link href={DISCIPLINE_PATHS.objections}>{t('obj.queue')}</Link>
+              </Button>
+            ) : null}
             {mayRecord ? (
               <Button type="button" onClick={() => setRecording(true)}>
                 <PlusIcon aria-hidden="true" />
@@ -152,6 +221,7 @@ export function ViolationsPage() {
           </>
         }
       />
+      <NeedsActionChips onAwaitingDecision={() => setFilter('PENDING_APPROVAL')} />
       <div className="mb-2 max-w-sm">
         <Field label={t('list.employee')}>
           {(control) => (
@@ -170,7 +240,18 @@ export function ViolationsPage() {
       ) : list.state.status === 'failed' ? (
         <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
       ) : list.items.length === 0 ? (
-        <EmptyState icon={GavelIcon} title={filtered ? t('list.emptyFiltered') : t('list.emptyTitle')} description={t('list.empty')} />
+        <EmptyState
+          icon={GavelIcon}
+          title={filtered ? t('list.emptyFiltered') : t('list.emptyTitle')}
+          description={t('list.empty')}
+          action={
+            !filtered && mayRecord ? (
+              <Button type="button" onClick={() => setRecording(true)}>
+                {t('list.record')}
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <>
           <ViolationsTable items={list.items} caption={t('list.caption')} withEmployee />
@@ -184,7 +265,10 @@ export function ViolationsPage() {
   );
 }
 
-/** The discipline tab of an employee's record: his violations + "Record a violation" for him. */
+/**
+ * The «الجزاءات» tab of an employee's record = his penalty sheet (spec 09 §6.3, R-DP-08): every case with stage
+ * and money status, "Record a violation" for him, and a printable sheet.
+ */
 export function EmployeeDisciplineTab({ employeeId }: { employeeId: string }) {
   const { t } = useDisciplineTranslation();
   const client = useApiClient();
@@ -193,16 +277,25 @@ export function EmployeeDisciplineTab({ employeeId }: { employeeId: string }) {
   const [recording, setRecording] = useState(false);
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 print:hidden">
+        <h2 className="text-base font-semibold">{t('sheet.title')}</h2>
         <Link href={DISCIPLINE_PATHS.table} className="text-sm text-primary underline-offset-4 hover:underline">
           {t('list.openTable')}
         </Link>
-        {can(PERMISSION.disciplineRecord) ? (
-          <Button type="button" className="ms-auto" onClick={() => setRecording(true)}>
-            <PlusIcon aria-hidden="true" />
-            {t('list.record')}
-          </Button>
-        ) : null}
+        <div className="ms-auto flex flex-wrap gap-2">
+          {list.items.length > 0 ? (
+            <Button type="button" variant="outline" onClick={() => window.print()}>
+              <PrinterIcon aria-hidden="true" />
+              {t('sheet.print')}
+            </Button>
+          ) : null}
+          {can(PERMISSION.disciplineRecord) ? (
+            <Button type="button" onClick={() => setRecording(true)}>
+              <PlusIcon aria-hidden="true" />
+              {t('list.record')}
+            </Button>
+          ) : null}
+        </div>
       </div>
       {list.state.status === 'loading' ? (
         <LoadingState lines={4} />
@@ -224,116 +317,5 @@ export function EmployeeDisciplineTab({ employeeId }: { employeeId: string }) {
         />
       ) : null}
     </div>
-  );
-}
-
-/** `/discipline/violations/<id>` reads the id from the path. */
-export function ViolationRoutePage() {
-  const id = readViolationPath(usePathname());
-  return id ? <ViolationPage id={id} /> : <NotFoundPage />;
-}
-
-/** One violation: the frozen penalty, money, warnings, investigation notes, approval and payroll status. */
-export function ViolationPage({ id }: { id: string }) {
-  const { t } = useDisciplineTranslation();
-  const client = useApiClient();
-  const dates = useDateFormatters();
-  const directory = useEmployeeDirectory();
-  const typeName = useTypeName();
-  const penaltyLabel = usePenaltyLabel();
-  const occurrenceLabel = useOccurrenceLabel();
-  const { state, reload } = useApiLoad(() => disciplineApi.get(client, id), [client, id]);
-  const isNew = new URLSearchParams(useLocationSearch()).get('new') === '1';
-
-  const back = (
-    <Link href={DISCIPLINE_PATHS.violations} className="mb-4 inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline">
-      <ArrowRightIcon className="size-4 ltr:rotate-180" aria-hidden="true" />
-      {t('detail.back')}
-    </Link>
-  );
-  if (state.status === 'loading') return <LoadingState lines={8} />;
-  if (state.status === 'failed') {
-    return (
-      <>
-        {back}
-        {state.failure.code === 'NOT_FOUND' ? (
-          <EmptyState icon={SearchXIcon} title={t('detail.notFoundTitle')} description={t('detail.notFound')} />
-        ) : (
-          <ApiFailureState failure={state.failure} onRetry={reload} />
-        )}
-      </>
-    );
-  }
-  const v = state.data;
-  const employee = directory.byId.get(v.employee_id);
-  const money = takesMoney(v.penalty.kind);
-  const rows: Array<[string, ReactNode]> = [
-    [
-      t('detail.employee'),
-      <Link key="e" href={PEOPLE_PATHS.employee(v.employee_id)} className="text-primary underline-offset-4 hover:underline">
-        {directory.name(v.employee_id) || t('common.unknownEmployee')}
-        {employee ? (
-          <>
-            {' · '}
-            <Ltr>{employee.employee_code}</Ltr>
-          </>
-        ) : null}
-      </Link>,
-    ],
-    [t('detail.occurredOn'), dates.civil(v.occurred_on)],
-    [t('detail.discoveredOn'), dates.civil(v.discovered_on)],
-    [t('detail.occurrence'), `${occurrenceLabel(v.occurrence)} — ${v.prior_count === 0 ? t('record.noPrior') : t('record.prior', { count: v.prior_count })}`],
-    [t('detail.penalty'), penaltyLabel(v.penalty)],
-  ];
-  if (money) {
-    rows.push([t('detail.amount'), <Money key="m" halalas={v.deduction_amount} unit />]);
-    rows.push([t('detail.dailyWage'), <Money key="w" halalas={v.daily_wage} unit />]);
-    rows.push([t('detail.deduction'), <DeductionStatusBadge key="d" status={v.deduction_status} />]);
-    if (v.deduct_month) rows.push([t('detail.deductMonth'), <Ltr key="dm">{v.deduct_month}</Ltr>]);
-  }
-  rows.push([t('detail.recordedAt'), dates.instant(v.created_at)]);
-  if (v.decided_at) rows.push([t('detail.decidedAt'), dates.instant(v.decided_at)]);
-
-  return (
-    <>
-      {back}
-      <PageHeader title={typeName(v)} subtitle={<ViolationStatusBadge status={v.status} />} />
-      <div className="flex flex-col gap-4">
-        {isNew ? (
-          <InlineMessage tone="success" role="status">
-            {t('detail.recorded')}
-          </InlineMessage>
-        ) : null}
-        {v.status === 'PENDING_APPROVAL' && v.approval_request_id ? (
-          <InlineMessage tone="info">
-            {t('detail.waiting')}{' '}
-            <Link href={`/requests/${v.approval_request_id}`} className="underline underline-offset-4">
-              {t('detail.openRequest')}
-            </Link>
-          </InlineMessage>
-        ) : null}
-        {v.status === 'APPROVED' && isDismissal(v.penalty.kind) ? <InlineMessage tone="warning">{t('detail.dismissalNote')}</InlineMessage> : null}
-        <WarningsList warnings={v.warnings} />
-        <dl className="grid gap-x-6 gap-y-3 rounded-card border border-border bg-card p-4 text-sm sm:grid-cols-2">
-          {rows.map(([label, value]) => (
-            <div key={label} className="contents">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <section aria-labelledby="investigation-title" className="rounded-card border border-border bg-card p-4">
-          <h2 id="investigation-title" className="mb-2 text-sm font-semibold">
-            {t('detail.notes')}
-          </h2>
-          {v.investigation_notes === null ? (
-            <p className="text-sm text-muted-foreground">{t('detail.notesHidden')}</p>
-          ) : (
-            <p className="whitespace-pre-wrap text-sm">{v.investigation_notes}</p>
-          )}
-        </section>
-        <p className="text-xs text-muted-foreground">{t('detail.frozen')}</p>
-      </div>
-    </>
   );
 }

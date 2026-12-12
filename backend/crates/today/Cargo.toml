@@ -18,6 +18,8 @@ approvals = { workspace = true }
 chrono = { workspace = true }
 custody = { workspace = true }
 db = { workspace = true }
+# Unanswered objections in the daily scan (T-0142).
+discipline = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 leave = { workspace = true }

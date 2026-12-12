@@ -39,10 +39,18 @@ pub enum NotificationKind {
     CustodyUnacknowledged,
     /// An approval request waits too long (daily scan).
     ApprovalPendingLong,
+    /// A violation was recorded about you: submit your statement by `due_date` (T-0142).
+    ViolationRecorded,
+    /// An employee objected to a penalty: answer by `due_date` (T-0142).
+    ObjectionSubmitted,
+    /// Your objection was decided (`decision` = ACCEPTED / AMENDED / REJECTED, T-0142).
+    ObjectionDecided,
+    /// An objection passed its answer deadline `due_date` unanswered (daily scan, T-0142).
+    ObjectionUnanswered,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 13] = [
+    pub const ALL: [NotificationKind; 17] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -56,6 +64,10 @@ impl NotificationKind {
         NotificationKind::ProbationEnding,
         NotificationKind::CustodyUnacknowledged,
         NotificationKind::ApprovalPendingLong,
+        NotificationKind::ViolationRecorded,
+        NotificationKind::ObjectionSubmitted,
+        NotificationKind::ObjectionDecided,
+        NotificationKind::ObjectionUnanswered,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -73,6 +85,10 @@ impl NotificationKind {
             NotificationKind::ProbationEnding => "PROBATION_ENDING",
             NotificationKind::CustodyUnacknowledged => "CUSTODY_UNACKNOWLEDGED",
             NotificationKind::ApprovalPendingLong => "APPROVAL_PENDING_LONG",
+            NotificationKind::ViolationRecorded => "VIOLATION_RECORDED",
+            NotificationKind::ObjectionSubmitted => "OBJECTION_SUBMITTED",
+            NotificationKind::ObjectionDecided => "OBJECTION_DECIDED",
+            NotificationKind::ObjectionUnanswered => "OBJECTION_UNANSWERED",
         }
     }
 
@@ -134,7 +150,8 @@ pub struct NotificationParams {
     /// APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub request_type_code: Option<String>,
-    /// VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED.
+    /// VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED; OBJECTION_DECIDED: ACCEPTED /
+    /// AMENDED / REJECTED.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decision: Option<String>,
     /// DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …).
@@ -143,7 +160,8 @@ pub struct NotificationParams {
     /// LETTER_READY: the letter type code.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub letter_type: Option<String>,
-    /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over.
+    /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over;
+    /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).

@@ -12,6 +12,16 @@ approval through the approvals engine, and the payroll deduction of approved mon
 - `decision` — worker job `discipline.violation.decided` (APPROVED / REJECTED / CANCELLED).
 - `payroll` — `hold_for_run` / `confirm_run`, called by the payroll module (lines `DISCIPLINARY_DEDUCTION`,
   `SUSPENSION_UNPAID`).
-- `demo` — three synthetic violations (local demo only).
+- `case` — T-0142 employee side: charge notice (VIOLATION_RECORDED), one written statement while pending, the
+  statement window (`discipline.statement_window_days`, default 5) enforced by the approvals decide guard
+  `StatementWindowGuard` (APPROVE refused while open and unanswered), acknowledgement, the case timeline.
+- `objections` — T-0142: one objection per approved penalty within 30 days of the notice (official holidays not
+  counted), withdraw, decide (ACCEPTED / AMENDED / REJECTED; never the employee, never the recorder; permission
+  `discipline.objection.decide`), daily unanswered scan (called by `today::notify::scan`).
+- `deadlines` — statement / objection / answer deadlines (holidays from `leave::holidays::official_between`).
+- `payroll` also: a penalty under an open objection is carried (`OBJECTION_PENDING`), refunds of money deducted
+  above an objection decision are held as `DISCIPLINARY_REFUND` additions and confirmed by the lock.
+- `demo` — three synthetic violations + four employee-side cases (local demo only).
 
-Tables: `discipline_violation_types`, `discipline_violations` (migration 0022). API: `/v1/discipline/*`.
+Tables: `discipline_violation_types`, `discipline_violations` (migration 0022), `discipline_violation_responses`,
+`discipline_objections` (migration 0030). API: `/v1/discipline/*`, `/v1/me/violations/*`.

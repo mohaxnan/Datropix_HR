@@ -13,6 +13,16 @@ export type Penalty = Schemas['Penalty'];
 export type PenaltyKind = Schemas['PenaltyKind'];
 export type PenaltyProposal = Schemas['PenaltyProposal'];
 export type PenaltyPreviewInput = Schemas['PenaltyPreviewInput'];
+/** T-0142: the employee's side of a case — statement, objection (Art. 72), timeline. */
+export type MyViolation = Schemas['MyViolation'];
+export type Objection = Schemas['Objection'];
+export type ObjectionPage = Schemas['ObjectionPage'];
+export type ObjectionStatus = Schemas['ObjectionStatus'];
+export type ObjectionOutcome = Schemas['ObjectionOutcome'];
+export type ObjectionDecisionInput = Schemas['ObjectionDecisionInput'];
+export type ViolationTimeline = Schemas['ViolationTimeline'];
+export type ViolationEvent = Schemas['ViolationEvent'];
+export type ViolationEventKind = Schemas['ViolationEventKind'];
 
 export const PENALTY_KINDS: readonly PenaltyKind[] = [
   'WRITTEN_WARNING',

@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0142 violations — the employee side (branch task/T-0142-discipline-employee-side from
+  main 64f1e995; worktree `.claude/worktrees/be-t0142`). Contract pushed first (6b7fea66). Migration 0030
+  (`discipline_violation_responses`, `discipline_objections`, violation `statement_due_on` + `recorded_by_membership_id`,
+  permission `discipline.objection.decide`). discipline: `case` (statement, acknowledge, timeline,
+  `StatementWindowGuard`), `objections` (file / withdraw / list / get / decide / `scan_unanswered`), `deadlines`
+  (30 days excl. `leave_holidays`, answer 15 days, window setting `discipline.statement_window_days` default 5),
+  payroll hold excludes open objections (carry `OBJECTION_PENDING`) + refunds (`DISCIPLINARY_REFUND` addition).
+  approvals: generic `DecideGuard` hook (api engine only — `Discipline::new` keeps submit-only engine so old tests
+  approve right after recording) + `requests::requester_of`. Card D1–D11 hold the decisions.
 - 2026-12-12 IN REVIEW: T-0126 employee self-service (branch task/T-0126-employee-self-service from main fd6f0c0;
   worktree `.claude/worktrees/backend-t0126` — the C:\dev\Datropix_HR-wt path is NOT usable from Bash here). New layer-4
   crate `selfservice` (summary over module services; 403/404 section → null), `payroll::payslip_pdf` + `payslip.typ`

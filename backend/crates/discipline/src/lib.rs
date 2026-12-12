@@ -10,14 +10,22 @@
 //! - [`decision`] — the worker job that applies an approval decision;
 //! - [`payroll`] — what the payroll module calls: hold the approved money penalties while a run is
 //!   calculated, mark them deducted when the run is locked;
+//! - [`case`] — the employee side (T-0142): charge notice, written statement + window (approve
+//!   guard), acknowledgement of the decision, the case timeline;
+//! - [`objections`] — one written objection per approved penalty within the Art. 72 deadline,
+//!   decided by a holder of `discipline.objection.decide` (never the employee, never the recorder);
+//! - [`deadlines`] — the statement / objection / answer deadlines (official holidays from leave);
 //! - [`demo`] — synthetic demo data (local demo only).
 //!
 //! Every API service opens the caller's tenant transaction, checks its permission FIRST (scoped on
 //! the employee through the people directory), and audits every write in the same transaction
 //! (never the investigation text).
 
+pub mod case;
+pub mod deadlines;
 pub mod decision;
 pub mod demo;
+pub mod objections;
 pub mod payroll;
 pub mod reporting;
 pub mod rules;
@@ -41,6 +49,8 @@ pub const VIOLATION_READ: Permission = Permission::new("discipline.violation.rea
 pub const VIOLATION_RECORD: Permission = Permission::new("discipline.violation.record");
 /// Manage the violation and penalty table.
 pub const RULE_MANAGE: Permission = Permission::new("discipline.rule.manage");
+/// Decide the objections of people in scope to approved penalties (T-0142).
+pub const OBJECTION_DECIDE: Permission = Permission::new("discipline.objection.decide");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
 /// descriptions equal the catalog rows of migration 0022.
@@ -63,6 +73,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: RULE_MANAGE,
         description: "Manage the violation and penalty table",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: OBJECTION_DECIDE,
+        description: "Decide the objections of people in scope to approved penalties (never one's own, never as the recorder)",
         roles: &[DefaultRole::HrAdmin],
     },
 ];
@@ -138,6 +153,12 @@ pub fn cancel_guard() -> Arc<dyn approvals::CancelGuard> {
     Arc::new(OwnPenaltyCancelGuard)
 }
 
+/// The discipline decide guard (T-0142): no APPROVE of a penalty while the employee's statement
+/// window is open and he has not answered. For every approvals engine that decides requests.
+pub fn decide_guard(clock: Arc<dyn Clock>) -> Arc<dyn approvals::DecideGuard> {
+    Arc::new(case::StatementWindowGuard { clock })
+}
+
 /// The module: database, the approvals engine (with the people directory) and the clock.
 #[derive(Clone)]
 pub struct Discipline {
@@ -148,6 +169,8 @@ pub struct Discipline {
 impl Discipline {
     pub fn new(database: Database, clock: Arc<dyn Clock>) -> Self {
         Discipline {
+            // Submits only; decisions go through the api's generic approvals engine, which carries
+            // the decide guards (`decide_guard`, wired in bins/api routes/approvals.rs).
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock)
                 .with_cancel_guard(cancel_guard()),
             database,
