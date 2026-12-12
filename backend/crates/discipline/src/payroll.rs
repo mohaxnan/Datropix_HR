@@ -11,6 +11,12 @@
 //!
 //! A penalty held by a run that is never locked stays held (same trade-off as loan installments,
 //! hardening backlog).
+//!
+//! Objections (T-0142): a penalty whose objection is open (SUBMITTED) is not held by a new
+//! calculation — it is reported as carried with [`CapReason::Objection`]. A decided objection sets
+//! the amount the penalty takes (ACCEPTED 0, AMENDED lower); money already deducted above it is
+//! refunded: the next calculated run holds the refund (an ADDITION line DISCIPLINARY_REFUND) and its
+//! manual lock confirms it.
 
 use std::collections::HashMap;
 
@@ -43,6 +49,8 @@ pub enum CapReason {
     MonthlyCap,
     /// Art. 93 half-wage budget.
     HalfWage,
+    /// The employee's objection to the penalty is still open (T-0142).
+    Objection,
 }
 
 /// What a run holds of one employee's penalties.
@@ -52,6 +60,25 @@ pub struct Held {
     pub lines: Vec<Deduction>,
     /// Due but carried to a later run: (line code, amount, why), one per code and reason.
     pub carried: Vec<(String, i64, CapReason)>,
+    /// Refunds of penalty money deducted above an objection decision: ADDITION lines (T-0142).
+    pub refunds: Vec<Deduction>,
+}
+
+/// The payslip line code of a refunded penalty amount.
+pub const REFUND_LINE: &str = "DISCIPLINARY_REFUND";
+
+/// The money a penalty takes after its objection decision (SQL, alias `v`).
+macro_rules! effective_amount {
+    () => {
+        "COALESCE((SELECT LEAST(o.outcome_amount, v.deduction_amount) FROM discipline_objections o \n          WHERE o.tenant_id = v.tenant_id AND o.violation_id = v.id AND o.status IN ('ACCEPTED', 'AMENDED')), \n          v.deduction_amount)"
+    };
+}
+
+/// Whether the penalty's objection is open (SQL, alias `v`).
+macro_rules! objection_open {
+    () => {
+        "EXISTS (SELECT 1 FROM discipline_objections o WHERE o.tenant_id = v.tenant_id \n          AND o.violation_id = v.id AND o.status = 'SUBMITTED')"
+    };
 }
 
 /// One payable penalty: (violation id, kind, amount still to deduct).
@@ -112,7 +139,8 @@ pub fn allocate(payable: &[Payable], limits: PenaltyLimits) -> (Vec<(Uuid, i64)>
 }
 
 /// Holds the due penalties of the employees in `limits` for `run_id` (month starting
-/// `month_start`) within their limits, and returns what is held / carried per employee.
+/// `month_start`) within their limits, and the refunds they are owed, and returns what is held /
+/// carried / refunded per employee. A penalty under an open objection is carried, never held.
 pub async fn hold_for_run(
     tx: &mut TenantTx,
     run_id: Uuid,
@@ -129,13 +157,26 @@ pub async fn hold_for_run(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("release penalties"))?;
-    let employees: Vec<Uuid> = limits.keys().copied().collect();
-    let rows: Vec<(Uuid, Uuid, String, i64)> = sqlx::query_as(
-        "SELECT id, employee_id, penalty_kind, deduction_amount - deducted_total FROM discipline_violations \
-         WHERE tenant_id = $1 AND status = 'APPROVED' AND deducted_at IS NULL AND payroll_run_id IS NULL \
-           AND deduction_amount > deducted_total AND deduct_month <= $2 AND employee_id = ANY($3) \
-         ORDER BY employee_id, deduct_month, occurred_on, created_at, id FOR UPDATE",
+    sqlx::query(
+        "UPDATE discipline_objections SET refund_run_id = NULL, refund_held = 0 \
+         WHERE tenant_id = $1 AND refund_run_id = $2",
     )
+    .bind(tenant)
+    .bind(run_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("release refunds"))?;
+    let employees: Vec<Uuid> = limits.keys().copied().collect();
+    let rows: Vec<(Uuid, Uuid, String, i64, bool)> = sqlx::query_as(concat!(
+        "SELECT v.id, v.employee_id, v.penalty_kind, ",
+        effective_amount!(),
+        " - v.deducted_total, ",
+        objection_open!(),
+        " FROM discipline_violations v \
+         WHERE v.tenant_id = $1 AND v.status = 'APPROVED' AND v.deducted_at IS NULL AND v.payroll_run_id IS NULL \
+           AND v.deduction_amount > v.deducted_total AND v.deduct_month <= $2 AND v.employee_id = ANY($3) \
+         ORDER BY v.employee_id, v.deduct_month, v.occurred_on, v.created_at, v.id FOR UPDATE OF v"
+    ))
     .bind(tenant)
     .bind(month_start)
     .bind(&employees)
@@ -143,8 +184,22 @@ pub async fn hold_for_run(
     .await
     .map_err(query_failed("read payable penalties"))?;
     let mut payable: HashMap<Uuid, Vec<Payable>> = HashMap::new();
-    for (id, employee, kind, remaining) in rows {
+    let mut on_hold: HashMap<Uuid, Vec<(String, i64, CapReason)>> = HashMap::new();
+    for (id, employee, kind, remaining, objected) in rows {
         let kind = PenaltyKind::from_db(&kind).unwrap_or(PenaltyKind::Deduction);
+        if remaining <= 0 {
+            // Voided or reduced by an objection below what was already deducted.
+            continue;
+        }
+        if objected {
+            add_carried(
+                on_hold.entry(employee).or_default(),
+                kind.line_code(),
+                remaining,
+                CapReason::Objection,
+            );
+            continue;
+        }
         payable.entry(employee).or_default().push(Payable {
             id,
             kind,
@@ -152,7 +207,7 @@ pub async fn hold_for_run(
         });
     }
     let (mut ids, mut amounts) = (Vec::new(), Vec::new());
-    let mut out = HashMap::new();
+    let mut out: HashMap<Uuid, Held> = HashMap::new();
     for (employee, list) in payable {
         let (taken, held) = allocate(&list, limits.get(&employee).copied().unwrap_or_default());
         for (id, amount) in taken {
@@ -160,6 +215,9 @@ pub async fn hold_for_run(
             amounts.push(amount);
         }
         out.insert(employee, held);
+    }
+    for (employee, carried) in on_hold {
+        out.entry(employee).or_default().carried.extend(carried);
     }
     if !ids.is_empty() {
         sqlx::query(
@@ -174,24 +232,91 @@ pub async fn hold_for_run(
         .await
         .map_err(query_failed("hold penalties"))?;
     }
+    for (employee, refund) in hold_refunds(tx, run_id, &employees).await? {
+        add(
+            &mut out.entry(employee).or_default().refunds,
+            REFUND_LINE,
+            refund,
+        );
+    }
     Ok(out)
 }
 
-/// Adds the amounts held by `run_id` to what was deducted; a penalty whose whole amount is now
-/// deducted is DEDUCTED, the others are released for the next run. Returns how many penalties
-/// were (partly) deducted.
-pub async fn confirm_run(tx: &mut TenantTx, run_id: Uuid) -> Result<u64, AppError> {
-    let done = sqlx::query(
-        "UPDATE discipline_violations SET deducted_total = deducted_total + held_amount, held_amount = 0, \
-         deducted_at = CASE WHEN deducted_total + held_amount = deduction_amount THEN now() END, \
-         payroll_run_id = CASE WHEN deducted_total + held_amount = deduction_amount THEN payroll_run_id END \
-         WHERE tenant_id = $1 AND payroll_run_id = $2 AND deducted_at IS NULL AND held_amount > 0",
+/// Holds for `run_id` the refunds the employees are owed: money deducted above an ACCEPTED /
+/// AMENDED objection decision, not yet refunded and not held by another run (lazy: a run locked
+/// after the decision only raises what is owed). Returns (employee, amount) per objection.
+async fn hold_refunds(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employees: &[Uuid],
+) -> Result<Vec<(Uuid, i64)>, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    // A row deducted before migration 0024 took its whole amount at once (deducted_at set,
+    // deducted_total 0); every later row counts deducted_total (a penalty fully deducted at an
+    // AMENDED amount has deducted_at set with deducted_total below deduction_amount).
+    let owed: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
+        "SELECT o.id, o.employee_id, \
+                CASE WHEN v.deducted_at IS NOT NULL AND v.deducted_total = 0 THEN v.deduction_amount ELSE v.deducted_total END \
+                - o.outcome_amount - o.refunded_total \
+         FROM discipline_objections o \
+         JOIN discipline_violations v ON v.tenant_id = o.tenant_id AND v.id = o.violation_id \
+         WHERE o.tenant_id = $1 AND o.status IN ('ACCEPTED', 'AMENDED') AND o.refund_run_id IS NULL \
+           AND o.employee_id = ANY($2) \
+         ORDER BY o.employee_id, o.decided_at, o.id FOR UPDATE OF o",
     )
+    .bind(tenant)
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read owed refunds"))?;
+    let owed: Vec<(Uuid, Uuid, i64)> = owed.into_iter().filter(|(_, _, a)| *a > 0).collect();
+    if owed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = owed.iter().map(|(id, _, _)| *id).collect();
+    let amounts: Vec<i64> = owed.iter().map(|(_, _, a)| *a).collect();
+    sqlx::query(
+        "UPDATE discipline_objections o SET refund_run_id = $2, refund_held = u.amount \
+         FROM UNNEST($3::uuid[], $4::bigint[]) AS u(id, amount) WHERE o.tenant_id = $1 AND o.id = u.id",
+    )
+    .bind(tenant)
+    .bind(run_id)
+    .bind(&ids)
+    .bind(&amounts)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("hold refunds"))?;
+    Ok(owed.into_iter().map(|(_, e, a)| (e, a)).collect())
+}
+
+/// Adds the amounts held by `run_id` to what was deducted; a penalty whose whole (objection-
+/// decided) amount is now deducted is DEDUCTED, the others are released for the next run; the
+/// refunds the run held are confirmed. Returns how many penalties were (partly) deducted.
+pub async fn confirm_run(tx: &mut TenantTx, run_id: Uuid) -> Result<u64, AppError> {
+    let done = sqlx::query(concat!(
+        "UPDATE discipline_violations v SET deducted_total = v.deducted_total + v.held_amount, held_amount = 0, \
+         deducted_at = CASE WHEN v.deducted_total + v.held_amount >= ",
+        effective_amount!(),
+        " THEN now() END, \
+         payroll_run_id = CASE WHEN v.deducted_total + v.held_amount >= ",
+        effective_amount!(),
+        " THEN v.payroll_run_id END \
+         WHERE v.tenant_id = $1 AND v.payroll_run_id = $2 AND v.deducted_at IS NULL AND v.held_amount > 0"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("deduct penalties"))?;
+    sqlx::query(
+        "UPDATE discipline_objections SET refunded_total = refunded_total + refund_held, refund_held = 0, \
+         refund_run_id = NULL WHERE tenant_id = $1 AND refund_run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("confirm refunds"))?;
     Ok(done.rows_affected())
 }
 

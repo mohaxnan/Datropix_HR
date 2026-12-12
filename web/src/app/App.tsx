@@ -102,6 +102,12 @@ const ViolationsPage = lazy(() =>
 const ViolationRoutePage = lazy(() =>
   import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.ViolationRoutePage })),
 );
+const ObjectionsPage = lazy(() =>
+  import('@/modules/discipline/ObjectionsPage').then((module) => ({ default: module.ObjectionsPage })),
+);
+const MyViolationRoutePage = lazy(() =>
+  import('@/modules/me/MyViolationPage').then((module) => ({ default: module.MyViolationRoutePage })),
+);
 const ViolationTypesPage = lazy(() =>
   import('@/modules/discipline/ViolationTypesPage').then((module) => ({ default: module.ViolationTypesPage })),
 );
@@ -198,6 +204,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/discipline': ViolationsPage,
   '/discipline/violations': ViolationsPage,
   '/discipline/table': ViolationTypesPage,
+  '/discipline/objections': ObjectionsPage,
   '/letters': MyLettersPage,
   '/letters/mine': MyLettersPage,
   '/letters/manage': LettersPage,
@@ -220,6 +227,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/discipline/violations/', page: ViolationRoutePage },
   { prefix: '/admin/roles/', page: RolesRoutePage },
   { prefix: '/admin/users/', page: UserAccessRoutePage },
+  { prefix: '/me/violations/', page: MyViolationRoutePage },
 ];
 
 /** Sign-in pages (T-0095): no app shell. `guarded` pages still need a session. */

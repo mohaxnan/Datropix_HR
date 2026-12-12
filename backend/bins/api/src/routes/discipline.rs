@@ -10,6 +10,10 @@ use access::Caller;
 use axum::extract::State;
 use axum::http::StatusCode;
 use discipline::Discipline;
+use discipline::case::ViolationTimeline;
+use discipline::objections::{
+    Objection, ObjectionDecisionInput, ObjectionFilter, ObjectionPage, ObjectionStatus,
+};
 use discipline::types::{
     ViolationType, ViolationTypeInput, ViolationTypeList, ViolationTypeUpdate,
 };
@@ -229,5 +233,126 @@ pub async fn get_violation(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         discipline::violations::get(&module(&state), &caller, path.violation_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/violations/{violation_id}/timeline",
+    tag = "discipline",
+    operation_id = "getViolationTimeline",
+    params(ViolationPath),
+    responses(
+        (status = 200, description = "The ordered events of the case (recorded, charge notified, statement, decided, decision notified, acknowledged, objection, answer) with the computed deadlines. Never the investigation notes (T-0142).", body = ViolationTimeline),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_violation_timeline(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<ViolationPath>,
+) -> Result<ApiJson<ViolationTimeline>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::case::timeline(&module(&state), &caller, path.violation_id).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct ObjectionPath {
+    pub objection_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectionQuery {
+    /// One employee's objections (needs read on him); omit for the whole company (scope ALL).
+    pub employee_id: Option<Uuid>,
+    #[param(inline)]
+    pub status: Option<ObjectionStatus>,
+    /// `true`: only open objections whose answer deadline has passed.
+    pub overdue: Option<bool>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/objections",
+    tag = "discipline",
+    operation_id = "listObjections",
+    params(ObjectionQuery),
+    responses(
+        (status = 200, description = "Objections (grievances, Labour Law Art. 72), newest first.", body = ObjectionPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_objections(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<ObjectionQuery>,
+) -> Result<ApiJson<ObjectionPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = ObjectionFilter {
+        employee_id: query.employee_id,
+        status: query.status,
+        overdue: query.overdue.unwrap_or(false),
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::objections::list(&module(&state), &caller, filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/objections/{objection_id}",
+    tag = "discipline",
+    operation_id = "getObjection",
+    params(ObjectionPath),
+    responses(
+        (status = 200, description = "The objection with its deadlines, decision and refund.", body = Objection),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_objection(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<ObjectionPath>,
+) -> Result<ApiJson<Objection>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::objections::get(&module(&state), &caller, path.objection_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/discipline/objections/{objection_id}/decision",
+    tag = "discipline",
+    operation_id = "decideObjection",
+    params(ObjectionPath),
+    request_body = ObjectionDecisionInput,
+    responses(
+        (status = 200, description = "The decided objection. ACCEPTED voids the penalty, AMENDED reduces it (never increases it), REJECTED keeps it; money already deducted above the new amount is refunded by the next payroll run.", body = Objection),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn decide_objection(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ObjectionPath>,
+    ApiJson(input): ApiJson<ObjectionDecisionInput>,
+) -> Result<ApiJson<Objection>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::objections::decide(&module(&state), &caller, &meta, path.objection_id, &input)
+            .await?,
     ))
 }

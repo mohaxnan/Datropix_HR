@@ -38,9 +38,28 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 2] = [
+const SELF_LINKED: [(&str, &str); 8] = [
     ("GET", "/v1/me/payslips/{run_id}"),
     ("GET", "/v1/me/payslips/{run_id}/pdf"),
+    // T-0142: one's OWN violation case (404 for anyone else's); tested with linked employees in
+    // crates/discipline tests/employee_side_db.rs.
+    ("GET", "/v1/me/violations/{violation_id}"),
+    ("POST", "/v1/me/violations/{violation_id}/statement"),
+    ("POST", "/v1/me/violations/{violation_id}/acknowledge"),
+    ("POST", "/v1/me/violations/{violation_id}/objection"),
+    (
+        "POST",
+        "/v1/me/violations/{violation_id}/objection/withdraw",
+    ),
+    ("GET", "/v1/me/violations/{violation_id}/timeline"),
+];
+
+/// T-0142: operations on an objection, which needs an APPROVED violation of a LINKED employee who
+/// objected (the matrix fixture has none). Permission, scope, self-decision and recorder refusals
+/// are tested in crates/discipline tests/employee_side_db.rs.
+const OBJECTION_OWNED: [(&str, &str); 2] = [
+    ("GET", "/v1/discipline/objections/{objection_id}"),
+    ("POST", "/v1/discipline/objections/{objection_id}/decision"),
 ];
 
 /// T-0126: `/v1/me/*` that answer for any member holding the self-service permissions, linked or
@@ -1370,6 +1389,20 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        case(
+            "GET",
+            "/v1/discipline/violations/{violation_id}/timeline",
+            format!("/v1/discipline/violations/{violation}/timeline"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/discipline/objections",
+            "/v1/discipline/objections?overdue=true".into(),
+            None,
+            HR,
+        ),
     ]
 }
 
@@ -2335,6 +2368,7 @@ fn the_matrix_lists_every_documented_operation() {
         .iter()
         .chain(SELF_LINKED.iter())
         .chain(SELF_OWNED.iter())
+        .chain(OBJECTION_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);

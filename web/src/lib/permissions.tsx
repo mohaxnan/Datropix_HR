@@ -84,6 +84,8 @@ export const PERMISSION = {
   disciplineRead: 'discipline.violation.read',
   disciplineRecord: 'discipline.violation.record',
   disciplineRuleManage: 'discipline.rule.manage',
+  /** Answer employees' objections to penalties (T-0142, Labour Law Art. 72). */
+  disciplineObjectionDecide: 'discipline.objection.decide',
   // HR letters (T-0123 contract, migration 0023 catalog).
   lettersRead: 'letters.letter.read',
   lettersRequest: 'letters.letter.request',

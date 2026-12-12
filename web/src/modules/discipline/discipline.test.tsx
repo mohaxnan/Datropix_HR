@@ -9,12 +9,14 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { DISCIPLINE_PATHS } from './paths';
 import { EmployeeDisciplineTab, ViolationPage, ViolationsPage } from './ViolationsPages';
+import { ObjectionsPage } from './ObjectionsPage';
 import { ViolationTypesPage } from './ViolationTypesPage';
 
 vi.setConfig({ testTimeout: 25_000 });
 
 const HR_ADMIN = grantedPermissions([PERMISSION.disciplineRead, PERMISSION.disciplineRecord, PERMISSION.disciplineRuleManage]);
 const READER = grantedPermissions([PERMISSION.disciplineRead]);
+const DECIDER = grantedPermissions([PERMISSION.disciplineRead, PERMISSION.disciplineObjectionDecide]);
 
 /** `YYYY-MM-DD` ± days. */
 function shift(civil: string, days: number): string {
@@ -111,10 +113,15 @@ describe('Record a violation', () => {
     expect(within(dialog).getByText('15.00')).toBeInTheDocument();
     expect(within(dialog).getByText('300.00')).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole('button', { name: 'سجّل وأرسل للاعتماد' }));
+    await user.click(within(dialog).getByRole('button', { name: 'تسجيل وإشعار الموظف' }));
     expect(within(dialog).getByText('هذا الحقل مطلوب.')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^محضر التحقيق/), 'تأخر 14 دقيقة.');
-    await user.click(within(dialog).getByRole('button', { name: 'سجّل وأرسل للاعتماد' }));
+    expect(within(dialog).getByText(/سيصل للموظف إشعار الآن/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'تسجيل وإشعار الموظف' }));
+    // Spec 09 §2: facts are frozen after saving → an explicit second press.
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/لا يمكن تعديل الوقائع بعد التسجيل/);
+    expect(db.violations).toHaveLength(3);
+    await user.click(within(dialog).getByRole('button', { name: 'تأكيد التسجيل وإشعار الموظف' }));
     await waitFor(() => expect(db.violations).toHaveLength(4));
     const created = db.violations[3]!;
     expect(created).toMatchObject({ occurrence: 2, prior_count: 1, deduction_amount: 1_500, status: 'PENDING_APPROVAL' });
@@ -147,7 +154,7 @@ describe('Record a violation', () => {
     expect(await within(dialog).findByText(/مضى أكثر من 30 يومًا على اكتشاف المخالفة/)).toBeInTheDocument();
     expect(discovered).toHaveAttribute('aria-invalid', 'true');
     await user.type(within(dialog).getByLabelText(/^محضر التحقيق/), 'تأخر 14 دقيقة.');
-    await user.click(within(dialog).getByRole('button', { name: 'سجّل وأرسل للاعتماد' }));
+    await user.click(within(dialog).getByRole('button', { name: 'تسجيل وإشعار الموظف' }));
     expect(within(dialog).getByText(/المادة 69 من نظام العمل/)).toBeInTheDocument();
     expect(posted).not.toHaveBeenCalled();
     expect(db.violations).toHaveLength(3);
@@ -180,7 +187,9 @@ describe('Record a violation', () => {
     await user.selectOptions(within(dialog).getByLabelText(/^Employee/), people.employees[0]!.id);
     await user.selectOptions(within(dialog).getByRole('combobox', { name: /^Violation/ }), 'late_up_to_15_min');
     await user.type(within(dialog).getByLabelText(/^Investigation record/), 'Late 14 minutes.');
-    await user.click(within(dialog).getByRole('button', { name: /Record and send/ }));
+    await user.click(within(dialog).getByRole('button', { name: /Record and notify/ }));
+    expect(within(dialog).getByText(/Facts can't be edited after recording/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /Confirm and notify/ }));
     expect(await within(dialog).findByText(/More than 30 days have passed since the violation was discovered, so no penalty/)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^Discovered on/)).toHaveAttribute('aria-invalid', 'true');
   });
@@ -216,15 +225,95 @@ describe('Violations list and detail', () => {
     expect(within(screen.getByRole('table', { name: 'المخالفات المسجلة' })).getByText('خصم أجر 2 يوم')).toBeInTheDocument();
   });
 
-  it('shows a pending violation with its approval link and frozen penalty', async () => {
+  it('shows a pending case: stage S1, statement clock, approval link, notes hidden until shown (spec 09 §3)', async () => {
     const { client, db } = mockApi();
     const pending = db.violations[1]!;
-    renderScreen(<ViolationPage id={pending.id} />, { client, permissions: READER, locale: 'en' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Late up to 15 minutes' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open the approval request' })).toHaveAttribute('href', `/requests/${pending.approval_request_id}`);
+    const { user } = renderScreen(<ViolationPage id={pending.id} />, { client, permissions: READER, locale: 'en' });
+    expect(await screen.findByRole('heading', { level: 1, name: /Late up to 15 minutes/ })).toBeInTheDocument();
+    expect(screen.getAllByText('Awaiting employee statement').length).toBeGreaterThan(0);
+    expect(screen.getByRole('navigation', { name: 'Case steps' })).toHaveTextContent('Step 2 of 5: Statement');
+    expect(screen.getByText(/^Employee statement window: until/)).toBeInTheDocument();
+    expect(screen.getByText('5 days left')).toBeInTheDocument();
+    expect(screen.getByText(/You can reject now; approval waits for the statement/)).toBeInTheDocument();
     expect(screen.getByText('Deduction of 5% of a day\'s wage')).toBeInTheDocument();
     expect(screen.getByText('2nd time — similar violations within 180 days: 1')).toBeInTheDocument();
-    expect(screen.getByText(/said that the reason|زحمة الطريق/)).toBeInTheDocument();
+    // D4: the investigation record is collapsed until asked for.
+    expect(screen.queryByText(/زحمة الطريق/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Show the record' }));
+    expect(screen.getByText(/زحمة الطريق/)).toBeInTheDocument();
+    // Timeline from /timeline.
+    const timeline = await screen.findByRole('region', { name: 'Timeline' });
+    expect(within(timeline).getByText('Violation recorded')).toBeInTheDocument();
+    expect(within(timeline).getByText('Employee notified of the charge')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Actions/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Open the approval request' })).toHaveAttribute('href', `/requests/${pending.approval_request_id}`);
+    // A reader can't cancel.
+    expect(screen.queryByRole('menuitem', { name: 'Cancel the case' })).toBeNull();
+  });
+
+  it('cancels a pending case through its approval request, with a reason', async () => {
+    const { client, db } = mockApi();
+    const pending = db.violations[1]!;
+    const { user } = renderScreen(<ViolationPage id={pending.id} />, { client, permissions: HR_ADMIN, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: /Actions/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Cancel the case' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel the case' });
+    expect(within(dialog).getByText(/the employee notified/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel the case' }));
+    expect(within(dialog).getByLabelText(/^Reason for cancelling/)).toHaveAttribute('aria-invalid', 'true');
+    await user.type(within(dialog).getByLabelText(/^Reason for cancelling/), 'Recorded on the wrong employee.');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel the case' }));
+    await waitFor(() => expect(pending.status).toBe('CANCELLED'));
+    expect(await screen.findByText('The case was cancelled.')).toBeInTheDocument();
+  });
+
+  it('answers an overdue objection: the decider reduces 600.00 → 250.00 and the refund shows (spec 09 §5, check 5/6)', async () => {
+    const { client, db } = mockApi();
+    const absent = db.violations[2]!;
+    const { user } = renderScreen(<ViolationPage id={absent.id} />, { client, permissions: DECIDER, locale: 'en' });
+    expect(await screen.findByRole('heading', { level: 1, name: /Absence of one day/ })).toBeInTheDocument();
+    expect(screen.getAllByText('Objection under review').length).toBeGreaterThan(0);
+    const objection = screen.getByRole('region', { name: 'Objection' });
+    expect(await within(objection).findByText(/مراجعة طبية/)).toBeInTheDocument();
+    expect(within(objection).getAllByText('Answer overdue').length).toBeGreaterThan(0);
+    expect(screen.getByText('Deducted')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Actions/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Answer objection' }));
+    const dialog = await screen.findByRole('dialog', { name: /Answer .*objection/ });
+    await user.click(within(dialog).getByRole('radio', { name: 'Reduce the penalty' }));
+    await user.type(within(dialog).getByLabelText(/^New amount/), '600');
+    await user.type(within(dialog).getByLabelText(/^Reasons/), 'The medical visit is confirmed; the absence stays unexcused for half a day.');
+    await user.click(within(dialog).getByRole('button', { name: 'Send answer' }));
+    expect(within(dialog).getByText('The new amount must be less than 600.00.')).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText(/^New amount/));
+    await user.type(within(dialog).getByLabelText(/^New amount/), '250');
+    await user.click(within(dialog).getByRole('button', { name: 'Send answer' }));
+    expect(within(dialog).getByText(/can't be changed once confirmed/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm answer' }));
+    await waitFor(() => expect(db.objections[0]!.status).toBe('AMENDED'));
+    expect(db.objections[0]).toMatchObject({ amended_amount: 25_000, refund_due: 35_000 });
+    expect(await screen.findByText('The answer was saved and the employee notified.')).toBeInTheDocument();
+    expect(await screen.findByText('SAR 350.00 to refund')).toBeInTheDocument();
+    expect(screen.getAllByText('Final').length).toBeGreaterThan(0);
+  });
+
+  it('explains when the recorder tries to answer (403 RECORDER_CANNOT_DECIDE)', async () => {
+    const { client, db } = mockApi([
+      http.post('*/v1/discipline/objections/:id/decision', () =>
+        HttpResponse.json({ error: { code: 'RECORDER_CANNOT_DECIDE', message: 'x', request_id: null, details: [] } }, { status: 403 }),
+      ),
+    ]);
+    const { user } = renderScreen(<ViolationPage id={db.violations[2]!.id} />, { client, permissions: DECIDER });
+    await user.click(await screen.findByRole('button', { name: /إجراءات/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'الرد على الاعتراض' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('radio', { name: 'رفض الاعتراض وإبقاء الجزاء' }));
+    await user.type(within(dialog).getByLabelText(/^أسباب القرار/), 'الغياب ثابت.');
+    await user.click(within(dialog).getByRole('button', { name: 'اعتماد الرد' }));
+    await user.click(within(dialog).getByRole('button', { name: 'تأكيد الرد' }));
+    expect(await within(dialog).findByText('لا يرد على الاعتراض من سجّل المخالفة. يُحال إلى مسؤول آخر.')).toBeInTheDocument();
+    expect(db.objections[0]!.status).toBe('SUBMITTED');
   });
 
   it('says the investigation record is hidden when the violation concerns the user (T-0136)', async () => {
@@ -234,6 +323,21 @@ describe('Violations list and detail', () => {
     renderScreen(<ViolationPage id={own.id} />, { client, permissions: HR_ADMIN, locale: 'en' });
     expect(await screen.findByText('The investigation record is hidden from you because this violation concerns you.')).toBeInTheDocument();
     expect(screen.queryByText(/زحمة الطريق/)).toBeNull();
+  });
+
+  it('shows stage + money per row and the «needs action» chips for a decider (spec 09 §1)', async () => {
+    const { client } = mockApi();
+    const { user } = renderScreen(<ViolationsPage />, { client, permissions: DECIDER, locale: 'en' });
+    const table = await screen.findByRole('table', { name: 'Recorded violations' });
+    expect(within(table).getByText('Awaiting employee statement')).toBeInTheDocument();
+    expect(within(table).getByText('Decided · objection period open')).toBeInTheDocument();
+    expect(within(table).getByText('Objection under review')).toBeInTheDocument();
+    expect(within(table).getByText('Deducted')).toBeInTheDocument();
+    const chips = await screen.findByRole('region', { name: 'Needs action' });
+    expect(await within(chips).findByRole('button', { name: /Objections to answer\s*1/ })).toBeInTheDocument();
+    expect(within(chips).getByRole('button', { name: /Overdue\s*1/ })).toBeInTheDocument();
+    await user.click(within(chips).getByRole('button', { name: /Overdue/ }));
+    expect(window.location.pathname + window.location.search).toBe('/discipline/objections?overdue=1');
   });
 
   it('shows not found and the denied state', async () => {
@@ -246,5 +350,26 @@ describe('Violations list and detail', () => {
     ]);
     renderScreen(<ViolationsPage />, { client: denied.client });
     expect(await screen.findByText('لا تملك صلاحية لعرض هذه الصفحة')).toBeInTheDocument();
+  });
+});
+
+describe('Objections queue (spec 09 §4)', () => {
+  it('lists open objections with the answer deadline, flags the overdue one and links to the case', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<ObjectionsPage />, { client, permissions: DECIDER, locale: 'en' });
+    const table = await screen.findByRole('table', { name: "Employees' objections" });
+    expect(within(table).getAllByRole('row')).toHaveLength(1 + 1);
+    expect(within(table).getByText('Answer overdue')).toBeInTheDocument();
+    expect(within(table).getByText('Deadline passed')).toBeInTheDocument();
+    expect(within(table).getByRole('link')).toHaveAttribute('href', `${DISCIPLINE_PATHS.violation(db.violations[2]!.id)}#objection`);
+    await user.click(screen.getByRole('button', { name: 'Withdrawn' }));
+    expect(await screen.findByText('No objections match this filter.')).toBeInTheDocument();
+  });
+
+  it('says so when nothing is open', async () => {
+    const { client, db } = mockApi();
+    db.objections.length = 0;
+    renderScreen(<ObjectionsPage />, { client, permissions: DECIDER });
+    expect(await screen.findByText('لا توجد اعتراضات مفتوحة.')).toBeInTheDocument();
   });
 });

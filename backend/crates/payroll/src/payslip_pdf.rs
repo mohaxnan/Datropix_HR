@@ -78,6 +78,11 @@ pub fn line_label(code: &str, language: PayslipLanguage) -> String {
             "إيقاف عن العمل بدون أجر",
             "Unpaid suspension",
         ),
+        (
+            "DISCIPLINARY_REFUND",
+            "استرداد جزاء بعد الاعتراض",
+            "Penalty refund (objection)",
+        ),
         ("TRANSPORT", "بدل النقل", "Transport allowance"),
     ];
     LABELS
@@ -172,6 +177,8 @@ pub fn layout_inputs(
                 }
                 (CarryReason::Art93HalfWageCap, true) => "حد نصف الأجر (المادة 93)",
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
+                (CarryReason::ObjectionPending, true) => "اعتراض قيد النظر",
+                (CarryReason::ObjectionPending, false) => "objection pending",
             };
             let label = line_label(&c.code, language);
             if ar {
