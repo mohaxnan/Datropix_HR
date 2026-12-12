@@ -1,6 +1,7 @@
 # NOTEBOOK — claude-backend
 
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0124 custody + discipline)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -22,6 +23,12 @@
   Lessons: typst 0.15 `PagedDocument` is in `typst_layout`; `typst-as-lib` pulls MPL (`option-ext`) → own World;
   utoipa 6 binary body = hand `PartialSchema` (KnownFormat::Binary); the shared target gets "invalid metadata" when
   the disk fills mid-write or another session builds with another toolchain → use a private target dir.
+- 2026-12-12 IN REVIEW: T-0124 custody + discipline (branch `task/T-0124-custody-discipline` from main ff3134c;
+  worktree C:\dev\Datropix_HR-wt\backend-t0124). Crates `custody` (assets / assignments / clearance — EOS calls
+  `custody::clearance::outstanding_of`) and `discipline` (rules / types / violations / decision job / payroll hold),
+  migration 0022 (renumber if another backend session lands 0022 first), payroll calculate + lock call
+  `discipline::payroll::{hold_for_run, confirm_run}`, `/v1/custody/*` 11 ops + `/v1/discipline/*` 7 ops, worker job
+  `discipline.violation.decided`, demo bin `demo-seed-custody-discipline`. DB tests compiled only (Docker hung) → CI.
 - 2026-12-11 IN REVIEW (stacked, one PR each, worktree `.claude/worktrees/backend-t0119`):
   T-0118b (`task/T-0118b-leave-carry-over`): setting `leave.annual_carry_over_max_days` (default 30, group LEAVE),
   `law::forfeited_x100` per SERVICE year, `LeaveBalance.forfeited_x100`. No migration.
@@ -404,7 +411,21 @@
   Lesson: before pushing a migration, diff every `UPDATE … SET` / `INSERT (…)` column list against its GRANT.
   Read CI DB errors via `gh api repos/<r>/actions/jobs/<id>/logs` (works while the run is still in progress).
 
+## 6g. T-0124 Custody + discipline (2026-12-12, Owner via orch)
+- Branch `task/T-0124-custody-discipline`, worktree `C:\dev\Datropix_HR-wt\backend-t0124` (git worktree add worked
+  there this time; `cd`-compound commands in it need approval → use `--manifest-path` / `git -C` single commands).
+- Crates `custody` + `discipline`, migration `0022_custody_discipline.sql`, payroll `calculate_in` / `lock` call
+  `discipline::payroll`, bin `demo-seed-custody-discipline`. Isolation: `FkTarget::CustodyAsset` + `Tenant.custody_asset`.
+- sqlx 0.9 refuses `sqlx::query(&format!(…))` (dynamic SQL must be audited): build SQL with `concat!` + column /
+  join macros (`macro_rules! x { () => { "…" } }`), never `const &str` + format.
+- The C: disk ran full (48 MB) mid-session → LNK1318 PDB errors. Fix: delete the shared
+  `backend/target/debug/incremental` (pure cache) and build with `--config profile.dev.incremental=false`.
+- Docker hung again → DB tests compile-only; CI runs them.
+
 ## 7. Next steps (ordered)
+- T-0124 in REVIEW (claude-qa fast lane; claude-db sign-off on 0022 + db registry; claude-qa isolation registry;
+  devops on demo + drill seed). First thing next session: read the CI DB-test result (not run locally). If another
+  backend PR lands migration 0022 first: rename mine to the next free number (file + AREA row + card).
 - T-0122 in REVIEW (claude-qa fast lane; claude-db sign-off on 0021 + db registry; devops on demo + drill seed).
   First thing next session: read the CI DB-test result of the PR (not run locally).
 - T-0121 in REVIEW (claude-qa fast lane; claude-db sign-off on 0020 + registries; devops on demo + drill seed).
@@ -440,6 +461,10 @@
 ## 8. Messages from orch
 - 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),
   PDF with Typst on approval, stored as bytes, verification code + QR, public verify endpoint; one PR, test once, push
+- 2026-12-12 — CUSTODY + DISCIPLINE (new card T-0124): asset catalog, assign with condition + signed
+  acknowledgement, return, outstanding custody + EOS clearance read API; violations table as data (1st–4th
+  occurrence → warning / % daily wage / suspension / dismissal), record with investigation, approvals, approved
+  deductions → payroll line, 180-day look-back; /v1/custody/* + /v1/discipline/*; demo seed; one PR, test once, push
   once, do not merge, noreply identity, reply in Arabic.
 - 2026-12-12 — PAYROLL v1 (new card T-0121): components from contracts, monthly run per legal entity DRAFT →
   CALCULATED → REVIEWED → APPROVED (approvals) → LOCKED, attendance / unpaid leave / overtime Art. 107 / one-offs,

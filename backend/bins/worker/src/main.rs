@@ -137,12 +137,24 @@ fn registry(database: &db::Database, web_origin: &str) -> Result<Registry, JobsE
         },
         JobOptions::default(),
     )?;
+    // Discipline (T-0124): approved → the penalty stands (money penalties go to payroll);
+    // rejected / cancelled → closed.
+    registry.register_job(
+        discipline::decision::DECISION_JOB,
+        discipline::decision::DecisionHandler,
+        JobOptions::default(),
+    )?;
     for event in [
         approvals::REQUEST_APPROVED,
         approvals::REQUEST_REJECTED,
         approvals::REQUEST_CANCELLED,
     ] {
-        registry.subscribe(event, letters::decision::DECISION_JOB, Retry::UpTo(10))?;
+        registry.subscribe(
+            event.clone(),
+            letters::decision::DECISION_JOB,
+            Retry::UpTo(10),
+        )?;
+        registry.subscribe(event, discipline::decision::DECISION_JOB, Retry::UpTo(10))?;
     }
     // Today board (T-0119): the daily alert run of each company (schedule `today.alerts.daily`).
     registry.register_job(

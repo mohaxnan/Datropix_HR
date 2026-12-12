@@ -564,6 +564,10 @@
   reviewer in PR body (OWNERSHIP.md = orch's), push once, comment on #41.
 
 ## 9. Session log
+- 2026-12-12 — Sign-off only: PR #299 (T-0124 custody + discipline) infra/script/worker SIGNED OFF @ 8456e92
+  (seed.sql 24 grants match the 0022 catalog; drill seed uses only granted columns, with status set by UPDATE; drill PASS +
+  tampers FAIL in run 48917648511; demo-up step follows the eos/loans pattern; worker job mirrors eos). No backlog items.
+  PowerShell tool hung this session → used Bash.
 - 2026-12-11 18:30 — T-0115a one-command local demo built; E2E smoke PASS (Arabic login → TOTP → company screens);
   static 7/7; found realm CSP form-action blocks browser login (issue → claude-security) + web has no sign-in wiring
   (issue → claude-web). PR opened, not merged. Demo torn down (down -v).

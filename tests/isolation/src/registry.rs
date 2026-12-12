@@ -441,6 +441,42 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              ON CONFLICT (tenant_id, letter_type, language) DO UPDATE SET title = EXCLUDED.title"
         ),
     },
+    // T-0124 custody + discipline: parents created in the same statement (legal entity + employee
+    // via `employee_cte!`, an asset next to them).
+    TenantTable {
+        name: "public.custody_assets",
+        insert: with_params!(
+            " INSERT INTO custody_assets (tenant_id, asset_code, category, name, note) \
+             SELECT tenant_id, 'qa_' || tag, 'LAPTOP', marker, marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.custody_assignments",
+        insert: with_params!(
+            employee_cte!(),
+            ", a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                    SELECT tenant_id, 'qa_' || tag, 'PHONE', marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out, note) \
+             SELECT a.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD', p.marker FROM a, e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.discipline_violation_types",
+        insert: with_params!(
+            " INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties) \
+             SELECT tenant_id, 'qa_' || tag, 'WORK_HOURS', 'مخالفة', marker, '[{}, {}, {}, {}]' FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.discipline_violations",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+             prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+             SELECT e.tenant_id, e.id, 'qa_' || p.tag, DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', \
+             0, 0, p.marker FROM e, p"
+        ),
+    },
     // T-0119 today tables: the receipt's alert is created in the same statement.
     TenantTable {
         name: "public.today_alert_receipts",
@@ -604,6 +640,8 @@ pub enum FkTarget {
     LetterTemplate,
     /// A Today-board alert of B (T-0119).
     TodayAlert,
+    /// A custody asset of B (T-0124).
+    CustodyAsset,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1047,6 +1085,43 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "UPDATE hr_letters SET revoked_by_membership_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM hr_letters WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    // T-0124 custody + discipline (A's own employee / a fresh A asset next to the attacked FK; the
+    // columns that are only UPDATE-able are probed with an UPDATE of A's rows).
+    FkProbe {
+        constraint: "public.custody_assignments.custody_assignments_asset_fk",
+        target: FkTarget::CustodyAsset,
+        statement: "INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+                    SELECT $2, $1::uuid, e.id, DATE '2026-02-01', 'GOOD' FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.custody_assignments.custody_assignments_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                    VALUES ($2, 'probe_' || left(md5(random()::text), 10), 'KEY', 'probe') RETURNING id) \
+                    INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+                    SELECT $2, a.id, $1::uuid, DATE '2026-02-01', 'GOOD' FROM a",
+    },
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    VALUES ($2, $1::uuid, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE discipline_violations SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_violations WHERE tenant_id = $2 \
+                    AND status = 'PENDING_APPROVAL' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE discipline_violations SET payroll_run_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_violations WHERE tenant_id = $2 \
+                    AND status = 'PENDING_APPROVAL' ORDER BY id LIMIT 1)",
     },
     // T-0119 today tables (A's own alert next to the attacked membership FK).
     FkProbe {

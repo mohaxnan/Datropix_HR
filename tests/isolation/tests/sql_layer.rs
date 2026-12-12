@@ -355,6 +355,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::Loan => tenant.loan.to_string(),
         FkTarget::LetterTemplate => tenant.letter_template.to_string(),
         FkTarget::TodayAlert => tenant.today_alert.to_string(),
+        FkTarget::CustodyAsset => tenant.custody_asset.to_string(),
     }
 }
 

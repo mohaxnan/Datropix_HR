@@ -11,6 +11,7 @@ publish.workspace = true
 approvals = { workspace = true }
 attendance = { workspace = true }
 db = { workspace = true }
+discipline = { workspace = true }
 eos = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }

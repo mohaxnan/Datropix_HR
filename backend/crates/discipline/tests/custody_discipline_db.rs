@@ -1,0 +1,910 @@
+//! T-0124 custody + discipline against a real PostgreSQL (TestDb), end to end.
+//!
+//! Custody: HR adds an asset, assigns it, the employee acknowledges in the app, reads his own
+//! clearance (the EOS read sees the item), HR records the return, retires the asset; conflicts,
+//! scope and database-level freezing.
+//!
+//! Discipline: the table is seeded on first use; preview; two late arrivals → warning then 5 % of
+//! the daily wage (repeat count), a violation outside the 180-day window starts again at the 1st
+//! step, a pending one counts; approvals decide (approve / reject) through the worker job; the
+//! December payroll run deducts the approved money penalty and the lock marks it deducted; the
+//! table as data (edit does not change recorded penalties), validation, permissions, tenant
+//! isolation. Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use access::testing::{member, member_with_role, tenant_with_roles};
+use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
+use approvals::Approvals;
+use approvals::requests::{Decision, DecisionInput, RequestStatus};
+use audit::RequestMeta;
+use chrono::{TimeZone, Utc};
+use custody::Custody;
+use custody::assets::{AssetCategory, AssetInput, AssetStatus, AssetUpdate};
+use custody::assignments::{
+    AcknowledgedVia, AssignmentFilter, AssignmentInput, AssignmentStatus, Condition, ReturnInput,
+};
+use db::testing::TestDb;
+use discipline::Discipline;
+use discipline::rules::{Penalty, PenaltyKind};
+use discipline::types::ViolationTypeUpdate;
+use discipline::violations::{
+    DeductionStatus, PenaltyPreviewInput, ViolationFilter, ViolationInput, ViolationStatus,
+};
+use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
+use kernel::{CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
+use payroll::Payroll;
+use payroll::runs::{PayrollRunInput, RunStatus};
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+    leave::PERMISSIONS,
+    attendance::PERMISSIONS,
+    payroll::PERMISSIONS,
+    custody::PERMISSIONS,
+    discipline::PERMISSIONS,
+]);
+
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    custody: Custody,
+    discipline: Discipline,
+    payroll: Payroll,
+    owner: Principal,
+    hr: Principal,
+    /// A second HR administrator (decides what `hr` recorded: a requester never decides).
+    hr2: Principal,
+    staff: Principal,
+    entity: Uuid,
+    /// Hired 2020-01-01, basic 10 000 SAR, linked to `staff`.
+    senior: Uuid,
+    /// Hired 2025-06-01, basic 8 000 SAR.
+    junior: Uuid,
+}
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta::default()
+}
+
+fn day(y: i32, m: u32, d: u32) -> CivilDate {
+    CivilDate::from_ymd(y, m, d).unwrap()
+}
+
+async fn world() -> World {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let hr2 = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let staff = member(
+        db.migrator(),
+        db.app_user(),
+        tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let t = *tenant.tenant_id.as_uuid();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة تجريبية', 'Synthetic Co') \
+         RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let mut ids = Vec::new();
+    for (code, hire, basic) in [
+        ("SAU01", "2020-01-01", 1_000_000i64),
+        ("SAU02", "2025-06-01", 800_000),
+    ] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', $3::date, $4) RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(hire)
+        .bind(entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
+             VALUES ($1, $2, 'INDEFINITE', $3::date, 40, $4)",
+        )
+        .bind(t)
+        .bind(id)
+        .bind(hire)
+        .bind(basic)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    people::directory::seed_user_link(&mut tx, ids[0], staff.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // 2026-12-11 12:00 Riyadh.
+    let clock = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
+    ));
+    World {
+        custody: Custody::new(db.app_user().clone(), clock.clone()),
+        discipline: Discipline::new(db.app_user().clone(), clock.clone()),
+        payroll: Payroll::new(
+            db.app_user().clone(),
+            clock,
+            Arc::new(leave::calendar::LeaveCalendar),
+            None,
+        ),
+        db,
+        tenant,
+        owner,
+        hr,
+        hr2,
+        staff,
+        entity,
+        senior: ids[0],
+        junior: ids[1],
+    }
+}
+
+async fn drain(w: &World) {
+    let mut registry = JobRegistry::new();
+    registry
+        .register_job(
+            payroll::decision::DECISION_JOB,
+            payroll::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    registry
+        .register_job(
+            discipline::decision::DECISION_JOB,
+            discipline::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    for kind in [
+        payroll::decision::DECISION_JOB,
+        discipline::decision::DECISION_JOB,
+    ] {
+        for event in [
+            approvals::REQUEST_APPROVED,
+            approvals::REQUEST_REJECTED,
+            approvals::REQUEST_CANCELLED,
+        ] {
+            registry
+                .subscribe(event, kind.clone(), Retry::UpTo(3))
+                .unwrap();
+        }
+    }
+    let worker = Worker::new(
+        w.db.app_worker().clone(),
+        registry,
+        WorkerConfig::new("custody-discipline-test"),
+    )
+    .unwrap();
+    for _ in 0..30 {
+        if worker.run_once().await.unwrap() == 0 {
+            break;
+        }
+    }
+}
+
+/// Decides `request` until it leaves IN_APPROVAL, by whichever of `deciders` may decide the step.
+async fn decide_all(
+    engine: &Approvals,
+    w: &World,
+    request: Uuid,
+    decision: Decision,
+    deciders: &[&Principal],
+) {
+    for _ in 0..4 {
+        let detail = approvals::requests::get(engine, &caller(&w.owner), request)
+            .await
+            .unwrap();
+        if detail.request.status != RequestStatus::InApproval {
+            return;
+        }
+        let mut decided = false;
+        for principal in deciders {
+            let result = approvals::requests::decide(
+                engine,
+                &caller(principal),
+                &meta(),
+                request,
+                &DecisionInput {
+                    decision,
+                    activation: detail.request.activation,
+                    comment: None,
+                },
+            )
+            .await;
+            if result.is_ok() {
+                decided = true;
+                break;
+            }
+        }
+        assert!(decided, "nobody could decide the step");
+    }
+}
+
+async fn payslip_line(w: &World, run: Uuid, employee: Uuid, code: &str) -> Option<i64> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let lines: serde_json::Value = sqlx::query_scalar(
+        "SELECT lines FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 AND employee_id = $3",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(run)
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["code"] == code)
+        .map(|l| l["amount"].as_i64().unwrap())
+}
+
+/// The SQLSTATE of a statement run as app_user in the tenant (None = it succeeded).
+async fn sqlstate_of(w: &World, sql: &'static str, id: Uuid) -> Option<String> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let result = sqlx::query(sql).bind(id).execute(&mut *tx).await;
+    match result {
+        Ok(_) => None,
+        Err(sqlx::Error::Database(error)) => error.code().map(|c| c.into_owned()),
+        Err(other) => panic!("unexpected error {other}"),
+    }
+}
+
+#[tokio::test]
+async fn custody_end_to_end() {
+    let w = world().await;
+    let (hr, staff) = (caller(&w.hr), caller(&w.staff));
+    let page = PageRequest::new(None, None).unwrap();
+    let laptop = AssetInput {
+        asset_code: "LT-0001".into(),
+        category: AssetCategory::Laptop,
+        name: "Laptop 14\"".into(),
+        serial_number: Some("SN-SYNTH-1".into()),
+        value: Some(Money::from_halalas(450_000)),
+        note: None,
+    };
+    let asset = custody::assets::create(&w.custody, &hr, &meta(), &laptop)
+        .await
+        .unwrap();
+    assert_eq!(asset.status, AssetStatus::Available);
+    let error = custody::assets::create(&w.custody, &hr, &meta(), &laptop)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.details[0].code, "DUPLICATE");
+    // The catalog is HR's.
+    let error = custody::assets::list(&w.custody, &staff, Default::default(), &page)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // --- assign ---------------------------------------------------------------------------------
+    let input = AssignmentInput {
+        asset_id: asset.id,
+        employee_id: w.senior,
+        assigned_on: day(2026, 12, 1),
+        condition: Condition::Good,
+        signed_form: false,
+        note: Some("synthetic".into()),
+    };
+    let error = custody::assignments::assign(
+        &w.custody,
+        &hr,
+        &meta(),
+        &AssignmentInput {
+            condition: Condition::Lost,
+            assigned_on: day(2026, 12, 12),
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    let codes: Vec<_> = error.details.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, vec!["IN_THE_FUTURE", "INVALID_VALUE"]);
+    // Staff cannot hand out custody.
+    let error = custody::assignments::assign(&w.custody, &staff, &meta(), &input)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let assignment = custody::assignments::assign(&w.custody, &hr, &meta(), &input)
+        .await
+        .unwrap();
+    assert_eq!(assignment.status, AssignmentStatus::Open);
+    assert!(!assignment.acknowledged);
+    let held = custody::assets::get(&w.custody, &hr, asset.id)
+        .await
+        .unwrap();
+    assert_eq!(held.status, AssetStatus::Assigned);
+    assert_eq!(held.current_employee_id, Some(w.senior));
+    let error = custody::assignments::assign(
+        &w.custody,
+        &hr,
+        &meta(),
+        &AssignmentInput {
+            employee_id: w.junior,
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details[0].code, "NOT_AVAILABLE");
+
+    // --- acknowledge: the employee himself --------------------------------------------------------
+    let acknowledged =
+        custody::assignments::acknowledge(&w.custody, &staff, &meta(), assignment.id)
+            .await
+            .unwrap();
+    assert!(acknowledged.acknowledged);
+    assert_eq!(
+        acknowledged.acknowledged_via,
+        Some(AcknowledgedVia::Employee)
+    );
+    let error = custody::assignments::acknowledge(&w.custody, &hr, &meta(), assignment.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.details[0].code, "ALREADY_ACKNOWLEDGED");
+
+    // --- clearance --------------------------------------------------------------------------------
+    let clearance = custody::clearance::clearance(&w.custody, &staff, w.senior)
+        .await
+        .unwrap();
+    assert!(!clearance.cleared);
+    assert_eq!(clearance.outstanding.len(), 1);
+    assert_eq!(clearance.outstanding_value.halalas(), 450_000);
+    let error = custody::clearance::clearance(&w.custody, &staff, w.junior)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    // What the end-of-service module calls.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let items = custody::clearance::outstanding_of(&mut tx, w.senior)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].asset_code, "LT-0001");
+    assert_eq!(items[0].category, "LAPTOP");
+    // Own list: allowed; the company list: HR only.
+    let mine = custody::assignments::list(
+        &w.custody,
+        &staff,
+        AssignmentFilter {
+            employee_id: Some(w.senior),
+            ..Default::default()
+        },
+        &page,
+    )
+    .await
+    .unwrap();
+    assert_eq!(mine.items.len(), 1);
+    let error = custody::assignments::list(&w.custody, &staff, Default::default(), &page)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // --- return, retire ---------------------------------------------------------------------------
+    let error = custody::assets::retire(&w.custody, &hr, &meta(), asset.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.details[0].code, "ASSIGNED");
+    let back = ReturnInput {
+        returned_on: day(2026, 12, 10),
+        condition: Condition::Damaged,
+        note: Some("screen cracked".into()),
+    };
+    let error = custody::assignments::return_asset(
+        &w.custody,
+        &hr,
+        &meta(),
+        assignment.id,
+        &ReturnInput {
+            returned_on: day(2026, 11, 30),
+            ..back.clone()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details[0].code, "BEFORE_ASSIGNED_ON");
+    let returned =
+        custody::assignments::return_asset(&w.custody, &hr, &meta(), assignment.id, &back)
+            .await
+            .unwrap();
+    assert_eq!(returned.status, AssignmentStatus::Returned);
+    assert_eq!(returned.condition_in, Some(Condition::Damaged));
+    let error = custody::assignments::return_asset(&w.custody, &hr, &meta(), assignment.id, &back)
+        .await
+        .unwrap_err();
+    assert_eq!(error.details[0].code, "NOT_OPEN");
+    let clearance = custody::clearance::clearance(&w.custody, &hr, w.senior)
+        .await
+        .unwrap();
+    assert!(clearance.cleared);
+    let retired = custody::assets::retire(&w.custody, &hr, &meta(), asset.id)
+        .await
+        .unwrap();
+    assert_eq!(retired.status, AssetStatus::Retired);
+    let error = custody::assets::update(
+        &w.custody,
+        &hr,
+        &meta(),
+        asset.id,
+        &AssetUpdate {
+            category: AssetCategory::Laptop,
+            name: "x".into(),
+            serial_number: None,
+            value: None,
+            note: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details[0].code, "RETIRED");
+
+    // --- the database freezes what must not change ------------------------------------------------
+    assert_eq!(
+        sqlstate_of(
+            &w,
+            "UPDATE custody_assignments SET return_note = 'changed' WHERE id = $1",
+            assignment.id
+        )
+        .await
+        .as_deref(),
+        Some("23514")
+    );
+    assert_eq!(
+        sqlstate_of(
+            &w,
+            "UPDATE custody_assets SET name = 'changed' WHERE id = $1",
+            asset.id
+        )
+        .await
+        .as_deref(),
+        Some("23514")
+    );
+    assert_eq!(
+        sqlstate_of(&w, "DELETE FROM custody_assets WHERE id = $1", asset.id)
+            .await
+            .as_deref(),
+        Some("42501")
+    );
+
+    // --- tenant isolation -------------------------------------------------------------------------
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        other,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let error = custody::assets::get(&w.custody, &caller(&stranger), asset.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = custody::assignments::get(&w.custody, &caller(&stranger), assignment.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+}
+
+fn violation(employee: Uuid, code: &str, occurred: CivilDate) -> ViolationInput {
+    ViolationInput {
+        employee_id: employee,
+        violation_code: code.into(),
+        occurred_on: occurred,
+        discovered_on: None,
+        investigation_notes: "Synthetic investigation: statement taken.".into(),
+    }
+}
+
+#[tokio::test]
+async fn discipline_end_to_end() {
+    let w = world().await;
+    let (hr, staff) = (caller(&w.hr), caller(&w.staff));
+    let engine = &w.discipline.approvals;
+    let page = PageRequest::new(None, None).unwrap();
+
+    // --- the table: seeded on first use, readable by everyone -------------------------------------
+    let table = discipline::types::list(&w.discipline, &staff)
+        .await
+        .unwrap();
+    assert_eq!(table.items.len(), discipline::rules::DEFAULT_TYPES.len());
+    assert!(table.items.iter().all(|t| t.needs_verification));
+
+    // --- preview + record with the repeat count ---------------------------------------------------
+    let preview = discipline::violations::preview(
+        &w.discipline,
+        &hr,
+        &PenaltyPreviewInput {
+            employee_id: w.senior,
+            violation_code: "late_15_no_impact".into(),
+            occurred_on: day(2026, 11, 20),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.occurrence, 1);
+    assert_eq!(preview.penalty, Penalty::warning());
+    assert_eq!(preview.deduction_amount.halalas(), 0);
+    assert!(
+        preview
+            .warnings
+            .contains(&"TABLE_NEEDS_VERIFICATION".to_owned())
+    );
+    let error = discipline::violations::preview(
+        &w.discipline,
+        &staff,
+        &PenaltyPreviewInput {
+            employee_id: w.senior,
+            violation_code: "late_15_no_impact".into(),
+            occurred_on: day(2026, 11, 20),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    let first = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.senior, "late_15_no_impact", day(2026, 11, 20)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.status, ViolationStatus::PendingApproval);
+    assert_eq!(first.deduction_status, DeductionStatus::None);
+    let second = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.senior, "late_15_no_impact", day(2026, 12, 1)),
+    )
+    .await
+    .unwrap();
+    assert_eq!((second.prior_count, second.occurrence), (1, 2));
+    assert_eq!(second.penalty, Penalty::deduction(500));
+    // Basic 10 000 SAR: a day = 333.33 SAR; 5 % = 16.67 SAR.
+    assert_eq!(second.daily_wage.halalas(), 33_333);
+    assert_eq!(second.deduction_amount.halalas(), 1_667);
+    assert_eq!(second.deduction_status, DeductionStatus::Pending);
+    // More than 180 days before: a fresh 1st occurrence (the later ones are not "earlier").
+    let old = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &ViolationInput {
+            discovered_on: Some(day(2026, 5, 3)),
+            ..violation(w.senior, "late_15_no_impact", day(2026, 5, 1))
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!((old.prior_count, old.occurrence), (0, 1));
+    assert!(
+        old.warnings
+            .contains(&"DISCOVERED_OVER_30_DAYS_AGO".to_owned())
+    );
+    // A third one in December: the November and December ones count (the May one is outside the
+    // window), so the 3rd step.
+    let third = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.senior, "late_15_no_impact", day(2026, 12, 5)),
+    )
+    .await
+    .unwrap();
+    assert_eq!((third.prior_count, third.occurrence), (2, 3));
+    assert_eq!(third.deduction_amount.halalas(), 3_333);
+    // Absence of the junior: two days of a 8 000 SAR basic.
+    let absence = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.junior, "absence_day", day(2026, 12, 2)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(absence.deduction_amount.halalas(), 53_333);
+
+    // Validation and permissions.
+    let error = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &ViolationInput {
+            investigation_notes: "  ".into(),
+            ..violation(w.senior, "unknown_type", day(2026, 12, 12))
+        },
+    )
+    .await
+    .unwrap_err();
+    let codes: Vec<_> = error.details.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(
+        codes,
+        vec!["IN_THE_FUTURE", "BEFORE_OCCURRED_ON", "REQUIRED"]
+    );
+    let error = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.senior, "unknown_type", day(2026, 12, 1)),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details[0].code, "UNKNOWN");
+    let error = discipline::violations::record(
+        &w.discipline,
+        &staff,
+        &meta(),
+        &violation(w.junior, "absence_day", day(2026, 12, 2)),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    // The employee reads his own violations, not the company's or the junior's.
+    let own = discipline::violations::get(&w.discipline, &staff, second.id)
+        .await
+        .unwrap();
+    assert_eq!(own.investigation_notes, second.investigation_notes);
+    let error = discipline::violations::get(&w.discipline, &staff, absence.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = discipline::violations::list(&w.discipline, &staff, Default::default(), &page)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let mine = discipline::violations::list(
+        &w.discipline,
+        &staff,
+        ViolationFilter {
+            employee_id: Some(w.senior),
+            status: None,
+        },
+        &page,
+    )
+    .await
+    .unwrap();
+    assert_eq!(mine.items.len(), 4);
+
+    // --- approvals: approve two, reject the absence -----------------------------------------------
+    for v in [&first, &second] {
+        decide_all(
+            engine,
+            &w,
+            v.approval_request_id.unwrap(),
+            Decision::Approve,
+            &[&w.hr, &w.hr2, &w.owner],
+        )
+        .await;
+    }
+    decide_all(
+        engine,
+        &w,
+        absence.approval_request_id.unwrap(),
+        Decision::Reject,
+        &[&w.hr, &w.hr2, &w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let second = discipline::violations::get(&w.discipline, &hr, second.id)
+        .await
+        .unwrap();
+    assert_eq!(second.status, ViolationStatus::Approved);
+    assert_eq!(second.deduction_status, DeductionStatus::Scheduled);
+    assert_eq!(second.deduct_month.as_deref(), Some("2026-12"));
+    let first = discipline::violations::get(&w.discipline, &hr, first.id)
+        .await
+        .unwrap();
+    assert_eq!(first.status, ViolationStatus::Approved);
+    assert_eq!(first.deduction_status, DeductionStatus::None);
+    let absence = discipline::violations::get(&w.discipline, &hr, absence.id)
+        .await
+        .unwrap();
+    assert_eq!(absence.status, ViolationStatus::Rejected);
+    assert_eq!(absence.deduction_status, DeductionStatus::Cancelled);
+
+    // --- payroll: a November run does not take the December penalty; December does -----------------
+    let november = payroll::runs::create(
+        &w.payroll,
+        &hr,
+        &meta(),
+        &PayrollRunInput {
+            legal_entity_id: w.entity,
+            month: "2026-11".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), november.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        payslip_line(&w, november.id, w.senior, "DISCIPLINARY_DEDUCTION").await,
+        None
+    );
+    let run = payroll::runs::create(
+        &w.payroll,
+        &hr,
+        &meta(),
+        &PayrollRunInput {
+            legal_entity_id: w.entity,
+            month: "2026-12".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        payslip_line(&w, run.id, w.senior, "DISCIPLINARY_DEDUCTION").await,
+        Some(1_667)
+    );
+    assert_eq!(
+        payslip_line(&w, run.id, w.junior, "DISCIPLINARY_DEDUCTION").await,
+        None
+    );
+    // Recalculating keeps exactly one hold.
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        payslip_line(&w, run.id, w.senior, "DISCIPLINARY_DEDUCTION").await,
+        Some(1_667)
+    );
+    let held = discipline::violations::get(&w.discipline, &hr, second.id)
+        .await
+        .unwrap();
+    assert_eq!(held.deduction_status, DeductionStatus::InPayroll);
+    assert_eq!(held.payroll_run_id, Some(run.id));
+    let reviewed = payroll::runs::review(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    decide_all(
+        &w.payroll.attendance.approvals,
+        &w,
+        reviewed.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let locked = payroll::runs::lock(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    assert_eq!(locked.status, RunStatus::Locked);
+    let deducted = discipline::violations::get(&w.discipline, &hr, second.id)
+        .await
+        .unwrap();
+    assert_eq!(deducted.deduction_status, DeductionStatus::Deducted);
+    // The November run, recalculated now, still does not take it.
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), november.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        payslip_line(&w, november.id, w.senior, "DISCIPLINARY_DEDUCTION").await,
+        None
+    );
+
+    // --- the table as data: an edit does not change recorded penalties ----------------------------
+    let edit = ViolationTypeUpdate {
+        category: "WORK_HOURS".into(),
+        name_ar: "تأخر".into(),
+        name_en: "Late".into(),
+        penalties: vec![
+            Penalty::deduction(1_000),
+            Penalty::deduction(2_000),
+            Penalty::suspension(1),
+            Penalty::dismissal(true),
+        ],
+        active: true,
+    };
+    let error =
+        discipline::types::update(&w.discipline, &staff, &meta(), "late_15_no_impact", &edit)
+            .await
+            .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let edited = discipline::types::update(&w.discipline, &hr, &meta(), "late_15_no_impact", &edit)
+        .await
+        .unwrap();
+    assert!(!edited.needs_verification);
+    let unchanged = discipline::violations::get(&w.discipline, &hr, first.id)
+        .await
+        .unwrap();
+    assert_eq!(unchanged.penalty.kind, PenaltyKind::WrittenWarning);
+    let error = discipline::types::update(
+        &w.discipline,
+        &hr,
+        &meta(),
+        "late_15_no_impact",
+        &ViolationTypeUpdate {
+            penalties: vec![Penalty::deduction(60_000); 4],
+            ..edit.clone()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details[0].code, "DEDUCTION_BP_OUT_OF_RANGE");
+
+    // --- the database freezes what must not change ------------------------------------------------
+    assert_eq!(
+        sqlstate_of(
+            &w,
+            "UPDATE discipline_violations SET deduction_amount = 1 WHERE id = $1",
+            first.id
+        )
+        .await
+        .as_deref(),
+        Some("42501")
+    );
+    assert_eq!(
+        sqlstate_of(
+            &w,
+            "UPDATE discipline_violations SET status = 'PENDING_APPROVAL' WHERE id = $1",
+            first.id
+        )
+        .await
+        .as_deref(),
+        Some("23514")
+    );
+    assert_eq!(
+        sqlstate_of(
+            &w,
+            "UPDATE discipline_violations SET payroll_run_id = NULL WHERE id = $1",
+            second.id
+        )
+        .await
+        .as_deref(),
+        Some("23514")
+    );
+
+    // --- tenant isolation -------------------------------------------------------------------------
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        other,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let error = discipline::violations::get(&w.discipline, &caller(&stranger), second.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let foreign = discipline::types::list(&w.discipline, &caller(&stranger))
+        .await
+        .unwrap();
+    assert!(foreign.items.iter().all(|t| t.needs_verification));
+}

@@ -130,6 +130,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b123-4 | T-0123 | letters job | a dead render job leaves an approved letter PENDING | alert + HR "re-issue" endpoint (claude-backend) |
 | b123-5 | T-0123 | letters verify | the public verify route shares the sign-in rate-limit bucket | own limiter instance (claude-backend) |
 | b123-6 | T-0123 | letters scope | letters only for ACTIVE employees (no experience letter after exit) | allow EXPERIENCE for ended employees (claude-backend) |
+| d299-1 | #299 | 0022 custody status | `custody_assets.status` ⇄ OPEN assignment kept in step only by Rust (asset row FOR UPDATE); DB does not reject ASSIGNED without an OPEN row or vice versa | trigger / deferred check if drift appears (claude-db) |
+| d299-2 | #299 | 0022 violation code | `discipline_violations.violation_code` is free text, no FK to `discipline_violation_types` (types are never deleted) | composite FK `(tenant_id, violation_code)` → `(tenant_id, code)` (claude-db) |
+| d299-3 | #299 | 0022 decided violation | trigger does not freeze `approval_request_id`/`decided_at`/`warnings` after decision; `payroll_run_id` may point to an already-LOCKED run | freeze after decision + lock the run row when holding (cf. d291-1) (claude-backend + claude-db) |
+| d299-4 | #299 | 0022 penalties jsonb | DB checks only array-of-4 + size; element shape validated only in Rust (fixtures insert `[{},{},{},{}]`) | per-element `kind` CHECK if another writer appears (claude-db) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

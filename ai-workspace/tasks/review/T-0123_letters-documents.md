@@ -80,6 +80,9 @@ returning only validity + letter type + issue date. `/v1/letters/*` contract-fir
 - DB tests (`crates/letters/tests/letters_db.rs`, `bins/api/tests/permission_matrix.rs`, db catalog / isolation,
   `tests/isolation`): compiled and linted; NOT run locally — Docker does not answer in this session (`docker images`
   hung). They run in CI (`backend` + `isolation` jobs); reviewer please read the CI result first.
+- After merging main (T-0124 custody/discipline took 0022 → mine is 0023): `cargo clippy --workspace --all-targets
+  --all-features -D warnings` clean, isolation suite clippy clean, matrix coverage + registry tests 2/2, unit tests
+  green, contract check OK again. Local rustc crashed (STATUS_STACK_BUFFER_OVERRUN) under memory pressure: built with `-j 2`.
 - Disk: the shared target filled the disk twice; truncated artifacts made rustc report invalid metadata, so the
   shared `backend/target/debug` was removed and rebuilt (cache only).
 

@@ -270,6 +270,29 @@ UPDATE hr_letters SET status = 'ISSUED', decided_at = now(), issued_at = now(), 
        pdf = '\x255044462d312e370a'::bytea, pdf_sha256 = sha256('\x255044462d312e370a'::bytea),
        verification_hash = sha256(convert_to(id::text, 'UTF8'))
 WHERE tenant_id = :'tenant'::uuid;
+-- T-0124 custody + discipline (migration 0022): a laptop per employee with its OPEN assignment, one violation
+-- type and one approved money penalty per employee. status columns are not INSERT columns (grants): set them the
+-- way the services / the decision job do.
+INSERT INTO custody_assets (tenant_id, asset_code, category, name, value)
+SELECT tenant_id, 'LT-' || employee_code, 'LAPTOP', 'Synthetic laptop', 450000 FROM employees
+WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out)
+SELECT e.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD'
+FROM employees AS e JOIN custody_assets AS a ON a.tenant_id = e.tenant_id AND a.asset_code = 'LT-' || e.employee_code
+WHERE e.tenant_id = :'tenant'::uuid;
+UPDATE custody_assets SET status = 'ASSIGNED' WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties)
+VALUES (:'tenant'::uuid, 'late_15_no_impact', 'WORK_HOURS', 'تأخر لغاية 15 دقيقة', 'Late up to 15 minutes',
+        '[{"kind": "WRITTEN_WARNING"}, {"kind": "DEDUCTION", "deduction_bp": 500},
+          {"kind": "DEDUCTION", "deduction_bp": 1000}, {"kind": "DEDUCTION", "deduction_bp": 2000}]');
+INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, prior_count,
+                                   occurrence, penalty_kind, deduction_bp, daily_wage, deduction_amount,
+                                   investigation_notes)
+SELECT tenant_id, id, 'late_15_no_impact', DATE '2026-03-02', DATE '2026-03-02', 1, 2, 'DEDUCTION', 500, 33333, 1667,
+       'Synthetic investigation'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
+UPDATE discipline_violations SET status = 'APPROVED', decided_at = now(), deduct_month = DATE '2026-03-01'
+WHERE tenant_id = :'tenant'::uuid;
 -- T-0119 today (migration 0018): one alert per identity document and a read receipt of each.
 INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date)
 SELECT tenant_id, 'DOCUMENT_EXPIRING', 90, employee_id, id, document_type, coalesce(expiry_date, DATE '2027-01-01')

@@ -54,6 +54,8 @@ pub struct Tenant {
     pub letter_template: Uuid,
     /// T-0119: a Today-board alert of this tenant (receipt FK probe).
     pub today_alert: Uuid,
+    /// T-0124: an AVAILABLE custody asset of this tenant (assignment FK probe).
+    pub custody_asset: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -365,6 +367,16 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("letter template");
+    let custody_asset: Uuid = sqlx::query_scalar(
+        "INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+         VALUES ($1, $2, 'LAPTOP', $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(format!("SEED_{}", tag.to_uppercase()))
+    .bind(&marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("custody asset");
     tx.commit().await.expect("commit roles");
 
     let mut tenant = Tenant {
@@ -389,6 +401,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         loan,
         letter_template,
         today_alert,
+        custody_asset,
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {

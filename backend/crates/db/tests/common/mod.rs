@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 49] = [
+pub const TENANT_TABLES: [TenantTable; 53] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -323,6 +323,33 @@ pub const TENANT_TABLES: [TenantTable; 49] = [
         insert: "INSERT INTO letter_templates (tenant_id, letter_type, language, title, body) \
                  VALUES ($1, 'EXPERIENCE', 'EN', 'Fixture', 'Fixture {{employee.name}}')",
     },
+    // T-0124 custody + discipline: codes derive from the user id (unique per runtime role); an
+    // assignment's asset is created in the same statement (one OPEN assignment per asset).
+    TenantTable {
+        name: "custody_assets",
+        insert: "INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                 VALUES ($1, 'FX-' || left(md5($2::text), 12), 'LAPTOP', 'Fixture laptop')",
+    },
+    TenantTable {
+        name: "custody_assignments",
+        insert: "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                 VALUES ($1, 'FXA-' || left(md5($2::text), 12), 'PHONE', 'Fixture phone') RETURNING tenant_id, id) \
+                 INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+                 SELECT a.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD' FROM a, employees e LIMIT 1",
+    },
+    TenantTable {
+        name: "discipline_violation_types",
+        insert: "INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties) \
+                 VALUES ($1, 'fx_' || left(md5($2::text), 12), 'WORK_HOURS', 'مخالفة', 'Fixture', \
+                 '[{}, {}, {}, {}]')",
+    },
+    TenantTable {
+        name: "discipline_violations",
+        insert: "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                 prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                 SELECT $1, id, 'fx_' || left(md5($2::text), 12), DATE '2026-03-01', DATE '2026-03-01', 0, 1, \
+                 'WRITTEN_WARNING', 0, 0, 'Fixture' FROM employees LIMIT 1",
+    },
     // T-0119 today tables: the subject derives from the user id (one alert per runtime role); the
     // receipt's alert is created in the same statement.
     TenantTable {
@@ -603,6 +630,23 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          template_id = (SELECT id FROM letter_templates WHERE tenant_id = $1 LIMIT 1), pdf = '\\x255044462d'::bytea, \
          pdf_sha256 = sha256('\\x255044462d'::bytea), verification_hash = sha256(convert_to($1::text, 'UTF8')) \
          WHERE tenant_id = $1",
+        // T-0124 custody + discipline: an asset with its OPEN assignment, a violation type and an
+        // approved deduction held by the run.
+        "INSERT INTO custody_assets (tenant_id, asset_code, category, name, value, status) \
+         VALUES ($1, 'SEED-LT-1', 'LAPTOP', 'Seed laptop', 450000, 'ASSIGNED')",
+        "INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+         SELECT $1, a.id, e.id, DATE '2026-02-01', 'GOOD' FROM custody_assets a JOIN employees e ON e.tenant_id = a.tenant_id \
+         WHERE a.tenant_id = $1",
+        "INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties) \
+         VALUES ($1, 'seed_late', 'WORK_HOURS', 'تأخر', 'Late', \
+         '[{\"kind\": \"WRITTEN_WARNING\"}, {\"kind\": \"DEDUCTION\", \"deduction_bp\": 500}, \
+           {\"kind\": \"DEDUCTION\", \"deduction_bp\": 1000}, {\"kind\": \"DEDUCTION\", \"deduction_bp\": 2000}]')",
+        "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, prior_count, \
+         occurrence, penalty_kind, deduction_bp, daily_wage, deduction_amount, investigation_notes, status) \
+         SELECT $1, id, 'seed_late', DATE '2026-03-02', DATE '2026-03-02', 1, 2, 'DEDUCTION', 500, 16667, 833, 'Seed', \
+         'APPROVED' FROM employees WHERE tenant_id = $1",
+        "UPDATE discipline_violations SET deduct_month = DATE '2026-03-01', \
+         payroll_run_id = (SELECT id FROM payroll_runs WHERE tenant_id = $1 LIMIT 1) WHERE tenant_id = $1",
         // T-0119 today tables: one alert about the employee and the owner's receipt of it.
         "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date) \
          SELECT $1, 'DOCUMENT_EXPIRING', 30, e.id, d.id, d.document_type, d.expiry_date \

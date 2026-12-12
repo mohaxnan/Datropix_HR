@@ -33,6 +33,8 @@ payroll = { workspace = true, features = ["openapi"] }
 loans = { workspace = true, features = ["openapi"] }
 eos = { workspace = true, features = ["openapi"] }
 letters = { workspace = true, features = ["openapi"] }
+custody = { workspace = true, features = ["openapi"] }
+discipline = { workspace = true, features = ["openapi"] }
 people = { workspace = true, features = ["openapi"] }
 runtime = { workspace = true }
 # The tenant key-encryption key guard at startup (T-0109); no aws-kms feature yet.

@@ -11,6 +11,8 @@
 pub mod approvals;
 pub mod audit;
 pub mod auth;
+pub mod custody;
+pub mod discipline;
 pub mod eos;
 pub mod health;
 pub mod leave;
@@ -78,6 +80,8 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::loans::PERMISSIONS,
     ::eos::PERMISSIONS,
     ::letters::PERMISSIONS,
+    ::custody::PERMISSIONS,
+    ::discipline::PERMISSIONS,
     ::today::PERMISSIONS,
 ]);
 
@@ -227,6 +231,34 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(letters::get_letter))
         .routes(routes!(letters::download_letter_pdf))
         .routes(routes!(letters::revoke_letter))
+        .routes(routes!(
+            custody::list_custody_assets,
+            custody::create_custody_asset
+        ))
+        .routes(routes!(
+            custody::get_custody_asset,
+            custody::update_custody_asset
+        ))
+        .routes(routes!(custody::retire_custody_asset))
+        .routes(routes!(
+            custody::list_custody_assignments,
+            custody::assign_custody
+        ))
+        .routes(routes!(custody::get_custody_assignment))
+        .routes(routes!(custody::acknowledge_custody))
+        .routes(routes!(custody::return_custody))
+        .routes(routes!(custody::get_custody_clearance))
+        .routes(routes!(
+            discipline::list_violation_types,
+            discipline::create_violation_type
+        ))
+        .routes(routes!(discipline::update_violation_type))
+        .routes(routes!(discipline::preview_penalty))
+        .routes(routes!(
+            discipline::list_violations,
+            discipline::record_violation
+        ))
+        .routes(routes!(discipline::get_violation))
         .routes(routes!(today::get_today_summary))
         .routes(routes!(today::list_today_documents))
         .routes(routes!(today::list_today_contracts))
