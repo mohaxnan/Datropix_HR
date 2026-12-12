@@ -386,7 +386,8 @@ async fn un_returned_custody_must_be_charged_or_waived_before_confirmation() {
         .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(after["override_reason"], reason);
-        assert_eq!(after["charges"][0]["assignment_id"], laptop.to_string());
+        // audit::record stores only changed fields; the charges did not change in this step.
+        assert!(after.get("charges").is_none());
     }
     let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
         .await
