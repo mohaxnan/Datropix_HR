@@ -915,3 +915,9 @@
   `records/claude-qa-pr276`. Lessons: #276 already carries #275 (diff empty) → test-merge #276 only; replay demo-up
   step by step with a node launcher in the gitignored `.state/` (env-prefixed shell + script files need approval);
   demo `.env` is sourced before `cargo build` → `CARGO_TARGET_DIR` there reuses the warm main target (disk tight).
+- 2026-12-12 01:00: ONE review round #283 (T-0120 attendance v1). Result: APPROVE @ 83b06aa (QA sign-off); 79 backend
+  test binaries + isolation 38 green on a test merge; HTTP demo without Keycloak (sessions minted in my own DB for the
+  demo users, `mfa_verified`, cookie `__Host-datropix_session` + CSRF = b64url(sha256("datropix-csrf-v1:"+token)),
+  Origin = WEB_ORIGIN). Backlog q283-1…5. Records `records/claude-qa-pr283`. Lessons: shared main target → `cargo run`
+  of the api holds the build lock (a 2nd `cargo run` waits forever) and `target/debug/worker.exe` may be another
+  branch's build → `cargo build` both bins, then spawn them from a node launcher with env; host memory → `-j 1`.
