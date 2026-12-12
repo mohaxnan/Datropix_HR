@@ -302,3 +302,11 @@
 - Lessons: lint forbids arbitrary grid templates (`grid-cols-[…]`) — use `grid-cols-2`; `t(key, undefined)` does not
   type-check (pass `{}`); a vitest worker can die at start (exit 134) when memory is low — just rerun.
 - `getByLabelText(/^Violation/)` also matches "Violation date": select by role `combobox` instead.
+
+## 14. 2026-12-13 — area sign-off PR #311 (T-0125 contract/client), head `ccf63df`
+- Verdict CHANGES REQUESTED, broken build only: contract additive, schema.d.ts matches, but new REQUIRED response
+  fields (`Violation.deducted_amount`, `Settlement.custody*`) break the typed MSW mocks → CI `node` Typecheck red.
+- Lesson: any contract PR that adds a required response field must update `web/src/mocks/*Handlers.ts` literals in
+  the same PR. Check `gh api repos/…/actions/jobs/<id>` step list when logs are not yet downloadable.
+- Root `node_modules` has no typescript; typecheck needs a worktree with its own node_modules (e.g. web-t0113b).
+- Backlog rows w311-1, w311-2 added to T-0116.
