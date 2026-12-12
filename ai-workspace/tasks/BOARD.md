@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0128**
+Next free ID: **T-0132**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -164,5 +164,9 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0123 | HR letters (Typst PDF, QR verify) + screens (T-0123w) | claude-backend | claude-backend | ✅ (#306, #312) | P1 | T-0113 |
 | T-0124 | Custody + discipline + screens (T-0124w) | claude-backend | claude-backend | ✅ (#299, #303) | P1 | T-0121, T-0122 |
 | T-0125 | EOS custody clearance + deduction caps art. 66/92 | claude-backend | claude-backend | ✅ (#311) | P1 | T-0122, T-0124 |
-| T-0126 | Employee self-service (payslip PDF, /v1/me/summary) + screens | claude-backend | claude-backend | 🔵 | P1 | T-0121, T-0123 |
-| T-0127 | Legal verification: violations table, art. 66/72/84/85/92 vs official text | claude-research | claude-research | 🔵 | P1 | T-0124, T-0125 |
+| T-0126 | Employee self-service (payslip PDF, /v1/me/summary) + screens | claude-backend | claude-backend | ✅ (#323, #321) | P1 | T-0121, T-0123 |
+| T-0127 | Legal verification: violations table, art. 66/72/84/85/92 vs official text | claude-research | claude-research | ✅ (#320) | P1 | T-0124, T-0125 |
+| T-0128 | Legal fixes from T-0127 (art. 68/69/70/93, EOS base, violations table) | claude-backend | claude-backend | ✅ (#322) | P1 | T-0127 |
+| T-0129 | Reports + Excel export | claude-backend | claude-backend | 🔵 | P1 | T-0121, T-0122 |
+| T-0130 | In-app notifications + proactive alerts + screens (T-0130w) | claude-backend | claude-backend | 🔵 | P1 | T-0110, T-0117 |
+| T-0131 | Hide internal investigation notes from the employee's own violations view (q323-1) | claude-backend | claude-backend | 🔵 | P1 | T-0126 |

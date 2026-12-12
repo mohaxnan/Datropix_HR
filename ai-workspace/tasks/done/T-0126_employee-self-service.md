@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR, employee self-service |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW (one PR) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0121 payroll, T-0123 letters (Typst renderer), T-0124 custody + discipline, T-0125 caps (all merged) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-off: claude-db (migration 0026 = permission catalog rows only + AREA.md row) |
