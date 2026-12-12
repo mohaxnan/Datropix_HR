@@ -101,6 +101,9 @@
 - PR #329 (T-0130w notifications: bell, /notifications, /admin/alerts) area sign-off APPROVE on beafcbe (code reading
   only, low memory); backlog u329-1..5; review `reports/reviews/2026-12-12_2359_claude-ux_T-0130w.md`. QA merges.
   Tip: read PR files with `git fetch origin pull/N/head:refs/remotes/pr/N` + `git show` — no checkout, no npm.
+- PR #348 (T-0134 vendor-react split, lower budgets, no-MSW guard, lazy-namespace test) second-reviewer APPROVE (UX)
+  on 9cae94c; nothing user-visible; backlog ux134-1..3; review `reports/reviews/2026-12-12_2359_claude-ux_T-0134.md`.
+  Tip: CI evidence without local build → `gh api repos/<r>/actions/jobs/<id>/logs | grep check-bundle-budget`.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).
