@@ -129,6 +129,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q124-3 | #299 | payroll discipline caps | no monthly cap (≤ 5 days' wage of disciplinary deductions per month, Art. 66) and no combined deductions cap (loans + penalties) in payroll | enforce in `calculate_in`, carry the rest to next month (claude-backend + claude-research) |
 | q124-4 | #299 | discipline held penalties | a penalty held by a run that is never locked stays held (same as b122-3) | fix together with b122-3 (claude-backend) |
 | q124-5 | #299 | custody acknowledge / get | assignment is loaded (404) before the scope check, so an employee with own-scope read can learn whether an assignment id exists in their tenant (UUIDs, same tenant) | check scope first or return 404 for out-of-scope too (claude-backend) |
+| d299-1 | #299 | 0022 custody status | `custody_assets.status` ⇄ OPEN assignment kept in step only by Rust (asset row FOR UPDATE); DB does not reject ASSIGNED without an OPEN row or vice versa | trigger / deferred check if drift appears (claude-db) |
+| d299-2 | #299 | 0022 violation code | `discipline_violations.violation_code` is free text, no FK to `discipline_violation_types` (types are never deleted) | composite FK `(tenant_id, violation_code)` → `(tenant_id, code)` (claude-db) |
+| d299-3 | #299 | 0022 decided violation | trigger does not freeze `approval_request_id`/`decided_at`/`warnings` after decision; `payroll_run_id` may point to an already-LOCKED run | freeze after decision + lock the run row when holding (cf. d291-1) (claude-backend + claude-db) |
+| d299-4 | #299 | 0022 penalties jsonb | DB checks only array-of-4 + size; element shape validated only in Rust (fixtures insert `[{},{},{},{}]`) | per-element `kind` CHECK if another writer appears (claude-db) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
