@@ -376,7 +376,7 @@ async fn un_returned_custody_must_be_charged_or_waived_before_confirmation() {
     {
         let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
         let after: serde_json::Value = sqlx::query_scalar(
-            "SELECT after FROM audit_events WHERE tenant_id = $1 AND action = 'eos.settlement.custody_resolve' \
+            "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = 'eos.settlement.custody_resolve' \
              AND entity_id = $2 ORDER BY occurred_at DESC LIMIT 1",
         )
         .bind(w.tenant.tenant_id.as_uuid())
