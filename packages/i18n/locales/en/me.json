@@ -1,0 +1,87 @@
+{
+  "home": {
+    "title": "My page",
+    "greeting": "Welcome, {{name}}",
+    "subtitle": "Your balance, attendance, requests and documents in one place.",
+    "refresh": "Refresh",
+    "notLinkedTitle": "Your account is not linked to an employee record",
+    "notLinked": "We cannot show your balance or payslips until your account is linked to your employee record. Please contact HR."
+  },
+  "card": {
+    "viewAll": "View all",
+    "unavailable": "Not available right now"
+  },
+  "leave": {
+    "title": "Leave balance",
+    "caption": "My available balance by leave type",
+    "empty": "You have no leave types with a balance right now.",
+    "days": "{{n}} days",
+    "request": "Request leave"
+  },
+  "attendance": {
+    "title": "Today's attendance",
+    "in": "In",
+    "out": "Out",
+    "none": "No punch recorded for you today yet.",
+    "punches": "Punches: {{n}}",
+    "open": "My attendance",
+    "note": "Attendance and lateness are calculated after the day ends."
+  },
+  "requests": {
+    "title": "My pending requests",
+    "count": "Waiting for approval: {{n}}",
+    "none": "You have no requests waiting for approval.",
+    "open": "My requests"
+  },
+  "payslips": {
+    "title": "Payslips",
+    "latest": "Latest payslip: {{month}}",
+    "net": "Net pay",
+    "empty": "No locked payslips yet.",
+    "download": "Download PDF",
+    "downloading": "Downloading…",
+    "downloadLabel": "Download the {{month}} payslip",
+    "pageTitle": "My payslips",
+    "pageSubtitle": "Payslips of locked months. Download any of them as a PDF.",
+    "caption": "My payslips, newest first",
+    "emptyTitle": "No payslips",
+    "colMonth": "Month",
+    "colPeriod": "Period",
+    "colGross": "Gross",
+    "colDeductions": "Deductions",
+    "colNet": "Net",
+    "colActions": "Actions",
+    "period": "{{from}} to {{to}}"
+  },
+  "letters": {
+    "title": "My letters",
+    "caption": "My latest letters",
+    "empty": "You have not requested any letter yet.",
+    "open": "All my letters"
+  },
+  "custody": {
+    "title": "My custody",
+    "caption": "Items I hold",
+    "count": "You hold: {{n}}",
+    "pending": "Waiting for your confirmation: {{n}}",
+    "empty": "No items are handed to you.",
+    "acknowledge": "I received it",
+    "acknowledgeLabel": "Confirm receipt of {{name}}",
+    "acknowledged": "Receipt confirmed",
+    "done": "You confirmed receipt of {{name}}.",
+    "open": "All my custody"
+  },
+  "violations": {
+    "title": "My violations",
+    "count": "Pending approval: {{n}}",
+    "none": "You have no violations pending approval.",
+    "open": "View my violations",
+    "pageSubtitle": "Violations recorded against you and their status. Read only; contact HR for questions or objections.",
+    "caption": "Violations recorded against me",
+    "emptyTitle": "No violations",
+    "empty": "No violation has been recorded against you.",
+    "emptyFiltered": "No violations with this status.",
+    "filter": "Filter by status",
+    "all": "All"
+  }
+}
