@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { MOCK_BASE_URL, MOCK_PORT } from './fixtures/mockMode';
 
 // E2E suite for the web app (T-0016, Phase 1 gate G4). It starts the web dev server itself; the API is
 // NOT needed (the shell shows its "unavailable" badge, which these tests do not depend on). The sign-in
@@ -21,11 +22,21 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: {
-    // Run from the repo root so the npm workspace scripts (design tokens first) work as documented in web/README.md.
-    command: `npm --prefix ../.. run dev -w @datropix/web -- --host 127.0.0.1 --port ${PORT} --strictPort`,
-    url: BASE_URL,
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      // Run from the repo root so the npm workspace scripts (design tokens first) work as documented in web/README.md.
+      command: `npm --prefix ../.. run dev -w @datropix/web -- --host 127.0.0.1 --port ${PORT} --strictPort`,
+      url: BASE_URL,
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      // T-0141: the same app in mock mode (MSW data in the page, no API) for screens that need data
+      // (specs/narrow-screens.spec.ts). Own fixed port; tests opt in with `test.use({ baseURL: MOCK_BASE_URL })`.
+      command: `npm --prefix ../.. run dev -w @datropix/web -- --mode mock --host 127.0.0.1 --port ${MOCK_PORT} --strictPort`,
+      url: MOCK_BASE_URL,
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
 });

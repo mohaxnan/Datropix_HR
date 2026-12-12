@@ -139,6 +139,8 @@
     },
     "emptyTitle": "No employees",
     "empty": "No employees match these filters.",
+    "teamOnly": "Your team only: the employees who report to you.",
+    "teamEmpty": "No active employee reports to you.",
     "caption": "Employee balances",
     "col": {
       "unit": "Department",

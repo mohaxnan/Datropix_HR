@@ -134,12 +134,22 @@ describe('My leave', () => {
 });
 
 describe('HR leave balances', () => {
+  it('a manager without the people list sees his own team (T-0141, UAT L7)', async () => {
+    const { client, db } = mockApi();
+    renderScreen(<LeaveBalancesPage />, { client, locale: 'en', permissions: grantedPermissions([PERMISSION.leaveRead]) });
+    expect(await screen.findByText('Your team only: the employees who report to you.')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Employee balances' });
+    const member = db.employees.find((employee) => employee.manager_id === db.employees[0]!.id && employee.status === 'ACTIVE')!;
+    expect(within(table).getByRole('row', { name: new RegExp(member.full_name_en) })).toBeInTheDocument();
+    expect(within(table).queryByRole('row', { name: new RegExp(db.employees[0]!.full_name_en) })).not.toBeInTheDocument();
+  });
+
   it('lists balances, adjusts one and requests on behalf', async () => {
     const { client, db } = mockApi();
     const { user } = renderScreen(<LeaveBalancesPage />, {
       client,
       locale: 'en',
-      permissions: grantedPermissions([PERMISSION.leaveManage, PERMISSION.leaveSubmitOnBehalf, PERMISSION.leaveRead]),
+      permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.leaveManage, PERMISSION.leaveSubmitOnBehalf, PERMISSION.leaveRead]),
     });
     const table = await screen.findByRole('table', { name: 'Employee balances' });
     const first = db.employees[0]!;
