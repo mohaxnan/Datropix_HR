@@ -170,7 +170,7 @@ Save → review dialog "يطبَّق على المخالفات الجديدة ف
 
 ### 6.2 Fines register — `/discipline/fines-register` (R-DP-07)
 Columns: الموظف · الأجر اليومي · مبلغ الغرامة · المخالفة (type name, never notes) · تاريخ القرار · حالة الخصم.
-Filters: period (default this Hijri year? no — **Gregorian calendar year** by default, toggle), entity. Totals row:
+Filters: period (default: current Gregorian calendar year; toggle «السنة الهجرية»), entity. Totals row:
 deducted total · refunded total. [تصدير CSV] (audited). Who: `discipline.violation.read` **and** `payroll.run.read`
 (wages) **[D5]**. Empty: `disc.register.empty`.
 

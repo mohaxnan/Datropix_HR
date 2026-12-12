@@ -20,6 +20,7 @@
 | [07-shifts-roster.md](07-shifts-roster.md) | Work patterns list/editor · Roster (draft → publish) · Assign schedule · Publish review · Special cases · My schedule (T-0144) |
 | [08-settings-hub.md](08-settings-hub.md) | Settings hub with search · Section pages · Setup checklist (T-0146; extends 02 §4) |
 | [09-violations.md](09-violations.md) | Violations list · Record (page) · Case page · Objections queue · Answer objection · Rule table · Fines register · Penalty sheet · My violations · My violation page (T-0143 on T-0142) |
+| [10-request-designer.md](10-request-designer.md) | Request types list · New type · Type designer (general, form, audience, paths, after approval, test) · Publish review · New request picker · Request form (T-0147; extends 05 §1–§3) |
 
 ---
 
@@ -189,6 +190,9 @@ admins get no reset-MFA/password/email action (02 §2); sessions list + "sign ou
 (03 §4, AC-S7); no geo-IP city in sessions (03 §4, TM-24); Arabic month names in the Arabic UI (§4 rule 7).
 
 ## 8. Changelog
+- 2026-12-12 — wave-1 parity specs 06–10 (cards T-0143…T-0147, build-ready): roles & permissions editor (replaces
+  02 §3), shifts & roster, settings hub (extends 02 §4), violations employee + HR side, request designer (extends 05).
+  Each file lists what exists in the API, the exact gaps, new permission codes, decisions for orch and acceptance checks.
 - v0.2 (2026-12-08) — PR #14 review fixes. claude-web: `{product}`/`{source}` instead of literal names
   (`approvals.source.jisr` → `approvals.source.mirrored`); plural forms for every count + `unit.*` keys +
   `users.result_count`; no verbs gendered by a name; delete-entity = enabled item + explanatory dialog; `shell.help`;
