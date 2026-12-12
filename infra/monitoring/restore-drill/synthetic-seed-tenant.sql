@@ -246,11 +246,13 @@ FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.le
 WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0122 loans + end of service (migration 0021): an active loan per employee with 3 installments, the rules,
 -- one draft settlement per employee.
-INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, status, decided_at)
-SELECT tenant_id, id, 'LOAN', 300000, 3, DATE '2026-03-01', 'ACTIVE', now() FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month)
+SELECT tenant_id, id, 'LOAN', 300000, 3, DATE '2026-03-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount)
 SELECT l.tenant_id, l.id, s.seq, (DATE '2026-03-01' + make_interval(months => s.seq - 1))::date, 100000
 FROM loans AS l CROSS JOIN generate_series(1, 3) AS s(seq) WHERE l.tenant_id = :'tenant'::uuid;
+-- status is not an INSERT column (grants): activate the way the decision job does.
+UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO eos_rules (tenant_id, effective_from, rules)
 VALUES (:'tenant'::uuid, DATE '2005-01-01', '{"days_per_year": 365, "first_years": 5, "first_rate_bp": 5000}');
 INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base,

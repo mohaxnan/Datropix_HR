@@ -263,7 +263,7 @@ GRANT INSERT (tenant_id, effective_from, rules, needs_verification) ON eos_rules
 GRANT INSERT (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base, award_amount,
               leave_encashment, loan_deduction, net_amount, calculation, warnings, created_by_membership_id, note)
     ON eos_settlements TO app_user, app_worker;
-GRANT UPDATE (status, service_days, wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation,
+GRANT UPDATE (status, termination_type, last_working_day, service_days, wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation,
               warnings, approval_request_id, calculated_at, submitted_at, confirmed_at)
     ON eos_settlements TO app_user, app_worker;
 
