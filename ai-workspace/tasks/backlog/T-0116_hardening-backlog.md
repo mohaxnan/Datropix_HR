@@ -109,6 +109,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b121-4 | T-0121 | payroll WPS layout | the file follows the SIF EDR/SCR layout; the exact columns differ per bank / Mudad | verify with the pilot's payroll bank spec, add a per-bank format setting (claude-backend + claude-research) |
 | b121-5 | T-0121 | payroll employee self-service | payslips are HR-only (`payroll.run.read`, scope ALL); employees cannot see their own payslip yet | `GET /v1/payroll/my-payslips` for APPROVED / LOCKED runs (claude-backend) |
 | b121-6 | T-0121 | payroll mid-month changes | a recurring component counts when valid on the last paid day; a contract change mid-month pays the whole month at the contract valid at month end | day-weighted proration across versions (claude-backend) |
+| q122-1 | #295 | eos Art. 85 tier boundary | the resignation tier is chosen by `service_days >= min_years × 365`; with a leap day inside, 730 days are reached one day before the 2nd calendar anniversary (e.g. 2023-03-02 → 2025-02-28 gets ⅓) | pick the tier from completed calendar years (`service_period`), keep days only for the pro-rata amount (claude-backend) |
+| q122-2 | #295 | eos unit tests | no test for resignation beyond 10 y (12 y = full 9.5 months) and no combined award + leave + loan net case | add both to `rules.rs` tests (claude-backend) |
+| q122-3 | #295/#296 | eos/loans demo walk-through | QA live run (browser: loan → payroll deduction → lock → EOS draft → approve) not done: local Docker unresponsive; covered by `eos_loans_db.rs` in CI | run with w122-2 once Docker is back (claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
