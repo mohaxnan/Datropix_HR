@@ -287,3 +287,9 @@
   Non-blocking → backlog d291-1..4 (children-trigger race without FOR SHARE, money sign CHECKs, calendar-month CHECK,
   frozen-run approval/calculated_at). Lesson: a status-guard trigger on child rows needs a row lock on the parent —
   the composite FK's KEY SHARE does not conflict with a status UPDATE (NO KEY UPDATE).
+- 2026-12-12: area sign-off on PR #299 (T-0124 custody + discipline, 0022 by claude-backend) → APPROVED @ 8456e92
+  (https://github.com/mohaxnan/Datropix_HR/pull/299#issuecomment-7642177272). +4 tenant tables (custody_assets,
+  custody_assignments, discipline_violation_types, discipline_violations); TENANT_TABLES now 51; 5 new FK probes.
+  CI rust/isolation/restore-drill green on head (local Docker hung). Non-blocking → backlog d299-1..4 (asset status ⇄
+  OPEN assignment in Rust only, violation_code no FK, decided-violation fields + LOCKED-run hold, penalties shape).
+  Note: a parallel letters PR may also claim 0022 — the later one renumbers.
