@@ -203,6 +203,8 @@ describe('My violations', () => {
     const table = await screen.findByRole('table', { name: 'المخالفات المسجّلة عليّ' });
     expect(within(table).getAllByRole('row')).toHaveLength(1 + 2);
     expect(screen.queryByRole('button', { name: /تسجيل/ })).toBeNull();
+    // T-0131: no link to the HR detail page (it holds the investigation notes).
+    expect(within(table).queryAllByRole('link')).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'بانتظار الاعتماد' }));
     await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(1 + 1));

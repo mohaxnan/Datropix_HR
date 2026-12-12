@@ -352,6 +352,25 @@ async fn own_violations_only() {
         .unwrap();
     assert_eq!(mine.items.len(), 1);
     assert!(mine.items.iter().all(|v| v.employee_id == c.mine));
+    // T-0131: the pending violation stays visible (type, date, status) so the employee can answer
+    // it, but HR's investigation notes and the other internal fields are not in his JSON.
+    let json = serde_json::to_value(&mine).unwrap();
+    let item = &json["items"][0];
+    assert_eq!(item["status"], "PENDING_APPROVAL");
+    assert_eq!(item["violation_code"], "late_15_no_impact");
+    assert!(item["occurred_on"].is_string());
+    for internal in [
+        "investigation_notes",
+        "warnings",
+        "approval_request_id",
+        "payroll_run_id",
+    ] {
+        assert!(
+            item.get(internal).is_none(),
+            "{internal} leaks to the employee"
+        );
+    }
+    assert!(!json.to_string().contains("Synthetic investigation"));
     let theirs = discipline::violations::list_own(&module, &caller(&c.colleague), None, &page())
         .await
         .unwrap();
@@ -388,6 +407,10 @@ async fn the_home_summary() {
         Some(c.locked)
     );
     assert_eq!(home.open_violations, Some(1));
+    // T-0131: the summary only counts violations; no investigation notes in its JSON.
+    let json = serde_json::to_value(&home).unwrap().to_string();
+    assert!(!json.contains("investigation_notes"));
+    assert!(!json.contains("Synthetic investigation"));
     assert_eq!(home.custody_open, Some(0));
     assert_eq!(home.custody_unacknowledged, Some(0));
     assert_eq!(home.pending_requests, Some(0));
