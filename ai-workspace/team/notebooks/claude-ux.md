@@ -108,6 +108,11 @@
   plurals 0/1/2/3–10/11–99/100 OK, month names via `useMonthLabel` (Gregorian only), legal meaning unchanged, 44 px OK.
   Backlog ux354-1..5; review `reports/reviews/2026-12-12_2350_claude-ux_T-0137.md`. Not merged (QA/orch).
   Tip: check filter-default copy against `backend/crates/reports/src/*.rs` `range(filter, (default_from, default_to))`.
+- 2026-12-13 PR #353 (T-0136 own-violation notes hidden / no own record / no own penalty cancel) second-reviewer
+  APPROVE (UX) on 6783fa2, web + i18n only, code reading. Backlog ux136-1..5 (submit stays enabled after
+  OWN_VIOLATION_CANCEL, gendered imperative «اطلب», en term drift, missing ar/cancel tests).
+  Review `reports/reviews/2026-12-13_2000_claude-ux_T-0136.md`. Not merged.
+  Tip: verify server detail `field` reaches the form via the dialog's `SERVER_FIELD` map, else the error falls to the generic banner.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).
