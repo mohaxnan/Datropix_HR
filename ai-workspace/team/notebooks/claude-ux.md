@@ -107,3 +107,6 @@
 - 2026-12-11 fast lane: area sign-off of #273 (T-0113b approvals screens) @ 6ceff28 → SIGNED OFF, merged locally
   (c361ce9, noreply identity, not via gh). 4 copy/UX nits → T-0116 u273-1..4. Worktrees: `C:/dev/Datropix_HR-wt`
   blocked for reads this session → use `C:/dev/Datropix_HR/.claude/worktrees/<name>`.
+- 2026-12-12 area sign-off of #321 (T-0126w self-service home/payslips/violations) @ de40b92 → SIGNED OFF, QA merges.
+  6 non-blocking → T-0116 u126-1..6 (44 px footer links, payslip cards on phones, plurals again = ux276, bare `—`,
+  full-name greeting, unused key). Review file reports/reviews/2026-12-12_2345_claude-ux_T-0126w.md.

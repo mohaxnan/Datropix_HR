@@ -1,0 +1,149 @@
+import { http, HttpResponse, type RequestHandler } from 'msw';
+import type { MyPayslipItem, MySummary, MyViolation } from '@/modules/me/meTypes';
+import type { CustodyDb } from './custodyHandlers';
+import type { DisciplineDb } from './disciplineHandlers';
+import type { LettersDb } from './lettersHandlers';
+import type { PeopleDb } from './peopleData';
+
+/**
+ * `/v1/me/*` (T-0126) for `vite --mode mock`: the signed-in user is employee 0 (as
+ * `/v1/leave/me` answers); custody, letters and violations come from those modules' mock DBs, so a
+ * confirmation on the home page shows on "My custody" too. Synthetic data only.
+ */
+export interface MeDb {
+  people: PeopleDb;
+  custody: CustodyDb;
+  letters: LettersDb;
+  discipline: DisciplineDb;
+  employeeId: string | null;
+  payslips: MyPayslipItem[];
+  today: string;
+}
+
+function monthBefore(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const index = y * 12 + (m - 1) - n;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+function lastDay(month: string): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+}
+
+export function syntheticPayslips(today: string, count = 3): MyPayslipItem[] {
+  const current = today.slice(0, 7);
+  return Array.from({ length: count }, (_, i) => {
+    const month = monthBefore(current, i + 1);
+    const gross = 1_200_000 + i * 10_000;
+    const deduction = 120_000 + i * 5_000;
+    return {
+      payslip_id: `00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`,
+      run_id: `00000000-0000-4000-8000-0000000002${String(i).padStart(2, '0')}`,
+      month,
+      period_start: `${month}-01`,
+      period_end: lastDay(month),
+      gross_amount: gross,
+      deduction_amount: deduction,
+      net_amount: gross - deduction,
+      locked_at: `${lastDay(month)}T12:00:00Z`,
+    };
+  });
+}
+
+export function createMeDb(input: { people: PeopleDb; custody: CustodyDb; letters: LettersDb; discipline: DisciplineDb }): MeDb {
+  const today = input.custody.today;
+  return { ...input, employeeId: input.people.employees[0]?.id ?? null, payslips: syntheticPayslips(today), today };
+}
+
+export function summaryOf(db: MeDb): MySummary {
+  const me = db.people.employees.find((employee) => employee.id === db.employeeId);
+  if (!me) {
+    return {
+      employee_id: null, employee_code: null, full_name_ar: null, full_name_en: null, as_of: db.today,
+      leave_balances: null, attendance_today: null, pending_requests: null, custody_open: null,
+      custody_unacknowledged: null, open_violations: null, latest_payslip: null, recent_letters: null,
+    };
+  }
+  const open = db.custody.assignments.filter((item) => item.employee_id === me.id && item.status === 'OPEN');
+  return {
+    employee_id: me.id,
+    employee_code: me.employee_code,
+    full_name_ar: me.full_name_ar,
+    full_name_en: me.full_name_en,
+    as_of: db.today,
+    leave_balances: {
+      employee_id: me.id,
+      as_of: db.today,
+      items: [
+        { leave_type_code: 'ANNUAL', balance_rule: 'ACCRUAL', entitled_x100: 2100, adjustment_x100: 0, used_x100: 500, pending_x100: 0, available_x100: 1600 },
+        { leave_type_code: 'SICK', balance_rule: 'SICK_TIERS', entitled_x100: 12000, adjustment_x100: 0, used_x100: 200, pending_x100: 0, available_x100: 11800 },
+      ],
+    } as MySummary['leave_balances'],
+    attendance_today: { date: db.today, punch_count: 1, first_in: `${db.today}T04:58:00Z`, last_out: null },
+    pending_requests: 1,
+    custody_open: open.length,
+    custody_unacknowledged: open.filter((item) => !item.acknowledged).length,
+    open_violations: db.discipline.violations.filter((v) => v.employee_id === me.id && v.status === 'PENDING_APPROVAL').length,
+    latest_payslip: db.payslips[0] ?? null,
+    recent_letters: db.letters.letters.filter((letter) => letter.employee_id === me.id).slice(0, 5),
+  };
+}
+
+/** The employee view, as the server sends it (T-0131): HR's internal fields left out. */
+export function toMyViolation(v: DisciplineDb['violations'][number]): MyViolation {
+  return {
+    id: v.id,
+    employee_id: v.employee_id,
+    violation_code: v.violation_code,
+    violation_name_ar: v.violation_name_ar,
+    violation_name_en: v.violation_name_en,
+    occurred_on: v.occurred_on,
+    discovered_on: v.discovered_on,
+    prior_count: v.prior_count,
+    occurrence: v.occurrence,
+    penalty: v.penalty,
+    daily_wage: v.daily_wage,
+    deduction_amount: v.deduction_amount,
+    deducted_amount: v.deducted_amount,
+    status: v.status,
+    deduction_status: v.deduction_status,
+    decided_at: v.decided_at,
+    notified_at: v.notified_at,
+    deduct_month: v.deduct_month,
+    deducted_at: v.deducted_at,
+    created_at: v.created_at,
+  };
+}
+
+function page<T>(items: T[], url: URL) {
+  const limit = Number(url.searchParams.get('limit') ?? 50);
+  const start = Number(url.searchParams.get('cursor') ?? 0);
+  const slice = items.slice(start, start + limit);
+  const next = start + limit < items.length ? String(start + limit) : null;
+  return { items: slice, page: { has_more: next !== null, next_cursor: next } };
+}
+
+export function createMeHandlers(db: MeDb): RequestHandler[] {
+  return [
+    http.get('*/v1/me/summary', () => HttpResponse.json(summaryOf(db))),
+    http.get('*/v1/me/payslips', ({ request }) => HttpResponse.json(page(db.employeeId ? db.payslips : [], new URL(request.url)))),
+    http.get('*/v1/me/payslips/:runId/pdf', ({ params }) => {
+      const slip = db.payslips.find((item) => item.run_id === params.runId);
+      if (!slip || !db.employeeId) {
+        return HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'not found', request_id: null, details: [] } }, { status: 404 });
+      }
+      return new HttpResponse(new Blob(['%PDF-1.7 synthetic payslip'], { type: 'application/pdf' }), {
+        headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' },
+      });
+    }),
+    http.get('*/v1/me/violations', ({ request }) => {
+      const url = new URL(request.url);
+      const status = url.searchParams.get('status');
+      const mine = db.discipline.violations
+        .filter((v) => v.employee_id === db.employeeId && (!status || v.status === status))
+        .map(toMyViolation);
+      return HttpResponse.json(page(mine, url));
+    }),
+  ];
+}

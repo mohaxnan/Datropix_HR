@@ -522,6 +522,19 @@
 - Contract values renamed: ART_70_MONTHLY_PENALTY_CAP / ART_93_HALF_WAGE_CAP (serde aliases read the old ones).
 - Open (T-0116): t128-1…5, L127-6/7/8b/9.
 
+## 7c. 2026-12-12 — T-0131 (`/v1/me/violations` employee view) in REVIEW
+- Branch task/T-0131-me-violations-employee-view, worktree C:\dev\Datropix_HR\.claude\worktrees\T-0131.
+- `discipline::violations::MyViolation` / `MyViolationPage` (explicit `From<Violation>`): no investigation_notes,
+  warnings, approval_request_id, payroll_run_id. `list_own` returns it. HR schema unchanged.
+- HR `get` / `list?employee_id=` of ONE'S OWN violation now also needs `violation.record` on oneself (`forbid_self_read`),
+  else 403 — that path leaked the same notes.
+- Web: `ViolationsTable` has `linkToDetail` (false on "My violations"); mock maps via `toMyViolation`.
+- Lesson: a "self" view that reuses the HR struct leaks every future HR field. Employee views get their own type.
+  Also check the HR endpoints for a SELF-scope grant that reaches the same data.
+- Lesson: with no node_modules in a worktree, hand-edit `schema.d.ts` in the generator's format (schemas sorted
+  alphabetically, multi-line descriptions joined with "\n *     ") and let CI's contract job check it.
+- Open (T-0116): t131-1 (LEGAL written notice), t131-2 (manager / HR-self reads of notes).
+
 ## 8. Messages from orch
 - 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),
   PDF with Typst on approval, stored as bytes, verification code + QR, public verify endpoint; one PR, test once, push

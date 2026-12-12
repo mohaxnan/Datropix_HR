@@ -9,6 +9,12 @@
     "openMenu": "القائمة",
     "close": "إغلاق",
     "home": "اليوم",
+    "me": {
+      "group": "خدماتي",
+      "home": "صفحتي",
+      "payslips": "قسائم راتبي",
+      "violations": "مخالفاتي"
+    },
     "people": {
       "group": "الموظفون",
       "employees": "الموظفون",
