@@ -55,8 +55,14 @@
       "settings": "Settings",
       "audit": "Audit log",
       "violations": "Penalties table",
-      "letterTemplates": "Letter templates"
+      "letterTemplates": "Letter templates",
+      "alerts": "Alert settings"
     }
+  },
+  "notifications": {
+    "bell": "Notifications",
+    "bellWithCount": "Notifications, unread: {{n}}",
+    "loading": "Loading notifications…"
   },
   "save": {
     "failed": "Not saved. Nothing was changed — check the fields and try again.",

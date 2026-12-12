@@ -32,6 +32,7 @@ import {
   FileBadgeIcon,
   FileCogIcon,
   FilesIcon,
+  BellRingIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, isCurrentPath } from '../router';
@@ -117,6 +118,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/time', labelKey: 'nav.time.shifts', icon: TimerIcon },
       { href: '/discipline/table', labelKey: 'nav.admin.violations', icon: ScaleIcon },
       { href: '/admin/letter-templates', labelKey: 'nav.admin.letterTemplates', icon: FileCogIcon },
+      { href: '/admin/alerts', labelKey: 'nav.admin.alerts', icon: BellRingIcon },
       { href: '/admin/audit', labelKey: 'nav.admin.audit', icon: ScrollTextIcon },
     ],
   },

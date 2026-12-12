@@ -110,6 +110,12 @@ const LetterTemplatesPage = lazy(() =>
 const VerifyLetterPage = lazy(() =>
   import('@/modules/letters/VerifyLetterPage').then((module) => ({ default: module.VerifyLetterPage })),
 );
+const NotificationsPage = lazy(() =>
+  import('@/modules/notifications/NotificationsPage').then((module) => ({ default: module.NotificationsPage })),
+);
+const AlertSettingsPage = lazy(() =>
+  import('@/modules/notifications/AlertSettingsPage').then((module) => ({ default: module.AlertSettingsPage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -164,6 +170,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/letters/mine': MyLettersPage,
   '/letters/manage': LettersPage,
   '/admin/letter-templates': LetterTemplatesPage,
+  '/notifications': NotificationsPage,
+  '/admin/alerts': AlertSettingsPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */

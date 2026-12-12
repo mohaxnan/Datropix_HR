@@ -322,3 +322,19 @@
   the same PR. Check `gh api repos/…/actions/jobs/<id>` step list when logs are not yet downloadable.
 - Root `node_modules` has no typescript; typecheck needs a worktree with its own node_modules (e.g. web-t0113b).
 - Backlog rows w311-1, w311-2 added to T-0116.
+
+## 16. 2026-12-12 — T-0130w notifications screens (IN REVIEW, branch `task/T-0130w-web-notifications`)
+- Branch = origin/main + merge of `task/T-0130-notifications-alerts` (contract 9850fc8). Worktree
+  `.claude/worktrees/web-t0130`; node_modules borrowed by `mv` from `web-t0113b` + `npm install --prefer-offline
+  --ignore-scripts` (then `git checkout -- package-lock.json`). MOVE IT BACK at the end.
+- Module `notifications`: NotificationBell (shell: button + `useUnreadCount` poller only), NotificationsDropdown
+  (lazy chunk), NotificationsPage `/notifications`, AlertSettingsPage `/admin/alerts`, model (links, sentence keys,
+  settings validation), MSW `mocks/notificationsHandlers.ts`. Profile accepts `?tab=`.
+- ARABIC PLURALS now supported: i18next `_zero/_one/_two/_few/_many/_other` keys (en `_one/_other`) with `count`;
+  the i18n test folds suffixes and requires the full set per language → backlog items ux276-1 / w119-1 / ux303-1 /
+  q285-2 can now be fixed with this pattern.
+- Bundle: shell 495.5 kB after the bell (+0.9). Keep shell additions to tiny components; strings in lazy namespaces.
+- Lessons: a Radix modal menu hides the rest of the page from the a11y tree → close it (Escape) before querying
+  the trigger; `getByLabelText(/x 1/)` also matches an `aria-label` "remove x 1" → anchor with `^`. Under machine load
+  the full web suite times out at the default 5 s in unrelated modules; rerun with `--testTimeout=30000`.
+- Contract gap: no per-alert on/off in `AlertSettings` → issue 2026-12-12_1900 (proposal `disabled_kinds`).

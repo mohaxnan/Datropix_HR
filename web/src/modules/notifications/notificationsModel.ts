@@ -1,0 +1,224 @@
+import { toLatinDigits } from '@/lib/digits';
+import { APPROVALS_PATHS } from '@/modules/approvals/paths';
+import { CUSTODY_PATHS } from '@/modules/custody/paths';
+import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
+import { LETTERS_PATHS } from '@/modules/letters/paths';
+import { PAYROLL_PATHS } from '@/modules/payroll/paths';
+import { PEOPLE_PATHS } from '@/modules/people/paths';
+import type { AlertSettings, Notification } from './notificationsApi';
+
+/** The kinds this build knows how to write. Anything else (a newer API) gets the generic sentence. */
+export const KNOWN_KINDS = [
+  'APPROVAL_WAITING',
+  'REQUEST_APPROVED',
+  'REQUEST_REJECTED',
+  'LETTER_READY',
+  'PAYSLIP_AVAILABLE',
+  'CUSTODY_ASSIGNED',
+  'VIOLATION_DECIDED',
+  'BANK_ACCOUNT_CHANGED',
+  'DOCUMENT_EXPIRING',
+  'CONTRACT_ENDING',
+  'PROBATION_ENDING',
+  'CUSTODY_UNACKNOWLEDGED',
+  'APPROVAL_PENDING_LONG',
+] as const satisfies ReadonlyArray<Notification['kind']>;
+
+/** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
+export type ProfileTab = 'documents' | 'contract' | 'custody';
+
+function profile(employeeId: string, tab?: ProfileTab): string {
+  const path = PEOPLE_PATHS.employee(employeeId);
+  return tab ? `${path}?tab=${tab}` : path;
+}
+
+/**
+ * The screen a notification opens, from its entity (the server checks the permission again when the
+ * screen loads, so a link never grants anything). `null` when there is nothing to open (unknown entity,
+ * or the employee it needs is gone). `managesCustody`: HR opens the employee's custody tab, an employee
+ * his own custody page.
+ */
+export function notificationHref(n: Notification, { managesCustody = false }: { managesCustody?: boolean } = {}): string | null {
+  const employeeId = n.employee?.id ?? null;
+  switch (n.entity_type) {
+    case 'APPROVAL_REQUEST':
+      return APPROVALS_PATHS.request(n.entity_id);
+    case 'HR_LETTER':
+      return LETTERS_PATHS.mine;
+    case 'PAYSLIP':
+      return n.params.run_id && employeeId ? PAYROLL_PATHS.payslip(n.params.run_id, employeeId) : null;
+    case 'CUSTODY_ASSIGNMENT':
+      if (managesCustody && employeeId && n.kind !== 'CUSTODY_ASSIGNED') return profile(employeeId, 'custody');
+      return CUSTODY_PATHS.mine;
+    case 'VIOLATION':
+      return DISCIPLINE_PATHS.violation(n.entity_id);
+    case 'EMPLOYEE':
+      return profile(n.entity_id);
+    case 'IDENTITY_DOCUMENT':
+      return employeeId ? profile(employeeId, 'documents') : null;
+    case 'CONTRACT':
+      return employeeId ? profile(employeeId, 'contract') : null;
+    default:
+      return null;
+  }
+}
+
+/** The values a sentence needs, already in display form (names, labels and dates resolved by the caller). */
+export interface SentenceParts {
+  name: string;
+  type: string;
+  doc: string;
+  letter: string;
+  period: string;
+  date: string;
+}
+
+/**
+ * Which i18n key (namespace `notifications`) writes a notification, and its counted phrase. Pure, so the
+ * rules are unit-tested; `useNotificationText` fills in the words.
+ */
+export function sentenceKey(n: Notification): { key: string; counted?: { key: 'within' | 'since'; count: number } } {
+  const p = n.params;
+  switch (n.kind) {
+    case 'APPROVAL_WAITING':
+    case 'REQUEST_APPROVED':
+    case 'REQUEST_REJECTED':
+    case 'LETTER_READY':
+    case 'PAYSLIP_AVAILABLE':
+    case 'CUSTODY_ASSIGNED':
+    case 'BANK_ACCOUNT_CHANGED':
+      return { key: `kind.${n.kind}` };
+    case 'VIOLATION_DECIDED':
+      return p.decision === 'APPROVED' || p.decision === 'REJECTED'
+        ? { key: `kind.VIOLATION_DECIDED_${p.decision}` }
+        : { key: 'kind.VIOLATION_DECIDED' };
+    case 'DOCUMENT_EXPIRING':
+    case 'CONTRACT_ENDING':
+    case 'PROBATION_ENDING': {
+      const days = p.threshold_days;
+      if (days === null || days <= 0) return { key: `kind.${n.kind}_TODAY` };
+      return { key: `kind.${n.kind}`, counted: { key: 'within', count: days } };
+    }
+    case 'CUSTODY_UNACKNOWLEDGED':
+    case 'APPROVAL_PENDING_LONG':
+      return { key: `kind.${n.kind}`, counted: { key: 'since', count: Math.max(0, p.pending_days ?? 0) } };
+    default:
+      return { key: 'kind.UNKNOWN' };
+  }
+}
+
+// --- alert settings form ---------------------------------------------------------------------------
+
+export const LEAD_DAYS_MIN = 1;
+export const LEAD_DAYS_MAX = 365;
+export const LEAD_DAYS_MAX_COUNT = 5;
+export const WAIT_DAYS_MIN = 1;
+export const WAIT_DAYS_MAX = 90;
+
+/** The form keeps what was typed (text); `parseSettings` turns it into the request body or field errors. */
+export interface SettingsDraft {
+  leadDays: string[];
+  custodyAckDays: string;
+  approvalPendingDays: string;
+}
+
+export type SettingsFieldError =
+  | { code: 'required' }
+  | { code: 'range'; min: number; max: number }
+  | { code: 'duplicate' }
+  | { code: 'count' };
+
+export interface SettingsErrors {
+  leadDays: Array<SettingsFieldError | null>;
+  leadDaysList: SettingsFieldError | null;
+  custodyAckDays: SettingsFieldError | null;
+  approvalPendingDays: SettingsFieldError | null;
+}
+
+export function draftFrom(settings: AlertSettings): SettingsDraft {
+  return {
+    leadDays: settings.lead_days.map(String),
+    custodyAckDays: String(settings.custody_ack_days),
+    approvalPendingDays: String(settings.approval_pending_days),
+  };
+}
+
+function wholeNumber(text: string, min: number, max: number): { value: number } | { error: SettingsFieldError } {
+  const trimmed = toLatinDigits(text).trim();
+  if (trimmed === '') return { error: { code: 'required' } };
+  if (!/^\d+$/.test(trimmed)) return { error: { code: 'range', min, max } };
+  const value = Number(trimmed);
+  return value < min || value > max ? { error: { code: 'range', min, max } } : { value };
+}
+
+/** Validates like the server (1–5 distinct lead days 1–365; waits 1–90). Lead days are sent largest first. */
+export function parseSettings(draft: SettingsDraft): { ok: true; body: AlertSettings } | { ok: false; errors: SettingsErrors } {
+  const errors: SettingsErrors = {
+    leadDays: draft.leadDays.map(() => null),
+    leadDaysList: null,
+    custodyAckDays: null,
+    approvalPendingDays: null,
+  };
+  const lead: number[] = [];
+  const seen = new Set<number>();
+  draft.leadDays.forEach((text, index) => {
+    const parsed = wholeNumber(text, LEAD_DAYS_MIN, LEAD_DAYS_MAX);
+    if ('error' in parsed) {
+      errors.leadDays[index] = parsed.error;
+      return;
+    }
+    if (seen.has(parsed.value)) {
+      errors.leadDays[index] = { code: 'duplicate' };
+      return;
+    }
+    seen.add(parsed.value);
+    lead.push(parsed.value);
+  });
+  if (draft.leadDays.length < 1 || draft.leadDays.length > LEAD_DAYS_MAX_COUNT) errors.leadDaysList = { code: 'count' };
+  const custody = wholeNumber(draft.custodyAckDays, WAIT_DAYS_MIN, WAIT_DAYS_MAX);
+  if ('error' in custody) errors.custodyAckDays = custody.error;
+  const pending = wholeNumber(draft.approvalPendingDays, WAIT_DAYS_MIN, WAIT_DAYS_MAX);
+  if ('error' in pending) errors.approvalPendingDays = pending.error;
+
+  const failed =
+    errors.leadDays.some(Boolean) || errors.leadDaysList || errors.custodyAckDays || errors.approvalPendingDays;
+  if (failed || 'error' in custody || 'error' in pending) return { ok: false, errors };
+  return {
+    ok: true,
+    body: {
+      lead_days: [...lead].sort((a, b) => b - a),
+      custody_ack_days: custody.value,
+      approval_pending_days: pending.value,
+    },
+  };
+}
+
+/** Server 422 field codes (`lead_days`, `lead_days[2]`, `custody_ack_days`, …) → the form's errors. */
+export function serverErrors(
+  details: ReadonlyArray<{ field: string; code: string }>,
+  draft: SettingsDraft,
+): SettingsErrors | null {
+  const errors: SettingsErrors = {
+    leadDays: draft.leadDays.map(() => null),
+    leadDaysList: null,
+    custodyAckDays: null,
+    approvalPendingDays: null,
+  };
+  let any = false;
+  for (const { field, code } of details) {
+    const error: SettingsFieldError =
+      code === 'DUPLICATE'
+        ? { code: 'duplicate' }
+        : field.startsWith('lead_days')
+          ? { code: 'range', min: LEAD_DAYS_MIN, max: LEAD_DAYS_MAX }
+          : { code: 'range', min: WAIT_DAYS_MIN, max: WAIT_DAYS_MAX };
+    const item = /^lead_days\[(\d+)\]$/.exec(field);
+    if (item && Number(item[1]) < errors.leadDays.length) errors.leadDays[Number(item[1])] = error;
+    else if (field.startsWith('lead_days')) errors.leadDaysList = code === 'DUPLICATE' ? error : { code: 'count' };
+    else if (field === 'custody_ack_days') errors.custodyAckDays = error;
+    else if (field === 'approval_pending_days') errors.approvalPendingDays = error;
+    else continue;
+    any = true;
+  }
+  return any ? errors : null;
+}
