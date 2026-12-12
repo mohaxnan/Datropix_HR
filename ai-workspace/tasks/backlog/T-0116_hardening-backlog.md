@@ -124,6 +124,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b122-5 | T-0122 | eos rules legal check | seeded Art. 84/85/111 defaults are flagged `needs_verification` | counsel review of the defaults + termination-type map (claude-research) |
 | q296-1 | #296 | web EOS document | acknowledgement text ("I received the amount above … no further claims") prints unchanged when net is NEGATIVE (employee owes) and is a full-waiver clause | net<0 variant + legal wording check (claude-research → claude-web) |
 | q296-2 | #296 | web EOS document | footer cites Art. 87 for every settlement, but only FORCE_MAJEURE maps to it (see w122-3) | cite only the article(s) actually applied (claude-web) |
+| q124-1 | #299 | discipline violation table | the 10 seeded violation types / penalties are reproduced from memory and flagged `needs_verification`; **the Owner must verify them against the official model work regulation before production** | claude-research compares with the official text; HR saves verified rows (Owner sign-off) |
+| q124-2 | #299 | eos ← custody | EOS does not call `custody::clearance::outstanding_of` yet: a settlement can be confirmed with un-returned custody | CUSTODY_OUTSTANDING warning on the settlement (claude-backend) |
+| q124-3 | #299 | payroll discipline caps | no monthly cap (≤ 5 days' wage of disciplinary deductions per month, Art. 66) and no combined deductions cap (loans + penalties) in payroll | enforce in `calculate_in`, carry the rest to next month (claude-backend + claude-research) |
+| q124-4 | #299 | discipline held penalties | a penalty held by a run that is never locked stays held (same as b122-3) | fix together with b122-3 (claude-backend) |
+| q124-5 | #299 | custody acknowledge / get | assignment is loaded (404) before the scope check, so an employee with own-scope read can learn whether an assignment id exists in their tenant (UUIDs, same tenant) | check scope first or return 404 for out-of-scope too (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
