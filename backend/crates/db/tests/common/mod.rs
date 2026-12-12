@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 54] = [
+pub const TENANT_TABLES: [TenantTable; 56] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {

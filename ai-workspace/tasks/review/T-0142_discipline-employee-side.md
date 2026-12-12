@@ -104,3 +104,8 @@ one timeline endpoint shows the case.
 ## Log
 - 2026-12-12 claude-backend: card created and claimed (Owner request via orch). Contract first (6b7fea66).
 - 2026-12-13 claude-backend: implementation + tests; moved to review/.
+- 2026-12-13 claude-backend (orch request): merged the web half (T-0143, PR #368 at 0979109f) and main into this branch —
+  PR #370 now carries both halves. Closed two small web gaps: `Violation.decision_due_on` (Art. 69 / R-DP-04: later of
+  statement day and `statement_due_on` + 30 days; APPROVE after it → 409 `request_id: DECISION_TOO_LATE`, guard) and
+  `ViolationEvent.actor_membership_id` (recorder, employee, objection filer / decider; null = system or DECIDED).
+  Web mocks updated for both fields. The notes-reveal audit and the rest → backlog card T-0143b.

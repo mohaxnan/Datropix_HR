@@ -434,6 +434,8 @@ async fn statement_window_notice_acknowledgement_and_timeline() {
     .await
     .unwrap();
     assert_eq!(recorded.statement_due_on, Some(day(2026, 12, 16)));
+    // Art. 69 (R-DP-04): imposed at most 30 days after the investigation ends.
+    assert_eq!(recorded.decision_due_on, Some(day(2027, 1, 15)));
     assert_eq!(recorded.statement, None);
     assert_eq!(
         kinds_for(&w, w.staff.membership_id).await,
@@ -589,6 +591,17 @@ async fn statement_window_notice_acknowledgement_and_timeline() {
         .await
         .unwrap();
     assert_eq!(mine, theirs);
+    assert_eq!(
+        mine.events[0].actor_membership_id,
+        Some(w.hr.membership_id),
+        "the recorder"
+    );
+    assert!(
+        mine.events
+            .iter()
+            .any(|e| e.kind == ViolationEventKind::StatementSubmitted
+                && e.actor_membership_id == Some(w.staff.membership_id))
+    );
     let kinds: Vec<ViolationEventKind> = mine.events.iter().map(|e| e.kind).collect();
     for kind in [
         ViolationEventKind::Recorded,
@@ -626,6 +639,14 @@ async fn statement_window_notice_acknowledgement_and_timeline() {
         &hr,
         &meta(),
         &violation(w.junior, "late_15_no_impact", day(2026, 12, 10)),
+    )
+    .await
+    .unwrap();
+    let too_late = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.junior, "late_15_no_impact", day(2026, 12, 8)),
     )
     .await
     .unwrap();
@@ -673,6 +694,18 @@ async fn statement_window_notice_acknowledgement_and_timeline() {
         .await
         .is_none()
     );
+    // After the Art. 69 limit (last day 15 Jan 2027, Riyadh): approval refused, stable code.
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 1, 15, 21, 30, 0).unwrap());
+    let error = decide_all(
+        &w.generic,
+        &w,
+        too_late.approval_request_id.unwrap(),
+        Decision::Approve,
+    )
+    .await
+    .expect("refused");
+    assert_eq!(code_of(&error), Some(discipline::case::DECISION_TOO_LATE));
     w.db.drop_database().await;
 }
 

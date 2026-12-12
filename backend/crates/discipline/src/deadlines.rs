@@ -50,6 +50,18 @@ pub fn objection_deadline(notified_on: NaiveDate, holidays: &BTreeSet<NaiveDate>
     day
 }
 
+/// Art. 69 (R-DP-04): days after the investigation ends within which the penalty must be imposed.
+pub const DECISION_DAYS: u64 = 30;
+
+/// The last day the penalty may be imposed: `DECISION_DAYS` after the investigation ends, i.e. the
+/// later of the statement window end and the day the statement came (T-0142).
+pub fn decision_due_on(statement_due_on: NaiveDate, statement_on: Option<NaiveDate>) -> NaiveDate {
+    let ended = statement_on.map_or(statement_due_on, |s| s.max(statement_due_on));
+    ended
+        .checked_add_days(Days::new(DECISION_DAYS))
+        .unwrap_or(ended)
+}
+
 /// The company's answer deadline of an objection submitted on `submitted_on`.
 pub fn answer_due_on(submitted_on: NaiveDate) -> NaiveDate {
     submitted_on
@@ -129,6 +141,16 @@ mod tests {
         assert_eq!(answer_due_on(day(2026, 12, 20)), day(2027, 1, 4));
         assert_eq!(statement_due_on(day(2026, 12, 12), 5), day(2026, 12, 17));
         assert_eq!(statement_due_on(day(2026, 12, 12), 1), day(2026, 12, 13));
+        // 30 days after the window end, or after a statement that came later.
+        assert_eq!(decision_due_on(day(2026, 12, 16), None), day(2027, 1, 15));
+        assert_eq!(
+            decision_due_on(day(2026, 12, 16), Some(day(2026, 12, 12))),
+            day(2027, 1, 15)
+        );
+        assert_eq!(
+            decision_due_on(day(2026, 12, 16), Some(day(2026, 12, 20))),
+            day(2027, 1, 19)
+        );
     }
 
     #[test]

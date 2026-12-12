@@ -200,6 +200,12 @@ pub struct Violation {
     /// The money the penalty takes after an objection decision: 0 when ACCEPTED, the reduced amount
     /// when AMENDED, else `deduction_amount`.
     pub effective_amount: Money,
+    /// PENDING_APPROVAL: the last day the penalty may be imposed (Labour Law Art. 69, R-DP-04: 30 days
+    /// after the investigation ends = the later of the statement day and `statement_due_on`). Approving
+    /// later is refused (409 DECISION_TOO_LATE); rejecting stays possible. `null` otherwise and for
+    /// violations recorded before T-0142.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub decision_due_on: Option<CivilDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -900,6 +906,11 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         ViolationStatus::Approved => DeductionStatus::Scheduled,
     };
     let statement_due_on: Option<NaiveDate> = row.try_get("statement_due_on")?;
+    let statement_at: Option<DateTime<Utc>> = row.try_get("statement_at")?;
+    let decision_due_on = (status == ViolationStatus::PendingApproval)
+        .then_some(statement_due_on)
+        .flatten()
+        .map(|due| deadlines::decision_due_on(due, statement_at.map(deadlines::riyadh_day)));
     Ok(Violation {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
@@ -938,6 +949,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         objection_id: row.try_get("objection_id")?,
         objection_status,
         effective_amount: Money::from_halalas(effective),
+        decision_due_on: decision_due_on.map(CivilDate::from_naive),
     })
 }
 

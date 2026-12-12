@@ -11518,12 +11518,22 @@ components:
         - objection_id
         - objection_status
         - effective_amount
+        - decision_due_on
       properties:
         acknowledged_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
           description: When the employee confirmed he read the decision.
+        decision_due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: |-
+            PENDING_APPROVAL: the last day the penalty may be imposed (Labour Law Art. 69, R-DP-04: 30 days
+            after the investigation ends = the later of the statement day and `statement_due_on`). Approving
+            later is refused (409 DECISION_TOO_LATE); rejecting stays possible. `null` otherwise and for
+            violations recorded before T-0142.
         effective_amount:
           $ref: "#/components/schemas/Money"
           description: |-
@@ -12021,7 +12031,16 @@ components:
         - at
         - outcome
         - text
+        - actor_membership_id
       properties:
+        actor_membership_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            Who did it (a membership of this company); `null` for the system (notices, the daily scan) and
+            for DECIDED (the deciders are in the approvals request history).
         at:
           $ref: "#/components/schemas/Timestamp"
         kind:

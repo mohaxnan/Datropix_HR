@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Clock, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,8 @@ pub const STATEMENT_SUBMITTED: Action = Action::new("discipline.violation.statem
 pub const DECISION_ACKNOWLEDGED: Action = Action::new("discipline.violation.acknowledge");
 /// Detail code (field `request_id`, 409): the employee's statement window is still open.
 pub const STATEMENT_WINDOW_OPEN: &str = "STATEMENT_WINDOW_OPEN";
+/// Detail code (field `request_id`, 409): approving after the Art. 69 time limit (`decision_due_on`).
+pub const DECISION_TOO_LATE: &str = "DECISION_TOO_LATE";
 const MAX_TEXT: usize = 4000;
 
 /// The employee's written statement on a recorded violation.
@@ -77,6 +79,10 @@ pub struct ViolationEvent {
     /// company's answer.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub text: Option<String>,
+    /// Who did it (a membership of this company); `null` for the system (notices, the daily scan) and
+    /// for DECIDED (the deciders are in the approvals request history).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub actor_membership_id: Option<Uuid>,
 }
 
 /// The case of one violation, oldest event first.
@@ -362,20 +368,39 @@ fn event(kind: ViolationEventKind, at: Timestamp) -> ViolationEvent {
         at,
         outcome: None,
         text: None,
+        actor_membership_id: None,
+    }
+}
+
+fn by(actor: Option<Uuid>, event: ViolationEvent) -> ViolationEvent {
+    ViolationEvent {
+        actor_membership_id: actor,
+        ..event
     }
 }
 
 /// The events of one violation, from its rows (no investigation notes, ever).
 async fn build(tx: &mut TenantTx, v: &Violation) -> Result<ViolationTimeline, AppError> {
-    let mut events = vec![event(ViolationEventKind::Recorded, v.created_at)];
+    let recorder = objections::recorder_of(tx, v.id).await?;
+    let employee = people::directory::memberships_of(tx, &[v.employee_id])
+        .await?
+        .get(&v.employee_id)
+        .copied();
+    let mut events = vec![by(
+        recorder,
+        event(ViolationEventKind::Recorded, v.created_at),
+    )];
     if v.statement_due_on.is_some() {
         events.push(event(ViolationEventKind::ChargeNotified, v.created_at));
     }
     if let Some(at) = v.statement_submitted_at {
-        events.push(ViolationEvent {
-            text: v.statement.clone(),
-            ..event(ViolationEventKind::StatementSubmitted, at)
-        });
+        events.push(by(
+            employee,
+            ViolationEvent {
+                text: v.statement.clone(),
+                ..event(ViolationEventKind::StatementSubmitted, at)
+            },
+        ));
     }
     if let Some(at) = v.decided_at {
         events.push(ViolationEvent {
@@ -390,26 +415,35 @@ async fn build(tx: &mut TenantTx, v: &Violation) -> Result<ViolationTimeline, Ap
         ));
     }
     if let Some(at) = v.acknowledged_at {
-        events.push(event(ViolationEventKind::Acknowledged, at));
+        events.push(by(employee, event(ViolationEventKind::Acknowledged, at)));
     }
     let objection = objections::of_violation(tx, v.id).await?;
     if let Some(o) = &objection {
-        events.push(ViolationEvent {
-            text: Some(o.text.clone()),
-            ..event(ViolationEventKind::ObjectionSubmitted, o.submitted_at)
-        });
+        events.push(by(
+            Some(o.filed_by),
+            ViolationEvent {
+                text: Some(o.text.clone()),
+                ..event(ViolationEventKind::ObjectionSubmitted, o.submitted_at)
+            },
+        ));
         if let Some(at) = o.withdrawn_at {
-            events.push(event(ViolationEventKind::ObjectionWithdrawn, at));
+            events.push(by(
+                Some(o.filed_by),
+                event(ViolationEventKind::ObjectionWithdrawn, at),
+            ));
         }
         if let Some(at) = o.unanswered_at {
             events.push(event(ViolationEventKind::ObjectionUnanswered, at));
         }
         if let Some(at) = o.decided_at {
-            events.push(ViolationEvent {
-                outcome: Some(o.status.db_value().to_owned()),
-                text: o.decision_reason.clone(),
-                ..event(ViolationEventKind::ObjectionAnswered, at)
-            });
+            events.push(by(
+                o.decided_by,
+                ViolationEvent {
+                    outcome: Some(o.status.db_value().to_owned()),
+                    text: o.decision_reason.clone(),
+                    ..event(ViolationEventKind::ObjectionAnswered, at)
+                },
+            ));
         }
     }
     // Oldest first; same instant: the case order of the kinds.
@@ -452,8 +486,8 @@ impl approvals::DecideGuard for StatementWindowGuard {
             ) else {
                 return Ok(());
             };
-            let row: Option<(Option<NaiveDate>, bool)> = sqlx::query_as(
-                "SELECT v.statement_due_on, (r.statement_at IS NOT NULL) FROM discipline_violations v \
+            let row: Option<(Option<NaiveDate>, Option<DateTime<Utc>>)> = sqlx::query_as(
+                "SELECT v.statement_due_on, r.statement_at FROM discipline_violations v \
                  LEFT JOIN discipline_violation_responses r ON r.tenant_id = v.tenant_id AND r.violation_id = v.id \
                  WHERE v.tenant_id = $1 AND v.id = $2",
             )
@@ -463,14 +497,34 @@ impl approvals::DecideGuard for StatementWindowGuard {
             .await
             .map_err(query_failed("read statement window"))?;
             let today = approvals::saudi_date(self.clock.now());
-            match row {
-                Some((Some(due), false)) if today <= due => Err(AppError {
-                    code: kernel::ErrorCode::Conflict,
-                    message: "The employee's statement window is still open.".to_owned(),
-                    details: vec![field_error("request_id", STATEMENT_WINDOW_OPEN)],
-                }),
-                _ => Ok(()),
+            let Some((Some(due), statement_at)) = row else {
+                return Ok(());
+            };
+            if statement_at.is_none() && today <= due {
+                return Err(refuse(
+                    "The employee's statement window is still open.",
+                    STATEMENT_WINDOW_OPEN,
+                ));
             }
+            let last = crate::deadlines::decision_due_on(
+                due,
+                statement_at.map(crate::deadlines::riyadh_day),
+            );
+            if today > last {
+                return Err(refuse(
+                    "The time limit to impose this penalty has passed (Labour Law Art. 69).",
+                    DECISION_TOO_LATE,
+                ));
+            }
+            Ok(())
         })
+    }
+}
+
+fn refuse(message: &str, code: &str) -> AppError {
+    AppError {
+        code: kernel::ErrorCode::Conflict,
+        message: message.to_owned(),
+        details: vec![field_error("request_id", code)],
     }
 }

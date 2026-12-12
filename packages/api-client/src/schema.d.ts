@@ -5990,6 +5990,13 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             daily_wage: components["schemas"]["Money"];
             decided_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description PENDING_APPROVAL: the last day the penalty may be imposed (Labour Law Art. 69, R-DP-04: 30 days
+             *     after the investigation ends = the later of the statement day and `statement_due_on`). Approving
+             *     later is refused (409 DECISION_TOO_LATE); rejecting stays possible. `null` otherwise and for
+             *     violations recorded before T-0142.
+             */
+            decision_due_on: components["schemas"]["CivilDate"] | null;
             /** @description `YYYY-MM`: the first payroll month the approved money penalty may be deducted in. */
             deduct_month: string | null;
             /**
@@ -6058,6 +6065,12 @@ export interface components {
             warnings: string[];
         };
         ViolationEvent: {
+            /**
+             * Format: uuid
+             * @description Who did it (a membership of this company); `null` for the system (notices, the daily scan) and
+             *     for DECIDED (the deciders are in the approvals request history).
+             */
+            actor_membership_id: string | null;
             at: components["schemas"]["Timestamp"];
             kind: components["schemas"]["ViolationEventKind"];
             /** @description DECIDED: APPROVED / REJECTED / CANCELLED; OBJECTION_ANSWERED: ACCEPTED / AMENDED / REJECTED. */

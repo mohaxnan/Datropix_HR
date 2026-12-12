@@ -140,6 +140,12 @@ pub struct Objection {
     pub refund_due: Money,
     /// Refunded by locked payroll runs.
     pub refunded_amount: Money,
+    /// Who filed it (the employee's membership); internal, for the timeline.
+    #[serde(skip)]
+    pub(crate) filed_by: Uuid,
+    /// Who decided it; internal, for the timeline.
+    #[serde(skip)]
+    pub(crate) decided_by: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -185,7 +191,8 @@ macro_rules! objection_select {
     () => {
         "SELECT o.id, o.violation_id, o.employee_id, o.status, o.text, o.submitted_at, o.objection_deadline, \
          o.answer_due_on, o.unanswered_at, o.withdrawn_at, o.decided_at, o.decision_reason, o.outcome_amount, \
-         o.refunded_total, v.deduction_amount, v.deducted_total, v.deducted_at \
+         o.refunded_total, v.deduction_amount, v.deducted_total, v.deducted_at, o.filed_by_membership_id, \
+         o.decided_by_membership_id \
          FROM discipline_objections o \
          JOIN discipline_violations v ON v.tenant_id = o.tenant_id AND v.id = o.violation_id"
     };
@@ -242,6 +249,8 @@ fn to_objection(row: &sqlx::postgres::PgRow, today: NaiveDate) -> Result<Objecti
             .map(Money::from_halalas),
         refund_due: Money::from_halalas(refund_due),
         refunded_amount: Money::from_halalas(refunded),
+        filed_by: row.try_get("filed_by_membership_id")?,
+        decided_by: row.try_get("decided_by_membership_id")?,
     })
 }
 
@@ -310,7 +319,7 @@ async fn deciders(
 
 /// Who recorded violation `id`: `recorded_by_membership_id`, else (rows recorded before T-0142)
 /// the requester of its approvals request.
-async fn recorder_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, AppError> {
+pub(crate) async fn recorder_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, AppError> {
     let row: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
         "SELECT recorded_by_membership_id, approval_request_id FROM discipline_violations \
          WHERE tenant_id = $1 AND id = $2",

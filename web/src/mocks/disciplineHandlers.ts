@@ -136,6 +136,8 @@ function record(db: DisciplineDb, input: ViolationInput): Violation {
     objection_id: null,
     objection_status: null,
     effective_amount: proposal.deduction_amount,
+    // Art. 69: imposed at most 30 days after the investigation ends (backend T-0142).
+    decision_due_on: addDays(addDays(db.today, STATEMENT_WINDOW_DAYS), 30),
   };
   db.violations.push(violation);
   db.events.set(violation.id, [event('RECORDED', violation.created_at), event('CHARGE_NOTIFIED', violation.created_at)]);
@@ -143,7 +145,7 @@ function record(db: DisciplineDb, input: ViolationInput): Violation {
 }
 
 function event(kind: ViolationEventKind, at: string, outcome: string | null = null, text: string | null = null): ViolationEvent {
-  return { kind, at, outcome, text };
+  return { kind, at, outcome, text, actor_membership_id: null };
 }
 
 function addEvent(db: DisciplineDb, id: string, item: ViolationEvent): void {
@@ -261,7 +263,7 @@ export function createDisciplineDb({
 /** One violation as the employee sees it (T-0131 / T-0142): no investigation notes, warnings or HR links. */
 export function toMyViolation(v: Violation): MyViolation {
   const mine: Record<string, unknown> = { ...v };
-  for (const hrOnly of ['investigation_notes', 'warnings', 'approval_request_id', 'payroll_run_id']) delete mine[hrOnly];
+  for (const hrOnly of ['investigation_notes', 'warnings', 'approval_request_id', 'payroll_run_id', 'decision_due_on']) delete mine[hrOnly];
   return mine as unknown as MyViolation;
 }
 
