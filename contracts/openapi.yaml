@@ -129,6 +129,15 @@ tags:
       Employee self-service (T-0126): the employee home summary in one call, own payslips of locked payroll runs
       (JSON + PDF in Arabic or English) and own violations. Only ever the caller's own employee record (resolved
       from the session, never from the request).
+  - name: reports
+    description: >-
+      Reports (T-0129) for the people in your scope, each as JSON and as an Excel workbook (`…/xlsx`: Arabic headers,
+      right-to-left sheets, number and date cells, text never a formula; every export audited as
+      `reports.report.export`): headcount, attendance summary, leave balances and usage, payroll summary of a run,
+      expiring documents and contracts, end-of-service liability, outstanding loans, discipline summary. Each report has
+      its own permission `reports.<report>.read`; payroll, EOS, loans and discipline also need the module's read
+      permission and show only employees covered by both. Never identity numbers, IBAN, birth date or mobile. Money in
+      integer halalas.
 paths:
   /health:
     get:
@@ -4963,6 +4972,710 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MyViolationPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports:
+    get:
+      tags:
+        - reports
+      operationId: listReports
+      responses:
+        "200":
+          description: The reports you may open (the report menu); 403 when you may open none.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportCatalog"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/attendance:
+    get:
+      tags:
+        - reports
+      operationId: getAttendanceReport
+      parameters:
+        - name: from
+          in: query
+          description: Start of the period (`YYYY-MM-DD`); see the operation for the default.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: End of the period; see the operation for the default and the longest period.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Per employee: late days / minutes, absent days, worked minutes, leave and missing punches of the period (default: the month of yesterday up to yesterday; at most 62 days), computed up to yesterday. Needs reports.attendance.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceReport"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/attendance/xlsx:
+    get:
+      tags:
+        - reports
+      operationId: exportAttendanceReport
+      parameters:
+        - name: from
+          in: query
+          description: Start of the period (`YYYY-MM-DD`); see the operation for the default.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: End of the period; see the operation for the default and the longest period.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The attendance report as an Excel workbook (attachment, not cached). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/discipline:
+    get:
+      tags:
+        - reports
+      operationId: getDisciplineReport
+      parameters:
+        - name: from
+          in: query
+          description: Start of the period (`YYYY-MM-DD`); see the operation for the default.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: End of the period; see the operation for the default and the longest period.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Violations that occurred in the period (default 1 January up to today; at most 366 days) by status, penalty and type, and per employee, with the approved money penalties; never the investigation text. Needs reports.discipline.read AND discipline.violation.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisciplineReport"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/discipline/xlsx:
+    get:
+      tags:
+        - reports
+      operationId: exportDisciplineReport
+      parameters:
+        - name: from
+          in: query
+          description: Start of the period (`YYYY-MM-DD`); see the operation for the default.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: End of the period; see the operation for the default and the longest period.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The discipline report as an Excel workbook (attachment, not cached). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/eos-liability:
+    get:
+      tags:
+        - reports
+      operationId: getEosLiabilityReport
+      parameters:
+        - name: as_of
+          in: query
+          description: The liability is computed as if the employment ended on this day (`YYYY-MM-DD`); default today.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Per employee employed on `as_of`: the Art. 84 award (as if the employer ended the contract that day) and the unused annual leave encashment, with the settlement calculation; loans and custody not deducted. Needs reports.eos.read AND eos.settlement.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EosLiabilityReport"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/eos-liability/xlsx:
+    get:
+      tags:
+        - reports
+      operationId: exportEosLiabilityReport
+      parameters:
+        - name: as_of
+          in: query
+          description: The liability is computed as if the employment ended on this day (`YYYY-MM-DD`); default today.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The EOS liability report as an Excel workbook (attachment, not cached). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/expiring-documents:
+    get:
+      tags:
+        - reports
+      operationId: getExpiringDocumentsReport
+      parameters:
+        - name: within_days
+          in: query
+          description: Days ahead, 1–365 (default 90). Expired documents are always included.
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Identity documents expiring within the window or expired, and contract / probation ends (up to a year back), of active employees; never a document number. Needs reports.documents.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpiringDocumentsReport"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/expiring-documents/xlsx:
+    get:
+      tags:
+        - reports
+      operationId: exportExpiringDocumentsReport
+      parameters:
+        - name: within_days
+          in: query
+          description: Days ahead, 1–365 (default 90). Expired documents are always included.
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The expiring documents report as an Excel workbook (attachment, not cached). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/headcount:
+    get:
+      tags:
+        - reports
+      operationId: getHeadcountReport
+      parameters:
+        - name: as_of
+          in: query
+          description: Count the employees employed on this day (`YYYY-MM-DD`); default today (Saudi time).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: from
+          in: query
+          description: Start of the hires / leavers period; default the first day of the month 11 months before `as_of`.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: End of the period (at most 731 days after `from`); default `as_of`.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Employees on `as_of` by legal entity, department, position, nationality group and gender; monthly hires and leavers; the Saudi share (a plain share, not a Nitaqat figure). Needs reports.headcount.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HeadcountReport"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/headcount/xlsx:
+    get:
+      tags:
+        - reports
+      operationId: exportHeadcountReport
+      parameters:
+        - name: as_of
+          in: query
+          description: Count the employees employed on this day (`YYYY-MM-DD`); default today (Saudi time).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: from
+          in: query
+          description: Start of the hires / leavers period; default the first day of the month 11 months before `as_of`.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: End of the period (at most 731 days after `from`); default `as_of`.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The headcount report as an Excel workbook (attachment, not cached). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/leave:
+    get:
+      tags:
+        - reports
+      operationId: getLeaveReport
+      parameters:
+        - name: as_of
+          in: query
+          description: The balances are computed for this day (`YYYY-MM-DD`); default today (Saudi time).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: from
+          in: query
+          description: Start of the usage period; default 1 January of the `as_of` year.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: End of the usage period (at most 366 days); default `as_of`.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Per employee and leave type with a balance: the balance on `as_of` and the days of approved requests starting in the period. Needs reports.leave.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveReport"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/leave/xlsx:
+    get:
+      tags:
+        - reports
+      operationId: exportLeaveReport
+      parameters:
+        - name: as_of
+          in: query
+          description: The balances are computed for this day (`YYYY-MM-DD`); default today (Saudi time).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: from
+          in: query
+          description: Start of the usage period; default 1 January of the `as_of` year.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: End of the usage period (at most 366 days); default `as_of`.
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The leave report as an Excel workbook (attachment, not cached). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/loans:
+    get:
+      tags:
+        - reports
+      operationId: getLoansReport
+      parameters:
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Every ACTIVE loan and salary advance with what is repaid and still open. Needs reports.loans.read AND loans.loan.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoansReport"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/loans/xlsx:
+    get:
+      tags:
+        - reports
+      operationId: exportLoansReport
+      parameters:
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The loans report as an Excel workbook (attachment, not cached). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/payroll:
+    get:
+      tags:
+        - reports
+      operationId: getPayrollReport
+      parameters:
+        - name: run_id
+          in: query
+          description: The payroll run (its legal entity and month).
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "A run's stored payslips summed: totals, by pay component, GOSI shares, by department and per employee. Needs reports.payroll.read AND payroll.run.read; only payslips of employees in both scopes count. 404 unknown run."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollReport"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/reports/payroll/xlsx:
+    get:
+      tags:
+        - reports
+      operationId: exportPayrollReport
+      parameters:
+        - name: run_id
+          in: query
+          description: The payroll run (its legal entity and month).
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          description: "A department: the org unit and every unit below it."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The payroll report as an Excel workbook (attachment, not cached; no IBAN or identity number). Audited.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
         default:
           description: Any error, in the standard error format.
           content:
@@ -11206,3 +11919,775 @@ components:
           items:
             $ref: "#/components/schemas/Letter"
           description: The latest letters (at most 5), newest first.
+    # --- reports (T-0129) ------------------------------------------------------------------
+    AttendanceReport:
+      type: object
+      required:
+        - from
+        - to
+        - computed_to
+        - items
+        - totals
+      properties:
+        computed_to:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: The last computed day (at most yesterday); null when nothing of the period has passed.
+            - type: "null"
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttendanceRow"
+          description: Employees employed in the period, by employee code.
+        to:
+          $ref: "#/components/schemas/CivilDate"
+        totals:
+          $ref: "#/components/schemas/AttendanceTotals"
+          description: The sum of every row.
+    AttendanceRow:
+      type: object
+      required:
+        - employee
+        - totals
+      properties:
+        employee:
+          $ref: "#/components/schemas/ReportEmployee"
+        totals:
+          $ref: "#/components/schemas/AttendanceTotals"
+    ComponentTotal:
+      type: object
+      description: One pay component (payslip line code) over the payslips counted.
+      required:
+        - code
+        - kind
+        - amount
+        - employee_count
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+        code:
+          type: string
+        employee_count:
+          type: integer
+          format: int64
+          description: Payslips with this line.
+        kind:
+          $ref: "#/components/schemas/LineKind"
+    ContractRow:
+      type: object
+      required:
+        - employee
+        - contract_id
+        - kind
+        - date
+        - days_left
+      properties:
+        contract_id:
+          type: string
+          format: uuid
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        days_left:
+          type: integer
+          format: int32
+          description: Negative = already passed.
+        employee:
+          $ref: "#/components/schemas/ReportEmployee"
+        kind:
+          $ref: "#/components/schemas/ContractDateKind"
+    DisciplineReport:
+      type: object
+      required:
+        - from
+        - to
+        - total
+        - approved_deductions
+        - by_status
+        - by_penalty_kind
+        - by_violation_type
+        - items
+      properties:
+        approved_deductions:
+          $ref: "#/components/schemas/Money"
+        by_penalty_kind:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupCount"
+          description: Key = the penalty kind.
+        by_status:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupCount"
+          description: Key = PENDING_APPROVAL / APPROVED / REJECTED / CANCELLED.
+        by_violation_type:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViolationTypeTotal"
+          description: Most frequent first.
+        from:
+          $ref: "#/components/schemas/CivilDate"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DisciplineRow"
+          description: Employees with at least one violation, by employee code.
+        to:
+          $ref: "#/components/schemas/CivilDate"
+        total:
+          type: integer
+          format: int64
+    DisciplineRow:
+      type: object
+      required:
+        - employee
+        - violations
+        - approved
+        - pending
+        - approved_deductions
+      properties:
+        approved:
+          type: integer
+          format: int64
+        approved_deductions:
+          $ref: "#/components/schemas/Money"
+        employee:
+          $ref: "#/components/schemas/ReportEmployee"
+        pending:
+          type: integer
+          format: int64
+        violations:
+          type: integer
+          format: int64
+    DocumentRow:
+      type: object
+      required:
+        - employee
+        - document_id
+        - document_type
+        - expiry_date
+        - days_left
+      properties:
+        days_left:
+          type: integer
+          format: int32
+          description: Negative = already expired.
+        document_id:
+          type: string
+          format: uuid
+        document_type:
+          $ref: "#/components/schemas/DocumentType"
+        employee:
+          $ref: "#/components/schemas/ReportEmployee"
+        expiry_date:
+          $ref: "#/components/schemas/RecordedDate"
+    EosLiabilityReport:
+      type: object
+      required:
+        - as_of
+        - rules_effective_from
+        - rules_need_verification
+        - award_total
+        - leave_encashment_total
+        - total
+        - items
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+        award_total:
+          $ref: "#/components/schemas/Money"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EosLiabilityRow"
+          description: By employee code.
+        leave_encashment_total:
+          $ref: "#/components/schemas/Money"
+        rules_effective_from:
+          $ref: "#/components/schemas/CivilDate"
+          description: The EOS rules version used.
+        rules_need_verification:
+          type: boolean
+          description: The rules are seeded values not yet verified against the law.
+        total:
+          $ref: "#/components/schemas/Money"
+    EosLiabilityRow:
+      type: object
+      required:
+        - employee
+        - hire_date
+        - service_days
+        - service
+        - wage_base
+        - award
+        - leave_days_x100
+        - leave_encashment
+        - total
+        - warnings
+      properties:
+        award:
+          $ref: "#/components/schemas/Money"
+          description: The Art. 84 award.
+        employee:
+          $ref: "#/components/schemas/ReportEmployee"
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+        leave_days_x100:
+          type: integer
+          format: int64
+          description: Unused annual leave, hundredths of a day.
+        leave_encashment:
+          $ref: "#/components/schemas/Money"
+        service:
+          $ref: "#/components/schemas/ServicePeriod"
+        service_days:
+          type: integer
+          format: int64
+        total:
+          $ref: "#/components/schemas/Money"
+          description: award + leave encashment.
+        wage_base:
+          $ref: "#/components/schemas/Money"
+          description: The monthly wage the award is based on.
+        warnings:
+          type: array
+          items:
+            type: string
+          description: NO_CONTRACT (wage 0), NO_ANNUAL_LEAVE_TYPE.
+    ExpiringDocumentsReport:
+      type: object
+      required:
+        - as_of
+        - within_days
+        - expired_count
+        - documents
+        - contracts
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+        contracts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractRow"
+          description: Soonest first.
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocumentRow"
+          description: Soonest first.
+        expired_count:
+          type: integer
+          format: int64
+        within_days:
+          type: integer
+          format: int32
+          minimum: 0
+    GroupCount:
+      type: object
+      description: |-
+        A count per group (department, position, gender, …). `key` is the group's id or code; null =
+        employees without one (e.g. no department).
+      required:
+        - key
+        - name_ar
+        - name_en
+        - count
+      properties:
+        count:
+          type: integer
+          format: int64
+        key:
+          type:
+            - string
+            - "null"
+        name_ar:
+          type:
+            - string
+            - "null"
+        name_en:
+          type:
+            - string
+            - "null"
+    HeadcountReport:
+      type: object
+      required:
+        - as_of
+        - from
+        - to
+        - total
+        - saudi_count
+        - non_saudi_count
+        - saudi_share_bp
+        - by_legal_entity
+        - by_org_unit
+        - by_position
+        - by_nationality_group
+        - by_gender
+        - movement
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+          description: The counts are of employees employed on this day.
+        by_gender:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupCount"
+          description: Key = MALE / FEMALE.
+        by_legal_entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupCount"
+        by_nationality_group:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupCount"
+          description: Key = SAUDI / NON_SAUDI.
+        by_org_unit:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupCount"
+          description: Key = org unit id; null = no department.
+        by_position:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupCount"
+          description: Key = position id; null = no position.
+        from:
+          $ref: "#/components/schemas/CivilDate"
+          description: The movement period.
+        movement:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonthMovement"
+          description: One row per month of the period, oldest first.
+        non_saudi_count:
+          type: integer
+          format: int64
+        saudi_count:
+          type: integer
+          format: int64
+        saudi_share_bp:
+          type: integer
+          format: int64
+          description: |-
+            Saudi nationals ÷ total in basis points (10000 = 100 %), rounded; 0 when total is 0. A plain
+            share of the employees counted here, not an official Saudization (Nitaqat) figure.
+        to:
+          $ref: "#/components/schemas/CivilDate"
+        total:
+          type: integer
+          format: int64
+    LeaveReport:
+      type: object
+      required:
+        - as_of
+        - from
+        - to
+        - items
+        - by_type
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+          description: The balances are on this day.
+        by_type:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveTypeTotal"
+        from:
+          $ref: "#/components/schemas/CivilDate"
+          description: The usage period.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveRow"
+          description: By employee code, then leave type code.
+        to:
+          $ref: "#/components/schemas/CivilDate"
+    LeaveRow:
+      type: object
+      required:
+        - employee
+        - leave_type_code
+        - leave_type_name_ar
+        - leave_type_name_en
+        - balance_rule
+        - entitled_x100
+        - adjustment_x100
+        - used_x100
+        - pending_x100
+        - forfeited_x100
+        - available_x100
+        - taken_in_period_days
+      properties:
+        adjustment_x100:
+          type: integer
+          format: int64
+        available_x100:
+          type: integer
+          format: int64
+        balance_rule:
+          $ref: "#/components/schemas/BalanceRule"
+        employee:
+          $ref: "#/components/schemas/ReportEmployee"
+        entitled_x100:
+          type: integer
+          format: int64
+          description: Hundredths of a day, as in the balance API.
+        forfeited_x100:
+          type: integer
+          format: int64
+        leave_type_code:
+          type: string
+        leave_type_name_ar:
+          type: string
+        leave_type_name_en:
+          type: string
+        pending_x100:
+          type: integer
+          format: int64
+        taken_in_period_days:
+          type: integer
+          format: int64
+          description: Days of APPROVED requests of this type that start in the period.
+        used_x100:
+          type: integer
+          format: int64
+    LeaveTypeTotal:
+      type: object
+      description: "Per leave type: the sums over the employees."
+      required:
+        - leave_type_code
+        - name_ar
+        - name_en
+        - employee_count
+        - available_x100
+        - taken_in_period_days
+      properties:
+        available_x100:
+          type: integer
+          format: int64
+        employee_count:
+          type: integer
+          format: int64
+        leave_type_code:
+          type: string
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        taken_in_period_days:
+          type: integer
+          format: int64
+    LoanKindTotal:
+      type: object
+      required:
+        - kind
+        - loan_count
+        - principal
+        - outstanding
+      properties:
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+        loan_count:
+          type: integer
+          format: int64
+        outstanding:
+          $ref: "#/components/schemas/Money"
+        principal:
+          $ref: "#/components/schemas/Money"
+    LoanRow:
+      type: object
+      required:
+        - employee
+        - loan_id
+        - kind
+        - principal
+        - installment_count
+        - repaid
+        - outstanding
+        - open_installments
+        - next_due_month
+      properties:
+        employee:
+          $ref: "#/components/schemas/ReportEmployee"
+        installment_count:
+          type: integer
+          format: int32
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+        loan_id:
+          type: string
+          format: uuid
+        next_due_month:
+          type:
+            - string
+            - "null"
+          description: "`YYYY-MM` of the next scheduled installment."
+        open_installments:
+          type: integer
+          format: int32
+        outstanding:
+          $ref: "#/components/schemas/Money"
+        principal:
+          $ref: "#/components/schemas/Money"
+        repaid:
+          $ref: "#/components/schemas/Money"
+          description: Deducted by payroll or settled.
+    LoansReport:
+      type: object
+      required:
+        - as_of
+        - loan_count
+        - employee_count
+        - outstanding_total
+        - by_kind
+        - items
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+          description: The state is the current one (today).
+        by_kind:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanKindTotal"
+        employee_count:
+          type: integer
+          format: int64
+          description: Employees with at least one active loan.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanRow"
+          description: By employee code.
+        loan_count:
+          type: integer
+          format: int64
+        outstanding_total:
+          $ref: "#/components/schemas/Money"
+    MonthMovement:
+      type: object
+      description: Hires and leavers of one month (inside the period).
+      required:
+        - month
+        - hires
+        - leavers
+        - headcount_end
+      properties:
+        headcount_end:
+          type: integer
+          format: int64
+          description: Employed on the last day of the month (or the period's last day).
+        hires:
+          type: integer
+          format: int64
+          description: Hire date in the month.
+        leavers:
+          type: integer
+          format: int64
+          description: Last working day (end date) in the month.
+        month:
+          type: string
+          description: "`YYYY-MM`."
+    PayrollAmounts:
+      type: object
+      required:
+        - employee_count
+        - gross
+        - deductions
+        - net
+        - gosi_employee
+        - gosi_employer
+      properties:
+        deductions:
+          $ref: "#/components/schemas/Money"
+        employee_count:
+          type: integer
+          format: int64
+        gosi_employee:
+          $ref: "#/components/schemas/Money"
+          description: GOSI employee share (part of the deductions).
+        gosi_employer:
+          $ref: "#/components/schemas/Money"
+          description: GOSI employer share (paid on top, not part of gross or net).
+        gross:
+          $ref: "#/components/schemas/Money"
+        net:
+          $ref: "#/components/schemas/Money"
+    PayrollDepartmentTotal:
+      type: object
+      required:
+        - org_unit_id
+        - name_ar
+        - name_en
+        - amounts
+      properties:
+        amounts:
+          $ref: "#/components/schemas/PayrollAmounts"
+        name_ar:
+          type:
+            - string
+            - "null"
+        name_en:
+          type:
+            - string
+            - "null"
+        org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Null: employees without a department."
+    PayrollReport:
+      type: object
+      required:
+        - run_id
+        - month
+        - status
+        - legal_entity_id
+        - legal_entity_name_ar
+        - legal_entity_name_en
+        - totals
+        - by_component
+        - by_org_unit
+        - items
+      properties:
+        by_component:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentTotal"
+          description: Largest amount first.
+        by_org_unit:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollDepartmentTotal"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollRow"
+          description: By employee code.
+        legal_entity_id:
+          type: string
+          format: uuid
+        legal_entity_name_ar:
+          type: string
+        legal_entity_name_en:
+          type: string
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        totals:
+          $ref: "#/components/schemas/PayrollAmounts"
+          description: The payslips counted (in scope and in the department filter).
+    PayrollRow:
+      type: object
+      required:
+        - employee
+        - gross
+        - deductions
+        - net
+        - gosi_employee
+        - gosi_employer
+      properties:
+        deductions:
+          $ref: "#/components/schemas/Money"
+        employee:
+          $ref: "#/components/schemas/ReportEmployee"
+        gosi_employee:
+          $ref: "#/components/schemas/Money"
+        gosi_employer:
+          $ref: "#/components/schemas/Money"
+        gross:
+          $ref: "#/components/schemas/Money"
+        net:
+          $ref: "#/components/schemas/Money"
+    ReportCatalog:
+      type: object
+      description: The reports the caller may open (the report menu).
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportCode"
+    ReportCode:
+      type: string
+      description: The reports, as stable English codes.
+      enum:
+        - HEADCOUNT
+        - ATTENDANCE
+        - LEAVE
+        - PAYROLL
+        - EXPIRING_DOCUMENTS
+        - EOS_LIABILITY
+        - LOANS
+        - DISCIPLINE
+    ReportEmployee:
+      type: object
+      description: An employee as a report row shows him (never an identity number).
+      required:
+        - id
+        - employee_code
+        - full_name_ar
+        - full_name_en
+        - org_unit_id
+        - org_unit_name_ar
+        - org_unit_name_en
+      properties:
+        employee_code:
+          type: string
+        full_name_ar:
+          type: string
+        full_name_en:
+          type: string
+        id:
+          type: string
+          format: uuid
+        org_unit_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        org_unit_name_ar:
+          type:
+            - string
+            - "null"
+        org_unit_name_en:
+          type:
+            - string
+            - "null"
+    ViolationTypeTotal:
+      type: object
+      required:
+        - violation_code
+        - name_ar
+        - name_en
+        - count
+        - approved_deductions
+      properties:
+        approved_deductions:
+          $ref: "#/components/schemas/Money"
+          description: Money penalties of APPROVED violations.
+        count:
+          type: integer
+          format: int64
+        name_ar:
+          type:
+            - string
+            - "null"
+        name_en:
+          type:
+            - string
+            - "null"
+        violation_code:
+          type: string
+    XlsxWorkbook:
+      type: string
+      format: binary
+      description: "An Excel workbook (.xlsx): Arabic headers, right-to-left sheets, number and date cells."

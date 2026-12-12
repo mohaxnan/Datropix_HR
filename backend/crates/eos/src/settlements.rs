@@ -388,7 +388,7 @@ pub fn service_period(from: NaiveDate, to: NaiveDate) -> ServicePeriod {
 
 /// The rules version in force on `on` (the latest version starting on or before it; the oldest
 /// version when every version starts later).
-async fn rules_on(
+pub(crate) async fn rules_on(
     tx: &mut TenantTx,
     on: NaiveDate,
 ) -> Result<(NaiveDate, EosRules, bool), AppError> {

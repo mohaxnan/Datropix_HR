@@ -24,6 +24,7 @@ members = [
     "crates/letters",
     "crates/today",
     "crates/selfservice",
+    "crates/reports",
     "bins/api",
     "bins/worker",
     "bins/bootstrap-migrate",
@@ -60,6 +61,7 @@ documents = { path = "crates/documents" }
 letters = { path = "crates/letters" }
 today = { path = "crates/today" }
 selfservice = { path = "crates/selfservice" }
+reports = { path = "crates/reports" }
 
 # HTTP
 # default-features = false drops `tracing` and `tower-log`: axum's built-in rejection events
@@ -88,6 +90,9 @@ thiserror = "2.0.21"
 croner = { version = "5.0.2", default-features = false, features = ["std", "chrono"] }
 # Biometric punch export files (T-0120). MIT OR Unlicense; the de-facto Rust CSV reader.
 csv = "1.3"
+# Excel (.xlsx) report exports (T-0129). MIT OR Apache-2.0; writes real number / date cells and
+# right-to-left sheets; text is always written as a string cell (never a formula).
+rust_xlsxwriter = { version = "0.105.0", default-features = false }
 
 # Database (T-0009 decision: sqlx, not SeaORM — explicit SQL + explicit transactions, ADR-0002).
 # Runtime query API + embedded migrations; no compile-time `query!` macros yet (would need a live
