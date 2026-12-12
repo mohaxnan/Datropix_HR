@@ -20,7 +20,8 @@
     "./letters": "./src/letters.ts",
     "./notifications": "./src/notifications.ts",
     "./me": "./src/me.ts",
-    "./reports": "./src/reports.ts"
+    "./reports": "./src/reports.ts",
+    "./roles": "./src/roles.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

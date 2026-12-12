@@ -14,7 +14,8 @@
       "group": "خدماتي",
       "home": "صفحتي",
       "payslips": "قسائم راتبي",
-      "violations": "مخالفاتي"
+      "violations": "مخالفاتي",
+      "access": "صلاحياتي"
     },
     "people": {
       "group": "الموظفون",
@@ -63,7 +64,8 @@
       "audit": "سجل التدقيق",
       "violations": "لائحة الجزاءات",
       "letterTemplates": "نماذج الخطابات",
-      "alerts": "إعدادات التنبيهات"
+      "alerts": "إعدادات التنبيهات",
+      "roles": "الأدوار والصلاحيات"
     }
   },
   "notifications": {
