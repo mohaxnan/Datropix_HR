@@ -1,0 +1,103 @@
+{
+  "page": {
+    "title": "Notifications",
+    "subtitle": "Requests, documents and alerts that concern you. Unread first.",
+    "filterLabel": "Show notifications",
+    "all": "All",
+    "unread": "Unread",
+    "markAllRead": "Mark all as read",
+    "allMarked": "All notifications are marked as read.",
+    "emptyTitle": "No notifications",
+    "empty": "Requests waiting for you, documents about to expire and more will show up here.",
+    "emptyUnreadTitle": "No unread notifications",
+    "emptyUnread": "You have read all your notifications.",
+    "loadMore": "Show more",
+    "loadingMore": "Loading…",
+    "listLabel": "Notification list"
+  },
+  "item": {
+    "markRead": "Mark as read",
+    "marked": "Notification marked as read.",
+    "unreadMark": "Unread",
+    "open": "Open"
+  },
+  "dropdown": {
+    "title": "Latest notifications",
+    "viewAll": "View all notifications",
+    "empty": "No notifications yet.",
+    "failed": "Could not load notifications.",
+    "retry": "Try again"
+  },
+  "within_one": "in 1 day",
+  "within_other": "in {{count}} days",
+  "since_one": "for 1 day",
+  "since_other": "for {{count}} days",
+  "someone": "an unknown employee",
+  "document": "Document",
+  "requestType": {
+    "generic": "A request",
+    "leave": "The leave request",
+    "loan": "The loan request",
+    "letter": "The letter request",
+    "attendance_correction": "The attendance correction",
+    "discipline_penalty": "The penalty decision",
+    "payroll_run": "The payroll run",
+    "eos_settlement": "The end-of-service settlement"
+  },
+  "kind": {
+    "APPROVAL_WAITING": "{{type}} for {{name}} is waiting for your decision.",
+    "REQUEST_APPROVED": "{{type}} for {{name}} was approved.",
+    "REQUEST_REJECTED": "{{type}} for {{name}} was rejected.",
+    "LETTER_READY": "The “{{letter}}” letter for {{name}} is ready to download.",
+    "PAYSLIP_AVAILABLE": "The payslip for {{period}} is available.",
+    "CUSTODY_ASSIGNED": "Custody was handed over to {{name}} on {{date}}. Receipt needs to be acknowledged.",
+    "VIOLATION_DECIDED_APPROVED": "The penalty for {{name}}'s violation was approved.",
+    "VIOLATION_DECIDED_REJECTED": "The penalty for {{name}}'s violation was rejected.",
+    "VIOLATION_DECIDED": "A decision was made on {{name}}'s violation.",
+    "BANK_ACCOUNT_CHANGED": "The bank account (IBAN) of {{name}} was changed.",
+    "DOCUMENT_EXPIRING": "{{name}}'s {{doc}} expires {{within}} ({{date}}).",
+    "DOCUMENT_EXPIRING_TODAY": "{{name}}'s {{doc}} expires today ({{date}}).",
+    "CONTRACT_ENDING": "{{name}}'s contract ends {{within}} ({{date}}).",
+    "CONTRACT_ENDING_TODAY": "{{name}}'s contract ends today ({{date}}).",
+    "PROBATION_ENDING": "{{name}}'s probation ends {{within}} ({{date}}).",
+    "PROBATION_ENDING_TODAY": "{{name}}'s probation ends today ({{date}}).",
+    "CUSTODY_UNACKNOWLEDGED": "{{name}} has not acknowledged custody {{since}} (handed over on {{date}}).",
+    "APPROVAL_PENDING_LONG": "{{type}} for {{name}} has been waiting for a decision {{since}}.",
+    "UNKNOWN": "You have a new notification."
+  },
+  "settings": {
+    "title": "Alert settings",
+    "subtitle": "When HR and the direct manager are alerted. The check runs daily at 05:00 Saudi time; alerts are in-app only.",
+    "leadDays": "Alert this many days before",
+    "leadDaysHint": "For document expiry, contract end and probation end. One to five different values, each 1–365. An alert also comes on the date itself.",
+    "leadDayLabel": "Days, value {{n}}",
+    "removeLeadDay": "Remove days value {{n}}",
+    "addLeadDay": "Add an alert point",
+    "custodyAckDays": "Alert on unacknowledged custody after (days)",
+    "custodyAckDaysHint": "When the employee has not acknowledged receipt within this time. 1 to 90.",
+    "approvalPendingDays": "Remind approvers after (days)",
+    "approvalPendingDaysHint": "When a request still waits for a decision this long after it was submitted. 1 to 90.",
+    "save": "Save settings",
+    "saving": "Saving…",
+    "saved": "Alert settings saved.",
+    "reset": "Undo changes",
+    "readOnly": "You can view these settings only; the company owner changes them.",
+    "kinds": {
+      "title": "Alerts in use",
+      "hint": "Switch off any daily-scan alert your company does not need.",
+      "DOCUMENT_EXPIRING": "Documents about to expire",
+      "CONTRACT_ENDING": "Contracts about to end",
+      "PROBATION_ENDING": "Probation periods about to end",
+      "CUSTODY_UNACKNOWLEDGED": "Custody not acknowledged by the employee",
+      "APPROVAL_PENDING_LONG": "Requests waiting too long for approval",
+      "BANK_ACCOUNT_CHANGED": "An employee's bank account changed",
+      "alwaysOn": "Always on: an IBAN change is always reported, to protect salaries from fraudulent redirection."
+    },
+    "errors": {
+      "required": "Enter a number.",
+      "range": "Enter a whole number from {{min}} to {{max}}.",
+      "duplicate": "This value is repeated.",
+      "count": "Enter one to five values."
+    }
+  }
+}

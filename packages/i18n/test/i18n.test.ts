@@ -15,11 +15,13 @@ import { custodyResources } from '../src/custody.ts';
 import { disciplineResources } from '../src/discipline.ts';
 import { lettersResources } from '../src/letters.ts';
 import { meResources } from '../src/me.ts';
+import { notificationsResources } from '../src/notifications.ts';
 import { eosResources } from '../src/eos.ts';
 import { leaveResources } from '../src/leave.ts';
 import { loansResources } from '../src/loans.ts';
 import { payrollResources } from '../src/payroll.ts';
 import { peopleResources } from '../src/people.ts';
+import { reportsResources } from '../src/reports.ts';
 import { timeResources } from '../src/time.ts';
 import { todayResources } from '../src/today.ts';
 
@@ -43,6 +45,31 @@ describe('resources', () => {
     expect(ar).toEqual(en);
   });
 
+  // i18next plural suffixes. A counted phrase carries every form its language needs (Intl.PluralRules):
+  // Arabic zero/one/two/few/many/other, English one/other. Any other key is the same in both languages.
+  const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
+  const PLURAL_FORMS = {
+    ar: ['few', 'many', 'one', 'other', 'two', 'zero'],
+    en: ['one', 'other'],
+  } as const;
+
+  /** Keys with the plural suffix folded into their base, and the forms found per base. */
+  function foldPlurals(keys: Iterable<string>) {
+    const plain = new Set<string>();
+    const forms = new Map<string, string[]>();
+    for (const key of keys) {
+      const match = PLURAL_SUFFIX.exec(key);
+      if (!match) {
+        plain.add(key);
+        continue;
+      }
+      const base = key.slice(0, match.index);
+      plain.add(base);
+      forms.set(base, [...(forms.get(base) ?? []), match[1]!]);
+    }
+    return { plain, forms };
+  }
+
   const lazy = {
     people: peopleResources,
     approvals: approvalsResources,
@@ -57,6 +84,8 @@ describe('resources', () => {
     discipline: disciplineResources,
     letters: lettersResources,
     me: meResources,
+    notifications: notificationsResources,
+    reports: reportsResources,
   } as const;
 
   // Product/language names, and pure templates whose words come from other (Arabic) strings.
@@ -66,6 +95,7 @@ describe('resources', () => {
     'common:language.en',
     'admin:audit.detail.title',
     'admin:settings.value.digits.WESTERN',
+    'reports:chart.row',
   ]);
 
   it.each(Object.keys(lazy) as Array<keyof typeof lazy>)(
@@ -73,11 +103,20 @@ describe('resources', () => {
     (ns) => {
       const ar = flattenKeys(lazy[ns].ar);
       const en = flattenKeys(lazy[ns].en);
-      expect([...ar.keys()].sort()).toEqual([...en.keys()].sort());
+      const arFolded = foldPlurals(ar.keys());
+      const enFolded = foldPlurals(en.keys());
+      expect([...arFolded.plain].sort()).toEqual([...enFolded.plain].sort());
+      for (const [locale, folded] of [
+        ['ar', arFolded],
+        ['en', enFolded],
+      ] as const) {
+        for (const [base, forms] of folded.forms) {
+          expect(forms.sort(), `${locale}:${ns}:${base}`).toEqual([...PLURAL_FORMS[locale]]);
+        }
+      }
       for (const [key, value] of [...ar, ...en]) {
         expect(typeof value, key).toBe('string');
         expect((value as string).trim(), key).not.toBe('');
-        expect(key, key).not.toMatch(/_(one|other|few|many|two|zero)$/);
       }
       for (const [key, value] of ar) {
         if (allowedLatin.has(`${ns}:${key}`)) continue;

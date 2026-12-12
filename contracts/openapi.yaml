@@ -118,6 +118,12 @@ tags:
       requests through the approvals engine, the PDF generated on approval (Typst, bundled Arabic font) with a
       verification code + QR code, revocation, and the PUBLIC check of a printed letter (no sign-in; validity,
       letter type and issue date only; rate limited per source).
+  - name: alerts
+    description: >-
+      Notifications and proactive alerts (T-0130): your own in-app notifications (events such as an approval waiting
+      for you, a decided request, a ready letter or payslip, custody, violations, bank-account changes) and the daily
+      scan (expiring documents, contract / probation ends, unacknowledged custody, approvals pending too long) at the
+      company's lead days. In-app only.
   - name: me
     description: >-
       Employee self-service (T-0126): the employee home summary in one call, own payslips of locked payroll runs
@@ -2985,6 +2991,147 @@ paths:
       responses:
         "204":
           description: Dismissed (for you only); it is no longer listed.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/notifications:
+    get:
+      tags: [ alerts ]
+      operationId: listMyNotifications
+      description: >-
+        Your own in-app notifications (never anyone else's): unread first, then newest first. Needs `alerts.notification.read_own` (every default role).
+        A notification carries a kind code, the record it is about and a few parameters; the UI writes the sentence
+        in Arabic or English.
+      parameters:
+        - name: unread_only
+          in: query
+          description: Only notifications you have not read yet (default false).
+          required: false
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of your notifications, unread first, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/notifications/unread-count:
+    get:
+      tags: [ alerts ]
+      operationId: getMyUnreadNotificationCount
+      description: How many of your notifications you have not read (the bell badge). Needs `alerts.notification.read_own` (every default role).
+      responses:
+        "200":
+          description: Your unread count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationUnreadCount"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/notifications/{notification_id}/read:
+    post:
+      tags: [ alerts ]
+      operationId: markMyNotificationRead
+      description: >-
+        Marks one of your notifications read. 404 when it is unknown or not yours (the two are not told apart).
+        Idempotent.
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Marked as read.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/notifications/read-all:
+    post:
+      tags: [ alerts ]
+      operationId: markAllMyNotificationsRead
+      description: Marks every one of your unread notifications read. Idempotent.
+      responses:
+        "204":
+          description: All your notifications are read.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/alerts/settings:
+    get:
+      tags: [ alerts ]
+      operationId: getAlertSettings
+      description: The company's proactive-alert settings. Needs `platform.settings.read`.
+      responses:
+        "200":
+          description: The alert settings (defaults filled in).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [ alerts ]
+      operationId: updateAlertSettings
+      description: >-
+        Replaces the company's proactive-alert settings (company settings `alerts.*`; one audit event per changed
+        key). Needs `platform.settings.update`. 422 with field codes OUT_OF_RANGE / DUPLICATE / INVALID_VALUE.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertSettings"
+      responses:
+        "200":
+          description: The alert settings after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertSettings"
         default:
           description: Any error, in the standard error format.
           content:
@@ -6291,7 +6438,7 @@ components:
     SettingGroup:
       type: string
       description: Screen group of a setting.
-      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL]
+      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL, ALERTS]
     UserLink:
       type: object
       required: [ employee_id, membership_id ]
@@ -9019,6 +9166,177 @@ components:
             $ref: "#/components/schemas/Alert"
         page:
           $ref: "#/components/schemas/PageInfo"
+    NotificationKind:
+      type: string
+      description: >-
+        What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED /
+        REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run
+        was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the
+        value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's
+        lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG.
+      enum:
+        - APPROVAL_WAITING
+        - REQUEST_APPROVED
+        - REQUEST_REJECTED
+        - LETTER_READY
+        - PAYSLIP_AVAILABLE
+        - CUSTODY_ASSIGNED
+        - VIOLATION_DECIDED
+        - BANK_ACCOUNT_CHANGED
+        - DOCUMENT_EXPIRING
+        - CONTRACT_ENDING
+        - PROBATION_ENDING
+        - CUSTODY_UNACKNOWLEDGED
+        - APPROVAL_PENDING_LONG
+    NotificationEntityType:
+      type: string
+      description: The kind of record `entity_id` points to (the screen the UI opens).
+      enum:
+        - APPROVAL_REQUEST
+        - HR_LETTER
+        - PAYSLIP
+        - CUSTODY_ASSIGNMENT
+        - VIOLATION
+        - EMPLOYEE
+        - IDENTITY_DOCUMENT
+        - CONTRACT
+    NotificationParams:
+      type: object
+      description: >-
+        The few values the UI needs to write the sentence. Each one is null when it does not apply to the kind.
+        Never a name, an amount, an IBAN or a document number.
+      required:
+        - request_type_code
+        - decision
+        - document_type
+        - letter_type
+        - due_date
+        - threshold_days
+        - period
+        - run_id
+        - pending_days
+      properties:
+        request_type_code:
+          type: [ string, "null" ]
+          description: "APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code."
+        decision:
+          type: [ string, "null" ]
+          description: "VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED."
+        document_type:
+          type: [ string, "null" ]
+          description: "DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …)."
+        letter_type:
+          type: [ string, "null" ]
+          description: "LETTER_READY: the letter type code."
+        due_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: "Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over."
+        threshold_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: "Scan alerts: the lead-days threshold reached (0 = the date has come)."
+        period:
+          type: [ string, "null" ]
+          description: "PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`."
+        run_id:
+          type: [ string, "null" ]
+          format: uuid
+          description: "PAYSLIP_AVAILABLE: the payroll run of the payslip."
+        pending_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: "APPROVAL_PENDING_LONG / CUSTODY_UNACKNOWLEDGED: the days-waiting threshold reached."
+    NotificationEmployee:
+      type: object
+      description: The employee a notification is about, read live (no identity numbers).
+      required: [ id, employee_code, full_name_ar, full_name_en ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_code:
+          type: string
+        full_name_ar:
+          type: string
+        full_name_en:
+          type: string
+    Notification:
+      type: object
+      required: [ id, kind, entity_type, entity_id, employee, params, read, created_at ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+        entity_type:
+          $ref: "#/components/schemas/NotificationEntityType"
+        entity_id:
+          type: string
+          format: uuid
+          description: The record the notification is about (opening it checks your permission again).
+        employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NotificationEmployee"
+          description: The employee it is about; null when there is none (or he no longer exists).
+        params:
+          $ref: "#/components/schemas/NotificationParams"
+        read:
+          type: boolean
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    NotificationPage:
+      type: object
+      required: [ items, page ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Notification"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    NotificationUnreadCount:
+      type: object
+      required: [ unread ]
+      properties:
+        unread:
+          type: integer
+          format: int64
+          minimum: 0
+    AlertSettings:
+      type: object
+      description: >-
+        Proactive alerts of the daily scan (05:00 Saudi time). In-app only (no e-mail, no SMS).
+      required: [ lead_days, custody_ack_days, approval_pending_days ]
+      additionalProperties: false
+      properties:
+        lead_days:
+          type: array
+          description: >-
+            Days before an expiry / contract end / probation end at which HR and the direct manager are alerted
+            (1–5 distinct values, each 1–365; default 60, 30, 7). An alert also comes on the date itself.
+          items:
+            type: integer
+            format: int32
+        custody_ack_days:
+          type: integer
+          format: int32
+          description: Alert when a custody handover is still not acknowledged this many days later (1–90; default 3).
+        approval_pending_days:
+          type: integer
+          format: int32
+          description: Remind the approvers when a request still waits this many days after it was submitted (1–90; default 3).
+        disabled_kinds:
+          type: array
+          description: >-
+            Daily-scan alert kinds switched off (default none): DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING,
+            CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. BANK_ACCOUNT_CHANGED is never switchable (422
+            NOT_SWITCHABLE); personal event kinds neither (422 INVALID_VALUE). Omitted = none.
+          items:
+            $ref: "#/components/schemas/NotificationKind"
     ComparisonChange:
       type: string
       enum:

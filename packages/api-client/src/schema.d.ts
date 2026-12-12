@@ -151,6 +151,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/alerts/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The company's proactive-alert settings. Needs `platform.settings.read`. */
+        get: operations["getAlertSettings"];
+        /** @description Replaces the company's proactive-alert settings (company settings `alerts.*`; one audit event per changed key). Needs `platform.settings.update`. 422 with field codes OUT_OF_RANGE / DUPLICATE / INVALID_VALUE. */
+        put: operations["updateAlertSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/chains/{chain_id}": {
         parameters: {
             query?: never;
@@ -1151,6 +1169,74 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["settleLoanEarly"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Your own in-app notifications (never anyone else's): unread first, then newest first. Needs `alerts.notification.read_own` (every default role). A notification carries a kind code, the record it is about and a few parameters; the UI writes the sentence in Arabic or English. */
+        get: operations["listMyNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications/{notification_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Marks one of your notifications read. 404 when it is unknown or not yours (the two are not told apart). Idempotent. */
+        post: operations["markMyNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Marks every one of your unread notifications read. Idempotent. */
+        post: operations["markAllMyNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How many of your notifications you have not read (the bell badge). Needs `alerts.notification.read_own` (every default role). */
+        get: operations["getMyUnreadNotificationCount"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2488,6 +2574,23 @@ export interface components {
         AlertPage: {
             items: components["schemas"]["Alert"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description Proactive alerts of the daily scan (05:00 Saudi time). In-app only (no e-mail, no SMS). */
+        AlertSettings: {
+            /**
+             * Format: int32
+             * @description Remind the approvers when a request still waits this many days after it was submitted (1–90; default 3).
+             */
+            approval_pending_days: number;
+            /**
+             * Format: int32
+             * @description Alert when a custody handover is still not acknowledged this many days later (1–90; default 3).
+             */
+            custody_ack_days: number;
+            /** @description Daily-scan alert kinds switched off (default none): DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING, CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. BANK_ACCOUNT_CHANGED is never switchable (422 NOT_SWITCHABLE); personal event kinds neither (422 INVALID_VALUE). Omitted = none. */
+            disabled_kinds?: components["schemas"]["NotificationKind"][];
+            /** @description Days before an expiry / contract end / probation end at which HR and the direct manager are alerted (1–5 distinct values, each 1–365; default 60, 30, 7). An alert also comes on the date itself. */
+            lead_days: number[];
         };
         /** @description Requests waiting for you (your approvals inbox) and how many are past their step due time. */
         ApprovalCounts: {
@@ -4499,6 +4602,78 @@ export interface components {
             items: components["schemas"]["MyViolation"][];
             page: components["schemas"]["PageInfo"];
         };
+        Notification: {
+            created_at: components["schemas"]["Timestamp"];
+            /** @description The employee it is about; null when there is none (or he no longer exists). */
+            employee: null | components["schemas"]["NotificationEmployee"];
+            /**
+             * Format: uuid
+             * @description The record the notification is about (opening it checks your permission again).
+             */
+            entity_id: string;
+            entity_type: components["schemas"]["NotificationEntityType"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["NotificationKind"];
+            params: components["schemas"]["NotificationParams"];
+            read: boolean;
+        };
+        /** @description The employee a notification is about, read live (no identity numbers). */
+        NotificationEmployee: {
+            employee_code: string;
+            full_name_ar: string;
+            full_name_en: string;
+            /** Format: uuid */
+            id: string;
+        };
+        /**
+         * @description The kind of record `entity_id` points to (the screen the UI opens).
+         * @enum {string}
+         */
+        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT";
+        /**
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG.
+         * @enum {string}
+         */
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG";
+        NotificationPage: {
+            items: components["schemas"]["Notification"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description The few values the UI needs to write the sentence. Each one is null when it does not apply to the kind. Never a name, an amount, an IBAN or a document number. */
+        NotificationParams: {
+            /** @description VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED. */
+            decision: string | null;
+            /** @description DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …). */
+            document_type: string | null;
+            /** @description Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over. */
+            due_date: null | components["schemas"]["CivilDate"];
+            /** @description LETTER_READY: the letter type code. */
+            letter_type: string | null;
+            /**
+             * Format: int32
+             * @description APPROVAL_PENDING_LONG / CUSTODY_UNACKNOWLEDGED: the days-waiting threshold reached.
+             */
+            pending_days: number | null;
+            /** @description PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`. */
+            period: string | null;
+            /** @description APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code. */
+            request_type_code: string | null;
+            /**
+             * Format: uuid
+             * @description PAYSLIP_AVAILABLE: the payroll run of the payslip.
+             */
+            run_id: string | null;
+            /**
+             * Format: int32
+             * @description Scan alerts: the lead-days threshold reached (0 = the date has come).
+             */
+            threshold_days: number | null;
+        };
+        NotificationUnreadCount: {
+            /** Format: int64 */
+            unread: number;
+        };
         /**
          * @description What happens when a step stays undecided for `sla_days`.
          * @enum {string}
@@ -5215,7 +5390,7 @@ export interface components {
          * @description Screen group of a setting.
          * @enum {string}
          */
-        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL";
+        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL" | "ALERTS";
         /** @description One company setting. `value` and `default_value` have the JSON shape named by `value_type`. */
         SettingView: {
             default_value: unknown;
@@ -5925,6 +6100,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAlertSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alert settings (defaults filled in). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateAlertSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertSettings"];
+            };
+        };
+        responses: {
+            /** @description The alert settings after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertSettings"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {
@@ -8401,6 +8638,127 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EarlySettlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyNotifications: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only notifications you have not read yet (default false). */
+                unread_only?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of your notifications, unread first, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markMyNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Marked as read. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markAllMyNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All your notifications are read. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyUnreadNotificationCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your unread count. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationUnreadCount"];
                 };
             };
             /** @description Any error, in the standard error format. */

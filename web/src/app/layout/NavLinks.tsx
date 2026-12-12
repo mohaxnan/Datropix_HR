@@ -2,6 +2,7 @@ import { cva } from 'class-variance-authority';
 import {
   BriefcaseIcon,
   CalendarCheckIcon,
+  ChartColumnIcon,
   ClipboardListIcon,
   ClockIcon,
   FingerprintIcon,
@@ -32,6 +33,7 @@ import {
   FileBadgeIcon,
   FileCogIcon,
   FilesIcon,
+  BellRingIcon,
   ReceiptTextIcon,
   UserRoundIcon,
 } from 'lucide-react';
@@ -143,6 +145,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/eos/settlements', labelKey: 'nav.payroll.eos', icon: CalculatorIcon },
     ],
   },
+  { items: [{ href: '/reports', labelKey: 'nav.reports', icon: ChartColumnIcon }] },
   {
     labelKey: 'nav.admin.group',
     items: [
@@ -153,6 +156,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/time', labelKey: 'nav.time.shifts', icon: TimerIcon },
       { href: '/discipline/table', labelKey: 'nav.admin.violations', icon: ScaleIcon },
       { href: '/admin/letter-templates', labelKey: 'nav.admin.letterTemplates', icon: FileCogIcon },
+      { href: '/admin/alerts', labelKey: 'nav.admin.alerts', icon: BellRingIcon },
       { href: '/admin/audit', labelKey: 'nav.admin.audit', icon: ScrollTextIcon },
     ],
   },

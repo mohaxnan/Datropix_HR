@@ -85,6 +85,9 @@ const EosCalculatorPage = lazy(() =>
   import('@/modules/eos/EosCalculatorPage').then((module) => ({ default: module.EosCalculatorPage })),
 );
 const EosRoutePage = lazy(() => import('@/modules/eos/EosRoutePage').then((module) => ({ default: module.EosRoutePage })));
+const ReportsRoutePage = lazy(() =>
+  import('@/modules/reports/ReportsRoutePage').then((module) => ({ default: module.ReportsRoutePage })),
+);
 const MyLoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) => ({ default: module.MyLoansPage })));
 const LoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) => ({ default: module.LoansPage })));
 const LoanRoutePage = lazy(() => import('@/modules/loans/LoanPage').then((module) => ({ default: module.LoanRoutePage })));
@@ -110,6 +113,12 @@ const LetterTemplatesPage = lazy(() =>
 );
 const VerifyLetterPage = lazy(() =>
   import('@/modules/letters/VerifyLetterPage').then((module) => ({ default: module.VerifyLetterPage })),
+);
+const NotificationsPage = lazy(() =>
+  import('@/modules/notifications/NotificationsPage').then((module) => ({ default: module.NotificationsPage })),
+);
+const AlertSettingsPage = lazy(() =>
+  import('@/modules/notifications/AlertSettingsPage').then((module) => ({ default: module.AlertSettingsPage })),
 );
 const MyHomePage = lazy(() => import('@/modules/me/MyHomePage').then((module) => ({ default: module.MyHomePage })));
 const MyPayslipsPage = lazy(() =>
@@ -170,6 +179,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/eos': EosSettlementsPage,
   '/eos/settlements': EosSettlementsPage,
   '/eos/new': EosCalculatorPage,
+  '/reports': ReportsRoutePage,
   '/loans': MyLoansPage,
   '/loans/mine': MyLoansPage,
   '/loans/manage': LoansPage,
@@ -183,6 +193,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/letters/mine': MyLettersPage,
   '/letters/manage': LettersPage,
   '/admin/letter-templates': LetterTemplatesPage,
+  '/notifications': NotificationsPage,
+  '/admin/alerts': AlertSettingsPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */
@@ -192,6 +204,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/admin/request-types/', page: RequestTypeRoutePage },
   { prefix: '/payroll/runs/', page: PayrollRoutePage },
   { prefix: '/eos/settlements/', page: EosRoutePage },
+  { prefix: '/reports/', page: ReportsRoutePage },
   { prefix: '/loans/', page: LoanRoutePage },
   { prefix: '/discipline/violations/', page: ViolationRoutePage },
 ];

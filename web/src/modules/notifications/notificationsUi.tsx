@@ -1,0 +1,110 @@
+import { intlLocaleTag } from '@datropix/i18n';
+import {
+  BadgeCheckIcon,
+  BanknoteIcon,
+  BellIcon,
+  FileBadgeIcon,
+  FileClockIcon,
+  FileSignatureIcon,
+  GavelIcon,
+  HourglassIcon,
+  InboxIcon,
+  type LucideIcon,
+  PackageIcon,
+  ReceiptTextIcon,
+  UserCheckIcon,
+  XCircleIcon,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { currentLocale } from '@/app/i18n';
+import { useDateFormatters } from '@/lib/date';
+import { useBilingual } from '@/modules/people/peopleUi';
+import type { Notification } from './notificationsApi';
+import { sentenceKey } from './notificationsModel';
+import { useNotificationsTranslation } from './useNotificationsTranslation';
+
+const KIND_ICONS: Record<string, LucideIcon> = {
+  APPROVAL_WAITING: InboxIcon,
+  REQUEST_APPROVED: BadgeCheckIcon,
+  REQUEST_REJECTED: XCircleIcon,
+  LETTER_READY: FileBadgeIcon,
+  PAYSLIP_AVAILABLE: ReceiptTextIcon,
+  CUSTODY_ASSIGNED: PackageIcon,
+  VIOLATION_DECIDED: GavelIcon,
+  BANK_ACCOUNT_CHANGED: BanknoteIcon,
+  DOCUMENT_EXPIRING: FileClockIcon,
+  CONTRACT_ENDING: FileSignatureIcon,
+  PROBATION_ENDING: UserCheckIcon,
+  CUSTODY_UNACKNOWLEDGED: PackageIcon,
+  APPROVAL_PENDING_LONG: HourglassIcon,
+};
+
+/** The kind's icon (a bell for a kind this build does not know). */
+export function KindIcon({ kind, className }: { kind: string; className?: string }) {
+  const Icon = KIND_ICONS[kind] ?? BellIcon;
+  return <Icon aria-hidden="true" className={className} />;
+}
+
+/** `YYYY-MM` → "ديسمبر 2026" / "December 2026"; anything else is shown as sent. */
+function formatPeriod(period: string | null, locale: 'ar' | 'en'): string {
+  const match = period ? /^(\d{4})-(\d{2})$/.exec(period) : null;
+  if (!match) return period ?? '';
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1));
+  return new Intl.DateTimeFormat(intlLocaleTag(locale), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
+}
+
+/**
+ * Writes a notification's sentence in the active language from its kind and parameters (the API sends
+ * no text). Codes the strings do not know fall back to a generic word; an unknown kind to a generic
+ * sentence — never an exception, never a raw key.
+ */
+export function useNotificationText() {
+  const { t, i18n } = useNotificationsTranslation();
+  const { t: tc } = useTranslation();
+  const dates = useDateFormatters();
+  const { pick } = useBilingual();
+  const locale = currentLocale(i18n);
+
+  return (n: Notification): string => {
+    const p = n.params;
+    const name = n.employee ? pick(n.employee.full_name_ar, n.employee.full_name_en) : t('someone');
+    const type = p.request_type_code
+      ? t(`requestType.${p.request_type_code}`, { defaultValue: t('requestType.generic') })
+      : t('requestType.generic');
+    const doc = p.document_type ? tc(`people:docType.${p.document_type}`, { defaultValue: t('document') }) : t('document');
+    const letter = p.letter_type ? tc(`letters:type.${p.letter_type}`, { defaultValue: p.letter_type }) : '';
+    let date = '';
+    if (p.due_date) {
+      try {
+        date = dates.civil(p.due_date);
+      } catch {
+        date = p.due_date;
+      }
+    }
+    const { key, counted } = sentenceKey(n);
+    const phrase = counted ? t(counted.key, { count: counted.count }) : '';
+    return t(key, {
+      name,
+      type,
+      doc,
+      letter,
+      date,
+      period: formatPeriod(p.period, locale),
+      within: phrase,
+      since: phrase,
+      defaultValue: t('kind.UNKNOWN'),
+    });
+  };
+}
+
+/** "When it came": the creation instant in the user's calendar settings (falls back to the raw value). */
+export function useCreatedAt() {
+  const dates = useDateFormatters();
+  return (n: Notification): string => {
+    try {
+      return dates.instant(n.created_at);
+    } catch {
+      return n.created_at;
+    }
+  };
+}

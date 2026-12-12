@@ -21,6 +21,7 @@ pub mod config;
 mod cursor;
 pub mod delegations;
 mod engine;
+mod notices;
 pub mod org;
 pub mod requests;
 pub mod timeout;
