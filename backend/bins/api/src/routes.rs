@@ -18,6 +18,7 @@ pub mod health;
 pub mod leave;
 pub mod letters;
 pub mod loans;
+pub mod me;
 pub mod payroll;
 pub mod people;
 pub mod roles;
@@ -83,6 +84,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::custody::PERMISSIONS,
     ::discipline::PERMISSIONS,
     ::today::PERMISSIONS,
+    ::selfservice::PERMISSIONS,
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -209,6 +211,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::lock_payroll_run))
         .routes(routes!(payroll::list_payslips))
         .routes(routes!(payroll::get_payslip))
+        .routes(routes!(payroll::download_payslip_pdf))
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::export_wps_file))
         .routes(routes!(loans::list_loans, loans::request_loan))
@@ -269,6 +272,11 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(today::list_today_alerts))
         .routes(routes!(today::mark_today_alert_read))
         .routes(routes!(today::dismiss_today_alert))
+        .routes(routes!(me::get_my_summary))
+        .routes(routes!(me::list_my_payslips))
+        .routes(routes!(me::get_my_payslip))
+        .routes(routes!(me::download_my_payslip_pdf))
+        .routes(routes!(me::list_my_violations))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

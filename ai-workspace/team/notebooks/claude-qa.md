@@ -11,11 +11,18 @@
 ## 2. Current state of my area (true today)
 - 2026-12-12 (newest): T-0126 SELF-SERVICE — #323 **APPROVED @ de556a9** + merged by me (1d0dc90d, noreply id);
   #321 **APPROVED @ dd23326d**, main merged in twice (1514d161; T-0116 conflict = keep both), no leftover 0025
-  migration; merge #321 after green ci-gate, then #324 (ux records). Sign-off delta check: `git patch-id` of
+  migration, ci-gate green → merged 30e519d2; #324 (ux records) main merged in → merged f7b969d0. Cards T-0126 /
+  T-0126w still in review/ → orch moves. Sign-off delta check: `git patch-id` of
   the contract diff since the sign-off == main's own diff → no contract change. Backlog q323-1 (employee sees
   `investigation_notes` + PENDING violations). Review reviews/2026-12-12_claude-qa_PR323_PR321_T-0126.md,
   branch review/T-0126-ess. Lesson: git on worktrees outside C:\dev\Datropix_HR works only via
   `git -C <wt> <cmd>` without a path inside the wt as argument (use `git -C C:/dev/Datropix_HR diff A B`).
+- 2026-12-12 (latest): EOS + LOANS — #295 T-0122 **CHANGES REQUESTED @ d82f429** (B1 only: settlement `loan_deduction`
+  frozen at submit but `decision.rs` settles whatever is free at approval → double deduction if a payroll run holds an
+  installment meanwhile, or a new loan closed unpaid; fix = compare in `decision::apply`, back to DRAFT if changed) +
+  #296 T-0122w **APPROVE @ dcd539c** (merge after #295). Art. 84/85 4 cases hand-checked OK; unit 15+8+25 green locally;
+  eos_loans_db green in CI. Review reviews/2026-12-12_2359_claude-qa_T-0122_eos-loans.md; backlog q122-1..3. Next: delta
+  re-check of B1 only on the new #295 head.
 - 2026-12-12 (newest): LETTERS — #306 T-0123 **CHANGES REQUESTED @ 1e43d29** (fast lane, broken tests only). Code OK on
   all card checks (RLS, ISSUED only via approved-event job, verify = valid/type/date, 80-bit ring codes, throttled).
   PR had no CI (backlog-file conflict) → dispatched run 48924317458: B1 global UNIQUE on verification_hash trips the
@@ -790,6 +797,8 @@
    (55498) if still running.
 
 ## 8. Messages from orch
+- 2026-12-12: ONE fast-lane round EOS + LOANS #295 (d82f429) + #296; hand-check Art. 84/85 cases, loan deduction on
+  lock, no double deduction, EOS confirmation human; verdict + sign-off with head SHA; do not merge.
 - 2026-12-11 21:00: fast-lane review #275 (T-0118 leave), run a demo end to end (submit → approve → balance); verdict + QA sign-off with head SHA; no merge.
 - 2026-12-11 17:00: fast-lane review #266 (T-0117b); merge locally if APPROVE + green; records PR only on findings.
 - 2026-12-11 19:00: fast-lane review #259 (T-0095 part B web sign-in; UI only) → merge locally if APPROVE + green.

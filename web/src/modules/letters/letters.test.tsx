@@ -76,13 +76,13 @@ describe('My letters', () => {
     await user.click(await screen.findByRole('button', { name: 'Request a letter' }));
     const dialog = await screen.findByRole('dialog', { name: 'Request a letter' });
     expect(within(dialog).queryByLabelText(/^Employee/)).toBeNull();
-    expect(within(dialog).queryByLabelText(/Country/)).toBeNull();
+    expect(within(dialog).queryByLabelText(/Embassy the letter/)).toBeNull();
     await user.selectOptions(within(dialog).getByLabelText(/^Letter type/), 'EMBASSY');
     await user.selectOptions(within(dialog).getByLabelText(/^Letter language/), 'EN');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     expect(within(dialog).getByText('This field is required.')).toBeInTheDocument();
 
-    await user.type(within(dialog).getByLabelText(/Country/), 'Embassy of Testland');
+    await user.type(within(dialog).getByLabelText(/Embassy the letter/), 'Embassy of Testland');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     await waitFor(() => expect(db.letters).toHaveLength(4));
     expect(db.letters[3]).toMatchObject({

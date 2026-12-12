@@ -1,0 +1,51 @@
+[package]
+name = "selfservice"
+description = "Layer 4 employee self-service: the employee home summary (/v1/me/summary) composed from the module services (leave, approvals, attendance, custody, discipline, payroll, letters) with the caller's own permissions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Derives utoipa schemas for the DTOs used in the published API contract.
+openapi = [
+    "dep:utoipa",
+    "kernel/openapi",
+    "leave/openapi",
+    "payroll/openapi",
+    "letters/openapi",
+]
+
+[dependencies]
+access = { workspace = true }
+approvals = { workspace = true }
+attendance = { workspace = true }
+chrono = { workspace = true }
+custody = { workspace = true }
+db = { workspace = true }
+discipline = { workspace = true }
+kernel = { workspace = true }
+leave = { workspace = true }
+letters = { workspace = true }
+payroll = { workspace = true }
+people = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true, optional = true, features = ["uuid"] }
+uuid = { workspace = true }
+
+[dev-dependencies]
+access = { workspace = true, features = ["test-util"] }
+audit = { workspace = true }
+loans = { workspace = true }
+tenancy = { workspace = true }
+db = { workspace = true, features = ["test-util"] }
+kernel = { workspace = true, features = ["test-util"] }
+secrets = { workspace = true, features = ["test-util"] }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true
