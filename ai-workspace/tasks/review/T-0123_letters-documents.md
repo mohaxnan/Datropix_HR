@@ -85,6 +85,13 @@ returning only validity + letter type + issue date. `/v1/letters/*` contract-fir
   green, contract check OK again. Local rustc crashed (STATUS_STACK_BUFFER_OVERRUN) under memory pressure: built with `-j 2`.
 - Disk: the shared target filled the disk twice; truncated artifacts made rustc report invalid metadata, so the
   shared `backend/target/debug` was removed and rebuilt (cache only).
+- Fix round 2026-12-12 (claude-qa CHANGES REQUESTED on 1e43d29): B4 merged origin/main (T-0116 conflict: both sides
+  kept; claude-db d306-1..5 + claude-web w306-1..3 added). B1 `hr_letters_verification` is now UNIQUE
+  (tenant_id, verification_hash) + plain `hr_letters_verification_lookup (verification_hash)` for the door;
+  D14 (default): `letters_verify` returns a row only when exactly one letter holds the hash (fails closed on a
+  cross-tenant collision, 80-bit codes). B2 = the same `sql8_problems` guard → clears with B1. B3 deny.toml
+  allows 0BSD, BSD-2-Clause, CC0-1.0 (claude-orch decision, Owner delegation 2026-12-11; `.github/**` edit made
+  on orch instruction). Verified by CI only (local Docker unavailable) — see the PR checks on the new head.
 
 ## Follow-ups (hardening backlog, one line each)
 - Full IBM Plex Sans Arabic / Noto Naskh (bold weight) instead of the subset font crate.
