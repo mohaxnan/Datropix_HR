@@ -227,6 +227,15 @@ describe('Violations list and detail', () => {
     expect(screen.getByText(/said that the reason|زحمة الطريق/)).toBeInTheDocument();
   });
 
+  it('says the investigation record is hidden when the violation concerns the user (T-0136)', async () => {
+    const { client, db } = mockApi();
+    const own = db.violations[1]!;
+    own.investigation_notes = null;
+    renderScreen(<ViolationPage id={own.id} />, { client, permissions: HR_ADMIN, locale: 'en' });
+    expect(await screen.findByText('The investigation record is hidden from you because this violation concerns you.')).toBeInTheDocument();
+    expect(screen.queryByText(/زحمة الطريق/)).toBeNull();
+  });
+
   it('shows not found and the denied state', async () => {
     const { client } = mockApi();
     const { unmount } = renderScreen(<ViolationPage id="d1000000-0000-4000-8000-0000000000ff" />, { client });

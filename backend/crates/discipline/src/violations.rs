@@ -142,7 +142,11 @@ pub struct Violation {
     /// Deducted so far by locked payroll runs. Labour Law Art. 70 / 93 caps may spread a penalty
     /// over several months (T-0125).
     pub deducted_amount: Money,
-    pub investigation_notes: String,
+    /// The investigation (the employee's statement and the findings). `null` when the violation
+    /// concerns the caller himself (his membership is linked to the violation's employee): no one
+    /// reads the notes on his own violations, HR roles included (T-0136). Every other field stays.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub investigation_notes: Option<String>,
     pub warnings: Vec<String>,
     pub status: ViolationStatus,
     pub deduction_status: DeductionStatus,
@@ -539,7 +543,8 @@ pub async fn record(
         },
     )
     .await?;
-    let created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let mut created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    hide_own_notes(&mut tx, caller, std::slice::from_mut(&mut created)).await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -562,6 +567,26 @@ async fn forbid_self_read(
     Ok(())
 }
 
+/// THE one place that decides who reads the investigation notes in the HR views (T-0136, decision
+/// t131-2): never the employee the violation concerns, even when he holds the HR permissions.
+/// Blanks `investigation_notes` of every violation of the caller's own employee record (his
+/// membership's link); a caller without a link, and other employees' violations, keep them. Every
+/// response that carries `Violation` passes through here.
+async fn hide_own_notes(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    violations: &mut [Violation],
+) -> Result<(), AppError> {
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if let Some(own) = own {
+        violations
+            .iter_mut()
+            .filter(|v| v.employee_id == own)
+            .for_each(|v| v.investigation_notes = None);
+    }
+    Ok(())
+}
+
 /// Needs `discipline.violation.read` on the violation's employee; one's own violation also needs
 /// `discipline.violation.record` on oneself (see `forbid_self_read`). 404 unknown.
 pub async fn get(
@@ -574,9 +599,10 @@ pub async fn get(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.grants(&mut tx, VIOLATION_READ).await?;
-    let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    let mut found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, VIOLATION_READ, found.employee_id).await?;
     forbid_self_read(&mut tx, caller, found.employee_id).await?;
+    hide_own_notes(&mut tx, caller, std::slice::from_mut(&mut found)).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -602,7 +628,8 @@ pub async fn list(
         }
         None => caller.require(&mut tx, VIOLATION_READ).await?,
     }
-    let result = fetch_page(&mut tx, &filter, after, page.limit).await?;
+    let mut result = fetch_page(&mut tx, &filter, after, page.limit).await?;
+    hide_own_notes(&mut tx, caller, &mut result.items).await?;
     tx.commit().await?;
     Ok(result)
 }
@@ -771,7 +798,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         } else {
             row.try_get("deducted_total")?
         }),
-        investigation_notes: row.try_get("investigation_notes")?,
+        investigation_notes: Some(row.try_get("investigation_notes")?),
         warnings: row.try_get("warnings")?,
         status,
         deduction_status,

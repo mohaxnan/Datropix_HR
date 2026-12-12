@@ -183,6 +183,7 @@
     "recordedAt": "Recorded at",
     "decidedAt": "Decided at",
     "notes": "Investigation record",
+    "notesHidden": "The investigation record is hidden from you because this violation concerns you.",
     "frozen": "The penalty stays as recorded, even if the table changes later."
   }
 }
