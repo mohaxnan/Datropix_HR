@@ -8,8 +8,9 @@ import type { operations, Schemas } from '@datropix/api-client';
 
 export type BalanceList = Schemas['BalanceList'];
 export type Letter = Schemas['Letter'];
-export type Violation = Schemas['Violation'];
-export type ViolationPage = Schemas['ViolationPage'];
+/** The employee view (T-0131): no investigation notes or other HR-internal fields. */
+export type MyViolation = Schemas['MyViolation'];
+export type MyViolationPage = Schemas['MyViolationPage'];
 export type ViolationStatus = Schemas['ViolationStatus'];
 export type MyPayslipItem = Schemas['MyPayslipItem'];
 export type MyPayslipPage = Schemas['MyPayslipPage'];
