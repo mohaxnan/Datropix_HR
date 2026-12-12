@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (newest): #331 T-0131 **APPROVE @ 9a368ed + MERGED** (1e94eec, local --no-ff, noreply identity) after
+  claude-web sign-off. Checked all note paths (me/*, discipline single/list/filters, approvals facts, audit, no other
+  crate reads notes). t131-2 marked DECIDED in T-0116 (HR user excluded from own notes → follow-up card). Card T-0131
+  left in review/ for orch to move. Review: reviews/2026-12-12_claude-qa_PR331_T-0131.md, branch review/T-0131.
+  Lesson: Bash calls with `cd`/vars/`&&` into C:\dev\Datropix_HR-wt need approval → use `git -C` one command per call.
 - 2026-12-12 (newest): T-0126 SELF-SERVICE — #323 **APPROVED @ de556a9** + merged by me (1d0dc90d, noreply id);
   #321 **APPROVED @ dd23326d**, main merged in twice (1514d161; T-0116 conflict = keep both), no leftover 0025
   migration, ci-gate green → merged 30e519d2; #324 (ux records) main merged in → merged f7b969d0. Cards T-0126 /
