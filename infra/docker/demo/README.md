@@ -14,14 +14,29 @@ bash scripts/demo-down.sh        # stop + remove volumes;  --purge also deletes 
 ```
 Then open the printed web address (default <http://localhost:5180>).
 
-| User | Role | Password (in `infra/docker/demo/.env`) | First sign-in |
-|------|------|----------------------------------------|---------------|
-| `tenant.admin` | company OWNER (scope ALL) | `DEMO_TENANT_ADMIN_PASSWORD` | sets up TOTP (owner ⇒ MFA, ADR-0017 D5), then saves recovery codes |
-| `employee.demo` | EMPLOYEE (own data) | `DEMO_EMPLOYEE_PASSWORD` | password only |
+Six synthetic people, so nobody approves his own request (T-0132). Passwords are generated once into
+`infra/docker/demo/.env` (gitignored, never printed, never committed).
+
+| User | Role (scope) | Employee record | What they do in the demo | Password variable | First sign-in |
+|------|--------------|-----------------|--------------------------|-------------------|---------------|
+| `tenant.admin` | OWNER (ALL) | none | approves payroll runs and EOS settlements; company set-up | `DEMO_TENANT_ADMIN_PASSWORD` | TOTP set-up (owner ⇒ MFA, ADR-0017 D5) |
+| `hr.demo` | HR administrator (ALL) | an HR specialist | 2nd approval step (HR) of leave, corrections, loans, letters; records violations | `DEMO_HR_PASSWORD` | TOTP set-up (hr_admin ⇒ MFA) |
+| `payroll.demo` | HR officer (ALL) + `payroll_officer` (ALL: every `payroll.*` code) | an accountant | prepares, calculates, sends and locks payroll runs | `DEMO_PAYROLL_PASSWORD` | password only |
+| `manager.demo` | Manager (TEAM) + Employee (SELF) | the general manager, direct manager of every employee | 1st approval step (direct manager) | `DEMO_MANAGER_PASSWORD` | password only |
+| `employee.demo` | Employee (SELF) | one report of the manager (UAT: EMP-0027) | self-service: requests, payslips, custody, letters | `DEMO_EMPLOYEE_PASSWORD` | password only |
+| `employee2.demo` | Employee (SELF) | another report of the manager | a second employee (refusals, own data only) | `DEMO_EMPLOYEE2_PASSWORD` | password only |
+
+Roles are **not** a hand-kept list: `demo-seed-access roles` creates the five default roles from the code registry
+(`access::roles::sync_system_roles`, the same call a new company gets) plus `payroll_officer` (every registered
+`payroll.*` code), assigns the table above (`backend/bins/api/src/demo.rs`) and fails if a catalog permission reaches
+nobody. CI test `backend/bins/api/tests/demo_seed.rs` checks the same against all migrations, so a new module's
+permissions (notifications 0027, reports 0028, …) reach the demo the day they are registered.
 
 Seeded company: «شركة داتروبكس التجريبية» with two legal entities (Riyadh, Jeddah; invented numbers in valid formats),
-the five default roles with the registry's default permissions, company display names. Re-running `demo-up` changes
-nothing; `demo-down` + `demo-up` = clean data again.
+company display names, 40 synthetic employees, leave balances + requests, a month of attendance, payroll
+(**last month LOCKED** with payslips — approved by the owner through the real approvals engine and the worker, locked
+by the payroll officer; **this month one open DRAFT**), loans + an EOS draft, custody + violations, daily alerts.
+Re-running `demo-up` changes nothing; `demo-down` + `demo-up` = clean data again.
 
 ## What runs
 | Piece | Where | Port (knob) |
@@ -31,6 +46,7 @@ nothing; `demo-down` + `demo-up` = clean data again.
 | Keycloak's own PostgreSQL | container `kc-db` (internal network, not published) | — |
 | Mail catcher (verify / reset mails; nothing is delivered) | container `mail` | 127.0.0.1:58225 (`DEMO_MAIL_PORT`) |
 | API (`backend/bins/api`, debug build) | host process | 127.0.0.1:58300 (`DEMO_API_PORT`) |
+| Worker (`backend/bins/worker`, role `app_worker`, `WEB_ORIGIN` = the web address): applies approval decisions (leave, corrections, payroll runs, loans, EOS, letters + their PDF, violations), step timeouts, daily alerts | host process | — (log `.state/worker.log`) |
 | Web dev server (Vite; forwards `/v1` + `/health` to the API) | host process | localhost:5180 (`DEMO_WEB_PORT`) |
 
 Own compose project `datropix-demo` (`DEMO_PROJECT`), own ports: it never touches `datropix-local` (55432),
@@ -43,6 +59,7 @@ Own compose project `datropix-demo` (`DEMO_PROJECT`), own ports: it never touche
 | App PostgreSQL / Keycloak PostgreSQL | 256 MiB limit each |
 | Mail catcher | 128 MiB limit |
 | API | ≈ 50–100 MiB |
+| Worker | ≈ 30–80 MiB |
 | Vite dev server | ≈ 300–500 MiB |
 | **Running total** | **≈ 2.5–3 GiB** (container limits 2.1 GiB) |
 | Measured 2026-12-11 after a sign-in (`docker stats`) | Keycloak 759 MiB, app PG 50 MiB, KC PG 59 MiB, mail 13 MiB = **0.9 GiB** of containers |
@@ -55,8 +72,9 @@ Docker Desktop needs at least 3 GB for its VM (Settings → Resources) when noth
 |------|------|
 | `compose.yml` | the containers (every password `${VAR:?}`: no default password) |
 | `compose.theme.yml` | overlay mounting the login theme; added by `demo-up.sh` only if the theme folder exists |
-| `keycloak-setup.mjs` | creates the two Keycloak users, writes the `datropix-api` / `datropix-provisioning` client secrets into `.env` (Node built-in fetch, never prints secrets) |
-| `seed.sql` | the synthetic company (psql inside the `db` container; same role pattern as the restore-drill seed) |
+| `keycloak-setup.mjs` | creates the six Keycloak users, writes the `datropix-api` / `datropix-provisioning` client secrets into `.env` (Node built-in fetch, never prints secrets) |
+| `seed.sql` | the synthetic company, its six users + memberships (psql inside the `db` container; same role pattern as the restore-drill seed) |
+| `backend/bins/api/src/bin/demo-seed-*.rs` | the rest of the data through the real service code; each refuses unless `APP_ENV=local` |
 | `smoke-login.mjs` | browser check of the whole chain (below) |
 | `.env` | generated passwords + client secrets (gitignored by the root `.env` rule; `demo-up` refuses if it is not ignored) |
 | `.state/` | logs (`api.log`, `web.log`, `migrate.log`), pids, smoke screenshots (gitignored) |
@@ -78,10 +96,9 @@ redirect from Keycloak back to the web app, so no browser could finish a sign-in
 web origin to `form-action` on the LOCAL demo realm only (git realm files unchanged). Issue:
 `ai-workspace/reports/issues/2026-12-11_1800_claude-devops_T-0115-csp-form-action-blocks-browser-login.md`.
 
-**Known gap (claude-web, T-0096):** the web app has no sign-in wiring yet (on 401 it shows «انتهت الجلسة» instead of
-starting `/v1/auth/login`, and there is no `/auth/callback` route). Until then a person cannot sign in from the web app
-alone; the smoke test plays the web's part with same-origin `fetch()` calls. Issue:
-`ai-workspace/reports/issues/2026-12-11_1800_claude-devops_T-0115-web-sign-in-wiring.md`.
+Sign-in from the web app works: the web has its `/auth/callback` route and starts `/v1/auth/login` (the earlier
+"no sign-in wiring" gap of T-0096 is closed). `smoke-login.mjs` still drives the chain with same-origin `fetch()`
+calls for speed; a person simply opens the web address and clicks sign-in.
 
 ## Troubleshooting
 - **Keycloak slow on first start**: it builds its config on first boot (minutes on a busy laptop); `up` waits up to 25 min.
@@ -89,3 +106,8 @@ alone; the smoke test plays the web's part with same-origin `fetch()` calls. Iss
   inside Keycloak is set at import from `DEMO_WEB_PORT`).
 - **"refusing: … is not gitignored"**: the root `.gitignore` must keep the `.env` rule.
 - **Back-channel logout** (Keycloak → API) is not wired locally (the API listens on 127.0.0.1; T-0093 part 2).
+- **"the approval was not applied in time: is the worker running?"** (payroll seed): read `.state/worker.log`; the
+  worker connects as `app_worker` with the generated `DEMO_APP_ROLE_PASSWORD`. Re-run `demo-up` (idempotent).
+- **An approved request stays pending**: the worker is not running (`.state/worker.pid`); re-run `demo-up`.
+- **403 on a screen for every user**: a module added a permission that is in no role; `demo-seed-access roles`
+  names it and stops. Register it in the module's `PERMISSIONS` (it then reaches the owner at least).

@@ -72,9 +72,51 @@ test('seed is synthetic: reserved .test e-mails only, idempotent, tenant rows un
   for (const email of emails) assert.match(email, /@demo\.example\.test$/, email);
   assert.match(seed, /\\if :already_seeded/);
   assert.match(seed, /\\connect datropix app_user\nBEGIN;\nSELECT set_config\('app\.tenant_id', :tenant, true\)/);
-  for (const role of ['owner', 'hr_admin', 'hr_officer', 'manager', 'employee']) assert.match(seed, new RegExp(`'${role}'`));
   assert.equal([...seed.matchAll(/INSERT INTO legal_entities/g)].length, 1);
   assert.equal([...seed.matchAll(/'700000\d{4}'/g)].length, 2);
+});
+
+// T-0132 -------------------------------------------------------------------------------------------------------------
+const demoRs = read('backend/bins/api/src/demo.rs');
+const seedBins = [...up.matchAll(/^\s*seed "[^"]+" (demo-seed-[a-z-]+)/gm)].map((m) => m[1]);
+
+test('no hand-kept permission list: roles come from the code registry (sync_system_roles)', () => {
+  assert.doesNotMatch(seed, /role_permissions|membership_roles|INSERT INTO roles/);
+  assert.match(demoRs, /access::roles::sync_system_roles\(tx, registry, &log\)/);
+  assert.match(demoRs, /PERMISSION_REGISTRY/);
+  assert.ok(seedBins.indexOf('demo-seed-access') === 0, `roles first: ${seedBins}`);
+});
+
+test('six distinct users, same usernames + ids in Keycloak set-up, seed.sql and api::demo', () => {
+  const kcUsers = [...setup.matchAll(/username: '([a-z0-9.]+)'/g)].map((m) => m[1]);
+  const rsUsers = [...demoRs.matchAll(/username: "([a-z0-9.]+)"/g)].map((m) => m[1]);
+  assert.equal(kcUsers.length, 6);
+  assert.equal(new Set(kcUsers).size, 6);
+  assert.deepEqual([...kcUsers].sort(), [...rsUsers].sort());
+  for (const user of kcUsers) assert.match(seed, new RegExp(`'${user.replace('.', '\\.')}@demo\\.example\\.test'`));
+  for (let n = 1; n <= 6; n += 1) assert.match(seed, new RegExp(`d3000000-0000-4000-b000-00000000000${n}`));
+  // Every user's password is generated into .env, never committed.
+  for (const [, name] of setup.matchAll(/password: '(DEMO_[A-Z0-9_]+_PASSWORD)'/g)) assert.match(up, new RegExp(`\\b${name}\\b`));
+});
+
+test('the worker runs with the demo (app_worker, WEB_ORIGIN) and demo-down stops it', () => {
+  assert.match(up, /-p worker --bin worker/);
+  assert.match(up, /WEB_ORIGIN="\$web_origin" \\\n\s+DATABASE_URL="postgres:\/\/app_worker:/);
+  assert.match(up, /remember_pid "\$state\/worker\.pid"/);
+  assert.match(down, /stop_pid "\$state\/worker\.pid"/);
+  // Started before the seeds: the payroll seed waits for it to apply the owner's approval.
+  assert.ok(up.indexOf('nohup "$(bin worker)"') < up.indexOf('seed "roles'));
+});
+
+test('every seed binary is built and refuses unless APP_ENV=local', () => {
+  assert.ok(seedBins.length >= 9, seedBins.join(','));
+  assert.match(up, /APP_ENV=local DEMO_TENANT_ID=/);
+  for (const name of new Set(seedBins)) {
+    assert.match(up, new RegExp(`seed_bins=\\([^)]*\\b${name}\\b`), `${name} not built`);
+    const source = read(`backend/bins/api/src/bin/${name}.rs`);
+    assert.match(source, /if var\("APP_ENV"\)\.as_deref\(\) != Some\("local"\) \{\n\s+return fail\("refusing: APP_ENV must be local/, name);
+  }
+  assert.ok(seedBins.indexOf('demo-seed-payroll-lock') > seedBins.indexOf('demo-seed-payroll'));
 });
 
 test('demo-down removes the volumes of its own project only', () => {

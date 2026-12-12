@@ -528,7 +528,16 @@
   alphabetically, multi-line descriptions joined with "\n *     ") and let CI's contract job check it.
 - Open (T-0116): t131-1 (LEGAL written notice), t131-2 (manager / HR-self reads of notes).
 
+## 7d. 2026-12-12 — PR #339 (T-0132 demo, claude-devops) backend area sign-off: APPROVE @4e9001ec
+- Code reading only (low-memory machine). Roles from `sync_system_roles(PERMISSION_REGISTRY)` + payroll module codes;
+  payroll-lock seed goes through `payroll::runs` + `approvals::requests::decide`, worker applies; `api::demo` not
+  referenced by routes/main/worker; `tests/demo_seed.rs` reads the whole catalog as migrator → fails on any uncovered code.
+- Condition: `rust` CI job was pending at review time. Hardening: b339-1…3 in T-0116.
+- Lesson: a sign-off reply says the head SHA AND the CI state at review time (pending ≠ green).
+
 ## 8. Messages from orch
+- 2026-12-12 — fast-lane backend area sign-off on PR #339 (T-0132), verdict comment with head SHA, records in one
+  ai-workspace-only PR, do not merge.
 - 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),
   PDF with Typst on approval, stored as bytes, verification code + QR, public verify endpoint; one PR, test once, push
 - 2026-12-12 — CUSTODY + DISCIPLINE (new card T-0124): asset catalog, assign with condition + signed

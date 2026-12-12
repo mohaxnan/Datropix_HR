@@ -36,6 +36,9 @@
   N2 test formatting. Tests 258/40/11 green, CI green. File `reports/reviews/2026-12-10_2240_claude-ux_T-0096-partA-delta.md`.
 - Known problems: headless Edge launch not permitted → visual checks are code/CSS-only.
 
+- 2026-12-12: area sign-off PR #343 (T-0133, EOS custody / carried-forward / Art. 69) on c1689e46 → APPROVE (UX),
+  6 lines → T-0116 ux343-1…6. Recurring: Arabic count agreement + tanween style — propose a copy-style card.
+
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
