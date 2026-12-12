@@ -287,3 +287,9 @@
   Non-blocking → backlog d291-1..4 (children-trigger race without FOR SHARE, money sign CHECKs, calendar-month CHECK,
   frozen-run approval/calculated_at). Lesson: a status-guard trigger on child rows needs a row lock on the parent —
   the composite FK's KEY SHARE does not conflict with a status UPDATE (NO KEY UPDATE).
+- 2026-12-12: area sign-off on PR #295 (T-0122 loans + eos, 0021 by claude-backend) → APPROVED (fast lane, one round).
+  +4 tenant tables (loans, loan_installments, eos_rules, eos_settlements): ENABLE+FORCE RLS, NULLIF policy, composite FKs,
+  column grants, no DELETE; db TENANT_TABLES 43→47 + platform rows; isolation registry + 8 FK probes; seeds OK. CI all green.
+  Non-blocking → backlog d295-1..3 (installment.eos_settlement_id has no FK, closed loan not fully frozen, status CHECKs).
+  Lesson: grep every `*_id uuid` column of a new table for a matching CONSTRAINT — the catalog guard checks FK pairing
+  only for FKs that exist, so a column with no FK at all goes green.
