@@ -239,7 +239,10 @@
   "warning": {
     "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
     "NO_ID_NUMBER": "No national ID or iqama number: the employee won't be in the WPS file.",
-    "NO_CONTRACT": "No contract in force this month."
+    "NO_CONTRACT": "No contract in force this month.",
+    "PENALTIES_OVER_MONTHLY_CAP": "Penalties exceed five days’ wage: the rest is carried to next month (Art. 70).",
+    "DEDUCTIONS_OVER_HALF_WAGE": "Deductions exceed half the wage: installments or penalties are carried to next month (Art. 93).",
+    "MANUAL_DEDUCTIONS_OVER_HALF_WAGE": "The deductions entered by hand in this run alone exceed half the wage. Review them; the system did not cut them."
   },
   "wps": {
     "done": "WPS file downloaded: {{n}} employee(s), total",
@@ -254,5 +257,29 @@
     "SAUDI_LEGACY": "Saudi (previous scheme)",
     "SAUDI_NEW": "Saudi (new scheme)",
     "NON_SAUDI": "Non-Saudi (occupational hazards)"
+  },
+  "carried": {
+    "title": "Amounts carried to next month",
+    "hint": "These were due this month, but the Labour Law limits what may be deducted in one month, so they are deducted in next month’s run.",
+    "why": "Why carried",
+    "total": "Total carried",
+    "note": "Carried to next month",
+    "and": ", ",
+    "runSummary": "{{n}} employee(s) have amounts not deducted this month because of the legal caps; they carry to next month, in total",
+    "reason": {
+      "ART_70_MONTHLY_PENALTY_CAP": "Monthly penalty cap (Art. 70)",
+      "ART_93_HALF_WAGE_CAP": "Half-wage cap (Art. 93)"
+    },
+    "explain": {
+      "ART_70_MONTHLY_PENALTY_CAP": "Art. 70: penalties deducted in a month may not exceed five days’ wage; the rest is deducted in the following months.",
+      "ART_93_HALF_WAGE_CAP": "Art. 93: deductions (the employee’s GOSI share included) may not exceed half the wage due in the month; the rest is deducted in the following months."
+    },
+    "line": {
+      "LOAN_INSTALLMENT": "Loan installment",
+      "SALARY_ADVANCE": "Salary advance recovery",
+      "ADVANCE_RECOVERY": "Salary advance recovery",
+      "DISCIPLINARY_DEDUCTION": "Disciplinary deduction",
+      "SUSPENSION_UNPAID": "Unpaid suspension"
+    }
   }
 }

@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_TYPE_FORM, canPreview, penaltyText, stepPenalty, typeFormOf, validateType, validateViolation } from './disciplineModel';
+import {
+  EMPTY_TYPE_FORM,
+  SERVER_CODE,
+  canPreview,
+  discoveredTooLate,
+  earliestDiscovery,
+  penaltyText,
+  stepPenalty,
+  typeFormOf,
+  validateType,
+  validateViolation,
+} from './disciplineModel';
 import type { ViolationType } from './disciplineTypes';
 
 const TODAY = '2026-12-12';
@@ -72,6 +83,17 @@ describe('validateViolation', () => {
     expect(validateViolation({ ...base, occurred_on: '2025-12-11' }, TODAY).errors.occurred_on).toBe('record.error.tooOld');
     expect(validateViolation({ ...base, discovered_on: '2026-12-09' }, TODAY).errors.discovered_on).toBe('record.error.beforeOccurred');
     expect(validateViolation({ ...base, investigation_notes: '  ' }, TODAY).errors.investigation_notes).toBe('form.required');
+  });
+
+  it('refuses a discovery more than 30 days ago (Art. 69), like the server', () => {
+    const old = { ...base, occurred_on: '2026-10-01' };
+    expect(earliestDiscovery(TODAY)).toBe('2026-11-12');
+    expect(discoveredTooLate('2026-11-11', TODAY)).toBe(true);
+    expect(discoveredTooLate('2026-11-12', TODAY)).toBe(false);
+    expect(discoveredTooLate('', TODAY)).toBe(false);
+    expect(validateViolation({ ...old, discovered_on: '2026-11-11' }, TODAY).errors.discovered_on).toBe('record.error.discoveredTooLate');
+    expect(validateViolation({ ...old, discovered_on: '2026-11-12' }, TODAY).body).not.toBeNull();
+    expect(SERVER_CODE.DISCOVERED_OVER_30_DAYS_AGO).toBe('record.error.discoveredTooLate');
   });
 
   it('previews only with employee, type and a past date', () => {

@@ -72,7 +72,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createTodayHandlers(),
     ...createPayrollHandlers(createPayrollDb({ people })),
     ...createLoansHandlers(loans),
-    ...createEosHandlers(createEosDb({ loans })),
+    ...createEosHandlers(createEosDb({ loans, custody })),
     ...createCustodyHandlers(custody),
     ...createDisciplineHandlers(discipline),
     ...createLettersHandlers(letters),

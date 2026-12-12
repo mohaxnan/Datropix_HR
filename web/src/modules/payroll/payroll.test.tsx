@@ -153,6 +153,28 @@ describe('Payroll run', () => {
     expect(click).toHaveBeenCalled();
   });
 
+  it('shows what the legal caps carry to next month, with the reason in plain Arabic', async () => {
+    const { client, db, people } = mockApi();
+    const run = currentRun(db);
+    const capped = people.employees[0]!;
+    db.carried.set(capped.id, [
+      { code: 'DISCIPLINARY_DEDUCTION', amount: 15_000, reason: 'ART_70_MONTHLY_PENALTY_CAP' },
+      { code: 'LOAN_INSTALLMENT', amount: 50_000, reason: 'ART_93_HALF_WAGE_CAP' },
+    ]);
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: ALL });
+    await user.click(await screen.findByRole('button', { name: 'احسب المسير' }));
+    expect(await screen.findByText('حُسب المسير. راجع الأرقام.')).toBeInTheDocument();
+    expect(screen.getByText(/لدى 1 موظف مبالغ لم تُخصم هذا الشهر بسبب الحدود النظامية/)).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'رواتب الموظفين في هذا المسير (ر.س)' });
+    const row = within(table).getByRole('row', { name: new RegExp(capped.full_name_ar) });
+    expect(within(row).getByText(/يُرحَّل للشهر القادم/)).toHaveTextContent(
+      'يُرحَّل للشهر القادم 650.00 ر.س — حد الجزاءات الشهري (المادة 70)، حد نصف الأجر (المادة 93)',
+    );
+    expect(within(row).getByText('2 تنبيه')).toBeInTheDocument();
+    const other = within(table).getByRole('row', { name: new RegExp(people.employees[1]!.full_name_ar) });
+    expect(within(other).queryByText(/يُرحَّل/)).toBeNull();
+  });
+
   it('hides the actions the user may not take', async () => {
     const { client, db } = mockApi();
     renderScreen(<PayrollRunPage runId={currentRun(db).id} />, {
@@ -182,6 +204,23 @@ describe('Payslip', () => {
     expect(screen.queryByText(/مبدئية/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'طباعة' }));
     expect(print).toHaveBeenCalled();
+    // Nothing carried → no carried section.
+    expect(screen.queryByRole('table', { name: 'مبالغ مُرحَّلة إلى الشهر القادم' })).toBeNull();
+  });
+
+  it('lists the amounts carried to next month with the reason (printed too)', async () => {
+    const { client, db, people } = mockApi();
+    const previous = db.runs.find((run) => run.status === 'LOCKED')!;
+    const employee = people.employees[0]!;
+    const slip = db.payslips.get(previous.id)!.find((candidate) => candidate.employee_id === employee.id)!;
+    slip.facts.carried_forward = [{ code: 'SUSPENSION_UNPAID', amount: 30_000, reason: 'ART_70_MONTHLY_PENALTY_CAP' }];
+    renderScreen(<PayslipPage runId={previous.id} employeeId={employee.id} />, { client, locale: 'en' });
+    const carried = await screen.findByRole('table', { name: 'Amounts carried to next month' });
+    const row = within(carried).getByRole('row', { name: /Unpaid suspension/ });
+    expect(within(row).getByText('Monthly penalty cap (Art. 70)')).toBeInTheDocument();
+    expect(within(row).getByText('300.00')).toBeInTheDocument();
+    expect(screen.getByText(/penalties deducted in a month may not exceed five days’ wage/)).toBeInTheDocument();
+    expect(carried.closest('section')).not.toHaveClass('print:hidden');
   });
 });
 
