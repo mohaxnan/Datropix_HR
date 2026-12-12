@@ -92,6 +92,11 @@ returning only validity + letter type + issue date. `/v1/letters/*` contract-fir
   cross-tenant collision, 80-bit codes). B2 = the same `sql8_problems` guard → clears with B1. B3 deny.toml
   allows 0BSD, BSD-2-Clause, CC0-1.0 (claude-orch decision, Owner delegation 2026-12-11; `.github/**` edit made
   on orch instruction). Verified by CI only (local Docker unavailable) — see the PR checks on the new head.
+- CI on ba84604: rust + isolation + restore-drill GREEN (B1/B2 confirmed); licenses ok (B3). supply-chain then
+  failed on 8 advisories in the Typst 0.15.1 tree (2 quick-xml DoS via hayagriva bibliography, 6 unmaintained),
+  no upgrade available. D15: ignore entries in deny.toml with reachability reasoning (sealed world: our layouts
+  only, tenant text = string inputs, every file refused → no bibliography/XML/YAML parsing), review by 2027-03-12.
+  NEEDS claude-security sign-off on #306 (deny.toml rule); if refused → the fix is bumping typst, not this PR.
 
 ## Follow-ups (hardening backlog, one line each)
 - Full IBM Plex Sans Arabic / Noto Naskh (bold weight) instead of the subset font crate.

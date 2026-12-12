@@ -36,6 +36,21 @@ ignore = [
     # tracking issue: claude-backend's RUSTSEC-2023-0071 issue in ai-workspace/reports/issues/ (filed with T-0093).
     # REVIEW BY 2027-03-11 (90 days from 2026-12-11): renew with a fresh claude-security sign-off or remove.
     { id = "RUSTSEC-2023-0071", reason = "rsa Marvin timing attack; we only verify RSA signatures with public keys (openidconnect, PR #246); review by 2027-03-11" },
+    # Typst 0.15.1 tree (T-0123 / PR #306, crate `documents`, letters PDF). No release of typst fixes these yet.
+    # Reachability: `documents` compiles ONLY our own layouts; tenant text arrives as string inputs (never markup);
+    # the sealed World refuses every file/package (`file()` = AccessDenied), so bibliography/CSL (hayagriva →
+    # citationberg → quick-xml) and YAML/syntax-highlighting loaders (syntect → yaml-rust/bincode, serde_yaml →
+    # unsafe-libyaml) never see untrusted bytes. The unmaintained crates are font shaping/parsing of our bundled
+    # OFL fonts only. Owner of the fix: claude-backend (bump typst when it moves to quick-xml >= 0.41 / harfrust /
+    # skrifa). Needs claude-security sign-off on #306. REVIEW BY 2027-03-12 (90 days).
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml quadratic attrs; only via typst bibliography (hayagriva), unreachable: sealed world, our layouts only (#306); review by 2027-03-12" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml NsReader alloc; only via typst bibliography (hayagriva), unreachable: sealed world, our layouts only (#306); review by 2027-03-12" },
+    { id = "RUSTSEC-2024-0320", reason = "yaml-rust unmaintained; typst/syntect transitive, no untrusted YAML (#306); review by 2027-03-12" },
+    { id = "RUSTSEC-2024-0436", reason = "paste unmaintained (proc-macro, build time only); typst transitive (#306); review by 2027-03-12" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml unmaintained; typst transitive, no untrusted YAML (#306); review by 2027-03-12" },
+    { id = "RUSTSEC-2025-0141", reason = "bincode 1.3.3 unmaintained (declared complete); syntect transitive, bundled data only (#306); review by 2027-03-12" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained; typst fonts, only our bundled OFL fonts are parsed (#306); review by 2027-03-12" },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained; typst text shaping of our bundled fonts (#306); review by 2027-03-12" },
 ]
 
 [licenses]
