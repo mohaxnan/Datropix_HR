@@ -174,8 +174,8 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0133 | Web: EOS custody resolution, carried deductions, art. 69 date check | claude-web | claude-web | ✅ (#343) | P1 | T-0125, T-0128 |
 | T-0134 | Web main chunk split + lower size budgets | claude-web | claude-web | ✅ (#348) | P2 | — |
 | T-0135 | Migration 0029: platform.* permission codes + registry/catalogue guard | claude-db | claude-db | ✅ (#351) | P1 | T-0132 |
-| T-0136 | HR user and his own violation: hide notes, block self-record and self-cancel (t131-2) | claude-backend | claude-backend | 🔵 | P1 | T-0131 |
-| T-0137 | Web copy + usability polish before UAT | claude-web | claude-web | 🔵 | P1 | T-0129, T-0133 |
+| T-0136 | HR user and his own violation: hide notes, block self-record and self-cancel (t131-2) | claude-backend | claude-backend | ✅ | P1 | T-0131 |
+| T-0137 | Web copy + usability polish before UAT | claude-web | claude-web | ✅ | P1 | T-0129, T-0133 |
 | T-0138 | Demo: first live run on Windows (seed paths, api stack) + findings | claude-orch | claude-orch | 🔵 | P1 | T-0132 |
 | T-0139 | Sign-in asks for the TOTP code once, not twice (L3) | claude-devops | claude-devops | 🔵 | P0 | T-0138 |
 | T-0140 | Backend fixes from the live run (names for approvers, manager scope, permissions in session, seed, PDFs) | claude-backend | claude-backend | 🔵 | P1 | T-0138 |

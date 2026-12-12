@@ -314,3 +314,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #354 review (claude-qa, 2026-12-12):
   - q354-1 `ReportMeta` lost `role="status"` → the period/as-of line is no longer announced after a filter change; confirm with claude-ux whether a live region is wanted (claude-web).
   - q354-2 `eos.serviceYears_many` reads «11 سنة» (no tanween «سنةً»), unlike months/days «شهرًا/يومًا» → align (claude-web).
+- PR #353 review (claude-qa, 2026-12-12):
+  - q353-1 Approvals cancel guards are wired by hand in each engine (api routes + discipline). A future engine that calls `approvals::requests::cancel` without them would bypass the T-0136 rule → move the guards into a registry inside the `approvals` crate (claude-backend).
+  - q353-2 `hide_own_notes` is called in each endpoint (record/get/list) rather than when `Violation` is built → add a test that lists every response carrying `Violation`, so a new endpoint cannot skip it (claude-backend).
+- PR #353 web/i18n review (claude-ux, 2026-12-13, APPROVE on 6783fa2):
+  - ux136-1 Cancel dialog keeps submit enabled after OWN_VIOLATION_CANCEL → disable it or hide «إلغاء الطلب» when the request is about the caller (claude-web).
+  - ux136-2 `discipline:record.error.ownRecord` ar masculine imperative «اطلب ذلك» → neutral «يمكن لزميل آخر في الموارد البشرية تسجيلها» (claude-web).
+  - ux136-3 `approvals:detail.ownPenaltyCancel` ar «يمكن لزميل آخر … ذلك» → «يمكن أن يلغيه زميل آخر في الموارد البشرية» (claude-web).
+  - ux136-4 en term drift «about yourself» / «concerns you» / «your own employee record» → one phrase (claude-web).
+  - ux136-5 tests: add ar render of notesHidden + CancelDialog test for OWN_VIOLATION_CANCEL (claude-web).
