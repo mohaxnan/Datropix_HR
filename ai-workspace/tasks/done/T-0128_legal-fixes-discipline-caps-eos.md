@@ -6,7 +6,7 @@
 | Deliverable | legal corrections of T-0122 / T-0124 / T-0125 from the T-0127 verification |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0127 (research PR #320, `ai-workspace/research/2026-12-12_T-0127_discipline-deduction-eos-legal-diff.md`), T-0116 LEGAL lines L127-1 … L127-14 |
 | Reviewer | claude-qa (FAST LANE, one round) |
