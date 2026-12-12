@@ -150,6 +150,7 @@ function CustodyTable({
           {items.map((item) => {
             const rowId = `${base}-${item.assignment_id}`;
             const errorId = `${rowId}-error`;
+            const hintId = `${rowId}-hint`;
             const error = errors.amounts[item.assignment_id];
             const typed = (values.amounts[item.assignment_id] ?? '').trim();
             return (
@@ -171,9 +172,8 @@ function CustodyTable({
                         className="w-36 text-end"
                         aria-labelledby={`${chargeHeader} ${rowId}`}
                         aria-invalid={error ? true : undefined}
-                        aria-describedby={error ? errorId : undefined}
+                        aria-describedby={error ? errorId : !typed ? hintId : undefined}
                         value={values.amounts[item.assignment_id] ?? ''}
-                        placeholder={t('custody.waivePlaceholder')}
                         onChange={(event) => onChange(item.assignment_id, event.target.value)}
                       />
                       {error ? (
@@ -181,7 +181,7 @@ function CustodyTable({
                           {t(error)}
                         </span>
                       ) : !typed ? (
-                        <span className="text-xs text-muted-foreground">{t('custody.toWaive')}</span>
+                        <span id={hintId} className="text-xs text-muted-foreground">{t('custody.toWaive')}</span>
                       ) : null}
                     </div>
                   ) : item.charge !== null ? (
