@@ -878,10 +878,12 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
     let payroll_run_id: Option<Uuid> = row.try_get("payroll_run_id")?;
     let deducted_at = at("deducted_at")?;
     // A row deducted before migration 0024 took its whole amount at once.
-    let deducted = if deducted_at.is_some() {
+    // (A row deducted after T-0142 at an AMENDED amount has deducted_at with a smaller total.)
+    let total: i64 = row.try_get("deducted_total")?;
+    let deducted = if deducted_at.is_some() && total == 0 {
         amount
     } else {
-        row.try_get("deducted_total")?
+        total
     };
     let objection_status: Option<String> = row.try_get("objection_status")?;
     let objection_status = objection_status

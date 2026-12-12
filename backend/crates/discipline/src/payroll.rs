@@ -251,10 +251,12 @@ async fn hold_refunds(
     employees: &[Uuid],
 ) -> Result<Vec<(Uuid, i64)>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    // A row deducted before migration 0024 took its whole amount at once (deducted_total 0).
+    // A row deducted before migration 0024 took its whole amount at once (deducted_at set,
+    // deducted_total 0); every later row counts deducted_total (a penalty fully deducted at an
+    // AMENDED amount has deducted_at set with deducted_total below deduction_amount).
     let owed: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
         "SELECT o.id, o.employee_id, \
-                GREATEST(v.deducted_total, CASE WHEN v.deducted_at IS NOT NULL THEN v.deduction_amount ELSE 0 END) \
+                CASE WHEN v.deducted_at IS NOT NULL AND v.deducted_total = 0 THEN v.deduction_amount ELSE v.deducted_total END \
                 - o.outcome_amount - o.refunded_total \
          FROM discipline_objections o \
          JOIN discipline_violations v ON v.tenant_id = o.tenant_id AND v.id = o.violation_id \

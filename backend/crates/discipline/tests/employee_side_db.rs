@@ -591,8 +591,13 @@ async fn statement_window_notice_acknowledgement_and_timeline() {
         .await
         .unwrap();
     assert_eq!(mine, theirs);
+    let recorded_event = mine
+        .events
+        .iter()
+        .find(|e| e.kind == ViolationEventKind::Recorded)
+        .unwrap();
     assert_eq!(
-        mine.events[0].actor_membership_id,
+        recorded_event.actor_membership_id,
         Some(w.hr.membership_id),
         "the recorder"
     );

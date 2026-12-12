@@ -201,8 +201,8 @@ macro_rules! objection_select {
 /// Money deducted so far for a violation (a row deducted before migration 0024 took its whole
 /// amount at once).
 fn deducted_of(amount: i64, total: i64, deducted_at: Option<DateTime<Utc>>) -> i64 {
-    if deducted_at.is_some() {
-        amount.max(total)
+    if deducted_at.is_some() && total == 0 {
+        amount
     } else {
         total
     }
@@ -906,5 +906,7 @@ mod tests {
     fn legacy_deducted_rows_count_their_whole_amount() {
         assert_eq!(deducted_of(1_000, 0, Some(Utc::now())), 1_000);
         assert_eq!(deducted_of(1_000, 400, None), 400);
+        // Fully deducted at an AMENDED amount: only what was taken.
+        assert_eq!(deducted_of(1_000, 400, Some(Utc::now())), 400);
     }
 }
