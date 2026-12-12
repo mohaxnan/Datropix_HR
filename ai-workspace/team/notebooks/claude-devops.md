@@ -1,6 +1,16 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-12 (T-0139 one OTP prompt)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-13 (T-0139 fix round 1)
+
+- 2026-12-13: T-0139 fix round 1 (QA BLOCK on live KC 26.8.2: B1 realm import, B2 HTTP 400 with SSO session).
+  B1: flow description > 255 chars → boot fails; static test now checks every fixed-width column (+ probe, mutation
+  run on old head). B2: SSO session with level 1 + `loa2` → all levels skipped → forms flow with no successful step →
+  KC fails it (400). Fix: `allow-access` REQUIRED as the LAST step of `datropix browser forms` (sets no level).
+  New CI job `keycloak-live` (run.sh, KCT_KEEP=1, KCT_START_PERIOD=300s, logs on failure, down -v always), path-
+  triggered, in ci-gate. Live suite has R1–R8 (QA L1–L8, neutral names). Lessons: a static suite that only checks
+  shapes misses DB limits — check column sizes; Keycloak cookie step only "attempts" when requested level > stored,
+  so every flow under it must be able to finish with a success. QA private report: private repo
+  `reports/security/2026-12-13_0300_claude-qa_pr362-live-checks.md` (read via `git -C … show HEAD:<path>`).
 
 - 2026-12-12: T-0139 (UAT L3, double OTP). Branch `task/T-0139-one-otp-prompt`, worktree `.claude/worktrees/do-t0139`,
   card `tasks/review/T-0139_one-otp-prompt-per-sign-in.md` (case-by-case proof there). Realm levels now

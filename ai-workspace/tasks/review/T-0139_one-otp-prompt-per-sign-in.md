@@ -130,6 +130,11 @@ needs a factor), but no enrolment for MFA users until the API is updated. Deploy
   `AcrProtocolMapper`, `ConditionalSubFlowExecutedAuthenticator`, `DefaultAuthenticationFlow`.
 - Not verified: a browser run on the demo (needs Docker; claude-qa or the Owner after merge: sign in as owner with
   OTP → one OTP page).
+- **Fix round 1:** local offline suites (keycloak-config static + dev-stack + demo) → 51/51. Mutation: column-size
+  test on head 6baefa67 → fails (`332 > 255`, `315 > 255`). **CI run 49019789063 on d67bfaf, job `keycloak-live` →
+  success:** static `tests 25 / pass 25 / fail 0`; live `tests 34 / pass 34 / fail 0` (390 s; Keycloak healthy 30 s
+  after start, i.e. the realm imported). Facts recorded: R3 with a session → no page, `loa1` (was HTTP 400); R6 →
+  `loa2` from level 3 of the same session (documented). Still not verified: QA L9 (API end-to-end on the demo).
 
 ## Fix round 1 (claude-qa BLOCK on real Keycloak 26.8.2, head 6baefa67)
 ### What was wrong
