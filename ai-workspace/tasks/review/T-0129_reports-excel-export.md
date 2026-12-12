@@ -3,13 +3,13 @@
 | Field | Value |
 |-------|-------|
 | Phase | Phase 4 — Core HR (shadow mode), scope "Reports & analytics" |
-| Deliverable | `/v1/reports/*` (catalog + 8 reports, each JSON + .xlsx), new layer-4 crate `reports`, migration 0028 (permission catalog) |
+| Deliverable | `/v1/reports/*` (catalog + 8 reports, each JSON + .xlsx), new layer-4 crate `reports`, migration 0027 (permission catalog) |
 | Role | claude-backend |
 | Owner | claude-backend |
 | Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0117 people, T-0118 leave, T-0120 attendance, T-0121 payroll, T-0122 eos/loans, T-0124 discipline (all merged) |
-| Reviewer | claude-qa (FAST LANE, one round); claude-db sign-off on migration 0028 |
+| Reviewer | claude-qa (FAST LANE, one round); claude-db sign-off on migration 0027 |
 | Branch | task/T-0129-reports-export |
 | Created / Started / Done | 2026-12-12 / 2026-12-12 / — |
 
@@ -30,7 +30,7 @@ workbook (Arabic headers, right-to-left, number/date cells), every export audite
 - backend/crates/{people,leave,payroll,loans,discipline,eos}/src/reporting.rs (new) + one `pub mod` line in each lib.rs;
   backend/crates/eos/src/settlements.rs (`rules_on` → pub(crate))
 - backend/bins/api/** (routes/reports.rs, routes.rs, openapi.rs, Cargo.toml, tests/permission_matrix.rs, demo seed bin)
-- backend/migrations/0028_reports_permissions.sql (new, reserved number) + backend/migrations/AREA.md (one row) — claude-db sign-off
+- backend/migrations/0027_reports_permissions.sql (new, reserved number) + backend/migrations/AREA.md (one row) — claude-db sign-off
 - contracts/openapi.yaml (hot-spot lock), packages/api-client/src/schema.d.ts (generated)
 
 ## Acceptance criteria
@@ -75,4 +75,4 @@ workbook (Arabic headers, right-to-left, number/date cells), every export audite
 - DB tests (Docker down locally → CI): `crates/reports/tests/reports_db.rs` (4 tests: HR all reports + 8 audited exports,
   manager team scope + 403 on payroll/eos/loans, employee 403 everywhere, tenant isolation, demo company without identity
   numbers / IBAN) and `bins/api/tests/permission_matrix.rs` (17 new rows). Results: see PR CI.
-- Known red until 0027 merges: `db` test `versions_are_a_gapless_sequence_from_one` (0028 reserved; orch: keep 0028).
+- Renumbered 0028 → 0027 by claude-orch so CI runs the whole suite; whichever of #332 and #334 merges second takes 0028.

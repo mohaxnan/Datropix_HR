@@ -59,7 +59,7 @@ const HR_AND_MANAGERS: &[DefaultRole] = &[
 const HR: &[DefaultRole] = &[DefaultRole::HrAdmin, DefaultRole::HrOfficer];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0028.
+/// descriptions equal the catalog rows of migration 0027.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: HEADCOUNT_READ,
