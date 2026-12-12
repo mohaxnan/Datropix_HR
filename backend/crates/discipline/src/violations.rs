@@ -1,0 +1,694 @@
+//! Recorded violations (card T-0124). HR records a violation of an employee with the investigation
+//! notes (Labour Law Art. 71); the table proposes the penalty of the occurrence — the earlier
+//! violations of the same type in the 180 days up to the occurrence date (PENDING or APPROVED)
+//! count, capped at the 4th step. The penalty and the money it takes (from the basic salary on the
+//! occurrence date) are frozen and sent for approval in ONE transaction (approvals type
+//! `discipline_penalty`). The decision job applies the decision; an approved money penalty is then
+//! deducted by the next payroll run ([`crate::payroll`]).
+
+use access::Caller;
+use approvals::requests::SubmitInput;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
+use db::TenantTx;
+use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
+use people::directory::EmployeeFacts;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::rules::{LOOKBACK_DAYS, Penalty, PenaltyKind, daily_wage, occurrence};
+use crate::types::find;
+use crate::{
+    APPROVAL_TYPE_CODE, Discipline, VIOLATION_READ, VIOLATION_RECORD, ensure_setup, field_error,
+    invalid, query_failed, require_on_employee,
+};
+
+pub const VIOLATION_RECORDED: Action = Action::new("discipline.violation.record");
+const MAX_NOTES: usize = 4000;
+/// Art. 72 rule of thumb: a violation discovered more than 30 days ago is flagged.
+const DISCOVERY_WINDOW_DAYS: i64 = 30;
+/// A violation may be recorded at most this many days after it occurred.
+const MAX_BACKDATE_DAYS: i64 = 366;
+
+macro_rules! violation_columns {
+    () => {
+        "v.id, v.employee_id, v.violation_code, v.occurred_on, v.discovered_on, v.prior_count, v.occurrence, \
+         v.penalty_kind, v.deduction_bp, v.suspension_days, v.daily_wage, v.deduction_amount, v.investigation_notes, \
+         v.warnings, v.status, v.approval_request_id, v.decided_at, v.deduct_month, v.payroll_run_id, v.deducted_at, \
+         v.created_at, t.name_ar, t.name_en"
+    };
+}
+
+macro_rules! type_join {
+    () => {
+        " LEFT JOIN discipline_violation_types t ON t.tenant_id = v.tenant_id AND t.code = v.violation_code"
+    };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ViolationStatus {
+    PendingApproval,
+    Approved,
+    Rejected,
+    Cancelled,
+}
+
+impl ViolationStatus {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            ViolationStatus::PendingApproval => "PENDING_APPROVAL",
+            ViolationStatus::Approved => "APPROVED",
+            ViolationStatus::Rejected => "REJECTED",
+            ViolationStatus::Cancelled => "CANCELLED",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "PENDING_APPROVAL" => Some(ViolationStatus::PendingApproval),
+            "APPROVED" => Some(ViolationStatus::Approved),
+            "REJECTED" => Some(ViolationStatus::Rejected),
+            "CANCELLED" => Some(ViolationStatus::Cancelled),
+            _ => None,
+        }
+    }
+}
+
+/// Where the money of the penalty stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DeductionStatus {
+    /// The penalty takes no money.
+    None,
+    /// Waiting for the approval decision.
+    Pending,
+    /// Approved: the next payroll run deducts it.
+    Scheduled,
+    /// Held by a calculated payroll run (deducted when the run is locked).
+    InPayroll,
+    Deducted,
+    /// Rejected or cancelled: nothing is deducted.
+    Cancelled,
+}
+
+/// The penalty the table proposes for a violation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PenaltyProposal {
+    pub employee_id: Uuid,
+    pub violation_code: String,
+    pub occurred_on: CivilDate,
+    /// Earlier violations of the same type in the 180 days up to `occurred_on` (pending or approved).
+    pub prior_count: i32,
+    /// 1–4 (the 4th step applies to every later occurrence).
+    pub occurrence: i32,
+    pub penalty: Penalty,
+    /// Basic salary / 30 on `occurred_on` (0 without a contract).
+    pub daily_wage: Money,
+    /// The money the penalty takes (DEDUCTION / SUSPENSION), else 0.
+    pub deduction_amount: Money,
+    /// NO_CONTRACT, DISCOVERED_OVER_30_DAYS_AGO, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION.
+    pub warnings: Vec<String>,
+}
+
+/// A recorded violation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Violation {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    pub violation_code: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub violation_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub violation_name_en: Option<String>,
+    pub occurred_on: CivilDate,
+    pub discovered_on: CivilDate,
+    pub prior_count: i32,
+    pub occurrence: i32,
+    /// Frozen when recorded.
+    pub penalty: Penalty,
+    pub daily_wage: Money,
+    pub deduction_amount: Money,
+    pub investigation_notes: String,
+    pub warnings: Vec<String>,
+    pub status: ViolationStatus,
+    pub deduction_status: DeductionStatus,
+    /// `/v1/approvals/requests/{id}`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub approval_request_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub decided_at: Option<Timestamp>,
+    /// `YYYY-MM`: the first payroll month the approved money penalty may be deducted in.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub deduct_month: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub payroll_run_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub deducted_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ViolationPage {
+    pub items: Vec<Violation>,
+    pub page: PageInfo,
+}
+
+/// Which penalty would apply (nothing is written).
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PenaltyPreviewInput {
+    pub employee_id: Uuid,
+    pub violation_code: String,
+    pub occurred_on: CivilDate,
+}
+
+/// Record a violation.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ViolationInput {
+    pub employee_id: Uuid,
+    /// An active type of `/v1/discipline/violation-types`.
+    pub violation_code: String,
+    /// Not after today, not before the hire date, at most a year back.
+    pub occurred_on: CivilDate,
+    /// When the company learned of it; default today. Between `occurred_on` and today.
+    pub discovered_on: Option<CivilDate>,
+    /// The investigation (the employee's statement and the findings), 1–4000 characters.
+    pub investigation_notes: String,
+}
+
+/// The list filter.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ViolationFilter {
+    pub employee_id: Option<Uuid>,
+    pub status: Option<ViolationStatus>,
+}
+
+// --- the proposal -------------------------------------------------------------------------------
+
+pub(crate) struct Facts {
+    pub(crate) occurred_on: NaiveDate,
+    pub(crate) discovered_on: NaiveDate,
+    pub(crate) notes: Option<String>,
+}
+
+fn check_dates(
+    occurred_on: NaiveDate,
+    discovered_on: Option<NaiveDate>,
+    today: NaiveDate,
+    employee: &EmployeeFacts,
+    problems: &mut Vec<kernel::FieldError>,
+) -> NaiveDate {
+    if occurred_on > today {
+        problems.push(field_error("occurred_on", "IN_THE_FUTURE"));
+    } else if (today - occurred_on).num_days() > MAX_BACKDATE_DAYS {
+        problems.push(field_error("occurred_on", "TOO_FAR_BACK"));
+    }
+    if occurred_on < employee.hire_date {
+        problems.push(field_error("occurred_on", "BEFORE_HIRE_DATE"));
+    }
+    let discovered = discovered_on.unwrap_or(today);
+    if discovered < occurred_on {
+        problems.push(field_error("discovered_on", "BEFORE_OCCURRED_ON"));
+    } else if discovered > today {
+        problems.push(field_error("discovered_on", "IN_THE_FUTURE"));
+    }
+    discovered
+}
+
+/// Computes the proposal in the caller's transaction (permission already checked, inputs valid).
+pub(crate) async fn propose(
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    code: &str,
+    facts: &Facts,
+    today: NaiveDate,
+) -> Result<PenaltyProposal, AppError> {
+    let violation_type = find(tx, code)
+        .await?
+        .ok_or_else(|| invalid("violation_code", "UNKNOWN"))?;
+    if !violation_type.active {
+        return Err(invalid("violation_code", "INACTIVE"));
+    }
+    let prior: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM discipline_violations WHERE tenant_id = $1 AND employee_id = $2 \
+           AND violation_code = $3 AND status IN ('PENDING_APPROVAL', 'APPROVED') \
+           AND occurred_on BETWEEN $4 AND $5",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee.id)
+    .bind(code)
+    .bind(facts.occurred_on - Duration::days(LOOKBACK_DAYS))
+    .bind(facts.occurred_on)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count prior violations"))?;
+    let occurrence = occurrence(prior);
+    let index = usize::try_from(occurrence - 1).unwrap_or(0);
+    let penalty = *violation_type
+        .penalties
+        .get(index)
+        .ok_or_else(AppError::internal)?;
+    let basic = people::payroll::employees_for_period(
+        tx,
+        employee.legal_entity_id,
+        facts.occurred_on,
+        facts.occurred_on,
+        Some(employee.id),
+    )
+    .await?
+    .into_iter()
+    .find_map(|e| e.contract)
+    .map(|c| c.basic_salary);
+    let mut warnings = Vec::new();
+    let takes_money = matches!(
+        penalty.kind,
+        PenaltyKind::Deduction | PenaltyKind::Suspension
+    );
+    if takes_money && basic.is_none() {
+        warnings.push("NO_CONTRACT".to_owned());
+    }
+    if (today - facts.discovered_on).num_days() > DISCOVERY_WINDOW_DAYS {
+        warnings.push("DISCOVERED_OVER_30_DAYS_AGO".to_owned());
+    }
+    if penalty.kind.is_dismissal() {
+        warnings.push("DISMISSAL_NEEDS_EOS".to_owned());
+    }
+    if violation_type.needs_verification {
+        warnings.push("TABLE_NEEDS_VERIFICATION".to_owned());
+    }
+    let basic = basic.unwrap_or(0);
+    Ok(PenaltyProposal {
+        employee_id: employee.id,
+        violation_code: code.to_owned(),
+        occurred_on: CivilDate::from_naive(facts.occurred_on),
+        prior_count: i32::try_from(prior).unwrap_or(i32::MAX),
+        occurrence,
+        penalty,
+        daily_wage: Money::from_halalas(daily_wage(basic)),
+        deduction_amount: Money::from_halalas(penalty.amount(basic)),
+        warnings,
+    })
+}
+
+/// Needs `discipline.violation.record` on the employee. Nothing is written except the first-use
+/// seed of the table.
+pub async fn preview(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    input: &PenaltyPreviewInput,
+) -> Result<PenaltyProposal, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee =
+        require_on_employee(&mut tx, caller, VIOLATION_RECORD, input.employee_id).await?;
+    let today = module.today();
+    let mut problems = Vec::new();
+    let occurred_on = input.occurred_on.as_naive();
+    let discovered_on = check_dates(occurred_on, None, today, &employee, &mut problems);
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+    ensure_setup(&mut tx).await?;
+    let facts = Facts {
+        occurred_on,
+        discovered_on,
+        notes: None,
+    };
+    let proposal = propose(&mut tx, &employee, &input.violation_code, &facts, today).await?;
+    tx.commit().await?;
+    Ok(proposal)
+}
+
+// --- record -------------------------------------------------------------------------------------
+
+/// Needs `discipline.violation.record` on the employee (and the approvals submit-on-behalf
+/// permission). 422 unknown / inactive type, bad dates, inactive employee, notes. Writes the
+/// violation with the frozen proposal and submits the approvals request (subject = the employee,
+/// entity = the violation) in ONE transaction; concurrent recordings for one employee are
+/// serialised so the repeat count is exact. Audited (never the notes).
+pub async fn record(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &ViolationInput,
+) -> Result<Violation, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee =
+        require_on_employee(&mut tx, caller, VIOLATION_RECORD, input.employee_id).await?;
+    let today = module.today();
+    let mut problems = Vec::new();
+    let occurred_on = input.occurred_on.as_naive();
+    let discovered_on = check_dates(
+        occurred_on,
+        input.discovered_on.map(|d| d.as_naive()),
+        today,
+        &employee,
+        &mut problems,
+    );
+    if !employee.active {
+        problems.push(field_error("employee_id", "INACTIVE"));
+    }
+    let notes = input.investigation_notes.trim();
+    if notes.is_empty() {
+        problems.push(field_error("investigation_notes", "REQUIRED"));
+    } else if notes.chars().count() > MAX_NOTES {
+        problems.push(field_error("investigation_notes", "TOO_LONG"));
+    }
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+    ensure_setup(&mut tx).await?;
+    // One recording per employee at a time: the repeat count must see every earlier one.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('discipline:' || $1::text, 0))")
+        .bind(employee.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("lock employee violations"))?;
+    let facts = Facts {
+        occurred_on,
+        discovered_on,
+        notes: Some(notes.to_owned()),
+    };
+    let proposal = propose(&mut tx, &employee, &input.violation_code, &facts, today).await?;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+         prior_count, occurrence, penalty_kind, deduction_bp, suspension_days, daily_wage, deduction_amount, \
+         investigation_notes, warnings) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+         RETURNING id",
+    )
+    .bind(tenant)
+    .bind(employee.id)
+    .bind(&proposal.violation_code)
+    .bind(facts.occurred_on)
+    .bind(facts.discovered_on)
+    .bind(proposal.prior_count)
+    .bind(proposal.occurrence)
+    .bind(proposal.penalty.kind.db_value())
+    .bind(proposal.penalty.deduction_bp)
+    .bind(proposal.penalty.suspension_days)
+    .bind(proposal.daily_wage.halalas())
+    .bind(proposal.deduction_amount.halalas())
+    .bind(&facts.notes)
+    .bind(&proposal.warnings)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("insert violation"))?;
+    let approval = approvals::requests::submit_in(
+        &module.approvals,
+        &mut tx,
+        caller,
+        meta,
+        &SubmitInput {
+            request_type_code: APPROVAL_TYPE_CODE.to_owned(),
+            subject_ref: Some(employee.id),
+            entity_ref: Some(id),
+            facts: Some(json!({
+                "violation_code": proposal.violation_code, "occurrence": proposal.occurrence,
+                "penalty_kind": proposal.penalty.kind.db_value(),
+                "deduction_amount": proposal.deduction_amount.halalas(),
+            })),
+        },
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE discipline_violations SET approval_request_id = $3 WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(id)
+    .bind(approval.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("link approval request"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: VIOLATION_RECORDED,
+            entity_type: "discipline_violation",
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({
+                "employee_id": employee.id, "violation_code": proposal.violation_code,
+                "occurred_on": input.occurred_on, "occurrence": proposal.occurrence,
+                "penalty": proposal.penalty, "deduction_amount": proposal.deduction_amount,
+                "approval_request_id": approval.id,
+            })),
+        },
+    )
+    .await?;
+    let created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+// --- read ---------------------------------------------------------------------------------------
+
+/// Needs `discipline.violation.read` on the violation's employee (the employee reads his own). 404
+/// unknown.
+pub async fn get(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    id: Uuid,
+) -> Result<Violation, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, VIOLATION_READ).await?;
+    let found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    require_on_employee(&mut tx, caller, VIOLATION_READ, found.employee_id).await?;
+    tx.commit().await?;
+    Ok(found)
+}
+
+/// With `employee_id`: needs `discipline.violation.read` on that employee; without it:
+/// company-wide read (scope ALL). Newest first.
+pub async fn list(
+    module: &Discipline,
+    caller: &Caller<'_>,
+    filter: ViolationFilter,
+    page: &PageRequest,
+) -> Result<ViolationPage, AppError> {
+    let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    match filter.employee_id {
+        Some(employee) => {
+            require_on_employee(&mut tx, caller, VIOLATION_READ, employee).await?;
+        }
+        None => caller.require(&mut tx, VIOLATION_READ).await?,
+    }
+    let (after_at, after_id) = after.unzip();
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        violation_columns!(),
+        " FROM discipline_violations v",
+        type_join!(),
+        " WHERE v.tenant_id = $1 \
+           AND ($2::uuid IS NULL OR v.employee_id = $2) AND ($3::text IS NULL OR v.status = $3) \
+           AND ($4::timestamptz IS NULL OR (v.created_at, v.id) < ($4, $5)) \
+         ORDER BY v.created_at DESC, v.id DESC LIMIT $6"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(filter.employee_id)
+    .bind(filter.status.map(ViolationStatus::db_value))
+    .bind(after_at)
+    .bind(after_id)
+    .bind(i64::from(page.limit) + 1)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list violations"))?;
+    let mut items = rows
+        .iter()
+        .map(to_violation)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode violation"))?;
+    tx.commit().await?;
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let page = if items.len() > limit {
+        items.truncate(limit);
+        match items.last() {
+            Some(last) => PageInfo::more(format!(
+                "{}_{}",
+                last.created_at.as_datetime().timestamp_micros(),
+                last.id.simple()
+            ))
+            .map_err(|_| AppError::internal())?,
+            None => PageInfo::last(),
+        }
+    } else {
+        PageInfo::last()
+    };
+    Ok(ViolationPage { items, page })
+}
+
+fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
+    let bad = || invalid("cursor", "INVALID_VALUE");
+    let (micros, id) = cursor.split_once('_').ok_or_else(bad)?;
+    let at = DateTime::from_timestamp_micros(micros.parse().map_err(|_| bad())?).ok_or_else(bad)?;
+    Ok((at, Uuid::try_parse(id).map_err(|_| bad())?))
+}
+
+pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Violation>, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        violation_columns!(),
+        " FROM discipline_violations v",
+        type_join!(),
+        " WHERE v.tenant_id = $1 AND v.id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find violation"))?;
+    row.as_ref()
+        .map(to_violation)
+        .transpose()
+        .map_err(query_failed("decode violation"))
+}
+
+fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
+    let decode = |what: &'static str| sqlx::Error::Decode(what.into());
+    let kind: String = row.try_get("penalty_kind")?;
+    let status: String = row.try_get("status")?;
+    let status = ViolationStatus::from_db(&status).ok_or_else(|| decode("unknown status"))?;
+    let occurred: NaiveDate = row.try_get("occurred_on")?;
+    let discovered: NaiveDate = row.try_get("discovered_on")?;
+    let deduct_month: Option<NaiveDate> = row.try_get("deduct_month")?;
+    let at = |column: &str| -> Result<Option<Timestamp>, sqlx::Error> {
+        let value: Option<DateTime<Utc>> = row.try_get(column)?;
+        Ok(value.map(Timestamp::from_datetime))
+    };
+    let created: DateTime<Utc> = row.try_get("created_at")?;
+    let amount: i64 = row.try_get("deduction_amount")?;
+    let payroll_run_id: Option<Uuid> = row.try_get("payroll_run_id")?;
+    let deducted_at = at("deducted_at")?;
+    let deduction_status = match status {
+        _ if amount == 0 => DeductionStatus::None,
+        ViolationStatus::PendingApproval => DeductionStatus::Pending,
+        ViolationStatus::Rejected | ViolationStatus::Cancelled => DeductionStatus::Cancelled,
+        ViolationStatus::Approved if deducted_at.is_some() => DeductionStatus::Deducted,
+        ViolationStatus::Approved if payroll_run_id.is_some() => DeductionStatus::InPayroll,
+        ViolationStatus::Approved => DeductionStatus::Scheduled,
+    };
+    Ok(Violation {
+        id: row.try_get("id")?,
+        employee_id: row.try_get("employee_id")?,
+        violation_code: row.try_get("violation_code")?,
+        violation_name_ar: row.try_get("name_ar")?,
+        violation_name_en: row.try_get("name_en")?,
+        occurred_on: CivilDate::from_naive(occurred),
+        discovered_on: CivilDate::from_naive(discovered),
+        prior_count: row.try_get("prior_count")?,
+        occurrence: row.try_get("occurrence")?,
+        penalty: Penalty {
+            kind: PenaltyKind::from_db(&kind).ok_or_else(|| decode("unknown penalty"))?,
+            deduction_bp: row.try_get("deduction_bp")?,
+            suspension_days: row.try_get("suspension_days")?,
+        },
+        daily_wage: Money::from_halalas(row.try_get("daily_wage")?),
+        deduction_amount: Money::from_halalas(amount),
+        investigation_notes: row.try_get("investigation_notes")?,
+        warnings: row.try_get("warnings")?,
+        status,
+        deduction_status,
+        approval_request_id: row.try_get("approval_request_id")?,
+        decided_at: at("decided_at")?,
+        deduct_month: deduct_month.map(|m| format!("{:04}-{:02}", m.year(), m.month())),
+        payroll_run_id,
+        deducted_at,
+        created_at: Timestamp::from_datetime(created),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn employee(hire: NaiveDate) -> EmployeeFacts {
+        EmployeeFacts {
+            id: Uuid::nil(),
+            membership_id: None,
+            legal_entity_id: Uuid::nil(),
+            org_unit_id: None,
+            manager_id: None,
+            active: true,
+            hire_date: hire,
+            end_date: None,
+            gender: "MALE".into(),
+        }
+    }
+
+    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn dates_are_checked() {
+        let today = day(2026, 12, 12);
+        let who = employee(day(2026, 6, 1));
+        let mut problems = Vec::new();
+        assert_eq!(
+            check_dates(day(2026, 12, 1), None, today, &who, &mut problems),
+            today
+        );
+        assert!(problems.is_empty());
+        check_dates(
+            day(2026, 12, 13),
+            Some(day(2026, 12, 14)),
+            today,
+            &who,
+            &mut problems,
+        );
+        check_dates(
+            day(2026, 5, 1),
+            Some(day(2026, 4, 30)),
+            today,
+            &who,
+            &mut problems,
+        );
+        let codes: Vec<_> = problems.into_iter().map(|p| (p.field, p.code)).collect();
+        assert_eq!(
+            codes,
+            vec![
+                ("occurred_on".to_owned(), "IN_THE_FUTURE".to_owned()),
+                ("discovered_on".to_owned(), "IN_THE_FUTURE".to_owned()),
+                ("occurred_on".to_owned(), "BEFORE_HIRE_DATE".to_owned()),
+                ("discovered_on".to_owned(), "BEFORE_OCCURRED_ON".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn statuses_round_trip() {
+        for status in [
+            ViolationStatus::PendingApproval,
+            ViolationStatus::Approved,
+            ViolationStatus::Rejected,
+            ViolationStatus::Cancelled,
+        ] {
+            assert_eq!(ViolationStatus::from_db(status.db_value()), Some(status));
+        }
+    }
+}

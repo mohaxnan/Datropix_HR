@@ -384,6 +384,79 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l"
         ),
     },
+    // T-0122 loans + end of service: parents created in the same statement (legal entity + employee
+    // via `employee_cte!`, a loan next to them).
+    TenantTable {
+        name: "public.eos_rules",
+        insert: with_params!(
+            " INSERT INTO eos_rules (tenant_id, effective_from, rules) \
+             SELECT tenant_id, DATE '2030-01-01' + (('x' || left(md5(tag), 6))::bit(24)::int % 3000), \
+             jsonb_build_object('note', marker) FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.eos_settlements",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+             wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation, note) \
+             SELECT e.tenant_id, e.id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}', p.marker FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.loan_installments",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id) \
+             INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+             SELECT tenant_id, id, 1, DATE '2027-01-01', 1000 FROM n"
+        ),
+    },
+    TenantTable {
+        name: "public.loans",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, note) \
+             SELECT e.tenant_id, e.id, 'ADVANCE', 1000, 1, DATE '2027-01-01', p.marker FROM e, p"
+        ),
+    },
+    // T-0124 custody + discipline: parents created in the same statement (legal entity + employee
+    // via `employee_cte!`, an asset next to them).
+    TenantTable {
+        name: "public.custody_assets",
+        insert: with_params!(
+            " INSERT INTO custody_assets (tenant_id, asset_code, category, name, note) \
+             SELECT tenant_id, 'qa_' || tag, 'LAPTOP', marker, marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.custody_assignments",
+        insert: with_params!(
+            employee_cte!(),
+            ", a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                    SELECT tenant_id, 'qa_' || tag, 'PHONE', marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out, note) \
+             SELECT a.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD', p.marker FROM a, e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.discipline_violation_types",
+        insert: with_params!(
+            " INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties) \
+             SELECT tenant_id, 'qa_' || tag, 'WORK_HOURS', 'مخالفة', marker, '[{}, {}, {}, {}]' FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.discipline_violations",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+             prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+             SELECT e.tenant_id, e.id, 'qa_' || p.tag, DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', \
+             0, 0, p.marker FROM e, p"
+        ),
+    },
     // T-0119 today tables: the receipt's alert is created in the same statement.
     TenantTable {
         name: "public.today_alert_receipts",
@@ -538,8 +611,12 @@ pub enum FkTarget {
     Shift,
     /// A payroll run of B (T-0121).
     PayrollRun,
+    /// A loan of B (T-0122).
+    Loan,
     /// A Today-board alert of B (T-0119).
     TodayAlert,
+    /// A custody asset of B (T-0124).
+    CustodyAsset,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -891,6 +968,103 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id) \
                     VALUES ($2, 'probe@example.test', ARRAY['owner'], sha256(convert_to($1, 'UTF8')), \
                             clock_timestamp() + interval '1 hour', $1::uuid)",
+    },
+    // T-0122 loans + end of service (A's own seeded employee / loan next to the attacked FK; the
+    // columns that are only UPDATE-able are probed with an UPDATE of A's rows).
+    FkProbe {
+        constraint: "public.loans.loans_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    VALUES ($2, $1::uuid, 'LOAN', 1000, 1, DATE '2027-01-01')",
+    },
+    FkProbe {
+        constraint: "public.loans.loans_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
+                    requested_by_membership_id) \
+                    SELECT $2, e.id, 'LOAN', 1000, 1, DATE '2027-01-01', $1::uuid FROM employees e \
+                    WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loans.loans_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE loans SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.loan_installments.loan_installments_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+                    VALUES ($2, $1::uuid, 99, DATE '2027-01-01', 1000)",
+    },
+    FkProbe {
+        constraint: "public.loan_installments.loan_installments_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE loan_installments SET payroll_run_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM loan_installments WHERE tenant_id = $2 AND status = 'SCHEDULED' \
+                    ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.eos_settlements.eos_settlements_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, \
+                    service_days, wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                    VALUES ($2, $1::uuid, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}')",
+    },
+    FkProbe {
+        constraint: "public.eos_settlements.eos_settlements_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH l AS (SELECT id FROM legal_entities WHERE tenant_id = $2 LIMIT 1), \
+                    e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                    family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                    SELECT $2, 'probe_' || left(md5(random()::text), 10), 'أ', 'ب', 'P', 'B', 'SAU', 'MALE', DATE '2026-01-01', l.id FROM l RETURNING id) \
+                    INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                    wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation, \
+                    created_by_membership_id) \
+                    SELECT $2, e.id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}', $1::uuid FROM e",
+    },
+    FkProbe {
+        constraint: "public.eos_settlements.eos_settlements_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE eos_settlements SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM eos_settlements WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
+    },
+    // T-0124 custody + discipline (A's own employee / a fresh A asset next to the attacked FK; the
+    // columns that are only UPDATE-able are probed with an UPDATE of A's rows).
+    FkProbe {
+        constraint: "public.custody_assignments.custody_assignments_asset_fk",
+        target: FkTarget::CustodyAsset,
+        statement: "INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+                    SELECT $2, $1::uuid, e.id, DATE '2026-02-01', 'GOOD' FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.custody_assignments.custody_assignments_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH a AS (INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
+                    VALUES ($2, 'probe_' || left(md5(random()::text), 10), 'KEY', 'probe') RETURNING id) \
+                    INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out) \
+                    SELECT $2, a.id, $1::uuid, DATE '2026-02-01', 'GOOD' FROM a",
+    },
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    VALUES ($2, $1::uuid, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE discipline_violations SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_violations WHERE tenant_id = $2 \
+                    AND status = 'PENDING_APPROVAL' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE discipline_violations SET payroll_run_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_violations WHERE tenant_id = $2 \
+                    AND status = 'PENDING_APPROVAL' ORDER BY id LIMIT 1)",
     },
     // T-0119 today tables (A's own alert next to the attacked membership FK).
     FkProbe {

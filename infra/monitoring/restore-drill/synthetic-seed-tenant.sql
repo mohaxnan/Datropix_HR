@@ -244,6 +244,44 @@ SELECT e.tenant_id, r.id, e.id, e.employee_code, 'SAUDI_LEGACY', 31, 31, 1000000
        '{"absent_days": 0, "late_minutes": 0, "unpaid_leave_days": 0, "overtime_minutes": 60, "attendance_computed_to": null}'
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0122 loans + end of service (migration 0021): an active loan per employee with 3 installments, the rules,
+-- one draft settlement per employee.
+INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month)
+SELECT tenant_id, id, 'LOAN', 300000, 3, DATE '2026-03-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount)
+SELECT l.tenant_id, l.id, s.seq, (DATE '2026-03-01' + make_interval(months => s.seq - 1))::date, 100000
+FROM loans AS l CROSS JOIN generate_series(1, 3) AS s(seq) WHERE l.tenant_id = :'tenant'::uuid;
+-- status is not an INSERT column (grants): activate the way the decision job does.
+UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO eos_rules (tenant_id, effective_from, rules)
+VALUES (:'tenant'::uuid, DATE '2005-01-01', '{"days_per_year": 365, "first_years": 5, "first_rate_bp": 5000}');
+INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base,
+                             award_amount, leave_encashment, loan_deduction, net_amount, calculation)
+SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0124 custody + discipline (migration 0022): a laptop per employee with its OPEN assignment, one violation
+-- type and one approved money penalty per employee. status columns are not INSERT columns (grants): set them the
+-- way the services / the decision job do.
+INSERT INTO custody_assets (tenant_id, asset_code, category, name, value)
+SELECT tenant_id, 'LT-' || employee_code, 'LAPTOP', 'Synthetic laptop', 450000 FROM employees
+WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO custody_assignments (tenant_id, asset_id, employee_id, assigned_on, condition_out)
+SELECT e.tenant_id, a.id, e.id, DATE '2026-02-01', 'GOOD'
+FROM employees AS e JOIN custody_assets AS a ON a.tenant_id = e.tenant_id AND a.asset_code = 'LT-' || e.employee_code
+WHERE e.tenant_id = :'tenant'::uuid;
+UPDATE custody_assets SET status = 'ASSIGNED' WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties)
+VALUES (:'tenant'::uuid, 'late_15_no_impact', 'WORK_HOURS', 'تأخر لغاية 15 دقيقة', 'Late up to 15 minutes',
+        '[{"kind": "WRITTEN_WARNING"}, {"kind": "DEDUCTION", "deduction_bp": 500},
+          {"kind": "DEDUCTION", "deduction_bp": 1000}, {"kind": "DEDUCTION", "deduction_bp": 2000}]');
+INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, prior_count,
+                                   occurrence, penalty_kind, deduction_bp, daily_wage, deduction_amount,
+                                   investigation_notes)
+SELECT tenant_id, id, 'late_15_no_impact', DATE '2026-03-02', DATE '2026-03-02', 1, 2, 'DEDUCTION', 500, 33333, 1667,
+       'Synthetic investigation'
+FROM employees WHERE tenant_id = :'tenant'::uuid;
+UPDATE discipline_violations SET status = 'APPROVED', decided_at = now(), deduct_month = DATE '2026-03-01'
+WHERE tenant_id = :'tenant'::uuid;
 -- T-0119 today (migration 0018): one alert per identity document and a read receipt of each.
 INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date)
 SELECT tenant_id, 'DOCUMENT_EXPIRING', 90, employee_id, id, document_type, coalesce(expiry_date, DATE '2027-01-01')

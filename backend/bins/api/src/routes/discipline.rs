@@ -1,0 +1,233 @@
+//! `/v1/discipline/*`: the violation table and recorded violations (T-0124). Thin HTTP layer: every
+//! rule (permission first, scope on the employee, the approvals request in the same transaction,
+//! audit) lives in the `discipline` crate. The decision goes through
+//! `/v1/approvals/requests/{approval_request_id}`; approved money penalties are deducted by payroll
+//! runs. Every endpoint needs an authenticated caller.
+
+use std::sync::Arc;
+
+use access::Caller;
+use axum::extract::State;
+use axum::http::StatusCode;
+use discipline::Discipline;
+use discipline::types::{
+    ViolationType, ViolationTypeInput, ViolationTypeList, ViolationTypeUpdate,
+};
+use discipline::violations::{
+    PenaltyPreviewInput, PenaltyProposal, Violation, ViolationFilter, ViolationInput,
+    ViolationPage, ViolationStatus,
+};
+use kernel::{PageRequest, SystemClock};
+use serde::Deserialize;
+use utoipa::IntoParams;
+use uuid::Uuid;
+
+use crate::auth::{Authenticated, Meta};
+use crate::error::{ApiError, ErrorResponse};
+use crate::extract::{ApiJson, ApiPath, ApiQuery};
+use crate::routes::AppState;
+
+fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
+    Caller {
+        principal,
+        access: state.access.as_ref(),
+    }
+}
+
+fn module(state: &AppState) -> Discipline {
+    Discipline::new(state.database.clone(), Arc::new(SystemClock))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct ViolationTypePath {
+    pub violation_code: String,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct ViolationPath {
+    pub violation_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ViolationQuery {
+    /// One employee's violations (needs read on him); omit for the whole company (scope ALL).
+    pub employee_id: Option<Uuid>,
+    #[param(inline)]
+    pub status: Option<ViolationStatus>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/violation-types",
+    tag = "discipline",
+    operation_id = "listViolationTypes",
+    responses(
+        (status = 200, description = "The violation table (penalty per occurrence), seeded from the model work regulation on first use.", body = ViolationTypeList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_violation_types(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<ViolationTypeList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::types::list(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/discipline/violation-types",
+    tag = "discipline",
+    operation_id = "createViolationType",
+    request_body = ViolationTypeInput,
+    responses(
+        (status = 201, description = "The new violation type.", body = ViolationType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_violation_type(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<ViolationTypeInput>,
+) -> Result<(StatusCode, ApiJson<ViolationType>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = discipline::types::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/discipline/violation-types/{violation_code}",
+    tag = "discipline",
+    operation_id = "updateViolationType",
+    params(ViolationTypePath),
+    request_body = ViolationTypeUpdate,
+    responses(
+        (status = 200, description = "The updated violation type (recorded violations keep their penalty).", body = ViolationType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_violation_type(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ViolationTypePath>,
+    ApiJson(input): ApiJson<ViolationTypeUpdate>,
+) -> Result<ApiJson<ViolationType>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::types::update(
+            &module(&state),
+            &caller,
+            &meta,
+            &path.violation_code,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/discipline/violations/preview",
+    tag = "discipline",
+    operation_id = "previewPenalty",
+    request_body = PenaltyPreviewInput,
+    responses(
+        (status = 200, description = "The penalty the table proposes (occurrence in the 180-day look-back, money); nothing is recorded.", body = PenaltyProposal),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_penalty(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiJson(input): ApiJson<PenaltyPreviewInput>,
+) -> Result<ApiJson<PenaltyProposal>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::violations::preview(&module(&state), &caller, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/violations",
+    tag = "discipline",
+    operation_id = "listViolations",
+    params(ViolationQuery),
+    responses(
+        (status = 200, description = "Recorded violations, newest first.", body = ViolationPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_violations(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<ViolationQuery>,
+) -> Result<ApiJson<ViolationPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = ViolationFilter {
+        employee_id: query.employee_id,
+        status: query.status,
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::violations::list(&module(&state), &caller, filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/discipline/violations",
+    tag = "discipline",
+    operation_id = "recordViolation",
+    request_body = ViolationInput,
+    responses(
+        (status = 201, description = "The violation with its frozen penalty, PENDING_APPROVAL; the approvals request is created in the same transaction.", body = Violation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn record_violation(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<ViolationInput>,
+) -> Result<(StatusCode, ApiJson<Violation>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = discipline::violations::record(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/violations/{violation_id}",
+    tag = "discipline",
+    operation_id = "getViolation",
+    params(ViolationPath),
+    responses(
+        (status = 200, description = "The violation with its penalty and deduction status.", body = Violation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_violation(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<ViolationPath>,
+) -> Result<ApiJson<Violation>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::violations::get(&module(&state), &caller, path.violation_id).await?,
+    ))
+}

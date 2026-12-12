@@ -293,3 +293,9 @@
   Non-blocking → backlog d295-1..3 (installment.eos_settlement_id has no FK, closed loan not fully frozen, status CHECKs).
   Lesson: grep every `*_id uuid` column of a new table for a matching CONSTRAINT — the catalog guard checks FK pairing
   only for FKs that exist, so a column with no FK at all goes green.
+- 2026-12-12: area sign-off on PR #299 (T-0124 custody + discipline, 0022 by claude-backend) → APPROVED @ 8456e92
+  (https://github.com/mohaxnan/Datropix_HR/pull/299#issuecomment-7642177272). +4 tenant tables (custody_assets,
+  custody_assignments, discipline_violation_types, discipline_violations); TENANT_TABLES now 51; 5 new FK probes.
+  CI rust/isolation/restore-drill green on head (local Docker hung). Non-blocking → backlog d299-1..4 (asset status ⇄
+  OPEN assignment in Rust only, violation_code no FK, decided-violation fields + LOCKED-run hold, penalties shape).
+  Note: a parallel letters PR may also claim 0022 — the later one renumbers.

@@ -11,8 +11,12 @@
 pub mod approvals;
 pub mod audit;
 pub mod auth;
+pub mod custody;
+pub mod discipline;
+pub mod eos;
 pub mod health;
 pub mod leave;
+pub mod loans;
 pub mod payroll;
 pub mod people;
 pub mod roles;
@@ -72,6 +76,10 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::leave::PERMISSIONS,
     ::attendance::PERMISSIONS,
     ::payroll::PERMISSIONS,
+    ::loans::PERMISSIONS,
+    ::eos::PERMISSIONS,
+    ::custody::PERMISSIONS,
+    ::discipline::PERMISSIONS,
     ::today::PERMISSIONS,
 ]);
 
@@ -201,6 +209,47 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_payslip))
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::export_wps_file))
+        .routes(routes!(loans::list_loans, loans::request_loan))
+        .routes(routes!(loans::get_loan))
+        .routes(routes!(loans::settle_loan_early))
+        .routes(routes!(eos::list_eos_rules, eos::create_eos_rules_version))
+        .routes(routes!(
+            eos::list_eos_settlements,
+            eos::create_eos_settlement
+        ))
+        .routes(routes!(eos::get_eos_settlement))
+        .routes(routes!(eos::recalculate_eos_settlement))
+        .routes(routes!(eos::submit_eos_settlement))
+        .routes(routes!(eos::cancel_eos_settlement))
+        .routes(routes!(eos::get_eos_settlement_document))
+        .routes(routes!(
+            custody::list_custody_assets,
+            custody::create_custody_asset
+        ))
+        .routes(routes!(
+            custody::get_custody_asset,
+            custody::update_custody_asset
+        ))
+        .routes(routes!(custody::retire_custody_asset))
+        .routes(routes!(
+            custody::list_custody_assignments,
+            custody::assign_custody
+        ))
+        .routes(routes!(custody::get_custody_assignment))
+        .routes(routes!(custody::acknowledge_custody))
+        .routes(routes!(custody::return_custody))
+        .routes(routes!(custody::get_custody_clearance))
+        .routes(routes!(
+            discipline::list_violation_types,
+            discipline::create_violation_type
+        ))
+        .routes(routes!(discipline::update_violation_type))
+        .routes(routes!(discipline::preview_penalty))
+        .routes(routes!(
+            discipline::list_violations,
+            discipline::record_violation
+        ))
+        .routes(routes!(discipline::get_violation))
         .routes(routes!(today::get_today_summary))
         .routes(routes!(today::list_today_documents))
         .routes(routes!(today::list_today_contracts))
