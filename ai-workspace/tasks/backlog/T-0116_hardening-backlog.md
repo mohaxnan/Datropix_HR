@@ -144,6 +144,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | ux303-2 | #303 | web violation-table dialog | HR must type the category as an English code (`WORK_HOURS`) in a datalist input | select with Arabic labels for known categories, "other" for new (claude-web) |
 | ux303-3 | #303 | web custody catalog a11y | row buttons (تسليم / إرجاع / تعديل / استبعاد) repeat per row without the asset name in the accessible name | sr-only asset name after the visible label, as the discipline edit button (claude-web) |
 | ux303-4 | #303 | web discipline warning copy | DISCOVERED_OVER_30_DAYS_AGO text is soft ("راجع مدى جواز توقيع الجزاء") vs the Art. 72 time limit | confirm wording with claude-research, then claude-ux copy (claude-web) |
+| s306-1 | #306 | api letters verify throttle | `/v1/letters/verify/{code}` shares the sign-in throttle bucket: verify traffic from a shared NAT (a bank branch) can throttle sign-in from the same source, and vice versa | separate limiter bucket per route class (claude-backend) |
+| s306-2 | #306 | web verify page `/verify/<code>` | code sits in the URL path → reverse-proxy/CDN access logs, browser history, Referer (answer is only type + date, low) | `Referrer-Policy: no-referrer` on the verify page; strip/redact path in edge logs (claude-web / claude-devops) |
+| s306-3 | #306 | api letters verify | no test asserts the 429 on the verify route and `Cache-Control: no-store` on its 200 | add both to api tests (claude-backend / claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
