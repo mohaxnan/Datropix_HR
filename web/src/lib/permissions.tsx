@@ -64,4 +64,19 @@ export const PERMISSION = {
   payrollRunLock: 'payroll.run.lock',
   payrollRunExport: 'payroll.run.export',
   payrollComponentManage: 'payroll.component.manage',
+  // End of service + loans (T-0122 DRAFT contract, card T-0122w).
+  eosRead: 'eos.settlement.read',
+  eosManage: 'eos.settlement.manage',
+  loansRead: 'loans.loan.read',
+  loansRequest: 'loans.loan.request',
+  loansRequestOnBehalf: 'loans.loan.request_on_behalf',
+  loansManage: 'loans.loan.manage',
+  // Custody + discipline (T-0124 contract, migration 0022 catalog).
+  custodyAssetRead: 'custody.asset.read',
+  custodyAssetManage: 'custody.asset.manage',
+  custodyAssignmentRead: 'custody.assignment.read',
+  custodyAssignmentManage: 'custody.assignment.manage',
+  disciplineRead: 'discipline.violation.read',
+  disciplineRecord: 'discipline.violation.record',
+  disciplineRuleManage: 'discipline.rule.manage',
 } as const;

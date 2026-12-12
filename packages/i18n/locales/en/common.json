@@ -14,13 +14,17 @@
       "employees": "Employees",
       "org": "Organization chart",
       "positions": "Positions",
-      "expiring": "Expiring documents"
+      "expiring": "Expiring documents",
+      "custody": "Custody",
+      "discipline": "Violations and penalties"
     },
     "approvals": {
       "group": "Requests",
       "mine": "My requests",
       "inbox": "Approvals",
-      "types": "Request types"
+      "types": "Request types",
+      "loans": "My loans",
+      "custody": "My custody"
     },
     "leave": {
       "group": "Leave",
@@ -39,13 +43,16 @@
     },
     "payroll": {
       "group": "Payroll",
-      "runs": "Payroll runs"
+      "runs": "Payroll runs",
+      "loans": "Loans",
+      "eos": "End of service"
     },
     "admin": {
       "group": "Company admin",
       "company": "Company profile",
       "settings": "Settings",
-      "audit": "Audit log"
+      "audit": "Audit log",
+      "violations": "Penalties table"
     }
   },
   "save": {

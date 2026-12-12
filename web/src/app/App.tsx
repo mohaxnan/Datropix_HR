@@ -76,6 +76,29 @@ const PayrollRunsPage = lazy(() =>
 const PayrollRoutePage = lazy(() =>
   import('@/modules/payroll/PayrollRoutePage').then((module) => ({ default: module.PayrollRoutePage })),
 );
+const EosSettlementsPage = lazy(() =>
+  import('@/modules/eos/EosSettlementsPage').then((module) => ({ default: module.EosSettlementsPage })),
+);
+const EosCalculatorPage = lazy(() =>
+  import('@/modules/eos/EosCalculatorPage').then((module) => ({ default: module.EosCalculatorPage })),
+);
+const EosRoutePage = lazy(() => import('@/modules/eos/EosRoutePage').then((module) => ({ default: module.EosRoutePage })));
+const MyLoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) => ({ default: module.MyLoansPage })));
+const LoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) => ({ default: module.LoansPage })));
+const LoanRoutePage = lazy(() => import('@/modules/loans/LoanPage').then((module) => ({ default: module.LoanRoutePage })));
+const AssetsPage = lazy(() => import('@/modules/custody/AssetsPage').then((module) => ({ default: module.AssetsPage })));
+const MyCustodyPage = lazy(() =>
+  import('@/modules/custody/EmployeeCustody').then((module) => ({ default: module.MyCustodyPage })),
+);
+const ViolationsPage = lazy(() =>
+  import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.ViolationsPage })),
+);
+const ViolationRoutePage = lazy(() =>
+  import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.ViolationRoutePage })),
+);
+const ViolationTypesPage = lazy(() =>
+  import('@/modules/discipline/ViolationTypesPage').then((module) => ({ default: module.ViolationTypesPage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -114,6 +137,18 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/time': ShiftsPage,
   '/payroll': PayrollRunsPage,
   '/payroll/runs': PayrollRunsPage,
+  '/eos': EosSettlementsPage,
+  '/eos/settlements': EosSettlementsPage,
+  '/eos/new': EosCalculatorPage,
+  '/loans': MyLoansPage,
+  '/loans/mine': MyLoansPage,
+  '/loans/manage': LoansPage,
+  '/custody': AssetsPage,
+  '/custody/assets': AssetsPage,
+  '/custody/mine': MyCustodyPage,
+  '/discipline': ViolationsPage,
+  '/discipline/violations': ViolationsPage,
+  '/discipline/table': ViolationTypesPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */
@@ -122,6 +157,9 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/requests/', page: RequestRoutePage },
   { prefix: '/admin/request-types/', page: RequestTypeRoutePage },
   { prefix: '/payroll/runs/', page: PayrollRoutePage },
+  { prefix: '/eos/settlements/', page: EosRoutePage },
+  { prefix: '/loans/', page: LoanRoutePage },
+  { prefix: '/discipline/violations/', page: ViolationRoutePage },
 ];
 
 /** Sign-in pages (T-0095): no app shell. `guarded` pages still need a session. */

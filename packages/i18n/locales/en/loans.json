@@ -1,0 +1,127 @@
+{
+  "common": {
+    "sar": "SAR",
+    "repaid": "{{percent}}% repaid",
+    "unknownEmployee": "Unknown employee"
+  },
+  "form": {
+    "required": "This field is required.",
+    "invalid": "This value is not valid.",
+    "tooLong": "The text is too long."
+  },
+  "kind": {
+    "LOAN": "Loan",
+    "ADVANCE": "Salary advance"
+  },
+  "kindHint": {
+    "LOAN": "An amount repaid in monthly installments from salary.",
+    "ADVANCE": "Part of the salary paid early, usually recovered in one month."
+  },
+  "status": {
+    "PENDING": "Waiting for approval",
+    "ACTIVE": "Active",
+    "COMPLETED": "Repaid",
+    "REJECTED": "Rejected",
+    "CANCELLED": "Cancelled"
+  },
+  "via": {
+    "PAYROLL": "through payroll",
+    "EARLY_SETTLEMENT": "by early settlement",
+    "EOS": "by the end-of-service settlement"
+  },
+  "installment": {
+    "SCHEDULED": "Due",
+    "DEDUCTED": "Deducted from salary",
+    "SETTLED": "Paid",
+    "CANCELLED": "Cancelled",
+    "inRun": "In a calculated payroll run"
+  },
+  "col": {
+    "employee": "Employee",
+    "loan": "Type",
+    "requestedOn": "Requested {{month}}",
+    "amount": "Amount",
+    "installment": "Monthly installment",
+    "start": "First installment",
+    "status": "Status",
+    "repaid": "Repaid",
+    "outstanding": "Outstanding",
+    "times": "{{n}} ×",
+    "totalOutstanding": "Total outstanding on active loans",
+    "seq": "No.",
+    "month": "Month"
+  },
+  "mine": {
+    "title": "My loans",
+    "subtitle": "Your loans, their installments and what is left. Installments come off your salary each month.",
+    "caption": "My loans",
+    "request": "Request a loan",
+    "emptyTitle": "You have no loans",
+    "empty": "If you need a loan, request it here and it goes straight to approval.",
+    "notLinked": "Your account is not linked to an employee record, so no loans show here. Ask HR to link it."
+  },
+  "manage": {
+    "title": "Loans",
+    "subtitle": "Employee loans and what is left on them. Installments are deducted in the payroll run.",
+    "caption": "Employee loans",
+    "new": "Loan for an employee",
+    "filter": "Filter by status",
+    "all": "All",
+    "emptyTitle": "No loans yet",
+    "emptyFiltered": "No loans with this status",
+    "empty": "When an employee requests a loan, or you record one, it shows here."
+  },
+  "request": {
+    "title": "Request a loan",
+    "titleFor": "Loan for an employee",
+    "hint": "Set the type, the amount, the number of installments and the first month. The request goes straight to approval.",
+    "submit": "Send request",
+    "employee": "Employee",
+    "pickEmployee": "Pick an employee",
+    "kind": "Type",
+    "amount": "Amount in SAR",
+    "installments": "Number of monthly installments",
+    "installmentsHint": "1 to {{max}} installments.",
+    "firstMonth": "First month to deduct",
+    "note": "Note",
+    "noteHint": "Optional, up to {{max}} characters.",
+    "plan": "{{count}} installments from {{from}} to {{to}}, each",
+    "planLast": "and the last one",
+    "planEmpty": "Enter the amount and the number of installments to see the plan.",
+    "error": {
+      "amount": "Enter 1 to 10,000,000 SAR with at most 2 decimals.",
+      "count": "Enter a whole number from 1 to 120.",
+      "tooMany": "More installments than halalas in the amount.",
+      "month": "Pick a valid month.",
+      "pastMonth": "Deductions can't start in a past month.",
+      "afterEnd": "The first month is after the employee's service ends.",
+      "inactive": "The employee is not active.",
+      "notLinked": "Your account is not linked to an employee record."
+    }
+  },
+  "detail": {
+    "title": "{{kind}} — {{name}}",
+    "back": "Back to loans",
+    "waiting": "The request is waiting for approval.",
+    "openRequest": "Open the approval request",
+    "status": "Status",
+    "amount": "Amount",
+    "plan": "Installments",
+    "from": "from {{month}}",
+    "outstanding": "Outstanding",
+    "paid": "Repaid",
+    "note": "Note",
+    "completedOn": "Fully repaid on",
+    "schedule": "Installment schedule"
+  },
+  "settle": {
+    "open": "Early settlement",
+    "title": "Settle the loan early",
+    "hint": "The due installments close and are not deducted from salary. Amount to pay:",
+    "outside": "The employee pays this outside payroll. Installments already in a calculated payroll run are deducted by that run.",
+    "confirm": "Record payment",
+    "done": "Early settlement recorded; the remaining installments are closed.",
+    "donePartial": "Early settlement recorded. {{remaining}} SAR stays in a calculated payroll run and is deducted there.",
+    "nothing": "Every remaining installment is in a calculated payroll run, so there is nothing to settle now."
+  }
+}
