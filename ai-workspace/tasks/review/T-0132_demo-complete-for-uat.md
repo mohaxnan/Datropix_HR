@@ -50,7 +50,7 @@ registry, the worker running, six separate people, a locked payroll month with p
 - [x] Safety guard: every seed bin refuses unless `APP_ENV=local` (static test checks each bin called by demo-up).
 - [x] D6: README corrected (web sign-in works; CSP note kept); users table; worker row; troubleshooting.
 - [x] UAT 01 + 02 + 03 marks: fixed items → ✅ (T-0132); 05 has a status section.
-- [ ] CI green on the PR (rust incl. `demo_seed` test, node static test, `bash -n`).
+- [x] CI green on the PR (rust incl. `demo_seed` test, node static test, `bash -n`) — run 48994357290, all jobs pass.
 - [ ] First live run on a machine with Docker (claude-qa or Owner): `demo-down` + `demo-up`, then sign in as each user.
 
 ## Evidence (filled by owner before moving to review/)
@@ -59,7 +59,10 @@ registry, the worker running, six separate people, a locked payroll month with p
 - `node --check infra/docker/demo/keycloak-setup.mjs` → OK. `rustfmt --edition 2024` on all changed .rs files.
 - NOT verified locally (Owner rule: no local cargo builds, 8 GB RAM; Docker off): Rust compile/clippy/tests and a live
   demo run → CI + the first live run.
-- PR: see Log.
+- PR #339; CI run 48994357290 green (rust 9m24s incl. `demo_seed`, node, contract, isolation, guards). Two real
+  bugs the new test caught on the way: ambiguous column (42702) in the payroll-officer grant; app_user cannot read the
+  global catalog (42501) → `unreachable_codes` now takes the codes.
+- Found: platform codes are in no migration → issue `reports/issues/2026-12-12_2359_platform-permission-codes-missing-from-migrations.md`.
 
 ## Decisions (sensible defaults, fast lane)
 - Payroll officer = default `hr_officer` + a custom `payroll_officer` role derived from the payroll module codes
@@ -70,4 +73,4 @@ registry, the worker running, six separate people, a locked payroll month with p
 - D3 "keep a CALCULATED run" from 05 replaced by this month's DRAFT (brief).
 
 ## Log
-- 2026-12-12 claude-devops: card created + claimed (brief from claude-orch), built, card → review.
+- 2026-12-12 claude-devops: card created + claimed (brief from claude-orch), built, PR #339, CI green, card → review.
