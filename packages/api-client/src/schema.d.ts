@@ -647,6 +647,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/discipline/objections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listObjections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/objections/{objection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getObjection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/objections/{objection_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideObjection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discipline/violation-types": {
         parameters: {
             query?: never;
@@ -703,6 +751,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getViolation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violations/{violation_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getViolationTimeline"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1315,6 +1379,102 @@ export interface paths {
             cookie?: never;
         };
         get: operations["listMyViolations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMyViolation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["acknowledgeMyViolation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}/objection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fileMyObjection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}/objection/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdrawMyObjection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}/statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["submitMyViolationStatement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMyViolationTimeline"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2971,7 +3131,7 @@ export interface components {
          * @description The legal cap that carried an amount forward.
          * @enum {string}
          */
-        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP";
+        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "OBJECTION_PENDING";
         Chain: {
             active: boolean;
             condition: Record<string, never> | null;
@@ -3254,7 +3414,7 @@ export interface components {
          * @description Where the money of the penalty stands.
          * @enum {string}
          */
-        DeductionStatus: "NONE" | "PENDING" | "SCHEDULED" | "IN_PAYROLL" | "DEDUCTED" | "CANCELLED";
+        DeductionStatus: "NONE" | "PENDING" | "SCHEDULED" | "IN_PAYROLL" | "DEDUCTED" | "CANCELLED" | "ON_HOLD";
         Delegation: {
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
@@ -4571,6 +4731,8 @@ export interface components {
          *     separate type on purpose, so a field added to `Violation` never reaches the employee by default.
          */
         MyViolation: {
+            /** @description When he confirmed he read the decision (`POST …/acknowledge`). */
+            acknowledged_at: components["schemas"]["Timestamp"] | null;
             created_at: components["schemas"]["Timestamp"];
             daily_wage: components["schemas"]["Money"];
             decided_at: components["schemas"]["Timestamp"] | null;
@@ -4581,18 +4743,36 @@ export interface components {
             deduction_amount: components["schemas"]["Money"];
             deduction_status: components["schemas"]["DeductionStatus"];
             discovered_on: components["schemas"]["CivilDate"];
+            /** @description The money the penalty takes after his objection was decided (else `deduction_amount`). */
+            effective_amount: components["schemas"]["Money"];
             /** Format: uuid */
             employee_id: string;
             /** Format: uuid */
             id: string;
             /** @description When he was notified of the approved penalty. */
             notified_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description APPROVED: the last day he may object (30 days from `notified_at`, official holidays not
+             *     counted). `null` otherwise.
+             */
+            objection_deadline: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            objection_id: string | null;
+            objection_status: components["schemas"]["ObjectionStatus"] | null;
             occurred_on: components["schemas"]["CivilDate"];
             /** Format: int32 */
             occurrence: number;
             penalty: components["schemas"]["Penalty"];
             /** Format: int32 */
             prior_count: number;
+            /** @description His written statement, `null` until he submits one. */
+            statement: string | null;
+            /**
+             * @description The last day of his statement window; after it the penalty may be decided without his
+             *     statement. `null` for violations recorded before T-0142.
+             */
+            statement_due_on: components["schemas"]["CivilDate"] | null;
+            statement_submitted_at: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["ViolationStatus"];
             violation_code: string;
             violation_name_ar: string | null;
@@ -4632,10 +4812,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG.
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED";
         NotificationPage: {
             items: components["schemas"]["Notification"][];
             page: components["schemas"]["PageInfo"];
@@ -4674,6 +4854,77 @@ export interface components {
             /** Format: int64 */
             unread: number;
         };
+        /**
+         * @description An employee's written objection (grievance) to an approved penalty (Labour Law Art. 72, card
+         *     T-0142). One per violation.
+         */
+        Objection: {
+            /** @description AMENDED: the reduced penalty amount (below `penalty_amount`). */
+            amended_amount: components["schemas"]["Money"] | null;
+            /** @description The company's answer deadline (15 days after submission, Labour Law Art. 72). */
+            answer_due_on: components["schemas"]["CivilDate"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** @description The written answer of the company. */
+            decision_reason: string | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The deadline the objection was filed against. */
+            objection_deadline: components["schemas"]["CivilDate"];
+            /** @description Still SUBMITTED after `answer_due_on`. Never decided automatically. */
+            overdue: boolean;
+            /** @description The money the approved penalty takes (`deduction_amount` of the violation). */
+            penalty_amount: components["schemas"]["Money"];
+            /**
+             * @description Money already deducted above the new amount and not yet refunded: the next payroll run pays
+             *     it back (line DISCIPLINARY_REFUND).
+             */
+            refund_due: components["schemas"]["Money"];
+            /** @description Refunded by locked payroll runs. */
+            refunded_amount: components["schemas"]["Money"];
+            status: components["schemas"]["ObjectionStatus"];
+            submitted_at: components["schemas"]["Timestamp"];
+            /** @description The employee's objection. */
+            text: string;
+            /** @description When the daily scan marked it unanswered (deadline passed) and alerted HR. */
+            unanswered_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            violation_id: string;
+            withdrawn_at: components["schemas"]["Timestamp"] | null;
+        };
+        /** @description Answer an objection. */
+        ObjectionDecisionInput: {
+            /**
+             * @description AMENDED only (else 422 NOT_ALLOWED): the reduced amount, 1 halala up to below the penalty
+             *     amount (never higher, 422 NOT_REDUCED). AMENDED needs a money penalty (422
+             *     outcome: AMEND_NEEDS_MONEY_PENALTY).
+             */
+            amended_amount?: components["schemas"]["Money"] | null;
+            outcome: components["schemas"]["ObjectionOutcome"];
+            /** @description The written answer, 1–2000 characters. */
+            reason: string;
+        };
+        /** @description File an objection. */
+        ObjectionInput: {
+            /** @description The written objection, 1–4000 characters. */
+            text: string;
+        };
+        /**
+         * @description The company's answer to an objection.
+         * @enum {string}
+         */
+        ObjectionOutcome: "ACCEPTED" | "AMENDED" | "REJECTED";
+        ObjectionPage: {
+            items: components["schemas"]["Objection"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description SUBMITTED (open), ACCEPTED (penalty voided), AMENDED (penalty reduced), REJECTED (penalty
+         *     stands), WITHDRAWN (by the employee while open).
+         * @enum {string}
+         */
+        ObjectionStatus: "SUBMITTED" | "ACCEPTED" | "AMENDED" | "REJECTED" | "WITHDRAWN";
         /**
          * @description What happens when a step stays undecided for `sla_days`.
          * @enum {string}
@@ -5390,7 +5641,7 @@ export interface components {
          * @description Screen group of a setting.
          * @enum {string}
          */
-        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL" | "ALERTS";
+        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL" | "ALERTS" | "DISCIPLINE";
         /** @description One company setting. `value` and `default_value` have the JSON shape named by `value_type`. */
         SettingView: {
             default_value: unknown;
@@ -5593,6 +5844,11 @@ export interface components {
          * @enum {string}
          */
         SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER";
+        /** @description The employee's written statement on a recorded violation. */
+        StatementInput: {
+            /** @description 1–4000 characters. */
+            text: string;
+        };
         /**
          * @description Who decides a step.
          * @enum {string}
@@ -5724,6 +5980,8 @@ export interface components {
         ValueType: "STRING" | "INTEGER" | "BOOLEAN" | "STRING_LIST" | "INTEGER_LIST";
         /** @description A recorded violation. */
         Violation: {
+            /** @description When the employee confirmed he read the decision. */
+            acknowledged_at: components["schemas"]["Timestamp"] | null;
             /**
              * Format: uuid
              * @description `/v1/approvals/requests/{id}`.
@@ -5743,6 +6001,11 @@ export interface components {
             deduction_amount: components["schemas"]["Money"];
             deduction_status: components["schemas"]["DeductionStatus"];
             discovered_on: components["schemas"]["CivilDate"];
+            /**
+             * @description The money the penalty takes after an objection decision: 0 when ACCEPTED, the reduced amount
+             *     when AMENDED, else `deduction_amount`.
+             */
+            effective_amount: components["schemas"]["Money"];
             /** Format: uuid */
             employee_id: string;
             /** Format: uuid */
@@ -5758,6 +6021,17 @@ export interface components {
              *     is published to the employee's self-service). Starts the Art. 68 180-day repeat window.
              */
             notified_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description APPROVED: the last day the employee may object (Labour Law Art. 72: 30 days from `notified_at`,
+             *     official holidays not counted). `null` otherwise.
+             */
+            objection_deadline: components["schemas"]["CivilDate"] | null;
+            /**
+             * Format: uuid
+             * @description `/v1/discipline/objections/{id}` when the employee objected.
+             */
+            objection_id: string | null;
+            objection_status: components["schemas"]["ObjectionStatus"] | null;
             occurred_on: components["schemas"]["CivilDate"];
             /** Format: int32 */
             occurrence: number;
@@ -5767,12 +6041,35 @@ export interface components {
             penalty: components["schemas"]["Penalty"];
             /** Format: int32 */
             prior_count: number;
+            /** @description The employee's written statement (his defence, Labour Law Art. 71); `null` until he submits one. */
+            statement: string | null;
+            /**
+             * @description The last day of the employee's statement window (company setting
+             *     `discipline.statement_window_days`). While it is open and no statement came, the penalty
+             *     cannot be approved (409 STATEMENT_WINDOW_OPEN); rejecting stays possible. `null` for
+             *     violations recorded before T-0142.
+             */
+            statement_due_on: components["schemas"]["CivilDate"] | null;
+            statement_submitted_at: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["ViolationStatus"];
             violation_code: string;
             violation_name_ar: string | null;
             violation_name_en: string | null;
             warnings: string[];
         };
+        ViolationEvent: {
+            at: components["schemas"]["Timestamp"];
+            kind: components["schemas"]["ViolationEventKind"];
+            /** @description DECIDED: APPROVED / REJECTED / CANCELLED; OBJECTION_ANSWERED: ACCEPTED / AMENDED / REJECTED. */
+            outcome: string | null;
+            /** @description STATEMENT_SUBMITTED / OBJECTION_SUBMITTED: the employee's text; OBJECTION_ANSWERED: the company's answer. */
+            text: string | null;
+        };
+        /**
+         * @description One step of a violation case.
+         * @enum {string}
+         */
+        ViolationEventKind: "RECORDED" | "CHARGE_NOTIFIED" | "STATEMENT_SUBMITTED" | "DECIDED" | "DECISION_NOTIFIED" | "ACKNOWLEDGED" | "OBJECTION_SUBMITTED" | "OBJECTION_WITHDRAWN" | "OBJECTION_UNANSWERED" | "OBJECTION_ANSWERED";
         /** @description Record a violation. */
         ViolationInput: {
             discovered_on?: components["schemas"]["CivilDate"] | null;
@@ -5791,6 +6088,19 @@ export interface components {
         };
         /** @enum {string} */
         ViolationStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /** @description The case of one violation, oldest event first. */
+        ViolationTimeline: {
+            /** @description The company's answer deadline of the objection, if any. */
+            answer_due_on: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            events: components["schemas"]["ViolationEvent"][];
+            objection_deadline: components["schemas"]["CivilDate"] | null;
+            statement_due_on: components["schemas"]["CivilDate"] | null;
+            status: components["schemas"]["ViolationStatus"];
+            /** Format: uuid */
+            violation_id: string;
+        };
         /** @description One violation type of the table. */
         ViolationType: {
             active: boolean;
@@ -7310,6 +7620,111 @@ export interface operations {
             };
         };
     };
+    listObjections: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's objections (needs read on him); omit for the whole company (scope ALL). */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description `true`: only open objections whose answer deadline has passed. */
+                overdue?: boolean;
+                status?: "SUBMITTED" | "ACCEPTED" | "AMENDED" | "REJECTED" | "WITHDRAWN";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Objections (grievances, Labour Law Art. 72), newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectionPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getObjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                objection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The objection with its deadlines, decision and refund. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Objection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideObjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                objection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectionDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The decided objection. ACCEPTED voids the penalty, AMENDED reduces it (never increases it), REJECTED keeps it; money already deducted above the new amount is refunded by the next payroll run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Objection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listViolationTypes: {
         parameters: {
             query?: never;
@@ -7495,6 +7910,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Violation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getViolationTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ordered events of the case (recorded, charge notified, statement, decided, decision notified, acknowledged, objection, answer) with the computed deadlines. Never the investigation notes (T-0142). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationTimeline"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -8922,6 +9368,200 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyViolationPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyViolation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One of the caller's own violations (the employee view); 404 for anyone else's. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyViolation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    acknowledgeMyViolation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller confirmed he read the decision (APPROVED only; repeating it changes nothing). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyViolation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    fileMyObjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectionInput"];
+            };
+        };
+        responses: {
+            /** @description The objection, SUBMITTED. One per violation, APPROVED violations only, until `objection_deadline` (inclusive); later = 409 `objection_deadline: OBJECTION_DEADLINE_PASSED`. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Objection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawMyObjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The objection, WITHDRAWN (only while SUBMITTED). The penalty then proceeds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Objection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitMyViolationStatement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatementInput"];
+            };
+        };
+        responses: {
+            /** @description The caller's written statement (his defence) on a PENDING_APPROVAL violation; once only. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyViolation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyViolationTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ordered events of one of the caller's own violations; 404 for anyone else's. No investigation notes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationTimeline"];
                 };
             };
             /** @description Any error, in the standard error format. */

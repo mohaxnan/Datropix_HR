@@ -4583,6 +4583,145 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/violations/{violation_id}/timeline:
+    get:
+      tags:
+        - discipline
+      operationId: getViolationTimeline
+      parameters:
+        - name: violation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The ordered events of the case (recorded, charge notified, statement, decided, decision notified, acknowledged, objection, answer) with the computed deadlines. Never the investigation notes (T-0142)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationTimeline"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/objections:
+    get:
+      tags:
+        - discipline
+      operationId: listObjections
+      parameters:
+        - name: employee_id
+          in: query
+          description: One employee's objections (needs read on him); omit for the whole company (scope ALL).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - SUBMITTED
+              - ACCEPTED
+              - AMENDED
+              - REJECTED
+              - WITHDRAWN
+        - name: overdue
+          in: query
+          description: "`true`: only open objections whose answer deadline has passed."
+          required: false
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Objections (grievances, Labour Law Art. 72), newest first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObjectionPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/objections/{objection_id}:
+    get:
+      tags:
+        - discipline
+      operationId: getObjection
+      parameters:
+        - name: objection_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The objection with its deadlines, decision and refund.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Objection"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/objections/{objection_id}/decision:
+    post:
+      tags:
+        - discipline
+      operationId: decideObjection
+      parameters:
+        - name: objection_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObjectionDecisionInput"
+        required: true
+      responses:
+        "200":
+          description: "The decided objection. ACCEPTED voids the penalty, AMENDED reduces it (never increases it), REJECTED keeps it; money already deducted above the new amount is refunded by the next payroll run."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Objection"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/letters:
     get:
       tags:
@@ -4972,6 +5111,168 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MyViolationPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/violations/{violation_id}:
+    get:
+      tags:
+        - me
+      operationId: getMyViolation
+      parameters:
+        - name: violation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: One of the caller's own violations (the employee view); 404 for anyone else's.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyViolation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/violations/{violation_id}/acknowledge:
+    post:
+      tags:
+        - me
+      operationId: acknowledgeMyViolation
+      parameters:
+        - name: violation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The caller confirmed he read the decision (APPROVED only; repeating it changes nothing)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyViolation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/violations/{violation_id}/objection:
+    post:
+      tags:
+        - me
+      operationId: fileMyObjection
+      parameters:
+        - name: violation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObjectionInput"
+        required: true
+      responses:
+        "201":
+          description: "The objection, SUBMITTED. One per violation, APPROVED violations only, until `objection_deadline` (inclusive); later = 409 `objection_deadline: OBJECTION_DEADLINE_PASSED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Objection"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/violations/{violation_id}/objection/withdraw:
+    post:
+      tags:
+        - me
+      operationId: withdrawMyObjection
+      parameters:
+        - name: violation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The objection, WITHDRAWN (only while SUBMITTED). The penalty then proceeds.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Objection"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/violations/{violation_id}/statement:
+    post:
+      tags:
+        - me
+      operationId: submitMyViolationStatement
+      parameters:
+        - name: violation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StatementInput"
+        required: true
+      responses:
+        "200":
+          description: "The caller's written statement (his defence) on a PENDING_APPROVAL violation; once only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyViolation"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/violations/{violation_id}/timeline:
+    get:
+      tags:
+        - me
+      operationId: getMyViolationTimeline
+      parameters:
+        - name: violation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The ordered events of one of the caller's own violations; 404 for anyone else's. No investigation notes."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationTimeline"
         default:
           description: Any error, in the standard error format.
           content:
@@ -5760,6 +6061,7 @@ components:
       enum:
         - ART_70_MONTHLY_PENALTY_CAP
         - ART_93_HALF_WAGE_CAP
+        - OBJECTION_PENDING
     CustodyCharge:
       type: object
       description: One custody item charged to the employee.
@@ -6438,7 +6740,7 @@ components:
     SettingGroup:
       type: string
       description: Screen group of a setting.
-      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL, ALERTS]
+      enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL, ALERTS, DISCIPLINE]
     UserLink:
       type: object
       required: [ employee_id, membership_id ]
@@ -9173,7 +9475,11 @@ components:
         REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run
         was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the
         value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's
-        lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG.
+        lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142):
+        VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window),
+        OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee,
+        `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the
+        employee, `due_date` = the passed answer deadline).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -9188,6 +9494,10 @@ components:
         - PROBATION_ENDING
         - CUSTODY_UNACKNOWLEDGED
         - APPROVAL_PENDING_LONG
+        - VIOLATION_RECORDED
+        - OBJECTION_SUBMITTED
+        - OBJECTION_DECIDED
+        - OBJECTION_UNANSWERED
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens).
@@ -11053,6 +11363,7 @@ components:
         - IN_PAYROLL
         - DEDUCTED
         - CANCELLED
+        - ON_HOLD
     Penalty:
       type: object
       description: The penalty of one occurrence.
@@ -11199,7 +11510,60 @@ components:
         - payroll_run_id
         - deducted_at
         - created_at
+        - statement_due_on
+        - statement
+        - statement_submitted_at
+        - acknowledged_at
+        - objection_deadline
+        - objection_id
+        - objection_status
+        - effective_amount
       properties:
+        acknowledged_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: When the employee confirmed he read the decision.
+        effective_amount:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            The money the penalty takes after an objection decision: 0 when ACCEPTED, the reduced amount
+            when AMENDED, else `deduction_amount`.
+        objection_deadline:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: |-
+            APPROVED: the last day the employee may object (Labour Law Art. 72: 30 days from `notified_at`,
+            official holidays not counted). `null` otherwise.
+        objection_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "`/v1/discipline/objections/{id}` when the employee objected."
+        objection_status:
+          oneOf:
+            - $ref: "#/components/schemas/ObjectionStatus"
+            - type: "null"
+        statement:
+          type:
+            - string
+            - "null"
+          description: The employee's written statement (his defence, Labour Law Art. 71); `null` until he submits one.
+        statement_due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: |-
+            The last day of the employee's statement window (company setting
+            `discipline.statement_window_days`). While it is open and no statement came, the penalty
+            cannot be approved (409 STATEMENT_WINDOW_OPEN); rejecting stays possible. `null` for
+            violations recorded before T-0142.
+        statement_submitted_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
         approval_request_id:
           type:
             - string
@@ -11315,7 +11679,55 @@ components:
         - deduct_month
         - deducted_at
         - created_at
+        - statement_due_on
+        - statement
+        - statement_submitted_at
+        - acknowledged_at
+        - objection_deadline
+        - objection_id
+        - objection_status
+        - effective_amount
       properties:
+        acknowledged_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: When he confirmed he read the decision (`POST …/acknowledge`).
+        effective_amount:
+          $ref: "#/components/schemas/Money"
+          description: The money the penalty takes after his objection was decided (else `deduction_amount`).
+        objection_deadline:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: |-
+            APPROVED: the last day he may object (30 days from `notified_at`, official holidays not
+            counted). `null` otherwise.
+        objection_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        objection_status:
+          oneOf:
+            - $ref: "#/components/schemas/ObjectionStatus"
+            - type: "null"
+        statement:
+          type:
+            - string
+            - "null"
+          description: His written statement, `null` until he submits one.
+        statement_due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: |-
+            The last day of his statement window; after it the penalty may be decided without his
+            statement. `null` for violations recorded before T-0142.
+        statement_submitted_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
         created_at:
           $ref: "#/components/schemas/Timestamp"
         daily_wage:
@@ -11434,6 +11846,233 @@ components:
         - APPROVED
         - REJECTED
         - CANCELLED
+    ObjectionStatus:
+      type: string
+      description: |-
+        SUBMITTED (open), ACCEPTED (penalty voided), AMENDED (penalty reduced), REJECTED (penalty
+        stands), WITHDRAWN (by the employee while open).
+      enum:
+        - SUBMITTED
+        - ACCEPTED
+        - AMENDED
+        - REJECTED
+        - WITHDRAWN
+    ObjectionOutcome:
+      type: string
+      description: The company's answer to an objection.
+      enum:
+        - ACCEPTED
+        - AMENDED
+        - REJECTED
+    Objection:
+      type: object
+      description: |-
+        An employee's written objection (grievance) to an approved penalty (Labour Law Art. 72, card
+        T-0142). One per violation.
+      required:
+        - id
+        - violation_id
+        - employee_id
+        - status
+        - text
+        - submitted_at
+        - objection_deadline
+        - answer_due_on
+        - overdue
+        - unanswered_at
+        - withdrawn_at
+        - decided_at
+        - decision_reason
+        - penalty_amount
+        - amended_amount
+        - refund_due
+        - refunded_amount
+      properties:
+        amended_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "AMENDED: the reduced penalty amount (below `penalty_amount`)."
+        answer_due_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: The company's answer deadline (15 days after submission, Labour Law Art. 72).
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        decision_reason:
+          type:
+            - string
+            - "null"
+          description: The written answer of the company.
+        employee_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        objection_deadline:
+          $ref: "#/components/schemas/CivilDate"
+          description: The deadline the objection was filed against.
+        overdue:
+          type: boolean
+          description: Still SUBMITTED after `answer_due_on`. Never decided automatically.
+        penalty_amount:
+          $ref: "#/components/schemas/Money"
+          description: The money the approved penalty takes (`deduction_amount` of the violation).
+        refund_due:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Money already deducted above the new amount and not yet refunded: the next payroll run pays
+            it back (line DISCIPLINARY_REFUND).
+        refunded_amount:
+          $ref: "#/components/schemas/Money"
+          description: Refunded by locked payroll runs.
+        status:
+          $ref: "#/components/schemas/ObjectionStatus"
+        submitted_at:
+          $ref: "#/components/schemas/Timestamp"
+        text:
+          type: string
+          description: The employee's objection.
+        unanswered_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: When the daily scan marked it unanswered (deadline passed) and alerted HR.
+        violation_id:
+          type: string
+          format: uuid
+        withdrawn_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+    ObjectionPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Objection"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    ObjectionInput:
+      type: object
+      description: File an objection.
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          description: The written objection, 1–4000 characters.
+      additionalProperties: false
+    ObjectionDecisionInput:
+      type: object
+      description: Answer an objection.
+      required:
+        - outcome
+        - reason
+      properties:
+        amended_amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            AMENDED only (else 422 NOT_ALLOWED): the reduced amount, 1 halala up to below the penalty
+            amount (never higher, 422 NOT_REDUCED). AMENDED needs a money penalty (422
+            outcome: AMEND_NEEDS_MONEY_PENALTY).
+        outcome:
+          $ref: "#/components/schemas/ObjectionOutcome"
+        reason:
+          type: string
+          description: The written answer, 1–2000 characters.
+      additionalProperties: false
+    StatementInput:
+      type: object
+      description: The employee's written statement on a recorded violation.
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          description: 1–4000 characters.
+      additionalProperties: false
+    ViolationEventKind:
+      type: string
+      description: One step of a violation case.
+      enum:
+        - RECORDED
+        - CHARGE_NOTIFIED
+        - STATEMENT_SUBMITTED
+        - DECIDED
+        - DECISION_NOTIFIED
+        - ACKNOWLEDGED
+        - OBJECTION_SUBMITTED
+        - OBJECTION_WITHDRAWN
+        - OBJECTION_UNANSWERED
+        - OBJECTION_ANSWERED
+    ViolationEvent:
+      type: object
+      required:
+        - kind
+        - at
+        - outcome
+        - text
+      properties:
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        kind:
+          $ref: "#/components/schemas/ViolationEventKind"
+        outcome:
+          type:
+            - string
+            - "null"
+          description: "DECIDED: APPROVED / REJECTED / CANCELLED; OBJECTION_ANSWERED: ACCEPTED / AMENDED / REJECTED."
+        text:
+          type:
+            - string
+            - "null"
+          description: "STATEMENT_SUBMITTED / OBJECTION_SUBMITTED: the employee's text; OBJECTION_ANSWERED: the company's answer."
+    ViolationTimeline:
+      type: object
+      description: The case of one violation, oldest event first.
+      required:
+        - violation_id
+        - employee_id
+        - status
+        - statement_due_on
+        - objection_deadline
+        - answer_due_on
+        - events
+      properties:
+        answer_due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: The company's answer deadline of the objection, if any.
+        employee_id:
+          type: string
+          format: uuid
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViolationEvent"
+        objection_deadline:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        statement_due_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        status:
+          $ref: "#/components/schemas/ViolationStatus"
+        violation_id:
+          type: string
+          format: uuid
     ViolationType:
       type: object
       description: One violation type of the table.
