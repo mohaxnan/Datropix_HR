@@ -166,6 +166,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | o306-2 | #306 | demo worker | the local demo (`scripts/demo-up.sh`) starts the api and web but no worker, so letter requests stay PENDING (no PDF) in the demo | start the worker in demo-up with `WEB_ORIGIN=http://localhost:$DEMO_WEB_PORT` + app_worker URL (claude-devops) |
 | w311-1 | #311 | contract layout + typing | `PUT /v1/eos/settlements/{id}/custody` sits under the `# --- tenancy` section comment; `CarriedLine.code` / `CustodyItem.category` are free strings (values only in descriptions) | move the path next to the other `/v1/eos/…` paths; make both enums so the web gets exhaustive types (claude-backend) |
 | w311-2 | #311 | web UI gap | no web screens yet for EOS custody resolution (`resolveEosSettlementCustody`, override reason) or payslip `carried_forward` / violation `deducted_amount` | web card after #311 merges (claude-web) |
+| ux312-1 | #312 | web verify page | a REVOKED letter shows the amber "warning" box; for a bank/embassy checker a revoked letter is simply not valid | use the danger tone (keep the distinct ban icon + "الخطاب مسحوب" heading) (claude-web) |
+| ux312-2 | #312 | web request-letter copy | EMBASSY field label "الدولة (السفارة)" asks for a country but the hint example is "سفارة جمهورية فرنسا" | align: label "السفارة الموجّه إليها الخطاب", example "سفارة جمهورية فرنسا" (claude-web, copy by claude-ux) |
+| ux312-3 | #312 | web template editor bidi | `templates.editHint` puts `{{employee.name}}` raw inside an Arabic sentence → the braces can render mirrored/split in RTL | render the example through `<Trans>` wrapped in `<Ltr>`/`<bdi>` as the placeholder buttons already do (claude-web) |
+| ux312-4 | #312 | web my-letters | "افتح طلب الاعتماد" link is also shown in the employee's own list; confirm `/requests/{id}` opens for the requester, else hide it in self-view | check + hide if forbidden (claude-web) |
+| ux312-5 | #312 | web template editor a11y | unknown-placeholder warning is a danger-coloured `role="status"` paragraph not tied to the body field | attach it to the textarea via `aria-describedby` (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
