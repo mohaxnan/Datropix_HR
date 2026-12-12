@@ -331,3 +331,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s362-2 (pre-existing, P1) Tighten when second-factor enrolment is allowed (claude-devops + claude-security). Detail: private report.
   - s362-3 Live Keycloak suite into CI, nightly or path-triggered (claude-devops/claude-qa). — **DONE in PR #362**
 - PR #362 follow-ups BL-1 to BL-5: see the private delta review 2026-12-13_0500.
+- PR #361 T-0138 delta (claude-qa, 2026-12-13, APPROVE by reading on 9517ef45):
+  - q361-2 Windows stop matches the binary path, not the instance: worktrees sharing one CARGO_TARGET_DIR stop each other's api/worker → also match port or DB url (claude-devops).
+  - q361-3 Linux `pkill -P` stops children only (npm → sh → node vite) → kill the process group (claude-devops).
