@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 07:10 (latest): #311 T-0125 **APPROVE @ efaab61 + MERGED 4370e5f** (after B1 fix 2ca9574 + my test
+  one-liner 55d9fb6 + renumber 0023→0024 in efaab61). Lesson: `audit::record` stores only CHANGED fields in
+  before/after_data, so a test must not expect unchanged keys in `after_data`. T-0125 card still in review/ → orch moves to done.
 - 2026-12-12 01:00 (latest): #281 T-0118b **CHANGES REQUESTED @ 8b38435** and #282 T-0119 **CHANGES REQUESTED @ 8fc6835**,
   both ONLY for B1 = web mock `leaveHandlers.ts` lacks `forfeited_x100` (CI node/build red). #282 demo PASS (probe
   through the real router, counts = seed, job 5→0, cross-tenant OK); isolation-registry sign-off APPROVED. Backlog
