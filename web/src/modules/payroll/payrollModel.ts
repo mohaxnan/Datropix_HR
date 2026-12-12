@@ -1,5 +1,5 @@
 import { toLatinDigits } from '@/lib/digits';
-import type { ComparisonItem, EntryKind, PayLine, Payslip, RunEntryInput, RunStatus } from './payrollTypes';
+import type { CarriedLine, CarryReason, ComparisonItem, EntryKind, PayLine, Payslip, RunEntryInput, RunStatus } from './payrollTypes';
 
 /** Halalas per riyal. Money never becomes a floating-point number on this side either. */
 export const HALALAS_PER_SAR = 100;
@@ -105,6 +105,25 @@ export const KNOWN_LINE_CODES = [
 
 export function isKnownLineCode(code: string): boolean {
   return (KNOWN_LINE_CODES as readonly string[]).includes(code);
+}
+
+/**
+ * What a payslip carries to next month because of the legal caps (T-0125): Art. 70 (penalties ≤ 5
+ * days' wage a month) and Art. 93 (deductions ≤ half the wage). Old payslips have no list → empty.
+ */
+export function carriedOf(payslip: Pick<Payslip, 'facts'>): CarriedLine[] {
+  return (payslip.facts.carried_forward ?? []).filter((line) => line.amount > 0);
+}
+
+/** The carried amount in halalas. */
+export function carriedTotal(lines: readonly CarriedLine[]): number {
+  return lines.reduce((total, line) => total + line.amount, 0);
+}
+
+/** The distinct caps behind the carried lines, in a stable order (Art. 70 first). */
+export function carryReasons(lines: readonly CarriedLine[]): CarryReason[] {
+  const order: CarryReason[] = ['ART_70_MONTHLY_PENALTY_CAP', 'ART_93_HALF_WAGE_CAP'];
+  return order.filter((reason) => lines.some((line) => line.reason === reason));
 }
 
 export function linesOfKind(lines: readonly PayLine[], kind: PayLine['kind']): PayLine[] {

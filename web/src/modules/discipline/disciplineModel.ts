@@ -160,6 +160,19 @@ export function canPreview(values: Pick<ViolationFormValues, 'employee_id' | 'vi
   return !!values.employee_id && !!values.violation_code && isCivil(values.occurred_on) && values.occurred_on <= today;
 }
 
+/** Labour Law Art. 69: no penalty for a violation discovered more than this many days ago (server: 422). */
+export const DISCOVERY_WINDOW_DAYS = 30;
+
+/** The earliest discovery date the server accepts today. */
+export function earliestDiscovery(today: string): string {
+  return addDays(today, -DISCOVERY_WINDOW_DAYS);
+}
+
+/** True when `discoveredOn` is past the Art. 69 window (the server's `today − discovered > 30`). */
+export function discoveredTooLate(discoveredOn: string, today: string): boolean {
+  return isCivil(discoveredOn) && discoveredOn < earliestDiscovery(today);
+}
+
 export function validateViolation(values: ViolationFormValues, today: string): { errors: Errors<keyof ViolationFormValues>; body: ViolationInput | null } {
   const errors: Errors<keyof ViolationFormValues> = {};
   if (!values.employee_id) errors.employee_id = 'form.required';
@@ -171,6 +184,7 @@ export function validateViolation(values: ViolationFormValues, today: string): {
     if (!isCivil(values.discovered_on)) errors.discovered_on = 'form.invalid';
     else if (values.discovered_on > today) errors.discovered_on = 'record.error.future';
     else if (isCivil(values.occurred_on) && values.discovered_on < values.occurred_on) errors.discovered_on = 'record.error.beforeOccurred';
+    else if (discoveredTooLate(values.discovered_on, today)) errors.discovered_on = 'record.error.discoveredTooLate';
   }
   const notes = values.investigation_notes.trim();
   if (!notes) errors.investigation_notes = 'form.required';
@@ -194,6 +208,7 @@ export const SERVER_CODE: Record<string, string> = {
   TOO_FAR_BACK: 'record.error.tooOld',
   BEFORE_HIRE_DATE: 'record.error.beforeHire',
   BEFORE_OCCURRED_ON: 'record.error.beforeOccurred',
+  DISCOVERED_OVER_30_DAYS_AGO: 'record.error.discoveredTooLate',
   INACTIVE: 'record.error.inactive',
   TOO_LONG: 'form.tooLong',
   INVALID_LENGTH: 'form.tooLong',

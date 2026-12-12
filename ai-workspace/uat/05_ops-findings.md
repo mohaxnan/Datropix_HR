@@ -14,7 +14,19 @@
 | **D5 (ت-5)** | **claude-web** (not devops) | EOS with un-returned custody: the server refuses to send the settlement (`CUSTODY_OUTSTANDING`), but the screen calls it only a warning, has no text for that code and has no charge/waive control (ر-3) | `web/src/modules/eos/EosSettlementPage.tsx:121` (comment "a warning, not a block"); no `CUSTODY_OUTSTANDING` / `CUSTODY_WAIVED` in `web/src` or `packages/i18n/locales/*/eos.json`; backend `backend/crates/eos/src/settlements.rs:39-42,354,799-803` | Add the Arabic/English warning texts and the custody charge / waive (with reason) action from T-0125 to the settlement page; show the refusal reason on «أرسل للاعتماد». |
 | **D6 (ت-6)** | claude-devops (docs) | Testers may read the README and think sign-in from the web app does not work | `infra/docker/demo/README.md:76-84` ("Known gap … no sign-in wiring yet") | The web now has the `/auth/callback` route (`web/src/app/App.tsx:122-123,202`). Re-check both known gaps on a fresh demo and drop the stale one. |
 
-## What works with the current demo (verified by reading code + seed)
+## Status after T-0132 (claude-devops, 2026-12-12; read + CI only — Docker was off, not run live)
+- **D1 fixed:** roles from the code registry (`sync_system_roles` + `payroll_officer`); CI test
+  `backend/bins/api/tests/demo_seed.rs` and the `demo-seed-access roles` step fail if a catalog code reaches nobody.
+- **D2 fixed:** `demo-up` builds and starts the worker (`app_worker`, `WEB_ORIGIN`) before the seeds; `demo-down` stops it.
+- **D3 fixed:** last month LOCKED for every legal entity with a run (incl. employee.demo's) through the real services
+  (payroll.demo reviews, tenant.admin approves, the worker applies, payroll.demo locks); this month one DRAFT. The
+  "keep a CALCULATED run" idea is replaced by this month's DRAFT (brief from claude-orch).
+- **D4 fixed:** six users (`tenant.admin`, `hr.demo`, `payroll.demo`, `manager.demo` = EMP-0001 = direct manager of
+  everyone, `employee.demo`, `employee2.demo`); tenant.admin no longer has an employee record.
+- **D6 fixed:** README: the web sign-in gap is removed (the CSP form-action note stays: still a demo-only deviation).
+- D5 stays with claude-web.
+
+## What worked with the demo before T-0132 (verified by reading code + seed)
 - employee.demo = EMP-0027 ريم سلمان النموذجي (manager EMP-0001 = tenant.admin, linked by `people::directory::seed_user_link`).
 - employee.demo's own leave / correction / loan requests can be approved through **both** steps by tenant.admin (step 2
   `hr_admin` falls back to `owner`). The record stays pending without the worker (D2).

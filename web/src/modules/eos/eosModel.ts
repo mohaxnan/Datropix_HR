@@ -1,4 +1,14 @@
-import type { EosLine, ServicePeriod, Settlement, SettlementStatus, TerminationType } from './eosTypes';
+import { parseSar, sarInputValue } from '@/modules/payroll/payrollModel';
+import type {
+  CustodyCharge,
+  CustodyItem,
+  EosLine,
+  ServicePeriod,
+  Settlement,
+  SettlementCustodyInput,
+  SettlementStatus,
+  TerminationType,
+} from './eosTypes';
 
 /**
  * End-of-service rules (Saudi Labour Law Art. 84, 85, 87, 80) as plain functions. The SERVER is the
@@ -206,4 +216,89 @@ export function validateCalculator(values: CalculatorValues, hireDate?: string |
 /** Status → what the screen offers (the server re-checks). */
 export function settlementActions(status: SettlementStatus): Array<'recalculate' | 'submit' | 'cancel'> {
   return status === 'DRAFT' ? ['recalculate', 'submit', 'cancel'] : [];
+}
+
+// --- un-returned custody (T-0125) ---------------------------------------------------------------
+
+/** Waiver reason length (contract `SettlementCustodyInput.override_reason`, trimmed). */
+export const WAIVER_MIN = 10;
+export const WAIVER_MAX = 1000;
+/** The server's limit on charges in one resolution. */
+export const MAX_CHARGES = 100;
+
+/** The custody form: the charge typed per item (riyals, empty = not charged) + one waiver reason. */
+export interface CustodyFormValues {
+  amounts: Record<string, string>;
+  reason: string;
+}
+
+export interface CustodyErrors {
+  /** By assignment id. */
+  amounts: Record<string, string>;
+  reason?: string;
+}
+
+/** The form as the settlement stands (saved charges back in riyals, the saved reason). */
+export function custodyFormOf(settlement: Pick<Settlement, 'custody' | 'custody_override_reason'>): CustodyFormValues {
+  const amounts: Record<string, string> = {};
+  for (const item of settlement.custody) amounts[item.assignment_id] = item.charge !== null ? sarInputValue(item.charge) : '';
+  return { amounts, reason: settlement.custody_override_reason ?? '' };
+}
+
+/** Items with no charge typed: they need the waiver reason before the settlement can be sent. */
+export function uncharged(items: CustodyItem[], values: CustodyFormValues): CustodyItem[] {
+  return items.filter((item) => !(values.amounts[item.assignment_id] ?? '').trim());
+}
+
+/**
+ * Checks the form before the PUT. Each typed charge must be a positive amount (2 decimals at most);
+ * a waiver reason (10–1000 characters) is required only while an item is left uncharged, and is
+ * not sent when every item is charged.
+ */
+export function validateCustody(items: CustodyItem[], values: CustodyFormValues): { errors: CustodyErrors; body: SettlementCustodyInput | null } {
+  const errors: CustodyErrors = { amounts: {} };
+  const charges: CustodyCharge[] = [];
+  for (const item of items) {
+    const text = (values.amounts[item.assignment_id] ?? '').trim();
+    if (!text) continue;
+    const amount = parseSar(text);
+    if (amount === null) errors.amounts[item.assignment_id] = 'custody.error.amount';
+    else charges.push({ assignment_id: item.assignment_id, amount });
+  }
+  const left = uncharged(items, values).length;
+  const reason = values.reason.trim();
+  if (left > 0) {
+    if (!reason) errors.reason = 'custody.error.reasonRequired';
+    else if (reason.length < WAIVER_MIN) errors.reason = 'custody.error.reasonShort';
+    else if (reason.length > WAIVER_MAX) errors.reason = 'custody.error.reasonLong';
+  }
+  if (Object.keys(errors.amounts).length > 0 || errors.reason) return { errors, body: null };
+  return { errors, body: { charges, override_reason: left > 0 ? reason : null } };
+}
+
+/**
+ * Server field errors of the PUT (`charges[i].amount`, `charges[i].assignment_id`, `override_reason`)
+ * → the form's errors; `charges[i]` is the i-th charge of the body that was sent.
+ */
+export function custodyServerErrors(details: ReadonlyArray<{ field: string; code: string }>, sent: SettlementCustodyInput): CustodyErrors | null {
+  const errors: CustodyErrors = { amounts: {} };
+  let any = false;
+  for (const detail of details) {
+    const charge = /^charges\[(\d+)\]\.(amount|assignment_id)$/.exec(detail.field);
+    if (charge) {
+      const id = sent.charges?.[Number(charge[1])]?.assignment_id;
+      if (!id) continue;
+      errors.amounts[id] = detail.code === 'NOT_OUTSTANDING' ? 'custody.error.notOutstanding' : 'custody.error.amount';
+      any = true;
+    } else if (detail.field === 'override_reason') {
+      errors.reason = detail.code === 'TOO_LONG' ? 'custody.error.reasonLong' : 'custody.error.reasonShort';
+      any = true;
+    }
+  }
+  return any ? errors : null;
+}
+
+/** True when the failure is the submit refusal for unresolved custody (409 `custody: CUSTODY_OUTSTANDING`). */
+export function isCustodyOutstanding(failure: { code: string; details: ReadonlyArray<{ field: string; code: string }> }): boolean {
+  return failure.code === 'CUSTODY_OUTSTANDING' || failure.details.some((detail) => detail.code === 'CUSTODY_OUTSTANDING');
 }

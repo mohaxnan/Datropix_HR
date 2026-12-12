@@ -3,6 +3,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { type EosDb, createEosDb, createEosHandlers, decideSettlement } from '@/mocks/eosHandlers';
+import { createCustodyDb } from '@/mocks/custodyHandlers';
 import { createLoansDb, createLoansHandlers, outstandingFor } from '@/mocks/loansHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -20,12 +21,14 @@ vi.setConfig({ testTimeout: 20_000 });
 
 const ALL = grantedPermissions([PERMISSION.eosRead, PERMISSION.eosManage]);
 
-function mockApi(extra: RequestHandler[] = []) {
+function mockApi(extra: RequestHandler[] = [], { withCustody = false }: { withCustody?: boolean } = {}) {
   const people = createPeopleDb({ count: 8 });
   const loans = createLoansDb({ people });
-  const db: EosDb = createEosDb({ loans });
+  // The custody mock gives employee 1 a laptop (4,500.00) and a phone (2,500.00) not yet returned.
+  const custody = withCustody ? createCustodyDb({ people }) : null;
+  const db: EosDb = createEosDb({ loans, custody });
   const client = createMockApiClient([...extra, ...createPeopleHandlers(people), ...createLoansHandlers(loans), ...createEosHandlers(db)]);
-  return { client, db, people, loans };
+  return { client, db, people, loans, custody };
 }
 
 async function draftFor(client: ReturnType<typeof mockApi>['client'], employeeId: string, type: 'RESIGNATION' | 'CONTRACT_END' = 'RESIGNATION') {
@@ -157,6 +160,88 @@ describe('EOS settlement', () => {
     expect(await screen.findByText('معتمدة')).toBeInTheDocument();
     expect(screen.queryByText('مخالصة مبدئية: لم تُعتمد بعد.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'أعد الحساب' })).toBeNull();
+  });
+});
+
+describe('EOS settlement — un-returned custody (T-0125)', () => {
+  it('refuses to send while custody is unresolved, jumps to it, then charges one item and waives the other', async () => {
+    const { client, db, people } = mockApi([], { withCustody: true });
+    const employee = people.employees[0]!;
+    const draft = await draftFor(client, employee.id);
+    const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+
+    const section = await screen.findByRole('region', { name: 'العهد غير المسلّمة' });
+    expect(section).toHaveClass('print:hidden');
+    const table = within(section).getByRole('table', { name: 'العهد غير المسلّمة ومبلغ الخصم لكل منها' });
+    expect(within(table).getAllByRole('row')).toHaveLength(1 + 2);
+    expect(within(table).getByText('4,500.00')).toBeInTheDocument();
+
+    // 409 CUSTODY_OUTSTANDING → a clear Arabic message, focus on the custody section.
+    await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('لم تُرسل التسوية: لدى الموظف عهد لم تُعالج.');
+    const heading = within(section).getByRole('heading', { name: 'العهد غير المسلّمة' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(db.settlements[0]!.status).toBe('DRAFT');
+
+    // Charge the laptop; the phone is left → a waiver reason is required (10–1000 characters).
+    const laptop = within(table).getByRole('textbox', { name: /IT-0001/ });
+    await user.type(laptop, '300');
+    await user.click(within(section).getByRole('button', { name: 'احفظ معالجة العهد' }));
+    expect(await within(section).findByText('اكتب سبب التنازل عن العهد التي لم تُخصم.')).toBeInTheDocument();
+    const reason = within(section).getByLabelText(/سبب التنازل عن العهد غير المخصومة \(1\)/);
+    await user.type(reason, 'قصير');
+    await user.click(within(section).getByRole('button', { name: 'احفظ معالجة العهد' }));
+    expect(await within(section).findByText('السبب قصير: 10 أحرف على الأقل.')).toBeInTheDocument();
+    await user.type(reason, ' — الجوال تالف بسبب حادث عمل موثّق');
+    await user.click(within(section).getByRole('button', { name: 'احفظ معالجة العهد' }));
+    expect(await screen.findByText('حُفظت معالجة العهد وأُعيد حساب التسوية.')).toBeInTheDocument();
+    expect(db.resolutions.get(draft.id)).toMatchObject({ charges: [{ amount: 30_000 }], reason: expect.stringContaining('حادث عمل') });
+
+    // The deduction line is on the settlement (the part that prints).
+    const document = screen.getByRole('article');
+    expect(within(document).getByText('خصم العهد غير المسلّمة')).toBeInTheDocument();
+    expect(within(document).getAllByText('-300.00').length).toBeGreaterThanOrEqual(1);
+    expect(within(document).getByText('عهد غير مسلّمة متنازل عنها (1)')).toBeInTheDocument();
+    expect(db.settlements[0]!.net_amount).toBe(draft.net_amount - 30_000);
+
+    await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
+    expect(await screen.findByText('أُرسلت التسوية للاعتماد.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('warns when the custody changed after sending (CUSTODY_CHANGED), in English too', async () => {
+    const { client, db, people, custody } = mockApi([], { withCustody: true });
+    const employee = people.employees[0]!;
+    const draft = await draftFor(client, employee.id);
+    const ids = draft.custody.map((item) => item.assignment_id);
+    await eosApi.resolveCustody(client, draft.id, { charges: ids.map((id) => ({ assignment_id: id, amount: 10_000 })), override_reason: null });
+    await eosApi.submit(client, draft.id);
+    // The phone is handed back while the settlement waits for approval.
+    custody!.assignments.find((item) => item.id === ids[1])!.status = 'RETURNED';
+    decideSettlement(db, draft.id, 'APPROVED');
+    expect(db.settlements[0]!.status).toBe('DRAFT');
+
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    expect((await screen.findAllByText(/The unreturned custody changed after the settlement was sent/)).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('shows the custody read-only once sent, and “none” when nothing is out', async () => {
+    const { client, people } = mockApi([], { withCustody: true });
+    const none = await draftFor(client, people.employees[3]!.id);
+    const { unmount } = renderScreen(<EosSettlementPage id={none.id} />, { client, permissions: ALL });
+    expect(await screen.findByText('لا توجد عهد غير مسلّمة لدى الموظف.')).toBeInTheDocument();
+    unmount();
+
+    const draft = await draftFor(client, people.employees[0]!.id);
+    const ids = draft.custody.map((item) => item.assignment_id);
+    await eosApi.resolveCustody(client, draft.id, { charges: [{ assignment_id: ids[0]!, amount: 45_000 }], override_reason: 'الجوال مفقود ومُبلّغ عنه رسمياً' });
+    await eosApi.submit(client, draft.id);
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
+    const section = await screen.findByRole('region', { name: 'العهد غير المسلّمة' });
+    expect(within(section).queryByRole('textbox')).toBeNull();
+    expect(within(section).getByText('متنازل عنها')).toBeInTheDocument();
+    expect(within(section).getByText('الجوال مفقود ومُبلّغ عنه رسمياً')).toBeInTheDocument();
   });
 });
 

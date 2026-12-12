@@ -3,6 +3,8 @@
 pub mod auth;
 pub mod build_info;
 pub mod config;
+/// LOCAL DEMO ONLY: the synthetic demo users and roles of scripts/demo-up (T-0132).
+pub mod demo;
 pub mod error;
 pub mod extract;
 pub mod middleware;
