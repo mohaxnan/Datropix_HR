@@ -38,6 +38,11 @@ export const PERMISSION = {
   settingsRead: 'platform.settings.read',
   settingsUpdate: 'platform.settings.update',
   auditRead: 'platform.audit.read',
+  // Roles and permissions (T-0145 contract).
+  roleRead: 'platform.role.read',
+  roleAssign: 'platform.role.assign',
+  roleManage: 'platform.role.manage',
+  userRead: 'platform.user.read',
   // People (T-0117 contract).
   employeeRead: 'people.employee.read',
   employeeWrite: 'people.employee.write',

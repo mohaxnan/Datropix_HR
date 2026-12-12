@@ -309,12 +309,31 @@
       "tenancy_legal_entity_update": "تعديل كيان نظامي",
       "tenancy_setting_update": "تغيير إعداد",
       "security_alert_role_change": "تنبيه أمني: تغيير دور",
-      "security_alert_setting_update": "تنبيه أمني: تغيير إعداد أمان"
+      "security_alert_setting_update": "تنبيه أمني: تغيير إعداد أمان",
+      "access_role_create": "إنشاء دور",
+      "access_role_update": "تعديل اسم دور أو وصفه",
+      "access_role_grants_update": "تعديل صلاحيات دور",
+      "access_role_restore_defaults": "إعادة صلاحيات افتراضية",
+      "access_role_delete": "حذف دور",
+      "access_system_role_sync": "تحديث تلقائي لصلاحيات دور أساسي",
+      "access_role_assignment_create": "تعيين دور لمستخدم",
+      "access_role_assignment_update": "تغيير مدى تعيين دور",
+      "access_role_assignment_delete": "إزالة دور من مستخدم",
+      "access_lookup_export": "تصدير قائمة من يملك صلاحية",
+      "security_alert_role_sensitive_grant": "تنبيه أمني: منح صلاحية حساسة",
+      "security_alert_role_denied": "تنبيه أمني: رفض تعديل دور",
+      "security_alert_role_assignment_create": "تنبيه أمني: تعيين دور",
+      "security_alert_role_assignment_update": "تنبيه أمني: تغيير مدى دور",
+      "security_alert_role_assignment_delete": "تنبيه أمني: إزالة دور",
+      "security_alert_role_assignment_denied": "تنبيه أمني: رفض تعيين دور"
     },
     "entity": {
       "company_profile": "بيانات الشركة",
       "legal_entity": "كيان نظامي",
-      "tenant_setting": "إعداد"
+      "tenant_setting": "إعداد",
+      "role": "دور",
+      "membership_role": "تعيين دور",
+      "permission": "صلاحية"
     },
     "empty_title": "لا يوجد نشاط"
   }

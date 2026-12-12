@@ -402,3 +402,18 @@
   `.claude/worktrees/<name>`; `git worktree move` fixes a worktree made in the wrong place.
   `src/app/routing.test.tsx` times out locally on clean main too (w134-3).
 - Next: if the start-up budget gets tight → lazy Radix dialog/menu content (w134-2, needs behaviour review).
+
+## 20. 2026-12-13 — T-0145w roles & permissions screens (IN REVIEW, branch `task/T-0145w-roles-permissions-screens`)
+- Branch = PR #369 head 1d30f699 (backend T-0145, not merged) + merge of origin/main 7fc39fb4. Worktree
+  `.claude/worktrees/web-t0145` (own `npm ci --ignore-scripts`, ~4 min). Card `tasks/review/T-0145w_…`.
+- Module `roles`: RolesPage, RolePage (+ PermissionTree, RoleUsersTab, RoleLogTab), RoleDialogs, AssignRoleDialog,
+  UserAccessPage (+ `/me/access`), ComparePage, LookupPage, RolesRoutePage (prefixes `/admin/roles/`, `/admin/users/`).
+  Lazy namespace `roles` (permission labels `perm.<code_>`; test reads backend `catalog.rs` so a new code without a
+  label fails). `lib/myPermissions.tsx`: own effective permissions → `usePermissions()` app-wide; NavItem `requires`.
+- Contract wins: `scoped=false` codes never get a select — «لنفسه فقط» (UI list), «على مستوى الشركة», or «حسب التعيين —
+  لا يمكن تضييقه بعد» (8 codes, T-0145b). Every server refusal code → own sentence (`refusalOf`, test per code).
+- Lessons: a discriminated union with `kind: 'a' | 'b'` does not narrow after `=== 'a'` → split the members.
+  Two renders in one test leave both in the DOM → `unmount()` the first. `t(key, { count })` on a non-plural key
+  still tries plural lookups → use `{{n}}` for plain numbers. From the repo root eslint finds no config → run in `web/`.
+  This harness blocks `$?`, env-var prefixes and `cd && …` in PowerShell; Bash `cd /abs && cmd` works.
+- Next: review (claude-ux area sign-off + claude-qa); w145-1..4 in T-0116.
