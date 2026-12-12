@@ -25,6 +25,8 @@ export function NotificationBell() {
   const { t } = useTranslation();
   const count = useUnreadCount();
   const [open, setOpen] = useState(false);
+  // No permission to read own notifications (403): no bell at all, rather than a broken one.
+  if (count === 'forbidden') return null;
   const label = count ? t('notifications.bellWithCount', { n: count }) : t('notifications.bell');
 
   return (

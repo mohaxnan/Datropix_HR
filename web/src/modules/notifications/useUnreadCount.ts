@@ -13,10 +13,11 @@ export const UNREAD_POLL_MAX_MS = 5 * 60_000;
  * session ended or the user may not read notifications: asking again would not help). Screens that
  * change read state fire `NOTIFICATIONS_CHANGED_EVENT` for an immediate refresh.
  * `null` = not known (loading or failed): the bell then shows no number rather than a wrong one.
+ * `'forbidden'` = 403 (the user's roles lack `alerts.notification.read_own`): the bell hides itself.
  */
-export function useUnreadCount(): number | null {
+export function useUnreadCount(): number | null | 'forbidden' {
   const client = useApiClient();
-  const [count, setCount] = useState<number | null>(null);
+  const [count, setCount] = useState<number | null | 'forbidden'>(null);
 
   useEffect(() => {
     let active = true;
@@ -49,7 +50,7 @@ export function useUnreadCount(): number | null {
           setCount(data.unread);
           delay = UNREAD_POLL_MS;
         } else if (response.status === 401 || response.status === 403) {
-          setCount(null);
+          setCount(response.status === 403 ? 'forbidden' : null);
           stopped = true;
         } else {
           delay = Math.min(delay * 2, UNREAD_POLL_MAX_MS);

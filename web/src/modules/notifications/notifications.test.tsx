@@ -342,8 +342,20 @@ describe('bell', () => {
     await waitFor(() => expect(deniedCount()).toBe(1));
     await act(() => vi.advanceTimersByTimeAsync(UNREAD_POLL_MS * 5));
     expect(deniedCount()).toBe(1);
-    expect(second.result.current).toBeNull();
+    expect(second.result.current).toBe('forbidden');
     second.unmount();
+  });
+
+  it('hides the bell when the user may not read his notifications (403)', async () => {
+    const { client } = mockApi(createNotificationsDb(), [
+      http.get('*/v1/me/notifications/unread-count', () =>
+        HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 }),
+      ),
+    ]);
+    renderScreen(<NotificationBell />, { client });
+    // Shown while the count is unknown, gone once the server answers 403.
+    expect(screen.getByRole('button', { name: 'الإشعارات' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'الإشعارات' })).toBeNull());
   });
 });
 
