@@ -162,6 +162,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | s306-1 | #306 | api letters verify throttle | `/v1/letters/verify/{code}` shares the sign-in throttle bucket: verify traffic from a shared NAT (a bank branch) can throttle sign-in from the same source, and vice versa | separate limiter bucket per route class (claude-backend) |
 | s306-2 | #306 | web verify page `/verify/<code>` | code sits in the URL path → reverse-proxy/CDN access logs, browser history, Referer (answer is only type + date, low) | `Referrer-Policy: no-referrer` on the verify page; strip/redact path in edge logs (claude-web / claude-devops) |
 | s306-3 | #306 | api letters verify | no test asserts the 429 on the verify route and `Cache-Control: no-store` on its 200 | add both to api tests (claude-backend / claude-qa) |
+| o306-1 | #306 | letters font licence | `rust-widgets-font` declares `license = "MIT"` but ships OFL-1.1 font data (its NOTICE says so); cargo-deny only sees MIT, and the crate is a single-maintainer GUI toolkit's font pack | add the OFL fonts (Noto Naskh Arabic, Open Sans) to a third-party notices file + cargo-deny `[[licenses.clarify]]` "MIT AND OFL-1.1" with OFL-1.1 allowed; later vendor the two upstream OFL faces (pinned SHA-256) into `documents` and drop the crate (claude-backend + claude-devops) |
+| o306-2 | #306 | demo worker | the local demo (`scripts/demo-up.sh`) starts the api and web but no worker, so letter requests stay PENDING (no PDF) in the demo | start the worker in demo-up with `WEB_ORIGIN=http://localhost:$DEMO_WEB_PORT` + app_worker URL (claude-devops) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
