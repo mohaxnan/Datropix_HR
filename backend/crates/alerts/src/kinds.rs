@@ -1,0 +1,333 @@
+//! What a notification says, as codes: its [`NotificationKind`], the [`EntityType`] of the record it
+//! points to and the closed [`NotificationParams`]. Stable English codes (ADR-0005); the UI renders
+//! the sentence. Params hold codes, dates, small integers and ids only — a free-text field does not
+//! exist, so a name, an amount, an IBAN or a document number cannot enter a notification.
+
+use kernel::CivilDate;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+/// What happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum NotificationKind {
+    /// An approval request waits for your decision.
+    ApprovalWaiting,
+    /// Your request (or a request about you) was approved.
+    RequestApproved,
+    /// Your request (or a request about you) was rejected.
+    RequestRejected,
+    /// Your HR letter was issued.
+    LetterReady,
+    /// Your payslip is available (the payroll run was locked).
+    PayslipAvailable,
+    /// An asset was handed over to you.
+    CustodyAssigned,
+    /// A violation about you was decided.
+    ViolationDecided,
+    /// An employee's bank account (IBAN) changed; the value is never sent.
+    BankAccountChanged,
+    /// An identity document expires (daily scan).
+    DocumentExpiring,
+    /// A fixed-term contract ends (daily scan).
+    ContractEnding,
+    /// A probation period ends (daily scan).
+    ProbationEnding,
+    /// A custody handover is still not acknowledged (daily scan).
+    CustodyUnacknowledged,
+    /// An approval request waits too long (daily scan).
+    ApprovalPendingLong,
+}
+
+impl NotificationKind {
+    pub const ALL: [NotificationKind; 13] = [
+        NotificationKind::ApprovalWaiting,
+        NotificationKind::RequestApproved,
+        NotificationKind::RequestRejected,
+        NotificationKind::LetterReady,
+        NotificationKind::PayslipAvailable,
+        NotificationKind::CustodyAssigned,
+        NotificationKind::ViolationDecided,
+        NotificationKind::BankAccountChanged,
+        NotificationKind::DocumentExpiring,
+        NotificationKind::ContractEnding,
+        NotificationKind::ProbationEnding,
+        NotificationKind::CustodyUnacknowledged,
+        NotificationKind::ApprovalPendingLong,
+    ];
+
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            NotificationKind::ApprovalWaiting => "APPROVAL_WAITING",
+            NotificationKind::RequestApproved => "REQUEST_APPROVED",
+            NotificationKind::RequestRejected => "REQUEST_REJECTED",
+            NotificationKind::LetterReady => "LETTER_READY",
+            NotificationKind::PayslipAvailable => "PAYSLIP_AVAILABLE",
+            NotificationKind::CustodyAssigned => "CUSTODY_ASSIGNED",
+            NotificationKind::ViolationDecided => "VIOLATION_DECIDED",
+            NotificationKind::BankAccountChanged => "BANK_ACCOUNT_CHANGED",
+            NotificationKind::DocumentExpiring => "DOCUMENT_EXPIRING",
+            NotificationKind::ContractEnding => "CONTRACT_ENDING",
+            NotificationKind::ProbationEnding => "PROBATION_ENDING",
+            NotificationKind::CustodyUnacknowledged => "CUSTODY_UNACKNOWLEDGED",
+            NotificationKind::ApprovalPendingLong => "APPROVAL_PENDING_LONG",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.db_value() == value)
+    }
+}
+
+/// The kind of record a notification points to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(as = NotificationEntityType))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EntityType {
+    ApprovalRequest,
+    HrLetter,
+    Payslip,
+    CustodyAssignment,
+    Violation,
+    Employee,
+    IdentityDocument,
+    Contract,
+}
+
+impl EntityType {
+    pub const ALL: [EntityType; 8] = [
+        EntityType::ApprovalRequest,
+        EntityType::HrLetter,
+        EntityType::Payslip,
+        EntityType::CustodyAssignment,
+        EntityType::Violation,
+        EntityType::Employee,
+        EntityType::IdentityDocument,
+        EntityType::Contract,
+    ];
+
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            EntityType::ApprovalRequest => "APPROVAL_REQUEST",
+            EntityType::HrLetter => "HR_LETTER",
+            EntityType::Payslip => "PAYSLIP",
+            EntityType::CustodyAssignment => "CUSTODY_ASSIGNMENT",
+            EntityType::Violation => "VIOLATION",
+            EntityType::Employee => "EMPLOYEE",
+            EntityType::IdentityDocument => "IDENTITY_DOCUMENT",
+            EntityType::Contract => "CONTRACT",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.db_value() == value)
+    }
+}
+
+/// The few values the UI needs to write the sentence; null when they do not apply to the kind.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct NotificationParams {
+    /// APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub request_type_code: Option<String>,
+    /// VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub decision: Option<String>,
+    /// DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub document_type: Option<String>,
+    /// LETTER_READY: the letter type code.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub letter_type: Option<String>,
+    /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub due_date: Option<CivilDate>,
+    /// Scan alerts: the lead-days threshold reached (0 = the date has come).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub threshold_days: Option<i32>,
+    /// PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub period: Option<String>,
+    /// PAYSLIP_AVAILABLE: the payroll run of the payslip.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub run_id: Option<Uuid>,
+    /// APPROVAL_PENDING_LONG / CUSTODY_UNACKNOWLEDGED: the days-waiting threshold reached.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub pending_days: Option<i32>,
+}
+
+impl NotificationParams {
+    /// The stored form: only the values that are set (`{}` when none).
+    pub fn to_db(&self) -> Value {
+        let mut value = serde_json::to_value(self).unwrap_or(Value::Null);
+        if let Value::Object(map) = &mut value {
+            map.retain(|_, field| !field.is_null());
+            value
+        } else {
+            Value::Object(serde_json::Map::new())
+        }
+    }
+
+    /// Reads the stored form; anything unexpected reads as no params (never fails a list).
+    pub fn from_db(value: Value) -> Self {
+        serde_json::from_value(value).unwrap_or_default()
+    }
+
+    /// `Err(field)` when a value is not a code / period / bounded number. Guards the closed shape:
+    /// codes are ASCII identifiers, so no name or free text fits.
+    pub fn check(&self) -> Result<(), &'static str> {
+        // A request type code is company-defined (DB pattern `^[a-z][a-z0-9_.]{0,62}$`).
+        if self
+            .request_type_code
+            .as_deref()
+            .is_some_and(|code| !is_code(code))
+        {
+            return Err("request_type_code");
+        }
+        let enum_codes = [
+            ("decision", &self.decision),
+            ("document_type", &self.document_type),
+            ("letter_type", &self.letter_type),
+        ];
+        for (field, code) in enum_codes {
+            if code.as_deref().is_some_and(|code| !is_enum_code(code)) {
+                return Err(field);
+            }
+        }
+        if self.period.as_deref().is_some_and(|period| !is_period(period)) {
+            return Err("period");
+        }
+        for (field, days) in [
+            ("threshold_days", self.threshold_days),
+            ("pending_days", self.pending_days),
+        ] {
+            if days.is_some_and(|days| !(0..=366).contains(&days)) {
+                return Err(field);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 1–64 ASCII letters, digits, `_`, `.` or `-`, starting with a letter (no spaces: no names).
+pub fn is_code(value: &str) -> bool {
+    let mut bytes = value.bytes();
+    value.len() <= 64
+        && bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
+/// An enum code of this system (`IQAMA`, `APPROVED`, …): an [`is_code`] with at most 4 digits, so an
+/// IBAN, an identity number or a phone number never passes.
+pub fn is_enum_code(value: &str) -> bool {
+    is_code(value) && value.bytes().filter(u8::is_ascii_digit).count() <= 4
+}
+
+/// `YYYY-MM` with a month 01–12.
+fn is_period(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 7
+        && bytes[4] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, b)| index == 4 || b.is_ascii_digit())
+        && value[5..7]
+            .parse::<u32>()
+            .is_ok_and(|month| (1..=12).contains(&month))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_and_entities_round_trip() {
+        for kind in NotificationKind::ALL {
+            assert_eq!(NotificationKind::from_db(kind.db_value()), Some(kind));
+            // The wire code equals the stored code.
+            assert_eq!(
+                serde_json::to_value(kind).unwrap(),
+                Value::String(kind.db_value().to_owned())
+            );
+        }
+        for entity in EntityType::ALL {
+            assert_eq!(EntityType::from_db(entity.db_value()), Some(entity));
+            assert_eq!(
+                serde_json::to_value(entity).unwrap(),
+                Value::String(entity.db_value().to_owned())
+            );
+        }
+        assert_eq!(NotificationKind::from_db("OTHER"), None);
+        assert_eq!(EntityType::from_db("OTHER"), None);
+    }
+
+    #[test]
+    fn params_store_only_set_values_and_read_back() {
+        let params = NotificationParams {
+            document_type: Some("IQAMA".into()),
+            due_date: CivilDate::from_ymd(2027, 1, 5),
+            threshold_days: Some(30),
+            ..NotificationParams::default()
+        };
+        let stored = params.to_db();
+        assert_eq!(
+            stored,
+            serde_json::json!({"document_type": "IQAMA", "due_date": "2027-01-05", "threshold_days": 30})
+        );
+        assert_eq!(NotificationParams::from_db(stored), params);
+        assert_eq!(
+            NotificationParams::default().to_db(),
+            serde_json::json!({})
+        );
+        // Unexpected stored shapes never fail a list.
+        assert_eq!(
+            NotificationParams::from_db(serde_json::json!({"note": "x"})),
+            NotificationParams::default()
+        );
+    }
+
+    #[test]
+    fn params_reject_free_text() {
+        let ok = NotificationParams {
+            request_type_code: Some("leave_annual".into()),
+            period: Some("2026-12".into()),
+            pending_days: Some(3),
+            ..NotificationParams::default()
+        };
+        assert_eq!(ok.check(), Ok(()));
+        let name = NotificationParams {
+            request_type_code: Some("Ahmed Ali".into()),
+            ..NotificationParams::default()
+        };
+        assert_eq!(name.check(), Err("request_type_code"));
+        let iban = NotificationParams {
+            document_type: Some("SA0380000000608010167519".into()),
+            ..NotificationParams::default()
+        };
+        // A code has at most 4 digits: an IBAN, an identity or a phone number never fits.
+        assert_eq!(iban.check(), Err("document_type"));
+        for period in ["2026-13", "2026-1", "202612", "2026-00", "abcd-12"] {
+            let bad = NotificationParams {
+                period: Some(period.into()),
+                ..NotificationParams::default()
+            };
+            assert_eq!(bad.check(), Err("period"), "{period}");
+        }
+        let days = NotificationParams {
+            threshold_days: Some(400),
+            ..NotificationParams::default()
+        };
+        assert_eq!(days.check(), Err("threshold_days"));
+        assert!(is_code("fixture_0123456789"));
+        assert!(!is_enum_code("fixture_0123456789"));
+        assert!(!is_code(""));
+        assert!(!is_code("1abc"));
+        assert!(!is_code(&"a".repeat(65)));
+    }
+}

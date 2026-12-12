@@ -340,6 +340,18 @@ async fn custody_end_to_end() {
         .unwrap();
     assert_eq!(assignment.status, AssignmentStatus::Open);
     assert!(!assignment.acknowledged);
+    // T-0130: the employee's own user is told (kind + the assignment, no asset text).
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let told: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT kind, entity_id FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.staff.membership_id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(told, vec![("CUSTODY_ASSIGNED".to_owned(), assignment.id)]);
     let held = custody::assets::get(&w.custody, &hr, asset.id)
         .await
         .unwrap();

@@ -35,6 +35,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "alerts"
+version = "0.1.0"
+dependencies = [
+ "access",
+ "audit",
+ "chrono",
+ "db",
+ "kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tenancy",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -54,6 +73,7 @@ name = "api"
 version = "0.1.0"
 dependencies = [
  "access",
+ "alerts",
  "approvals",
  "attendance",
  "audit",
@@ -96,6 +116,7 @@ name = "approvals"
 version = "0.1.0"
 dependencies = [
  "access",
+ "alerts",
  "audit",
  "chrono",
  "db",
@@ -1074,6 +1095,7 @@ name = "custody"
 version = "0.1.0"
 dependencies = [
  "access",
+ "alerts",
  "audit",
  "chrono",
  "db",
@@ -1218,6 +1240,7 @@ name = "discipline"
 version = "0.1.0"
 dependencies = [
  "access",
+ "alerts",
  "approvals",
  "attendance",
  "audit",
@@ -2763,6 +2786,7 @@ name = "letters"
 version = "0.1.0"
 dependencies = [
  "access",
+ "alerts",
  "approvals",
  "audit",
  "chrono",
@@ -3261,6 +3285,7 @@ name = "payroll"
 version = "0.1.0"
 dependencies = [
  "access",
+ "alerts",
  "approvals",
  "attendance",
  "audit",
@@ -3332,6 +3357,7 @@ name = "people"
 version = "0.1.0"
 dependencies = [
  "access",
+ "alerts",
  "approvals",
  "audit",
  "chrono",
@@ -5045,8 +5071,10 @@ name = "today"
 version = "0.1.0"
 dependencies = [
  "access",
+ "alerts",
  "approvals",
  "chrono",
+ "custody",
  "db",
  "jobs",
  "kernel",

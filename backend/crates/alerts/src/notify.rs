@@ -1,0 +1,169 @@
+//! The producer side: [`notify`] writes one notification per recipient in the caller's tenant
+//! transaction (the producing module's own transaction — the notification commits or rolls back with
+//! the change that caused it).
+//!
+//! Idempotent: `UNIQUE (tenant, recipient, dedupe_key)` + `ON CONFLICT DO NOTHING`, the key being
+//! `KIND:entity[:discriminator]`, so a job re-run or a re-delivered event adds nothing. Recipients
+//! that are not ACTIVE members of the tenant are skipped. A notification never fails its producer
+//! for its own sake: a param that is not a code is logged (field name only) and the notice dropped.
+
+use std::collections::BTreeSet;
+
+use db::TenantTx;
+use kernel::AppError;
+use uuid::Uuid;
+
+use crate::kinds::{EntityType, NotificationKind, NotificationParams};
+use crate::query_failed;
+
+/// One event to tell some people about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub kind: NotificationKind,
+    pub entity_type: EntityType,
+    pub entity_id: Uuid,
+    /// The employee the event is about (the list shows his name, read live).
+    pub employee_id: Option<Uuid>,
+    pub params: NotificationParams,
+    /// Tells apart several notifications of one kind about one entity (an activation number, a due
+    /// date + threshold); `None` = one per entity and kind. ASCII letters, digits, `_` `.` `-`.
+    pub discriminator: Option<String>,
+}
+
+impl Notice {
+    pub fn new(kind: NotificationKind, entity_type: EntityType, entity_id: Uuid) -> Self {
+        Notice {
+            kind,
+            entity_type,
+            entity_id,
+            employee_id: None,
+            params: NotificationParams::default(),
+            discriminator: None,
+        }
+    }
+
+    pub fn about(mut self, employee_id: Option<Uuid>) -> Self {
+        self.employee_id = employee_id;
+        self
+    }
+
+    pub fn with(mut self, params: NotificationParams) -> Self {
+        self.params = params;
+        self
+    }
+
+    pub fn once_per(mut self, discriminator: impl Into<String>) -> Self {
+        self.discriminator = Some(discriminator.into());
+        self
+    }
+
+    /// `KIND:entity[:discriminator]` — one notification per recipient and key.
+    pub fn dedupe_key(&self) -> String {
+        let base = format!("{}:{}", self.kind.db_value(), self.entity_id.simple());
+        match &self.discriminator {
+            Some(discriminator) => format!("{base}:{discriminator}"),
+            None => base,
+        }
+    }
+
+    fn check(&self) -> Result<(), &'static str> {
+        self.params.check()?;
+        let valid_discriminator = self.discriminator.as_deref().is_none_or(|value| {
+            !value.is_empty()
+                && value.len() <= 100
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+        });
+        if valid_discriminator {
+            Ok(())
+        } else {
+            Err("discriminator")
+        }
+    }
+}
+
+/// Writes `notice` for every ACTIVE member among `recipients` (duplicates ignored) that does not have
+/// it yet. Returns the number of new rows.
+pub async fn notify(
+    tx: &mut TenantTx,
+    notice: &Notice,
+    recipients: &[Uuid],
+) -> Result<u64, AppError> {
+    let recipients: Vec<Uuid> = recipients
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if recipients.is_empty() {
+        return Ok(0);
+    }
+    if let Err(field) = notice.check() {
+        tracing::error!(
+            kind = notice.kind.db_value(),
+            field,
+            "notification dropped: a parameter is not a code"
+        );
+        return Ok(0);
+    }
+    let inserted = sqlx::query(
+        "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, employee_id, \
+           params, dedupe_key) \
+         SELECT m.tenant_id, m.id, $3, $4, $5, $6, $7, $8 FROM user_memberships m \
+         WHERE m.tenant_id = $1 AND m.id = ANY($2) AND m.status = 'active' \
+         ON CONFLICT (tenant_id, recipient_membership_id, dedupe_key) DO NOTHING",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&recipients)
+    .bind(notice.kind.db_value())
+    .bind(notice.entity_type.db_value())
+    .bind(notice.entity_id)
+    .bind(notice.employee_id)
+    .bind(notice.params.to_db())
+    .bind(notice.dedupe_key())
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("insert notifications"))?
+    .rows_affected();
+    Ok(inserted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dedupe_keys() {
+        let id = Uuid::now_v7();
+        let notice = Notice::new(
+            NotificationKind::DocumentExpiring,
+            EntityType::IdentityDocument,
+            id,
+        );
+        assert_eq!(
+            notice.dedupe_key(),
+            format!("DOCUMENT_EXPIRING:{}", id.simple())
+        );
+        let notice = notice.once_per("2027-01-05.30");
+        assert_eq!(
+            notice.dedupe_key(),
+            format!("DOCUMENT_EXPIRING:{}:2027-01-05.30", id.simple())
+        );
+        assert_eq!(notice.check(), Ok(()));
+        // The key fits the column CHECK of migration 0027.
+        assert!(notice.dedupe_key().len() <= 200);
+        assert!(
+            Notice::new(NotificationKind::LetterReady, EntityType::HrLetter, id)
+                .once_per("a b")
+                .check()
+                .is_err()
+        );
+        assert!(
+            Notice::new(NotificationKind::LetterReady, EntityType::HrLetter, id)
+                .once_per("")
+                .check()
+                .is_err()
+        );
+    }
+}

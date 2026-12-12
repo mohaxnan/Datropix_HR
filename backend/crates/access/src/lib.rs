@@ -37,7 +37,7 @@ pub use change_log::{
     AccessAction, AccessChange, AccessDenial, ChangeLog, DENIAL_ALERT_CODE, DenialReason,
     RecordFuture,
 };
-pub use check::RoleAccess;
+pub use check::{RoleAccess, permission_holders};
 pub use registry::{DefaultRole, PermissionDef, Registry};
 pub use scope::{DataScope, Grants, ScopeKind, Subject, Target};
 

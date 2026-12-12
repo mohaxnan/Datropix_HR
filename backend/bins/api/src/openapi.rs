@@ -53,7 +53,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "letters", description = "HR letters: company templates in Arabic and English, requests through approvals, the PDF generated on approval (Typst) with a verification code + QR, and the public verification of a printed letter."),
         (name = "custody", description = "Custody (asset catalog): assign assets to employees with condition and signed acknowledgement, returns, outstanding custody and the end-of-service clearance."),
         (name = "discipline", description = "Discipline: the violation and penalty table of the work regulation as data, recorded violations with investigation, 180-day repeat count, penalty approval through approvals, payroll deduction of approved money penalties."),
-        (name = "today", description = "The Today board: expiring documents, contract and probation ends, approvals, absences, new hires, birthdays, headcount and alerts.")
+        (name = "today", description = "The Today board: expiring documents, contract and probation ends, approvals, absences, new hires, birthdays, headcount and alerts."),
+        (name = "alerts", description = "Notifications and proactive alerts (T-0130): your own in-app notifications (events such as an approval waiting for you, a decided request, a ready letter or payslip, custody, violations, bank-account changes) and the daily scan (expiring documents, contract / probation ends, unacknowledged custody, approvals pending too long) at the company's lead days. In-app only.")
     ),
     modifiers(&SecuritySchemes)
 )]

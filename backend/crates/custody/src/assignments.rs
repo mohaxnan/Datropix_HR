@@ -299,8 +299,56 @@ pub async fn assign(
         },
     )
     .await?;
+    // CUSTODY_ASSIGNED to the employee's own user (T-0130).
+    if let Some(membership) = employee.membership_id {
+        let notice = alerts::Notice::new(
+            alerts::NotificationKind::CustodyAssigned,
+            alerts::EntityType::CustodyAssignment,
+            id,
+        )
+        .about(Some(employee.id))
+        .with(alerts::NotificationParams {
+            due_date: Some(input.assigned_on),
+            ..alerts::NotificationParams::default()
+        });
+        alerts::notify(&mut tx, &notice, &[membership]).await?;
+    }
     tx.commit().await?;
     Ok(created)
+}
+
+/// An OPEN assignment nobody has acknowledged yet (daily alert scan, T-0130).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unacknowledged {
+    pub assignment_id: Uuid,
+    pub employee_id: Uuid,
+    pub assigned_on: chrono::NaiveDate,
+}
+
+/// Every OPEN, unacknowledged assignment handed over on or before `assigned_on_or_before`, oldest
+/// first (at most 1000). In the caller's transaction; no permission check (jobs).
+pub async fn unacknowledged(
+    tx: &mut db::TenantTx,
+    assigned_on_or_before: chrono::NaiveDate,
+) -> Result<Vec<Unacknowledged>, AppError> {
+    let rows: Vec<(Uuid, Uuid, chrono::NaiveDate)> = sqlx::query_as(
+        "SELECT id, employee_id, assigned_on FROM custody_assignments \
+         WHERE tenant_id = $1 AND status = 'OPEN' AND acknowledged_at IS NULL AND assigned_on <= $2 \
+         ORDER BY assigned_on, id LIMIT 1000",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(assigned_on_or_before)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list unacknowledged assignments"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(assignment_id, employee_id, assigned_on)| Unacknowledged {
+            assignment_id,
+            employee_id,
+            assigned_on,
+        })
+        .collect())
 }
 
 // --- acknowledge --------------------------------------------------------------------------------

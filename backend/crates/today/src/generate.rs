@@ -233,17 +233,24 @@ impl GenerateHandler {
         GenerateHandler { clock }
     }
 
-    /// One run in the job's tenant (also used by tests and the demo seed).
+    /// One run in the job's tenant (also used by tests and the demo seed): the board alerts, then
+    /// the proactive-alert notifications of the same day (T-0130), in one transaction.
     pub async fn run_once(&self, job: &JobContext) -> Result<Generated, JobFailure> {
         let mut tx = job.begin().await?;
-        let generated = generate(&mut tx, self.clock.now())
+        let now = self.clock.now();
+        let generated = generate(&mut tx, now)
             .await
             .map_err(|_| JobFailure::retry("today alerts could not be generated"))?;
+        let scanned = crate::notify::scan(&mut tx, now)
+            .await
+            .map_err(|_| JobFailure::retry("alert notifications could not be written"))?;
         tx.commit().await?;
         tracing::info!(
             current = generated.current,
             created = generated.created,
             removed = generated.removed,
+            notified_alerts = scanned.alerts,
+            notifications_created = scanned.created,
             "today alerts generated"
         );
         Ok(generated)

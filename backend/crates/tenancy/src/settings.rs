@@ -42,6 +42,8 @@ pub enum SettingGroup {
     Leave,
     Today,
     Payroll,
+    /// Proactive alerts (card T-0130).
+    Alerts,
     /// Company profile values: changed through the company-profile endpoint, not listed here.
     #[serde(skip)]
     Company,
@@ -117,11 +119,22 @@ pub const LATE_DEDUCTION: &str = "payroll.late_deduction";
 pub const LATE_ALLOWANCE_MINUTES: &str = "payroll.late_allowance_minutes";
 /// 0 to 600 minutes a month.
 pub const LATE_ALLOWANCE_MINUTES_RANGE: (i64, i64) = (0, 600);
+/// Days before an expiry / contract end / probation end at which HR and the direct manager are
+/// alerted (card T-0130): 1–5 distinct values, each 1–365; default 60, 30, 7.
+pub const ALERT_LEAD_DAYS: &str = "alerts.lead_days";
+pub const ALERT_LEAD_DAYS_RANGE: (i64, i64) = (1, 365);
+pub const ALERT_LEAD_DAYS_MAX_COUNT: usize = 5;
+/// Days after a custody handover with no acknowledgement before HR is alerted (T-0130).
+pub const ALERT_CUSTODY_ACK_DAYS: &str = "alerts.custody_ack_days";
+/// Days a request may wait after it was submitted before its approvers are reminded (T-0130).
+pub const ALERT_APPROVAL_PENDING_DAYS: &str = "alerts.approval_pending_days";
+/// Range of both day counts above.
+pub const ALERT_WAIT_DAYS_RANGE: (i64, i64) = (1, 90);
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
 pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
 
 /// Every known setting, in display order.
-pub const SETTINGS: [SettingDef; 18] = [
+pub const SETTINGS: [SettingDef; 21] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -253,6 +266,33 @@ pub const SETTINGS: [SettingDef; 18] = [
         },
     },
     SettingDef {
+        key: ALERT_LEAD_DAYS,
+        group: SettingGroup::Alerts,
+        value_type: ValueType::IntegerList,
+        default: || json!([60, 30, 7]),
+        check: check_lead_days,
+    },
+    SettingDef {
+        key: ALERT_CUSTODY_ACK_DAYS,
+        group: SettingGroup::Alerts,
+        value_type: ValueType::Integer,
+        default: || json!(3),
+        check: |v| {
+            let (min, max) = ALERT_WAIT_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: ALERT_APPROVAL_PENDING_DAYS,
+        group: SettingGroup::Alerts,
+        value_type: ValueType::Integer,
+        default: || json!(3),
+        check: |v| {
+            let (min, max) = ALERT_WAIT_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
         key: COMPANY_DISPLAY_NAME_AR,
         group: SettingGroup::Company,
         value_type: ValueType::String,
@@ -318,6 +358,12 @@ pub struct CompanySettings {
     pub late_deduction_by_minute: bool,
     /// Late minutes per month that are never deducted.
     pub late_allowance_minutes: u32,
+    /// Alert lead days, largest first, distinct (T-0130).
+    pub alert_lead_days: Vec<u16>,
+    /// Days without a custody acknowledgement before an alert (T-0130).
+    pub alert_custody_ack_days: u16,
+    /// Days a request may wait before its approvers are reminded (T-0130).
+    pub alert_approval_pending_days: u16,
 }
 
 /// The typed company settings of the transaction's tenant, defaults filled in.
@@ -361,6 +407,9 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
         show_birthdays: get(SHOW_BIRTHDAYS).as_bool().unwrap_or(false),
         late_deduction_by_minute: get(LATE_DEDUCTION).as_str() == Some("MINUTE_RATE"),
         late_allowance_minutes: minutes(LATE_ALLOWANCE_MINUTES),
+        alert_lead_days: lead_days(&get(ALERT_LEAD_DAYS)),
+        alert_custody_ack_days: u16::try_from(int(ALERT_CUSTODY_ACK_DAYS)).unwrap_or(3),
+        alert_approval_pending_days: u16::try_from(int(ALERT_APPROVAL_PENDING_DAYS)).unwrap_or(3),
     })
 }
 
@@ -712,6 +761,45 @@ fn check_weekend_days(value: &Value) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// 1–5 distinct whole days, each 1–365 (an empty list is refused: the alerts need a lead).
+fn check_lead_days(value: &Value) -> Result<(), &'static str> {
+    let Some(days) = value.as_array() else {
+        return Err("INVALID_VALUE");
+    };
+    if days.is_empty() || days.len() > ALERT_LEAD_DAYS_MAX_COUNT {
+        return Err("OUT_OF_RANGE");
+    }
+    let (min, max) = ALERT_LEAD_DAYS_RANGE;
+    let mut seen = HashSet::new();
+    for day in days {
+        match day.as_i64() {
+            Some(d) if (min..=max).contains(&d) => {
+                if !seen.insert(d) {
+                    return Err("DUPLICATE");
+                }
+            }
+            Some(_) => return Err("OUT_OF_RANGE"),
+            None => return Err("INVALID_VALUE"),
+        }
+    }
+    Ok(())
+}
+
+/// The lead days of a checked list, largest first.
+fn lead_days(value: &Value) -> Vec<u16> {
+    let mut days: Vec<u16> = value
+        .as_array()
+        .map(|days| {
+            days.iter()
+                .filter_map(|d| d.as_u64().and_then(|d| u16::try_from(d).ok()))
+                .collect()
+        })
+        .unwrap_or_default();
+    days.sort_unstable_by(|a, b| b.cmp(a));
+    days.dedup();
+    days
+}
+
 /// 1 to 200 characters, not only spaces, no control characters (same bounds as `tenants.name_*`).
 pub(crate) fn check_display_name(value: &Value) -> Result<(), &'static str> {
     let Some(name) = value.as_str() else {
@@ -730,6 +818,28 @@ pub(crate) fn check_display_name(value: &Value) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alert_lead_days_are_checked_and_sorted() {
+        assert_eq!(check_lead_days(&json!([60, 30, 7])), Ok(()));
+        assert_eq!(check_lead_days(&json!([1])), Ok(()));
+        assert_eq!(check_lead_days(&json!([365, 1])), Ok(()));
+        assert_eq!(check_lead_days(&json!([])), Err("OUT_OF_RANGE"));
+        assert_eq!(
+            check_lead_days(&json!([1, 2, 3, 4, 5, 6])),
+            Err("OUT_OF_RANGE")
+        );
+        assert_eq!(check_lead_days(&json!([0])), Err("OUT_OF_RANGE"));
+        assert_eq!(check_lead_days(&json!([366])), Err("OUT_OF_RANGE"));
+        assert_eq!(check_lead_days(&json!([30, 30])), Err("DUPLICATE"));
+        assert_eq!(check_lead_days(&json!(["30"])), Err("INVALID_VALUE"));
+        assert_eq!(check_lead_days(&json!(30)), Err("INVALID_VALUE"));
+        assert_eq!(lead_days(&json!([7, 60, 30])), vec![60, 30, 7]);
+        let wait = definition(ALERT_CUSTODY_ACK_DAYS).unwrap();
+        assert_eq!(wait.check(&json!(0)), Err("OUT_OF_RANGE"));
+        assert_eq!(wait.check(&json!(91)), Err("OUT_OF_RANGE"));
+        assert_eq!(wait.default_value(), json!(3));
+    }
 
     #[test]
     fn every_default_passes_its_own_check_except_unset_profile_names() {
