@@ -98,6 +98,9 @@
 - PR #312 (T-0123w letters + public /verify) area sign-off APPROVE (UX) on 4427097; backlog ux312-1..5;
   review `reports/reviews/2026-12-12_2300_claude-ux_T-0123w.md`. NOT merged: waits for #306 merged + main into #312
   + green ci-gate. Long polling (background bash / Monitor) needs approval here → could not poll for 2 h.
+- PR #329 (T-0130w notifications: bell, /notifications, /admin/alerts) area sign-off APPROVE on beafcbe (code reading
+  only, low memory); backlog u329-1..5; review `reports/reviews/2026-12-12_2359_claude-ux_T-0130w.md`. QA merges.
+  Tip: read PR files with `git fetch origin pull/N/head:refs/remotes/pr/N` + `git show` — no checkout, no npm.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).
@@ -113,3 +116,6 @@
 - 2026-12-12 area sign-off of #321 (T-0126w self-service home/payslips/violations) @ de40b92 → SIGNED OFF, QA merges.
   6 non-blocking → T-0116 u126-1..6 (44 px footer links, payslip cards on phones, plurals again = ux276, bare `—`,
   full-name greeting, unused key). Review file reports/reviews/2026-12-12_2345_claude-ux_T-0126w.md.
+- 2026-12-12 area sign-off of #341 (T-0129w reports screens, web commits only) @ 5c92165c → SIGNED OFF, QA merges.
+  8 non-blocking → T-0116 ux129-1..8 (plurals in EOS service again, raw payroll month, truncated bar labels, live
+  region on static meta, term drift). Review file reports/reviews/2026-12-12_2130_claude-ux_T-0129w.md.
