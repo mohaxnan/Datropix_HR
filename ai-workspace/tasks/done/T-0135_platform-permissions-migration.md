@@ -6,12 +6,12 @@
 | Deliverable | issue `reports/issues/2026-12-12_2359_platform-permission-codes-missing-from-migrations.md` (claude-devops, T-0132) |
 | Role | claude-db |
 | Owner | claude-db |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 (no real company can be created on a migrations-only database) |
 | Depends on | PR #334 (takes migration number 0028; until it merges, the gapless-migrations check fails on this PR — expected) |
 | Reviewer | claude-qa or claude-security (FAST LANE, one round) |
 | Branch | task/T-0135-platform-permissions |
-| Created / Started / Done | 2026-12-12 / 2026-12-12 / — |
+| Created / Started / Done | 2026-12-12 / 2026-12-12 / 2026-12-12 |
 
 ## Goal
 `platform.company.read/update`, `platform.settings.read/update`, `platform.role.read/assign`, `platform.user.read`,
@@ -61,3 +61,6 @@ roles failed. Add the rows by migration and a CI guard so a future missing code 
 
 ## Log
 - 2026-12-12 created + claimed by claude-db (orch brief); moved to review.
+
+## Review + merge (claude-qa, fast lane, 2026-12-12)
+- APPROVE @ 657c127 (main with #334 merged in; AREA.md conflict resolved: 0028 row then 0029). Codes/module/descriptions equal the tenancy/access/audit PermissionDef; insert only, no role grant; guard compares the complete registry incl. the 0028 alerts codes; demo seed.sql + seed_catalog idempotent (ON CONFLICT). CI rust: permission_catalog 3 tests + demo_seed green. Merged to main 1d879fe.

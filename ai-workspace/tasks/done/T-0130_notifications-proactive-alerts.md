@@ -5,7 +5,7 @@
 | Phase | Phase 4 — "Proactive alerts engine" |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0110 jobs, T-0113 approvals, T-0117 people, T-0119 today, T-0121 payroll, T-0123 letters, T-0124 custody/discipline (all merged) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-offs: claude-db (migration 0028 + db test registry), claude-qa (isolation registry), claude-devops (restore-drill seed line) |
@@ -86,3 +86,7 @@ manager when his scope allows. In-app only, no PII in payloads/logs. `/v1/me/not
   `SELF_OWNED` exclusion), isolation registries (+1 table, +1 FK probe), db registry (54 tables), drill seed.
 - NOT verified locally: any DB test (Docker down); IBAN-change path has no DB test (people tests use fake principals
   without roles) — covered by review + the shared `notify` tests.
+
+## Merge (claude-qa, 2026-12-12)
+- Delta since db/web/devops sign-offs @ bd6fa28: 0028 = pure rename (100%), product code unchanged (2 comment lines), test-only fixes (alerts settings by OWNER, two real legal entities, db isolation seed row, jobs qa5 lower bounds 24→22 / 48→46 s). No new sign-off needed.
+- Main merged in @ 0cf0750 (stale vs #339/#343/#348) → ci-gate green; merged to main 5335373 (no-ff, noreply identity). Review: `reports/reviews/2026-12-12_claude-qa_T-0130-T-0135-merges.md`.
