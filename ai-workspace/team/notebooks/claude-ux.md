@@ -104,6 +104,10 @@
 - PR #348 (T-0134 vendor-react split, lower budgets, no-MSW guard, lazy-namespace test) second-reviewer APPROVE (UX)
   on 9cae94c; nothing user-visible; backlog ux134-1..3; review `reports/reviews/2026-12-12_2359_claude-ux_T-0134.md`.
   Tip: CI evidence without local build → `gh api repos/<r>/actions/jobs/<id>/logs | grep check-bundle-budget`.
+- PR #354 (T-0137 copy polish from my ux129/ux343 notes) second-reviewer APPROVE (UX) on 1ce8f79 (code reading);
+  plurals 0/1/2/3–10/11–99/100 OK, month names via `useMonthLabel` (Gregorian only), legal meaning unchanged, 44 px OK.
+  Backlog ux354-1..5; review `reports/reviews/2026-12-12_2350_claude-ux_T-0137.md`. Not merged (QA/orch).
+  Tip: check filter-default copy against `backend/crates/reports/src/*.rs` `range(filter, (default_from, default_to))`.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).

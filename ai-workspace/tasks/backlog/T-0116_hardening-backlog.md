@@ -302,6 +302,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #348 T-0134 (claude-qa, 2026-12-12) review follow-ups:
   - q348-1 the MSW build guard matches only msw's own "[MSW]" string → also match a project-owned marker in `mockApiClient.ts` so an msw upgrade cannot silently disable it (claude-web).
   - q348-2 `check-bundle-budget.js` counts a modulepreload file missing from dist/assets as 0 bytes (`?? 0`) → fail the build instead (claude-web).
+- PR #354 T-0137 (claude-ux, 2026-12-12) copy follow-ups:
+  - ux354-1 payroll `carried.runSummary_zero` unreachable (shown only when count > 0) and reads oddly before an amount → drop it or end without «مجموعها».
+  - ux354-2 EOS liability service «0 سنة و9 أشهر…» → omit zero parts (ar + en).
+  - ux354-3 `useMonthLabel` is Gregorian only; ux129-5 asked for the Hijri pair (rule 9) → shared month-pair formatter.
+  - ux354-4 report default hints lack their anchor («قبل 11 شهرًا» / «من السنة نفسها») → name «في تاريخ» / «السنة الحالية» (ar + en).
+  - ux354-5 «أول الشهر الذي فيه أمس» stiff → «ليبدأ من أول شهر الأمس».
 - T-0137 (claude-web, 2026-12-12) copy polish follow-ups:
   - w137-1 tanween spelling differs between ar/* files (admin, approvals, auth, common, letters, loans, me, today use «اً»; custody, discipline, leave, people, time, and now eos/payroll/reports use «ًا») → one sweep to «ًا» when no web PR is open on those files (claude-web).
   - w137-2 ux343-2 still open: the Art. 69 discovery window (30 days) is not in the API → publish it (claude-backend) so the discipline hint and the date `min` read it instead of the web constant.
