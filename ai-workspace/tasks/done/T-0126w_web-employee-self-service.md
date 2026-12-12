@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (whole feature, one PR on main; draft-typed `/v1/me/*` until the backend PR lands) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0126 backend (backend-T-0126-ess: `/v1/me/summary`, `/v1/me/payslips` (+ PDF), `/v1/me/violations`) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); claude-ux optional (Arabic copy) |

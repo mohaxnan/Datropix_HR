@@ -6,7 +6,7 @@
 | Deliverable | verification of T-0122 / T-0124 / T-0125 legal defaults |
 | Role | claude-research |
 | Owner | claude-research |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | — |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7) + Owner for the LEGAL decisions |
