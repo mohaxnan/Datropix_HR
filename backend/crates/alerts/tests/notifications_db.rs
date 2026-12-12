@@ -38,6 +38,7 @@ struct World {
     tenant: TenantContext,
     alerts: Alerts,
     hr: Principal,
+    owner: Principal,
     staff: Principal,
     other: Principal,
 }
@@ -46,6 +47,7 @@ async fn world() -> World {
     let db = TestDb::create().await;
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
     let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
     let staff = member(
         db.migrator(),
         db.app_user(),
@@ -67,6 +69,7 @@ async fn world() -> World {
         tenant,
         alerts,
         hr,
+        owner,
         staff,
         other,
     }
@@ -303,18 +306,21 @@ async fn notifications_never_cross_tenants() {
 #[tokio::test]
 async fn hr_recipients_follow_the_permission_and_its_scope() {
     let w = world().await;
-    let entity: Uuid = {
-        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-        let id = sqlx::query_scalar(
-            "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic') RETURNING id",
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let mut entities = Vec::new();
+    for name in ["Synthetic A", "Synthetic B"] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', $2) RETURNING id",
         )
         .bind(w.tenant.tenant_id.as_uuid())
+        .bind(name)
         .fetch_one(&mut *tx)
         .await
         .unwrap();
-        tx.commit().await.unwrap();
-        id
-    };
+        entities.push(id);
+    }
+    tx.commit().await.unwrap();
+    let (entity, other_entity) = (entities[0], entities[1]);
     let entity_officer = member(
         w.db.migrator(),
         w.db.app_user(),
@@ -326,7 +332,7 @@ async fn hr_recipients_follow_the_permission_and_its_scope() {
         w.db.migrator(),
         w.db.app_user(),
         w.tenant,
-        &[("hr_officer", DataScope::LegalEntity(Uuid::now_v7()))],
+        &[("hr_officer", DataScope::LegalEntity(other_entity))],
     )
     .await;
     let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
@@ -342,13 +348,21 @@ async fn hr_recipients_follow_the_permission_and_its_scope() {
     };
     let mut covering = holders.covering(&subject);
     covering.sort();
-    let mut expected = vec![w.hr.membership_id, entity_officer.membership_id];
+    let mut expected = vec![
+        w.hr.membership_id,
+        w.owner.membership_id,
+        entity_officer.membership_id,
+    ];
     expected.sort();
-    // The company-wide HR admin and the officer of that entity; never the employee himself or an
-    // officer of another entity.
+    // The company-wide HR admin and owner (OWNER holds every permission) and the officer of that
+    // entity; never the employee himself or an officer of another entity.
     assert_eq!(covering, expected);
     assert!(!covering.contains(&elsewhere_officer.membership_id));
-    assert_eq!(holders.company_wide(), vec![w.hr.membership_id]);
+    let mut company_wide = holders.company_wide();
+    company_wide.sort();
+    let mut expected_wide = vec![w.hr.membership_id, w.owner.membership_id];
+    expected_wide.sort();
+    assert_eq!(company_wide, expected_wide);
 }
 
 #[tokio::test]
@@ -373,7 +387,7 @@ async fn alert_settings_are_checked_audited_and_permissioned() {
         approval_pending_days: 2,
         disabled_kinds: vec![NotificationKind::ProbationEnding],
     };
-    let saved = alerts::settings::update(w.db.app_user(), &caller(&w.hr), &meta, &wanted)
+    let saved = alerts::settings::update(w.db.app_user(), &caller(&w.owner), &meta, &wanted)
         .await
         .unwrap();
     assert_eq!(saved.lead_days, vec![90, 14]);
@@ -406,7 +420,7 @@ async fn alert_settings_are_checked_audited_and_permissioned() {
     ] {
         let err = alerts::settings::update(
             w.db.app_user(),
-            &caller(&w.hr),
+            &caller(&w.owner),
             &meta,
             &AlertSettings {
                 disabled_kinds: vec![kind],
@@ -427,7 +441,7 @@ async fn alert_settings_are_checked_audited_and_permissioned() {
         approval_pending_days: 3,
         disabled_kinds: Vec::new(),
     };
-    let err = alerts::settings::update(w.db.app_user(), &caller(&w.hr), &meta, &bad)
+    let err = alerts::settings::update(w.db.app_user(), &caller(&w.owner), &meta, &bad)
         .await
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::ValidationFailed);
@@ -459,7 +473,7 @@ async fn alert_settings_are_checked_audited_and_permissioned() {
         saved
     );
     // Back to the defaults: the rows go away (a default is never stored).
-    let restored = alerts::settings::update(w.db.app_user(), &caller(&w.hr), &meta, &defaults)
+    let restored = alerts::settings::update(w.db.app_user(), &caller(&w.owner), &meta, &defaults)
         .await
         .unwrap();
     assert_eq!(restored, defaults);
