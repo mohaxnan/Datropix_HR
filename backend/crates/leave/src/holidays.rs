@@ -172,6 +172,17 @@ pub async fn delete(
     Ok(())
 }
 
+/// The company's official holidays between `from` and `to` (inclusive), for other modules' legal
+/// deadlines ("official holidays not counted", e.g. discipline objections, T-0142). Read only: the
+/// list is seeded by [`crate::ensure_setup`] on the first use of leave (or of discipline).
+pub async fn official_between(
+    tx: &mut TenantTx,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<BTreeSet<NaiveDate>, AppError> {
+    dates_between(tx, from, to).await
+}
+
 /// The holiday dates between `from` and `to` (inclusive).
 pub(crate) async fn dates_between(
     tx: &mut TenantTx,

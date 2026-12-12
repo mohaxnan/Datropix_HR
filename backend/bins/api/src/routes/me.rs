@@ -8,10 +8,13 @@ use std::sync::Arc;
 
 use access::Caller;
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use discipline::Discipline;
-use discipline::violations::{MyViolationPage, ViolationStatus};
+use discipline::case::{StatementInput, ViolationTimeline};
+use discipline::objections::{Objection, ObjectionInput};
+use discipline::violations::{MyViolation, MyViolationPage, ViolationStatus};
 use kernel::{PageRequest, SystemClock};
 use payroll::Payroll;
 use payroll::payslip_pdf::{PayslipLanguage, PayslipPdf};
@@ -212,8 +215,184 @@ pub async fn list_my_violations(
 ) -> Result<ApiJson<MyViolationPage>, ApiError> {
     let page = PageRequest::new(query.limit, query.cursor)?;
     let caller = caller(&state, principal);
-    let module = Discipline::new(state.database.clone(), Arc::new(SystemClock));
     Ok(ApiJson(
-        discipline::violations::list_own(&module, &caller, query.status, &page).await?,
+        discipline::violations::list_own(&discipline_module(&state), &caller, query.status, &page)
+            .await?,
+    ))
+}
+
+fn discipline_module(state: &AppState) -> Discipline {
+    Discipline::new(state.database.clone(), Arc::new(SystemClock))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct MyViolationPath {
+    pub violation_id: Uuid,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/me/violations/{violation_id}",
+    tag = "me",
+    operation_id = "getMyViolation",
+    params(MyViolationPath),
+    responses(
+        (status = 200, description = "One of the caller's own violations (the employee view); 404 for anyone else's.", body = MyViolation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_my_violation(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<MyViolationPath>,
+) -> Result<ApiJson<MyViolation>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::case::get_own(&discipline_module(&state), &caller, path.violation_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/me/violations/{violation_id}/statement",
+    tag = "me",
+    operation_id = "submitMyViolationStatement",
+    params(MyViolationPath),
+    request_body = StatementInput,
+    responses(
+        (status = 200, description = "The caller's written statement (his defence) on a PENDING_APPROVAL violation; once only.", body = MyViolation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn submit_my_violation_statement(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<MyViolationPath>,
+    ApiJson(input): ApiJson<StatementInput>,
+) -> Result<ApiJson<MyViolation>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::case::submit_statement(
+            &discipline_module(&state),
+            &caller,
+            &meta,
+            path.violation_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/me/violations/{violation_id}/acknowledge",
+    tag = "me",
+    operation_id = "acknowledgeMyViolation",
+    params(MyViolationPath),
+    responses(
+        (status = 200, description = "The caller confirmed he read the decision (APPROVED only; repeating it changes nothing).", body = MyViolation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn acknowledge_my_violation(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<MyViolationPath>,
+) -> Result<ApiJson<MyViolation>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::case::acknowledge(
+            &discipline_module(&state),
+            &caller,
+            &meta,
+            path.violation_id,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/me/violations/{violation_id}/objection",
+    tag = "me",
+    operation_id = "fileMyObjection",
+    params(MyViolationPath),
+    request_body = ObjectionInput,
+    responses(
+        (status = 201, description = "The objection, SUBMITTED. One per violation, APPROVED violations only, until `objection_deadline` (inclusive); later = 409 `objection_deadline: OBJECTION_DEADLINE_PASSED`.", body = Objection),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn file_my_objection(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<MyViolationPath>,
+    ApiJson(input): ApiJson<ObjectionInput>,
+) -> Result<(StatusCode, ApiJson<Objection>), ApiError> {
+    let caller = caller(&state, principal);
+    let filed = discipline::objections::file(
+        &discipline_module(&state),
+        &caller,
+        &meta,
+        path.violation_id,
+        &input,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, ApiJson(filed)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/me/violations/{violation_id}/objection/withdraw",
+    tag = "me",
+    operation_id = "withdrawMyObjection",
+    params(MyViolationPath),
+    responses(
+        (status = 200, description = "The objection, WITHDRAWN (only while SUBMITTED). The penalty then proceeds.", body = Objection),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn withdraw_my_objection(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<MyViolationPath>,
+) -> Result<ApiJson<Objection>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::objections::withdraw(
+            &discipline_module(&state),
+            &caller,
+            &meta,
+            path.violation_id,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/me/violations/{violation_id}/timeline",
+    tag = "me",
+    operation_id = "getMyViolationTimeline",
+    params(MyViolationPath),
+    responses(
+        (status = 200, description = "The ordered events of one of the caller's own violations; 404 for anyone else's. No investigation notes.", body = ViolationTimeline),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_my_violation_timeline(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<MyViolationPath>,
+) -> Result<ApiJson<ViolationTimeline>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::case::timeline_own(&discipline_module(&state), &caller, path.violation_id)
+            .await?,
     ))
 }

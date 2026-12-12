@@ -485,6 +485,32 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              0, 0, p.marker FROM e, p"
         ),
     },
+    // T-0142: the employee's statement and his objection, each on a violation of the same statement.
+    TenantTable {
+        name: "public.discipline_violation_responses",
+        insert: with_params!(
+            employee_cte!(),
+            ", v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT e.tenant_id, e.id, 'qa_' || p.tag, DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', \
+                    0, 0, p.marker FROM e, p RETURNING tenant_id, id, employee_id) \
+             INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, statement, statement_at) \
+             SELECT v.tenant_id, v.id, v.employee_id, p.marker, now() FROM v, p"
+        ),
+    },
+    TenantTable {
+        name: "public.discipline_objections",
+        insert: with_params!(
+            employee_cte!(),
+            ", v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT e.tenant_id, e.id, 'qa_' || p.tag, DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', \
+                    0, 0, p.marker FROM e, p RETURNING tenant_id, id, employee_id) \
+             INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+             objection_deadline, answer_due_on) \
+             SELECT v.tenant_id, v.id, v.employee_id, p.membership_id, p.marker, DATE '2026-12-31', DATE '2027-01-15' FROM v, p"
+        ),
+    },
     // T-0119 today tables: the receipt's alert is created in the same statement.
     TenantTable {
         name: "public.today_alert_receipts",
@@ -650,6 +676,8 @@ pub enum FkTarget {
     TodayAlert,
     /// A custody asset of B (T-0124).
     CustodyAsset,
+    /// A violation of B (T-0142).
+    Violation,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1137,6 +1165,78 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE discipline_violations SET payroll_run_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM discipline_violations WHERE tenant_id = $2 \
                     AND status = 'PENDING_APPROVAL' ORDER BY id LIMIT 1)",
+    },
+    // T-0142: the recorder, the employee's statement and his objection.
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_recorded_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes, \
+                    recorded_by_membership_id) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe', \
+                    $1::uuid FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_violation_responses.discipline_violation_responses_violation_fk",
+        target: FkTarget::Violation,
+        statement: "INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, acknowledged_at) \
+                    SELECT $2, $1::uuid, e.id, now() FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_violation_responses.discipline_violation_responses_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe' \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1 RETURNING id, employee_id) \
+                    INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, acknowledged_at) \
+                    SELECT $2, v.id, $1::uuid, now() FROM v",
+    },
+    FkProbe {
+        constraint: "public.discipline_objections.discipline_objections_violation_fk",
+        target: FkTarget::Violation,
+        statement: "INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+                    objection_deadline, answer_due_on) \
+                    SELECT $2, $1::uuid, e.id, m.id, 'probe', DATE '2026-12-31', DATE '2027-01-15' \
+                    FROM employees e, user_memberships m WHERE e.tenant_id = $2 AND m.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_objections.discipline_objections_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe' \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1 RETURNING id, employee_id) \
+                    INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+                    objection_deadline, answer_due_on) \
+                    SELECT $2, v.id, $1::uuid, m.id, 'probe', DATE '2026-12-31', DATE '2027-01-15' \
+                    FROM v, user_memberships m WHERE m.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_objections.discipline_objections_filed_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe' \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1 RETURNING id, employee_id) \
+                    INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+                    objection_deadline, answer_due_on) \
+                    SELECT $2, v.id, v.employee_id, $1::uuid, 'probe', DATE '2026-12-31', DATE '2027-01-15' FROM v",
+    },
+    FkProbe {
+        constraint: "public.discipline_objections.discipline_objections_decided_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE discipline_objections SET status = 'REJECTED', decided_at = now(), decision_reason = 'probe', \
+                    decided_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_objections WHERE tenant_id = $2 \
+                    AND status = 'SUBMITTED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.discipline_objections.discipline_objections_refund_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE discipline_objections SET refund_run_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_objections WHERE tenant_id = $2 \
+                    AND status = 'SUBMITTED' ORDER BY id LIMIT 1)",
     },
     // T-0119 today tables (A's own alert next to the attacked membership FK).
     FkProbe {

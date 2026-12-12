@@ -293,6 +293,16 @@ SELECT tenant_id, id, 'late_15_no_impact', DATE '2026-03-02', DATE '2026-03-02',
 FROM employees WHERE tenant_id = :'tenant'::uuid;
 UPDATE discipline_violations SET status = 'APPROVED', decided_at = now(), deduct_month = DATE '2026-03-01'
 WHERE tenant_id = :'tenant'::uuid;
+-- T-0142 (migration 0030): the employee's statement on each violation and an open objection to it.
+INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, statement, statement_at)
+SELECT tenant_id, id, employee_id, 'Synthetic statement', now()
+FROM discipline_violations WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text,
+                                   objection_deadline, answer_due_on)
+SELECT v.tenant_id, v.id, v.employee_id,
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = v.tenant_id ORDER BY m.id LIMIT 1),
+       'Synthetic objection', DATE '2026-04-30', DATE '2026-05-15'
+FROM discipline_violations AS v WHERE v.tenant_id = :'tenant'::uuid;
 -- T-0119 today (migration 0018): one alert per identity document and a read receipt of each.
 INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date)
 SELECT tenant_id, 'DOCUMENT_EXPIRING', 90, employee_id, id, document_type, coalesce(expiry_date, DATE '2027-01-01')
