@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Screen flows with many mocked calls: more than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 15_000 });
-import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -22,7 +21,7 @@ import { AttendanceCalendarPage } from './AttendanceCalendarPage';
 import { DailyBoardPage } from './DailyBoardPage';
 import { MonthlySummaryPage } from './MonthlySummaryPage';
 import { PunchesPage } from './PunchesPage';
-import { ShiftsPage } from './ShiftsPage';
+import { PatternsPage } from './PatternsPage';
 import { boardBucket, countBuckets, saudiTimeOf } from './timeModel';
 
 const SESSION = http.get('*/v1/auth/session', () =>
@@ -71,52 +70,11 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-describe('Shifts', () => {
-  it('lists the shifts in Arabic with hours, grace and work days', async () => {
-    const { client } = mockApi();
-    renderScreen(<ShiftsPage />, { client });
-    expect(await screen.findByRole('heading', { level: 1, name: 'الورديات' })).toBeInTheDocument();
-    const table = await screen.findByRole('table', { name: 'ورديات الشركة' });
-    const night = within(table).getByRole('row', { name: /الدوام الليلي/ });
-    expect(within(night).getByText('تنتهي اليوم التالي')).toBeInTheDocument();
-    expect(within(night).getByText('10 دقيقة')).toBeInTheDocument();
-    const day = within(table).getByRole('row', { name: /الدوام الصباحي/ });
-    expect(within(day).getByText('افتراضية')).toBeInTheDocument();
-    expect(within(day).getByText('الأحد، الإثنين، الثلاثاء، الأربعاء، الخميس')).toBeInTheDocument();
-  });
-
-  it('checks the form, then creates and edits a shift', async () => {
-    const { client, db } = mockApi();
-    const { user } = renderScreen(<ShiftsPage />, { client, locale: 'en', permissions: grantedPermissions([PERMISSION.timeShiftManage]) });
-    await user.click(await screen.findByRole('button', { name: 'Add shift' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New shift' });
-    await user.type(within(dialog).getByLabelText(/^Code/), 'morning');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await within(dialog).findByText('Check the marked fields before saving.')).toBeInTheDocument();
-    // Lower case is turned to capitals as typed: the code is fine, the names are missing.
-    expect(within(dialog).getAllByText('This field is required.')).toHaveLength(2);
-    await user.type(within(dialog).getByLabelText(/^Name in Arabic/), 'الدوام المرن');
-    await user.type(within(dialog).getByLabelText(/^Name in English/), 'Flexible');
-    await user.click(within(dialog).getByRole('checkbox', { name: 'Thu' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Shift saved.')).toBeInTheDocument();
-    const created = db.shifts.find((s) => s.code === 'MORNING')!;
-    expect(created.work_days).toEqual([1, 2, 3, 7]);
-
-    await user.click(await screen.findByRole('button', { name: 'Edit shift Flexible' }));
-    const edit = await screen.findByRole('dialog', { name: 'Edit shift' });
-    expect(within(edit).queryByLabelText(/^Code/)).toBeNull();
-    const grace = within(edit).getByLabelText(/^Grace time/);
-    await user.clear(grace);
-    await user.type(grace, '5');
-    await user.click(within(edit).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(created.grace_minutes).toBe(5));
-  });
-
+describe('Assignment log (legacy, under work patterns)', () => {
   it('assigns a shift to a unit and removes it', async () => {
     const { client, db } = mockApi();
-    const { user } = renderScreen(<ShiftsPage />, { client, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'Shift assignments' }));
+    const { user } = renderScreen(<PatternsPage />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Assignment log' }));
     expect(await screen.findByText('No assignments')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Assign shift' }));
     const dialog = await screen.findByRole('dialog', { name: 'Assign a shift' });

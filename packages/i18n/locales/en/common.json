@@ -13,6 +13,7 @@
     "me": {
       "group": "My self-service",
       "home": "My page",
+      "schedule": "My schedule",
       "payslips": "My payslips",
       "violations": "My violations",
       "access": "My permissions"
@@ -49,7 +50,9 @@
       "board": "Daily attendance",
       "punches": "Punches",
       "summary": "Monthly summary",
-      "shifts": "Shifts"
+      "shifts": "Work patterns",
+      "roster": "Roster",
+      "special": "Special cases"
     },
     "payroll": {
       "group": "Payroll",

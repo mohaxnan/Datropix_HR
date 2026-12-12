@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { readAttendanceQuery } from './paths';
 import {
-  EMPTY_SHIFT_FORM,
   boardBucket,
   countBuckets,
   csvCell,
   formatDuration,
-  isOvernight,
   isoWeekday,
   monthWeeks,
   previewPunchFile,
@@ -16,10 +14,8 @@ import {
   summaryCsv,
   toCorrectionInput,
   toSaudiInstant,
-  toShiftInput,
   validateCorrectionForm,
   validatePunchForm,
-  validateShiftForm,
 } from './timeModel';
 import { monthDays } from '@/modules/leave/leaveModel';
 
@@ -58,29 +54,6 @@ describe('Saudi time', () => {
     expect(isoWeekday('2026-12-13')).toBe(7); // Sunday
     expect(isoWeekday('2026-12-14')).toBe(1);
     expect(isoWeekday('2026-12-18')).toBe(5); // Friday
-  });
-});
-
-describe('shift form', () => {
-  it('requires names, a code in the server format, valid times and work days', () => {
-    const errors = validateShiftForm({ ...EMPTY_SHIFT_FORM, code: 'morning', grace_minutes: '300', work_days: [] });
-    expect(errors).toEqual({
-      code: 'time:form.codeFormat',
-      name_ar: 'time:form.required',
-      name_en: 'time:form.required',
-      grace_minutes: 'time:form.graceRange',
-      work_days: 'time:form.noWorkDays',
-    });
-    expect(validateShiftForm({ ...EMPTY_SHIFT_FORM, name_ar: 'أ', name_en: 'A', code: '', start_time: '09:00', end_time: '09:00' }, { editing: true })).toEqual({
-      end_time: 'time:form.sameTimes',
-    });
-  });
-
-  it('marks an end at or before the start as overnight, and sorts work days', () => {
-    expect(isOvernight('22:00', '06:00')).toBe(true);
-    expect(isOvernight('08:00', '17:00')).toBe(false);
-    const input = toShiftInput({ ...EMPTY_SHIFT_FORM, code: ' NIGHT ', name_ar: ' ليلي ', name_en: 'Night', work_days: [7, 3, 1, 3] });
-    expect(input).toMatchObject({ code: 'NIGHT', name_ar: 'ليلي', grace_minutes: 15, work_days: [1, 3, 7] });
   });
 });
 

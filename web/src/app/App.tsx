@@ -72,7 +72,15 @@ const PunchesPage = lazy(() => import('@/modules/time/PunchesPage').then((module
 const MonthlySummaryPage = lazy(() =>
   import('@/modules/time/MonthlySummaryPage').then((module) => ({ default: module.MonthlySummaryPage })),
 );
-const ShiftsPage = lazy(() => import('@/modules/time/ShiftsPage').then((module) => ({ default: module.ShiftsPage })));
+const PatternsPage = lazy(() => import('@/modules/time/PatternsPage').then((module) => ({ default: module.PatternsPage })));
+const PatternEditorRoutePage = lazy(() =>
+  import('@/modules/time/PatternEditorPage').then((module) => ({ default: module.PatternEditorRoutePage })),
+);
+const RosterPage = lazy(() => import('@/modules/time/RosterPage').then((module) => ({ default: module.RosterPage })));
+const SpecialCasesPage = lazy(() =>
+  import('@/modules/time/SpecialCasesPage').then((module) => ({ default: module.SpecialCasesPage })),
+);
+const MySchedulePage = lazy(() => import('@/modules/me/MySchedulePage').then((module) => ({ default: module.MySchedulePage })));
 const PayrollRunsPage = lazy(() =>
   import('@/modules/payroll/PayrollRunsPage').then((module) => ({ default: module.PayrollRunsPage })),
 );
@@ -167,6 +175,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/me': MyHomePage,
   '/me/payslips': MyPayslipsPage,
   '/me/violations': MyViolationsPage,
+  '/me/schedule': MySchedulePage,
   '/admin/company': CompanyPage,
   '/admin/settings': SettingsPage,
   '/admin/audit': AuditPage,
@@ -188,7 +197,10 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/time/board': DailyBoardPage,
   '/time/punches': PunchesPage,
   '/time/summary': MonthlySummaryPage,
-  '/admin/time': ShiftsPage,
+  '/time/roster': RosterPage,
+  '/admin/time': PatternsPage,
+  '/admin/time/patterns': PatternsPage,
+  '/admin/time/special-cases': SpecialCasesPage,
   '/payroll': PayrollRunsPage,
   '/payroll/runs': PayrollRunsPage,
   '/eos': EosSettlementsPage,
@@ -228,6 +240,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/admin/roles/', page: RolesRoutePage },
   { prefix: '/admin/users/', page: UserAccessRoutePage },
   { prefix: '/me/violations/', page: MyViolationRoutePage },
+  { prefix: '/admin/time/patterns/', page: PatternEditorRoutePage },
 ];
 
 /** Sign-in pages (T-0095): no app shell. `guarded` pages still need a session. */

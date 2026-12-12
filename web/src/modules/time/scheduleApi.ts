@@ -1,0 +1,63 @@
+import type { ApiClient } from '@datropix/api-client';
+import type {
+  EmployeeRuleDetails,
+  EmployeeRuleInput,
+  RosterChangeInput,
+  RosterPublishInput,
+  RosterScopeInput,
+  WorkPatternInput,
+} from './scheduleTypes';
+
+/** Filters shared by the roster read, its export and its draft scope. */
+export interface RosterFilters {
+  legal_entity_id?: string;
+  org_unit_id?: string;
+  shift_id?: string;
+  q?: string;
+}
+
+export const ROSTER_PAGE_SIZE = 50;
+
+function compact<T extends object>(query: T): T {
+  return Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined && value !== '')) as T;
+}
+
+/** Every work-pattern / roster / special-case call (PROTOCOL §4: the generated client only). T-0144 contract. */
+export const scheduleApi = {
+  listPatterns: (client: ApiClient, includeInactive = false) =>
+    client.GET('/v1/time/patterns', { params: { query: includeInactive ? { include_inactive: true } : {} } }),
+  getPattern: (client: ApiClient, id: string) =>
+    client.GET('/v1/time/patterns/{pattern_id}', { params: { path: { pattern_id: id } } }),
+  createPattern: (client: ApiClient, body: WorkPatternInput) => client.POST('/v1/time/patterns', { body }),
+  updatePattern: (client: ApiClient, id: string, body: WorkPatternInput) =>
+    client.PUT('/v1/time/patterns/{pattern_id}', { params: { path: { pattern_id: id } }, body }),
+  deactivatePattern: (client: ApiClient, id: string) =>
+    client.POST('/v1/time/patterns/{pattern_id}/deactivate', { params: { path: { pattern_id: id } } }),
+  activatePattern: (client: ApiClient, id: string) =>
+    client.POST('/v1/time/patterns/{pattern_id}/activate', { params: { path: { pattern_id: id } } }),
+
+  roster: (
+    client: ApiClient,
+    query: RosterFilters & { from: string; to: string; include_drafts?: boolean; cursor?: string; limit?: number },
+  ) => client.GET('/v1/time/roster', { params: { query: compact({ limit: ROSTER_PAGE_SIZE, ...query }) } }),
+  exportRoster: (client: ApiClient, query: RosterFilters & { from: string; to: string }) =>
+    client.GET('/v1/time/roster/export', { params: { query: compact(query) } }),
+  createChanges: (client: ApiClient, body: RosterChangeInput) => client.POST('/v1/time/roster/changes', { body }),
+  deleteChange: (client: ApiClient, assignmentId: string) =>
+    client.DELETE('/v1/time/roster/changes/{assignment_id}', { params: { path: { assignment_id: assignmentId } } }),
+  discardDrafts: (client: ApiClient, body: RosterScopeInput) => client.POST('/v1/time/roster/discard', { body }),
+  previewPublish: (client: ApiClient, body: RosterScopeInput) => client.POST('/v1/time/roster/publish/preview', { body }),
+  publish: (client: ApiClient, body: RosterPublishInput) => client.POST('/v1/time/roster/publish', { body }),
+  unpublish: (client: ApiClient, assignmentIds: string[]) =>
+    client.POST('/v1/time/roster/unpublish', { body: { assignment_ids: assignmentIds } }),
+
+  listRules: (client: ApiClient, employeeId?: string) =>
+    client.GET('/v1/time/employee-rules', { params: { query: compact({ employee_id: employeeId }) } }),
+  createRule: (client: ApiClient, body: EmployeeRuleInput) => client.POST('/v1/time/employee-rules', { body }),
+  updateRule: (client: ApiClient, id: string, body: EmployeeRuleDetails) =>
+    client.PUT('/v1/time/employee-rules/{rule_id}', { params: { path: { rule_id: id } }, body }),
+  deleteRule: (client: ApiClient, id: string) =>
+    client.DELETE('/v1/time/employee-rules/{rule_id}', { params: { path: { rule_id: id } } }),
+
+  mySchedule: (client: ApiClient, from: string, to: string) => client.GET('/v1/me/schedule', { params: { query: { from, to } } }),
+};

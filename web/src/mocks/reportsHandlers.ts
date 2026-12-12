@@ -127,7 +127,7 @@ function attendance(db: ReportsDb, url: URL, p: { from: string; to: string }): S
   const totals = zeroTotals();
   const items = employeesOf(db, url).map((employee, i) => {
     const row = { ...zeroTotals(), scheduled_days: 20, present_days: 20 - (i % 3), absent_days: i % 3, late_days: i % 2, late_minutes: (i % 2) * 15, worked_minutes: (20 - (i % 3)) * 480 };
-    for (const key of Object.keys(totals) as Array<keyof typeof totals>) totals[key] += row[key];
+    for (const key of Object.keys(totals) as Array<keyof typeof totals>) totals[key] = (totals[key] ?? 0) + (row[key] ?? 0);
     return { employee, totals: row };
   });
   return { from: p.from, to: p.to, computed_to: p.to, items, totals };

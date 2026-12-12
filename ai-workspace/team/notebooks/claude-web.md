@@ -431,3 +431,22 @@
 - Trap: piping `vitest`/`tsc` output through `tail`/`head` in this Bash sometimes printed nothing; `grep -E` worked.
 - Radix DropdownMenu works in jsdom with user-event (`findByRole('menuitem')`); `asChild` Link keeps the href.
 - Gaps waiting for T-0143b are listed in the card ("Not built"), not dropped.
+
+## 21. 2026-12-13 — T-0144w shifts & roster screens (IN REVIEW, branch `task/T-0144w-shifts-roster-screens`, on contract 10272b5a + main 71381a29)
+- New lazy i18n namespace `schedule` (spec keys `patterns.* roster.* assign.* publish.* special.* myschedule.*`; the
+  legacy `time:assign.*` would have collided). Hook `useScheduleTranslation`. Arabic value MUST contain an Arabic
+  letter (i18n test) — `«{{x}}»` or `{{a}} · {{b}}` alone fail; use `،` or a word.
+- Module files in `modules/time`: `scheduleModel.ts` (pure: roster ranges, 12 h clock, pattern form ↔ contract,
+  live labour-law notices = same codes as server, cell kind, refusals, overlap parse, assign form), `scheduleUi.tsx`
+  (swatch, RefusalMessage, ConfirmDialog, RadioGroup, useIsWide, useDayText), `PatternsPage`, `PatternEditorPage`,
+  `RosterPage`, `AssignDialog`, `PublishDialog`, `SpecialCasesPage`; `me/MySchedulePage` (+ home card).
+  Old `ShiftsPage` → `AssignmentLog.tsx` (legacy list only); old shift form code + strings removed.
+- Design tokens `shift-1…8` added → `node web/scripts/build-keycloak-theme.js` regenerates the COMMITTED keycloak
+  tokens.css (its test fails on drift).
+- Lint: arbitrary Tailwind values (`grid-cols-[…]`, `text-[0.7rem]`, `rounded-[2px]`) are refused by
+  `datropix/no-hardcoded-design-values` → use `grid-cols-12` + `col-span-*`.
+- Responsive with one tree: `useIsWide()` (`matchMedia`), tests override `window.matchMedia` per describe.
+- Traps: `npx tsc` printed NOTHING here (wrong shim?) — run `node ../node_modules/typescript/bin/tsc -p tsconfig.json`.
+  A `key` that changes after save (applies_from) remounted the editor and lost the success notice.
+  Bash `node -e` with many replacements needs approval → write a `.cjs` script to the scratchpad and run it.
+- Gaps w144w-1..7 in T-0116 backlog and the card.

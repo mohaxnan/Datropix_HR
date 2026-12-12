@@ -63,6 +63,12 @@ export const PERMISSION = {
   timeShiftManage: 'time.shift.manage',
   timeCorrectionSubmit: 'time.correction.submit',
   timeCorrectionSubmitOnBehalf: 'time.correction.submit_on_behalf',
+  // Shifts & roster (T-0144 contract).
+  timeRosterRead: 'time.roster.read',
+  timeRosterAssign: 'time.roster.assign',
+  timeRosterPublish: 'time.roster.publish',
+  timeRosterChangePast: 'time.roster.change_past',
+  timeExemptionManage: 'time.exemption.manage',
   // Payroll (T-0121 contract).
   payrollRunRead: 'payroll.run.read',
   payrollRunManage: 'payroll.run.manage',
