@@ -36,8 +36,8 @@ import { useDisciplineTranslation } from './useDisciplineTranslation';
 type Filter = 'ALL' | ViolationStatus;
 const FILTERS: Filter[] = ['ALL', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'CANCELLED'];
 
-/** Recorded violations; `withEmployee` adds the employee column (company list). */
-function ViolationsTable({ items, caption, withEmployee }: { items: readonly Violation[]; caption: string; withEmployee: boolean }) {
+/** Recorded violations; `withEmployee` adds the employee column (company list). Also "My violations" (T-0126). */
+export function ViolationsTable({ items, caption, withEmployee }: { items: readonly Violation[]; caption: string; withEmployee: boolean }) {
   const { t } = useDisciplineTranslation();
   const dates = useDateFormatters();
   const directory = useEmployeeDirectory();

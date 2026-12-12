@@ -322,3 +322,14 @@
   the same PR. Check `gh api repos/…/actions/jobs/<id>` step list when logs are not yet downloadable.
 - Root `node_modules` has no typescript; typecheck needs a worktree with its own node_modules (e.g. web-t0113b).
 - Backlog rows w311-1, w311-2 added to T-0116.
+
+## 16. 2026-12-12 — T-0126w employee self-service (IN REVIEW, branch `task/T-0126-web-ess`, off main e16127a)
+- Module `me`: `/me` home (one `GET /v1/me/summary`, null section = hidden card), `/me/payslips` (PDF per row,
+  `?language=AR|EN`), `/me/violations` (reuses the exported discipline `ViolationsTable`). `lib/selfService.ts`:
+  roles all `employee` → `/` = my home + self-only menu; other roles get a "خدماتي" group. Lazy namespace `me`.
+  Draft cast in `meApi` until the backend contract lands (w126-2). ux312-1,2,3,5 done; ux312-4 no change.
+- Shapes agreed DIRECTLY with the backend session by SendMessage (ListAgents → `backend-T-0126-ess`): fast, no guessing.
+- Lessons: `<Trans components={{ ltr: <Ltr>{null}</Ltr> }}>` + `<ltr>{{example}}</ltr>` in the string isolates a literal
+  `{{…}}` example. Accessible name: put the space OUTSIDE the sr-only span (`{text} <span className="sr-only">…`).
+  FilterTabs are `button`s with aria-pressed, not `tab`s. The full suite times out 5 s tests on this machine (7 in
+  untouched files) — rerun those files alone. Worktree needed its own `npm ci` (3 min, 463 packages); delete at end.

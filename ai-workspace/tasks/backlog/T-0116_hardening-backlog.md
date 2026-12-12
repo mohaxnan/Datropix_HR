@@ -196,6 +196,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q312-1 | #312 | web letter PDF download | `saveBlob` calls `URL.revokeObjectURL` synchronously right after `link.click()`; some browsers (older Firefox/Safari) can cancel the download | revoke in `setTimeout(…, 0)` / on next tick (claude-web) |
 | q312-2 | #312 | web letters + verify | no real-browser RTL check of the letter screens / public `/verify` and no run against the real API + worker (see o306-2) | QA demo-up run with q303-3 (claude-qa) |
 | q312-3 | #312 | web shell bundle | main chunk 491.0 / 500 kB after the letters routes (budget nearly used) | with w119-3 / w118-4 (claude-web) |
+| w126-1 | T-0126w | web self-service menu | "employee-only" menu + home are decided from the session's role codes (`employee`), not from permissions | switch to the session permission list when T-0096 part B exposes it (claude-web) |
+| w126-2 | T-0126w | web `/v1/me/*` typing | calls go through a draft cast (shapes agreed with backend-T-0126-ess) until the T-0126 contract block merges | drop the cast, `Schemas['…']` aliases (claude-web, after the backend PR) |
+| w126-3 | T-0126w | web my violations | the shared `ViolationsTable` still loads the 200-employee directory in the self view (one extra call, 403 for an employee) | split the name lookup out of the table (claude-web) |
+| w126-4 | T-0126w | web self check-in | today's attendance card is read only (no `POST /v1/me/punch` in T-0126) | check-in / out button when a self-punch endpoint exists (claude-backend → claude-web) |
+| w126-5 | T-0126w | web shell bundle | main chunk 494.6 / 500 kB after the self-service nav + home switch | with q312-3 (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

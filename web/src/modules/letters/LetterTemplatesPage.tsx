@@ -1,5 +1,6 @@
 import { FileCogIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -24,6 +25,8 @@ import {
 import { tdClasses, thClasses } from './lettersUi';
 import { LETTER_LANGUAGES, LETTER_TYPES, type LetterTemplate, type LetterTemplateList, type Placeholder } from './lettersTypes';
 import { useLettersTranslation } from './useLettersTranslation';
+
+const UNKNOWN_WARNING_ID = 'template-unknown-placeholders';
 
 /** `/admin/letter-templates` — the wording of each letter type in Arabic and English (HR). */
 export function LetterTemplatesPage() {
@@ -195,7 +198,10 @@ function TemplateDialog({
     <FormDialog
       wide
       title={t('templates.editTitle', { type: t(`type.${template.letter_type}`), language: t(`language.${template.language}`) })}
-      description={t('templates.editHint', { example: '{{employee.name}}' })}
+      description={
+        // The `{{…}}` example is isolated left-to-right so its braces never mirror or split in RTL (ux312-3).
+        <Trans t={t} i18nKey="templates.editHint" values={{ example: '{{employee.name}}' }} components={{ ltr: <Ltr>{null}</Ltr> }} />
+      }
       saving={saving}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
@@ -211,6 +217,10 @@ function TemplateDialog({
         {(control) => (
           <textarea
             {...control}
+            // The unknown-field warning belongs to this field (ux312-5).
+            aria-describedby={
+              [control['aria-describedby'], unknown.length > 0 ? UNKNOWN_WARNING_ID : null].filter(Boolean).join(' ') || undefined
+            }
             ref={bodyRef}
             name="body"
             dir={dir}
@@ -223,7 +233,7 @@ function TemplateDialog({
         )}
       </Field>
       {unknown.length > 0 ? (
-        <p className="text-xs font-medium text-danger-fg" role="status">
+        <p id={UNKNOWN_WARNING_ID} className="text-xs font-medium text-danger-fg" role="status">
           {t('templates.unknownNow')} <Ltr>{unknown.join(' ')}</Ltr>
         </p>
       ) : null}

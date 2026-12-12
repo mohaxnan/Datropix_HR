@@ -17,7 +17,7 @@
     "SALARY_CERTIFICATE": "States your job title, hire date and salary details.",
     "EXPERIENCE": "States how long you have worked here and your job title.",
     "NOC": "The company states it has no objection; say what it is for.",
-    "EMBASSY": "Addressed to an embassy for a visa; name the country.",
+    "EMBASSY": "Addressed to an embassy for a visa; name the embassy.",
     "SALARY_TRANSFER": "Addressed to a bank to transfer your salary there; name the bank."
   },
   "language": {
@@ -58,7 +58,7 @@
     "language": "Letter language",
     "languageHint": "The language the letter is written in, whatever the screen language.",
     "addressee": {
-      "EMBASSY": "Country (embassy)",
+      "EMBASSY": "Embassy the letter is addressed to",
       "SALARY_TRANSFER": "Bank name"
     },
     "addresseeHint": {
@@ -119,7 +119,7 @@
     "inactive": "Off",
     "edit": "Edit",
     "editTitle": "Edit template: {{type}} — {{language}}",
-    "editHint": "Plain text: separate paragraphs with a blank line, and write fields between double braces, like {{example}}.",
+    "editHint": "Plain text: separate paragraphs with a blank line, and write fields between double braces, like <ltr>{{example}}</ltr>.",
     "field": {
       "title": "Letter title",
       "body": "Letter text",
