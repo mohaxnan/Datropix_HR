@@ -4,8 +4,9 @@
 //! unless `APP_ENV=local`.
 //!
 //! Environment: `APP_ENV=local`, `DATABASE_URL` (app_user), `DEMO_TENANT_ID`, `DEMO_ADMIN_USER_ID`,
-//! `DEMO_EMPLOYEE_USER_ID` (the fixed ids of infra/docker/demo/seed.sql). Idempotent. Prints only
-//! counts.
+//! `DEMO_EMPLOYEE_USER_ID` (the fixed ids of infra/docker/demo/seed.sql); optional
+//! `DEMO_MANAGER_USER_ID` (the line manager linked to the top manager, T-0132). Idempotent.
+//! Prints only counts.
 
 use std::process::ExitCode;
 
@@ -48,7 +49,9 @@ async fn main() -> ExitCode {
     let tenant = TenantContext {
         tenant_id: TenantId::from_uuid(tenant_id),
     };
-    let result = leave::demo::seed_tenant(&database, &tenant, admin, employee).await;
+    // Optional (T-0132): the line manager demo user, linked to the top manager instead of the admin.
+    let manager = uuid("DEMO_MANAGER_USER_ID");
+    let result = leave::demo::seed_tenant(&database, &tenant, admin, employee, manager).await;
     database.close().await;
     match result {
         Ok(summary) => {
