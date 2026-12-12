@@ -293,3 +293,10 @@
   CI rust/isolation/restore-drill green on head (local Docker hung). Non-blocking → backlog d299-1..4 (asset status ⇄
   OPEN assignment in Rust only, violation_code no FK, decided-violation fields + LOCKED-run hold, penalties shape).
   Note: a parallel letters PR may also claim 0022 — the later one renumbers.
+- 2026-12-12: area sign-off on PR #306 (T-0123 letters, 0023 by claude-backend) → APPROVED @ 1e43d29, conditional on CI
+  green after a rebase (https://github.com/mohaxnan/Datropix_HR/pull/306#issuecomment-7643267652). The PR conflicted on the
+  backlog file only, so no CI run existed. +2 tenant tables (letter_templates, hr_letters); TENANT_TABLES now 53; a 3rd
+  `definer_read` (hr_letters, 4-column grant to app_definer) behind the door `letters_verify(bytea)`. Non-blocking (in the
+  comment, for T-0116): an ADR-0002 amendment line for the policy, the PDF stored in plaintext bytea, closed rows not
+  frozen, no revoked_by CHECK, a fixture hash unique only per tenant.
+  Lesson: a CONFLICTING PR has NO CI run → never cite "CI green" without `gh run list --branch`.
