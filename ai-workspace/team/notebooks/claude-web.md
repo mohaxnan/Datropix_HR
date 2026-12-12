@@ -346,3 +346,17 @@
 - Lessons: `contracts/tools run check` builds the whole backend via cargo (slow, disk) — for a client-freshness check
   run `generate` + `git status` instead and rely on CI `contract` for server drift. node_modules borrowed again by `mv`
   from web-t0113b and moved back at the end.
+
+## 18. 2026-12-12 — T-0134 web main bundle shrink (IN REVIEW, branch `task/T-0134-web-bundle-split`, off main 4fd2a5f)
+- Entry chunk 494.6 → 161.0 kB: `vendor-react` group via Rolldown `build.rolldownOptions.output.codeSplitting.groups`
+  (Vite 8; `manualChunks` is deprecated there). Start-up JS unchanged 494.8 kB (entry + modulepreloaded vendor-react +
+  auto shared chunk `date-*.js`). Budgets in `web/scripts/check-bundle-budget.js`: chunk 500, entry 180, start-up 545 kB,
+  plus the build fails on MSW markers. Test `web/src/app/lazyNamespace.test.tsx` (ar + en first render translated).
+- Namespace registration pattern documented in `packages/i18n/AREA.md` §4 (it wrongly said "add to resources").
+- Lessons: measure with a scratch Rollup plugin reading `chunk.modules[id].renderedLength` (no visualizer dep);
+  a codeSplitting group for libs ALSO used by lazy pages pulls their lazy-only parts into start-up (+12 kB) — group
+  only libs fully used at start (React). i18next keeps `resources` by reference → `addResourceBundle` mutates the
+  shared export across instances (T-0116 w134-1). `C:/dev/Datropix_HR-wt` is blocked for me: use
+  `.claude/worktrees/<name>`; `git worktree move` fixes a worktree made in the wrong place.
+  `src/app/routing.test.tsx` times out locally on clean main too (w134-3).
+- Next: if the start-up budget gets tight → lazy Radix dialog/menu content (w134-2, needs behaviour review).
