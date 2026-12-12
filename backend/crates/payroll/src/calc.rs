@@ -571,6 +571,41 @@ mod tests {
     }
 
     #[test]
+    fn the_gosi_share_pushes_a_loan_installment_that_fits_half_the_wage_to_next_month() {
+        // T-0128 (Art. 93, QA): a Saudi with the 9.75 % GOSI share. Half the wage due is
+        // 650 000; after GOSI (121 875) 528 125 is left, so a 600 000 installment that fits half
+        // the wage on its own waits for the next run (the budget runs.rs passes to the loans).
+        let mut input = month();
+        input.gosi = Some(GosiTerms {
+            employee_rate_bp: 975,
+            employer_rate_bp: 1175,
+            min_wage: 150_000,
+            max_wage: 4_500_000,
+        });
+        let result = calculate(&input);
+        assert_eq!(half_wage_cap(wage_due(&result)), 650_000);
+        assert_eq!(deduction_budget(&result), 528_125);
+        let installment = uuid::Uuid::from_u128(1);
+        let due = [(installment, "LOAN_INSTALLMENT", 600_000)];
+        // Without GOSI in the cap it would have been deducted this month.
+        let (taken, _) = loans::payroll::allocate(&due, half_wage_cap(wage_due(&result)));
+        assert_eq!(taken, vec![installment]);
+        let (taken, held) = loans::payroll::allocate(&due, deduction_budget(&result));
+        assert!(taken.is_empty());
+        assert_eq!(held.total(), 0);
+        assert_eq!(held.carried, vec![("LOAN_INSTALLMENT".to_owned(), 600_000)]);
+        // A non-Saudi (no employee share) keeps the whole half wage for the same installment.
+        input.gosi = Some(GosiTerms {
+            employee_rate_bp: 0,
+            employer_rate_bp: 200,
+            min_wage: 40_000,
+            max_wage: 4_500_000,
+        });
+        let (taken, _) = loans::payroll::allocate(&due, deduction_budget(&calculate(&input)));
+        assert_eq!(taken, vec![installment]);
+    }
+
+    #[test]
     fn the_monthly_penalty_cap_is_five_days_of_basic() {
         // 1 000 000 / 30 × 5 = 166 666.67 → 166 666 (down).
         assert_eq!(monthly_penalty_cap(1_000_000), 166_666);

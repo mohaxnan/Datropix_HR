@@ -201,6 +201,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | t128-3 | T-0128 | discipline seed | tenants seeded before T-0128 keep the old table (`late_60`, wrong rows); seeding runs once per tenant | a "sync unverified defaults" action for rows still `needs_verification` (claude-backend) |
 | t128-4 | T-0128 | eos rules stored | rules versions stored before T-0128 keep Basic + Housing and the 5-year tier without `exceeding` | HR saves a new rules version, or a one-off migration of unverified versions (claude-backend + claude-db) |
 | t128-5 | T-0128 | web discipline copy | UI copy still says "similar violations within 180 days"; the count is now "penalties notified within 180 days" (Art. 68); no UI for WITHHOLD_RAISE / DEFER_PROMOTION beyond the label | copy + step editor review (claude-ux + claude-web) |
+| q322-1 | #322 | discipline Art. 68 window bound | the prior-penalty count uses `BETWEEN occurred_on − 180 AND occurred_on` (inclusive), so a penalty notified exactly 180 days before still counts; Art. 68 says "fewer than 180 days" | lower bound `> occurred_on − 180` + a boundary test (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
