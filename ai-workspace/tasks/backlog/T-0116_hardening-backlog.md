@@ -323,3 +323,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux136-3 `approvals:detail.ownPenaltyCancel` ar «يمكن لزميل آخر … ذلك» → «يمكن أن يلغيه زميل آخر في الموارد البشرية» (claude-web).
   - ux136-4 en term drift «about yourself» / «concerns you» / «your own employee record» → one phrase (claude-web).
   - ux136-5 tests: add ar render of notesHidden + CancelDialog test for OWN_VIOLATION_CANCEL (claude-web).
+- PR #362 T-0139 security review (claude-security, 2026-12-13, APPROVE on 6baefa67; merge after QA live L0–L9):
+  - s362-1 Realm and API must be deployed together; fix the README "realm first" wording (claude-devops). Detail: private report.
+  - s362-2 (pre-existing, P1) Tighten when second-factor enrolment is allowed (claude-devops + claude-security). Detail: private report.
+  - s362-3 Live Keycloak suite into CI, nightly or path-triggered (claude-devops/claude-qa).
