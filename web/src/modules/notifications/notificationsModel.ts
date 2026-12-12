@@ -3,7 +3,7 @@ import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { CUSTODY_PATHS } from '@/modules/custody/paths';
 import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
 import { LETTERS_PATHS } from '@/modules/letters/paths';
-import { PAYROLL_PATHS } from '@/modules/payroll/paths';
+import { ME_PATHS } from '@/modules/me/paths';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import type { AlertSettings, Notification } from './notificationsApi';
 
@@ -33,10 +33,14 @@ function profile(employeeId: string, tab?: ProfileTab): string {
 }
 
 /**
- * The screen a notification opens, from its entity (the server checks the permission again when the
- * screen loads, so a link never grants anything). `null` when there is nothing to open (unknown entity,
- * or the employee it needs is gone). `managesCustody`: HR opens the employee's custody tab, an employee
- * his own custody page.
+ * The screen a notification opens (the server checks the permission again when the screen loads, so a
+ * link never grants anything). `null` when there is nothing to open (unknown entity, or the employee it
+ * needs is gone).
+ *
+ * WHO RECEIVES WHAT decides the screen (backend T-0130): LETTER_READY, PAYSLIP_AVAILABLE, CUSTODY_ASSIGNED
+ * and VIOLATION_DECIDED go to the employee's OWN user → his own pages (`/me/…`, `…/mine`), never an HR
+ * screen he has no permission for. BANK_ACCOUNT_CHANGED and the daily-scan alerts go to HR → the HR
+ * screens. `managesCustody`: an HR reader of CUSTODY_UNACKNOWLEDGED opens the employee's custody tab.
  */
 export function notificationHref(n: Notification, { managesCustody = false }: { managesCustody?: boolean } = {}): string | null {
   const employeeId = n.employee?.id ?? null;
@@ -46,12 +50,12 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
     case 'HR_LETTER':
       return LETTERS_PATHS.mine;
     case 'PAYSLIP':
-      return n.params.run_id && employeeId ? PAYROLL_PATHS.payslip(n.params.run_id, employeeId) : null;
+      return ME_PATHS.payslips;
     case 'CUSTODY_ASSIGNMENT':
-      if (managesCustody && employeeId && n.kind !== 'CUSTODY_ASSIGNED') return profile(employeeId, 'custody');
+      if (managesCustody && employeeId && n.kind === 'CUSTODY_UNACKNOWLEDGED') return profile(employeeId, 'custody');
       return CUSTODY_PATHS.mine;
     case 'VIOLATION':
-      return DISCIPLINE_PATHS.violation(n.entity_id);
+      return n.kind === 'VIOLATION_DECIDED' ? ME_PATHS.violations : DISCIPLINE_PATHS.violation(n.entity_id);
     case 'EMPLOYEE':
       return profile(n.entity_id);
     case 'IDENTITY_DOCUMENT':

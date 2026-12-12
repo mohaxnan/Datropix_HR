@@ -55,8 +55,13 @@ describe('notification model', () => {
       notificationHref(notification(over), { managesCustody });
     expect(href({ entity_type: 'APPROVAL_REQUEST', entity_id: 'r1' })).toBe('/requests/r1');
     expect(href({ entity_type: 'HR_LETTER' })).toBe('/letters/mine');
-    expect(href({ entity_type: 'PAYSLIP', params: { run_id: 'run1' } })).toBe(`/payroll/runs/run1/payslips/${employee}`);
-    expect(href({ entity_type: 'PAYSLIP', params: { run_id: null } })).toBeNull();
+    // Sent to the employee's own user: his own pages, never the HR screens (payroll / discipline).
+    expect(href({ kind: 'PAYSLIP_AVAILABLE', entity_type: 'PAYSLIP', params: { run_id: 'run1' } }, true)).toBe('/me/payslips');
+    expect(href({ kind: 'PAYSLIP_AVAILABLE', entity_type: 'PAYSLIP', employee: null })).toBe('/me/payslips');
+    expect(href({ kind: 'VIOLATION_DECIDED', entity_type: 'VIOLATION', entity_id: 'v1' }, true)).toBe('/me/violations');
+    expect(href({ kind: 'LETTER_READY', entity_type: 'HR_LETTER' }, true)).toBe('/letters/mine');
+    // Sent to HR: the HR screens.
+    expect(href({ kind: 'BANK_ACCOUNT_CHANGED', entity_type: 'EMPLOYEE', entity_id: 'x1' })).toBe('/people/employees/x1');
     expect(href({ kind: 'CUSTODY_ASSIGNED', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe('/custody/mine');
     expect(href({ kind: 'CUSTODY_UNACKNOWLEDGED', entity_type: 'CUSTODY_ASSIGNMENT' })).toBe('/custody/mine');
     expect(href({ kind: 'CUSTODY_UNACKNOWLEDGED', entity_type: 'CUSTODY_ASSIGNMENT' }, true)).toBe(
