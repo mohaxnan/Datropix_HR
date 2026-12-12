@@ -665,7 +665,8 @@ pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
             && result.worked_minutes > 0
         {
             // R-OT-04: every worked minute on a rest day or public holiday is overtime.
-            book_overtime(&mut result, plan, result.worked_minutes);
+            let worked = result.worked_minutes;
+            book_overtime(&mut result, plan, worked);
         }
         result
     };

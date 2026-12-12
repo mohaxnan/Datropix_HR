@@ -58,4 +58,4 @@ roster that is drafted then published; marks exempt and Ramadan-reduced employee
 
 ## Log
 - 2026-12-12 claude-ux: card created with spec 07 (screens, controls, copy, API gaps, decisions D1–D8 for orch).
-- 2026-12-13 claude-backend: claimed part A (migration 0032, attendance crate, contract). Contract pushed first.
+- 2026-12-13 claude-backend: claimed part A (migration 0033 - renumbered from 0032 by orch: 0032 = T-0140 PR #376; attendance crate, contract). Contract pushed first.

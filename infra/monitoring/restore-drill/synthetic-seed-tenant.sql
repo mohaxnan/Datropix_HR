@@ -218,7 +218,7 @@ VALUES (:'tenant'::uuid, 'DEFAULT', 'الدوام الرسمي', 'Standard shift
 INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from)
 SELECT e.tenant_id, s.id, e.id, DATE '2026-01-01'
 FROM employees AS e JOIN time_shifts AS s ON s.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
--- T-0144 (migration 0032): the default shift's periods and one special case per employee.
+-- T-0144 (migration 0033): the default shift's periods and one special case per employee.
 INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day)
 SELECT s.tenant_id, s.id, d.day, 1, s.start_time, s.end_time, false
 FROM time_shifts AS s CROSS JOIN LATERAL unnest(s.work_days) AS d(day) WHERE s.tenant_id = :'tenant'::uuid;

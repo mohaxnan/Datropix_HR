@@ -13,12 +13,11 @@ use std::sync::Arc;
 
 use access::{Caller, Principal, RoleAccess};
 use audit::RequestMeta;
-use chrono::{Datelike, Duration, Months, NaiveDate, NaiveTime};
+use chrono::{Datelike, Duration, Months, NaiveDate};
 use db::{Database, TenantTx};
 use kernel::{AppError, CivilDate, SystemClock, TenantContext, Timestamp, UserId};
 use uuid::Uuid;
 
-use crate::compute::local_instant;
 use crate::corrections::CorrectionInput;
 use crate::punches::{PunchSource, insert_many};
 use crate::shifts::load_book;

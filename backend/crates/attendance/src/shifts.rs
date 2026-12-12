@@ -4,6 +4,8 @@
 //! times applies from tomorrow — past days keep the version they had. The legacy assignment list
 //! shows PUBLISHED rows with a pattern only (drafts and rest days live in the roster).
 
+use std::collections::HashMap;
+
 use access::{Caller, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{NaiveDate, NaiveTime};

@@ -1,6 +1,6 @@
 //! T-0144 against a real PostgreSQL (TestDb). Synthetic data only.
 //!
-//! 1. `backfill_keeps_every_existing_result` — the database is migrated to 0031, filled with
+//! 1. `backfill_keeps_every_existing_result` — the database is migrated to 0032, filled with
 //!    demo-like T-0120 data (default + unit + overnight + inactive shifts, assignments, a month of
 //!    punches incl. late / early / absent / missing out / unlabelled devices / overnight, an approved
 //!    correction, a holiday and leave), then migrated to the end; every employee-day computed by the
@@ -281,7 +281,8 @@ async fn owner_tx(pool: &sqlx::PgPool, tenant: Uuid) -> sqlx::Transaction<'stati
 async fn backfill_keeps_every_existing_result() {
     let db = TestDb::create_empty().await;
     let migrator = db.migrator();
-    db::migrations::MIGRATOR.run_to(31, migrator).await.unwrap();
+    // Everything before T-0144's 0033.
+    db::migrations::MIGRATOR.run_to(32, migrator).await.unwrap();
     let t = Uuid::now_v7();
     sqlx::query("INSERT INTO tenants (id, name_ar, name_en) VALUES ($1, 'شركة', 'Synthetic Co')")
         .bind(t)

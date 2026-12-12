@@ -954,8 +954,7 @@ pub(crate) fn normalize(input: &WorkPatternInput) -> Result<Normalized, AppError
             .map(|f| {
                 periods
                     .iter()
-                    .filter(|p| p.weekday == f.weekday)
-                    .last()
+                    .rfind(|p| p.weekday == f.weekday)
                     .map_or(f.end, |p| p.end)
             })
             .unwrap_or(NaiveTime::MIN);
@@ -1037,8 +1036,9 @@ pub(crate) fn normalize(input: &WorkPatternInput) -> Result<Normalized, AppError
 
 /// A generated code: a letter and 10 hex digits.
 pub(crate) fn generated_code(prefix: char) -> String {
-    let hex = Uuid::new_v4().simple().to_string().to_uppercase();
-    format!("{prefix}{}", &hex[..10])
+    // The random tail of a v7 id (the head is the clock).
+    let hex = Uuid::now_v7().simple().to_string().to_uppercase();
+    format!("{prefix}{}", &hex[hex.len() - 10..])
 }
 
 /// Stored flags of a new row.

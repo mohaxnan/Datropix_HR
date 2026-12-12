@@ -1399,7 +1399,7 @@ fn publish_warnings(
     let mut out = Vec::new();
     for s in employees {
         let mut week: Option<(NaiveDate, i64)> = None;
-        let mut flush = |week: Option<(NaiveDate, i64)>, out: &mut Vec<RosterPublishWarning>| {
+        let flush = |week: Option<(NaiveDate, i64)>, out: &mut Vec<RosterPublishWarning>| {
             if let Some((start, minutes)) = week
                 && minutes > 2880
             {

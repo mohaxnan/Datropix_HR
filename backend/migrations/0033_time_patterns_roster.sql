@@ -1,7 +1,7 @@
 -- T-0144 · Shifts & roster (spec ux/07 §9.2): work patterns (multi-period FIXED, OPEN hours-only), tolerances and
 -- punch windows, overtime counting, Ramadan times, pattern versions (edits apply from a date, past days keep the old
 -- version), standing / temporary / rest-day assignments drafted then published, and per-employee special cases.
--- 0032 reserved by claude-orch (0030 = T-0142, 0031 = T-0145). Written by claude-backend; claude-db sign-off.
+-- 0033 reserved by claude-orch (0030 = T-0142, 0031 = T-0145, 0032 = T-0140). Written by claude-backend; claude-db sign-off.
 --
 -- EXPAND ONLY, no behaviour change on upgrade: every existing shift keeps the T-0120 arithmetic (late and early-leave
 -- grace = the old grace_minutes, punch window 4 h before the start to 8 h after the end, no check-in cut-off), every
