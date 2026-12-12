@@ -248,6 +248,22 @@ impl World {
         tx.commit().await.unwrap();
         rows
     }
+
+    /// The notification kinds of one member, oldest first (T-0130).
+    async fn notifications(&self, who: Principal) -> Vec<String> {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        let rows: Vec<String> = sqlx::query_scalar(
+            "SELECT kind FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2 \
+             ORDER BY created_at, id",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(who.membership_id)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        rows
+    }
 }
 
 fn step(actor: StepActor, sla_days: u16, on_timeout: OnTimeout) -> StepSpec {
@@ -360,6 +376,10 @@ async fn approve_through_every_step_emits_request_approved_in_the_outbox() {
         .unwrap();
     assert_eq!(request.status, RequestStatus::InApproval);
     assert_eq!(request.current_step, Some(1));
+    // T-0130: the step-1 assignee is told; nobody else (the requester never).
+    assert_eq!(w.notifications(w.manager).await, ["APPROVAL_WAITING"]);
+    assert!(w.notifications(w.hr).await.is_empty());
+    assert!(w.notifications(w.employee).await.is_empty());
     // Nobody but the assignee decides step 1: another employee and HR get 403.
     for outsider in [w.other, w.hr] {
         let error = w
@@ -392,6 +412,10 @@ async fn approve_through_every_step_emits_request_approved_in_the_outbox() {
         .unwrap();
     assert_eq!(done.status, RequestStatus::Approved);
     assert_eq!(done.current_step, None);
+    // T-0130: the hr_admin role pool (company-wide) was told of step 2; the requester of the outcome.
+    assert_eq!(w.notifications(w.hr).await, ["APPROVAL_WAITING"]);
+    assert_eq!(w.notifications(w.employee).await, ["REQUEST_APPROVED"]);
+    assert!(w.notifications(w.other).await.is_empty());
     let events_out = w.outbox("request.approved").await;
     assert_eq!(events_out.len(), 1);
     assert_eq!(events_out[0]["request_id"], json!(request.id));

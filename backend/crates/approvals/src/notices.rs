@@ -1,0 +1,97 @@
+//! In-app notifications of the engine (card T-0130), written in the transaction of the transition:
+//! - APPROVAL_WAITING when a step becomes active: to the assigned person, or to the members holding
+//!   the step's role COMPANY-WIDE (a narrower role scope is not resolved here; such members still see
+//!   the request in their inbox) — never to the requester or the subject. One per activation.
+//! - REQUEST_APPROVED / REQUEST_REJECTED when a round ends that way: to the requester and to the
+//!   subject (when he has a user). One per round.
+
+use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
+use db::TenantTx;
+use kernel::AppError;
+use uuid::Uuid;
+
+use crate::engine::{Assignee, RequestRow};
+use crate::query_failed;
+use crate::requests::RequestStatus;
+
+/// The employee the request is about: `subject_ref`, unless it is a membership (a request made
+/// before the people module, where the subject's membership IS the subject).
+pub(crate) fn employee_of(request: &RequestRow) -> Option<Uuid> {
+    (request.subject_membership != Some(request.subject_ref)).then_some(request.subject_ref)
+}
+
+/// The people to tell that `request` waits for them: the assigned person, or the ACTIVE members
+/// holding the assigned role company-wide — never the requester or the subject.
+pub(crate) async fn approvers(
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    assignee: &Assignee,
+) -> Result<Vec<Uuid>, AppError> {
+    let mut excluded = vec![request.requester];
+    excluded.extend(request.subject_membership);
+    Ok(match assignee {
+        Assignee::Member(member) if !excluded.contains(member) => vec![*member],
+        Assignee::Member(_) => Vec::new(),
+        Assignee::Role(code) => sqlx::query_scalar(
+            "SELECT DISTINCT mr.membership_id FROM membership_roles mr JOIN user_memberships m \
+               ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
+             WHERE mr.tenant_id = $1 AND mr.role_code = $2 AND mr.scope = 'ALL' AND m.status = 'active' \
+               AND m.id <> ALL($3)",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(code)
+        .bind(&excluded)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("find role members to notify"))?,
+    })
+}
+
+/// The step of `request` became active (activation number `activation`) with `assignee`.
+pub(crate) async fn waiting(
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    activation: i32,
+    assignee: &Assignee,
+) -> Result<(), AppError> {
+    let recipients = approvers(tx, request, assignee).await?;
+    let notice = Notice::new(
+        NotificationKind::ApprovalWaiting,
+        EntityType::ApprovalRequest,
+        request.id,
+    )
+    .about(employee_of(request))
+    .with(NotificationParams {
+        request_type_code: Some(request.type_code.clone()),
+        ..NotificationParams::default()
+    })
+    .once_per(activation.to_string());
+    alerts::notify(tx, &notice, &recipients).await?;
+    Ok(())
+}
+
+/// The round of `request` ended with `status`.
+pub(crate) async fn decided(
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    status: RequestStatus,
+) -> Result<(), AppError> {
+    let kind = match status {
+        RequestStatus::Approved => NotificationKind::RequestApproved,
+        RequestStatus::Rejected => NotificationKind::RequestRejected,
+        RequestStatus::Returned | RequestStatus::Cancelled | RequestStatus::InApproval => {
+            return Ok(());
+        }
+    };
+    let mut recipients = vec![request.requester];
+    recipients.extend(request.subject_membership);
+    let notice = Notice::new(kind, EntityType::ApprovalRequest, request.id)
+        .about(employee_of(request))
+        .with(NotificationParams {
+            request_type_code: Some(request.type_code.clone()),
+            ..NotificationParams::default()
+        })
+        .once_per(request.round.to_string());
+    alerts::notify(tx, &notice, &recipients).await?;
+    Ok(())
+}

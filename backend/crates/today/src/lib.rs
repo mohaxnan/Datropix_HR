@@ -16,6 +16,7 @@
 pub mod alerts;
 pub mod board;
 pub mod generate;
+pub mod notify;
 
 use std::sync::Arc;
 
@@ -59,6 +60,15 @@ impl Today {
     /// Today in Saudi Arabia.
     pub fn today(&self) -> NaiveDate {
         approvals::saudi_date(self.now())
+    }
+
+    /// Registers the company's daily alert schedule if it does not exist yet (T-0130: also from the
+    /// alert settings endpoints, so a company that set its lead days gets its scan).
+    pub async fn register_schedule(&self, tenant: &kernel::TenantContext) -> Result<(), AppError> {
+        let mut tx = self.database.begin_tenant(tenant).await?;
+        generate::ensure_schedule(&mut tx, self.now()).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// The caller's tenant transaction after the permission check, with the employees the caller

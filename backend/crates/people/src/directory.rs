@@ -148,6 +148,51 @@ pub async fn employee_of_membership(
         .map_err(query_failed("find employee of membership"))
 }
 
+/// The users (memberships) of these employees: employee id → membership id. Employees without a
+/// user are missing (payslip / letter / custody notifications, T-0130).
+pub async fn memberships_of(
+    tx: &mut TenantTx,
+    employee_ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, Uuid>, AppError> {
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, membership_id FROM employees \
+         WHERE tenant_id = $1 AND id = ANY($2) AND membership_id IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read employee users"))?;
+    Ok(rows.into_iter().collect())
+}
+
+/// BANK_ACCOUNT_CHANGED (T-0130 D6): the employee's IBAN changed. Told to the holders of the HR
+/// alert permission covering him and to the employee himself (the account owner learns of every
+/// change), never to `actor` who made it. The value is never part of the notification.
+pub(crate) async fn notify_bank_change(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    actor: Uuid,
+) -> Result<(), AppError> {
+    let Some(subject) = subject_of_employee(tx, employee_id).await? else {
+        return Ok(());
+    };
+    let hr = alerts::recipients::Holders::of(tx, alerts::HR_ALERT_RECEIVE).await?;
+    let mut recipients = hr.covering(&subject);
+    recipients.extend(subject.membership_id);
+    recipients.retain(|membership| *membership != actor);
+    let notice = alerts::Notice::new(
+        alerts::NotificationKind::BankAccountChanged,
+        alerts::EntityType::Employee,
+        employee_id,
+    )
+    .about(Some(employee_id))
+    // Every change is its own notification.
+    .once_per(Uuid::now_v7().simple().to_string());
+    alerts::notify(tx, &notice, &recipients).await?;
+    Ok(())
+}
+
 /// The employee as the access crate scopes him: own user, legal entity, org unit + every unit
 /// above it, the manager chain as users (direct manager first; the chain stops at the first
 /// manager without a user, so level N always means the N-th manager).
@@ -219,6 +264,25 @@ fn to_facts(row: &sqlx::postgres::PgRow) -> Result<EmployeeFacts, sqlx::Error> {
 /// The approvals org directory backed by the people module.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PeopleDirectory;
+
+/// The names port of the alerts module (T-0130): notifications store no names; the list reads them
+/// live here.
+impl alerts::EmployeeNames for PeopleDirectory {
+    fn names<'a>(&'a self, tx: &'a mut TenantTx, ids: &'a [Uuid]) -> alerts::NamesFuture<'a> {
+        Box::pin(async move {
+            Ok(crate::insights::employee_refs(tx, ids)
+                .await?
+                .into_iter()
+                .map(|employee| alerts::NotificationEmployee {
+                    id: employee.id,
+                    employee_code: employee.employee_code,
+                    full_name_ar: employee.full_name_ar,
+                    full_name_en: employee.full_name_en,
+                })
+                .collect())
+        })
+    }
+}
 
 impl OrgDirectory for PeopleDirectory {
     fn subject_of_membership<'a>(

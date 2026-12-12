@@ -1,6 +1,8 @@
 //! LOCAL DEMO ONLY (scripts/demo-up): seeds a SYNTHETIC custody catalog and three disciplinary
 //! violations into the demo company (T-0124) after `demo-seed-people`: six assets (four assigned)
-//! and three APPROVED violations from the seeded table. Refuses unless `APP_ENV=local`.
+//! and three APPROVED violations from the seeded table. Then runs the proactive-alert scan once
+//! (T-0130), so the demo users find in-app notifications (expiring documents, contract / probation
+//! ends, unacknowledged custody) of the seeded data. Refuses unless `APP_ENV=local`.
 //!
 //! Environment: `APP_ENV=local`, `DATABASE_URL` (app_user), `DEMO_TENANT_ID` (the fixed id of
 //! infra/docker/demo/seed.sql). Idempotent. Prints only counts.
@@ -41,21 +43,24 @@ async fn main() -> ExitCode {
     let tenant = TenantContext {
         tenant_id: TenantId::from_uuid(tenant_id),
     };
-    let today = approvals::saudi_date(SystemClock.now());
+    let now = SystemClock.now();
+    let today = approvals::saudi_date(now);
     let result = async {
         let mut tx = database.begin_tenant(&tenant).await?;
         let custody = custody::demo::seed(&mut tx, today).await?;
         let violations = discipline::demo::seed(&mut tx, today).await?;
+        // Idempotent like the job itself (one notification per recipient and alert).
+        let scanned = ::today::notify::scan(&mut tx, now).await?;
         tx.commit().await?;
-        Ok::<_, kernel::AppError>((custody, violations))
+        Ok::<_, kernel::AppError>((custody, violations, scanned))
     }
     .await;
     database.close().await;
     match result {
-        Ok((custody, violations)) => {
+        Ok((custody, violations, scanned)) => {
             println!(
-                "demo custody/discipline seed: {} assets, {} open assignments, {} violations",
-                custody.assets, custody.open_assignments, violations
+                "demo custody/discipline seed: {} assets, {} open assignments, {} violations, {} alert notifications",
+                custody.assets, custody.open_assignments, violations, scanned.created
             );
             ExitCode::SUCCESS
         }

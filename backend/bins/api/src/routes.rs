@@ -8,6 +8,7 @@
 //! - at runtime, a matched route that is not in the document answers 500 and logs an error
 //!   ([`finish`]), so any test that calls it fails.
 
+pub mod alerts;
 pub mod approvals;
 pub mod audit;
 pub mod auth;
@@ -85,6 +86,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::custody::PERMISSIONS,
     ::discipline::PERMISSIONS,
     ::today::PERMISSIONS,
+    ::alerts::PERMISSIONS,
     ::selfservice::PERMISSIONS,
     ::reports::PERMISSIONS,
 ]);
@@ -274,6 +276,14 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(today::list_today_alerts))
         .routes(routes!(today::mark_today_alert_read))
         .routes(routes!(today::dismiss_today_alert))
+        .routes(routes!(alerts::list_my_notifications))
+        .routes(routes!(alerts::get_my_unread_notification_count))
+        .routes(routes!(alerts::mark_my_notification_read))
+        .routes(routes!(alerts::mark_all_my_notifications_read))
+        .routes(routes!(
+            alerts::get_alert_settings,
+            alerts::update_alert_settings
+        ))
         .routes(routes!(me::get_my_summary))
         .routes(routes!(me::list_my_payslips))
         .routes(routes!(me::get_my_payslip))

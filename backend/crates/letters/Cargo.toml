@@ -13,6 +13,7 @@ openapi = ["dep:utoipa", "kernel/openapi"]
 
 [dependencies]
 access = { workspace = true }
+alerts = { workspace = true }
 approvals = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }

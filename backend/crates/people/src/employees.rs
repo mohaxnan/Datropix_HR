@@ -484,6 +484,10 @@ pub async fn update(
         .filter(|(_, (before, after))| before != after)
         .map(|(field, _)| field)
         .collect();
+    if identity_changed.contains(&"iban") {
+        crate::directory::notify_bank_change(&mut tx, id, ctx.caller.principal.membership_id)
+            .await?;
+    }
 
     let effective = today(&mut tx).await?;
     let id_text = |value: Option<Uuid>| value.map(|id| id.to_string());

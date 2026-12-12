@@ -224,6 +224,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT r.tenant_id, p.membership_id, r.code, r.id, 'SELF' FROM r, p"
         ),
     },
+    // T-0130 notifications: the dedupe key carries `p.tag` (one row per call).
+    TenantTable {
+        name: "public.notifications",
+        insert: with_params!(
+            "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, dedupe_key) \
+             SELECT tenant_id, membership_id, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'qa:' || tag FROM p"
+        ),
+    },
     TenantTable {
         name: "public.org_units",
         insert: with_params!(
@@ -665,6 +673,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::ApprovalRequestType,
         statement: "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps) \
                     VALUES ($2, $1::uuid, 'probe', 0, '[{}]')",
+    },
+    // T-0130: a notification for another tenant's member.
+    FkProbe {
+        constraint: "public.notifications.notifications_recipient_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, \
+                    dedupe_key) VALUES ($2, $1::uuid, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'probe')",
     },
     FkProbe {
         constraint: "public.approval_delegations.approval_delegations_from_fk",
