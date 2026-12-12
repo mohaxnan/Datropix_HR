@@ -291,3 +291,14 @@
 - Lessons: the logical-properties lint flags an object key `left:` (i18n interpolation name) → use `remaining`.
   Lazy namespace ar values need an Arabic letter — a pure "{{kind}} — {{name}}" template fails.
 - Next: QA review; when T-0122 is pushed → w122-1 swap to generated types + w122-2 real-browser check.
+
+## 13. 2026-12-13 — T-0124w custody + discipline screens (IN REVIEW, branch `task/T-0124-web-custody-discipline`, stacked on #299)
+- Reused worktree `.claude/worktrees/web-t0113b` (has node_modules) on a new branch from
+  `origin/task/T-0124-custody-discipline` — the generated client already carries the T-0124 paths, so the api
+  modules call `client.GET('/v1/custody/…')` TYPED (no DraftClient cast). Types = `Schemas['…']` aliases.
+- Modules `custody` (AssetsPage, EmployeeCustody: tab / MyCustodyPage / CustodyClearanceNotice, CustodyDialogs) and
+  `discipline` (ViolationTypesPage + TypeDialog, RecordViolationDialog with live preview, ViolationsPages: list /
+  employee tab / detail). Lazy i18n namespaces `custody`, `discipline`. EOS settlement shows the clearance notice.
+- Lessons: lint forbids arbitrary grid templates (`grid-cols-[…]`) — use `grid-cols-2`; `t(key, undefined)` does not
+  type-check (pass `{}`); a vitest worker can die at start (exit 134) when memory is low — just rerun.
+- `getByLabelText(/^Violation/)` also matches "Violation date": select by role `combobox` instead.

@@ -1,0 +1,204 @@
+import { addDays } from '@datropix/date-utils';
+import { toLatinDigits } from '@/lib/digits';
+import type { Penalty, PenaltyKind, ViolationInput, ViolationType, ViolationTypeInput } from './disciplineTypes';
+
+/** Contract limits (T-0124 `ViolationTypeInput`, `ViolationInput`, `Penalty`). */
+export const NAME_MAX = 300;
+export const NOTES_MAX = 4000;
+/** A deduction is 1–50000 bp of the daily wage (10000 = one day; at most 5 days — Labour Law Art. 66). */
+export const BP_PER_DAY = 10_000;
+export const MAX_DEDUCTION_BP = 50_000;
+export const MAX_SUSPENSION_DAYS = 5;
+/** A violation may be recorded up to a year back. */
+export const RECORD_BACK_DAYS = 365;
+export const CODE_PATTERN = /^[a-z][a-z0-9_]{1,59}$/;
+export const CATEGORY_PATTERN = /^[A-Z][A-Z0-9_]{1,39}$/;
+/** The 4 steps of a type: 1st, 2nd, 3rd, 4th-and-later occurrence. */
+export const STEPS = 4;
+
+export type Errors<K extends string> = Partial<Record<K, string>>;
+
+/** How a penalty reads, as an i18n key of the `discipline` namespace and its values. */
+export function penaltyText(penalty: Penalty): { key: string; values?: Record<string, string | number> } {
+  switch (penalty.kind) {
+    case 'DEDUCTION': {
+      const bp = penalty.deduction_bp ?? 0;
+      if (bp >= BP_PER_DAY) return { key: 'penalty.deductionDays', values: { days: trimNumber(bp / BP_PER_DAY) } };
+      return { key: 'penalty.deductionPercent', values: { percent: trimNumber(bp / 100) } };
+    }
+    case 'SUSPENSION':
+      return { key: 'penalty.suspension', values: { days: penalty.suspension_days ?? 0 } };
+    default:
+      return { key: `penalty.${penalty.kind}` };
+  }
+}
+
+/** 1.5 → "1.5", 2 → "2", 0.333 → "0.33". */
+function trimNumber(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
+/** Whether a penalty takes money (a deduction or unpaid suspension days). */
+export function takesMoney(kind: PenaltyKind): boolean {
+  return kind === 'DEDUCTION' || kind === 'SUSPENSION';
+}
+
+/** Dismissal steps: the end of employment and its settlement stay a manual HR step. */
+export function isDismissal(kind: PenaltyKind): boolean {
+  return kind === 'DISMISSAL_WITH_AWARD' || kind === 'DISMISSAL_WITHOUT_AWARD';
+}
+
+// ---- the table: one type ---------------------------------------------------------------------
+
+export interface StepValues {
+  kind: PenaltyKind;
+  /** DEDUCTION: % of the daily wage (100 = one day); SUSPENSION: days. Text as typed. */
+  amount: string;
+}
+
+export interface TypeFormValues {
+  code: string;
+  category: string;
+  name_ar: string;
+  name_en: string;
+  active: boolean;
+  steps: StepValues[];
+}
+
+export const EMPTY_TYPE_FORM: TypeFormValues = {
+  code: '',
+  category: '',
+  name_ar: '',
+  name_en: '',
+  active: true,
+  steps: [
+    { kind: 'WRITTEN_WARNING', amount: '' },
+    { kind: 'DEDUCTION', amount: '' },
+    { kind: 'DEDUCTION', amount: '' },
+    { kind: 'SUSPENSION', amount: '' },
+  ],
+};
+
+/** The form of an existing type (deduction back as a percentage of the daily wage). */
+export function typeFormOf(type: ViolationType): TypeFormValues {
+  const steps = Array.from({ length: STEPS }, (_, index) => {
+    const penalty = type.penalties[index] ?? type.penalties[type.penalties.length - 1] ?? { kind: 'WRITTEN_WARNING', deduction_bp: null, suspension_days: null };
+    const amount =
+      penalty.kind === 'DEDUCTION' ? trimNumber((penalty.deduction_bp ?? 0) / 100) : penalty.kind === 'SUSPENSION' ? String(penalty.suspension_days ?? '') : '';
+    return { kind: penalty.kind, amount };
+  });
+  return { code: type.code, category: type.category, name_ar: type.name_ar, name_en: type.name_en, active: type.active, steps };
+}
+
+const number = (text: string): number | null => {
+  const clean = toLatinDigits(text).replace(/[٫]/g, '.').trim();
+  return /^\d+(\.\d{1,2})?$/.test(clean) ? Number(clean) : null;
+};
+
+/** One step → the contract `Penalty`, or the error key of its amount. */
+export function stepPenalty(step: StepValues): { penalty: Penalty | null; error?: string } {
+  if (step.kind === 'DEDUCTION') {
+    if (!step.amount.trim()) return { penalty: null, error: 'form.required' };
+    const percent = number(step.amount);
+    const bp = percent === null ? null : Math.round(percent * 100);
+    if (bp === null || bp < 1 || bp > MAX_DEDUCTION_BP) return { penalty: null, error: 'table.error.deduction' };
+    return { penalty: { kind: 'DEDUCTION', deduction_bp: bp, suspension_days: null } };
+  }
+  if (step.kind === 'SUSPENSION') {
+    if (!step.amount.trim()) return { penalty: null, error: 'form.required' };
+    const days = number(step.amount);
+    if (days === null || !Number.isInteger(days) || days < 1 || days > MAX_SUSPENSION_DAYS) return { penalty: null, error: 'table.error.suspension' };
+    return { penalty: { kind: 'SUSPENSION', deduction_bp: null, suspension_days: days } };
+  }
+  return { penalty: { kind: step.kind, deduction_bp: null, suspension_days: null } };
+}
+
+export type TypeFormErrors = Errors<'code' | 'category' | 'name_ar' | 'name_en' | 'step0' | 'step1' | 'step2' | 'step3'>;
+
+export function validateType(values: TypeFormValues, { isNew }: { isNew: boolean }): { errors: TypeFormErrors; body: ViolationTypeInput | null } {
+  const errors: TypeFormErrors = {};
+  const code = values.code.trim();
+  if (isNew) {
+    if (!code) errors.code = 'form.required';
+    else if (!CODE_PATTERN.test(code)) errors.code = 'table.error.code';
+  }
+  const category = values.category.trim();
+  if (!category) errors.category = 'form.required';
+  else if (!CATEGORY_PATTERN.test(category)) errors.category = 'table.error.category';
+  for (const key of ['name_ar', 'name_en'] as const) {
+    const name = values[key].trim();
+    if (!name) errors[key] = 'form.required';
+    else if (name.length > NAME_MAX) errors[key] = 'form.tooLong';
+  }
+  const penalties: Penalty[] = [];
+  values.steps.slice(0, STEPS).forEach((step, index) => {
+    const { penalty, error } = stepPenalty(step);
+    if (penalty) penalties.push(penalty);
+    else errors[`step${index}` as 'step0'] = error;
+  });
+  if (Object.keys(errors).length > 0) return { errors, body: null };
+  return {
+    errors,
+    body: { code, category, name_ar: values.name_ar.trim(), name_en: values.name_en.trim(), active: values.active, penalties },
+  };
+}
+
+// ---- record a violation ----------------------------------------------------------------------
+
+export interface ViolationFormValues {
+  employee_id: string;
+  violation_code: string;
+  occurred_on: string;
+  discovered_on: string;
+  investigation_notes: string;
+}
+
+const isCivil = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+/** The date part is valid enough to ask the server for a preview. */
+export function canPreview(values: Pick<ViolationFormValues, 'employee_id' | 'violation_code' | 'occurred_on'>, today: string): boolean {
+  return !!values.employee_id && !!values.violation_code && isCivil(values.occurred_on) && values.occurred_on <= today;
+}
+
+export function validateViolation(values: ViolationFormValues, today: string): { errors: Errors<keyof ViolationFormValues>; body: ViolationInput | null } {
+  const errors: Errors<keyof ViolationFormValues> = {};
+  if (!values.employee_id) errors.employee_id = 'form.required';
+  if (!values.violation_code) errors.violation_code = 'form.required';
+  if (!isCivil(values.occurred_on)) errors.occurred_on = 'form.required';
+  else if (values.occurred_on > today) errors.occurred_on = 'record.error.future';
+  else if (values.occurred_on < addDays(today, -RECORD_BACK_DAYS)) errors.occurred_on = 'record.error.tooOld';
+  if (values.discovered_on) {
+    if (!isCivil(values.discovered_on)) errors.discovered_on = 'form.invalid';
+    else if (values.discovered_on > today) errors.discovered_on = 'record.error.future';
+    else if (isCivil(values.occurred_on) && values.discovered_on < values.occurred_on) errors.discovered_on = 'record.error.beforeOccurred';
+  }
+  const notes = values.investigation_notes.trim();
+  if (!notes) errors.investigation_notes = 'form.required';
+  else if (notes.length > NOTES_MAX) errors.investigation_notes = 'form.tooLong';
+  if (Object.keys(errors).length > 0) return { errors, body: null };
+  return {
+    errors,
+    body: {
+      employee_id: values.employee_id,
+      violation_code: values.violation_code,
+      occurred_on: values.occurred_on,
+      discovered_on: values.discovered_on || null,
+      investigation_notes: notes,
+    },
+  };
+}
+
+/** A server problem → the message key of the record form. */
+export const SERVER_CODE: Record<string, string> = {
+  IN_THE_FUTURE: 'record.error.future',
+  TOO_FAR_BACK: 'record.error.tooOld',
+  BEFORE_HIRE_DATE: 'record.error.beforeHire',
+  BEFORE_OCCURRED_ON: 'record.error.beforeOccurred',
+  INACTIVE: 'record.error.inactive',
+  TOO_LONG: 'form.tooLong',
+  INVALID_LENGTH: 'form.tooLong',
+  REQUIRED: 'form.required',
+  DUPLICATE: 'table.error.duplicate',
+  DEDUCTION_BP_OUT_OF_RANGE: 'table.error.deduction',
+  SUSPENSION_DAYS_OUT_OF_RANGE: 'table.error.suspension',
+};

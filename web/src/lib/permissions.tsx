@@ -71,4 +71,12 @@ export const PERMISSION = {
   loansRequest: 'loans.loan.request',
   loansRequestOnBehalf: 'loans.loan.request_on_behalf',
   loansManage: 'loans.loan.manage',
+  // Custody + discipline (T-0124 contract, migration 0022 catalog).
+  custodyAssetRead: 'custody.asset.read',
+  custodyAssetManage: 'custody.asset.manage',
+  custodyAssignmentRead: 'custody.assignment.read',
+  custodyAssignmentManage: 'custody.assignment.manage',
+  disciplineRead: 'discipline.violation.read',
+  disciplineRecord: 'discipline.violation.record',
+  disciplineRuleManage: 'discipline.rule.manage',
 } as const;
