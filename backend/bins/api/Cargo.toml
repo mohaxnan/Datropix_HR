@@ -32,6 +32,7 @@ leave = { workspace = true, features = ["openapi"] }
 payroll = { workspace = true, features = ["openapi"] }
 loans = { workspace = true, features = ["openapi"] }
 eos = { workspace = true, features = ["openapi"] }
+letters = { workspace = true, features = ["openapi"] }
 custody = { workspace = true, features = ["openapi"] }
 discipline = { workspace = true, features = ["openapi"] }
 people = { workspace = true, features = ["openapi"] }

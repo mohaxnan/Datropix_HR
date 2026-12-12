@@ -16,7 +16,8 @@
       "positions": "Positions",
       "expiring": "Expiring documents",
       "custody": "Custody",
-      "discipline": "Violations and penalties"
+      "discipline": "Violations and penalties",
+      "letters": "Employee letters"
     },
     "approvals": {
       "group": "Requests",
@@ -24,7 +25,8 @@
       "inbox": "Approvals",
       "types": "Request types",
       "loans": "My loans",
-      "custody": "My custody"
+      "custody": "My custody",
+      "letters": "My letters"
     },
     "leave": {
       "group": "Leave",
@@ -52,7 +54,8 @@
       "company": "Company profile",
       "settings": "Settings",
       "audit": "Audit log",
-      "violations": "Penalties table"
+      "violations": "Penalties table",
+      "letterTemplates": "Letter templates"
     }
   },
   "save": {

@@ -76,6 +76,10 @@ async fn request_context(mut request: Request, next: Next) -> Response {
 /// pre-session CSRF token themselves, so the session CSRF rule below does not apply to them.
 pub const PRE_SESSION_ROUTES: [&str; 2] = ["/v1/auth/login", "/v1/auth/callback"];
 
+/// Public routes that need no session but are rate limited per source like the pre-session
+/// routes (same limiter): the check of a printed HR letter (T-0123).
+pub const THROTTLED_PUBLIC_ROUTES: [&str; 1] = ["/v1/letters/verify/{code}"];
+
 /// Session layer (ADR-0017 D2.6; T-0040 AC-C1–C3, AC-S4/S5), on every documented route:
 /// 1. a state-changing request (not GET/HEAD/OPTIONS) that carries one of our cookies, or that
 ///    targets a pre-session route, must send `Origin` equal to the configured web origin;
@@ -116,19 +120,20 @@ async fn guarded(
     next: Next,
 ) -> Response {
     let pre_session_route = PRE_SESSION_ROUTES.contains(&route);
-    if pre_session_route {
+    if pre_session_route || THROTTLED_PUBLIC_ROUTES.contains(&route) {
         let peer = request
             .extensions()
             .get::<ConnectInfo<SocketAddr>>()
             .map(|ConnectInfo(address)| address.ip());
         if !state.sign_in_throttle.allow(peer, request.headers()) {
             // The address is personal data: not logged.
-            tracing::warn!(route = %route, "sign-in request refused: rate limit");
-            return ApiError(AppError::new(
-                ErrorCode::RateLimited,
-                "Too many sign-in attempts. Wait a minute and try again.",
-            ))
-            .into_response();
+            tracing::warn!(route = %route, "public request refused: rate limit");
+            let message = if pre_session_route {
+                "Too many sign-in attempts. Wait a minute and try again."
+            } else {
+                "Too many requests. Wait a minute and try again."
+            };
+            return ApiError(AppError::new(ErrorCode::RateLimited, message)).into_response();
         }
     }
     let headers = request.headers();

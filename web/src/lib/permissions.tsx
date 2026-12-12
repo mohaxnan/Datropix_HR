@@ -79,4 +79,11 @@ export const PERMISSION = {
   disciplineRead: 'discipline.violation.read',
   disciplineRecord: 'discipline.violation.record',
   disciplineRuleManage: 'discipline.rule.manage',
+  // HR letters (T-0123 contract, migration 0023 catalog).
+  lettersRead: 'letters.letter.read',
+  lettersRequest: 'letters.letter.request',
+  lettersRequestOnBehalf: 'letters.letter.request_on_behalf',
+  lettersRevoke: 'letters.letter.revoke',
+  lettersTemplateRead: 'letters.template.read',
+  lettersTemplateManage: 'letters.template.manage',
 } as const;

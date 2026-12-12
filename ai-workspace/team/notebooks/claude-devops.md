@@ -1,6 +1,11 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-12 (PR #291 area sign-off)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-12 (PR #306 area sign-off)
+
+- 2026-12-12: PR #306 (letters) infra APPROVE @1e43d29. ECS `common_env` now carries `WEB_ORIGIN = https://<web_domain>`
+  (api + worker; PR devops/T-0123-web-origin-ecs). Demo-up starts NO worker (backlog o306-2). `rust-widgets-font` =
+  MIT crate with OFL-1.1 font data (backlog o306-1). In worktrees outside C:/dev/Datropix_HR, tail/terraform/bash scripts
+  need approval — use Read/Grep and let CI validate.
 
 ## 0y. Quick state (2026-12-12, area sign-off PR #291 T-0121 payroll — newest)
 - APPROVE posted as PR comment (issuecomment-7638722168): drill seed rows for the 5 payroll tables (grants, CHECKs,

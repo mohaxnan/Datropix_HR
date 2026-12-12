@@ -1,8 +1,10 @@
 //! The loans module as payroll sees it (card T-0122; payroll depends on loans,
 //! architecture/module-boundaries.md), always in the caller's tenant transaction:
 //! - [`hold_for_run`] — while a run is calculated: release what this run held before, then hold
-//!   every SCHEDULED installment of an ACTIVE loan due in or before the run's month that no other
-//!   run holds, and return the deduction lines per employee;
+//!   the SCHEDULED installments of ACTIVE loans due in or before the run's month that no other
+//!   run holds, within the employee's Labour Law Art. 92 budget payroll passes in (T-0125: the
+//!   deductions of a month stay ≤ half the wage; an installment that does not fit waits for the
+//!   next run), and return the deduction lines per employee;
 //! - [`confirm_run`] — when the run is locked: its held installments become DEDUCTED and loans
 //!   without any open installment become COMPLETED (PAYROLL).
 //!
@@ -22,14 +24,59 @@ use crate::query_failed;
 /// One deduction line for a payslip: (line code, amount in halalas).
 pub type Deduction = (String, i64);
 
-/// Holds the due installments of `employees` for `run_id` (month starting `month_start`) and
-/// returns the deductions per employee (one line per kind, summed).
+/// What a run holds of one employee's installments.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Held {
+    /// Deducted by this run: one line per kind, summed.
+    pub lines: Vec<Deduction>,
+    /// Due but left for a later run (Labour Law Art. 92 budget): one line per kind, summed.
+    pub carried: Vec<Deduction>,
+}
+
+impl Held {
+    /// The total this run deducts.
+    pub fn total(&self) -> i64 {
+        self.lines.iter().map(|(_, amount)| amount).sum()
+    }
+}
+
+fn add(list: &mut Vec<Deduction>, code: &str, amount: i64) {
+    match list.iter_mut().find(|(c, _)| c == code) {
+        Some((_, sum)) => *sum += amount,
+        None => list.push((code.to_owned(), amount)),
+    }
+}
+
+/// Splits one employee's due installments (oldest first: (id, line code, amount)) between this
+/// run and later runs within `budget` (pure, T-0125). Installments are never split, and the order
+/// is kept: once one does not fit, it and every later one wait.
+pub fn allocate(due: &[(Uuid, &'static str, i64)], budget: i64) -> (Vec<Uuid>, Held) {
+    let mut left = budget.max(0);
+    let mut fits = true;
+    let mut taken = Vec::new();
+    let mut held = Held::default();
+    for (id, code, amount) in due {
+        if fits && *amount <= left {
+            left -= amount;
+            taken.push(*id);
+            add(&mut held.lines, code, *amount);
+        } else {
+            fits = false;
+            add(&mut held.carried, code, *amount);
+        }
+    }
+    (taken, held)
+}
+
+/// Holds the due installments of the employees in `budgets` for `run_id` (month starting
+/// `month_start`), each employee within his Art. 92 budget (halalas; T-0125), and returns what is
+/// held / carried per employee.
 pub async fn hold_for_run(
     tx: &mut TenantTx,
     run_id: Uuid,
     month_start: NaiveDate,
-    employees: &[Uuid],
-) -> Result<HashMap<Uuid, Vec<Deduction>>, AppError> {
+    budgets: &HashMap<Uuid, i64>,
+) -> Result<HashMap<Uuid, Held>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     sqlx::query(
         "UPDATE loan_installments SET payroll_run_id = NULL \
@@ -40,26 +87,42 @@ pub async fn hold_for_run(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("release installments"))?;
-    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
-        "WITH h AS (UPDATE loan_installments i SET payroll_run_id = $2 FROM loans l \
-             WHERE i.tenant_id = $1 AND i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND i.due_month <= $3 \
-               AND l.tenant_id = i.tenant_id AND l.id = i.loan_id AND l.status = 'ACTIVE' AND l.employee_id = ANY($4) \
-             RETURNING l.employee_id, l.kind, i.amount) \
-         SELECT employee_id, kind, SUM(amount)::bigint FROM h GROUP BY employee_id, kind ORDER BY employee_id, kind",
+    let employees: Vec<Uuid> = budgets.keys().copied().collect();
+    let rows: Vec<(Uuid, Uuid, String, i64)> = sqlx::query_as(
+        "SELECT i.id, l.employee_id, l.kind, i.amount FROM loan_installments i \
+         JOIN loans l ON l.tenant_id = i.tenant_id AND l.id = i.loan_id \
+         WHERE i.tenant_id = $1 AND i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND i.due_month <= $2 \
+           AND l.status = 'ACTIVE' AND l.employee_id = ANY($3) \
+         ORDER BY l.employee_id, i.due_month, l.created_at, l.id, i.seq FOR UPDATE OF i",
     )
     .bind(tenant)
-    .bind(run_id)
     .bind(month_start)
-    .bind(employees)
+    .bind(&employees)
     .fetch_all(&mut **tx)
     .await
-    .map_err(query_failed("hold installments"))?;
-    let mut out: HashMap<Uuid, Vec<Deduction>> = HashMap::new();
-    for (employee, kind, amount) in rows {
+    .map_err(query_failed("read due installments"))?;
+    let mut due: HashMap<Uuid, Vec<(Uuid, &'static str, i64)>> = HashMap::new();
+    for (id, employee, kind, amount) in rows {
         let code = LoanKind::from_db(&kind).map_or("LOAN_INSTALLMENT", LoanKind::line_code);
-        out.entry(employee)
-            .or_default()
-            .push((code.to_owned(), amount));
+        due.entry(employee).or_default().push((id, code, amount));
+    }
+    let mut chosen = Vec::new();
+    let mut out = HashMap::new();
+    for (employee, list) in due {
+        let (taken, held) = allocate(&list, budgets.get(&employee).copied().unwrap_or(0));
+        chosen.extend(taken);
+        out.insert(employee, held);
+    }
+    if !chosen.is_empty() {
+        sqlx::query(
+            "UPDATE loan_installments SET payroll_run_id = $2 WHERE tenant_id = $1 AND id = ANY($3)",
+        )
+        .bind(tenant)
+        .bind(run_id)
+        .bind(&chosen)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("hold installments"))?;
     }
     Ok(out)
 }
@@ -82,4 +145,48 @@ pub async fn confirm_run(tx: &mut TenantTx, run_id: Uuid) -> Result<u64, AppErro
         complete_if_done(tx, &loans, CompletedVia::Payroll).await?;
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: u128) -> Uuid {
+        Uuid::from_u128(n)
+    }
+
+    #[test]
+    fn installments_within_the_budget_are_held() {
+        let due = [
+            (id(1), "LOAN_INSTALLMENT", 100),
+            (id(2), "SALARY_ADVANCE", 50),
+        ];
+        let (taken, held) = allocate(&due, 150);
+        assert_eq!(taken, vec![id(1), id(2)]);
+        assert_eq!(held.total(), 150);
+        assert!(held.carried.is_empty());
+    }
+
+    #[test]
+    fn installments_are_never_split_and_keep_their_order() {
+        let due = [
+            (id(1), "LOAN_INSTALLMENT", 100),
+            (id(2), "LOAN_INSTALLMENT", 100),
+            (id(3), "SALARY_ADVANCE", 10),
+        ];
+        // 150 fits the first; the second does not, so it and the (small) third wait.
+        let (taken, held) = allocate(&due, 150);
+        assert_eq!(taken, vec![id(1)]);
+        assert_eq!(held.lines, vec![("LOAN_INSTALLMENT".to_owned(), 100)]);
+        assert_eq!(
+            held.carried,
+            vec![
+                ("LOAN_INSTALLMENT".to_owned(), 100),
+                ("SALARY_ADVANCE".to_owned(), 10)
+            ]
+        );
+        let (taken, held) = allocate(&due, -5);
+        assert!(taken.is_empty());
+        assert_eq!(held.total(), 0);
+    }
 }

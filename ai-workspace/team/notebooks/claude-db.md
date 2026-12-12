@@ -314,3 +314,11 @@
   comment, for T-0116): an ADR-0002 amendment line for the policy, the PDF stored in plaintext bytea, closed rows not
   frozen, no revoked_by CHECK, a fixture hash unique only per tenant.
   Lesson: a CONFLICTING PR has NO CI run → never cite "CI green" without `gh run list --branch`.
+- 2026-12-12: area sign-off on PR #311 (T-0125 EOS custody + deduction caps, 0023 by claude-backend) → APPROVED (area) @
+  ccf63df (https://github.com/mohaxnan/Datropix_HR/pull/311#issuecomment-7643627692). No new tables: columns on
+  eos_settlements (custody_*) + discipline_violations (held_amount, deducted_total); the 0021 unnamed net CHECK is dropped by
+  its definition (INTO STRICT); the freeze/state triggers are replaced. Blockers outside my area: CI `node` typecheck (web mock
+  is missing `deducted_amount`), and **0023 collides with #306 `0023_letters.sql`** → the second to merge renumbers to 0024.
+  Non-blocking (in the comment, for T-0116): the 0022 back-fill UPDATE runs under FORCE RLS (may touch 0 rows), the
+  custody_charges element shape / sum is not checked in the DB, held_amount is not tied to APPROVED.
+  Lesson: before signing off a migration, check the open PRs for the same number (`gh pr list` + files).
