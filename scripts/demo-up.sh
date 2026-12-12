@@ -57,7 +57,8 @@ wait_http() { # $1 url, $2 what, $3 log
 for tool in docker node npm cargo curl; do
   command -v "$tool" >/dev/null 2>&1 || die "missing tool: $tool (see infra/docker/demo/README.md)"
 done
-docker info >/dev/null 2>&1 || die "Docker is not running"
+# `docker ps`, not `docker info`: the latter exits 0 on some versions when the engine is off.
+docker ps >/dev/null 2>&1 || die "Docker is not running"
 
 # --- 1. local passwords (once) -------------------------------------------------------------------------------------
 if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -95,9 +96,11 @@ export DEMO_DB_PORT DEMO_KC_PORT DEMO_MAIL_PORT DEMO_API_PORT DEMO_WEB_PORT
 web_origin="http://localhost:$DEMO_WEB_PORT"
 app_url="postgres://app_user:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix"
 
-compose=(docker compose --env-file "$env_file" -f "$demo/compose.yml")
+# Docker on Windows needs C:/... paths; Git Bash converts them by itself, but not where MSYS_NO_PATHCONV is set (seed).
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+compose=(docker compose --env-file "$(native "$env_file")" -f "$(native "$demo/compose.yml")")
 if [ -f "$root/web/keycloak-theme/datropix/login/theme.properties" ]; then
-  compose+=(-f "$demo/compose.theme.yml")
+  compose+=(-f "$(native "$demo/compose.theme.yml")")
   theme="datropix theme (T-0095)"
 else
   theme="Keycloak default theme (web/keycloak-theme/datropix not found)"

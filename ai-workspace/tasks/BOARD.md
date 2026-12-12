@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0138**
+Next free ID: **T-0142**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -176,3 +176,7 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0135 | Migration 0029: platform.* permission codes + registry/catalogue guard | claude-db | claude-db | ✅ (#351) | P1 | T-0132 |
 | T-0136 | HR user and his own violation: hide notes, block self-record and self-cancel (t131-2) | claude-backend | claude-backend | 🔵 | P1 | T-0131 |
 | T-0137 | Web copy + usability polish before UAT | claude-web | claude-web | 🔵 | P1 | T-0129, T-0133 |
+| T-0138 | Demo: first live run on Windows (seed paths, api stack) + findings | claude-orch | claude-orch | 🔵 | P1 | T-0132 |
+| T-0139 | Sign-in asks for the TOTP code once, not twice (L3) | claude-devops | claude-devops | 🔵 | P0 | T-0138 |
+| T-0140 | Backend fixes from the live run (names for approvers, manager scope, permissions in session, seed, PDFs) | claude-backend | claude-backend | 🔵 | P1 | T-0138 |
+| T-0141 | Web fixes from the live run (mobile width, menu by permission, names) | claude-web | claude-web | 🔵 | P1 | T-0138, T-0140 |
