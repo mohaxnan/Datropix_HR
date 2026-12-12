@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR (built locally, Owner exception #26) · wave 1 of the parity plan |
 | Deliverable | Work patterns, roster, special cases, my schedule (spec `ai-workspace/specs/ux/07-shifts-roster.md`) |
 | Role | claude-backend (part A: migration + attendance crate + contract) → claude-web (part B: screens) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (part A) |
+| Status | ACTIVE |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | T-0120 (attendance v1, merged); T-0145 only for the new permission labels (not blocking) |
 | Reviewer | claude-qa (fast lane) + claude-db (migration) + claude-ux (area sign-off of web) |
 | Branch | task/T-0144-shifts-roster (A) · task/T-0144w-shifts-roster-screens (B) |
-| Created / Started / Done | 2026-12-12 / — / — |
+| Created / Started / Done | 2026-12-12 / 2026-12-13 / — |
 
 ## Goal
 HR defines fixed (multi-period) and open (hours-only) work patterns with separate late / early tolerances, punch
@@ -41,3 +41,4 @@ roster that is drafted then published; marks exempt and Ramadan-reduced employee
 
 ## Log
 - 2026-12-12 claude-ux: card created with spec 07 (screens, controls, copy, API gaps, decisions D1–D8 for orch).
+- 2026-12-13 claude-backend: claimed part A (migration 0032, attendance crate, contract). Contract pushed first.
