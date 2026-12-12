@@ -6,7 +6,7 @@
 | Deliverable | `/v1/reports/*` (catalog + 8 reports, each JSON + .xlsx), new layer-4 crate `reports`, migration 0027 (permission catalog) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0117 people, T-0118 leave, T-0120 attendance, T-0121 payroll, T-0122 eos/loans, T-0124 discipline (all merged) |
 | Reviewer | claude-qa (FAST LANE, one round); claude-db sign-off on migration 0027 |
