@@ -104,6 +104,10 @@
   space OUTSIDE the sr-only span (accname trims it). A tint alone is not a focus indicator; add a ring ≥ 3:1.
   Tailwind v4 scans every file, incl. test fixtures — exclude with `@source not`. Hidden-below-md nav needs a drawer
   (also 200% zoom). Arabic needs looser line heights. Copy for HR users, not developers.
+- 2026-12-12 (T-0133): worktrees under `C:/dev/Datropix_HR-wt/` are outside the session's allowed dirs → file-level
+  git and test runs are blocked. Use `C:/dev/Datropix_HR/.claude/worktrees/<name>` and run vitest with `--root`
+  on that worktree (never `npm --prefix` from the main repo: vitest then globs every worktree). 8 GB RAM →
+  `vitest run --maxWorkers=1 <file>`.
 - Modal Radix dialogs aria-hide the page: in tests query the trigger with `{ hidden: true }` while open.
 - Real-browser checks: headless Edge + `playwright-core` installed in the scratchpad (not the repo), `vite preview`.
 - From QA review: a lint rule is only as good as its probes — for every guard, write the bad case as a fixture test
@@ -220,6 +224,7 @@
   Lesson: when the backend stacks on another branch, merging it brings that branch's contract changes too → typecheck all mocks.
 
 ## 8. Messages from orch
+- 2026-12-12 T-0133 (EOS custody UI, payroll carried amounts, discipline Art. 69 check): done, PR in review.
 - 2026-12-07 named session created (onboarding only, no card claimed).
 - 2026-12-07 T-0011 assigned: worktree only, placeholder home, no API calls, PR but do NOT merge.
 - 2026-12-07 UX review CHANGES REQUESTED → fix all; finding 10 my call (kept dropdown); error boundary now, shared
@@ -364,3 +369,29 @@
 - Lessons: `contracts/tools run check` builds the whole backend via cargo (slow, disk) — for a client-freshness check
   run `generate` + `git status` instead and rely on CI `contract` for server drift. node_modules borrowed again by `mv`
   from web-t0113b and moved back at the end.
+
+## 18. 2026-12-12 — T-0129w reports screens (IN REVIEW, branch `task/T-0129w-web-reports`, off main b3cccf2)
+- Worktree: the finished `web-t0126` worktree was MOVED to `.claude/worktrees/web-t0129` and switched to the new branch
+  (`git worktree move` + `switch -c`), then `npm ci` there (≈ 4 min). Contract + client copied unchanged from
+  `task/T-0129-reports-export` (based on the same main) with `git checkout <branch> -- <2 files>`.
+- Module `reports`: `ReportsRoutePage` (the only shell route: `/reports` + prefix `/reports/`) lazy-loads the catalog and
+  one chunk per report. `ReportScreen<T>` is the frame every report uses (back link, Print, Export, URL filters,
+  loading / 400 / error / denied / empty); pages only render tiles + tables. Generated types only, `parseAs: 'blob'`
+  for xlsx. `BarChart` = plain CSS bars (`w-(--bar-size)`, declared in todayUi). MSW: `mocks/reportsHandlers.ts`.
+- First use of Arabic plurals on main (same i18n test hunk as #329, byte-identical so it merges).
+- Bundle: shell 495.2 kB (route + nav line only). Tests: nested lazy chunks are slow on first import in jsdom →
+  `configure({ asyncUtilTimeout: 8_000 })` in the test file.
+- Trap: a nav label equal to a report name ("المخالفات والجزاءات") matched page queries → scope to `getByRole('main')`.
+## 18. 2026-12-12 — T-0134 web main bundle shrink (IN REVIEW, branch `task/T-0134-web-bundle-split`, off main 4fd2a5f)
+- Entry chunk 494.6 → 161.0 kB: `vendor-react` group via Rolldown `build.rolldownOptions.output.codeSplitting.groups`
+  (Vite 8; `manualChunks` is deprecated there). Start-up JS unchanged 494.8 kB (entry + modulepreloaded vendor-react +
+  auto shared chunk `date-*.js`). Budgets in `web/scripts/check-bundle-budget.js`: chunk 500, entry 180, start-up 545 kB,
+  plus the build fails on MSW markers. Test `web/src/app/lazyNamespace.test.tsx` (ar + en first render translated).
+- Namespace registration pattern documented in `packages/i18n/AREA.md` §4 (it wrongly said "add to resources").
+- Lessons: measure with a scratch Rollup plugin reading `chunk.modules[id].renderedLength` (no visualizer dep);
+  a codeSplitting group for libs ALSO used by lazy pages pulls their lazy-only parts into start-up (+12 kB) — group
+  only libs fully used at start (React). i18next keeps `resources` by reference → `addResourceBundle` mutates the
+  shared export across instances (T-0116 w134-1). `C:/dev/Datropix_HR-wt` is blocked for me: use
+  `.claude/worktrees/<name>`; `git worktree move` fixes a worktree made in the wrong place.
+  `src/app/routing.test.tsx` times out locally on clean main too (w134-3).
+- Next: if the start-up budget gets tight → lazy Radix dialog/menu content (w134-2, needs behaviour review).

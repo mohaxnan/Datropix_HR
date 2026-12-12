@@ -1,0 +1,58 @@
+[package]
+name = "reports"
+description = "Layer 4 reports: headcount, attendance, leave, payroll, expiring documents, EOS liability, loans and discipline for the people in scope, as JSON and as an audited Excel export."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Derives utoipa schemas for the DTOs used in the published API contract.
+openapi = [
+    "dep:utoipa",
+    "kernel/openapi",
+    "people/openapi",
+    "attendance/openapi",
+    "leave/openapi",
+    "payroll/openapi",
+    "loans/openapi",
+    "eos/openapi",
+    "discipline/openapi",
+]
+
+[dependencies]
+access = { workspace = true }
+attendance = { workspace = true }
+audit = { workspace = true }
+chrono = { workspace = true }
+db = { workspace = true }
+discipline = { workspace = true }
+eos = { workspace = true }
+kernel = { workspace = true }
+leave = { workspace = true }
+loans = { workspace = true }
+payroll = { workspace = true }
+people = { workspace = true }
+# Excel workbooks (T-0129). MIT OR Apache-2.0; no default features (no chrono, no serde).
+rust_xlsxwriter = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tenancy = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true, optional = true, features = ["uuid"] }
+uuid = { workspace = true }
+
+[dev-dependencies]
+access = { workspace = true, features = ["test-util"] }
+approvals = { workspace = true }
+db = { workspace = true, features = ["test-util"] }
+kernel = { workspace = true, features = ["test-util"] }
+secrets = { workspace = true, features = ["test-util"] }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+# Reads the generated workbook back in tests (already in the graph through rust_xlsxwriter).
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

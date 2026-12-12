@@ -1,0 +1,470 @@
+//! Payroll summary of one run (card T-0129): totals by pay component, GOSI shares, gross /
+//! deductions / net per department and per employee, from the run's stored payslips (never
+//! recalculated). Needs `reports.payroll.read` AND `payroll.run.read`; only payslips of employees
+//! covered by both grants are counted, so a narrower scope sees partial totals of its own people.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use access::Caller;
+use audit::RequestMeta;
+use kernel::{AppError, Money};
+use payroll::calc::{LineKind, PayLine};
+use payroll::payslips::Payslip;
+use payroll::runs::RunStatus;
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::xlsx::{Cell, Sheet, column};
+use crate::{
+    Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, invalid, roster,
+};
+
+pub const GOSI_EMPLOYEE: &str = "GOSI_EMPLOYEE";
+pub const GOSI_EMPLOYER: &str = "GOSI_EMPLOYER";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayrollAmounts {
+    pub employee_count: i64,
+    pub gross: Money,
+    pub deductions: Money,
+    pub net: Money,
+    /// GOSI employee share (part of the deductions).
+    pub gosi_employee: Money,
+    /// GOSI employer share (paid on top, not part of gross or net).
+    pub gosi_employer: Money,
+}
+
+/// One pay component (payslip line code) over the payslips counted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ComponentTotal {
+    pub code: String,
+    pub kind: LineKind,
+    pub amount: Money,
+    /// Payslips with this line.
+    pub employee_count: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayrollDepartmentTotal {
+    /// Null: employees without a department.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
+    pub amounts: PayrollAmounts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayrollRow {
+    pub employee: ReportEmployee,
+    pub gross: Money,
+    pub deductions: Money,
+    pub net: Money,
+    pub gosi_employee: Money,
+    pub gosi_employer: Money,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayrollReport {
+    pub run_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+    pub status: RunStatus,
+    pub legal_entity_id: Uuid,
+    pub legal_entity_name_ar: String,
+    pub legal_entity_name_en: String,
+    /// The payslips counted (in scope and in the department filter).
+    pub totals: PayrollAmounts,
+    /// Largest amount first.
+    pub by_component: Vec<ComponentTotal>,
+    pub by_org_unit: Vec<PayrollDepartmentTotal>,
+    /// By employee code.
+    pub items: Vec<PayrollRow>,
+}
+
+/// Needs `reports.payroll.read` and `payroll.run.read`. `run_id` is required (422 REQUIRED); 404
+/// unknown run. `org_unit_id` narrows to a department; the legal entity is the run's.
+pub async fn get(
+    reports: &Reports,
+    caller: &Caller<'_>,
+    filter: &ReportFilter,
+) -> Result<PayrollReport, AppError> {
+    let mut opened = reports.open(caller, ReportCode::Payroll).await?;
+    let report = build(&mut opened, filter).await?;
+    opened.tx.commit().await?;
+    Ok(report)
+}
+
+/// [`get`] as an audited Excel workbook.
+pub async fn export(
+    reports: &Reports,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    filter: &ReportFilter,
+) -> Result<ReportFile, AppError> {
+    let mut opened = reports.open(caller, ReportCode::Payroll).await?;
+    let report = build(&mut opened, filter).await?;
+    let sheets = sheets(&report);
+    reports
+        .export(opened, caller, meta, ReportCode::Payroll, filter, sheets)
+        .await
+}
+
+async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<PayrollReport, AppError> {
+    let run_id = filter.run_id.ok_or_else(|| invalid("run_id", "REQUIRED"))?;
+    let (run, payslips) = payroll::reporting::run_with_payslips(&mut opened.tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    // The run fixes the legal entity; employees moved since then still count with their payslip.
+    let employees = roster(
+        opened,
+        &ReportFilter {
+            legal_entity_id: None,
+            ..*filter
+        },
+        run.period_start.as_naive(),
+        run.period_end.as_naive(),
+    )
+    .await?;
+    let (name_ar, name_en) = tenancy::legal_entities::names(&mut opened.tx)
+        .await?
+        .into_iter()
+        .find(|(id, _, _)| *id == run.legal_entity_id)
+        .map(|(_, ar, en)| (ar, en))
+        .unwrap_or_default();
+    let people: BTreeMap<Uuid, ReportEmployee> = employees
+        .iter()
+        .map(|e| (e.id, ReportEmployee::from(e)))
+        .collect();
+    let counted: Vec<(&ReportEmployee, &Payslip)> = payslips
+        .iter()
+        .filter_map(|p| people.get(&p.employee_id).map(|e| (e, p)))
+        .collect();
+    Ok(PayrollReport {
+        run_id: run.id,
+        month: run.month,
+        status: run.status,
+        legal_entity_id: run.legal_entity_id,
+        legal_entity_name_ar: name_ar,
+        legal_entity_name_en: name_en,
+        totals: amounts(counted.iter().map(|(_, p)| *p)),
+        by_component: components(counted.iter().map(|(_, p)| *p)),
+        by_org_unit: departments(&counted),
+        items: counted
+            .iter()
+            .map(|(employee, payslip)| PayrollRow {
+                employee: (*employee).clone(),
+                gross: payslip.gross_amount,
+                deductions: payslip.deduction_amount,
+                net: payslip.net_amount,
+                gosi_employee: Money::from_halalas(line_sum(&payslip.lines, GOSI_EMPLOYEE)),
+                gosi_employer: Money::from_halalas(line_sum(&payslip.lines, GOSI_EMPLOYER)),
+            })
+            .collect(),
+    })
+}
+
+fn line_sum(lines: &[PayLine], code: &str) -> i64 {
+    lines
+        .iter()
+        .filter(|l| l.code == code)
+        .map(|l| l.amount)
+        .sum()
+}
+
+pub(crate) fn amounts<'a>(payslips: impl Iterator<Item = &'a Payslip>) -> PayrollAmounts {
+    let (mut n, mut gross, mut deductions, mut net, mut gosi_e, mut gosi_r) = (0, 0, 0, 0, 0, 0);
+    for payslip in payslips {
+        n += 1;
+        gross += payslip.gross_amount.halalas();
+        deductions += payslip.deduction_amount.halalas();
+        net += payslip.net_amount.halalas();
+        gosi_e += line_sum(&payslip.lines, GOSI_EMPLOYEE);
+        gosi_r += line_sum(&payslip.lines, GOSI_EMPLOYER);
+    }
+    PayrollAmounts {
+        employee_count: n,
+        gross: Money::from_halalas(gross),
+        deductions: Money::from_halalas(deductions),
+        net: Money::from_halalas(net),
+        gosi_employee: Money::from_halalas(gosi_e),
+        gosi_employer: Money::from_halalas(gosi_r),
+    }
+}
+
+pub(crate) fn components<'a>(payslips: impl Iterator<Item = &'a Payslip>) -> Vec<ComponentTotal> {
+    let mut map: BTreeMap<(String, &'static str), (LineKind, i64, BTreeSet<Uuid>)> =
+        BTreeMap::new();
+    for payslip in payslips {
+        for line in &payslip.lines {
+            let kind_key = match line.kind {
+                LineKind::Earning => "EARNING",
+                LineKind::Deduction => "DEDUCTION",
+                LineKind::Employer => "EMPLOYER",
+            };
+            let entry =
+                map.entry((line.code.clone(), kind_key))
+                    .or_insert((line.kind, 0, BTreeSet::new()));
+            entry.1 += line.amount;
+            entry.2.insert(payslip.employee_id);
+        }
+    }
+    let mut out: Vec<ComponentTotal> = map
+        .into_iter()
+        .map(|((code, _), (kind, amount, employees))| ComponentTotal {
+            code,
+            kind,
+            amount: Money::from_halalas(amount),
+            employee_count: count(employees.len()),
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.amount
+            .halalas()
+            .cmp(&a.amount.halalas())
+            .then_with(|| a.code.cmp(&b.code))
+    });
+    out
+}
+
+/// (Arabic name, English name, payslips) of one department.
+type Department<'a> = (Option<String>, Option<String>, Vec<&'a Payslip>);
+
+fn departments(counted: &[(&ReportEmployee, &Payslip)]) -> Vec<PayrollDepartmentTotal> {
+    let mut groups: BTreeMap<Option<Uuid>, Department<'_>> = BTreeMap::new();
+    for (employee, payslip) in counted {
+        groups
+            .entry(employee.org_unit_id)
+            .or_insert_with(|| {
+                (
+                    employee.org_unit_name_ar.clone(),
+                    employee.org_unit_name_en.clone(),
+                    Vec::new(),
+                )
+            })
+            .2
+            .push(payslip);
+    }
+    let mut out: Vec<PayrollDepartmentTotal> = groups
+        .into_iter()
+        .map(
+            |(org_unit_id, (name_ar, name_en, payslips))| PayrollDepartmentTotal {
+                org_unit_id,
+                name_ar,
+                name_en,
+                amounts: amounts(payslips.into_iter()),
+            },
+        )
+        .collect();
+    out.sort_by(|a, b| {
+        b.amounts
+            .net
+            .halalas()
+            .cmp(&a.amounts.net.halalas())
+            .then_with(|| a.org_unit_id.cmp(&b.org_unit_id))
+    });
+    out
+}
+
+fn amount_cells(a: &PayrollAmounts) -> [Cell; 6] {
+    [
+        Cell::Int(a.employee_count),
+        Cell::Money(a.gross.halalas()),
+        Cell::Money(a.deductions.halalas()),
+        Cell::Money(a.net.halalas()),
+        Cell::Money(a.gosi_employee.halalas()),
+        Cell::Money(a.gosi_employer.halalas()),
+    ]
+}
+
+fn sheets(report: &PayrollReport) -> Vec<Sheet> {
+    let amount_columns = || {
+        vec![
+            column("عدد الموظفين", 10.0),
+            column("الإجمالي", 14.0),
+            column("الاستقطاعات", 14.0),
+            column("الصافي", 14.0),
+            column("التأمينات (حصة الموظف)", 14.0),
+            column("التأمينات (حصة المنشأة)", 14.0),
+        ]
+    };
+    let mut summary_columns = vec![column("الشهر", 10.0), column("الكيان القانوني", 25.0)];
+    summary_columns.extend(amount_columns());
+    let mut summary_row = vec![
+        Cell::text(&report.month),
+        Cell::text(&report.legal_entity_name_ar),
+    ];
+    summary_row.extend(amount_cells(&report.totals));
+    let components = report
+        .by_component
+        .iter()
+        .map(|c| {
+            vec![
+                Cell::text(&c.code),
+                Cell::text(match c.kind {
+                    LineKind::Earning => "استحقاق",
+                    LineKind::Deduction => "استقطاع",
+                    LineKind::Employer => "على المنشأة",
+                }),
+                Cell::Money(c.amount.halalas()),
+                Cell::Int(c.employee_count),
+            ]
+        })
+        .collect();
+    let mut department_columns = vec![column("القسم", 25.0)];
+    department_columns.extend(amount_columns());
+    let departments = report
+        .by_org_unit
+        .iter()
+        .map(|d| {
+            let mut row = vec![Cell::text(d.name_ar.as_deref().unwrap_or("بدون قسم"))];
+            row.extend(amount_cells(&d.amounts));
+            row
+        })
+        .collect();
+    let employees = report
+        .items
+        .iter()
+        .map(|item| {
+            let mut row = item.employee.cells().to_vec();
+            row.extend([
+                Cell::Money(item.gross.halalas()),
+                Cell::Money(item.deductions.halalas()),
+                Cell::Money(item.net.halalas()),
+                Cell::Money(item.gosi_employee.halalas()),
+                Cell::Money(item.gosi_employer.halalas()),
+            ]);
+            row
+        })
+        .collect();
+    vec![
+        Sheet {
+            name: "الملخص",
+            columns: summary_columns,
+            rows: vec![summary_row],
+        },
+        Sheet {
+            name: "حسب المكون",
+            columns: vec![
+                column("رمز المكون", 22.0),
+                column("النوع", 12.0),
+                column("المبلغ", 14.0),
+                column("عدد الموظفين", 10.0),
+            ],
+            rows: components,
+        },
+        Sheet {
+            name: "حسب القسم",
+            columns: department_columns,
+            rows: departments,
+        },
+        Sheet {
+            name: "الموظفون",
+            columns: vec![
+                column("الرقم الوظيفي", 12.0),
+                column("الاسم", 30.0),
+                column("القسم", 20.0),
+                column("الإجمالي", 14.0),
+                column("الاستقطاعات", 14.0),
+                column("الصافي", 14.0),
+                column("التأمينات (حصة الموظف)", 14.0),
+                column("التأمينات (حصة المنشأة)", 14.0),
+            ],
+            rows: employees,
+        },
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use payroll::payslips::PayslipFacts;
+
+    use super::*;
+
+    fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
+        PayLine {
+            code: code.into(),
+            kind,
+            amount,
+            quantity: None,
+            unit: None,
+            rate_bp: None,
+        }
+    }
+
+    fn payslip(n: u128, gross: i64, lines: Vec<PayLine>) -> Payslip {
+        let deductions: i64 = lines
+            .iter()
+            .filter(|l| l.kind == LineKind::Deduction)
+            .map(|l| l.amount)
+            .sum();
+        Payslip {
+            id: Uuid::from_u128(n + 1000),
+            run_id: Uuid::nil(),
+            employee_id: Uuid::from_u128(n),
+            employee_code: format!("E{n}"),
+            gosi_regime: None,
+            days_in_period: 31,
+            employed_days: 31,
+            gross_amount: Money::from_halalas(gross),
+            deduction_amount: Money::from_halalas(deductions),
+            net_amount: Money::from_halalas(gross - deductions),
+            employer_contribution: Money::from_halalas(0),
+            lines,
+            facts: PayslipFacts {
+                absent_days: 0,
+                late_minutes: 0,
+                unpaid_leave_days: 0,
+                overtime_minutes: 0,
+                attendance_computed_to: None,
+                carried_forward: vec![],
+            },
+            warnings: vec![],
+        }
+    }
+
+    #[test]
+    fn totals_and_components_stay_in_halalas() {
+        let slips = [
+            payslip(
+                1,
+                1_000_000,
+                vec![
+                    line("BASIC", LineKind::Earning, 800_000),
+                    line("HOUSING", LineKind::Earning, 200_000),
+                    line(GOSI_EMPLOYEE, LineKind::Deduction, 97_500),
+                    line(GOSI_EMPLOYER, LineKind::Employer, 117_500),
+                ],
+            ),
+            payslip(
+                2,
+                500_001,
+                vec![
+                    line("BASIC", LineKind::Earning, 500_001),
+                    line(GOSI_EMPLOYER, LineKind::Employer, 10_000),
+                ],
+            ),
+        ];
+        let totals = amounts(slips.iter());
+        assert_eq!(totals.employee_count, 2);
+        assert_eq!(totals.gross.halalas(), 1_500_001);
+        assert_eq!(totals.deductions.halalas(), 97_500);
+        assert_eq!(totals.net.halalas(), 1_402_501);
+        assert_eq!(totals.gosi_employee.halalas(), 97_500);
+        assert_eq!(totals.gosi_employer.halalas(), 127_500);
+        let by = components(slips.iter());
+        assert_eq!(by[0].code, "BASIC");
+        assert_eq!(by[0].amount.halalas(), 1_300_001);
+        assert_eq!(by[0].employee_count, 2);
+        assert!(by.iter().any(|c| c.code == GOSI_EMPLOYER
+            && c.kind == LineKind::Employer
+            && c.employee_count == 2));
+    }
+}

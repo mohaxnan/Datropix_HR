@@ -4,13 +4,13 @@ Date:        2026-12-12
 Time Filed:  23:59
 Phase:       Phase 4 — Proactive alerts engine
 Tasks:       T-0130 (REVIEW)
-Short Title: In-app notifications + proactive alerts (crate `alerts`, migration 0027, daily scan)
+Short Title: In-app notifications + proactive alerts (crate `alerts`, migration 0028, daily scan)
 
 ## What Was Done
 Goal: per-user in-app notifications (no stored text) fed by events and by a daily per-tenant scan at company lead days.
 - Contract first (pushed early for claude-web): `/v1/me/notifications`, `/unread-count`, `/{id}/read`, `/read-all`,
   `/v1/alerts/settings` GET/PUT; tag `alerts`; SettingGroup + ALERTS; client regenerated.
-- New layer-2 crate `alerts` (notify / recipients / inbox / settings), migration 0027 `notifications`, permissions
+- New layer-2 crate `alerts` (notify / recipients / inbox / settings), migration 0028 `notifications`, permissions
   `alerts.hr_alert.receive` (HR) and `alerts.notification.read_own` (every role).
 - Events in the producing transaction: approvals (waiting / approved / rejected), letters ISSUED, payroll LOCKED
   (each payslip), custody assigned, violation decided, IBAN change (HR + the employee, never the value).
@@ -23,7 +23,7 @@ backend/crates/alerts/** (new), approvals/src/{notices.rs (new),engine.rs,reques
 people/src/{directory.rs,employees.rs}, custody/src/assignments.rs, discipline/src/decision.rs, letters/src/decision.rs,
 payroll/src/runs.rs, tenancy/src/settings.rs, today/src/{notify.rs (new),generate.rs,lib.rs}, tests, Cargo files,
 bins/api/{routes.rs,openapi.rs,routes/alerts.rs (new),bin/demo-seed-custody-discipline.rs,tests/permission_matrix.rs},
-migrations/0027 + AREA.md, crates/db/tests/common/mod.rs, tests/isolation/src/registry.rs, restore-drill seed,
+migrations/0028 + AREA.md, crates/db/tests/common/mod.rs, tests/isolation/src/registry.rs, restore-drill seed,
 contracts/openapi.yaml + packages/api-client.
 
 ## Decisions Made
@@ -43,7 +43,7 @@ None.
 - Current state: branch `task/T-0130-notifications-alerts` pushed, PR open; card in tasks/review/. Local gate green
   (fmt, clippy -D warnings, lib tests, contract check, tool tests). DB tests only in CI.
 - Next concrete step: `gh pr checks <n> --watch`; fix any CI DB-test failure on the same branch. Then reviews:
-  claude-qa (fast lane), claude-db sign-off (0027 + db registry), claude-qa isolation registry, claude-devops drill seed.
+  claude-qa (fast lane), claude-db sign-off (0028 + db registry), claude-qa isolation registry, claude-devops drill seed.
 - Run / open first: card `ai-workspace/tasks/review/T-0130_notifications-proactive-alerts.md`;
   `backend/crates/alerts/src/lib.rs`; `backend/crates/today/src/notify.rs`.
 - Traps / gotchas found: own-notification endpoints need a permission every role holds, or the matrix test

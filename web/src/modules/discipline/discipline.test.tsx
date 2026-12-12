@@ -16,6 +16,11 @@ vi.setConfig({ testTimeout: 25_000 });
 const HR_ADMIN = grantedPermissions([PERMISSION.disciplineRead, PERMISSION.disciplineRecord, PERMISSION.disciplineRuleManage]);
 const READER = grantedPermissions([PERMISSION.disciplineRead]);
 
+/** `YYYY-MM-DD` ± days. */
+function shift(civil: string, days: number): string {
+  return new Date(Date.parse(`${civil}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
 function mockApi(extra: RequestHandler[] = []) {
   const people = createPeopleDb({ count: 8 });
   const db: DisciplineDb = createDisciplineDb({ people });
@@ -115,6 +120,69 @@ describe('Record a violation', () => {
     expect(created).toMatchObject({ occurrence: 2, prior_count: 1, deduction_amount: 1_500, status: 'PENDING_APPROVAL' });
     expect(window.location.pathname).toBe(DISCIPLINE_PATHS.violation(created.id));
     expect(window.location.search).toBe('?new=1');
+  });
+
+  it('refuses a discovery date more than 30 days ago on the field, before anything is sent (Art. 69)', async () => {
+    const posted = vi.fn();
+    const { client, db, people } = mockApi([
+      http.post('*/v1/discipline/violations', () => {
+        posted();
+        return undefined;
+      }),
+    ]);
+    const { user } = renderScreen(<ViolationsPage />, { client, permissions: HR_ADMIN });
+    await user.click(await screen.findByRole('button', { name: 'تسجيل مخالفة' }));
+    const dialog = await screen.findByRole('dialog', { name: 'تسجيل مخالفة' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(5));
+    const occurred = within(dialog).getByLabelText(/^تاريخ المخالفة/) as HTMLInputElement;
+    const today = occurred.value;
+    await user.selectOptions(within(dialog).getByLabelText(/^الموظف/), people.employees[0]!.id);
+    await user.selectOptions(within(dialog).getByLabelText(/^المخالفة/), 'late_up_to_15_min');
+    await user.clear(occurred);
+    await user.type(occurred, shift(today, -40));
+    const discovered = within(dialog).getByLabelText(/^تاريخ اكتشافها/) as HTMLInputElement;
+    expect(discovered.min).toBe(shift(today, -30));
+    await user.type(discovered, shift(today, -31));
+    // Shown on the field while typing, not only after saving.
+    expect(await within(dialog).findByText(/مضى أكثر من 30 يومًا على اكتشاف المخالفة/)).toBeInTheDocument();
+    expect(discovered).toHaveAttribute('aria-invalid', 'true');
+    await user.type(within(dialog).getByLabelText(/^محضر التحقيق/), 'تأخر 14 دقيقة.');
+    await user.click(within(dialog).getByRole('button', { name: 'سجّل وأرسل للاعتماد' }));
+    expect(within(dialog).getByText(/المادة 69 من نظام العمل/)).toBeInTheDocument();
+    expect(posted).not.toHaveBeenCalled();
+    expect(db.violations).toHaveLength(3);
+    // Fixed: the message goes away.
+    await user.clear(discovered);
+    await user.type(discovered, shift(today, -30));
+    await waitFor(() => expect(within(dialog).queryByText(/مضى أكثر من 30 يومًا على اكتشاف المخالفة/)).toBeNull());
+  });
+
+  it('shows its own message when the server refuses the discovery date (422 DISCOVERED_OVER_30_DAYS_AGO)', async () => {
+    const { client, people } = mockApi([
+      http.post('*/v1/discipline/violations', () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'VALIDATION_FAILED',
+              message: 'invalid',
+              request_id: null,
+              details: [{ field: 'discovered_on', code: 'DISCOVERED_OVER_30_DAYS_AGO' }],
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    ]);
+    const { user } = renderScreen(<ViolationsPage />, { client, permissions: HR_ADMIN, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Record a violation' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record a violation' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(5));
+    await user.selectOptions(within(dialog).getByLabelText(/^Employee/), people.employees[0]!.id);
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: /^Violation/ }), 'late_up_to_15_min');
+    await user.type(within(dialog).getByLabelText(/^Investigation record/), 'Late 14 minutes.');
+    await user.click(within(dialog).getByRole('button', { name: /Record and send/ }));
+    expect(await within(dialog).findByText(/More than 30 days have passed since the violation was discovered, so no penalty/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Discovered on/)).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('warns that a dismissal needs the end-of-service step', async () => {

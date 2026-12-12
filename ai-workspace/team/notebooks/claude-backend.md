@@ -171,6 +171,10 @@
   (`task/T-0052-dockerfiles`: `backend/Dockerfile` targets `api`/`worker`, rust 1.100.1-slim-trixie → distroless
   cc-debian13:nonroot by digest, UID 65532, api 52.9 MB / worker 45.3 MB; check in `backend/DOCKER.md`).
   Clean run clone → /health 200 = 5 m 16 s (warm registry). Worktree: `C:\dev\Datropix_HR\.claude\worktrees\backend-t0052`.
+- 2026-12-12 T-0129 (branch task/T-0129-reports-export, worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0129):
+  new layer-4 crate `reports` (8 reports JSON + xlsx via rust_xlsxwriter 0.105, `xlsx.rs` = only workbook writer),
+  `reporting.rs` read modules in people/leave/payroll/loans/eos/discipline, `/v1/reports/*` (17 ops), migration 0028
+  (permission catalog only). Scope = intersection of report grant and module read grant (payroll/eos/loans/discipline).
 - Known problems / open points: the binary was never run by hand (curl not allowed); the SIGTERM path is untested on Windows
   (QA suggests a CI smoke step in T-0013).
 
@@ -260,6 +264,15 @@
   plain `sed -i <file>` with absolute paths, `cargo … --manifest-path`, `npm --prefix` and `git -C` work. The default
   target dir is `<worktree>/backend/target` — private already; delete it at the end (disk is small).
 - Removing the only use of a fn parameter → `-D unused-variables` fails clippy; grep the callers first.
+- T-0129: worktrees live in C:\dev\Datropix_HR\.claude\worktrees\<name> (Datropix_HR-wt is blocked). Use
+  `cargo … --manifest-path <wt>/backend/Cargo.toml --target-dir <wt>/target -j 4` (no `export`, no `cd &&`).
+  An api-binary build takes > 20 min while another session builds: run it in the background.
+- `git -C <wt> …` works; `cd <wt> && git …` and `sed -i` need approval — use Edit instead.
+- db crate test `versions_are_a_gapless_sequence_from_one`: a reserved migration number above a missing one fails CI
+  until the lower number merges.
+- In a crate that has a local module named like a dependency (reports::payroll), use `::payroll::X` at the root.
+- Matrix test `callers_without_a_usable_membership_are_refused_everywhere`: every endpoint must 403 a member without
+  roles — even a "catalog" endpoint (deny when empty).
 - The Bash permission layer treats git revision args (`main`, `HEAD`) after `-C` as paths and refuses `git diff A B`. Avoid them.
 - Env-var prefixes (`X=1 cargo …`, `env X=…`, PowerShell `$env:`) are refused. Either run my test Postgres on the harness
   DEFAULT port 127.0.0.1:55432 (only if no other Datropix container uses it) or `cargo --config env.TEST_DATABASE_ADMIN_URL=…`.
@@ -458,7 +471,7 @@
 
 ## 6i. T-0130 Notifications + proactive alerts (2026-12-12, orch)
 - Branch `task/T-0130-notifications-alerts`, worktree `C:\dev\Datropix_HR\.claude\worktrees\t0130` (the `-wt` path is
-  blocked for my session). Migration 0027 (number reserved by orch). New layer-2 crate `alerts`:
+  blocked for my session). Migration 0028 (reserved 0027, renumbered after #332 took 0027). New layer-2 crate `alerts`:
   `notify(tx, &Notice, recipients)` (idempotent via `UNIQUE (tenant, recipient, dedupe_key)`, skips inactive /
   foreign members, drops a notice whose params are not codes), `recipients::Holders` (via new
   `access::permission_holders`), `inbox` (own rows only, gate `alerts.notification.read_own`), `settings`
@@ -474,7 +487,7 @@
   A full api build exceeds the 10-min background default: give it a long `timeout`.
 
 ## 7. Next steps (ordered)
-- T-0130 in REVIEW (claude-qa fast lane; claude-db sign-off on 0027 + db registry; claude-qa isolation registry;
+- T-0130 in REVIEW (claude-qa fast lane; claude-db sign-off on 0028 + db registry; claude-qa isolation registry;
   devops on drill seed). First thing next session: CI DB-test result of the PR (alerts, today notify, approvals,
   custody tests were compiled only locally — Docker down).
 - T-0125 in REVIEW (claude-qa fast lane; claude-db sign-off on 0023). First thing next session: CI DB-test result of
@@ -535,7 +548,16 @@
   alphabetically, multi-line descriptions joined with "\n *     ") and let CI's contract job check it.
 - Open (T-0116): t131-1 (LEGAL written notice), t131-2 (manager / HR-self reads of notes).
 
+## 7d. 2026-12-12 — PR #339 (T-0132 demo, claude-devops) backend area sign-off: APPROVE @4e9001ec
+- Code reading only (low-memory machine). Roles from `sync_system_roles(PERMISSION_REGISTRY)` + payroll module codes;
+  payroll-lock seed goes through `payroll::runs` + `approvals::requests::decide`, worker applies; `api::demo` not
+  referenced by routes/main/worker; `tests/demo_seed.rs` reads the whole catalog as migrator → fails on any uncovered code.
+- Condition: `rust` CI job was pending at review time. Hardening: b339-1…3 in T-0116.
+- Lesson: a sign-off reply says the head SHA AND the CI state at review time (pending ≠ green).
+
 ## 8. Messages from orch
+- 2026-12-12 — fast-lane backend area sign-off on PR #339 (T-0132), verdict comment with head SHA, records in one
+  ai-workspace-only PR, do not merge.
 - 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),
   PDF with Typst on approval, stored as bytes, verification code + QR, public verify endpoint; one PR, test once, push
 - 2026-12-12 — CUSTODY + DISCIPLINE (new card T-0124): asset catalog, assign with condition + signed

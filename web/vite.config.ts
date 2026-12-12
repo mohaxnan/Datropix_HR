@@ -19,6 +19,21 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // T-0134: React (react-dom = ~45 % of the start-up JS) gets its own file. It changes only on a
+        // dependency bump, so browsers keep it cached across deploys. The entry imports it statically → Vite
+        // emits <link rel="modulepreload"> for it in index.html: fetched in parallel with the entry, never
+        // later. Only React: a group for libraries that lazy pages also use (i18next, tailwind-merge, cva)
+        // pulled their lazy-only parts into start-up (+12 kB measured), so the rest is left to Rolldown.
+        // Budgets: scripts/check-bundle-budget.js.
+        codeSplitting: {
+          groups: [{ name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }],
+        },
+      },
+    },
+  },
   server: { proxy: apiProxy },
   preview: { proxy: apiProxy },
   test: {

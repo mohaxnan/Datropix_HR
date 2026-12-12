@@ -151,7 +151,7 @@ mod tests {
             format!("DOCUMENT_EXPIRING:{}:2027-01-05.30", id.simple())
         );
         assert_eq!(notice.check(), Ok(()));
-        // The key fits the column CHECK of migration 0027.
+        // The key fits the column CHECK of migration 0028.
         assert!(notice.dedupe_key().len() <= 200);
         assert!(
             Notice::new(NotificationKind::LetterReady, EntityType::HrLetter, id)

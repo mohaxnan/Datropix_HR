@@ -1,0 +1,206 @@
+//! Outstanding loans (card T-0129): every ACTIVE loan and salary advance of the employees in scope,
+//! with what is repaid and still open. Needs `reports.loans.read` AND `loans.loan.read`.
+
+use std::collections::BTreeMap;
+
+use access::Caller;
+use audit::RequestMeta;
+use chrono::Datelike;
+use kernel::{AppError, CivilDate, Money};
+use loans::loans::LoanKind;
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::xlsx::{Cell, Sheet, column};
+use crate::{Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, roster};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanRow {
+    pub employee: ReportEmployee,
+    pub loan_id: Uuid,
+    pub kind: LoanKind,
+    pub principal: Money,
+    pub installment_count: i32,
+    /// Deducted by payroll or settled.
+    pub repaid: Money,
+    pub outstanding: Money,
+    pub open_installments: i32,
+    /// `YYYY-MM` of the next scheduled installment.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub next_due_month: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanKindTotal {
+    pub kind: LoanKind,
+    pub loan_count: i64,
+    pub principal: Money,
+    pub outstanding: Money,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoansReport {
+    /// The state is the current one (today).
+    pub as_of: CivilDate,
+    pub loan_count: i64,
+    /// Employees with at least one active loan.
+    pub employee_count: i64,
+    pub outstanding_total: Money,
+    pub by_kind: Vec<LoanKindTotal>,
+    /// By employee code.
+    pub items: Vec<LoanRow>,
+}
+
+/// Needs `reports.loans.read` and `loans.loan.read`.
+pub async fn get(
+    reports: &Reports,
+    caller: &Caller<'_>,
+    filter: &ReportFilter,
+) -> Result<LoansReport, AppError> {
+    let mut opened = reports.open(caller, ReportCode::Loans).await?;
+    let report = build(&mut opened, filter).await?;
+    opened.tx.commit().await?;
+    Ok(report)
+}
+
+/// [`get`] as an audited Excel workbook.
+pub async fn export(
+    reports: &Reports,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    filter: &ReportFilter,
+) -> Result<ReportFile, AppError> {
+    let mut opened = reports.open(caller, ReportCode::Loans).await?;
+    let report = build(&mut opened, filter).await?;
+    let sheets = sheets(&report);
+    reports
+        .export(opened, caller, meta, ReportCode::Loans, filter, sheets)
+        .await
+}
+
+async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<LoansReport, AppError> {
+    let today = opened.today;
+    // Former employees can still owe an ACTIVE loan: everyone hired by today.
+    let since = chrono::NaiveDate::from_ymd_opt(1900, 1, 1).unwrap_or(today);
+    let employees = roster(opened, filter, since, today).await?;
+    let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
+    let positions = loans::reporting::active_loans(&mut opened.tx, &ids).await?;
+    let people: BTreeMap<Uuid, ReportEmployee> = employees
+        .iter()
+        .map(|e| (e.id, ReportEmployee::from(e)))
+        .collect();
+    let mut items: Vec<LoanRow> = positions
+        .into_iter()
+        .filter_map(|p| {
+            people.get(&p.employee_id).map(|employee| LoanRow {
+                employee: employee.clone(),
+                loan_id: p.loan_id,
+                kind: p.kind,
+                principal: Money::from_halalas(p.principal),
+                installment_count: p.installment_count,
+                repaid: Money::from_halalas(p.repaid),
+                outstanding: Money::from_halalas(p.outstanding),
+                open_installments: p.open_installments,
+                next_due_month: p
+                    .next_due_month
+                    .map(|m| format!("{:04}-{:02}", m.year(), m.month())),
+            })
+        })
+        .collect();
+    items.sort_by(|a, b| a.employee.employee_code.cmp(&b.employee.employee_code));
+    let by_kind = [LoanKind::Loan, LoanKind::Advance]
+        .into_iter()
+        .map(|kind| {
+            let rows: Vec<&LoanRow> = items.iter().filter(|r| r.kind == kind).collect();
+            LoanKindTotal {
+                kind,
+                loan_count: count(rows.len()),
+                principal: Money::from_halalas(rows.iter().map(|r| r.principal.halalas()).sum()),
+                outstanding: Money::from_halalas(
+                    rows.iter().map(|r| r.outstanding.halalas()).sum(),
+                ),
+            }
+        })
+        .collect();
+    let mut borrowers: Vec<Uuid> = items.iter().map(|r| r.employee.id).collect();
+    borrowers.sort_unstable();
+    borrowers.dedup();
+    Ok(LoansReport {
+        as_of: CivilDate::from_naive(today),
+        loan_count: count(items.len()),
+        employee_count: count(borrowers.len()),
+        outstanding_total: Money::from_halalas(items.iter().map(|r| r.outstanding.halalas()).sum()),
+        by_kind,
+        items,
+    })
+}
+
+fn kind_label(kind: LoanKind) -> &'static str {
+    match kind {
+        LoanKind::Loan => "قرض",
+        LoanKind::Advance => "سلفة راتب",
+    }
+}
+
+fn sheets(report: &LoansReport) -> Vec<Sheet> {
+    let rows = report
+        .items
+        .iter()
+        .map(|item| {
+            let mut row = item.employee.cells().to_vec();
+            row.extend([
+                Cell::text(kind_label(item.kind)),
+                Cell::Money(item.principal.halalas()),
+                Cell::Int(i64::from(item.installment_count)),
+                Cell::Money(item.repaid.halalas()),
+                Cell::Money(item.outstanding.halalas()),
+                Cell::Int(i64::from(item.open_installments)),
+                Cell::opt_text(item.next_due_month.as_deref()),
+            ]);
+            row
+        })
+        .collect();
+    let totals = report
+        .by_kind
+        .iter()
+        .map(|t| {
+            vec![
+                Cell::text(kind_label(t.kind)),
+                Cell::Int(t.loan_count),
+                Cell::Money(t.principal.halalas()),
+                Cell::Money(t.outstanding.halalas()),
+            ]
+        })
+        .collect();
+    vec![
+        Sheet {
+            name: "القروض القائمة",
+            columns: vec![
+                column("الرقم الوظيفي", 12.0),
+                column("الاسم", 30.0),
+                column("القسم", 20.0),
+                column("النوع", 12.0),
+                column("أصل المبلغ", 14.0),
+                column("عدد الأقساط", 10.0),
+                column("المسدد", 14.0),
+                column("المتبقي", 14.0),
+                column("الأقساط المتبقية", 10.0),
+                column("القسط القادم", 10.0),
+            ],
+            rows,
+        },
+        Sheet {
+            name: "حسب النوع",
+            columns: vec![
+                column("النوع", 14.0),
+                column("العدد", 10.0),
+                column("أصل المبلغ", 14.0),
+                column("المتبقي", 14.0),
+            ],
+            rows: totals,
+        },
+    ]
+}

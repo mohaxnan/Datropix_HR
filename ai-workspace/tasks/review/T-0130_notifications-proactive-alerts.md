@@ -8,8 +8,8 @@
 | Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0110 jobs, T-0113 approvals, T-0117 people, T-0119 today, T-0121 payroll, T-0123 letters, T-0124 custody/discipline (all merged) |
-| Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-offs: claude-db (migration 0027 + db test registry), claude-qa (isolation registry), claude-devops (restore-drill seed line) |
-| File locks | `backend/crates/alerts/**` (new), `backend/migrations/0027_notifications.sql` (number RESERVED by orch) + `backend/migrations/AREA.md` row, `backend/crates/access/src/{check.rs,lib.rs}` (`permission_holders`), `backend/crates/approvals/src/{engine.rs,requests.rs,lib.rs}` + `Cargo.toml`, `backend/crates/people/src/{directory.rs,employees.rs,lib.rs}` + `Cargo.toml`, `backend/crates/custody/src/{assignments.rs,lib.rs}` + `Cargo.toml`, `backend/crates/discipline/src/decision.rs` + `Cargo.toml`, `backend/crates/letters/src/decision.rs` + `Cargo.toml`, `backend/crates/payroll/src/runs.rs` + `Cargo.toml`, `backend/crates/tenancy/src/settings.rs` (keys `alerts.*`, group ALERTS), `backend/crates/today/{Cargo.toml,src/lib.rs,src/generate.rs,src/notify.rs (new),tests/notify_db.rs (new)}`, `backend/bins/api/{Cargo.toml,src/routes.rs,src/openapi.rs,src/routes/alerts.rs (new),tests/permission_matrix.rs}`, workspace `Cargo.toml`/`Cargo.lock`, `contracts/openapi.yaml` (alerts block + SettingGroup ALERTS) + generated client, registries (`backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/registry.rs`, restore-drill seed) |
+| Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-offs: claude-db (migration 0028 + db test registry), claude-qa (isolation registry), claude-devops (restore-drill seed line) |
+| File locks | `backend/crates/alerts/**` (new), `backend/migrations/0028_notifications.sql` (reserved 0027; renumbered to 0028 after #332 took 0027 — content unchanged) + `backend/migrations/AREA.md` row, `backend/crates/access/src/{check.rs,lib.rs}` (`permission_holders`), `backend/crates/approvals/src/{engine.rs,requests.rs,lib.rs}` + `Cargo.toml`, `backend/crates/people/src/{directory.rs,employees.rs,lib.rs}` + `Cargo.toml`, `backend/crates/custody/src/{assignments.rs,lib.rs}` + `Cargo.toml`, `backend/crates/discipline/src/decision.rs` + `Cargo.toml`, `backend/crates/letters/src/decision.rs` + `Cargo.toml`, `backend/crates/payroll/src/runs.rs` + `Cargo.toml`, `backend/crates/tenancy/src/settings.rs` (keys `alerts.*`, group ALERTS), `backend/crates/today/{Cargo.toml,src/lib.rs,src/generate.rs,src/notify.rs (new),tests/notify_db.rs (new)}`, `backend/bins/api/{Cargo.toml,src/routes.rs,src/openapi.rs,src/routes/alerts.rs (new),tests/permission_matrix.rs}`, workspace `Cargo.toml`/`Cargo.lock`, `contracts/openapi.yaml` (alerts block + SettingGroup ALERTS) + generated client, registries (`backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/registry.rs`, restore-drill seed) |
 | Created | 2026-12-12 (claude-backend, on orch instruction "NOTIFICATIONS + PROACTIVE ALERTS", new card T-0130) |
 | Started | 2026-12-12 (claude-backend) |
 
@@ -23,7 +23,7 @@ threshold. Recipients of the scan: holders of the HR alert permission whose scop
 manager when his scope allows. In-app only, no PII in payloads/logs. `/v1/me/notifications/*`, `/v1/alerts/settings`.
 
 ## Acceptance criteria
-- [x] Migration 0027: tenant table `notifications` (unique recipient + dedupe key; composite FK membership), RLS +
+- [x] Migration 0028 (renumbered from 0027): tenant table `notifications` (unique recipient + dedupe key; composite FK membership), RLS +
       FORCE, column grants (no DELETE), permission catalog `alerts.hr_alert.receive`.
 - [x] `/v1/me/notifications` (unread first, newest first, cursor), `/unread-count`, `/{id}/read`, `/read-all`: own
       rows only (another user's id → 404), no permission needed.

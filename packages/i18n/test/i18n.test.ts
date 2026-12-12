@@ -21,6 +21,7 @@ import { leaveResources } from '../src/leave.ts';
 import { loansResources } from '../src/loans.ts';
 import { payrollResources } from '../src/payroll.ts';
 import { peopleResources } from '../src/people.ts';
+import { reportsResources } from '../src/reports.ts';
 import { timeResources } from '../src/time.ts';
 import { todayResources } from '../src/today.ts';
 
@@ -84,6 +85,7 @@ describe('resources', () => {
     letters: lettersResources,
     me: meResources,
     notifications: notificationsResources,
+    reports: reportsResources,
   } as const;
 
   // Product/language names, and pure templates whose words come from other (Arabic) strings.
@@ -93,6 +95,7 @@ describe('resources', () => {
     'common:language.en',
     'admin:audit.detail.title',
     'admin:settings.value.digits.WESTERN',
+    'reports:chart.row',
   ]);
 
   it.each(Object.keys(lazy) as Array<keyof typeof lazy>)(

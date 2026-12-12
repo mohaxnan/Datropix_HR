@@ -2,6 +2,7 @@ import { cva } from 'class-variance-authority';
 import {
   BriefcaseIcon,
   CalendarCheckIcon,
+  ChartColumnIcon,
   ClipboardListIcon,
   ClockIcon,
   FingerprintIcon,
@@ -144,6 +145,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/eos/settlements', labelKey: 'nav.payroll.eos', icon: CalculatorIcon },
     ],
   },
+  { items: [{ href: '/reports', labelKey: 'nav.reports', icon: ChartColumnIcon }] },
   {
     labelKey: 'nav.admin.group',
     items: [

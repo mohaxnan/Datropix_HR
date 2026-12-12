@@ -41,7 +41,7 @@ pub const HR_ALERT_RECEIVE: Permission = Permission::new("alerts.hr_alert.receiv
 pub const NOTIFICATION_READ_OWN: Permission = Permission::new("alerts.notification.read_own");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0027.
+/// descriptions equal the catalog rows of migration 0028.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: HR_ALERT_RECEIVE,

@@ -1,0 +1,226 @@
+//! Leave balances and usage (card T-0129): per employee and leave type with a balance (annual,
+//! sick), the balance on the as-of date exactly as `GET /v1/leave/balances` computes it, and the
+//! days of approved requests that START in the period (decision D5 of the card).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use access::Caller;
+use audit::RequestMeta;
+use chrono::{Datelike, NaiveDate};
+use kernel::{AppError, CivilDate};
+use leave::law::BalanceRule;
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::xlsx::{Cell, Sheet, column};
+use crate::{
+    Opened, ReportCode, ReportEmployee, ReportFile, ReportFilter, Reports, count, range, roster,
+};
+
+pub const MAX_DAYS: i64 = 366;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LeaveRow {
+    pub employee: ReportEmployee,
+    pub leave_type_code: String,
+    pub leave_type_name_ar: String,
+    pub leave_type_name_en: String,
+    pub balance_rule: BalanceRule,
+    /// Hundredths of a day, as in the balance API.
+    pub entitled_x100: i64,
+    pub adjustment_x100: i64,
+    pub used_x100: i64,
+    pub pending_x100: i64,
+    pub forfeited_x100: i64,
+    pub available_x100: i64,
+    /// Days of APPROVED requests of this type that start in the period.
+    pub taken_in_period_days: i64,
+}
+
+/// Per leave type: the sums over the employees.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LeaveTypeTotal {
+    pub leave_type_code: String,
+    pub name_ar: String,
+    pub name_en: String,
+    pub employee_count: i64,
+    pub available_x100: i64,
+    pub taken_in_period_days: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LeaveReport {
+    /// The balances are on this day.
+    pub as_of: CivilDate,
+    /// The usage period.
+    pub from: CivilDate,
+    pub to: CivilDate,
+    /// By employee code, then leave type code.
+    pub items: Vec<LeaveRow>,
+    pub by_type: Vec<LeaveTypeTotal>,
+}
+
+/// Needs `reports.leave.read`. `as_of` defaults to today; the usage period to 1 January of the
+/// as-of year up to `as_of` (at most 366 days).
+pub async fn get(
+    reports: &Reports,
+    caller: &Caller<'_>,
+    filter: &ReportFilter,
+) -> Result<LeaveReport, AppError> {
+    let mut opened = reports.open(caller, ReportCode::Leave).await?;
+    let report = build(&mut opened, filter).await?;
+    opened.tx.commit().await?;
+    Ok(report)
+}
+
+/// [`get`] as an audited Excel workbook.
+pub async fn export(
+    reports: &Reports,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    filter: &ReportFilter,
+) -> Result<ReportFile, AppError> {
+    let mut opened = reports.open(caller, ReportCode::Leave).await?;
+    let report = build(&mut opened, filter).await?;
+    let sheets = sheets(&report);
+    reports
+        .export(opened, caller, meta, ReportCode::Leave, filter, sheets)
+        .await
+}
+
+async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<LeaveReport, AppError> {
+    let as_of = filter.as_of.map_or(opened.today, |d| d.as_naive());
+    let year_start = NaiveDate::from_ymd_opt(as_of.year(), 1, 1).unwrap_or(as_of);
+    let (from, to) = range(filter, (year_start, as_of), MAX_DAYS)?;
+    let (lo, hi) = (from.min(as_of), to.max(as_of));
+    let employees = roster(opened, filter, lo, hi).await?;
+    let ids: BTreeSet<Uuid> = employees.iter().map(|e| e.id).collect();
+    let facts: Vec<_> = people::directory::employees_employed_between(&mut opened.tx, lo, hi)
+        .await?
+        .into_iter()
+        .filter(|e| ids.contains(&e.id))
+        .collect();
+    let (types, balances) = leave::reporting::balances(&mut opened.tx, &facts, as_of).await?;
+    let id_list: Vec<Uuid> = ids.iter().copied().collect();
+    let taken =
+        leave::reporting::approved_days_starting(&mut opened.tx, &id_list, from, to).await?;
+    let names: BTreeMap<&str, (&str, &str)> = types
+        .iter()
+        .map(|t| (t.code.as_str(), (t.name_ar.as_str(), t.name_en.as_str())))
+        .collect();
+    let mut items = Vec::new();
+    for employee in &employees {
+        for balance in balances.get(&employee.id).into_iter().flatten() {
+            let (name_ar, name_en) = names
+                .get(balance.leave_type_code.as_str())
+                .copied()
+                .unwrap_or_default();
+            items.push(LeaveRow {
+                employee: ReportEmployee::from(employee),
+                leave_type_code: balance.leave_type_code.clone(),
+                leave_type_name_ar: name_ar.to_owned(),
+                leave_type_name_en: name_en.to_owned(),
+                balance_rule: balance.balance_rule,
+                entitled_x100: balance.entitled_x100,
+                adjustment_x100: balance.adjustment_x100,
+                used_x100: balance.used_x100,
+                pending_x100: balance.pending_x100,
+                forfeited_x100: balance.forfeited_x100,
+                available_x100: balance.available_x100,
+                taken_in_period_days: taken
+                    .get(&(employee.id, balance.leave_type_code.clone()))
+                    .copied()
+                    .unwrap_or(0),
+            });
+        }
+    }
+    let by_type = types
+        .iter()
+        .map(|t| {
+            let rows: Vec<&LeaveRow> = items
+                .iter()
+                .filter(|row| row.leave_type_code == t.code)
+                .collect();
+            LeaveTypeTotal {
+                leave_type_code: t.code.clone(),
+                name_ar: t.name_ar.clone(),
+                name_en: t.name_en.clone(),
+                employee_count: count(rows.len()),
+                available_x100: rows.iter().map(|r| r.available_x100).sum(),
+                taken_in_period_days: rows.iter().map(|r| r.taken_in_period_days).sum(),
+            }
+        })
+        .collect();
+    Ok(LeaveReport {
+        as_of: CivilDate::from_naive(as_of),
+        from: CivilDate::from_naive(from),
+        to: CivilDate::from_naive(to),
+        items,
+        by_type,
+    })
+}
+
+fn sheets(report: &LeaveReport) -> Vec<Sheet> {
+    let rows = report
+        .items
+        .iter()
+        .map(|item| {
+            let mut row = item.employee.cells().to_vec();
+            row.extend([
+                Cell::text(&item.leave_type_name_ar),
+                Cell::Hundredths(item.entitled_x100),
+                Cell::Hundredths(item.adjustment_x100),
+                Cell::Hundredths(item.used_x100),
+                Cell::Hundredths(item.pending_x100),
+                Cell::Hundredths(item.forfeited_x100),
+                Cell::Hundredths(item.available_x100),
+                Cell::Int(item.taken_in_period_days),
+            ]);
+            row
+        })
+        .collect();
+    let totals = report
+        .by_type
+        .iter()
+        .map(|t| {
+            vec![
+                Cell::text(&t.name_ar),
+                Cell::Int(t.employee_count),
+                Cell::Hundredths(t.available_x100),
+                Cell::Int(t.taken_in_period_days),
+            ]
+        })
+        .collect();
+    vec![
+        Sheet {
+            name: "أرصدة الإجازات",
+            columns: vec![
+                column("الرقم الوظيفي", 12.0),
+                column("الاسم", 30.0),
+                column("القسم", 20.0),
+                column("نوع الإجازة", 18.0),
+                column("المستحق", 10.0),
+                column("التعديلات", 10.0),
+                column("المستخدم", 10.0),
+                column("قيد الاعتماد", 10.0),
+                column("الساقط", 10.0),
+                column("المتاح", 10.0),
+                column("المأخوذ في الفترة (أيام)", 14.0),
+            ],
+            rows,
+        },
+        Sheet {
+            name: "حسب النوع",
+            columns: vec![
+                column("نوع الإجازة", 20.0),
+                column("عدد الموظفين", 12.0),
+                column("إجمالي المتاح", 12.0),
+                column("المأخوذ في الفترة (أيام)", 14.0),
+            ],
+            rows: totals,
+        },
+    ]
+}

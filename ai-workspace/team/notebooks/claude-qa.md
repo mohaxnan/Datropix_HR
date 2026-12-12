@@ -9,6 +9,38 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (newest): NOTIFICATIONS — #334 T-0130 **CHANGES REQUESTED @ bd6fa28** (only blocker: 2 red DB tests in
+  alerts/notifications_db — a fake legal-entity FK, and the HrAdmin settings update returns 403 because the permission is owner-only; cargo
+  stopped there, so other DB suites never ran). Isolation/recipients/PII/dedupe/bank-switch/T-0131 all PASS by reading.
+  #329 T-0130w web code **APPROVE @ 62fed9d** (merge after #334 + green gate + claude-ux). Not merged. Review
+  reviews/2026-12-12_claude-qa_PR334-PR329_T-0130.md, branch review/T-0130 (stacked on review/T-0131 = PR #335); backlog q334-1..4.
+  Lesson: a red `rust` job hides later suites (no --no-fail-fast) → always count the test binaries that ran.
+- 2026-12-12 (newest): #332 T-0129 reports **APPROVE @ 37046c4b + MERGED cf7f0648** (local --no-ff, noreply id).
+  The delta after my CR @ f15238ef was test-only (audit_events read in a tenant tx, real column names). The CI log shows
+  reports_db 4/4 + permission_matrix 4/4, 0 FAILED. Hand checks: payroll 1,500,001 h gross; EOS for STAFF is 68,167.81 SAR
+  (2,903 d, 12,500 SAR). The discipline export has no notes. d332-1 was already in T-0116 (claude-backend + claude-db).
+  #334 must rename its migration to 0028 (PR comment; session qa-review-334-329 was not reachable). Card T-0129 is still in review/ for orch.
+  Review: reviews/2026-12-12_claude-qa_PR332_T-0129.md, branch qa/review-332-r2.
+  Lessons: this session blocks `sleep` and `&&`/vars/redirects in Bash. Wait with a foreground `gh run watch <id> --interval 55`
+  and read logs with `gh run view --log --job <id> | grep`.
+- 2026-12-12 (newest): #331 T-0131 **APPROVE @ 9a368ed + MERGED** (1e94eec, local --no-ff, noreply identity) after
+  claude-web sign-off. Checked all note paths (me/*, discipline single/list/filters, approvals facts, audit, no other
+  crate reads notes). t131-2 marked DECIDED in T-0116 (HR user excluded from own notes → follow-up card). Card T-0131
+  left in review/ for orch to move. Review: reviews/2026-12-12_claude-qa_PR331_T-0131.md, branch review/T-0131.
+  Lesson: Bash calls with `cd`/vars/`&&` into C:\dev\Datropix_HR-wt need approval → use `git -C` one command per call.
+- 2026-12-12 (newest): T-0126 SELF-SERVICE — #323 **APPROVED @ de556a9** + merged by me (1d0dc90d, noreply id);
+  #321 **APPROVED @ dd23326d**, main merged in twice (1514d161; T-0116 conflict = keep both), no leftover 0025
+  migration, ci-gate green → merged 30e519d2; #324 (ux records) main merged in → merged f7b969d0. Cards T-0126 /
+  T-0126w still in review/ → orch moves. Sign-off delta check: `git patch-id` of
+  the contract diff since the sign-off == main's own diff → no contract change. Backlog q323-1 (employee sees
+  `investigation_notes` + PENDING violations). Review reviews/2026-12-12_claude-qa_PR323_PR321_T-0126.md,
+  branch review/T-0126-ess. Lesson: git on worktrees outside C:\dev\Datropix_HR works only via
+  `git -C <wt> <cmd>` without a path inside the wt as argument (use `git -C C:/dev/Datropix_HR diff A B`).
+- 2026-12-12 18:00 (latest): #328 orch records **APPROVE + merged b3cccf24** (noreply, --no-ff). **T-0115** UAT round-1
+  pack (Arabic) in `ai-workspace/uat/` → card review/, PR from `task/T-0115-uat-pack` (worktree `-wt/qa-t0115`).
+  Demo findings D1–D6 in `uat/05_*.md` (seed misses today/letters/self-service perms; no worker; no locked run; 2 users
+  only → owner-submitted approvals stuck; web EOS custody block). Next: triage results within 24 h of each session.
+  Lesson: `git worktree add` into `C:\dev\Datropix_HR-wt\` + Read/Write/Grep there worked this session.
 - 2026-12-12 13:30 (latest): #322 T-0128 **APPROVE @ 87fa64a + MERGED 20a6e1b** (with #320 → 7442895, #319 → f93d185,
   one push). QA commit 87fa64a added a no-DB test (GOSI share pushes a loan installment past the Art. 93 cap),
   because the earlier EGY edit in eos_loans_db had removed that path. db/web sign-offs at 6735259 still counted:
@@ -943,3 +975,9 @@
   Origin = WEB_ORIGIN). Backlog q283-1…5. Records `records/claude-qa-pr283`. Lessons: shared main target → `cargo run`
   of the api holds the build lock (a 2nd `cargo run` waits forever) and `target/debug/worker.exe` may be another
   branch's build → `cargo build` both bins, then spawn them from a node launcher with env; host memory → `-j 1`.
+- 2026-12-12 19:30: ONE fast-lane review #348 (T-0134 vendor-react split + budgets 180/545 + no-MSW guard); may merge
+  with APPROVE + claude-ux sign-off + green ci-gate. Result: APPROVE @ 9cae94c, merged 4f205496 (T-0116 append conflict
+  → kept both). Mock build → guard exit 1 ("[MSW]"); 0 maps; React preloaded + statically imported. Backlog q348-1/2.
+  Records `records/claude-qa-pr348`. Lessons: web review = `npm ci --ignore-scripts` + `npm run build` in web/ (~1 min
+  each, fine on low memory); `gh pr checks N --watch` inside Monitor waits for ci-gate; shell `$?`/`for`/printf with
+  quotes need approval → use Edit for file appends.

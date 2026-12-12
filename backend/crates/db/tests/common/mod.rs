@@ -660,6 +660,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          WHERE d.tenant_id = $1",
         "INSERT INTO today_alert_receipts (tenant_id, alert_id, membership_id, read_at) \
          SELECT $1, id, $3, now() FROM today_alerts WHERE tenant_id = $1",
+        // T-0130: one notification for the owner.
+        "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, dedupe_key) \
+         VALUES ($1, $3, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'seed')",
     ] {
         sqlx::query(statement)
             .bind(tenant)

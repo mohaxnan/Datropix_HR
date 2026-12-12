@@ -2,8 +2,9 @@
 //! the 40 synthetic employees of `people::demo`. Idempotent (nothing is written when the company
 //! already has leave requests).
 //!
-//! - links the two demo users to employees: the admin to the top manager, the demo employee to
-//!   one of his reports (so the default chain shows "direct manager → HR");
+//! - links two demo users to employees: the line manager (the admin when none is given) to the
+//!   top manager, the demo employee to one of his reports (so the default chain shows "direct
+//!   manager → HR");
 //! - an annual-leave opening balance for every employee (0 – 7.5 days, 10 for the demo employee);
 //! - past APPROVED annual and sick leave for some employees (history, `used` updated);
 //! - PENDING requests through the real engine: one by the demo employee for himself, one by the
@@ -33,12 +34,15 @@ pub struct DemoSummary {
     pub pending_requests: usize,
 }
 
-/// Seeds `tenant` (see the module docs). `admin_user` / `employee_user`: the demo users.
+/// Seeds `tenant` (see the module docs). `admin_user` / `employee_user`: the demo users;
+/// `manager_user` (T-0132): the line manager linked to the top manager instead of the admin, so
+/// the admin is not the approver of his own company's first steps.
 pub async fn seed_tenant(
     database: &Database,
     tenant: &TenantContext,
     admin_user: Uuid,
     employee_user: Uuid,
+    manager_user: Option<Uuid>,
 ) -> Result<DemoSummary, AppError> {
     let leave = Leave::new(database.clone(), Arc::new(SystemClock));
     let today = leave.today();
@@ -58,9 +62,13 @@ pub async fn seed_tenant(
     }
     let admin_membership = membership_of(&mut tx, admin_user).await?;
     let employee_membership = membership_of(&mut tx, employee_user).await?;
+    let top_membership = match manager_user {
+        Some(manager) => membership_of(&mut tx, manager).await?,
+        None => admin_membership,
+    };
     let top = employees.iter().find(|e| e.manager_id.is_none());
     let report = top.and_then(|top| employees.iter().find(|e| e.manager_id == Some(top.id)));
-    if let (Some(top), Some(member)) = (top, admin_membership) {
+    if let (Some(top), Some(member)) = (top, top_membership) {
         people::directory::seed_user_link(&mut tx, top.id, member).await?;
     }
     if let (Some(report), Some(member)) = (report, employee_membership) {

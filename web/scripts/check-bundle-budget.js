@@ -1,13 +1,25 @@
-// Fails the build if any JavaScript chunk exceeds the budget (raw, minified bytes).
-// Budget = Vite's own 500 kB warning threshold, so a warning can never ship silently.
-// Remedy when it fails: lazy-load the page or the heavy dependency (see web/README.md).
-import { readdirSync, statSync } from 'node:fs';
+// Build guard for the shipped JavaScript (raw, minified bytes). Fails the build when:
+//  1. any JS chunk exceeds CHUNK_BUDGET_BYTES (Vite's own 500 kB warning threshold, so a warning can never ship);
+//  2. the entry chunk (the app shell, `index-*.js`) exceeds ENTRY_BUDGET_BYTES;
+//  3. the start-up JS (entry + every chunk index.html modulepreloads) exceeds START_UP_BUDGET_BYTES;
+//  4. mock code (MSW) reached the production build.
+// Budgets 2 + 3 = measured size + ~10 % (T-0134, 2026-12-12: entry 161.0 kB, start-up 494.8 kB), so a gain stays.
+// Remedy when it fails: lazy-load the page or the heavy dependency (web/README.md "Bundle budget").
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const CHUNK_BUDGET_BYTES = 500 * 1000;
+export const ENTRY_BUDGET_BYTES = 180 * 1000;
+export const START_UP_BUDGET_BYTES = 545 * 1000;
 
-const assetsDir = resolve(dirname(fileURLToPath(import.meta.url)), '../dist/assets');
+/** Strings only MSW's browser runtime contains; the mock client is `vite --mode mock` only. */
+const MOCK_MARKERS = ['mockServiceWorker', '[MSW]'];
+
+const distDir = resolve(dirname(fileURLToPath(import.meta.url)), '../dist');
+const assetsDir = join(distDir, 'assets');
+const kB = (bytes) => `${(bytes / 1000).toFixed(1)} kB`;
+
 const chunks = readdirSync(assetsDir)
   .filter((name) => name.endsWith('.js'))
   .map((name) => ({ name, bytes: statSync(join(assetsDir, name)).size }))
@@ -18,14 +30,37 @@ if (chunks.length === 0) {
   process.exit(1);
 }
 
-const overBudget = chunks.filter((chunk) => chunk.bytes > CHUNK_BUDGET_BYTES);
-const largest = chunks[0];
-if (overBudget.length > 0) {
-  for (const chunk of overBudget) {
-    console.error(`check-bundle-budget: ${chunk.name} is ${(chunk.bytes / 1000).toFixed(1)} kB > 500 kB budget`);
-  }
+const failures = [];
+for (const chunk of chunks) {
+  if (chunk.bytes > CHUNK_BUDGET_BYTES) failures.push(`${chunk.name} is ${kB(chunk.bytes)} > ${kB(CHUNK_BUDGET_BYTES)} chunk budget`);
+  const code = readFileSync(join(assetsDir, chunk.name), 'utf8');
+  const marker = MOCK_MARKERS.find((text) => code.includes(text));
+  if (marker) failures.push(`${chunk.name} contains mock code ("${marker}") — MSW must never ship`);
+}
+
+// What a first visit downloads before anything renders: the entry <script> + its <link rel="modulepreload">s.
+const html = readFileSync(join(distDir, 'index.html'), 'utf8');
+const entryName = html.match(/<script[^>]+src="\/assets\/([^"]+\.js)"/)?.[1];
+const preloadNames = [...html.matchAll(/<link rel="modulepreload"[^>]+href="\/assets\/([^"]+\.js)"/g)].map((m) => m[1]);
+const entry = chunks.find((chunk) => chunk.name === entryName);
+if (!entry) {
+  console.error(`check-bundle-budget: entry script not found in dist/index.html (${entryName ?? 'none'})`);
+  process.exit(1);
+}
+const startUpBytes = [entry.name, ...preloadNames]
+  .map((name) => chunks.find((chunk) => chunk.name === name)?.bytes ?? 0)
+  .reduce((sum, bytes) => sum + bytes, 0);
+if (entry.bytes > ENTRY_BUDGET_BYTES) failures.push(`entry ${entry.name} is ${kB(entry.bytes)} > ${kB(ENTRY_BUDGET_BYTES)} entry budget`);
+if (startUpBytes > START_UP_BUDGET_BYTES) {
+  failures.push(`start-up JS is ${kB(startUpBytes)} > ${kB(START_UP_BUDGET_BYTES)} (entry + ${preloadNames.join(', ')})`);
+}
+
+if (failures.length > 0) {
+  for (const failure of failures) console.error(`check-bundle-budget: ${failure}`);
   process.exit(1);
 }
 console.log(
-  `check-bundle-budget: ${chunks.length} chunk(s), largest ${largest.name} ${(largest.bytes / 1000).toFixed(1)} kB ≤ 500 kB`,
+  `check-bundle-budget: ${chunks.length} chunk(s), largest ${chunks[0].name} ${kB(chunks[0].bytes)} ≤ ${kB(CHUNK_BUDGET_BYTES)}; ` +
+    `entry ${kB(entry.bytes)} ≤ ${kB(ENTRY_BUDGET_BYTES)}; start-up ${kB(startUpBytes)} ≤ ${kB(START_UP_BUDGET_BYTES)} ` +
+    `(${preloadNames.length} preloaded); no mock code`,
 );

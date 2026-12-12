@@ -95,7 +95,8 @@ function record(db: DisciplineDb, input: ViolationInput): Violation {
     violation_name_ar: kind.name_ar,
     violation_name_en: kind.name_en,
     occurred_on: input.occurred_on,
-    discovered_on: input.discovered_on ?? input.occurred_on,
+    // The server's default is today (contract `ViolationInput.discovered_on`).
+    discovered_on: input.discovered_on ?? db.today,
     investigation_notes: input.investigation_notes,
     occurrence: proposal.occurrence,
     prior_count: proposal.prior_count,

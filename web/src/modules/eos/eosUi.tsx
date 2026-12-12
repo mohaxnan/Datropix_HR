@@ -4,6 +4,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { Badge } from '@/modules/approvals/approvalsUi';
 import { formatDaysX100 } from '@/modules/leave/leaveModel';
+import { useCustodyTranslation } from '@/modules/custody/useCustodyTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { articleOf, formatYears, fractionKey, rateBp, yearsX1000 } from './eosModel';
 import type { Settlement, SettlementStatus } from './eosTypes';
@@ -79,6 +80,9 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const periods = s.lines.filter((line) => PERIOD_CODES.includes(line.code));
   const share = fractionKey(s.award_fraction);
   const negative = s.net_amount < 0;
+  const custody = useCustodyTranslation();
+  const charged = s.custody.filter((item) => item.charge !== null);
+  const waivedCount = s.custody.length - charged.length;
 
   return (
     <div className="flex flex-col gap-6 text-sm">
@@ -156,6 +160,26 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
             <Row label={t('breakdown.loansInPayroll')}>
               <Money halalas={s.loans_in_payroll} />
             </Row>
+          ) : null}
+          {s.custody_deduction > 0 ? (
+            <Row label={t('breakdown.custody')}>
+              <Money halalas={s.custody_deduction} negative />
+            </Row>
+          ) : null}
+          {charged.map((item) => (
+            <Row
+              key={item.assignment_id}
+              label={
+                <span className="ps-4">
+                  {custody.t(`category.${item.category}`, { defaultValue: item.category })} <bdi dir="ltr" className="font-mono">{item.asset_code}</bdi>
+                </span>
+              }
+            >
+              <Money halalas={item.charge ?? 0} negative />
+            </Row>
+          ))}
+          {waivedCount > 0 && s.custody_override_reason ? (
+            <Row label={t('breakdown.custodyWaived', { n: waivedCount })}>{t('breakdown.custodyWaivedValue')}</Row>
           ) : null}
         </dl>
       </section>

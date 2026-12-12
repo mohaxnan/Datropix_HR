@@ -300,7 +300,7 @@ FROM identity_documents WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO today_alert_receipts (tenant_id, alert_id, membership_id, read_at)
 SELECT a.tenant_id, a.id, m.id, now()
 FROM today_alerts AS a JOIN user_memberships AS m ON m.tenant_id = a.tenant_id WHERE a.tenant_id = :'tenant'::uuid;
--- T-0130 notifications (migration 0027): a DOCUMENT_EXPIRING notification per document for every member.
+-- T-0130 notifications (migration 0028): a DOCUMENT_EXPIRING notification per document for every member.
 INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, employee_id, params,
                            dedupe_key)
 SELECT d.tenant_id, m.id, 'DOCUMENT_EXPIRING', 'IDENTITY_DOCUMENT', d.id, d.employee_id,
