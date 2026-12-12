@@ -1,4 +1,4 @@
--- 0025 — T-0126: employee self-service (/v1/me/*).
+-- 0026 — T-0126: employee self-service (/v1/me/*).
 --
 -- Catalog rows only (global, no runtime grant): the permission codes the payroll and selfservice crates check.
 -- No table, no grant, no function: the self-service endpoints read through the existing module tables with the

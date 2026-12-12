@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{Months, NaiveDate};
+use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -289,7 +289,7 @@ pub async fn list_own(
     };
     let (after_start, after_id) = after.unzip();
     let rows = sqlx::query(
-        "SELECT p.id, p.run_id, r.month, r.period_start, r.period_end, p.gross_amount, \
+        "SELECT p.id, p.run_id, r.period_start, r.period_end, p.gross_amount, \
                 p.deduction_amount, p.net_amount, r.locked_at \
          FROM payroll_payslips p \
          JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
@@ -344,7 +344,9 @@ fn to_my_item(row: &sqlx::postgres::PgRow) -> Result<MyPayslipItem, sqlx::Error>
     Ok(MyPayslipItem {
         payslip_id: row.try_get("id")?,
         run_id: row.try_get("run_id")?,
-        month: row.try_get("month")?,
+        // payroll_runs has no month column: the month is derived from the period start, as in
+        // runs::to_run.
+        month: format!("{:04}-{:02}", start.year(), start.month()),
         period_start: CivilDate::from_naive(start),
         period_end: CivilDate::from_naive(end),
         gross_amount: Money::from_halalas(row.try_get("gross_amount")?),

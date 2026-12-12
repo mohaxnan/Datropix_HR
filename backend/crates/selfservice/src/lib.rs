@@ -37,7 +37,7 @@ use uuid::Uuid;
 pub const SUMMARY_READ: Permission = Permission::new("selfservice.summary.read");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0025.
+/// descriptions equal the catalog rows of migration 0026.
 pub const PERMISSIONS: &[PermissionDef] = &[PermissionDef {
     permission: SUMMARY_READ,
     description: "View one's own employee home summary",

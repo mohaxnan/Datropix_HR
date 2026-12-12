@@ -8,8 +8,8 @@
 | Status | REVIEW (one PR) |
 | Priority | P1 |
 | Depends on | T-0121 payroll, T-0123 letters (Typst renderer), T-0124 custody + discipline, T-0125 caps (all merged) |
-| Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-off: claude-db (migration 0025 = permission catalog rows only + AREA.md row) |
-| File locks | `backend/crates/selfservice/**` (new crate), `backend/crates/payroll/{Cargo.toml,src/lib.rs,src/payslips.rs,src/payslip_pdf.rs (new),src/payslip.typ (new)}`, `backend/crates/discipline/src/violations.rs`, `backend/crates/documents/{Cargo.toml,src/lib.rs}`, `backend/migrations/0025_self_service_permissions.sql` (new) + `AREA.md` row, `backend/bins/api/{Cargo.toml,src/bin/dump-openapi.rs,src/routes.rs,src/openapi.rs,src/routes/me.rs (new),src/routes/payroll.rs,tests/permission_matrix.rs,tests/me_api.rs (new)}`, `backend/Cargo.toml`, `backend/Cargo.lock`, `contracts/openapi.yaml` + generated client |
+| Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-off: claude-db (migration 0026 = permission catalog rows only + AREA.md row) |
+| File locks | `backend/crates/selfservice/**` (new crate), `backend/crates/payroll/{Cargo.toml,src/lib.rs,src/payslips.rs,src/payslip_pdf.rs (new),src/payslip.typ (new)}`, `backend/crates/discipline/src/violations.rs`, `backend/crates/documents/{Cargo.toml,src/lib.rs}`, `backend/migrations/0026_self_service_permissions.sql` (new; was 0025, #322 took it) + `AREA.md` row, `backend/bins/api/{Cargo.toml,src/bin/dump-openapi.rs,src/routes.rs,src/openapi.rs,src/routes/me.rs (new),src/routes/payroll.rs,tests/permission_matrix.rs,tests/me_api.rs (new)}`, `backend/Cargo.toml`, `backend/Cargo.lock`, `contracts/openapi.yaml` + generated client |
 | Created | 2026-12-12 (claude-backend, on orch instruction "EMPLOYEE SELF-SERVICE backend (new card T-0126)") |
 | Started | 2026-12-12 (claude-backend) |
 
@@ -95,3 +95,11 @@ read his payslip.
 - `documents::format_money/format_date` now exist; letters keeps its own copies (dedupe later).
 - The api binary builds its router on the main thread too: a debug `api` on Windows may hit the same 1 MB stack limit
   as dump-openapi did (dev-only; Linux / release unaffected) — same thread trick if it shows.
+
+## Fix round 1 (2026-12-12, CI `rust` red)
+- Root cause: `payslips::list_own` selected `r.month`, but `payroll_runs` has no `month` column (only
+  `period_start` / `period_end`; `runs.rs` derives the month in Rust). PostgreSQL "column does not exist" →
+  `query_failed` → AppError Internal in `own_payslips_are_locked_runs_of_the_caller_only` and `the_home_summary`
+  (latest payslip). Not grants / RLS / enum. Fix: drop `r.month` from the SELECT, derive `YYYY-MM` from
+  `period_start` in `to_my_item` (same as `runs::to_run`). Tests unchanged.
+- Migration renumbered 0025 → 0026 (#322 T-0128 takes 0025): file, header, AREA.md row, selfservice doc, this card.
