@@ -4892,14 +4892,14 @@ components:
         reason:
           $ref: "#/components/schemas/CarryReason"
           description: |-
-            Which cap: ART_66_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
-            ART_92_HALF_WAGE_CAP (deductions ≤ half the wage due).
+            Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+            ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due).
     CarryReason:
       type: string
       description: The legal cap that carried an amount forward.
       enum:
-        - ART_66_MONTHLY_PENALTY_CAP
-        - ART_92_HALF_WAGE_CAP
+        - ART_70_MONTHLY_PENALTY_CAP
+        - ART_93_HALF_WAGE_CAP
     CustodyCharge:
       type: object
       description: One custody item charged to the employee.
@@ -8797,10 +8797,10 @@ components:
           items:
             type: string
           description: |-
-            NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 66),
-            DEDUCTIONS_OVER_HALF_WAGE (Art. 92: loans / penalties carried forward),
-            MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed half the wage;
-            not cut — HR entered them).
+            NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
+            DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
+            MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
+            wage leaves after the GOSI employee share; not cut — HR entered them).
     PayslipFacts:
       type: object
       description: What a payslip was calculated from.
@@ -9203,7 +9203,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WageComponent"
-          description: The wage base of the award (default basic + housing).
+          description: "The wage base of the award (default the last actual wage: basic + housing + other)."
       additionalProperties: false
     EosRulesInput:
       type: object
@@ -9442,7 +9442,9 @@ components:
       additionalProperties: false
     ResignationTier:
       type: object
-      description: From `min_years` of service on, `numerator / denominator` of the award is paid.
+      description: |-
+        From `min_years` of service on (or only when the service EXCEEDS `min_years`, with
+        `exceeding`), `numerator / denominator` of the award is paid.
       required:
         - min_years
         - numerator
@@ -9451,6 +9453,12 @@ components:
         denominator:
           type: integer
           format: int64
+        exceeding:
+          type: boolean
+          description: |-
+            true: the tier applies only when the service is MORE than `min_years` (Art. 85: two thirds
+            for more than 5 years). Default false (`min_years` or more). T-0128.
+          default: false
         min_years:
           type: integer
           format: int64
@@ -10049,6 +10057,8 @@ components:
         - SUSPENSION
         - DISMISSAL_WITH_AWARD
         - DISMISSAL_WITHOUT_AWARD
+        - WITHHOLD_RAISE
+        - DEFER_PROMOTION
     PenaltyPreviewInput:
       type: object
       description: Which penalty would apply (nothing is written).
@@ -10099,14 +10109,18 @@ components:
         prior_count:
           type: integer
           format: int32
-          description: Earlier violations of the same type in the 180 days up to `occurred_on` (pending or approved).
+          description: |-
+            Earlier APPROVED penalties of the same type whose notification date (else decision date)
+            lies in the 180 days up to `occurred_on` (Labour Law Art. 68).
         violation_code:
           type: string
         warnings:
           type: array
           items:
             type: string
-          description: NO_CONTRACT, DISCOVERED_OVER_30_DAYS_AGO, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION.
+          description: |-
+            NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. (DISCOVERED_OVER_30_DAYS_AGO is
+            a 422 since T-0128; violations recorded before may still carry it.)
     ReturnInput:
       type: object
       description: Record the return of an assignment.
@@ -10149,6 +10163,7 @@ components:
         - deduction_status
         - approval_request_id
         - decided_at
+        - notified_at
         - deduct_month
         - payroll_run_id
         - deducted_at
@@ -10173,10 +10188,17 @@ components:
             - string
             - "null"
           description: "`YYYY-MM`: the first payroll month the approved money penalty may be deducted in."
+        notified_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: |-
+            When the employee was notified of the approved penalty (set with the approval: the decision
+            is published to the employee's self-service). Starts the Art. 68 180-day repeat window.
         deducted_amount:
           $ref: "#/components/schemas/Money"
           description: |-
-            Deducted so far by locked payroll runs. Labour Law Art. 66 / 92 caps may spread a penalty
+            Deducted so far by locked payroll runs. Labour Law Art. 70 / 93 caps may spread a penalty
             over several months (T-0125).
         deducted_at:
           oneOf:
@@ -10240,7 +10262,9 @@ components:
         discovered_on:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
-              description: When the company learned of it; default today. Between `occurred_on` and today.
+              description: |-
+                When the company learned of it; default today. Between `occurred_on` and today, and at most
+                30 days ago (Labour Law Art. 69, else 422 DISCOVERED_OVER_30_DAYS_AGO).
             - type: "null"
         employee_id:
           type: string

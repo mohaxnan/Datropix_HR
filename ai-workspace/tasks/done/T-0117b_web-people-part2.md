@@ -5,7 +5,7 @@
 | Phase | Phase 2 — Platform core |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (PR open, not merged) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | PR #264 (T-0117 web part 1) — this branch is STACKED on `task/T-0117-web-people-screens` |
 | Reviewer | claude-qa (one round, FAST LANE PROTOCOL §7) |

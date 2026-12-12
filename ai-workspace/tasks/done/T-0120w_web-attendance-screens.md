@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR (time) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (one PR, stacked on #283) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0120 backend (PR #283, `/v1/time/*` contract — merged into this branch), T-0113b approvals screens (merged #273), T-0118w leave screens (merged #276) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); claude-ux optional |

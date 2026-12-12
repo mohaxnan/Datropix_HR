@@ -2574,8 +2574,8 @@ export interface components {
              */
             code: string;
             /**
-             * @description Which cap: ART_66_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
-             *     ART_92_HALF_WAGE_CAP (deductions ≤ half the wage due).
+             * @description Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+             *     ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due).
              */
             reason: components["schemas"]["CarryReason"];
         };
@@ -2583,7 +2583,7 @@ export interface components {
          * @description The legal cap that carried an amount forward.
          * @enum {string}
          */
-        CarryReason: "ART_66_MONTHLY_PENALTY_CAP" | "ART_92_HALF_WAGE_CAP";
+        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP";
         Chain: {
             active: boolean;
             condition: Record<string, never> | null;
@@ -3143,7 +3143,7 @@ export interface components {
             leave_wage_components: components["schemas"]["WageComponent"][];
             /** @description Art. 85, ascending by `min_years`; the first tier must start at 0. */
             resignation_tiers: components["schemas"]["ResignationTier"][];
-            /** @description The wage base of the award (default basic + housing). */
+            /** @description The wage base of the award (default the last actual wage: basic + housing + other). */
             wage_components: components["schemas"]["WageComponent"][];
         };
         /** @description A new rules version. */
@@ -4107,10 +4107,10 @@ export interface components {
             /** Format: uuid */
             run_id: string;
             /**
-             * @description NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 66),
-             *     DEDUCTIONS_OVER_HALF_WAGE (Art. 92: loans / penalties carried forward),
-             *     MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed half the wage;
-             *     not cut — HR entered them).
+             * @description NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
+             *     DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
+             *     MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
+             *     wage leaves after the GOSI employee share; not cut — HR entered them).
              */
             warnings: string[];
         };
@@ -4175,7 +4175,7 @@ export interface components {
             suspension_days: number | null;
         };
         /** @enum {string} */
-        PenaltyKind: "WRITTEN_WARNING" | "DEDUCTION" | "SUSPENSION" | "DISMISSAL_WITH_AWARD" | "DISMISSAL_WITHOUT_AWARD";
+        PenaltyKind: "WRITTEN_WARNING" | "DEDUCTION" | "SUSPENSION" | "DISMISSAL_WITH_AWARD" | "DISMISSAL_WITHOUT_AWARD" | "WITHHOLD_RAISE" | "DEFER_PROMOTION";
         /** @description Which penalty would apply (nothing is written). */
         PenaltyPreviewInput: {
             /** Format: uuid */
@@ -4200,11 +4200,15 @@ export interface components {
             penalty: components["schemas"]["Penalty"];
             /**
              * Format: int32
-             * @description Earlier violations of the same type in the 180 days up to `occurred_on` (pending or approved).
+             * @description Earlier APPROVED penalties of the same type whose notification date (else decision date)
+             *     lies in the 180 days up to `occurred_on` (Labour Law Art. 68).
              */
             prior_count: number;
             violation_code: string;
-            /** @description NO_CONTRACT, DISCOVERED_OVER_30_DAYS_AGO, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. */
+            /**
+             * @description NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. (DISCOVERED_OVER_30_DAYS_AGO is
+             *     a 422 since T-0128; violations recorded before may still carry it.)
+             */
             warnings: string[];
         };
         PeopleEvents: {
@@ -4383,10 +4387,19 @@ export interface components {
             name_en: string;
             submit_mode: components["schemas"]["SubmitMode"];
         };
-        /** @description From `min_years` of service on, `numerator / denominator` of the award is paid. */
+        /**
+         * @description From `min_years` of service on (or only when the service EXCEEDS `min_years`, with
+         *     `exceeding`), `numerator / denominator` of the award is paid.
+         */
         ResignationTier: {
             /** Format: int64 */
             denominator: number;
+            /**
+             * @description true: the tier applies only when the service is MORE than `min_years` (Art. 85: two thirds
+             *     for more than 5 years). Default false (`min_years` or more). T-0128.
+             * @default false
+             */
+            exceeding: boolean;
             /** Format: int64 */
             min_years: number;
             /** Format: int64 */
@@ -4904,7 +4917,7 @@ export interface components {
             /** @description `YYYY-MM`: the first payroll month the approved money penalty may be deducted in. */
             deduct_month: string | null;
             /**
-             * @description Deducted so far by locked payroll runs. Labour Law Art. 66 / 92 caps may spread a penalty
+             * @description Deducted so far by locked payroll runs. Labour Law Art. 70 / 93 caps may spread a penalty
              *     over several months (T-0125).
              */
             deducted_amount: components["schemas"]["Money"];
@@ -4917,6 +4930,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             investigation_notes: string;
+            /**
+             * @description When the employee was notified of the approved penalty (set with the approval: the decision
+             *     is published to the employee's self-service). Starts the Art. 68 180-day repeat window.
+             */
+            notified_at: components["schemas"]["Timestamp"] | null;
             occurred_on: components["schemas"]["CivilDate"];
             /** Format: int32 */
             occurrence: number;

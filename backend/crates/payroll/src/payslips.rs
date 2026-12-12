@@ -57,20 +57,25 @@ pub struct CarriedLine {
     pub code: String,
     /// Halalas, > 0.
     pub amount: i64,
-    /// Which cap: ART_66_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
-    /// ART_92_HALF_WAGE_CAP (deductions ≤ half the wage due).
+    /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
+    /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due).
     pub reason: CarryReason,
 }
 
 /// The legal cap that carried an amount forward.
+// T-0128 fixed the article numbers (Labour Law Art. 70 / Art. 93); payslips stored before read
+// their old values (ART_66_… / ART_92_…) through the aliases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum CarryReason {
-    #[serde(rename = "ART_66_MONTHLY_PENALTY_CAP")]
-    Art66MonthlyPenaltyCap,
-    #[serde(rename = "ART_92_HALF_WAGE_CAP")]
-    Art92HalfWageCap,
+    #[serde(
+        rename = "ART_70_MONTHLY_PENALTY_CAP",
+        alias = "ART_66_MONTHLY_PENALTY_CAP"
+    )]
+    Art70MonthlyPenaltyCap,
+    #[serde(rename = "ART_93_HALF_WAGE_CAP", alias = "ART_92_HALF_WAGE_CAP")]
+    Art93HalfWageCap,
 }
 
 /// One employee's payslip in a run.
@@ -95,10 +100,10 @@ pub struct Payslip {
     pub employer_contribution: Money,
     pub lines: Vec<PayLine>,
     pub facts: PayslipFacts,
-    /// NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 66),
-    /// DEDUCTIONS_OVER_HALF_WAGE (Art. 92: loans / penalties carried forward),
-    /// MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed half the wage;
-    /// not cut — HR entered them).
+    /// NO_CONTRACT, NET_NEGATIVE, ATTENDANCE_PARTIAL, PENALTIES_OVER_MONTHLY_CAP (Art. 70),
+    /// DEDUCTIONS_OVER_HALF_WAGE (Art. 93: loans / penalties carried forward),
+    /// MANUAL_DEDUCTIONS_OVER_HALF_WAGE (the run's own deduction entries alone exceed what half the
+    /// wage leaves after the GOSI employee share; not cut — HR entered them).
     pub warnings: Vec<String>,
 }
 

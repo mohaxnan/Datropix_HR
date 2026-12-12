@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (whole feature, one PR, stacked on the T-0124 backend branch / PR #299) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0124 backend (PR #299: contract `/v1/custody/*` + `/v1/discipline/*` + generated client) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); claude-ux optional (Arabic copy) |
