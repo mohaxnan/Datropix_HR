@@ -1,0 +1,254 @@
+//! The proactive-alert scan (card T-0130): run at the end of the daily job `today.alerts.generate`
+//! (same schedule, same transaction — no second scheduler). For the whole company it writes in-app
+//! notifications through `alerts::notify`:
+//!
+//! | Kind | When | To |
+//! |------|------|----|
+//! | DOCUMENT_EXPIRING | an ACTIVE employee's identity document is within a lead day of expiry (0 = expired) | HR + direct manager |
+//! | CONTRACT_ENDING | the end of his latest fixed-term contract is within a lead day (0 = ended, still active) | HR + direct manager |
+//! | PROBATION_ENDING | the end of probation is within a lead day (nothing once it passed) | HR + direct manager |
+//! | CUSTODY_UNACKNOWLEDGED | an OPEN handover is unacknowledged `custody_ack_days` after it | the employee + HR + direct manager |
+//! | APPROVAL_PENDING_LONG | a request waits `approval_pending_days` after it was submitted | its approver(s) + HR |
+//!
+//! "HR" = the holders of `alerts.hr_alert.receive` whose scope covers the employee; "direct
+//! manager" = manager-chain level 1 when his `today.board.read` grants cover the employee (D3).
+//! Lead days are the company setting `alerts.lead_days` (default 60 / 30 / 7). Idempotent: one
+//! notification per recipient and (record, due date, threshold) — a re-run adds nothing, a renewed
+//! document (new due date) is told again. Rows hold ids, codes and dates only.
+
+use std::collections::HashMap;
+
+use access::Subject;
+use alerts::recipients::{Holders, hr_and_direct_manager};
+use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
+use chrono::{DateTime, Days, TimeDelta, Utc};
+use db::TenantTx;
+use kernel::{AppError, CivilDate};
+use people::insights::{ContractDateKind, EmployeeScope};
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::generate::bucket;
+
+/// A contract that ended up to this many days ago while the employee is still active.
+const CONTRACT_LOOKBACK_DAYS: u64 = 365;
+
+/// What one scan did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Scanned {
+    /// Alerts that apply today (before recipients).
+    pub alerts: usize,
+    /// New notification rows written by this scan.
+    pub created: u64,
+}
+
+/// The people an alert goes to, with the subjects read once per employee.
+struct Audience {
+    hr: Holders,
+    managers: Holders,
+    subjects: HashMap<Uuid, Option<Subject>>,
+}
+
+impl Audience {
+    async fn load(tx: &mut TenantTx) -> Result<Self, AppError> {
+        Ok(Audience {
+            hr: Holders::of(tx, alerts::HR_ALERT_RECEIVE).await?,
+            managers: Holders::of(tx, crate::BOARD_READ).await?,
+            subjects: HashMap::new(),
+        })
+    }
+
+    async fn subject(
+        &mut self,
+        tx: &mut TenantTx,
+        employee_id: Uuid,
+    ) -> Result<Option<Subject>, AppError> {
+        if let Some(subject) = self.subjects.get(&employee_id) {
+            return Ok(subject.clone());
+        }
+        let subject = people::directory::subject_of_employee(tx, employee_id).await?;
+        self.subjects.insert(employee_id, subject.clone());
+        Ok(subject)
+    }
+
+    /// HR covering the employee + his direct manager when allowed.
+    async fn about(&mut self, tx: &mut TenantTx, employee_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+        Ok(match self.subject(tx, employee_id).await? {
+            Some(subject) => hr_and_direct_manager(&self.hr, &self.managers, &subject),
+            None => Vec::new(),
+        })
+    }
+}
+
+/// One scan for the transaction's tenant at `now` (see the module docs).
+pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppError> {
+    let today = approvals::saudi_date(now);
+    let settings = alerts::settings::current(tx).await?;
+    let lead_days = settings.lead_days.clone();
+    let mut with_due_day = lead_days.clone();
+    with_due_day.push(0);
+    let furthest = lead_days.iter().copied().max().unwrap_or(0);
+    let mut audience = Audience::load(tx).await?;
+    let mut scanned = Scanned::default();
+
+    // A kind the company switched off (`alerts.disabled_kinds`) is not even read.
+    let documents = if settings.is_enabled(NotificationKind::DocumentExpiring) {
+        people::insights::expiring_documents(tx, &EmployeeScope::All, today, furthest, None).await?
+    } else {
+        Vec::new()
+    };
+    for document in documents {
+        let Some(threshold) = bucket(i64::from(document.days_left), &with_due_day) else {
+            continue;
+        };
+        let due = document.expiry_date.civil_date();
+        let notice = Notice::new(
+            NotificationKind::DocumentExpiring,
+            EntityType::IdentityDocument,
+            document.document_id,
+        )
+        .about(Some(document.employee_id))
+        .with(NotificationParams {
+            document_type: Some(document.document_type.db_value().to_owned()),
+            due_date: Some(due),
+            threshold_days: Some(threshold),
+            ..NotificationParams::default()
+        })
+        .once_per(threshold_key(due, threshold));
+        let recipients = audience.about(tx, document.employee_id).await?;
+        scanned.alerts += 1;
+        scanned.created += alerts::notify(tx, &notice, &recipients).await?;
+    }
+
+    let from = today
+        .checked_sub_days(Days::new(CONTRACT_LOOKBACK_DAYS))
+        .unwrap_or(today);
+    let to = today
+        .checked_add_days(Days::new(u64::try_from(furthest).unwrap_or(0)))
+        .unwrap_or(today);
+    for date in people::insights::contract_dates(tx, &EmployeeScope::All, today, from, to).await? {
+        let (kind, thresholds) = match date.kind {
+            ContractDateKind::ContractEnd => (NotificationKind::ContractEnding, &with_due_day),
+            // No alert once probation passed: the lead days have no 0.
+            ContractDateKind::ProbationEnd => (NotificationKind::ProbationEnding, &lead_days),
+        };
+        if !settings.is_enabled(kind) {
+            continue;
+        }
+        let Some(threshold) = bucket(i64::from(date.days_left), thresholds) else {
+            continue;
+        };
+        let notice = Notice::new(kind, EntityType::Contract, date.contract_id)
+            .about(Some(date.employee.id))
+            .with(NotificationParams {
+                due_date: Some(date.date),
+                threshold_days: Some(threshold),
+                ..NotificationParams::default()
+            })
+            .once_per(threshold_key(date.date, threshold));
+        let recipients = audience.about(tx, date.employee.id).await?;
+        scanned.alerts += 1;
+        scanned.created += alerts::notify(tx, &notice, &recipients).await?;
+    }
+
+    let handed_over_by = today
+        .checked_sub_days(Days::new(
+            u64::try_from(settings.custody_ack_days).unwrap_or(3),
+        ))
+        .unwrap_or(today);
+    let open_handovers = if settings.is_enabled(NotificationKind::CustodyUnacknowledged) {
+        custody::assignments::unacknowledged(tx, handed_over_by).await?
+    } else {
+        Vec::new()
+    };
+    for open in open_handovers {
+        let notice = Notice::new(
+            NotificationKind::CustodyUnacknowledged,
+            EntityType::CustodyAssignment,
+            open.assignment_id,
+        )
+        .about(Some(open.employee_id))
+        .with(NotificationParams {
+            due_date: Some(CivilDate::from_naive(open.assigned_on)),
+            pending_days: Some(settings.custody_ack_days),
+            ..NotificationParams::default()
+        });
+        let mut recipients = audience.about(tx, open.employee_id).await?;
+        // Only the employee can acknowledge in the app.
+        if let Some(own) = audience
+            .subject(tx, open.employee_id)
+            .await?
+            .and_then(|subject| subject.membership_id)
+        {
+            recipients.push(own);
+        }
+        scanned.alerts += 1;
+        scanned.created += alerts::notify(tx, &notice, &recipients).await?;
+    }
+
+    let submitted_before = now - TimeDelta::days(i64::from(settings.approval_pending_days));
+    let waiting = if settings.is_enabled(NotificationKind::ApprovalPendingLong) {
+        approvals::requests::waiting_since(tx, submitted_before).await?
+    } else {
+        Vec::new()
+    };
+    for request in waiting {
+        let notice = Notice::new(
+            NotificationKind::ApprovalPendingLong,
+            EntityType::ApprovalRequest,
+            request.request_id,
+        )
+        .about(request.employee_id)
+        .with(NotificationParams {
+            request_type_code: Some(request.request_type_code.clone()),
+            pending_days: Some(settings.approval_pending_days),
+            ..NotificationParams::default()
+        })
+        .once_per(request.activation.to_string());
+        let mut recipients = request.approvers.clone();
+        match request.employee_id {
+            Some(employee_id) => {
+                if let Some(subject) = audience.subject(tx, employee_id).await? {
+                    recipients.extend(audience.hr.covering(&subject));
+                }
+            }
+            None => recipients.extend(audience.hr.company_wide()),
+        }
+        scanned.alerts += 1;
+        scanned.created += alerts::notify(tx, &notice, &recipients).await?;
+    }
+    Ok(scanned)
+}
+
+/// `YYYY-MM-DD.<threshold>`: a new due date (renewed document, extended contract) is a new alert.
+fn threshold_key(due: CivilDate, threshold: i32) -> String {
+    format!("{due}.{threshold}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lead_day_buckets_with_the_due_day() {
+        let leads = [60, 30, 7, 0];
+        assert_eq!(bucket(61, &leads), None);
+        assert_eq!(bucket(60, &leads), Some(60));
+        assert_eq!(bucket(31, &leads), Some(60));
+        assert_eq!(bucket(30, &leads), Some(30));
+        assert_eq!(bucket(8, &leads), Some(30));
+        assert_eq!(bucket(7, &leads), Some(7));
+        assert_eq!(bucket(1, &leads), Some(7));
+        assert_eq!(bucket(0, &leads), Some(0));
+        assert_eq!(bucket(-5, &leads), Some(0));
+        // Probation: lead days only, nothing once it passed.
+        assert_eq!(bucket(-1, &[60, 30, 7]), None);
+        assert_eq!(bucket(0, &[60, 30, 7]), Some(7));
+    }
+
+    #[test]
+    fn threshold_keys_are_valid_discriminators() {
+        let key = threshold_key(CivilDate::from_ymd(2027, 1, 5).unwrap(), 30);
+        assert_eq!(key, "2027-01-05.30");
+    }
+}

@@ -833,6 +833,59 @@ pub async fn overdue(
         .collect())
 }
 
+/// A request that has been waiting since it was submitted (daily alert scan, card T-0130).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingRequest {
+    pub request_id: Uuid,
+    pub request_type_code: String,
+    /// The employee the request is about (`None`: a subject that is not an employee).
+    pub employee_id: Option<Uuid>,
+    /// Activation number of the active step (a reassigned step is a new activation).
+    pub activation: i32,
+    pub submitted_at: DateTime<Utc>,
+    /// Who may decide it now: the assigned person, or the members holding the assigned role
+    /// company-wide; never the requester or the subject.
+    pub approvers: Vec<Uuid>,
+}
+
+/// Every request of the tenant still IN_APPROVAL that was submitted before `submitted_before`,
+/// oldest first (at most 1000). In the caller's transaction; no permission check (jobs).
+pub async fn waiting_since(
+    tx: &mut TenantTx,
+    submitted_before: DateTime<Utc>,
+) -> Result<Vec<WaitingRequest>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        request_columns!(),
+        " FROM approval_requests r JOIN approval_request_types t \
+           ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+         WHERE r.tenant_id = $1 AND r.status = 'IN_APPROVAL' AND r.submitted_at < $2 \
+         ORDER BY r.submitted_at, r.id LIMIT 1000"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(submitted_before)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list waiting requests"))?;
+    let mut waiting = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let request = engine::to_row(row)?;
+        let approvers = match &request.assignee {
+            Some(assignee) => crate::notices::approvers(tx, &request, assignee).await?,
+            None => Vec::new(),
+        };
+        waiting.push(WaitingRequest {
+            request_id: request.id,
+            request_type_code: request.type_code.clone(),
+            employee_id: crate::notices::employee_of(&request),
+            activation: request.activation,
+            submitted_at: request.submitted_at,
+            approvers,
+        });
+    }
+    Ok(waiting)
+}
+
 /// Every history row an actor wrote, newest first (spec §12 "history per actor"). Your own: no
 /// permission needed; anyone else's: `approvals.request.read` for the whole company.
 pub async fn history_by_actor(

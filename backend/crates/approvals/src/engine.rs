@@ -346,6 +346,10 @@ pub(crate) async fn after_activation(
         .await
         .map_err(|_| AppError::internal())?;
     }
+    // APPROVAL_WAITING for the new assignee(s), in the same transaction (T-0130).
+    if let Some(request) = load(tx, request_id, false).await? {
+        crate::notices::waiting(tx, &request, activation, &resolution.assignee).await?;
+    }
     Ok(())
 }
 
@@ -417,6 +421,8 @@ pub(crate) async fn finish(
         .await
         .map_err(|_| AppError::internal())?;
     }
+    // REQUEST_APPROVED / REQUEST_REJECTED for the requester and the subject (T-0130).
+    crate::notices::decided(tx, request, status).await?;
     Ok(())
 }
 

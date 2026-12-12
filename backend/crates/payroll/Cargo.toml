@@ -13,6 +13,7 @@ openapi = ["dep:utoipa", "kernel/openapi"]
 
 [dependencies]
 access = { workspace = true }
+alerts = { workspace = true }
 approvals = { workspace = true }
 # Absence days and late minutes of the month (payroll depends on time, module-boundaries.md).
 attendance = { workspace = true }

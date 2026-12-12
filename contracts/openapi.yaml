@@ -2993,7 +2993,7 @@ paths:
       tags: [ alerts ]
       operationId: listMyNotifications
       description: >-
-        Your own in-app notifications (never anyone else's): unread first, then newest first. No permission needed.
+        Your own in-app notifications (never anyone else's): unread first, then newest first. Needs `alerts.notification.read_own` (every default role).
         A notification carries a kind code, the record it is about and a few parameters; the UI writes the sentence
         in Arabic or English.
       parameters:
@@ -3035,7 +3035,7 @@ paths:
     get:
       tags: [ alerts ]
       operationId: getMyUnreadNotificationCount
-      description: How many of your notifications you have not read (the bell badge). No permission needed.
+      description: How many of your notifications you have not read (the bell badge). Needs `alerts.notification.read_own` (every default role).
       responses:
         "200":
           description: Your unread count.
@@ -8598,6 +8598,7 @@ components:
       description: >-
         Proactive alerts of the daily scan (05:00 Saudi time). In-app only (no e-mail, no SMS).
       required: [ lead_days, custody_ack_days, approval_pending_days ]
+      additionalProperties: false
       properties:
         lead_days:
           type: array
@@ -8615,6 +8616,14 @@ components:
           type: integer
           format: int32
           description: Remind the approvers when a request still waits this many days after it was submitted (1–90; default 3).
+        disabled_kinds:
+          type: array
+          description: >-
+            Daily-scan alert kinds switched off (default none): DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING,
+            CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. BANK_ACCOUNT_CHANGED is never switchable (422
+            NOT_SWITCHABLE); personal event kinds neither (422 INVALID_VALUE). Omitted = none.
+          items:
+            $ref: "#/components/schemas/NotificationKind"
     ComparisonChange:
       type: string
       enum:

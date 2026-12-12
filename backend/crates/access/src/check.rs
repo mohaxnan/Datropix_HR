@@ -72,6 +72,59 @@ pub(crate) async fn held_scopes(
         .map_err(query_failed("decode grant"))
 }
 
+/// Every ACTIVE member of the transaction's tenant who holds `permission`, with the scopes he holds
+/// it under (T-0130: the recipients of an alert are the holders whose grants cover its subject).
+/// Same rule as [`RoleAccess`]: an assignment of a role that grants the code; the assignment's scope
+/// is the scope of the grant. Ordered by membership id.
+pub async fn permission_holders(
+    tx: &mut TenantTx,
+    permission: Permission,
+) -> Result<Vec<(Principal, Grants)>, AppError> {
+    let tenant = tx.tenant();
+    let rows = sqlx::query(
+        "SELECT m.id AS membership_id, m.user_id, mr.scope, mr.scope_legal_entity_id, mr.scope_org_unit_id \
+         FROM membership_roles mr \
+         JOIN user_memberships m ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
+         JOIN roles r ON r.tenant_id = mr.tenant_id AND r.code = mr.role_code \
+         JOIN role_permissions rp ON rp.tenant_id = r.tenant_id AND rp.role_id = r.id \
+         WHERE mr.tenant_id = $1 AND m.status = 'active' AND rp.permission_code = $2 \
+         ORDER BY m.id, mr.scope",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(permission.code())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read permission holders"))?;
+    let mut holders: Vec<(Principal, Vec<DataScope>)> = Vec::new();
+    for row in &rows {
+        let read = || -> Result<(Uuid, Uuid, DataScope), sqlx::Error> {
+            Ok((
+                row.try_get("membership_id")?,
+                row.try_get("user_id")?,
+                read_scope(row)?,
+            ))
+        };
+        let (membership_id, user_id, scope) = read().map_err(query_failed("decode holder"))?;
+        match holders.last_mut() {
+            Some((principal, scopes)) if principal.membership_id == membership_id => {
+                scopes.push(scope);
+            }
+            _ => holders.push((
+                Principal {
+                    tenant,
+                    user_id: kernel::UserId::from_uuid(user_id),
+                    membership_id,
+                },
+                vec![scope],
+            )),
+        }
+    }
+    Ok(holders
+        .into_iter()
+        .map(|(principal, scopes)| (principal, Grants::new(scopes)))
+        .collect())
+}
+
 /// Whether the principal's ACTIVE membership holds the role `role_code` over the whole company
 /// (scope ALL). A narrower assignment does not count: OWNER powers are company-wide only.
 pub(crate) async fn holds_role_company_wide(

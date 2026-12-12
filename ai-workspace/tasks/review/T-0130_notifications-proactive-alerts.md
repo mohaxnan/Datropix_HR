@@ -5,7 +5,7 @@
 | Phase | Phase 4 — "Proactive alerts engine" |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 |
 | Depends on | T-0110 jobs, T-0113 approvals, T-0117 people, T-0119 today, T-0121 payroll, T-0123 letters, T-0124 custody/discipline (all merged) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-offs: claude-db (migration 0027 + db test registry), claude-qa (isolation registry), claude-devops (restore-drill seed line) |
@@ -23,16 +23,16 @@ threshold. Recipients of the scan: holders of the HR alert permission whose scop
 manager when his scope allows. In-app only, no PII in payloads/logs. `/v1/me/notifications/*`, `/v1/alerts/settings`.
 
 ## Acceptance criteria
-- [ ] Migration 0027: tenant table `notifications` (unique recipient + dedupe key; composite FK membership), RLS +
+- [x] Migration 0027: tenant table `notifications` (unique recipient + dedupe key; composite FK membership), RLS +
       FORCE, column grants (no DELETE), permission catalog `alerts.hr_alert.receive`.
-- [ ] `/v1/me/notifications` (unread first, newest first, cursor), `/unread-count`, `/{id}/read`, `/read-all`: own
+- [x] `/v1/me/notifications` (unread first, newest first, cursor), `/unread-count`, `/{id}/read`, `/read-all`: own
       rows only (another user's id → 404), no permission needed.
-- [ ] `/v1/alerts/settings` GET/PUT (lead days 1–5 distinct 1–365, custody_ack_days 1–90, approval_pending_days
+- [x] `/v1/alerts/settings` GET/PUT (lead days 1–5 distinct 1–365, custody_ack_days 1–90, approval_pending_days
       1–90) stored as company settings `alerts.*` (audited by tenancy).
-- [ ] Events wired in the producing transaction: approvals (waiting / approved / rejected), letters (ISSUED),
+- [x] Events wired in the producing transaction: approvals (waiting / approved / rejected), letters (ISSUED),
       payroll (LOCKED → every payslip), custody (assigned), discipline (APPROVED / REJECTED), people (IBAN change).
-- [ ] Daily scan inside the existing `today.alerts.generate` job (no new scheduler); idempotent (re-run adds 0).
-- [ ] Contract first; client regenerated; permission-matrix rows; isolation registries; tests (unit + DB).
+- [x] Daily scan inside the existing `today.alerts.generate` job (no new scheduler); idempotent (re-run adds 0).
+- [x] Contract first; client regenerated; permission-matrix rows; isolation registries; tests (unit + DB).
 
 ## Decisions (defaults taken — Owner asked for speed; reviewer may challenge)
 - D1 Crate `alerts` = layer 2 (module-boundaries "alerts: alert instances, notification delivery (in-app)"). It
@@ -61,6 +61,28 @@ manager when his scope allows. In-app only, no PII in payloads/logs. `/v1/me/not
   /v1/alerts/settings`.
 - D9 Mark read is not audited (per-user UI state). Settings changes are audited by tenancy (one event per key).
 - D10 Params are a closed typed struct (codes, dates, small ints, ids) — free text cannot enter a notification.
+- D11 (orch addition 2026-12-12, web issue `2026-12-12_1900_claude-web_T-0130w-alert-toggles.md`)
+  `AlertSettings.disabled_kinds` = company setting `alerts.disabled_kinds` (string list, default []): only the 5
+  daily-scan kinds may be switched off; BANK_ACCOUNT_CHANGED → 422 NOT_SWITCHABLE, any other kind → 422
+  INVALID_VALUE. Optional in the PUT body (omitted = none) so a client without the field keeps working. A switched-off
+  kind is not even read by the scan. Personal events are unaffected.
+- D12 Own-notification endpoints are gated by `alerts.notification.read_own` (every default role): a member without
+  a role or a suspended one is refused like everywhere else (permission-matrix rule). Marking ONE notification read
+  is excluded from the matrix (`SELF_OWNED`: it needs a notification of the caller) and tested in the alerts DB test.
 
-## Evidence
-_(filled at the end)_
+## Evidence (2026-12-12; local Docker down → DB tests compiled only, run by CI)
+- `cargo fmt --all -- --check` (backend + tests/isolation) → clean.
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings` (private target dir, -j 4) → Finished, 0 warnings.
+- `cargo test --lib -p alerts -p tenancy -p today -p approvals -p access` → all pass (alerts 9: kinds / params /
+  dedupe keys / recipients by scope / cursors / field renaming; tenancy lead-days + disabled-kinds checks; today buckets).
+- `npm --prefix contracts/tools run check -- --server-json <dump-openapi>` → "lint clean, server matches
+  contracts/openapi.yaml, client up to date"; `npm --prefix contracts/tools test` → 21/21.
+- DB tests written (CI): `crates/alerts/tests/notifications_db.rs` (idempotent notify, inactive / foreign / free-text
+  skipped, own-only list + cursor + count + mark read / all, 404 for another's id, suspended / role-less → 403,
+  cross-tenant, HR recipients by scope, settings permissions + validation + audit + NOT_SWITCHABLE),
+  `crates/today/tests/notify_db.rs` (HR / direct manager only / employee for custody / approvers, re-run adds 0,
+  lower threshold later = new, lead days setting, disabled kinds), approvals_db (APPROVAL_WAITING to step assignee and
+  role pool, REQUEST_APPROVED to requester), custody_discipline_db (CUSTODY_ASSIGNED), permission matrix (+5 rows,
+  `SELF_OWNED` exclusion), isolation registries (+1 table, +1 FK probe), db registry (54 tables), drill seed.
+- NOT verified locally: any DB test (Docker down); IBAN-change path has no DB test (people tests use fake principals
+  without roles) — covered by review + the shared `notify` tests.

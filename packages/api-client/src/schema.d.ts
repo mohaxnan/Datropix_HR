@@ -1182,7 +1182,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Your own in-app notifications (never anyone else's): unread first, then newest first. No permission needed. A notification carries a kind code, the record it is about and a few parameters; the UI writes the sentence in Arabic or English. */
+        /** @description Your own in-app notifications (never anyone else's): unread first, then newest first. Needs `alerts.notification.read_own` (every default role). A notification carries a kind code, the record it is about and a few parameters; the UI writes the sentence in Arabic or English. */
         get: operations["listMyNotifications"];
         put?: never;
         post?: never;
@@ -1233,7 +1233,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description How many of your notifications you have not read (the bell badge). No permission needed. */
+        /** @description How many of your notifications you have not read (the bell badge). Needs `alerts.notification.read_own` (every default role). */
         get: operations["getMyUnreadNotificationCount"];
         put?: never;
         post?: never;
@@ -2315,6 +2315,8 @@ export interface components {
              * @description Alert when a custody handover is still not acknowledged this many days later (1–90; default 3).
              */
             custody_ack_days: number;
+            /** @description Daily-scan alert kinds switched off (default none): DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING, CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. BANK_ACCOUNT_CHANGED is never switchable (422 NOT_SWITCHABLE); personal event kinds neither (422 INVALID_VALUE). Omitted = none. */
+            disabled_kinds?: components["schemas"]["NotificationKind"][];
             /** @description Days before an expiry / contract end / probation end at which HR and the direct manager are alerted (1–5 distinct values, each 1–365; default 60, 30, 7). An alert also comes on the date itself. */
             lead_days: number[];
         };

@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 53] = [
+pub const TENANT_TABLES: [TenantTable; 54] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -159,6 +159,12 @@ pub const TENANT_TABLES: [TenantTable; 53] = [
     },
     // The role comes from the attacker's own tenant (RLS hides every other): with B's tenant id the
     // row is (B, A's role) and WITH CHECK refuses it before the composite FK would.
+    // T-0130: the dedupe key derives from the user id (the fixture runs once per runtime role).
+    TenantTable {
+        name: "notifications",
+        insert: "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, \
+                 dedupe_key) VALUES ($1, $3, 'LETTER_READY', 'HR_LETTER', $2, 'fixture:' || $2::text)",
+    },
     TenantTable {
         name: "org_units",
         insert: "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة', 'Fixture unit')",
