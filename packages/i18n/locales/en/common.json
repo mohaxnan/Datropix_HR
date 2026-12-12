@@ -14,7 +14,8 @@
       "group": "My self-service",
       "home": "My page",
       "payslips": "My payslips",
-      "violations": "My violations"
+      "violations": "My violations",
+      "access": "My permissions"
     },
     "people": {
       "group": "People",
@@ -63,7 +64,8 @@
       "audit": "Audit log",
       "violations": "Penalties table",
       "letterTemplates": "Letter templates",
-      "alerts": "Alert settings"
+      "alerts": "Alert settings",
+      "roles": "Roles and permissions"
     }
   },
   "notifications": {

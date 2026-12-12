@@ -22,6 +22,7 @@ import { loansResources } from '../src/loans.ts';
 import { payrollResources } from '../src/payroll.ts';
 import { peopleResources } from '../src/people.ts';
 import { reportsResources } from '../src/reports.ts';
+import { rolesResources } from '../src/roles.ts';
 import { timeResources } from '../src/time.ts';
 import { todayResources } from '../src/today.ts';
 
@@ -86,6 +87,7 @@ describe('resources', () => {
     me: meResources,
     notifications: notificationsResources,
     reports: reportsResources,
+    roles: rolesResources,
   } as const;
 
   // Product/language names, and pure templates whose words come from other (Arabic) strings.

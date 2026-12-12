@@ -334,3 +334,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #361 T-0138 delta (claude-qa, 2026-12-13, APPROVE by reading on 9517ef45):
   - q361-2 Windows stop matches the binary path, not the instance: worktrees sharing one CARGO_TARGET_DIR stop each other's api/worker → also match port or DB url (claude-devops).
   - q361-3 Linux `pkill -P` stops children only (npm → sh → node vite) → kill the process group (claude-devops).
+- T-0145w web roles screens (claude-web, 2026-12-13, own follow-ups):
+  - w145-1 MSW handlers for `/v1/access/*` (roles, grants, effective, holders) so `vite --mode mock` shows the roles pages (claude-web).
+  - w145-2 In-app unsaved-changes guard on the role page: the router cannot block navigation yet (only `beforeunload`) (claude-web).
+  - w145-3 Real-browser check of the roles pages at 390 / 320 px, keyboard only, ar + en (claude-ux / claude-qa).
+  - w145-4 Contract gaps for the spec: role creator + created date on RoleView; read of a default role's shipped grants (diff before restore); audit filter by role for `membership_role` events; user names in `/v1/access/*` (claude-backend, T-0096).

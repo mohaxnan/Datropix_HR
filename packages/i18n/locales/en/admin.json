@@ -309,12 +309,31 @@
       "tenancy_legal_entity_update": "Legal entity changed",
       "tenancy_setting_update": "Setting changed",
       "security_alert_role_change": "Security alert: role changed",
-      "security_alert_setting_update": "Security alert: security setting changed"
+      "security_alert_setting_update": "Security alert: security setting changed",
+      "access_role_create": "Role created",
+      "access_role_update": "Role name or description changed",
+      "access_role_grants_update": "Role permissions changed",
+      "access_role_restore_defaults": "Defaults restored",
+      "access_role_delete": "Role deleted",
+      "access_system_role_sync": "Built-in role updated by the system",
+      "access_role_assignment_create": "Role assigned to a user",
+      "access_role_assignment_update": "Assignment reach changed",
+      "access_role_assignment_delete": "Role removed from a user",
+      "access_lookup_export": "Permission holders exported",
+      "security_alert_role_sensitive_grant": "Security alert: sensitive permission granted",
+      "security_alert_role_denied": "Security alert: role change refused",
+      "security_alert_role_assignment_create": "Security alert: role assigned",
+      "security_alert_role_assignment_update": "Security alert: role reach changed",
+      "security_alert_role_assignment_delete": "Security alert: role removed",
+      "security_alert_role_assignment_denied": "Security alert: role assignment refused"
     },
     "entity": {
       "company_profile": "Company details",
       "legal_entity": "Legal entity",
-      "tenant_setting": "Setting"
+      "tenant_setting": "Setting",
+      "role": "Role",
+      "membership_role": "Role assignment",
+      "permission": "Permission"
     },
     "empty_title": "No activity found"
   }
