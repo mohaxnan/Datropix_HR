@@ -1,5 +1,6 @@
 import { type ComponentType, Suspense, lazy } from 'react';
 import { LoadingState } from '@/components/states';
+import { useSelfServiceOnly } from '@/lib/selfService';
 import { RequireSession } from '@/modules/auth/RequireSession';
 import { AUTH_PATHS, isAuthPath } from '@/modules/auth/returnTo';
 import { SessionProvider } from '@/modules/auth/session';
@@ -110,6 +111,13 @@ const LetterTemplatesPage = lazy(() =>
 const VerifyLetterPage = lazy(() =>
   import('@/modules/letters/VerifyLetterPage').then((module) => ({ default: module.VerifyLetterPage })),
 );
+const MyHomePage = lazy(() => import('@/modules/me/MyHomePage').then((module) => ({ default: module.MyHomePage })));
+const MyPayslipsPage = lazy(() =>
+  import('@/modules/me/MyPayslipsPage').then((module) => ({ default: module.MyPayslipsPage })),
+);
+const MyViolationsPage = lazy(() =>
+  import('@/modules/me/MyViolationsPage').then((module) => ({ default: module.MyViolationsPage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -122,8 +130,19 @@ const ChooseCompanyPage = lazy(() =>
 );
 
 /** Path → page. Admin pages: ux/02-company-admin.md (users + roles come with T-0096 part B). */
+/**
+ * `/`: a self-service-only user (role `employee`) lands on his own home; everyone else on the Today
+ * board. Convenience only — the server answers each call for the caller's own scope.
+ */
+function HomePage() {
+  return useSelfServiceOnly() ? <MyHomePage /> : <TodayPage />;
+}
+
 export const ROUTES: Readonly<Record<string, ComponentType>> = {
-  '/': TodayPage,
+  '/': HomePage,
+  '/me': MyHomePage,
+  '/me/payslips': MyPayslipsPage,
+  '/me/violations': MyViolationsPage,
   '/admin/company': CompanyPage,
   '/admin/settings': SettingsPage,
   '/admin/audit': AuditPage,

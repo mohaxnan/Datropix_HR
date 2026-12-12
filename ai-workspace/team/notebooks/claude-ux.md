@@ -74,6 +74,8 @@
 - Radix `Tabs.Content` is focusable (tabIndex 0): an `outline-none` on it hides a tab stop. Check every
   `outline-none` container and every `role="region" tabIndex=0` for a focus ring.
 - `C:/dev/Datropix_HR-wt` was blocked in one session; on 2026-12-10 it worked (`claude-ux-r187d`). Try it first.
+- Background bash / Monitor scripts (long polls) need approval in non-interactive sessions → hand the
+  "merge after X" step back to orch instead of promising a 2 h poll.
 - Delta re-checks: run tests in the owner's clean worktree at the PR head (read-only; no `npm ci`, saves disk);
   do not build there (writes `dist/`) — rely on CI `node` job for build/CSS checks.
 
@@ -90,6 +92,9 @@
 ## 7b. Log 2026-12-12
 - PR #303 (T-0124w) area sign-off APPROVE on 7cade39, merged → main 74147cb (local merge, noreply identity, never `gh pr merge`).
   Backlog ux303-1..4. Fast lane: block only isolation/auth/data-loss/broken build; rest → T-0116 one line each.
+- PR #312 (T-0123w letters + public /verify) area sign-off APPROVE (UX) on 4427097; backlog ux312-1..5;
+  review `reports/reviews/2026-12-12_2300_claude-ux_T-0123w.md`. NOT merged: waits for #306 merged + main into #312
+  + green ci-gate. Long polling (background bash / Monitor) needs approval here → could not poll for 2 h.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).
@@ -102,3 +107,6 @@
 - 2026-12-11 fast lane: area sign-off of #273 (T-0113b approvals screens) @ 6ceff28 → SIGNED OFF, merged locally
   (c361ce9, noreply identity, not via gh). 4 copy/UX nits → T-0116 u273-1..4. Worktrees: `C:/dev/Datropix_HR-wt`
   blocked for reads this session → use `C:/dev/Datropix_HR/.claude/worktrees/<name>`.
+- 2026-12-12 area sign-off of #321 (T-0126w self-service home/payslips/violations) @ de40b92 → SIGNED OFF, QA merges.
+  6 non-blocking → T-0116 u126-1..6 (44 px footer links, payslip cards on phones, plurals again = ux276, bare `—`,
+  full-name greeting, unused key). Review file reports/reviews/2026-12-12_2345_claude-ux_T-0126w.md.

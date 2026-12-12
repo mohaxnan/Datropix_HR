@@ -176,6 +176,27 @@ pub fn to_value(json: &serde_json::Value) -> Value {
     }
 }
 
+/// `halalas` as `12,500.00` (the printed money format of every document).
+pub fn format_money(halalas: i64) -> String {
+    let sign = if halalas < 0 { "-" } else { "" };
+    let abs = halalas.unsigned_abs();
+    let riyals = (abs / 100).to_string();
+    let mut grouped = String::with_capacity(riyals.len() + riyals.len() / 3);
+    for (i, c) in riyals.chars().enumerate() {
+        if i > 0 && (riyals.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    format!("{sign}{grouped}.{:02}", abs % 100)
+}
+
+/// A civil date as `DD/MM/YYYY` (the printed date format of every document).
+pub fn format_date(date: chrono::NaiveDate) -> String {
+    use chrono::Datelike;
+    format!("{:02}/{:02}/{:04}", date.day(), date.month(), date.year())
+}
+
 /// `text` as a QR code (error correction M, quiet zone) in an SVG document.
 pub fn qr_svg(text: &str) -> Result<String, RenderError> {
     let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M)
