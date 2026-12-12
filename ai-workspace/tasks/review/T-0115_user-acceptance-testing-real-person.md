@@ -24,8 +24,8 @@ The Owner tests with real people. Give him short Arabic scripts, a way to record
   - payroll: draft → lock, loan installment, EOS with un-returned custody
 
   → `ai-workspace/uat/02_*.md`, `03_*.md`. The original platform list (first login + MFA, company profile, settings, invite, role change, audit, logout) is NOT in round 1; it moves to round 2 (see Follow-ups).
-- [x] How to run the local demo (one command) and reset it to clean synthetic data → `ai-workspace/uat/01_دليل-البدء.md`.
-- [x] Simple feedback form → `ai-workspace/uat/04_نموذج-النتائج.md` + `results/README.md`. It asks what the tester tried, expected and saw, plus a screenshot; where they hesitated, which word they did not understand, and what is missing. No real personal data.
+- [x] How to run the local demo (one command) and reset it to clean synthetic data → `ai-workspace/uat/01_start-guide.md`.
+- [x] Simple feedback form → `ai-workspace/uat/04_results-form.md` + `results/README.md`. It asks what the tester tried, expected and saw, plus a screenshot; where they hesitated, which word they did not understand, and what is missing. No real personal data.
 - [ ] Triage: each report → bug / UX / question within 24 h; fix cards on the BOARD. This runs after the first session; the process is written in 01 §5 and 04 §4.
 
 ## Decisions (defaults taken, Owner speed rule)
@@ -39,11 +39,11 @@ The Owner tests with real people. Give him short Arabic scripts, a way to record
 
 ## Evidence
 - Pack:
-  - `ai-workspace/uat/01_دليل-البدء.md`: start, users, observing, how to log a problem
-  - `02_سيناريوهات-الموظف-والمدير.md`: م-1…م-6, د-1…د-3
-  - `03_سيناريوهات-الموارد-البشرية-والرواتب.md`: ب-1…ب-6, ر-1…ر-3
-  - `04_نموذج-النتائج.md`
-  - `05_ملاحظات-لفريق-التشغيل.md`
+  - `ai-workspace/uat/01_start-guide.md`: start, users, observing, how to log a problem
+  - `02_scenarios-employee-manager.md`: م-1…م-6, د-1…د-3
+  - `03_scenarios-hr-payroll.md`: ب-1…ب-6, ر-1…ر-3
+  - `04_results-form.md`
+  - `05_ops-findings.md`
   - `results/README.md`
 - Privacy check: the pack holds no password and no `DEMO_*_PASSWORD` value, only the variable names. Names are synthetic seed names; the only ID number is the made-up `1999999901`.
 - The demo was NOT run: Docker Desktop was off and no cargo builds were allowed this session. The findings come from reading `infra/docker/demo/seed.sql`, `scripts/demo-up.sh`, the seed modules, the approvals engine and the worker.
