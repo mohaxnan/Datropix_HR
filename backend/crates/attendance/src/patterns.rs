@@ -750,7 +750,7 @@ pub(crate) fn check_periods(
         }
         let start = parse_time(&period.start_time);
         let end = parse_time(&period.end_time);
-        let step = |t: NaiveTime| !strict || chrono::Timelike::minute(&t) % 5 == 0;
+        let step = |t: NaiveTime| !strict || chrono::Timelike::minute(&t).is_multiple_of(5);
         let (Some(start), Some(end)) = (start.filter(|t| step(*t)), end.filter(|t| step(*t)))
         else {
             problems.push(field_error(at("start_time"), "INVALID_FORMAT"));
@@ -1305,7 +1305,7 @@ pub(crate) async fn set_default(
     .bind(from)
     .execute(&mut **tx)
     .await
-    .map_err(query_failed("set default pattern"))?;
+    .map_err(query_failed("make default pattern"))?;
     Ok(())
 }
 

@@ -193,6 +193,9 @@ mod t0120 {
         (check_in, check_out)
     }
 
+    /// The corrected check-in / check-out of an approved correction.
+    pub type Corrected = (Option<DateTime<Utc>>, Option<DateTime<Utc>>);
+
     #[allow(clippy::too_many_arguments)]
     pub fn day(
         date: NaiveDate,
@@ -201,7 +204,7 @@ mod t0120 {
         leave: bool,
         shift: Option<&Shift>,
         punches: &[(DateTime<Utc>, bool)],
-        correction: Option<(Option<DateTime<Utc>>, Option<DateTime<Utc>>)>,
+        correction: Option<Corrected>,
     ) -> Day {
         let (mut ci, mut co) = pick(punches);
         if let Some((a, b)) = correction {

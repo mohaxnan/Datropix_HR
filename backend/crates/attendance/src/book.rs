@@ -265,13 +265,13 @@ impl ShiftBook {
             .filter(|r| r.kind == AssignmentKind::Temporary)
             .max_by_key(|r| r.temporary_key());
         if let Some(row) = temporary {
-            return self.from_row(row, date, ScheduleSource::Temporary);
+            return self.resolved_from(row, date, ScheduleSource::Temporary);
         }
         let standing = candidates()
             .filter(|r| r.kind == AssignmentKind::Standing)
             .max_by_key(|r| r.standing_key());
         if let Some(row) = standing {
-            return self.from_row(row, date, ScheduleSource::Standing);
+            return self.resolved_from(row, date, ScheduleSource::Standing);
         }
         for unit in units {
             let row = self
@@ -282,7 +282,7 @@ impl ShiftBook {
                 .filter(|r| Self::counted(r, with_drafts) && self.usable(r, date))
                 .max_by_key(|r| r.standing_key());
             if let Some(row) = row {
-                let mut resolved = self.from_row(row, date, ScheduleSource::OrgUnit);
+                let mut resolved = self.resolved_from(row, date, ScheduleSource::OrgUnit);
                 resolved.assignment = None;
                 return resolved;
             }
@@ -301,7 +301,7 @@ impl ShiftBook {
         Resolved::NONE
     }
 
-    fn from_row<'a>(
+    fn resolved_from<'a>(
         &'a self,
         row: &'a AssignmentRow,
         date: NaiveDate,
