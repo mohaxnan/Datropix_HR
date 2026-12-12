@@ -331,3 +331,9 @@
   → APPROVE (DB area), conditional on the `rust` CI job (it was pending). The daily scan runs inside `JobContext::begin()` → `begin_tenant`,
   in the same transaction as `today.alerts.generate`, so RLS limits every read to the job's tenant. Backlog d334-1..3 (retention job = mine later).
   Comment: https://github.com/mohaxnan/Datropix_HR/pull/334#issuecomment-7654048471
+- 2026-12-12 **T-0129 sign-off, PR #332 @ f15238ef** → APPROVE (fast lane)
+  (https://github.com/mohaxnan/Datropix_HR/pull/332#issuecomment-7654259885). 0027 = 8 `reports.*.read` catalog rows only.
+  Read queries: tenant_id on every WHERE and JOIN, roster scoped by `EmployeeScope` + org-unit CTE, payroll payslips filtered
+  through the scoped roster; indexes exist. **0027 collides with #329/#334 `0027_notifications.sql`**: the second to
+  merge renumbers (no new sign-off). Backlog d332-1 (per-row queries in leave/EOS), d332-2 (generic plan with `IS NULL OR`).
+  Lesson: a report review is mostly about N+1 — check the loops over employees, not only the SQL text.

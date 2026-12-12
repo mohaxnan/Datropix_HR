@@ -171,6 +171,10 @@
   (`task/T-0052-dockerfiles`: `backend/Dockerfile` targets `api`/`worker`, rust 1.100.1-slim-trixie → distroless
   cc-debian13:nonroot by digest, UID 65532, api 52.9 MB / worker 45.3 MB; check in `backend/DOCKER.md`).
   Clean run clone → /health 200 = 5 m 16 s (warm registry). Worktree: `C:\dev\Datropix_HR\.claude\worktrees\backend-t0052`.
+- 2026-12-12 T-0129 (branch task/T-0129-reports-export, worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0129):
+  new layer-4 crate `reports` (8 reports JSON + xlsx via rust_xlsxwriter 0.105, `xlsx.rs` = only workbook writer),
+  `reporting.rs` read modules in people/leave/payroll/loans/eos/discipline, `/v1/reports/*` (17 ops), migration 0028
+  (permission catalog only). Scope = intersection of report grant and module read grant (payroll/eos/loans/discipline).
 - Known problems / open points: the binary was never run by hand (curl not allowed); the SIGTERM path is untested on Windows
   (QA suggests a CI smoke step in T-0013).
 
@@ -260,6 +264,15 @@
   plain `sed -i <file>` with absolute paths, `cargo … --manifest-path`, `npm --prefix` and `git -C` work. The default
   target dir is `<worktree>/backend/target` — private already; delete it at the end (disk is small).
 - Removing the only use of a fn parameter → `-D unused-variables` fails clippy; grep the callers first.
+- T-0129: worktrees live in C:\dev\Datropix_HR\.claude\worktrees\<name> (Datropix_HR-wt is blocked). Use
+  `cargo … --manifest-path <wt>/backend/Cargo.toml --target-dir <wt>/target -j 4` (no `export`, no `cd &&`).
+  An api-binary build takes > 20 min while another session builds: run it in the background.
+- `git -C <wt> …` works; `cd <wt> && git …` and `sed -i` need approval — use Edit instead.
+- db crate test `versions_are_a_gapless_sequence_from_one`: a reserved migration number above a missing one fails CI
+  until the lower number merges.
+- In a crate that has a local module named like a dependency (reports::payroll), use `::payroll::X` at the root.
+- Matrix test `callers_without_a_usable_membership_are_refused_everywhere`: every endpoint must 403 a member without
+  roles — even a "catalog" endpoint (deny when empty).
 - The Bash permission layer treats git revision args (`main`, `HEAD`) after `-C` as paths and refuses `git diff A B`. Avoid them.
 - Env-var prefixes (`X=1 cargo …`, `env X=…`, PowerShell `$env:`) are refused. Either run my test Postgres on the harness
   DEFAULT port 127.0.0.1:55432 (only if no other Datropix container uses it) or `cargo --config env.TEST_DATABASE_ADMIN_URL=…`.

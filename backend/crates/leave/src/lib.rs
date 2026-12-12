@@ -24,6 +24,7 @@ pub mod demo;
 pub mod holidays;
 pub mod law;
 pub mod payroll;
+pub mod reporting;
 pub mod requests;
 pub mod types;
 
