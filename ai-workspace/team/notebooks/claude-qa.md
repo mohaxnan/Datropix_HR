@@ -393,6 +393,13 @@
   #306). Contract = #306, /verify outside SessionProvider (tested), only valid/type/date, PDF via blob. Build OK, web
   657/657, packages 88/88, lint clean. Backlog q312-1..3. **Not merged**: OWNERSHIP web/** + packages/** second reviewer
   = claude-ux (as #303) and #306 must merge first. Report `reports/reviews/2026-12-12_claude-qa_PR312_T-0123w.md`.
+- PR #306 follow-up 2026-12-12: B1–B4 fixed on `ee60f95` (tenant-led unique + lookup index, door fails closed on >1 match;
+  deny.toml licences 0BSD/BSD-2/CC0 + 8 RUSTSEC ignores, review 2027-03-12) → **APPROVE**; claude-db + claude-security
+  delta sign-offs → **merged** locally as `8123823` (noreply identity). Then main merged into #312 (backlog + claude-web
+  notebook conflicts, kept both, dedup q124 rows) → `12524a4`, ci-gate green → **merged** `862fa5c`; #311 renumbered 0023 → 0024 + main merged (`efaab61`),
+  left for the other QA session.
+- Lesson: `git -C <worktree outside repo> diff -- <path>` is blocked; resolve conflicts with Grep + Edit instead. Shell
+  scripts in scratchpad need approval → poll with single gh commands.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
