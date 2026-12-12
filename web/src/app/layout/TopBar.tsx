@@ -3,6 +3,7 @@ import { ApiStatus } from '@/components/common/ApiStatus';
 import { LanguageSwitcher } from '@/components/common/LanguageSwitcher';
 import { TodayDate } from '@/components/common/TodayDate';
 import { AccountMenu } from '@/modules/auth/AccountMenu';
+import { NotificationBell } from '@/modules/notifications/NotificationBell';
 import { MobileNav } from './MobileNav';
 
 export function TopBar({ currentPath }: { currentPath: string }) {
@@ -14,6 +15,7 @@ export function TopBar({ currentPath }: { currentPath: string }) {
       <div className="ms-auto flex items-center gap-2">
         <TodayDate />
         <ApiStatus />
+        <NotificationBell />
         <LanguageSwitcher />
         <AccountMenu />
       </div>

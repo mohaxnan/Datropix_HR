@@ -1,7 +1,7 @@
 import { ArrowRightIcon, FileTextIcon, HistoryIcon, PencilIcon, PlusIcon, Trash2Icon, UserMinusIcon, UserXIcon } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 import { type FormEvent, type ReactNode, Suspense, lazy, useState } from 'react';
-import { Link } from '@/app/router';
+import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -38,6 +38,12 @@ const DisciplineTab = lazy(() =>
 );
 type Tab = (typeof TABS)[number];
 
+/** The tab named by `?tab=` when it is one of ours. */
+export function initialTab(search: string): Tab {
+  const wanted = new URLSearchParams(search).get('tab');
+  return TABS.find((tab) => tab === wanted) ?? 'personal';
+}
+
 const linkClasses = 'rounded-input text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
 
 /** Shows only the last 4 characters of a sensitive number (the full value stays in the edit form). */
@@ -53,7 +59,9 @@ export function EmployeeProfilePage({ id }: { id: string }) {
   const dates = useDateFormatters();
   const { pick, other, otherLang } = useBilingual();
   const { state, reload, setData } = useApiLoad(() => peopleApi.getEmployee(client, id), [client, id]);
-  const [tab, setTab] = useState<Tab>('personal');
+  // `?tab=documents` etc. opens that tab (links from notifications); anything else → personal.
+  const search = useLocationSearch();
+  const [tab, setTab] = useState<Tab>(() => initialTab(search));
   const [deactivating, setDeactivating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 

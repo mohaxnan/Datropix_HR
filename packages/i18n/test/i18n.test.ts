@@ -15,6 +15,7 @@ import { custodyResources } from '../src/custody.ts';
 import { disciplineResources } from '../src/discipline.ts';
 import { lettersResources } from '../src/letters.ts';
 import { meResources } from '../src/me.ts';
+import { notificationsResources } from '../src/notifications.ts';
 import { eosResources } from '../src/eos.ts';
 import { leaveResources } from '../src/leave.ts';
 import { loansResources } from '../src/loans.ts';
@@ -83,6 +84,7 @@ describe('resources', () => {
     discipline: disciplineResources,
     letters: lettersResources,
     me: meResources,
+    notifications: notificationsResources,
     reports: reportsResources,
   } as const;
 

@@ -8,6 +8,7 @@ import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { createLoansDb, createLoansHandlers } from './loansHandlers';
 import { createMeDb, createMeHandlers } from './meHandlers';
+import { createNotificationsDb, createNotificationsHandlers } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers } from './payrollHandlers';
 import { createPeopleHandlers } from './peopleHandlers';
@@ -78,6 +79,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createDisciplineHandlers(discipline),
     ...createLettersHandlers(letters),
     ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
+    ...createNotificationsHandlers(createNotificationsDb()),
     ...createReportsHandlers(createReportsDb({ people })),
   ];
   return createMockApiClient(handlers, { baseUrl });
