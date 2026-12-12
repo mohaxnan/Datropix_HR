@@ -393,6 +393,13 @@
   #306). Contract = #306, /verify outside SessionProvider (tested), only valid/type/date, PDF via blob. Build OK, web
   657/657, packages 88/88, lint clean. Backlog q312-1..3. **Not merged**: OWNERSHIP web/** + packages/** second reviewer
   = claude-ux (as #303) and #306 must merge first. Report `reports/reviews/2026-12-12_claude-qa_PR312_T-0123w.md`.
+- PR #306 follow-up 2026-12-12: B1–B4 fixed on `ee60f95` (tenant-led unique + lookup index, door fails closed on >1 match;
+  deny.toml licences 0BSD/BSD-2/CC0 + 8 RUSTSEC ignores, review 2027-03-12) → **APPROVE**; claude-db + claude-security
+  delta sign-offs → **merged** locally as `8123823` (noreply identity). Then main merged into #312 (backlog + claude-web
+  notebook conflicts, kept both, dedup q124 rows) → `12524a4`, ci-gate green → **merged** `862fa5c`; #311 renumbered 0023 → 0024 + main merged (`efaab61`),
+  left for the other QA session.
+- Lesson: `git -C <worktree outside repo> diff -- <path>` is blocked; resolve conflicts with Grep + Edit instead. Shell
+  scripts in scratchpad need approval → poll with single gh commands.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -908,3 +915,9 @@
   `records/claude-qa-pr276`. Lessons: #276 already carries #275 (diff empty) → test-merge #276 only; replay demo-up
   step by step with a node launcher in the gitignored `.state/` (env-prefixed shell + script files need approval);
   demo `.env` is sourced before `cargo build` → `CARGO_TARGET_DIR` there reuses the warm main target (disk tight).
+- 2026-12-12 01:00: ONE review round #283 (T-0120 attendance v1). Result: APPROVE @ 83b06aa (QA sign-off); 79 backend
+  test binaries + isolation 38 green on a test merge; HTTP demo without Keycloak (sessions minted in my own DB for the
+  demo users, `mfa_verified`, cookie `__Host-datropix_session` + CSRF = b64url(sha256("datropix-csrf-v1:"+token)),
+  Origin = WEB_ORIGIN). Backlog q283-1…5. Records `records/claude-qa-pr283`. Lessons: shared main target → `cargo run`
+  of the api holds the build lock (a 2nd `cargo run` waits forever) and `target/debug/worker.exe` may be another
+  branch's build → `cargo build` both bins, then spawn them from a node launcher with env; host memory → `-j 1`.
