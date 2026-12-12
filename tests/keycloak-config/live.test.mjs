@@ -468,44 +468,64 @@ test('KC-7 e-mail and username cannot be changed by the user (account API)', asy
   }
 });
 
-test('KC-7 OTP: enrolled user is asked for OTP at LoA 1, once at LoA 2 (acr loa2), and a used code is refused', async () => {
+const endedAt = (r) => `${r.pages.join('>')} ${errorText(r.final.body) || (/<title>([^<]*)/.exec(r.final.body ?? '')?.[1] ?? '')}`;
+
+test('KC-7 OTP (T-0139): one OTP prompt per sign-in and acr loa2 from it; a used code is refused; loa1 still asks OTP; re-auth asks fresh factors once', async () => {
   const u = await enrolOtp();
   const secret = await clientSecret(TENANT, 'datropix-api');
   // Start r1 early in a TOTP window, so r2 below is still inside the look-around window of r1's code.
   await freshTotpWindow();
-  const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret });
-  assert.deepEqual(r1.pages.filter((p) => p !== 'other'), ['login', 'otp'], 'LoA1 asks OTP for an enrolled user');
+  // What our API asks at every sign-in (T-0139): loa2. The OTP asked inside level 1 counts for level 2 of the SAME
+  // authentication, so a company that needs MFA gets its level without a second round trip (finding L3).
+  const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, acr: 'loa2' });
+  assert.deepEqual(r1.pages.filter((p) => p !== 'other'), ['login', 'otp'], 'one OTP prompt for an enrolled user');
   assert.equal(r1.otpCodes.length, 1);
+  assert.ok(r1.final.location?.startsWith(API_REDIRECT), `sign-in ended on a page: ${endedAt(r1)}`);
   const t1 = await exchange(TENANT, 'datropix-api', API_REDIRECT, r1.final.location, secret);
   assert.equal(t1.status, 200);
-  facts.acrAtLoa1ForOtpUser = claims(t1.body.id_token).acr;
+  assert.equal(claims(t1.body.id_token).acr, 'loa2', 'the OTP of this sign-in reaches loa2');
+  assert.equal(t1.body.refresh_token, undefined, 'no refresh token for the BFF client');
   // The EXACT code r1 used, replayed in a fresh browser (never a recomputed one, which could be the next,
   // still unused code if r1 ran late in its window — the #232 flake): refused.
-  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, otpCode: r1.otpCodes[0] });
+  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, otpCode: r1.otpCodes[0], acr: 'loa2' });
   assert.ok(r2.pages.includes('otp-error'), `reused code must be refused: ${r2.pages.join('>')}`);
   assert.ok(!r2.final.location?.startsWith(API_REDIRECT), 'reused code must not log in');
+  // Asking only loa1 (our API never does): the user's OTP is still asked (level 1 keeps it).
   await sleep(31_000 - (Date.now() % 30_000));
-  const r3 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, acr: 'loa2' });
-  assert.deepEqual(r3.pages.filter((p) => p !== 'other'), ['login', 'otp'], 'LoA2 asks OTP exactly once');
-  assert.ok(r3.final.location?.startsWith(API_REDIRECT), `LoA2 login ended on a page: ${r3.pages.join('>')} ${errorText(r3.final.body) || (/<title>([^<]*)/.exec(r3.final.body)?.[1] ?? '')}`);
+  const r3 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { otpSecret: u.otpSecret, acr: 'loa1' });
+  assert.deepEqual(r3.pages.filter((p) => p !== 'other'), ['login', 'otp'], 'loa1 still asks OTP of an enrolled user');
   const t3 = await exchange(TENANT, 'datropix-api', API_REDIRECT, r3.final.location, secret);
-  const idt = claims(t3.body.id_token);
-  assert.equal(idt.acr, 'loa2');
+  facts.acrAtLoa1ForOtpUser = claims(t3.body.id_token).acr;
+  // Re-auth for a company that needs MFA, in the SAME browser (live SSO session): prompt=login + max_age=0 asks
+  // the password and the OTP again, the OTP once, and reaches loa2-required.
+  await sleep(31_000 - (Date.now() % 30_000));
+  const r4 = await login(TENANT, 'datropix-api', API_REDIRECT, u, {
+    browser: r3.browser, otpSecret: u.otpSecret, acr: 'loa2-required', extra: { prompt: 'login', max_age: '0' },
+  });
+  const kinds = r4.pages.filter((p) => p !== 'other');
+  assert.ok(['login', 'password'].includes(kinds[0]), `re-auth asks the password first: ${kinds.join('>')}`);
+  assert.deepEqual(kinds.slice(1), ['otp'], `re-auth asks the OTP exactly once: ${kinds.join('>')}`);
+  assert.ok(r4.final.location?.startsWith(API_REDIRECT), `re-auth ended on a page: ${endedAt(r4)}`);
+  const t4 = await exchange(TENANT, 'datropix-api', API_REDIRECT, r4.final.location, secret);
+  const idt = claims(t4.body.id_token);
+  assert.equal(idt.acr, 'loa2-required');
   assert.ok(idt.auth_time && idt.sid, 'auth_time and sid present');
-  assert.equal(t3.body.refresh_token, undefined, 'no refresh token for the BFF client');
   facts.otpUserEvents = [...new Set((await api('GET', `/realms/${TENANT}/events?user=${u.id}&max=100`)).map((e) => e.type))].sort();
 });
 
-test('KC-7 LoA: password-only user gets acr loa1; asking loa2 forces OTP enrolment', async () => {
+test('KC-7 LoA (T-0139): password-only user asking loa2 gets loa1 without OTP or enrolment; loa2-required forces enrolment', async () => {
   const u = await user(TENANT);
   const secret = await clientSecret(TENANT, 'datropix-api');
-  const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, u);
-  assert.deepEqual(r1.pages.filter((p) => p !== 'other'), ['login']);
+  const r1 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { acr: 'loa2' });
+  assert.deepEqual(r1.pages.filter((p) => p !== 'other'), ['login'], 'no OTP page, no enrolment at loa2');
   const t1 = await exchange(TENANT, 'datropix-api', API_REDIRECT, r1.final.location, secret);
-  assert.equal(claims(t1.body.id_token).acr, 'loa1');
-  // Step-up from the existing SSO session: OTP enrolment is required.
-  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { browser: r1.browser, acr: 'loa2' });
-  assert.ok(r2.pages.includes('configure-totp'), `loa2 without OTP must enrol: ${r2.pages.join('>')}`);
+  assert.equal(claims(t1.body.id_token).acr, 'loa1', 'loa2 is never granted without a second factor');
+  // Step-up from the existing SSO session (company that needs MFA): OTP enrolment is required, then loa2-required.
+  const r2 = await login(TENANT, 'datropix-api', API_REDIRECT, u, { browser: r1.browser, acr: 'loa2-required' });
+  assert.ok(r2.pages.includes('configure-totp'), `loa2-required without OTP must enrol: ${r2.pages.join('>')}`);
+  assert.ok(r2.final.location?.startsWith(API_REDIRECT), `enrolment ended on a page: ${endedAt(r2)}`);
+  const t2 = await exchange(TENANT, 'datropix-api', API_REDIRECT, r2.final.location, secret);
+  assert.equal(claims(t2.body.id_token).acr, 'loa2-required');
 });
 
 test('KC-7 no offline or refresh token for the login clients, even when offline_access is asked for', async () => {

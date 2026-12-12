@@ -130,7 +130,7 @@ impl Identity {
             state: &state,
             nonce: &nonce,
             code_verifier: &verifier,
-            acr: acr.acr_value(),
+            acr: acr.requested_acr(),
             max_age: max_age.to_std().unwrap_or_default(),
             prompt_login,
         });

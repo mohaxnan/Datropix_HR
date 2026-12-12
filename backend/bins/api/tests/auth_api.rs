@@ -258,7 +258,8 @@ async fn sign_in_session_and_logout() {
 
     let started = env.start("LOGIN", "").await;
     let params = query(&started.authorize_url);
-    assert_eq!(params["acr_values"], "loa1");
+    // T-0139: always at least loa2 (reached only by the user's own second factor; never enrols).
+    assert_eq!(params["acr_values"], "loa2");
     // No session of ours: fresh credentials, never a silent Keycloak SSO answer (security B1).
     assert_eq!(params["prompt"], "login");
     assert_eq!(params["max_age"], "0");
@@ -651,7 +652,7 @@ async fn company_needing_mfa_steps_up_once() {
         pre_session: started.pre_session.clone(),
     };
     let params = query(&step_up.authorize_url);
-    assert_eq!(params["acr_values"], "loa2");
+    assert_eq!(params["acr_values"], "loa2-required");
     assert!(params["max_age"].parse::<i64>().unwrap() > 0);
 
     // Keycloak still answering LoA 1 to the step-up: refused, no second redirect.
@@ -686,7 +687,25 @@ async fn company_needing_mfa_steps_up_once() {
     let response = env
         .callback(&started, &FakeLogin::new("kc-otp-user", "loa1"), "", None)
         .await;
-    assert_eq!(json_body(response).await["result"], "REDIRECT");
+    let body = json_body(response).await;
+    assert_eq!(body["result"], "REDIRECT");
+
+    // T-0139: the step-up level (acr loa2-required) is MFA: the step-up answer opens the session.
+    let step_up = Started {
+        authorize_url: body["authorize_url"].as_str().unwrap().into(),
+        csrf: body["csrf_token"].as_str().unwrap().into(),
+        pre_session: started.pre_session.clone(),
+    };
+    assert_eq!(query(&step_up.authorize_url)["acr_values"], "loa2-required");
+    let response = env
+        .callback(
+            &step_up,
+            &FakeLogin::new("kc-otp-user", "loa2-required"),
+            "",
+            None,
+        )
+        .await;
+    assert_eq!(json_body(response).await["result"], "SIGNED_IN");
     env.db.drop_database().await;
 }
 
@@ -805,7 +824,7 @@ async fn switch_company_issues_a_new_session() {
     assert_eq!(body["result"], "REDIRECT");
     assert_eq!(
         query(body["authorize_url"].as_str().unwrap())["acr_values"],
-        "loa2"
+        "loa2-required"
     );
 
     // A company the user does not belong to.

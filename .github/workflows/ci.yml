@@ -111,8 +111,9 @@ jobs:
             # iac (T-0042) runs when infra/ changes (any file, docs included: the guardrails read every file)
             # or when this workflow changes (the job itself may have been edited), or the deploy workflow /
             # Dockerfile it drives (T-0053: iac also runs the deploy script tests and G12 reads backend/Dockerfile).
+            # T-0139: iac also runs the realm baseline's offline suite (tests/keycloak-config/static.test.mjs).
             case "$path" in
-              infra/*|.github/workflows/ci.yml|.github/workflows/deploy-staging.yml|backend/Dockerfile) infra=$((infra + 1)) ;;
+              infra/*|tests/keycloak-config/*|.github/workflows/ci.yml|.github/workflows/deploy-staging.yml|backend/Dockerfile) infra=$((infra + 1)) ;;
             esac
             # e2e (T-0051) runs when the web app, a shared package, the suite itself, the root npm manifest /
             # lockfile / Node version, or this workflow changes — and the PR is not docs-only (rule below).
@@ -687,6 +688,9 @@ jobs:
       - name: Keycloak dev stack checks (static + up.sh, offline)
         run: |
           node --test infra/docker/keycloak/tests/static.test.mjs
+          # T-0139: realm baseline (infra/keycloak/realms) offline suite: exact flow shapes, the LoA map and the
+          # "one OTP prompt" structure of the second-factor levels. The live suite (Docker Keycloak) stays manual.
+          node --test tests/keycloak-config/static.test.mjs
           # T-0115: one-command local demo (infra/docker/demo, scripts/demo-*.sh): static rules + bash syntax.
           node --test infra/docker/demo/tests/static.test.mjs
           bash -n scripts/demo-up.sh && bash -n scripts/demo-down.sh

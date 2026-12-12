@@ -1,6 +1,15 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-12 (PR #306 area sign-off)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-12 (T-0139 one OTP prompt)
+
+- 2026-12-12: T-0139 (UAT L3, double OTP). Branch `task/T-0139-one-otp-prompt`, worktree `.claude/worktrees/do-t0139`,
+  card `tasks/review/T-0139_one-otp-prompt-per-sign-in.md` (case-by-case proof there). Realm levels now
+  `loa1`=1, `loa2`=2 (= `datropix user otp` EXECUTED in this auth, max age 0, no enrol), `loa2-required`=3 (old loa2).
+  API asks `loa2` at sign-in, `loa2-required` for MFA step-up/re-auth. CI `iac` now runs `tests/keycloak-config/static.test.mjs`.
+  Lessons: Keycloak LoA facts from source (tag 26.8.2 via `gh api repos/keycloak/keycloak/contents/<path>?ref=26.8.2`
+  `-H "Accept: application/vnd.github.raw"`): level only recorded by a level-condition sub-flow that SUCCEEDS;
+  several acr_values → LOWEST level requested; token acr capped by the requested value; unmapped acr → level 0;
+  max-age 0 → level never stored in the SSO map. The live keycloak-config suite is NOT in CI (manual, Docker).
 
 - 2026-12-12: PR #306 (letters) infra APPROVE @1e43d29. ECS `common_env` now carries `WEB_ORIGIN = https://<web_domain>`
   (api + worker; PR devops/T-0123-web-origin-ecs). Demo-up starts NO worker (backlog o306-2). `rust-widgets-font` =
