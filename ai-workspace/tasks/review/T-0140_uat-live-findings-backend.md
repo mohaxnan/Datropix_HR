@@ -31,7 +31,7 @@ disappears or deducts the wrong amount.
 - backend/crates/{kernel,approvals,access,audit,identity,people,alerts,today,jobs,leave,letters,payroll,discipline,reports}/**
 - backend/crates/attendance/src/demo.rs ONLY (T-0144 rebuilds attendance; one line touched)
 - backend/bins/api/src/** (auth, roles, audit, people routes), backend/bins/api/tests/permission_matrix.rs
-- No migration.
+- backend/migrations/0033_payroll_run_reopen_after_approval.sql + AREA row (number given by orch; 0032 = T-0144)
 
 ## Decisions (defaults taken without asking — Owner: speed)
 - D1 (L5) One shared shape for a person on a screen: `EmployeeRef` {id, employee_code, full_name_ar,
@@ -85,7 +85,11 @@ disappears or deducts the wrong amount.
   objection was ACCEPTED/AMENDED after `calculated_at` (employees paid by the run). Then: 409
   `PENALTIES_CHANGED` (field `run`) + one `employee:<code>`/`OBJECTION_CHANGED` per employee, and the
   run goes back to CALCULATED (committed, audited `payroll.run.reopen`) — an APPROVED run cannot be
-  recalculated otherwise. The lock itself stays a manual click.
+  recalculated otherwise. The lock itself stays a manual click. **Migration 0033 was unavoidable**: the
+  0020 state-machine trigger had no APPROVED → CALCULATED transition (CI: the reopen returned Internal);
+  without it a refused run would be stuck at APPROVED forever. 0033 replaces the trigger function with
+  exactly that one extra transition. Needs claude-db sign-off. The db gapless-number test stays red
+  until 0032 (T-0144) merges — same situation as 0030/0031 before.
 - D14 (orch addition b) Final settlement refund exactly once + open-objection note → **T-0142b**: it needs
   a hold column on `discipline_objections` (settlement id, like `refund_run_id`) = a migration, plus a
   settlement field; beyond a small change. Card created in backlog.
@@ -105,7 +109,7 @@ disappears or deducts the wrong amount.
 ## Acceptance criteria
 - [x] Contract first (pushed before the code, commit 1c4a035f), client regenerated, lint clean
 - [x] DB tests for 1, 3, 5 (+ 11a): see Evidence
-- [x] No migration; no legal rule or rate changed
+- [x] No legal rule or rate changed; one unavoidable migration (0033, D13)
 - [ ] CI ci-gate green (contract drift check runs the server document in CI)
 
 ## Evidence (filled by owner before moving to review/)
@@ -131,3 +135,6 @@ Machine: 1 GB free RAM, no Docker → DB tests compiled here, run in CI (ci-gate
 
 ## Log
 - 2026-12-13 claude-backend: claimed (orch brief), branch from #369 head; contract pushed first.
+- 2026-12-13 claude-backend: CI round 1 — contract green; rust red only on the new lock test (Internal:
+  the 0020 trigger forbids APPROVED → CALCULATED) → migration 0033. Web half committed on this branch
+  by the T-0141 session (orch decision).
