@@ -99,6 +99,15 @@ tags:
       Payroll (T-0121): pay components, GOSI rates as effective-dated data, monthly runs per legal entity
       (DRAFT → CALCULATED → REVIEWED → APPROVED through the approvals engine → LOCKED by a person), payslips with
       self-describing lines, the comparison with the previous month and the WPS bank file (export only).
+  - name: loans
+    description: >-
+      Loans and salary advances (T-0122): request through the approvals engine, monthly installment schedule
+      deducted automatically by payroll runs, early settlement, outstanding balance.
+  - name: eos
+    description: >-
+      End of service (T-0122): Labour Law Art. 84 / 85 / 111 rules as effective-dated data, DRAFT settlements (award,
+      unused-leave encashment, outstanding loans), confirmation by a person through the approvals engine (end of
+      service stays manual), settlement document data.
 paths:
   /health:
     get:
@@ -3415,6 +3424,376 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WpsFile"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/rules:
+    get:
+      tags:
+        - eos
+      operationId: listEosRules
+      responses:
+        "200":
+          description: Every rules version (Art. 84/85/111 as data), oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EosRulesList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - eos
+      operationId: createEosRulesVersion
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EosRulesInput"
+        required: true
+      responses:
+        "201":
+          description: The new rules version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EosRulesVersion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements:
+    get:
+      tags:
+        - eos
+      operationId: listEosSettlements
+      parameters:
+        - name: employee_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - DRAFT
+              - PENDING_APPROVAL
+              - CONFIRMED
+              - CANCELLED
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Settlements, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - eos
+      operationId: createEosSettlement
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementInput"
+        required: true
+      responses:
+        "201":
+          description: The calculated DRAFT settlement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}:
+    get:
+      tags:
+        - eos
+      operationId: getEosSettlement
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The settlement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/cancel:
+    post:
+      tags:
+        - eos
+      operationId: cancelEosSettlement
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The settlement, CANCELLED (drafts only).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/document:
+    get:
+      tags:
+        - eos
+      operationId: getEosSettlementDocument
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The data of the printable settlement (PDF rendered by the client).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/recalculate:
+    post:
+      tags:
+        - eos
+      operationId: recalculateEosSettlement
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecalculateInput"
+        required: true
+      responses:
+        "200":
+          description: The DRAFT recalculated with today's data (and new terms when given).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/submit:
+    post:
+      tags:
+        - eos
+      operationId: submitEosSettlement
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans:
+    get:
+      tags:
+        - loans
+      operationId: listLoans
+      parameters:
+        - name: employee_id
+          in: query
+          description: One employee's loans (needs read on him); omit for the whole company (scope ALL).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - ACTIVE
+              - COMPLETED
+              - REJECTED
+              - CANCELLED
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Loans and advances with their schedule and balance, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - loans
+      operationId: requestLoan
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanInput"
+        required: true
+      responses:
+        "201":
+          description: The PENDING loan with its planned schedule; the approvals request is created in the same transaction.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}:
+    get:
+      tags:
+        - loans
+      operationId: getLoan
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The loan with its schedule, repaid and outstanding amounts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/settle:
+    post:
+      tags:
+        - loans
+      operationId: settleLoanEarly
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Early settlement: the installments no payroll run holds are settled; the loan is COMPLETED when nothing is left."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EarlySettlement"
         default:
           description: Any error, in the standard error format.
           content:
@@ -7534,3 +7913,628 @@ components:
           format: uuid
         reason:
           $ref: "#/components/schemas/SkipReason"
+    AwardPolicy:
+      type: string
+      description: How the award applies to a termination type.
+      enum:
+        - FULL
+        - NONE
+        - RESIGNATION_TIERS
+    CompletedVia:
+      type: string
+      description: How a completed loan was closed.
+      enum:
+        - PAYROLL
+        - EARLY_SETTLEMENT
+        - EOS
+    DocumentEmployee:
+      type: object
+      description: The employee block of the settlement document.
+      required:
+        - employee_code
+        - full_name_ar
+        - full_name_en
+        - hire_date
+      properties:
+        employee_code:
+          type: string
+        full_name_ar:
+          type: string
+        full_name_en:
+          type: string
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+    DocumentEntity:
+      type: object
+      description: The legal entity block of the settlement document.
+      required:
+        - name_ar
+        - name_en
+      properties:
+        name_ar:
+          type: string
+        name_en:
+          type: string
+    EarlySettlement:
+      type: object
+      description: The outcome of an early settlement.
+      required:
+        - settled_amount
+        - left_in_payroll
+        - loan
+      properties:
+        left_in_payroll:
+          $ref: "#/components/schemas/Money"
+          description: "Installments a calculated payroll run already holds: they are deducted by that run."
+        loan:
+          $ref: "#/components/schemas/Loan"
+        settled_amount:
+          $ref: "#/components/schemas/Money"
+          description: The amount settled now (to be paid by the employee outside payroll).
+    EosLine:
+      type: object
+      description: One self-describing settlement line (ADR-0005).
+      required:
+        - code
+        - kind
+        - amount
+        - quantity
+        - unit
+        - rate
+      properties:
+        amount:
+          type: integer
+          format: int64
+          description: Halalas, ≥ 0 (the kind gives the direction).
+        code:
+          type: string
+          description: EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING.
+        kind:
+          $ref: "#/components/schemas/EosLineKind"
+        quantity:
+          type:
+            - integer
+            - "null"
+          format: int64
+        rate:
+          type:
+            - string
+            - "null"
+          description: The rate or fraction applied, e.g. "5000bp" or "1/3".
+        unit:
+          oneOf:
+            - $ref: "#/components/schemas/QuantityUnit"
+            - type: "null"
+    EosLineKind:
+      type: string
+      description: Earning or deduction.
+      enum:
+        - EARNING
+        - DEDUCTION
+    EosRules:
+      type: object
+      description: The rules (one version).
+      required:
+        - days_per_year
+        - first_years
+        - first_rate_bp
+        - after_rate_bp
+        - wage_components
+        - leave_wage_components
+        - leave_days_per_month
+        - resignation_tiers
+        - awards
+      properties:
+        after_rate_bp:
+          type: integer
+          format: int64
+          description: "Share of a month's wage per later year, basis points (Art. 84: 10000 = full month)."
+        awards:
+          type: object
+          description: The award policy of EVERY termination type.
+          additionalProperties:
+            $ref: "#/components/schemas/AwardPolicy"
+          propertyNames:
+            type: string
+            description: Why the employment ends.
+            enum:
+              - CONTRACT_END
+              - EMPLOYER_TERMINATION
+              - ART_80_DISMISSAL
+              - ART_81_EMPLOYEE_EXIT
+              - RESIGNATION
+              - RETIREMENT
+              - DEATH
+              - FORCE_MAJEURE
+        days_per_year:
+          type: integer
+          format: int64
+          description: Days of a service year (pro rata of partial years), 360–366.
+        first_rate_bp:
+          type: integer
+          format: int64
+          description: "Share of a month's wage per year in the first period, basis points (Art. 84: 5000 = half)."
+        first_years:
+          type: integer
+          format: int64
+          description: "Years paid at `first_rate_bp` (Art. 84: 5)."
+        leave_days_per_month:
+          type: integer
+          format: int64
+          description: The day wage of the leave encashment = monthly wage / this (default 30).
+        leave_wage_components:
+          type: array
+          items:
+            $ref: "#/components/schemas/WageComponent"
+          description: The wage the unused annual leave is paid at (default basic + housing + other).
+        resignation_tiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResignationTier"
+          description: Art. 85, ascending by `min_years`; the first tier must start at 0.
+        wage_components:
+          type: array
+          items:
+            $ref: "#/components/schemas/WageComponent"
+          description: The wage base of the award (default basic + housing).
+      additionalProperties: false
+    EosRulesInput:
+      type: object
+      description: A new rules version.
+      required:
+        - effective_from
+        - rules
+      properties:
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        rules:
+          $ref: "#/components/schemas/EosRules"
+      additionalProperties: false
+    EosRulesList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EosRulesVersion"
+          description: Oldest first.
+    EosRulesVersion:
+      type: object
+      description: One rules version.
+      required:
+        - id
+        - effective_from
+        - rules
+        - needs_verification
+        - created_at
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        id:
+          type: string
+          format: uuid
+        needs_verification:
+          type: boolean
+          description: "Seeded values: verify with counsel before production use."
+        rules:
+          $ref: "#/components/schemas/EosRules"
+    InstallmentStatus:
+      type: string
+      enum:
+        - SCHEDULED
+        - DEDUCTED
+        - SETTLED
+        - CANCELLED
+    Loan:
+      type: object
+      description: A loan or salary advance with its schedule and balance.
+      required:
+        - id
+        - employee_id
+        - kind
+        - principal
+        - installment_count
+        - first_month
+        - status
+        - completed_via
+        - approval_request_id
+        - repaid
+        - outstanding
+        - note
+        - installments
+        - decided_at
+        - completed_at
+        - created_at
+      properties:
+        approval_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "`/v1/approvals/requests/{id}`."
+        completed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        completed_via:
+          oneOf:
+            - $ref: "#/components/schemas/CompletedVia"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        first_month:
+          type: string
+          description: "`YYYY-MM` of the first installment."
+        id:
+          type: string
+          format: uuid
+        installment_count:
+          type: integer
+          format: int32
+        installments:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanInstallment"
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+        note:
+          type:
+            - string
+            - "null"
+        outstanding:
+          $ref: "#/components/schemas/Money"
+          description: Still to be repaid (ACTIVE loans only; 0 otherwise).
+        principal:
+          $ref: "#/components/schemas/Money"
+        repaid:
+          $ref: "#/components/schemas/Money"
+          description: Deducted by payroll or settled.
+        status:
+          $ref: "#/components/schemas/LoanStatus"
+    LoanInput:
+      type: object
+      description: A new loan or advance request.
+      required:
+        - kind
+        - principal
+        - installment_count
+        - first_month
+      properties:
+        employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The employee; omit for yourself.
+        first_month:
+          type: string
+          description: "`YYYY-MM` of the first installment: this month or later."
+          pattern: ^\d{4}-\d{2}$
+        installment_count:
+          type: integer
+          format: int32
+          description: 1–120 monthly installments.
+          maximum: 120
+          minimum: 1
+        kind:
+          $ref: "#/components/schemas/LoanKind"
+        note:
+          type:
+            - string
+            - "null"
+          description: Up to 500 characters.
+        principal:
+          $ref: "#/components/schemas/Money"
+          description: Halalas, 100 … 1 000 000 000.
+      additionalProperties: false
+    LoanInstallment:
+      type: object
+      description: One installment of the schedule.
+      required:
+        - seq
+        - due_month
+        - amount
+        - status
+        - payroll_run_id
+        - closed_at
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+        closed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        due_month:
+          type: string
+          description: "`YYYY-MM`: the payroll month it is deducted in."
+        payroll_run_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The payroll run that holds (calculated) or deducted it.
+        seq:
+          type: integer
+          format: int32
+        status:
+          $ref: "#/components/schemas/InstallmentStatus"
+    LoanKind:
+      type: string
+      enum:
+        - LOAN
+        - ADVANCE
+    LoanPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Loan"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    LoanStatus:
+      type: string
+      enum:
+        - PENDING
+        - ACTIVE
+        - COMPLETED
+        - REJECTED
+        - CANCELLED
+    QuantityUnit:
+      type: string
+      description: The unit of a line's quantity.
+      enum:
+        - DAYS
+        - DAYS_X100
+    RecalculateInput:
+      type: object
+      description: Recalculate a draft, optionally with new terms.
+      properties:
+        last_working_day:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        termination_type:
+          oneOf:
+            - $ref: "#/components/schemas/TerminationType"
+            - type: "null"
+      additionalProperties: false
+    ResignationTier:
+      type: object
+      description: From `min_years` of service on, `numerator / denominator` of the award is paid.
+      required:
+        - min_years
+        - numerator
+        - denominator
+      properties:
+        denominator:
+          type: integer
+          format: int64
+        min_years:
+          type: integer
+          format: int64
+        numerator:
+          type: integer
+          format: int64
+      additionalProperties: false
+    ServicePeriod:
+      type: object
+      description: Completed service, calendar years / months / days (hire date … last working day).
+      required:
+        - years
+        - months
+        - days
+      properties:
+        days:
+          type: integer
+          format: int32
+        months:
+          type: integer
+          format: int32
+        years:
+          type: integer
+          format: int32
+    Settlement:
+      type: object
+      description: A settlement.
+      required:
+        - id
+        - employee_id
+        - termination_type
+        - last_working_day
+        - status
+        - service_days
+        - service
+        - wage_base
+        - full_award
+        - award_fraction
+        - award_amount
+        - leave_days_x100
+        - leave_encashment
+        - loan_deduction
+        - loans_in_payroll
+        - net_amount
+        - lines
+        - rules_effective_from
+        - warnings
+        - approval_request_id
+        - note
+        - calculated_at
+        - submitted_at
+        - confirmed_at
+        - created_at
+      properties:
+        approval_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        award_amount:
+          $ref: "#/components/schemas/Money"
+        award_fraction:
+          type: string
+          description: The fraction applied ("1/1", "1/3", "0/1", …).
+        calculated_at:
+          $ref: "#/components/schemas/Timestamp"
+        confirmed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        employee_id:
+          type: string
+          format: uuid
+        full_award:
+          $ref: "#/components/schemas/Money"
+          description: The Art. 84 award before any reduction.
+        id:
+          type: string
+          format: uuid
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+        leave_days_x100:
+          type: integer
+          format: int64
+          description: Unused annual leave on the last working day, hundredths of a day.
+        leave_encashment:
+          $ref: "#/components/schemas/Money"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/EosLine"
+        loan_deduction:
+          $ref: "#/components/schemas/Money"
+          description: Outstanding loans deducted by this settlement.
+        loans_in_payroll:
+          $ref: "#/components/schemas/Money"
+          description: Installments a calculated payroll run already holds (deducted by that run, not here).
+        net_amount:
+          $ref: "#/components/schemas/Money"
+          description: "award + leave encashment − loan deduction (may be negative: the employee owes the rest)."
+        note:
+          type:
+            - string
+            - "null"
+        rules_effective_from:
+          $ref: "#/components/schemas/CivilDate"
+          description: The rules version used.
+        service:
+          $ref: "#/components/schemas/ServicePeriod"
+        service_days:
+          type: integer
+          format: int32
+          description: Hire date … last working day, inclusive.
+        status:
+          $ref: "#/components/schemas/SettlementStatus"
+        submitted_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        termination_type:
+          $ref: "#/components/schemas/TerminationType"
+        wage_base:
+          $ref: "#/components/schemas/Money"
+          description: Monthly wage the award is based on (the rules' `wage_components` of the last contract).
+        warnings:
+          type: array
+          items:
+            type: string
+          description: NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE.
+    SettlementDocument:
+      type: object
+      description: |-
+        Everything the web needs to render (and print to PDF) the settlement: the settlement, who it is
+        for and the employer. Rendering stays in the client.
+      required:
+        - settlement
+        - employee
+        - legal_entity
+        - is_draft
+        - generated_on
+      properties:
+        employee:
+          $ref: "#/components/schemas/DocumentEmployee"
+        generated_on:
+          $ref: "#/components/schemas/CivilDate"
+        is_draft:
+          type: boolean
+          description: "True until the settlement is CONFIRMED: print it as a draft."
+        legal_entity:
+          $ref: "#/components/schemas/DocumentEntity"
+        settlement:
+          $ref: "#/components/schemas/Settlement"
+    SettlementInput:
+      type: object
+      description: A new settlement draft.
+      required:
+        - employee_id
+        - termination_type
+        - last_working_day
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+          description: On or after the hire date.
+        note:
+          type:
+            - string
+            - "null"
+          description: Up to 500 characters.
+        termination_type:
+          $ref: "#/components/schemas/TerminationType"
+      additionalProperties: false
+    SettlementPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Settlement"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    SettlementStatus:
+      type: string
+      enum:
+        - DRAFT
+        - PENDING_APPROVAL
+        - CONFIRMED
+        - CANCELLED
+    TerminationType:
+      type: string
+      description: Why the employment ends.
+      enum:
+        - CONTRACT_END
+        - EMPLOYER_TERMINATION
+        - ART_80_DISMISSAL
+        - ART_81_EMPLOYEE_EXIT
+        - RESIGNATION
+        - RETIREMENT
+        - DEATH
+        - FORCE_MAJEURE
+    WageComponent:
+      type: string
+      description: A contract wage component.
+      enum:
+        - BASIC
+        - HOUSING
+        - OTHER

@@ -116,7 +116,19 @@ JOIN (VALUES ('owner', 'platform.company.read'), ('owner', 'platform.company.upd
              ('owner', 'payroll.run.export'), ('owner', 'payroll.component.manage'),
              ('hr_admin', 'payroll.run.read'), ('hr_admin', 'payroll.run.manage'), ('hr_admin', 'payroll.run.lock'),
              ('hr_admin', 'payroll.run.export'), ('hr_admin', 'payroll.component.manage'),
-             ('hr_officer', 'payroll.run.read'))
+             ('hr_officer', 'payroll.run.read'),
+             -- T-0122 loans + end of service (catalog rows from migration 0021), as loans::PERMISSIONS and
+             -- eos::PERMISSIONS declare them.
+             ('owner', 'loans.loan.read'), ('owner', 'loans.loan.request'), ('owner', 'loans.loan.request_on_behalf'),
+             ('owner', 'loans.loan.manage'), ('owner', 'eos.settlement.read'), ('owner', 'eos.settlement.manage'),
+             ('owner', 'eos.rule.manage'),
+             ('hr_admin', 'loans.loan.read'), ('hr_admin', 'loans.loan.request'),
+             ('hr_admin', 'loans.loan.request_on_behalf'), ('hr_admin', 'loans.loan.manage'),
+             ('hr_admin', 'eos.settlement.read'), ('hr_admin', 'eos.settlement.manage'), ('hr_admin', 'eos.rule.manage'),
+             ('hr_officer', 'loans.loan.read'), ('hr_officer', 'loans.loan.request'),
+             ('hr_officer', 'loans.loan.request_on_behalf'), ('hr_officer', 'eos.settlement.read'),
+             ('manager', 'loans.loan.read'), ('manager', 'loans.loan.request'),
+             ('employee', 'loans.loan.read'), ('employee', 'loans.loan.request'))
   AS g(role_code, code) ON g.role_code = r.code;
 
 -- tenant.admin = OWNER over the whole company; employee.demo = EMPLOYEE (own data only).

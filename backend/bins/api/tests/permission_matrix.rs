@@ -52,6 +52,20 @@ struct Fixture {
     today_alert: Uuid,
     /// T-0121: payroll runs in each state the cases need, an entry and a component to delete.
     payroll: PayrollIds,
+    /// T-0122: an ACTIVE loan of the fixture employee, two settlement drafts, a free employee.
+    eos: EosIds,
+}
+
+#[derive(Clone, Copy)]
+struct EosIds {
+    /// ACTIVE, two installments from 2027-01 (nothing held by a run).
+    loan: Uuid,
+    /// DRAFT of the fixture employee: read, recalculate, submit.
+    draft: Uuid,
+    /// DRAFT of another employee: cancel.
+    to_cancel: Uuid,
+    /// An employee without a settlement (create).
+    free_employee: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -217,6 +231,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     cases.extend(leave_cases(fixture));
     cases.extend(time_cases(fixture));
     cases.extend(payroll_cases(fixture));
+    cases.extend(eos_loans_cases(fixture));
     cases.extend(today_cases(fixture));
     cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
@@ -605,6 +620,186 @@ async fn payroll_ids(
         calculated: runs[0],
         approved,
         component: component.id,
+    }
+}
+
+/// T-0122: `/v1/loans/*` + `/v1/eos/*`. Loans: the company list and the fixture employee's loan
+/// need `loans.loan.read` covering him (HR: he is nobody's own and in no team); a request on his
+/// behalf `loans.loan.request_on_behalf` (HR); early settlement `loans.loan.manage` (owner,
+/// hr_admin). End of service is company-wide (scope ALL): reads `eos.settlement.read` (HR), writes
+/// `eos.settlement.manage` / `eos.rule.manage` (owner, hr_admin). Order matters: the draft is read
+/// and recalculated before it is submitted.
+fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
+    let employee = fixture.employee_id;
+    let EosIds {
+        loan,
+        draft,
+        to_cancel,
+        free_employee,
+    } = fixture.eos;
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    let mut rules = serde_json::to_value(eos::rules::default_rules()).unwrap();
+    rules["first_rate_bp"] = json!(5_500);
+    vec![
+        case("GET", "/v1/loans", "/v1/loans".into(), None, HR),
+        case(
+            "POST",
+            "/v1/loans",
+            "/v1/loans".into(),
+            Some(json!({
+                "employee_id": employee, "kind": "ADVANCE", "principal": 100000, "installment_count": 1,
+                "first_month": "2027-02"
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/loans/{loan_id}",
+            format!("/v1/loans/{loan}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/settle",
+            format!("/v1/loans/{loan}/settle"),
+            None,
+            ADMINS,
+        ),
+        case("GET", "/v1/eos/rules", "/v1/eos/rules".into(), None, HR),
+        case(
+            "POST",
+            "/v1/eos/rules",
+            "/v1/eos/rules".into(),
+            Some(json!({"effective_from": "2031-01-01", "rules": rules})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/eos/settlements",
+            "/v1/eos/settlements".into(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/eos/settlements",
+            "/v1/eos/settlements".into(),
+            Some(json!({
+                "employee_id": free_employee, "termination_type": "CONTRACT_END",
+                "last_working_day": "2026-12-31"
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/eos/settlements/{settlement_id}",
+            format!("/v1/eos/settlements/{draft}"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/eos/settlements/{settlement_id}/document",
+            format!("/v1/eos/settlements/{draft}/document"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/eos/settlements/{settlement_id}/recalculate",
+            format!("/v1/eos/settlements/{draft}/recalculate"),
+            Some(json!({"termination_type": "RETIREMENT"})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/settlements/{settlement_id}/submit",
+            format!("/v1/eos/settlements/{draft}/submit"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/settlements/{settlement_id}/cancel",
+            format!("/v1/eos/settlements/{to_cancel}/cancel"),
+            None,
+            ADMINS,
+        ),
+    ]
+}
+
+/// An ACTIVE loan of the fixture employee (written as the decision job would activate it), two
+/// settlement drafts (fixture employee + a second employee) and a third employee without one.
+async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: Uuid) -> EosIds {
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let t = *tenant.tenant_id.as_uuid();
+    let mut employees = Vec::new();
+    for code in ["EOS01", "EOS02"] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2022-01-01', $3) \
+             RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        employees.push(id);
+    }
+    let loan: Uuid = sqlx::query_scalar(
+        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+         VALUES ($1, $2, 'LOAN', 200000, 2, DATE '2027-01-01') RETURNING id",
+    )
+    .bind(t)
+    .bind(employee_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+         VALUES ($1, $2, 1, DATE '2027-01-01', 100000), ($1, $2, 2, DATE '2027-02-01', 100000)",
+    )
+    .bind(t)
+    .bind(loan)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE id = $1")
+        .bind(loan)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let last = chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+    let mut drafts = Vec::new();
+    for who in [employee_id, employees[0]] {
+        let draft = eos::settlements::create_in(
+            &mut tx,
+            who,
+            eos::rules::TerminationType::Resignation,
+            last,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        drafts.push(draft.id);
+    }
+    tx.commit().await.unwrap();
+    EosIds {
+        loan,
+        draft: drafts[0],
+        to_cancel: drafts[1],
+        free_employee: employees[1],
     }
 }
 
@@ -1187,6 +1382,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     let leave = leave_ids(db, tenant, employee_id).await;
     let time = time_ids(db, tenant, employee_id).await;
     let payroll = payroll_ids(db, tenant, legal_entity_id, employee_id).await;
+    let eos = eos_ids(db, tenant, legal_entity_id, employee_id).await;
     (
         tenant,
         Fixture {
@@ -1202,6 +1398,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             time,
             today_alert,
             payroll,
+            eos,
         },
     )
 }
@@ -1463,6 +1660,12 @@ fn the_matrix_lists_every_documented_operation() {
             calculated: Uuid::nil(),
             approved: Uuid::nil(),
             component: Uuid::nil(),
+        },
+        eos: EosIds {
+            loan: Uuid::nil(),
+            draft: Uuid::nil(),
+            to_cancel: Uuid::nil(),
+            free_employee: Uuid::nil(),
         },
         target: Principal {
             tenant: TenantContext {

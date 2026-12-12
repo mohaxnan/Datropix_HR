@@ -82,7 +82,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | u273-2 | #273 | web approvals pickers | Fallback asks the user to paste a UUID / role code — not HR-friendly | searchable picker once access API grants users/roles read (claude-web) |
 | u273-3 | #273 | web approvals states | Inbox / My requests: no dedicated permission-denied screen (generic ErrorState on 403) | reuse the shared forbidden state (claude-web) |
 | u273-4 | #273 | web approvals copy | `inbox.empty` "عمل ممتاز!" slightly casual | "لا توجد طلبات بانتظارك حالياً." (claude-web) |
+| d282-1 | #282 | 0018 today_alerts grants | app_user has INSERT + DELETE on `today_alerts` although only the job (app_worker) writes/removes alerts | grant INSERT/DELETE to app_worker only (new migration) |
+| d282-2 | #282 | 0018 today_alerts checks | no CHECK tying `employee_id` / `detail_code` to `kind` | CHECK: employee_id NOT NULL unless APPROVAL_OVERDUE; detail_code only for DOCUMENT_EXPIRING |
+| d282-3 | #282 | 0018 receipts → memberships FK | no ON DELETE: a hard-deleted membership with receipts is blocked (OK while memberships are only deactivated) | ON DELETE CASCADE when membership deletion is introduced |
 | b118b-1 | T-0118b | leave carry-over cap | the cap is applied to every past service year with TODAY's setting value (lowering it is retroactive) | store the cap per year-end (snapshot) if the Owner wants it per year (claude-backend) |
+| w119-1 | T-0119w | web today copy | Arabic plural agreement: `بعد {{n}} يوم`, `منذ {{n}} يوم`, `{{n}} طلبات`, `{{n}} موظف` are one form for every n | i18next plural keys `_one/_two/_few/_many/_other` (claude-ux copy pass) |
+| w119-2 | T-0119w | web today | QA click-through in a real browser not run (browser blocked in the QA session); author's headless Edge RTL 390/1366 px is the evidence | QA browser run at demo-up |
+| w119-3 | T-0119w | web shell | main chunk 495.9 / 500 kB after the Today board | with w118-4 / w113b-2 |
 | d291-1 | #291 | payroll 0020 trigger race | `payroll_run_children_check_open` reads the run status without a row lock; an entry/payslip committed concurrently with CALCULATED→REVIEWED can slip in (FK takes only KEY SHARE) | `SELECT … FOR SHARE` in the trigger or `FOR UPDATE` on the run in the review path (claude-backend + claude-db) |
 | d291-2 | #291 | payroll 0020 money signs | no `>= 0` CHECK on payslip/run gross, deduction, employer contribution | add CHECKs in a follow-up migration (claude-db) |
 | d291-3 | #291 | payroll 0020 period | `period_start`/`period_end` not forced to a calendar month | CHECK `period_start = date_trunc('month', period_start)` and end = month end (claude-db) |
@@ -111,6 +117,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | w122-6 | T-0122w | web loans | no company loan policy (max amount, Art. 92 half-wage cap on the installment) — the backend has no policy, the form only checks the hard limits | policy as data + check on request (claude-backend, then web) |
 | w122-7 | T-0122w | web EOS rules | `GET/POST /v1/eos/rules` (rules as data, `needs_verification`) has no admin screen yet | `/admin/eos-rules` page (claude-web) |
 | w122-8 | T-0122w | web my loans | "my employee" read from `/v1/leave/me` (as w120-2) | shared `/v1/people/me` (with w120-2) |
+| b122-1 | T-0122 | eos service period | unpaid leave (Art. 116 > 20 days) is not deducted from the service days | subtract long unpaid leave via `leave::payroll` (claude-backend + claude-research) |
+| b122-2 | T-0122 | eos wage base | recurring payroll components (transport, …) can not be part of the wage base, only contract BASIC / HOUSING / OTHER | expose recurring components through a payroll read helper (claude-backend) |
+| b122-3 | T-0122 | loans held installments | an installment held by a run that is never locked stays held (not settled early / by EOS) | release holds of stale open runs, or settle them with a run recalculation (claude-backend) |
+| b122-4 | T-0122 | eos → people | confirming a settlement does not end the employment in people (end date / status) | an event `eos.settlement.confirmed` the people module reacts to (claude-backend) |
+| b122-5 | T-0122 | eos rules legal check | seeded Art. 84/85/111 defaults are flagged `needs_verification` | counsel review of the defaults + termination-type map (claude-research) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
