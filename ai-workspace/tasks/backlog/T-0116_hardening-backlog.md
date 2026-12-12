@@ -241,6 +241,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | t128-4 | T-0128 | eos rules stored | rules versions stored before T-0128 keep Basic + Housing and the 5-year tier without `exceeding` | HR saves a new rules version, or a one-off migration of unverified versions (claude-backend + claude-db) |
 | t128-5 | T-0128 | web discipline copy | UI copy still says "similar violations within 180 days"; the count is now "penalties notified within 180 days" (Art. 68); no UI for WITHHOLD_RAISE / DEFER_PROMOTION beyond the label | copy + step editor review (claude-ux + claude-web) |
 | q322-1 | #322 | discipline Art. 68 window bound | the prior-penalty count uses `BETWEEN occurred_on − 180 AND occurred_on` (inclusive), so a penalty notified exactly 180 days before still counts; Art. 68 says "fewer than 180 days" | lower bound `> occurred_on − 180` + a boundary test (claude-backend) |
+| t129-1 | T-0129 | reports performance | leave report computes balances per employee × type (several queries each); attendance report computes every day on read; fine for hundreds of employees, slow near the 10 000 cap | batch balance queries / cache monthly attendance totals (claude-backend) |
+| t129-2 | T-0129 | reports scope of payroll | payroll report counts payslips of employees in the CURRENT department / scope, not the department at run time | snapshot org unit on the payslip (claude-backend + claude-db) |
+| t129-3 | T-0129 | reports export size | xlsx built fully in memory (no constant_memory mode) | stream with rust_xlsxwriter constant_memory if exports grow (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
