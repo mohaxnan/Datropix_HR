@@ -29,24 +29,8 @@ tenant_id=d3000000-0000-4000-a000-000000000001
 
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'demo-up: %s\n' "$*" >&2; exit 1; }
-stop_pid() { # pid file → stop that process tree (Windows: taskkill /T; else kill)
-  local file="$1" pid winpid now
-  [ -f "$file" ] || return 0
-  read -r pid winpid <"$file" || true
-  # Git Bash: `nohup x.exe &` gets its real Windows pid only after the exec, so ask again now.
-  now="$(cat "/proc/${pid:-0}/winpid" 2>/dev/null || true)"
-  if command -v taskkill >/dev/null 2>&1; then
-    for id in $now $winpid; do taskkill //PID "$id" //T //F >/dev/null 2>&1 || true; done
-  fi
-  [ -z "${pid:-}" ] || kill "$pid" 2>/dev/null || true
-  rm -f "$file"
-}
-remember_pid() { # $1 pid file, $2 pid
-  local winpid=""
-  sleep 1 # after the exec, so the Windows pid is the real one
-  [ -r "/proc/$2/winpid" ] && winpid="$(cat "/proc/$2/winpid")"
-  printf '%s %s\n' "$2" "$winpid" >"$1"
-}
+# shellcheck source=scripts/demo-proc.sh
+. "$root/scripts/demo-proc.sh"
 wait_http() { # $1 url, $2 what, $3 log
   for _ in $(seq 1 180); do
     curl -fsS -o /dev/null "$1" 2>/dev/null && return 0
@@ -143,13 +127,13 @@ DATABASE_MIGRATOR_URL="postgres://app_migrator:$DEMO_APP_ROLE_PASSWORD@127.0.0.1
 # decisions (leave, corrections, payroll runs, loans, EOS, letters + their PDF, violations), step timeouts and the
 # daily alert run; the payroll seed below waits for it.
 say "starting the worker"
-stop_pid "$state/worker.pid"
+stop_proc "$state/worker.pid"
 APP_ENV=local LOG_LEVEL=info WEB_ORIGIN="$web_origin" \
   DATABASE_URL="postgres://app_worker:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix" \
   nohup "$(bin worker)" >"$state/worker.log" 2>&1 &
-remember_pid "$state/worker.pid" $!
+remember_proc "$state/worker.pid" $! "$(bin worker)"
 sleep 2
-kill -0 "$(cut -d' ' -f1 "$state/worker.pid")" 2>/dev/null || { tail -20 "$state/worker.log" >&2; die "the worker stopped"; }
+kill -0 "$(head -n 1 "$state/worker.pid")" 2>/dev/null || { tail -20 "$state/worker.log" >&2; die "the worker stopped"; }
 
 # --- 6. Keycloak users + client secrets ------------------------------------------------------------------------------
 say "Keycloak: six demo users + client secrets"
@@ -193,7 +177,7 @@ seed "payroll: last month approved by the owner + LOCKED, this month a DRAFT (T-
 
 # --- 8. api + web (background) ---------------------------------------------------------------------------------------
 say "starting the api on 127.0.0.1:$DEMO_API_PORT"
-stop_pid "$state/api.pid"
+stop_proc "$state/api.pid"
 sleep 1
 if curl -sS -m 3 -o /dev/null "http://127.0.0.1:$DEMO_API_PORT/health" 2>/dev/null; then
   die "port $DEMO_API_PORT is already in use: another (older) api still answers there; stop it first"
@@ -207,7 +191,7 @@ APP_ENV=local LOG_LEVEL=info API_BIND_ADDR="127.0.0.1:$DEMO_API_PORT" \
   WEB_ORIGIN="$web_origin" \
   SECRETS_KEK=local SECRETS_LOCAL_KEK_FILE="$kek_file" \
   nohup "$(bin api)" >"$state/api.log" 2>&1 &
-remember_pid "$state/api.pid" $!
+remember_proc "$state/api.pid" $! "$(bin api)"
 wait_http "http://127.0.0.1:$DEMO_API_PORT/health" "the api" "$state/api.log"
 
 if [ ! -d "$root/node_modules/vite" ] && [ ! -d "$root/web/node_modules/vite" ]; then
@@ -215,11 +199,11 @@ if [ ! -d "$root/node_modules/vite" ] && [ ! -d "$root/web/node_modules/vite" ];
   npm ci --prefix "$root" --no-audit --no-fund >"$state/npm-ci.log" 2>&1 || { tail -20 "$state/npm-ci.log" >&2; die "npm ci failed"; }
 fi
 say "starting the web dev server on $web_origin"
-stop_pid "$state/web.pid"
+stop_proc "$state/web.pid"
 WEB_API_PROXY_TARGET="http://127.0.0.1:$DEMO_API_PORT" \
   nohup npm --prefix "$root/web" run dev -- --host localhost --port "$DEMO_WEB_PORT" --strictPort \
   >"$state/web.log" 2>&1 &
-remember_pid "$state/web.pid" $!
+remember_proc "$state/web.pid" $! "web:$DEMO_WEB_PORT:$root"
 wait_http "$web_origin/" "the web dev server" "$state/web.log"
 
 cat <<EOF
