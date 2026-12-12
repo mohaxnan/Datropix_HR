@@ -997,6 +997,19 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO membership_roles (tenant_id, membership_id, role_code, scope, scope_legal_entity_id) \
                     VALUES ($2, $3, 'owner', 'LEGAL_ENTITY', $1::uuid)",
     },
+    // T-0145: ORG_UNIT assignment scope and the creator of a custom role.
+    FkProbe {
+        constraint: "public.membership_roles.membership_roles_scope_org_unit_fk",
+        target: FkTarget::OrgUnit,
+        statement: "INSERT INTO membership_roles (tenant_id, membership_id, role_code, scope, scope_org_unit_id) \
+                    VALUES ($2, $3, 'owner', 'ORG_UNIT', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.roles.roles_created_by_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO roles (tenant_id, code, name_ar, name_en, created_by_membership_id) \
+                    VALUES ($2, 'qa_probe_role', 'دور', 'probe', $1::uuid)",
+    },
     FkProbe {
         constraint: "public.role_permissions.role_permissions_tenant_id_role_id_fkey",
         target: FkTarget::RoleId,

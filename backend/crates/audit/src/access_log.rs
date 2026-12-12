@@ -3,7 +3,8 @@
 //! security alert row (spec §9), both in the caller's transaction.
 
 use access::{
-    AccessAction, AccessChange, AccessDenial, ChangeLog, DENIAL_ALERT_CODE, RecordFuture,
+    AccessAction, AccessChange, AccessDenial, ChangeLog, DENIAL_ALERT_CODE, ROLE_DENIAL_ALERT_CODE,
+    RecordFuture,
 };
 use db::TenantTx;
 use serde_json::{Value, json};
@@ -18,6 +19,17 @@ const SYSTEM_ROLE_SYNC: Action = Action::new(AccessAction::SystemRoleSync.code()
 const ALERT_ASSIGNMENT_CREATE: Action = Action::new("security_alert.role_assignment.create");
 const ALERT_ASSIGNMENT_DELETE: Action = Action::new("security_alert.role_assignment.delete");
 const ALERT_ASSIGNMENT_DENIED: Action = Action::new(DENIAL_ALERT_CODE);
+// T-0145: the role editor.
+const ASSIGNMENT_UPDATE: Action = Action::new(AccessAction::AssignmentUpdate.code());
+const ALERT_ASSIGNMENT_UPDATE: Action = Action::new("security_alert.role_assignment.update");
+const ROLE_CREATE: Action = Action::new(AccessAction::RoleCreate.code());
+const ROLE_UPDATE: Action = Action::new(AccessAction::RoleUpdate.code());
+const ROLE_GRANTS_UPDATE: Action = Action::new(AccessAction::RoleGrantsUpdate.code());
+const ROLE_RESTORE_DEFAULTS: Action = Action::new(AccessAction::RoleRestoreDefaults.code());
+const ROLE_DELETE: Action = Action::new(AccessAction::RoleDelete.code());
+const ALERT_SENSITIVE_GRANT: Action = Action::new(AccessAction::SensitiveGrant.code());
+const LOOKUP_EXPORT: Action = Action::new(AccessAction::LookupExport.code());
+const ALERT_ROLE_DENIED: Action = Action::new(ROLE_DENIAL_ALERT_CODE);
 /// Entity of a denial alert: the membership whose roles the caller tried to change.
 const DENIAL_ENTITY: &str = "user_membership";
 
@@ -80,6 +92,14 @@ fn actions(action: AccessAction) -> (Action, Option<Action>) {
         AccessAction::AssignmentCreate => (ASSIGNMENT_CREATE, Some(ALERT_ASSIGNMENT_CREATE)),
         AccessAction::AssignmentDelete => (ASSIGNMENT_DELETE, Some(ALERT_ASSIGNMENT_DELETE)),
         AccessAction::SystemRoleSync => (SYSTEM_ROLE_SYNC, None),
+        AccessAction::AssignmentUpdate => (ASSIGNMENT_UPDATE, Some(ALERT_ASSIGNMENT_UPDATE)),
+        AccessAction::RoleCreate => (ROLE_CREATE, None),
+        AccessAction::RoleUpdate => (ROLE_UPDATE, None),
+        AccessAction::RoleGrantsUpdate => (ROLE_GRANTS_UPDATE, None),
+        AccessAction::RoleRestoreDefaults => (ROLE_RESTORE_DEFAULTS, None),
+        AccessAction::RoleDelete => (ROLE_DELETE, None),
+        AccessAction::SensitiveGrant => (ALERT_SENSITIVE_GRANT, None),
+        AccessAction::LookupExport => (LOOKUP_EXPORT, None),
     }
 }
 
@@ -135,7 +155,11 @@ impl ChangeLog for AccessChangeLog {
                 &self.actor,
                 &self.meta,
                 AuditEvent {
-                    action: ALERT_ASSIGNMENT_DENIED,
+                    action: if denial.attempted.is_role_edit() {
+                        ALERT_ROLE_DENIED
+                    } else {
+                        ALERT_ASSIGNMENT_DENIED
+                    },
                     entity_type: DENIAL_ENTITY,
                     entity_id: Some(denial.membership_id),
                     before: None,
@@ -163,6 +187,8 @@ mod tests {
             }
         }
         assert_eq!(ALERT_ASSIGNMENT_DENIED.category(), crate::SECURITY_ALERT);
+        assert_eq!(ALERT_ROLE_DENIED.category(), crate::SECURITY_ALERT);
+        assert_eq!(ALERT_SENSITIVE_GRANT.category(), crate::SECURITY_ALERT);
     }
 
     #[test]

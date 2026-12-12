@@ -186,6 +186,7 @@ mod tests {
             registry.defaults_of(DefaultRole::Owner),
             vec![
                 "platform.role.assign",
+                "platform.role.manage",
                 "platform.role.read",
                 "platform.user.read"
             ]
