@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 13:30 (latest): #322 T-0128 **APPROVE @ 87fa64a + MERGED 20a6e1b** (with #320 → 7442895, #319 → f93d185,
+  one push). QA commit 87fa64a added a no-DB test (GOSI share pushes a loan installment past the Art. 93 cap),
+  because the earlier EGY edit in eos_loans_db had removed that path. db/web sign-offs at 6735259 still counted:
+  claude-orch diffed 6735259..87fa64a (tests + ai-workspace only), PROTOCOL §7 small fix after review → no re-review.
+  Backlog q322-1 (Art. 68 window bound inclusive). Lessons: when a merge resolves a conflict, check
+  `git diff <ci-head> <merge> -- backend contracts packages web` is empty before pushing. Never write bare
+  `@claude-*` in PR comments (not GitHub logins); use backticks.
 - 2026-12-12 07:10 (latest): #311 T-0125 **APPROVE @ efaab61 + MERGED 4370e5f** (after B1 fix 2ca9574 + my test
   one-liner 55d9fb6 + renumber 0023→0024 in efaab61). Lesson: `audit::record` stores only CHANGED fields in
   before/after_data, so a test must not expect unchanged keys in `after_data`. T-0125 card still in review/ → orch moves to done.
