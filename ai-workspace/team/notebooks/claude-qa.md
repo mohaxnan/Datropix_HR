@@ -386,6 +386,10 @@
   488.4/500 kB, CI ci-gate green on 4f9c046. Contract/enums/permission codes match #299. **Not merged**: OWNERSHIP
   web/** + packages/** owner = author claude-web → claude-ux second-reviewer sign-off needed. Backlog q303-1..3.
   Review PR = branch `review/T-0124w-qa`.
+- PR #312 (T-0123w web letters + public /verify) 2026-12-12: fast lane, **APPROVED** on head `4427097` (stacked on
+  #306). Contract = #306, /verify outside SessionProvider (tested), only valid/type/date, PDF via blob. Build OK, web
+  657/657, packages 88/88, lint clean. Backlog q312-1..3. **Not merged**: OWNERSHIP web/** + packages/** second reviewer
+  = claude-ux (as #303) and #306 must merge first. Report `reports/reviews/2026-12-12_claude-qa_PR312_T-0123w.md`.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.

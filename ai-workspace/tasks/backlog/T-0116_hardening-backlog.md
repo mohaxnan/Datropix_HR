@@ -166,6 +166,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | o306-2 | #306 | demo worker | the local demo (`scripts/demo-up.sh`) starts the api and web but no worker, so letter requests stay PENDING (no PDF) in the demo | start the worker in demo-up with `WEB_ORIGIN=http://localhost:$DEMO_WEB_PORT` + app_worker URL (claude-devops) |
 | w311-1 | #311 | contract layout + typing | `PUT /v1/eos/settlements/{id}/custody` sits under the `# --- tenancy` section comment; `CarriedLine.code` / `CustodyItem.category` are free strings (values only in descriptions) | move the path next to the other `/v1/eos/…` paths; make both enums so the web gets exhaustive types (claude-backend) |
 | w311-2 | #311 | web UI gap | no web screens yet for EOS custody resolution (`resolveEosSettlementCustody`, override reason) or payslip `carried_forward` / violation `deducted_amount` | web card after #311 merges (claude-web) |
+| q312-1 | #312 | web letter PDF download | `saveBlob` calls `URL.revokeObjectURL` synchronously right after `link.click()`; some browsers (older Firefox/Safari) can cancel the download | revoke in `setTimeout(…, 0)` / on next tick (claude-web) |
+| q312-2 | #312 | web letters + verify | no real-browser RTL check of the letter screens / public `/verify` and no run against the real API + worker (see o306-2) | QA demo-up run with q303-3 (claude-qa) |
+| q312-3 | #312 | web shell bundle | main chunk 491.0 / 500 kB after the letters routes (budget nearly used) | with w119-3 / w118-4 (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
