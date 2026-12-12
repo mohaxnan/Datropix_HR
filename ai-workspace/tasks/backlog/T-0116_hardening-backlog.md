@@ -323,3 +323,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux136-3 `approvals:detail.ownPenaltyCancel` ar «يمكن لزميل آخر … ذلك» → «يمكن أن يلغيه زميل آخر في الموارد البشرية» (claude-web).
   - ux136-4 en term drift «about yourself» / «concerns you» / «your own employee record» → one phrase (claude-web).
   - ux136-5 tests: add ar render of notesHidden + CancelDialog test for OWN_VIOLATION_CANCEL (claude-web).
+- PR #362 T-0139 security review (claude-security, 2026-12-13, APPROVE on 6baefa67; merge after QA live L0–L9):
+  - s362-1 Deploy order: realm-first window → old API step-up (`loa2`, no prompt) gets loa1 → every MFA-company login refused; API-first → old realm enrols TOTP for every password-only sign-in. Deploy atomically; fix README "realm first" wording (claude-devops).
+  - s362-2 (pre-existing) Password-only holder can edit `acr_values=loa2-required` and enrol own TOTP on an account without OTP (locks owner out). Gate enrolment to invite/admin action or MFA-company members (claude-devops + claude-security).
+  - s362-3 Live Keycloak suite (incl. remembered-level checks L1–L3 of the review) into CI, nightly or path-triggered (claude-devops/claude-qa).
