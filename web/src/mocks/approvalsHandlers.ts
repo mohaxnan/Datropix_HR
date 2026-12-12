@@ -6,6 +6,7 @@ import type {
   DecisionInput,
   Delegation,
   DelegationInput,
+  EmployeeRef,
   HistoryEntry,
   HistoryEvent,
   Member,
@@ -34,6 +35,25 @@ const T0 = '2026-12-01T07:00:00Z';
 const hex = (n: number) => n.toString(16).padStart(12, '0');
 const uuid = (prefix: string, n: number) => `${prefix}-0000-4000-8000-${hex(n)}`;
 
+/** Synthetic employee records of the mock users (T-0140: names instead of short ids). */
+const MOCK_PEOPLE: Record<string, EmployeeRef> = {
+  [MOCK_ME]: { id: uuid('e0000000', 1), employee_code: 'EMP-0001', full_name_ar: 'سارة أحمد', full_name_en: 'Sara Ahmed' },
+  [MOCK_COLLEAGUE]: { id: uuid('e0000000', 2), employee_code: 'EMP-0002', full_name_ar: 'خالد علي', full_name_en: 'Khalid Ali' },
+  [MOCK_MANAGER]: { id: uuid('e0000000', 3), employee_code: 'EMP-0003', full_name_ar: 'منى سالم', full_name_en: 'Mona Salem' },
+  [MOCK_HR]: { id: uuid('e0000000', 4), employee_code: 'EMP-0004', full_name_ar: 'فهد ناصر', full_name_en: 'Fahd Nasser' },
+};
+
+/** The employee record of a mock user; null for anyone else (the reference is then the fallback). */
+export function mockPersonOf(membershipId: string | null | undefined): EmployeeRef | null {
+  return (membershipId && MOCK_PEOPLE[membershipId]) || null;
+}
+
+/** Sets the assigned person of a request and his name together (the backend fills both). */
+export function assignMock(request: ApprovalRequest, membershipId: string | null) {
+  request.assignee_membership_id = membershipId;
+  request.assignee = mockPersonOf(membershipId);
+}
+
 export interface ApprovalsDb {
   me: string;
   types: RequestType[];
@@ -53,6 +73,7 @@ function member(id: string, roles: string[]): Member {
     user_id: id.replace(/^./, '9'),
     status: 'ACTIVE',
     created_at: T0,
+    employee: mockPersonOf(id),
     roles: roles.map((role_code, i) => ({
       id: uuid('aaaaaaaa', Number.parseInt(id.slice(0, 2), 16) * 10 + i),
       membership_id: id,
@@ -80,6 +101,9 @@ function role(code: string, name_ar: string, name_en: string): RoleView {
     permissions: [],
     grants: [],
     new_codes: [],
+    created_at: T0,
+    created_by_membership_id: null,
+    created_by: null,
   };
 }
 
@@ -176,10 +200,10 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     const returned = submit(db, MOCK_ME, { request_type_code: 'letters.salary', facts: asApiObject({ purpose: 'bank' }) }, '2026-12-03T06:00:00Z');
     decide(db, returned, MOCK_HR, { decision: 'RETURN', activation: returned.activation, comment: 'أرفق اسم البنك' }, '2026-12-04T13:05:00Z');
     const late = submit(db, MOCK_COLLEAGUE, { request_type_code: 'leave.annual', facts: asApiObject({ days: 2 }) }, '2026-12-06T08:00:00Z');
-    late.assignee_membership_id = MOCK_ME;
+    assignMock(late, MOCK_ME);
     late.step_due_at = '2026-12-08T08:00:00Z';
     const onTime = submit(db, MOCK_COLLEAGUE, { request_type_code: 'leave.annual', facts: asApiObject({ days: 10 }) }, '2026-12-10T08:00:00Z');
-    onTime.assignee_membership_id = MOCK_ME;
+    assignMock(onTime, MOCK_ME);
     onTime.step_due_at = '2026-12-12T08:00:00Z';
   }
   return db;
@@ -198,7 +222,7 @@ function addHistory(
   occurred_at: string,
   extra: Partial<HistoryEntry> = {},
 ) {
-  db.history.push({
+  const entry: Omit<HistoryEntry, 'actor' | 'on_behalf_of' | 'to'> = {
     id: next(db, '30000000'),
     request_id: request.id,
     round: request.round,
@@ -212,6 +236,12 @@ function addHistory(
     comment: null,
     occurred_at,
     ...extra,
+  };
+  db.history.push({
+    ...entry,
+    actor: mockPersonOf(entry.actor_membership_id),
+    on_behalf_of: mockPersonOf(entry.on_behalf_of_membership_id),
+    to: mockPersonOf(entry.to_membership_id),
   });
 }
 
@@ -251,8 +281,7 @@ function activate(request: ApprovalRequest & { steps: StepSpec[] }, step: number
   const spec = request.steps[step - 1]!;
   request.current_step = step;
   request.activation += 1;
-  request.assignee_membership_id =
-    spec.actor === 'PERSON' ? (spec.membership_id ?? null) : spec.actor === 'ROLE' ? null : MOCK_MANAGER;
+  assignMock(request, spec.actor === 'PERSON' ? (spec.membership_id ?? null) : spec.actor === 'ROLE' ? null : MOCK_MANAGER);
   request.assignee_role_code = spec.actor === 'ROLE' ? (spec.role_code ?? null) : null;
   request.step_due_at = spec.sla_days > 0 ? new Date(Date.parse(at) + spec.sla_days * 86_400_000).toISOString() : null;
 }
@@ -298,6 +327,9 @@ function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: stri
     current_step: 1,
     assignee_membership_id: null,
     assignee_role_code: null,
+    requester: mockPersonOf(requester),
+    subject: mockPersonOf(input.subject_ref ?? requester),
+    assignee: null,
     activation: 0,
     step_due_at: null,
     submitted_at: at,
@@ -322,7 +354,7 @@ function decide(db: ApprovalsDb, request: ApprovalsDb['requests'][number], actor
   request.decided_at = input.decision === 'RETURN' ? null : at;
   request.activation += 1;
   if (request.status !== 'RETURNED') request.current_step = null;
-  request.assignee_membership_id = null;
+  assignMock(request, null);
   request.assignee_role_code = null;
   request.step_due_at = null;
   return request;
@@ -530,6 +562,8 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           revoked_at: null,
           created_by_membership_id: db.me,
           created_at: at(),
+          from_employee: mockPersonOf(from),
+          to_employee: mockPersonOf(input.to_membership_id),
         };
         db.delegations.push(delegation);
         return HttpResponse.json(delegation, { status: 201 });

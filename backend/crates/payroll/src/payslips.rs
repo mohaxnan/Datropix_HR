@@ -79,6 +79,9 @@ pub enum CarryReason {
     Art93HalfWageCap,
     /// Not a cap: the employee's objection to the penalty is still open (T-0142).
     ObjectionPending,
+    /// Not a cap: a refund owed to an employee without a contract in this run; it stays owed and
+    /// the next run that covers him pays it (T-0140).
+    NoContract,
 }
 
 /// One employee's payslip in a run.

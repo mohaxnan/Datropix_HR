@@ -426,14 +426,29 @@ async fn hr_gets_every_report_and_every_export_is_audited() {
         .iter()
         .find(|r| r.employee.employee_code == "MGR")
         .unwrap();
-    assert!(mgr.award.halalas() > 0);
+    let mgr_award = mgr.award.unwrap().halalas();
+    assert!(mgr_award > 0);
     assert_eq!(
-        mgr.total.halalas(),
-        mgr.award.halalas() + mgr.leave_encashment.halalas()
+        mgr.total.unwrap().halalas(),
+        mgr_award + mgr.leave_encashment.unwrap().halalas()
+    );
+    // T-0140: a row without a contract shows its wage as missing (null) and the totals leave it out.
+    for row in &eos.items {
+        let missing = row.warnings.iter().any(|w| w == "NO_CONTRACT");
+        assert_eq!(row.wage_base.is_none(), missing);
+        assert_eq!(row.total.is_none(), missing);
+    }
+    assert_eq!(
+        eos.missing_wage_count,
+        i64::try_from(eos.items.iter().filter(|r| r.wage_base.is_none()).count()).unwrap()
     );
     assert_eq!(
         eos.total.halalas(),
-        eos.items.iter().map(|r| r.total.halalas()).sum::<i64>()
+        eos.items
+            .iter()
+            .filter_map(|r| r.total)
+            .map(|m| m.halalas())
+            .sum::<i64>()
     );
 
     let discipline = reports::discipline::get(&module, &hr, &ReportFilter::default())

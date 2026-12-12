@@ -84,6 +84,8 @@ fn me_cases() -> Vec<Case> {
             "/v1/me/violations",
             "/v1/me/violations?status=PENDING_APPROVAL",
         ),
+        // T-0140: the own reporting line (empty for an unlinked member).
+        case("/v1/people/team", "/v1/people/team"),
     ]
 }
 

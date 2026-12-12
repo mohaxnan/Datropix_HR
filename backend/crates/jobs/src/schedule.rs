@@ -126,6 +126,16 @@ pub async fn upsert_schedule(
     let max_attempts = spec.retry.max_attempts()?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
 
+    // T-0140 (UAT L9): two first reads of a company (e.g. the Today board's parallel calls after
+    // sign-in) both found no schedule and both inserted it; the loser got 23505 → 409 on a READ.
+    // One transaction-scoped lock per (tenant, schedule) makes the second wait and then see the
+    // committed row (READ COMMITTED: the SELECT below takes a fresh snapshot).
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || '/' || $2, 0))")
+        .bind(tenant)
+        .bind(spec.name.as_str())
+        .execute(&mut **tx)
+        .await?;
+
     let existing: Option<(Uuid, Option<Uuid>, bool)> = sqlx::query_as(
         "SELECT s.id, s.next_job_id, (j.id IS NOT NULL AND j.outcome IS NULL) AS queued \
          FROM job_schedules AS s \

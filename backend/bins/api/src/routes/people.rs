@@ -18,8 +18,8 @@ use people::employees::{
 use people::events::EmploymentEventList;
 use people::org_units::{OrgUnit, OrgUnitInput, OrgUnitList};
 use people::positions::{Position, PositionInput, PositionList};
-use serde::Deserialize;
-use utoipa::IntoParams;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::auth::{Authenticated, Meta};
@@ -497,6 +497,46 @@ pub async fn update_contract(
         )
         .await?,
     ))
+}
+
+// --- my team (T-0140) -----------------------------------------------------------------------------
+
+/// The caller's reporting line.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TeamList {
+    /// By employee code.
+    pub items: Vec<kernel::EmployeeRef>,
+}
+
+/// The caller's own reporting line (UAT L7): names for a manager's team views without
+/// `people.employee.read`. Nobody outside the line is ever returned; the only check is the
+/// self-service permission every default role holds (`selfservice.summary.read`), so a member
+/// without a usable role is refused like on `/v1/me/*`.
+#[utoipa::path(
+    get,
+    path = "/v1/people/team",
+    tag = "people",
+    operation_id = "listMyTeam",
+    responses(
+        (status = 200, description = "The caller's team.", body = TeamList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_my_team(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<TeamList>, ApiError> {
+    let mut tx = state
+        .database
+        .begin_tenant(&principal.tenant)
+        .await
+        .map_err(kernel::AppError::from)?;
+    caller(&state, principal)
+        .grants(&mut tx, selfservice::SUMMARY_READ)
+        .await?;
+    let items = people::insights::my_team(&mut tx, &principal).await?;
+    tx.commit().await.map_err(kernel::AppError::from)?;
+    Ok(ApiJson(TeamList { items }))
 }
 
 // --- org units ------------------------------------------------------------------------------------

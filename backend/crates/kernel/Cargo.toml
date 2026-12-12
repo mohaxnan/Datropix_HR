@@ -17,7 +17,7 @@ openapi = ["dep:utoipa"]
 chrono = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
-utoipa = { workspace = true, optional = true }
+utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
 
 [dev-dependencies]

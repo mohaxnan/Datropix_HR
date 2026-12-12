@@ -37,6 +37,56 @@ pub struct PayslipHeader {
     pub employee_code: String,
     pub job_title_ar: Option<String>,
     pub job_title_en: Option<String>,
+    /// The employee's own pay components: (code, Arabic name, English name) — printed instead of
+    /// the code (T-0140, UAT L13).
+    pub component_names: Vec<(String, String, String)>,
+}
+
+/// The printed name of a line: a built-in label, else the employee's component name, else the code.
+fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> String {
+    let built_in = line_label(code, language);
+    if built_in != code {
+        return built_in;
+    }
+    header
+        .component_names
+        .iter()
+        .find(|(c, _, _)| c == code)
+        .map(|(_, ar, en)| match language {
+            PayslipLanguage::Ar => ar.clone(),
+            PayslipLanguage::En => en.clone(),
+        })
+        .unwrap_or(built_in)
+}
+
+/// `YYYY-MM` as the month's name and year (`نوفمبر 2026` / `November 2026`); as given when it is
+/// not a month.
+pub fn month_name(month: &str, language: PayslipLanguage) -> String {
+    const NAMES: [(&str, &str); 12] = [
+        ("يناير", "January"),
+        ("فبراير", "February"),
+        ("مارس", "March"),
+        ("أبريل", "April"),
+        ("مايو", "May"),
+        ("يونيو", "June"),
+        ("يوليو", "July"),
+        ("أغسطس", "August"),
+        ("سبتمبر", "September"),
+        ("أكتوبر", "October"),
+        ("نوفمبر", "November"),
+        ("ديسمبر", "December"),
+    ];
+    let parsed = month.split_once('-').and_then(|(year, number)| {
+        let index = number.parse::<usize>().ok()?.checked_sub(1)?;
+        Some((year, NAMES.get(index)?))
+    });
+    match parsed {
+        Some((year, (ar, en))) => match language {
+            PayslipLanguage::Ar => format!("{ar} {year}"),
+            PayslipLanguage::En => format!("{en} {year}"),
+        },
+        None => month.to_owned(),
+    }
 }
 
 /// A rendered payslip.
@@ -135,7 +185,7 @@ pub fn layout_inputs(
             .filter(|l| l.kind == kind)
             .map(|l| {
                 json!([
-                    line_label(&l.code, language),
+                    label_of(&l.code, header, language),
                     detail(l, language),
                     money(l.amount)
                 ])
@@ -179,8 +229,10 @@ pub fn layout_inputs(
                 (CarryReason::Art93HalfWageCap, false) => "half-wage cap (Labour Law Art. 93)",
                 (CarryReason::ObjectionPending, true) => "اعتراض قيد النظر",
                 (CarryReason::ObjectionPending, false) => "objection pending",
+                (CarryReason::NoContract, true) => "لا يوجد عقد ساري في هذا الشهر",
+                (CarryReason::NoContract, false) => "no contract in force this month",
             };
-            let label = line_label(&c.code, language);
+            let label = label_of(&c.code, header, language);
             if ar {
                 format!(
                     "مُرحّل إلى الشهر التالي: {label} {} ريال — {reason}",
@@ -214,7 +266,7 @@ pub fn layout_inputs(
             pick("المسمى الوظيفي", "Job title"),
             title.unwrap_or_else(|| "—".to_owned())
         ]),
-        json!([pick("الشهر", "Month"), run.month]),
+        json!([pick("الشهر", "Month"), month_name(&run.month, language)]),
         json!([pick("الفترة", "Period"), period]),
         json!([
             pick("أيام الاستحقاق", "Days paid"),
@@ -248,6 +300,22 @@ pub fn layout_inputs(
     })
 }
 
+/// The names of the employee's own pay components, the latest version of each code.
+async fn component_names(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<Vec<(String, String, String)>, AppError> {
+    sqlx::query_as(
+        "SELECT DISTINCT ON (code) code, name_ar, name_en FROM payroll_pay_components \
+         WHERE tenant_id = $1 AND employee_id = $2 ORDER BY code, effective_from DESC",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(crate::query_failed("read pay component names"))
+}
+
 /// Renders `payslip` of `run` in the caller's transaction (reads people + tenancy; no permission
 /// check: the caller checked its own). The Typst compile runs on a blocking thread.
 pub async fn render(
@@ -275,6 +343,7 @@ pub async fn render(
         employee_code: payslip.employee_code.clone(),
         job_title_ar: facts.job_title_ar,
         job_title_en: facts.job_title_en,
+        component_names: component_names(tx, payslip.employee_id).await?,
     };
     let inputs = layout_inputs(payslip, run, &header, language, today);
     let bytes = tokio::task::spawn_blocking(move || documents::render_pdf(LAYOUT, &inputs))
@@ -386,7 +455,45 @@ mod tests {
             employee_code: "E-0042".to_owned(),
             job_title_ar: Some("محاسبة".to_owned()),
             job_title_en: None,
+            component_names: vec![(
+                "PHONE".to_owned(),
+                "بدل الهاتف".to_owned(),
+                "Phone allowance".to_owned(),
+            )],
         }
+    }
+
+    /// T-0140 (UAT L13): a company component prints its name, the month its name.
+    #[test]
+    fn components_print_their_names_and_the_month_its_name() {
+        let header = header();
+        assert_eq!(
+            label_of("PHONE", &header, PayslipLanguage::Ar),
+            "بدل الهاتف"
+        );
+        assert_eq!(
+            label_of("PHONE", &header, PayslipLanguage::En),
+            "Phone allowance"
+        );
+        assert_eq!(
+            label_of("BASIC", &header, PayslipLanguage::Ar),
+            "الراتب الأساسي"
+        );
+        assert_eq!(
+            label_of("OTHER_CODE", &header, PayslipLanguage::Ar),
+            "OTHER_CODE"
+        );
+        assert_eq!(month_name("2026-11", PayslipLanguage::Ar), "نوفمبر 2026");
+        assert_eq!(month_name("2026-01", PayslipLanguage::En), "January 2026");
+        assert_eq!(month_name("2026-13", PayslipLanguage::En), "2026-13");
+        let inputs = layout_inputs(
+            &payslip(),
+            &run(RunStatus::Locked),
+            &header,
+            PayslipLanguage::Ar,
+            NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
+        );
+        assert_eq!(inputs["facts"][3][1], "نوفمبر 2026");
     }
 
     #[test]

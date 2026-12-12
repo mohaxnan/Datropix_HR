@@ -5,12 +5,13 @@
 //! membership id of the tenant; nobody has a manager or a department, so DIRECT_MANAGER and
 //! DEPARTMENT_HEAD steps fall back to HR_ADMIN, and there are no employee facts.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 
 use access::Subject;
 use db::TenantTx;
-use kernel::AppError;
+use kernel::{AppError, EmployeeRef};
 use uuid::Uuid;
 
 use crate::condition::Facts;
@@ -44,6 +45,17 @@ pub trait OrgDirectory: Send + Sync {
 
     /// `employee.*` condition facts (codes, integers, booleans; never names).
     fn facts<'a>(&'a self, tx: &'a mut TenantTx, subject_ref: Uuid) -> OrgFuture<'a, Facts>;
+
+    /// Display names of the people behind `refs` (memberships or subject references), keyed by the
+    /// reference given; a reference without an employee record is left out (card T-0140). The
+    /// caller decides who may see them. Default: nobody has a name.
+    fn names<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _refs: &'a [Uuid],
+    ) -> OrgFuture<'a, HashMap<Uuid, EmployeeRef>> {
+        Box::pin(async { Ok(HashMap::new()) })
+    }
 }
 
 /// The default directory until the people module lands: a subject is an ACTIVE membership.

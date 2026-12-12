@@ -35,6 +35,8 @@ pub const RUN_CREATED: Action = Action::new("payroll.run.create");
 pub const RUN_CALCULATED: Action = Action::new("payroll.run.calculate");
 pub const RUN_REVIEWED: Action = Action::new("payroll.run.review");
 pub const RUN_LOCKED: Action = Action::new("payroll.run.lock");
+/// T-0140: a lock refused because penalties changed sends the run back to CALCULATED.
+pub const RUN_REOPENED: Action = Action::new("payroll.run.reopen");
 pub const ENTRY_CREATED: Action = Action::new("payroll.entry.create");
 pub const ENTRY_DELETED: Action = Action::new("payroll.entry.delete");
 const MAX_AMOUNT: i64 = 100_000_000_000;
@@ -886,6 +888,19 @@ pub async fn calculate_in(
         let (lines, body) = match month {
             None => {
                 warnings.insert(0, "NO_CONTRACT");
+                // T-0140: a refund owed to an employee without a contract in this run is not paid
+                // and must not disappear: it is shown as carried and released, so it stays owed
+                // and the next run that covers him pays it (the lock would otherwise confirm it).
+                if !penalties.refunds.is_empty() {
+                    for (code, amount) in &penalties.refunds {
+                        facts.carried_forward.push(CarriedLine {
+                            code: code.clone(),
+                            amount: *amount,
+                            reason: CarryReason::NoContract,
+                        });
+                    }
+                    discipline::payroll::release_refunds_of(tx, run_id, employee.id).await?;
+                }
                 (Vec::new(), None)
             }
             Some(mut month) => {
@@ -1049,6 +1064,37 @@ pub async fn lock(
             "NOT_APPROVED",
         ));
     }
+    if let Some(refused) = penalties_changed(&mut tx, &run).await? {
+        // The run goes back to CALCULATED (as after a rejected approval) so it can be
+        // recalculated and sent again; the refusal itself is committed and audited.
+        sqlx::query(
+            "UPDATE payroll_runs SET status = 'CALCULATED', approved_at = NULL \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("reopen run"))?;
+        audit::record(
+            &mut tx,
+            &Actor::from_principal(&caller.principal),
+            meta,
+            AuditEvent {
+                action: RUN_REOPENED,
+                entity_type: "payroll_run",
+                entity_id: Some(run_id),
+                before: Some(json!({ "status": run.status })),
+                after: Some(json!({
+                    "status": RunStatus::Calculated, "reason": "PENALTIES_CHANGED",
+                    "employees": refused.details.len().saturating_sub(1),
+                })),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        return Err(refused);
+    }
     sqlx::query(
         "UPDATE payroll_runs SET status = 'LOCKED', locked_at = now(), locked_by_membership_id = $3 \
          WHERE tenant_id = $1 AND id = $2",
@@ -1086,6 +1132,56 @@ pub async fn lock(
         .ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(updated)
+}
+
+/// T-0140 (violations review): a run calculated BEFORE an objection was filed, accepted or amended
+/// would deduct the wrong penalty amount when locked. The refusal: 409 `PENALTIES_CHANGED` (field
+/// `run`) plus one `employee:<code>` / `OBJECTION_CHANGED` detail per affected employee; the user
+/// recalculates, sends it again, then locks (still by hand). `None` = nothing changed.
+async fn penalties_changed(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+) -> Result<Option<AppError>, AppError> {
+    let Some(calculated_at) = run.calculated_at else {
+        return Ok(None);
+    };
+    let paid: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT employee_id, employee_code FROM payroll_payslips \
+         WHERE tenant_id = $1 AND run_id = $2 AND NOT ('NO_CONTRACT' = ANY(warnings))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read paid employees"))?;
+    let ids: Vec<Uuid> = paid.iter().map(|(id, _)| *id).collect();
+    let changed = discipline::payroll::changed_since_calculation(
+        tx,
+        run.id,
+        calculated_at.as_datetime(),
+        &ids,
+    )
+    .await?;
+    if changed.is_empty() {
+        return Ok(None);
+    }
+    let mut error = conflict(
+        "An objection to a penalty changed after this run was calculated. The run is back to CALCULATED: recalculate it, send it for approval again, then lock it.",
+        "run",
+        "PENALTIES_CHANGED",
+    );
+    let code_of = |id: &Uuid| {
+        paid.iter()
+            .find(|(employee, _)| employee == id)
+            .map_or_else(|| id.to_string(), |(_, code)| code.clone())
+    };
+    for employee in &changed {
+        error.details.push(kernel::FieldError {
+            field: format!("employee:{}", code_of(employee)),
+            code: "OBJECTION_CHANGED".to_owned(),
+        });
+    }
+    Ok(Some(error))
 }
 
 /// PAYSLIP_AVAILABLE to the own user of every employee with a payslip in the locked run (T-0130).

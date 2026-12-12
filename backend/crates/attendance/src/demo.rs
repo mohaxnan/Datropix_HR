@@ -4,7 +4,7 @@
 //!
 //! - the default shift (08:00–17:00, 15 minutes grace) plus an EARLY shift (07:00–16:00) assigned
 //!   to one org unit;
-//! - one month of punches (the previous calendar month) for every employee on his work days, skipping
+//! - punches from the first day of the previous calendar month up to yesterday for every employee on his work days, skipping
 //!   holidays and approved leave: mostly on time, some late arrivals, some early leaves, a few
 //!   absences and missing check-outs — deterministic, so every demo run looks the same;
 //! - a PENDING correction by the demo employee for a day he forgot to check out.
@@ -44,7 +44,9 @@ pub async fn seed_tenant(
     let from = this_month
         .checked_sub_months(Months::new(1))
         .ok_or_else(AppError::internal)?;
-    let to = this_month.pred_opt().ok_or_else(AppError::internal)?;
+    // T-0140 (UAT L10): up to yesterday, so the current month has punches too (a run of this
+    // month does not see everyone absent).
+    let to = today.pred_opt().ok_or_else(AppError::internal)?;
     let mut summary = DemoSummary::default();
 
     let mut tx = database.begin_tenant(tenant).await?;

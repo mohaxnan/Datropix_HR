@@ -71,7 +71,7 @@ pub struct TodaySummary {
     /// Null when the company has not enabled birthdays (setting `today.show_birthdays`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub birthdays_this_week: Option<i64>,
-    /// Alerts in scope the caller has neither read nor dismissed.
+    /// The caller's unread notifications: the bell's number (T-0140).
     pub unread_alerts: i64,
     /// ACTIVE employees in scope.
     pub headcount: i64,
@@ -230,8 +230,8 @@ pub async fn summary(today: &Today, caller: &Caller<'_>) -> Result<TodaySummary,
     } else {
         None
     };
-    let unread_alerts =
-        crate::alerts::unread_count(&mut tx, caller.principal.membership_id, &scope).await?;
+    // T-0140 (UAT L8): the bell is the one source of alerts; the board shows its number.
+    let unread_alerts = alerts::inbox::unread_of(&mut tx, caller.principal.membership_id).await?;
     let headcount = people::insights::headcount(&mut tx, &scope).await?.total;
     tx.commit().await?;
 

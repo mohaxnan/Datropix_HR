@@ -238,7 +238,22 @@ function expiringDocuments(db: ReportsDb, url: URL): Schemas['ExpiringDocumentsR
 }
 
 function eos(db: ReportsDb, url: URL): Schemas['EosLiabilityReport'] {
-  const items = employeesOf(db, url).map((employee, i) => {
+  const items: Schemas['EosLiabilityRow'][] = employeesOf(db, url).map((employee, i) => {
+    // T-0140: the second employee has no contract on the date → the wage is missing, not 0.
+    if (i === 1) {
+      return {
+        employee,
+        hire_date: '2024-05-01',
+        service: { years: 2, months: 7, days: 0 },
+        service_days: 945,
+        wage_base: null,
+        award: null,
+        leave_days_x100: 800,
+        leave_encashment: null,
+        total: null,
+        warnings: ['NO_CONTRACT'],
+      };
+    }
     const award = 1_500_000 + i * 10_000;
     const leave = 120_000;
     return {
@@ -254,13 +269,15 @@ function eos(db: ReportsDb, url: URL): Schemas['EosLiabilityReport'] {
       warnings: i === 0 ? ['NO_ANNUAL_LEAVE_TYPE'] : [],
     };
   });
+  const sum = (pick: (row: Schemas['EosLiabilityRow']) => number | null) => items.reduce((s, r) => s + (pick(r) ?? 0), 0);
   return {
     as_of: url.searchParams.get('as_of') ?? db.people.today,
     rules_effective_from: '2026-01-01',
     rules_need_verification: true,
-    award_total: items.reduce((s, r) => s + r.award, 0),
-    leave_encashment_total: items.reduce((s, r) => s + r.leave_encashment, 0),
-    total: items.reduce((s, r) => s + r.total, 0),
+    award_total: sum((r) => r.award),
+    leave_encashment_total: sum((r) => r.leave_encashment),
+    total: sum((r) => r.total),
+    missing_wage_count: items.filter((r) => r.wage_base === null).length,
     items,
   };
 }

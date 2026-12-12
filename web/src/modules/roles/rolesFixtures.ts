@@ -31,6 +31,9 @@ export function roleView(overrides: Partial<RoleView> = {}): RoleView {
     permissions: grants.map((grant) => grant.code),
     grants,
     new_codes: [],
+    created_at: '2026-11-01T08:00:00Z',
+    created_by_membership_id: null,
+    created_by: null,
     ...overrides,
   };
 }

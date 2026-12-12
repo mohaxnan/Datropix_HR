@@ -24,6 +24,18 @@
   `>` redirection into the scratchpad and `cat` from it → write helper files inside the worktree and delete them;
   long heredocs abort the tool parser → Write a part file then `cat >>`; `sqlx 0.9 Migrator::run_to(n, pool)` gives a
   partially migrated DB for upgrade tests; SQL-text scan forbids unaudited `format!` SQL even in tests → bind values.
+- 2026-12-13 IN REVIEW: T-0140 UAT findings L5–L15 backend (branch task/T-0140-uat-live-findings-backend from #369
+  head, worktree `.claude/worktrees/be-t0140`). Contract pushed first (1c4a035f). `kernel::EmployeeRef` (moved from
+  people::insights, re-exported) = THE person shape on screens; approvals gets names via new port
+  `OrgDirectory::names` (default empty) filled only after the visibility check (`approvals::names`); access views
+  get `employee` filled in the api (`routes/roles.rs::employees_of`); audit `actor_employee`/`subject_employee` only
+  with `platform.role.read`. `SessionView.permissions` from `access::effective`. `GET /v1/people/team`
+  (`people::insights::my_team`). Today unread = bell (`alerts::inbox::unread_of`). `jobs::upsert_schedule` takes a
+  tx advisory lock (fixed the 409 on parallel first reads). Letters: `{{gender:m|f}}` token. Payroll lock refuses
+  `PENALTIES_CHANGED` and reopens the run to CALCULATED; refunds without contract carried `NO_CONTRACT`.
+  Settlement refunds → T-0142b (needs migration). LESSONS: an APPROVED payroll run cannot be recalculated — any
+  lock-time refusal must reopen it; env-var prefixes AND `cd x &&` are blocked → `cargo --manifest-path … -j 1
+  --config profile.dev.debug=0`; `contracts/tools check` runs cargo (dump-openapi) — use the lint function only.
 - 2026-12-13 IN REVIEW: T-0145 part A roles editor (branch task/T-0145-roles-permissions-editor from main 0cd645c3,
   worktree `.claude/worktrees/be-t0145`). Migration 0031 (0030 = T-0142 → db gapless test red until it merges).
   Reach per grant (`role_permissions.reach`, default ASSIGNED) applied INSIDE `RoleAccess` via `DataScope::narrow`

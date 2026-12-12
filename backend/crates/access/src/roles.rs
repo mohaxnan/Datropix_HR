@@ -28,7 +28,7 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use db::{Database, DbError, TenantTx};
-use kernel::{AppError, ErrorCode, Timestamp};
+use kernel::{AppError, EmployeeRef, ErrorCode, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -99,6 +99,13 @@ pub struct RoleView {
     pub grants: Vec<RoleGrant>,
     /// Codes added to the system after the grants were last saved, and not granted.
     pub new_codes: Vec<String>,
+    pub created_at: Timestamp,
+    /// Who created the role; null for the default roles and roles made before T-0145.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub created_by_membership_id: Option<Uuid>,
+    /// The creator's employee record (T-0140; filled by the api from the people module).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub created_by: Option<EmployeeRef>,
 }
 
 /// Assign a role to a membership.
@@ -220,7 +227,7 @@ pub(crate) async fn load_roles(
 ) -> Result<Vec<RoleView>, AppError> {
     let rows = sqlx::query(
         "SELECT r.id, r.code, r.name_ar, r.name_en, r.description_ar, r.description_en, r.is_system, \
-           r.customized, r.version, r.reviewed_codes, \
+           r.customized, r.version, r.reviewed_codes, r.created_at, r.created_by_membership_id, \
            (SELECT count(*) FROM membership_roles mr WHERE mr.tenant_id = r.tenant_id AND mr.role_code = r.code) \
              AS user_count, \
            COALESCE(array_agg(rp.permission_code ORDER BY rp.permission_code) \
@@ -282,6 +289,9 @@ pub(crate) async fn load_roles(
                 permissions,
                 grants,
                 new_codes,
+                created_at: Timestamp::from(row.try_get::<DateTime<Utc>, _>("created_at")?),
+                created_by_membership_id: row.try_get("created_by_membership_id")?,
+                created_by: None,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()

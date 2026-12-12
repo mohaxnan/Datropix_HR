@@ -21,16 +21,21 @@ pub struct EosLiabilityRow {
     pub hire_date: CivilDate,
     pub service_days: i64,
     pub service: ServicePeriod,
-    /// The monthly wage the award is based on.
-    pub wage_base: Money,
-    /// The Art. 84 award.
-    pub award: Money,
-    /// Unused annual leave, hundredths of a day.
+    /// The monthly wage the award is based on; null = missing (no contract covers the date, T-0140).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub wage_base: Option<Money>,
+    /// The Art. 84 award; null when the wage is missing.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub award: Option<Money>,
+    /// Unused annual leave, hundredths of a day (the balance's `available`).
     pub leave_days_x100: i64,
-    pub leave_encashment: Money,
-    /// award + leave encashment.
-    pub total: Money,
-    /// NO_CONTRACT (wage 0), NO_ANNUAL_LEAVE_TYPE.
+    /// Null when the wage is missing.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub leave_encashment: Option<Money>,
+    /// award + leave encashment; null when the wage is missing.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub total: Option<Money>,
+    /// NO_CONTRACT (wage missing: amounts null, left out of the totals), NO_ANNUAL_LEAVE_TYPE.
     pub warnings: Vec<String>,
 }
 
@@ -47,6 +52,8 @@ pub struct EosLiabilityReport {
     pub total: Money,
     /// By employee code.
     pub items: Vec<EosLiabilityRow>,
+    /// Rows whose wage is missing (NO_CONTRACT); the totals leave them out.
+    pub missing_wage_count: i64,
 }
 
 /// Needs `reports.eos.read` and `eos.settlement.read`. `as_of` defaults to today.
@@ -93,23 +100,27 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<EosLiabilit
         .items
         .iter()
         .filter_map(|l| {
+            // T-0140 (UAT L15): no contract covers the date → the wage is missing, never 0.
+            let known = !l.warnings.contains(&"NO_CONTRACT");
+            let money = |halalas: i64| known.then(|| Money::from_halalas(halalas));
             by_id.get(&l.employee_id).map(|employee| EosLiabilityRow {
                 employee: ReportEmployee::from(*employee),
                 hire_date: CivilDate::from_naive(employee.hire_date),
                 service_days: l.service_days,
                 service: l.service,
-                wage_base: Money::from_halalas(l.wage_base),
-                award: Money::from_halalas(l.award),
+                wage_base: money(l.wage_base),
+                award: money(l.award),
                 leave_days_x100: l.leave_days_x100,
-                leave_encashment: Money::from_halalas(l.leave_encashment),
-                total: Money::from_halalas(l.total),
+                leave_encashment: money(l.leave_encashment),
+                total: money(l.total),
                 warnings: l.warnings.iter().map(|w| (*w).to_owned()).collect(),
             })
         })
         .collect();
-    let sum = |f: fn(&EosLiabilityRow) -> Money| {
-        Money::from_halalas(items.iter().map(|row| f(row).halalas()).sum())
+    let sum = |f: fn(&EosLiabilityRow) -> Option<Money>| {
+        Money::from_halalas(items.iter().filter_map(f).map(Money::halalas).sum())
     };
+    let missing_wage_count = items.iter().filter(|r| r.wage_base.is_none()).count();
     Ok(EosLiabilityReport {
         as_of: CivilDate::from_naive(as_of),
         rules_effective_from: CivilDate::from_naive(liabilities.rules_effective_from),
@@ -117,6 +128,7 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<EosLiabilit
         award_total: sum(|r| r.award),
         leave_encashment_total: sum(|r| r.leave_encashment),
         total: sum(|r| r.total),
+        missing_wage_count: i64::try_from(missing_wage_count).unwrap_or(i64::MAX),
         items,
     })
 }
@@ -127,16 +139,20 @@ fn sheets(report: &EosLiabilityReport) -> Vec<Sheet> {
         .iter()
         .map(|item| {
             let mut row = item.employee.cells().to_vec();
+            // A missing wage prints as missing (T-0140), not as 0.
+            let money = |value: Option<Money>| {
+                value.map_or_else(|| Cell::text("غير متوفر"), |m| Cell::Money(m.halalas()))
+            };
             row.extend([
                 Cell::Date(item.hire_date.as_naive()),
                 Cell::Int(i64::from(item.service.years)),
                 Cell::Int(i64::from(item.service.months)),
                 Cell::Int(i64::from(item.service.days)),
-                Cell::Money(item.wage_base.halalas()),
-                Cell::Money(item.award.halalas()),
+                money(item.wage_base),
+                money(item.award),
                 Cell::Hundredths(item.leave_days_x100),
-                Cell::Money(item.leave_encashment.halalas()),
-                Cell::Money(item.total.halalas()),
+                money(item.leave_encashment),
+                money(item.total),
                 Cell::text(item.warnings.join(", ")),
             ]);
             row

@@ -8,6 +8,8 @@
 //!   [`employees_by_code`], [`employee_codes`], [`employees_employed_between`] for attendance;
 //! - [`link_user`]: links an employee to his own user in this company (self-service, approvals).
 
+use std::collections::HashMap;
+
 use access::Subject;
 use approvals::condition::Facts;
 use approvals::org::{MembershipDirectory, OrgDirectory, OrgFuture};
@@ -338,6 +340,14 @@ impl OrgDirectory for PeopleDirectory {
             }
             Ok(facts)
         })
+    }
+
+    fn names<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        refs: &'a [Uuid],
+    ) -> OrgFuture<'a, HashMap<Uuid, kernel::EmployeeRef>> {
+        Box::pin(crate::insights::refs_by_employee_or_membership(tx, refs))
     }
 }
 
