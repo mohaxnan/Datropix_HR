@@ -1,7 +1,15 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { MyPayslipItem, MySummary, MyViolation } from '@/modules/me/meTypes';
+import type { MyPayslipItem, MySummary } from '@/modules/me/meTypes';
 import type { CustodyDb } from './custodyHandlers';
-import type { DisciplineDb } from './disciplineHandlers';
+import {
+  type DisciplineDb,
+  acknowledge,
+  fileObjection,
+  submitStatement,
+  timelineOf,
+  toMyViolation,
+  withdrawObjection,
+} from './disciplineHandlers';
 import type { LettersDb } from './lettersHandlers';
 import type { PeopleDb } from './peopleData';
 
@@ -91,29 +99,56 @@ export function summaryOf(db: MeDb): MySummary {
 }
 
 /** The employee view, as the server sends it (T-0131): HR's internal fields left out. */
-export function toMyViolation(v: DisciplineDb['violations'][number]): MyViolation {
-  return {
-    id: v.id,
-    employee_id: v.employee_id,
-    violation_code: v.violation_code,
-    violation_name_ar: v.violation_name_ar,
-    violation_name_en: v.violation_name_en,
-    occurred_on: v.occurred_on,
-    discovered_on: v.discovered_on,
-    prior_count: v.prior_count,
-    occurrence: v.occurrence,
-    penalty: v.penalty,
-    daily_wage: v.daily_wage,
-    deduction_amount: v.deduction_amount,
-    deducted_amount: v.deducted_amount,
-    status: v.status,
-    deduction_status: v.deduction_status,
-    decided_at: v.decided_at,
-    notified_at: v.notified_at,
-    deduct_month: v.deduct_month,
-    deducted_at: v.deducted_at,
-    created_at: v.created_at,
-  };
+export { toMyViolation };
+
+function notFound() {
+  return HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'not found', request_id: null, details: [] } }, { status: 404 });
+}
+
+function conflict(field: string, code: string) {
+  return HttpResponse.json({ error: { code: 'CONFLICT', message: 'mock', request_id: null, details: [{ field, code }] } }, { status: 409 });
+}
+
+/** The employee's own case pages (T-0142): anyone else's violation is a 404. */
+function myViolationHandlers(db: MeDb): RequestHandler[] {
+  const mine = (id: unknown) => db.discipline.violations.find((v) => v.id === String(id) && v.employee_id === db.employeeId);
+  return [
+    http.get('*/v1/me/violations/:id', ({ params }) => {
+      const v = mine(params.id);
+      return v ? HttpResponse.json(toMyViolation(v)) : notFound();
+    }),
+    http.get('*/v1/me/violations/:id/timeline', ({ params }) => {
+      const v = mine(params.id);
+      return v ? HttpResponse.json(timelineOf(db.discipline, v)) : notFound();
+    }),
+    http.post('*/v1/me/violations/:id/statement', async ({ params, request }) => {
+      const v = mine(params.id);
+      if (!v) return notFound();
+      const { text } = (await request.json()) as { text: string };
+      const problem = submitStatement(db.discipline, v, text);
+      return problem ? conflict('statement_due_on', problem) : HttpResponse.json(toMyViolation(v));
+    }),
+    http.post('*/v1/me/violations/:id/acknowledge', ({ params }) => {
+      const v = mine(params.id);
+      if (!v) return notFound();
+      acknowledge(db.discipline, v);
+      return HttpResponse.json(toMyViolation(v));
+    }),
+    http.post('*/v1/me/violations/:id/objection', async ({ params, request }) => {
+      const v = mine(params.id);
+      if (!v) return notFound();
+      if (v.status !== 'APPROVED' || v.objection_id) return conflict('objection', 'ALREADY_OBJECTED');
+      if (!v.objection_deadline || db.discipline.today > v.objection_deadline) return conflict('objection_deadline', 'OBJECTION_DEADLINE_PASSED');
+      const { text } = (await request.json()) as { text: string };
+      return HttpResponse.json(fileObjection(db.discipline, v.id, text), { status: 201 });
+    }),
+    http.post('*/v1/me/violations/:id/objection/withdraw', ({ params }) => {
+      const v = mine(params.id);
+      if (!v) return notFound();
+      const objection = withdrawObjection(db.discipline, v);
+      return objection ? HttpResponse.json(objection) : conflict('objection', 'NOT_OPEN');
+    }),
+  ];
 }
 
 function page<T>(items: T[], url: URL) {
@@ -145,5 +180,6 @@ export function createMeHandlers(db: MeDb): RequestHandler[] {
         .map(toMyViolation);
       return HttpResponse.json(page(mine, url));
     }),
+    ...myViolationHandlers(db),
   ];
 }
