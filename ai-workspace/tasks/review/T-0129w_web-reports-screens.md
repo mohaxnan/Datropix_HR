@@ -42,9 +42,9 @@ with filters in the URL, summary tiles, tables, "تصدير Excel", empty / erro
 - [x] MSW mock (`vite --mode mock` + tests) with the backend paths, 403 / 400 behaviour and xlsx bytes.
 
 ## Decisions (defaults taken, Owner asked for speed — reviewer may challenge)
-- R1 Contract: `openapi.yaml` + `schema.d.ts` copied unchanged from `task/T-0129-reports-export` (8cdd8203, based on
-  the current main b3cccf24). Generated types only (`Schemas[...]`), no draft casts. If the backend branch moves, the
-  two files are re-copied before merge (nothing else depends on the difference).
+- R1 Contract: taken from the backend branch, then the branch was merged with main and with backend PR #332
+  (f15238ef) → contract identical to #332. This PR is therefore stacked on #332: merge #332 first, then the diff of
+  this PR is web + i18n + ai-workspace only. Generated types only (`Schemas[...]`), no draft casts.
 - R2 Groups: people = headcount; time = attendance, leave; money = payroll, EOS liability, loans; risk = expiring
   documents, discipline.
 - R3 URL names are short (`entity`, `unit`, `within`, `run`) and mapped to the API names in one table (reportsModel).
@@ -66,7 +66,13 @@ with filters in the URL, summary tiles, tables, "تصدير Excel", empty / erro
 - `npm run lint -w @datropix/web` → exit 0 (ESLint logical-CSS + token rules, Stylelint).
 - `npm run build -w @datropix/web` → `check-bundle-budget: 123 chunk(s), largest index-*.js 495.2 kB ≤ 500 kB`
   (limit not raised).
-- Full web suite: see the PR / daily report (run at the end of the session).
+- Full web suite (before the main merge): 689/697 passed; the 8 failures were timeouts in unrelated modules under
+  machine load (5 s default) — rerun with `--testTimeout=30000`: all pass except `routing.test.tsx` (lazy first-import
+  timing, 1 s find), which passes on a plain rerun (5/5).
+- Re-sync: merged `origin/main` 79fb83cd (incl. #331) and backend PR #332 head f15238ef (claude-orch request). Contract
+  + client byte-identical to #332 (`git diff --shortstat pr/332 HEAD -- contracts packages/api-client` → empty). After
+  the merges: tsc clean, `src/modules/reports` + `src/app` 53/53, i18n 26/26.
+- Area sign-off on #332 (contract scope) posted: APPROVE @ f15238ef.
 
 ## Not verified
 - Real browser: RTL layout, print preview and phone width were not checked in a real browser this session (jsdom only).
