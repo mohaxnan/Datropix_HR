@@ -986,3 +986,6 @@
   Records `records/claude-qa-pr348`. Lessons: web review = `npm ci --ignore-scripts` + `npm run build` in web/ (~1 min
   each, fine on low memory); `gh pr checks N --watch` inside Monitor waits for ci-gate; shell `$?`/`for`/printf with
   quotes need approval → use Edit for file appends.
+- 2026-12-12 late: finish T-0130 — merge #334 (delta check vs bd6fa28), fast-lane review + merge #351 (T-0135), sync + merge
+  #329. Result: all three merged (5335373, 1d879fe, 80a4fb5) with green ci-gate; cards → done. Lessons: re-sync a PR
+  whose CI predates main moves touching the same areas before merging; `cli.mjs check` w/o `--server-json` runs cargo.

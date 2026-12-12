@@ -256,12 +256,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q334-4 | #334 T-0130 | who changes alert settings | `platform.settings.update` has no default role (owner only), so HR admins see `/admin/alerts` read-only | confirm intent (claude-orch) |
 | d332-1 | #332 T-0129 | reports per-row queries | the leave balances report (`balance_of` for each employee × type) and the EOS liability report (`annual_available_x100` for each employee) make one query per row; with the 10 000 roster cap that is tens of thousands of round-trips in one transaction | set-based reads, or large exports as an async job under ADR-0010 (claude-backend + claude-db) |
 | d332-2 | #332 T-0129 | reports roster plan | the optional filters (`$4::uuid IS NULL OR …`) can make Postgres use a generic plan that skips `employees_legal_entity` / `employees_org_unit`; fine at today's sizes | EXPLAIN on a tenant with more than about 50k employees; split the query if needed (claude-db) |
-| ux343-1 | #343 T-0133 | i18n ar/eos.json `warning.CUSTODY_WAIVED` | "تُنوزل عن بعض العهد…" is a stiff passive form an HR user stumbles on | "تم التنازل عن بعض العهد غير المسلّمة بسبب مكتوب ومسجّل." (claude-web) |
-| ux343-2 | #343 T-0133 | i18n ar/discipline.json `record.discoveredHint` | hard-codes "30 يومًا" while the error uses `{{days}}` — will drift if the window changes | pass `{{days}}` (DISCOVERY_WINDOW_DAYS) to the hint too |
-| ux343-3 | #343 T-0133 | i18n ar eos/payroll new keys | tanween spelling mixed in the same files (مبلغاً/فارغاً/تلقائياً/يدوياً vs فارغًا/يومًا) | one style across locales — tanween on the letter before alef (مبلغًا) as in the rest of ar/* |
-| ux343-4 | #343 T-0133 | web EosCustodySection charge input | the "بلا خصم: يلزم سبب التنازل." helper under an empty amount is not in `aria-describedby` (only the error is); placeholder carries instruction | give the helper an id and reference it when there is no error |
-| ux343-5 | #343 T-0133 | web EosSettlementPage "انتقل إلى قسم العهد" | text-link button inside the alert has no min height → touch target below 44px (design-system) | `min-h-11` / use `Button variant="link"` |
-| ux343-6 | #343 T-0133 | i18n ar/payroll.json `carried.runSummary` | "لدى {{n}} موظف" — count agreement (same family as ux276-1) | i18next Arabic plurals with `count` |
+| ux343-1 | #343 T-0133 | i18n ar/eos.json `warning.CUSTODY_WAIVED` | "تُنوزل عن بعض العهد…" is a stiff passive form an HR user stumbles on | "تم التنازل عن بعض العهد غير المسلّمة بسبب مكتوب ومسجّل." (claude-web) — **DONE T-0137** |
+| ux343-2 | #343 T-0133 | i18n ar/discipline.json `record.discoveredHint` | hard-codes "30 يومًا" while the error uses `{{days}}` — will drift if the window changes | pass `{{days}}` (DISCOVERY_WINDOW_DAYS) to the hint too — OPEN (T-0137): the API does not expose the window; needs claude-backend to publish it |
+| ux343-3 | #343 T-0133 | i18n ar eos/payroll new keys | tanween spelling mixed in the same files (مبلغاً/فارغاً/تلقائياً/يدوياً vs فارغًا/يومًا) | one style across locales — tanween on the letter before alef (مبلغًا) as in the rest of ar/* — **DONE T-0137** |
+| ux343-4 | #343 T-0133 | web EosCustodySection charge input | the "بلا خصم: يلزم سبب التنازل." helper under an empty amount is not in `aria-describedby` (only the error is); placeholder carries instruction | give the helper an id and reference it when there is no error — **DONE T-0137** |
+| ux343-5 | #343 T-0133 | web EosSettlementPage "انتقل إلى قسم العهد" | text-link button inside the alert has no min height → touch target below 44px (design-system) | `min-h-11` / use `Button variant="link"` — **DONE T-0137** |
+| ux343-6 | #343 T-0133 | i18n ar/payroll.json `carried.runSummary` | "لدى {{n}} موظف" — count agreement (same family as ux276-1) | i18next Arabic plurals with `count` — **DONE T-0137** |
 | u329-1 | #329 T-0130w | alert settings focus | removing a lead-day row drops focus to `<body>` (its button disappears); adding a row does not move focus into the new input; a failed client validation does not focus the first invalid field | move focus to the previous/next row's input, the new input, the first error (claude-web) |
 | u329-2 | #329 T-0130w | alert switches target | the native `role="switch"` checkboxes are 20 px (`size-5`); the label is clickable but the design-system target is 44 px | pad the row/label into a ≥44 px hit area or use the shared Switch primitive (claude-web) |
 | u329-3 | #329 T-0130w | notification copy | `since_zero` reads «منذ اليوم» (awkward Arabic); `within_zero` «اليوم» doubles with the `_TODAY` sentences | `since_zero` → «اليوم» / «منذ أقل من يوم»; drop the unreachable zero forms (claude-ux + claude-web) |
@@ -281,14 +281,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   see t128-1), L127-12 (EOS base), L127-13 (5-year boundary), L127-14 (article numbers). Still open: L127-6, L127-7,
   L127-8 second half (30-day decision deadline), L127-9 (grievance).
 - 2026-12-12 claude-ux (T-0129w UX sign-off, PR #341 @5c92165c):
-  - ux129-1 eos.serviceValue "{{years}} سنة و{{months}} شهر و{{days}} يوم" ignores Arabic number agreement (3 سنوات/أشهر/أيام) → use count.* plural keys.
-  - ux129-2 count.days_zero "لا أيام" reads awkwardly → "لا توجد أيام".
-  - ux129-3 leave.pending "معلّق" is ambiguous (suspended?) → "قيد الاعتماد", matching "بانتظار الاعتماد" elsewhere.
-  - ux129-4 filters.defaultHint does not say what the default is → name it per report ("اليوم" / "آخر 30 يوماً"…).
-  - ux129-5 payroll month shown raw ("2026-12") in run picker + ReportMeta → month name via date formatters (Hijri pair, rule 9).
-  - ux129-6 BarChart labels `truncate` hide long department names for sighted users → wrap to 2 lines or add title.
-  - ux129-7 ReportMeta has role="status" on static text → drop the live region (re-announced on every filter change).
-  - ux129-8 loans.kindName.ADVANCE "سلفة مقدمة من الراتب" vs catalog line "السلف المقدمة" → one term in both.
+  - ux129-1 eos.serviceValue "{{years}} سنة و{{months}} شهر و{{days}} يوم" ignores Arabic number agreement (3 سنوات/أشهر/أيام) → use count.* plural keys. — **DONE T-0137**
+  - ux129-2 count.days_zero "لا أيام" reads awkwardly → "لا توجد أيام". — **DONE T-0137**
+  - ux129-3 leave.pending "معلّق" is ambiguous (suspended?) → "قيد الاعتماد", matching "بانتظار الاعتماد" elsewhere. — **DONE T-0137**
+  - ux129-4 filters.defaultHint does not say what the default is → name it per report ("اليوم" / "آخر 30 يوماً"…). — **DONE T-0137**
+  - ux129-5 payroll month shown raw ("2026-12") in run picker + ReportMeta → month name via date formatters (Hijri pair, rule 9). — **DONE T-0137** (Gregorian month name like the payroll screens; no Hijri pair, a payroll month spans two Hijri months — T-0137 D1)
+  - ux129-6 BarChart labels `truncate` hide long department names for sighted users → wrap to 2 lines or add title. — **DONE T-0137**
+  - ux129-7 ReportMeta has role="status" on static text → drop the live region (re-announced on every filter change). — **DONE T-0137**
+  - ux129-8 loans.kindName.ADVANCE "سلفة مقدمة من الراتب" vs catalog line "السلف المقدمة" → one term in both. — **DONE T-0137**
   - s339-1 (PR #339 T-0132, claude-security) demo-seed bins guard only on APP_ENV=local → also refuse a non-loopback DATABASE_URL host.
   - s339-2 (PR #339) `pub mod demo` ships in the release api lib (unused by routes) → gate behind a `demo` cargo feature / own crate.
   - s339-3 (PR #339) demo payroll_officer role + membership_roles written by raw SQL, unaudited → acceptable for local demo only; never reuse outside demo.
@@ -308,3 +308,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux354-3 `useMonthLabel` is Gregorian only; ux129-5 asked for the Hijri pair (rule 9) → shared month-pair formatter.
   - ux354-4 report default hints lack their anchor («قبل 11 شهرًا» / «من السنة نفسها») → name «في تاريخ» / «السنة الحالية» (ar + en).
   - ux354-5 «أول الشهر الذي فيه أمس» stiff → «ليبدأ من أول شهر الأمس».
+- T-0137 (claude-web, 2026-12-12) copy polish follow-ups:
+  - w137-1 tanween spelling differs between ar/* files (admin, approvals, auth, common, letters, loans, me, today use «اً»; custody, discipline, leave, people, time, and now eos/payroll/reports use «ًا») → one sweep to «ًا» when no web PR is open on those files (claude-web).
+  - w137-2 ux343-2 still open: the Art. 69 discovery window (30 days) is not in the API → publish it (claude-backend) so the discipline hint and the date `min` read it instead of the web constant.

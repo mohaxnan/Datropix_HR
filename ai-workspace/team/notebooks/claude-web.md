@@ -382,6 +382,13 @@
 - Bundle: shell 495.2 kB (route + nav line only). Tests: nested lazy chunks are slow on first import in jsdom →
   `configure({ asyncUtilTimeout: 8_000 })` in the test file.
 - Trap: a nav label equal to a report name ("المخالفات والجزاءات") matched page queries → scope to `getByRole('main')`.
+## 19. 2026-12-12 — T-0137 copy polish of report + settlement screens (IN REVIEW, branch `task/T-0137-web-copy-polish`, off main 5335373a)
+- ux129-1..8 + ux343-1,3,4,5,6 done (plurals with `count`, month names via the shared `useMonthLabel`, per-report
+  default hints map `DEFAULT_HINTS` in reportsUi, one term «سلفة على الراتب», tanween «ًا» in eos/payroll/reports).
+  ux343-2 left open: the API does not expose the Art. 69 window (w137-2). Other ar/* files still mix tanween (w137-1).
+- Lessons: this session could not reach other worktrees (allowed dirs = this worktree only) → own `npm ci`.
+  `sed -i` on files works with absolute paths in one command; `cd … &&` + write needs approval.
+
 ## 18. 2026-12-12 — T-0134 web main bundle shrink (IN REVIEW, branch `task/T-0134-web-bundle-split`, off main 4fd2a5f)
 - Entry chunk 494.6 → 161.0 kB: `vendor-react` group via Rolldown `build.rolldownOptions.output.codeSplitting.groups`
   (Vite 8; `manualChunks` is deprecated there). Start-up JS unchanged 494.8 kB (entry + modulepreloaded vendor-react +

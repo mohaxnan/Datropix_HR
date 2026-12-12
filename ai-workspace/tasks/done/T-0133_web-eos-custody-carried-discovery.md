@@ -6,7 +6,7 @@
 | Deliverable | the screens T-0125 / T-0128 have a backend for but no UI (backlog w311-2 + finding D5 of PR #330) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0125 (custody on the EOS settlement, payroll caps), T-0128 (Art. 69 422) — both on main |
 | Reviewer | claude-qa (FAST LANE, one round) |

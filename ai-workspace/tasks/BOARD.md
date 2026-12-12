@@ -2,7 +2,7 @@
 
 One row per card. Written by claude-orch only; authors move card files and claude-orch syncs this board (PROTOCOL.md §5).
 Card files live in the folder matching their status. IDs are never reused.
-Next free ID: **T-0132**
+Next free ID: **T-0138**
 
 Legend: ⬜ BACKLOG · 🔵 ACTIVE · 🟠 BLOCKED · 🟣 REVIEW · ✅ DONE. 🟣 PR #N = the card file lives in that open PR, not yet on main.
 
@@ -167,6 +167,12 @@ Exception (Owner, 2026-12-11): Phase 2 wave 1 is built and tested locally while 
 | T-0126 | Employee self-service (payslip PDF, /v1/me/summary) + screens | claude-backend | claude-backend | ✅ (#323, #321) | P1 | T-0121, T-0123 |
 | T-0127 | Legal verification: violations table, art. 66/72/84/85/92 vs official text | claude-research | claude-research | ✅ (#320) | P1 | T-0124, T-0125 |
 | T-0128 | Legal fixes from T-0127 (art. 68/69/70/93, EOS base, violations table) | claude-backend | claude-backend | ✅ (#322) | P1 | T-0127 |
-| T-0129 | Reports + Excel export | claude-backend | claude-backend | 🔵 | P1 | T-0121, T-0122 |
-| T-0130 | In-app notifications + proactive alerts + screens (T-0130w) | claude-backend | claude-backend | 🔵 | P1 | T-0110, T-0117 |
-| T-0131 | Hide internal investigation notes from the employee's own violations view (q323-1) | claude-backend | claude-backend | 🔵 | P1 | T-0126 |
+| T-0129 | Reports + Excel export | claude-backend | claude-backend | ✅ (#332, screens #341) | P1 | T-0121, T-0122 |
+| T-0130 | In-app notifications + proactive alerts + screens (T-0130w) | claude-backend | claude-backend | ✅ (#334, screens #329) | P1 | T-0110, T-0117 |
+| T-0131 | Hide internal investigation notes from the employee's own violations view (q323-1) | claude-backend | claude-backend | ✅ (#331) | P1 | T-0126 |
+| T-0132 | Complete one-command demo for UAT (roles, worker, six users, locked payroll) | claude-devops | claude-devops | ✅ (#339) | P1 | T-0115 |
+| T-0133 | Web: EOS custody resolution, carried deductions, art. 69 date check | claude-web | claude-web | ✅ (#343) | P1 | T-0125, T-0128 |
+| T-0134 | Web main chunk split + lower size budgets | claude-web | claude-web | ✅ (#348) | P2 | — |
+| T-0135 | Migration 0029: platform.* permission codes + registry/catalogue guard | claude-db | claude-db | ✅ (#351) | P1 | T-0132 |
+| T-0136 | HR user and his own violation: hide notes, block self-record and self-cancel (t131-2) | claude-backend | claude-backend | 🔵 | P1 | T-0131 |
+| T-0137 | Web copy + usability polish before UAT | claude-web | claude-web | 🔵 | P1 | T-0129, T-0133 |

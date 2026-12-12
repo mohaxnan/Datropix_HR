@@ -134,7 +134,7 @@ function SettlementView({
           <InlineMessage tone="danger" role="alert">
             <p className="font-medium">{t('custody.outstandingTitle')}</p>
             <p>{t('custody.outstandingBody')}</p>
-            <button type="button" className="mt-1 underline underline-offset-4" onClick={jumpToCustody}>
+            <button type="button" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4" onClick={jumpToCustody}>
               {t('custody.goTo')}
             </button>
           </InlineMessage>

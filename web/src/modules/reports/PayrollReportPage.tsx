@@ -24,6 +24,7 @@ import {
   useFilterOptions,
   usePickName,
 } from './reportsUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { useReportsTranslation } from './useReportsTranslation';
 
 const PATH = REPORT_PATHS.report('PAYROLL');
@@ -52,6 +53,7 @@ export function PayrollReportPage() {
 /** Entity, then the month's run; both kept in the URL (`entity`, `run`), the department filter is kept too. */
 function RunPicker({ filters }: { filters: ReportFilters }) {
   const { t } = useReportsTranslation();
+  const monthLabel = useMonthLabel();
   const client = useApiClient();
   const options = useFilterOptions();
   const entity = filters.legal_entity_id;
@@ -83,7 +85,7 @@ function RunPicker({ filters }: { filters: ReportFilters }) {
             <option value="">{t('payroll.pickRun')}</option>
             {list.map((run) => (
               <option key={run.id} value={run.id}>
-                {[run.month, entity ? null : entityName(run.legal_entity_id), t(`payroll.status.${run.status}`)].filter(Boolean).join(' · ')}
+                {[monthLabel(run.month), entity ? null : entityName(run.legal_entity_id), t(`payroll.status.${run.status}`)].filter(Boolean).join(' · ')}
               </option>
             ))}
           </Select>
@@ -109,13 +111,14 @@ const MONEY_COLUMNS = [
 
 function Payroll({ data }: { data: PayrollReport }) {
   const { t } = useReportsTranslation();
+  const monthLabel = useMonthLabel();
   const pick = usePickName();
   const { totals } = data;
   const provisional = data.status !== 'APPROVED' && data.status !== 'LOCKED';
   return (
     <>
       <ReportMeta>
-        {pick(data.legal_entity_name_ar, data.legal_entity_name_en)} · <bdi dir="ltr">{data.month}</bdi> · {t(`payroll.status.${data.status}`)}
+        {pick(data.legal_entity_name_ar, data.legal_entity_name_en)} · {monthLabel(data.month)} · {t(`payroll.status.${data.status}`)}
       </ReportMeta>
       {provisional ? (
         <InlineMessage tone="warning" role="status" className="mb-4">

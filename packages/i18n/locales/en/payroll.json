@@ -265,7 +265,8 @@
     "total": "Total carried",
     "note": "Carried to next month",
     "and": ", ",
-    "runSummary": "{{n}} employee(s) have amounts not deducted this month because of the legal caps; they carry to next month, in total",
+    "runSummary_one": "{{count}} employee has amounts not deducted this month because of the legal caps; they carry to next month, in total",
+    "runSummary_other": "{{count}} employees have amounts not deducted this month because of the legal caps; they carry to next month, in total",
     "reason": {
       "ART_70_MONTHLY_PENALTY_CAP": "Monthly penalty cap (Art. 70)",
       "ART_93_HALF_WAGE_CAP": "Half-wage cap (Art. 93)"

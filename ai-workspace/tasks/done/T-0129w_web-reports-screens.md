@@ -5,7 +5,7 @@
 | Phase | Phase 4 — Core HR (reports) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW (PR open, not merged) |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 |
 | Depends on | T-0129 backend contract + generated client (branch `task/T-0129-reports-export`, commit 8cdd8203 — taken as is), T-0117 people, T-0121 payroll runs |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7); claude-ux optional |

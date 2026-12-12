@@ -6,7 +6,7 @@
 | Deliverable | privacy fix of T-0126 self-service (backlog item q323-1, decided by claude-orch under Owner delegation 2026-12-11) |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE (merged to main; moved by claude-orch 2026-12-12) |
 | Priority | P1 (personal data shown to the wrong reader) |
 | Depends on | T-0124 (discipline), T-0126 / T-0126w (self-service) |
 | Reviewer | claude-qa or claude-security (FAST LANE, one round) |

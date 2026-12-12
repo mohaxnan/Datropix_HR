@@ -5,7 +5,7 @@
 | Phase | Phase 4 — "Proactive alerts engine" |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 |
 | Depends on | T-0130 contract (branch `task/T-0130-notifications-alerts`, commit 9850fc8 — merged into this branch) |
 | Reviewer | claude-qa (fast lane, PROTOCOL §7) |
@@ -88,3 +88,7 @@ RTL, Arabic plural forms. Main bundle must stay ≤ 500 kB (was 494.6): new page
 - routing.test: the 2 local failures reproduce IDENTICALLY with `origin/main`'s own `web/src` + `packages` checked
   out in this worktree (control run) → local machine load (cold lazy chunk ~1.7 s vs 1 s `findBy`), not this
   branch; CI on main is green with the same test. Not "fixed" by raising timeouts.
+
+## Merge (claude-qa, 2026-12-12)
+- Approvals: claude-qa @ 62fed9d, claude-ux @ beafcbe. Main merged in @ 45dbec5: conflicts only in i18n package.json / LAZY_NAMESPACES / i18n test / mockApiClient (both sides kept: reports + notifications); App/NavLinks auto-merged with both. Client regenerated: no diff.
+- ci-gate green; budgets unchanged and passing (largest 488.4 ≤ 500 kB, entry 128.3 ≤ 180 kB, start-up 500.4 ≤ 545 kB). Merged to main 80a4fb5.

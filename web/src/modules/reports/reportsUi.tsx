@@ -131,7 +131,7 @@ export function BarChart({ label, bars }: { label: string; bars: readonly Bar[] 
         <li key={bar.id} className="flex flex-col gap-1 break-inside-avoid">
           <span className="sr-only">{t('chart.row', { name: bar.label, value: bar.display })}</span>
           <div aria-hidden="true" className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate">{bar.label}</span>
+            <span className="line-clamp-2 min-w-0 break-words" title={bar.label}>{bar.label}</span>
             <bdi dir="ltr" className="font-medium tabular-nums">{bar.display}</bdi>
           </div>
           <div aria-hidden="true" className="h-2 w-full overflow-hidden rounded-badge bg-muted print:border print:border-border">
@@ -196,14 +196,25 @@ function formValues(filters: ReportFilters): FormValues {
   };
 }
 
-const DATE_FIELDS: ReadonlyArray<{ field: FilterField; label: string }> = [
+const DATE_FIELDS: ReadonlyArray<{ field: DateField; label: string }> = [
   { field: 'from', label: 'filters.from' },
   { field: 'to', label: 'filters.to' },
   { field: 'as_of', label: 'filters.asOf' },
 ];
 
+type DateField = 'from' | 'to' | 'as_of';
+
+/** What an empty date filter means, per report (the defaults written in the contract). */
+const DEFAULT_HINTS: Partial<Record<ReportCode, Partial<Record<DateField, string>>>> = {
+  ATTENDANCE: { from: 'filters.default.monthOfYesterday', to: 'filters.default.yesterday' },
+  DISCIPLINE: { from: 'filters.default.yearStart', to: 'filters.default.today' },
+  EOS_LIABILITY: { as_of: 'filters.default.today' },
+  HEADCOUNT: { as_of: 'filters.default.today', from: 'filters.default.elevenMonths', to: 'filters.default.sameAsOf' },
+  LEAVE: { as_of: 'filters.default.today', from: 'filters.default.yearStart', to: 'filters.default.sameAsOf' },
+};
+
 /** The filter form: applying it writes the filters into the URL (shareable, Back works). */
-function FilterForm({ path, fields, filters }: { path: string; fields: readonly FilterField[]; filters: ReportFilters }) {
+function FilterForm({ code, path, fields, filters }: { code: ReportCode; path: string; fields: readonly FilterField[]; filters: ReportFilters }) {
   const { t } = useReportsTranslation();
   const options = useFilterOptions();
   const [values, setValues] = useState<FormValues>(() => formValues(filters));
@@ -229,7 +240,7 @@ function FilterForm({ path, fields, filters }: { path: string; fields: readonly 
   return (
     <form onSubmit={submit} noValidate aria-label={t('filters.label')} className="mb-6 flex flex-wrap items-end gap-3 print:hidden">
       {DATE_FIELDS.filter(({ field }) => fields.includes(field)).map(({ field, label }) => (
-        <Field key={field} label={t(label)} hint={t('filters.defaultHint')} error={errors[field] ? t(errors[field]) : undefined} className="w-44">
+        <Field key={field} label={t(label)} hint={t(DEFAULT_HINTS[code]?.[field] ?? 'filters.defaultHint')} error={errors[field] ? t(errors[field]) : undefined} className="w-44">
           {(control) => <Input {...control} type="date" value={values[field] ?? ''} onChange={set(field)} />}
         </Field>
       ))}
@@ -358,7 +369,7 @@ export function ReportScreen<T>({ code, fields, load, exportXlsx, isEmpty, child
           </div>
         }
       />
-      <FilterForm key={search} path={path} fields={fields} filters={filters} />
+      <FilterForm key={search} code={code} path={path} fields={fields} filters={filters} />
       {before}
       {load ? (
         <ReportBody key={search} load={() => load(client, filters)} isEmpty={isEmpty}>
@@ -401,7 +412,7 @@ function ReportBody<T>({
 /** "Period 1 Dec 2026 to 31 Dec 2026" / "As of …" under the filters. */
 export function ReportMeta({ children }: { children: ReactNode }) {
   return (
-    <p className="mb-4 text-sm text-muted-foreground" role="status">
+    <p className="mb-4 text-sm text-muted-foreground">
       {children}
     </p>
   );

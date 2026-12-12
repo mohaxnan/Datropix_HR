@@ -392,7 +392,7 @@ function EmployeesTable({ run }: { run: PayrollRun }) {
       </p>
       {carriedCount > 0 ? (
         <InlineMessage tone="info" className="mb-2">
-          {t('carried.runSummary', { n: carriedCount })} <Sar halalas={carriedSum} unit />
+          {t('carried.runSummary', { count: carriedCount })} <Sar halalas={carriedSum} unit />
         </InlineMessage>
       ) : null}
       {rows.length === 0 ? (
