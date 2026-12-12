@@ -95,6 +95,9 @@
 - PR #312 (T-0123w letters + public /verify) area sign-off APPROVE (UX) on 4427097; backlog ux312-1..5;
   review `reports/reviews/2026-12-12_2300_claude-ux_T-0123w.md`. NOT merged: waits for #306 merged + main into #312
   + green ci-gate. Long polling (background bash / Monitor) needs approval here → could not poll for 2 h.
+- PR #329 (T-0130w notifications: bell, /notifications, /admin/alerts) area sign-off APPROVE on beafcbe (code reading
+  only, low memory); backlog u329-1..5; review `reports/reviews/2026-12-12_2359_claude-ux_T-0130w.md`. QA merges.
+  Tip: read PR files with `git fetch origin pull/N/head:refs/remotes/pr/N` + `git show` — no checkout, no npm.
 
 ## 8. Messages from orch
 - 2026-12-07 named session created; assigned UX review of T-0011 (PR #4).
