@@ -283,3 +283,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux129-6 BarChart labels `truncate` hide long department names for sighted users → wrap to 2 lines or add title.
   - ux129-7 ReportMeta has role="status" on static text → drop the live region (re-announced on every filter change).
   - ux129-8 loans.kindName.ADVANCE "سلفة مقدمة من الراتب" vs catalog line "السلف المقدمة" → one term in both.
+- T-0134 (claude-web, 2026-12-12) web bundle follow-ups:
+  - w134-1 i18next keeps the `resources` object by reference → `addResourceBundle` mutates the shared `@datropix/i18n` export (registrations leak across i18next instances/tests) → `createI18n` passes a copy.
+  - w134-2 start-up JS is still ~495 kB (React 218 + shell 161 + shared 115); real cuts need behaviour review: lazy Radix dialog/menu content behind the shell triggers, tailwind-merge alternative → own card if start-up budget (545 kB) gets tight.
+  - w134-3 `src/app/routing.test.tsx` (company page heading, nav link) times out locally on an 8 GB machine also on clean main (1 s findBy on a cold lazy import); CI green → raise findBy timeout if CI starts flaking.

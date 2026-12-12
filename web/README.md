@@ -9,7 +9,7 @@ Change map (invariants, safe changes, guarding tests): [AREA.md](AREA.md).
 |---------|------|
 | `npm install` | install all workspaces |
 | `npm run dev -w @datropix/web` | dev server (regenerates design-token CSS first) |
-| `npm run build -w @datropix/web` | tokens → `tsc` typecheck → `vite build` → `check-built-css` (no physical properties shipped) → `check-bundle-budget` (every JS chunk ≤ 500 kB) |
+| `npm run build -w @datropix/web` | tokens → `tsc` typecheck → `vite build` → `check-built-css` (no physical properties shipped) → `check-bundle-budget` (every JS chunk ≤ 500 kB; entry chunk ≤ 180 kB; start-up JS ≤ 545 kB; no MSW code — T-0134) |
 | `npm test -w @datropix/web` | Vitest (app + ESLint RuleTester + Stylelint fixture tests) |
 | `npm run lint -w @datropix/web` | ESLint (incl. design-system rules) + Stylelint |
 | `npm test --workspaces --if-present` | all workspace tests (web, design-tokens, i18n, date-utils); `--if-present` skips `packages/api-client`, which has no test script |

@@ -10,9 +10,10 @@ direction and the digits used by `Intl` formatters. No logic beyond that.
 ## 2. Entry points / public interface
 | Export (`src/index.ts`) | What |
 |-------------------------|------|
-| `resources` | `{ ar: { common, admin, auth }, en: { common, admin, auth } }` loaded from `locales/<locale>/<namespace>.json` |
+| `resources` | the SHELL strings only: `{ ar: { common, auth }, en: { common, auth } }` from `locales/<locale>/<namespace>.json` (in the web start-up JS) |
 | `SUPPORTED_LOCALES`, `Locale`, `DEFAULT_LOCALE` (`'ar'`), `isSupportedLocale()` | the locale set; Arabic regardless of browser language |
-| `NAMESPACES`, `DEFAULT_NAMESPACE` (`'common'`) | one namespace per product module: `common` (shell), `admin` (company admin screens, T-0096), `auth` (sign-in pages + account menu, T-0095), `people` (employees, org chart, positions, expiring documents, T-0117) |
+| `NAMESPACES`, `DEFAULT_NAMESPACE` (`'common'`) | shell namespaces: `common` (shell), `auth` (sign-in pages + account menu, T-0095) |
+| `LAZY_NAMESPACES` + one subpath export per module (`@datropix/i18n/<module>` → `src/<module>.ts` → `<module>Resources`) | module namespaces (`people`, `admin`, `payroll`, …): imported only by the module's lazy chunk, never by the shell (T-0121w, T-0134) |
 | `directionOf(locale)` | `'rtl'` for ar, `'ltr'` for en |
 | `Numerals`, `DEFAULT_NUMERALS` (`'latn'`), `intlLocaleTag(locale, numerals)` | `ar-SA-u-nu-latn` / `en-GB-u-nu-latn` — always pins the digits |
 | `locales/{ar,en}/common.json`, `locales/{ar,en}/admin.json` (T-0096), `locales/{ar,en}/auth.json` (T-0095; keys never contain dots — test) | the strings (key groups: `app`, `nav`, `language`, `apiStatus`, `home`, `state`, `error`, …) |
@@ -34,8 +35,18 @@ direction and the digits used by `Intl` formatters. No logic beyond that.
   Arabic copy goes to claude-ux for review.
 - **Rename or remove a key:** search `web/src` for `t('<key>` and template keys (e.g. `` t(`apiStatus.${state}`) ``,
   `error.codes.*`) first; web typecheck does not catch a missing key — the web tests do.
-- **Add a namespace (new module):** add the name to `NAMESPACES`, add both JSON files, add them to `resources`; L1
-  test then covers it automatically.
+- **Add a namespace (new module)** — lazy, never in `resources` (T-0134; `resources` = shell start-up JS):
+  1. `locales/{ar,en}/<module>.json` (same keys);
+  2. `src/<module>.ts`: `export const <module>Resources = { ar, en } as const satisfies Record<Locale, unknown>;`
+     (copy `src/me.ts`);
+  3. `package.json` `exports`: one line `"./<module>": "./src/<module>.ts"`;
+  4. `src/index.ts`: append `'<module>'` to `LAZY_NAMESPACES` (one line);
+  5. `test/i18n.test.ts`: add the module to the namespace list (L1–L3 then cover it);
+  6. web: `src/modules/<module>/use<Module>Translation.ts` (copy `modules/me/useMeTranslation.ts`): registers both
+     locales with `addResourceBundle` on the first render of the module's lazy chunk, then `useTranslation('<module>')`.
+     Synchronous → the first paint after the `LoadingState` is already translated (no raw keys); the shell never
+     imports the hook. Guard: `web/src/app/lazyNamespace.test.tsx`.
+  Only strings the shell itself shows (nav labels, top bar, states) go to `common`.
 - **Add a locale:** a product decision (ADR) — touches `SUPPORTED_LOCALES`, `directionOf`, `intlLocaleTag`, every
   JSON file and the web language switcher.
 
