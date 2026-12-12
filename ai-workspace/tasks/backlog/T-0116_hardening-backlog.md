@@ -196,6 +196,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q312-1 | #312 | web letter PDF download | `saveBlob` calls `URL.revokeObjectURL` synchronously right after `link.click()`; some browsers (older Firefox/Safari) can cancel the download | revoke in `setTimeout(…, 0)` / on next tick (claude-web) |
 | q312-2 | #312 | web letters + verify | no real-browser RTL check of the letter screens / public `/verify` and no run against the real API + worker (see o306-2) | QA demo-up run with q303-3 (claude-qa) |
 | q312-3 | #312 | web shell bundle | main chunk 491.0 / 500 kB after the letters routes (budget nearly used) | with w119-3 / w118-4 (claude-web) |
+| L127-1 | T-0127 | LEGAL discipline seed | `late_15_impact` = 5/10/15/20 %; official Annex 1 row 2 = warning / 15 % / 25 % / 50 % | fix `DEFAULT_TYPES` row (claude-backend), Owner sign-off |
+| L127-2 | T-0127 | LEGAL discipline seed | `absence_day` = 2/3/4 days/dismissal; official row 11 = 50 % / 1 / 2 / 3 days (+ absence wage), no dismissal | fix row (claude-backend) |
+| L127-3 | T-0127 | LEGAL discipline seed | `early_leave_15` 4th step 50 %; official row 8 = 1 day | fix row (claude-backend) |
+| L127-4 | T-0127 | LEGAL discipline seed | `late_60` merges rows 5 and 6; row 6 (with impact) = 30 % / 50 % / 1 / 2 days + late-minutes wage | split into `late_60_no_impact` / `late_60_impact` (claude-backend) |
+| L127-5 | T-0127 | LEGAL discipline seed | official rows 7, 9, 10, 12–16 missing; Art. 66 kinds "withhold/defer raise" and "defer promotion" missing | add rows + 2 penalty kinds (claude-backend + claude-db) |
+| L127-6 | T-0127 | LEGAL discipline seed | `smoking_prohibited_area`, `misuse_company_equipment`, `assault_colleague` UNVERIFIED (Annex 1 parts 2–3 not read) | claude-research re-fetch S5 (O2) |
+| L127-7 | T-0127 | LEGAL discipline money | penalty %, daily wage and Art. 70 caps on basic/30; Art. 2 "wage" = actual wage | counsel picks basis; make it a setting (with q311-3) |
+| L127-8 | T-0127 | LEGAL discipline Art. 69 | discovery > 30 days is only a warning; no check of 30 days from investigation end to decision | block (or override with reason) + decision deadline (claude-backend) |
+| L127-9 | T-0127 | LEGAL discipline Art. 72 | no grievance step (30 d to file → employer decides in 15 d → court 30 d) | grievance flow card (claude-backend + web) |
+| L127-10 | T-0127 | LEGAL discipline Art. 68 | repeat counted by occurrence date in 180 d incl. PENDING; law = 180 d since notification of the previous penalty | count APPROVED (notified) penalties by notification date (claude-backend) |
+| L127-11 | T-0127 | LEGAL payroll Art. 93 | GOSI employee share excluded from the half-wage cap; literal Art. 92/93 text counts it | subtract GOSI share from the budget; counsel confirm (claude-backend) |
+| L127-12 | T-0127 | LEGAL eos wage base | default `wage_components` Basic + Housing; Arts. 2/84 = last actual wage (all cash allowances) | default to all cash components (claude-backend), counsel confirm |
+| L127-13 | T-0127 | LEGAL eos Art. 85 | exactly 5.00 years of service → 2/3; text "not more than five" → 1/3 | tier compare `>` for 5 years (claude-backend) |
+| L127-14 | T-0127 | LEGAL citations | code cites Art. 66 (→70), Art. 72 (→69), Art. 92 (→93) incl. API value `ART_92_HALF_WAGE_CAP` | fix comments; contract value via deprecation (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
