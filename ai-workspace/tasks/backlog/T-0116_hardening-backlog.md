@@ -283,3 +283,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux129-6 BarChart labels `truncate` hide long department names for sighted users → wrap to 2 lines or add title.
   - ux129-7 ReportMeta has role="status" on static text → drop the live region (re-announced on every filter change).
   - ux129-8 loans.kindName.ADVANCE "سلفة مقدمة من الراتب" vs catalog line "السلف المقدمة" → one term in both.
+  - s339-1 (PR #339 T-0132, claude-security) demo-seed bins guard only on APP_ENV=local → also refuse a non-loopback DATABASE_URL host.
+  - s339-2 (PR #339) `pub mod demo` ships in the release api lib (unused by routes) → gate behind a `demo` cargo feature / own crate.
+  - s339-3 (PR #339) demo payroll_officer role + membership_roles written by raw SQL, unaudited → acceptable for local demo only; never reuse outside demo.
