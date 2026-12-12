@@ -1729,8 +1729,8 @@ pub(crate) mod tests {
     fn a_13_hour_span_warns_and_still_saves() {
         // Spec §11.6: 7:00 → 20:00 = 13 h span (two periods), saved with SPAN_OVER_12.
         let n = normalize(&input(vec![
-            period(7, "07:00", "12:00", 0),
-            period(7, "15:00", "20:00", 0),
+            period(7, "07:00", "11:00", 0),
+            period(7, "16:00", "20:00", 0),
         ]))
         .unwrap();
         let found = codes(&n);
@@ -1789,7 +1789,7 @@ pub(crate) mod tests {
         );
         assert!(normalize(&input(vec![])).is_err());
         // Overnight night guard is fine.
-        let night = normalize(&input(vec![period(1, "22:00", "06:00", 0)])).unwrap();
+        let night = normalize(&input(vec![period(1, "22:00", "06:00", 30)])).unwrap();
         assert_eq!(codes(&night), vec![]);
         let mut open = input(vec![]);
         open.kind = PatternKind::Open;

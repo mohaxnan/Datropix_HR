@@ -3510,11 +3510,6 @@ export interface components {
             early_leave_days: number;
             /** Format: int64 */
             early_leave_minutes: number;
-            /**
-             * Format: int64
-             * @description T-0144: days exempt from punching (counted in not_scheduled_days too); null = no day.
-             */
-            exempt_days?: number | null;
             /** Format: int64 */
             holiday_days: number;
             /** Format: int64 */
@@ -3528,18 +3523,12 @@ export interface components {
             /** Format: int64 */
             not_scheduled_days: number;
             /** Format: int64 */
-            overtime_minutes?: number | null;
-            /** Format: int64 */
             present_days: number;
             /**
              * Format: int64
              * @description Scheduled work days (present + absent).
              */
             scheduled_days: number;
-            /** Format: int64 */
-            short_minutes?: number | null;
-            /** Format: int64 */
-            unapproved_overtime_minutes?: number | null;
             /** Format: int64 */
             weekend_days: number;
             /** Format: int64 */

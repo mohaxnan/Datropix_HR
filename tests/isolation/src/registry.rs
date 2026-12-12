@@ -340,7 +340,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
     TenantTable {
         name: "public.time_shift_periods",
         insert: with_params!(
-            "WITH s AS (INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+            ", s AS (INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
                     SELECT tenant_id, 'QP_' || upper(left(md5(tag), 20)), 'وردية', marker, TIME '08:00', TIME '17:00', \
                     '{1}' FROM p RETURNING tenant_id, id) \
              INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \

@@ -794,7 +794,8 @@ mod tests {
         );
         assert_eq!(
             book.resolve(other, &[], date(12, 5), false).shift_id,
-            Some(ids.3)
+            Some(ids.2),
+            "falls back to the default of that date (the former one until 12-09)"
         );
         let nobody = Uuid::now_v7();
         assert_eq!(

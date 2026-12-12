@@ -10221,19 +10221,6 @@ components:
         worked_minutes:
           type: "integer"
           format: "int64"
-        exempt_days:
-          type: [integer, "null"]
-          format: int64
-          description: "T-0144: days exempt from punching (counted in not_scheduled_days too); null = no day."
-        short_minutes:
-          type: [integer, "null"]
-          format: int64
-        overtime_minutes:
-          type: [integer, "null"]
-          format: int64
-        unapproved_overtime_minutes:
-          type: [integer, "null"]
-          format: int64
     CorrectionInput:
       type: "object"
       description: "A new correction."

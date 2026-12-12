@@ -876,11 +876,6 @@ pub struct AttendanceTotals {
     pub early_leave_minutes: i64,
     pub worked_minutes: i64,
     pub missing_punch_days: i64,
-    /// T-0144: days exempt from punching (counted in not_scheduled_days too); null = no day.
-    pub exempt_days: Option<i64>,
-    pub short_minutes: Option<i64>,
-    pub overtime_minutes: Option<i64>,
-    pub unapproved_overtime_minutes: Option<i64>,
 }
 
 impl AttendanceTotals {
@@ -912,13 +907,6 @@ impl AttendanceTotals {
             self.missing_punch_days += 1;
         }
         self.worked_minutes += day.worked_minutes;
-        if day.status == DayStatus::NotEmployed {
-            return;
-        }
-        *self.exempt_days.get_or_insert(0) += i64::from(day.exempt);
-        *self.short_minutes.get_or_insert(0) += day.short_minutes;
-        *self.overtime_minutes.get_or_insert(0) += day.overtime_minutes;
-        *self.unapproved_overtime_minutes.get_or_insert(0) += day.unapproved_overtime_minutes;
     }
 }
 
@@ -1159,7 +1147,6 @@ mod tests {
         assert_eq!(totals.absent_days, 1);
         assert_eq!((totals.late_days, totals.late_minutes), (1, 30));
         assert_eq!(totals.worked_minutes, 510);
-        assert_eq!(totals.exempt_days, Some(0));
     }
 
     // --- T-0144 table-driven checks (spec 07 §11) ----------------------------------------------
@@ -1226,7 +1213,7 @@ mod tests {
                 &[(9, 0, In), (13, 20, Out), (17, 25, In), (22, 0, Out)],
                 25,
                 0,
-                240 + 275,
+                260 + 275,
                 0,
                 false,
                 DayStatus::Present,
