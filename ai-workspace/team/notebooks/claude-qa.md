@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (newest): LETTERS — #306 T-0123 **CHANGES REQUESTED @ 1e43d29** (fast lane, broken tests only). Code OK on
+  all card checks (RLS, ISSUED only via approved-event job, verify = valid/type/date, 80-bit ring codes, throttled).
+  PR had no CI (backlog-file conflict) → dispatched run 48924317458: B1 global UNIQUE on verification_hash trips the
+  catalog guard (rust + isolation), B2 role canary dirty (likely knock-on), B3 cargo-deny licences BSD-2-Clause /
+  0BSD|CC0 from Typst deps (licence decision → orch/devops), B4 conflict. letters_end_to_end never ran. Backlog
+  q306-1..3. Not merged, no sign-offs on PR yet. Review reviews/2026-12-12_claude-qa_PR306_T-0123.md, branch
+  review/T-0123-pr306. Lesson: "no checks" PR → `gh workflow run ci.yml --ref <branch>` gives real evidence fast.
 - 2026-12-11 21:45: #275 T-0118 leave v1 **APPROVE (QA sign-off) @ 4944f0c**, NOT merged (Owner sign-off batched; needs
   claude-db + claude-devops sign-offs + green ci-gate). PR CONFLICTING with main (backlog file only) → no CI yet; merger
   unions rows. clippy 0, workspace 75 binaries green, isolation 38/38, HTTP demo (submit → manager → HR → job → balance

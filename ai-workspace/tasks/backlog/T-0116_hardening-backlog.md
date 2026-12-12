@@ -144,6 +144,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | ux303-2 | #303 | web violation-table dialog | HR must type the category as an English code (`WORK_HOURS`) in a datalist input | select with Arabic labels for known categories, "other" for new (claude-web) |
 | ux303-3 | #303 | web custody catalog a11y | row buttons (تسليم / إرجاع / تعديل / استبعاد) repeat per row without the asset name in the accessible name | sr-only asset name after the visible label, as the discipline edit button (claude-web) |
 | ux303-4 | #303 | web discipline warning copy | DISCOVERED_OVER_30_DAYS_AGO text is soft ("راجع مدى جواز توقيع الجزاء") vs the Art. 72 time limit | confirm wording with claude-research, then claude-ux copy (claude-web) |
+| q306-1 | #306 | letters DB test | PDF test only asserts the `%PDF-` header, not the employee's data | extract text; assert own name/salary present, other tenant's name absent (claude-backend) |
+| q306-2 | #306 | hr_letters grants | app_user/app_worker may UPDATE status/pdf/verification_hash; DB does not tie ISSUED to an APPROVED request | trigger check against approval_requests.status (claude-db) |
+| q306-3 | #306 | verify rate limit | `/v1/letters/verify` shares the sign-in throttle bucket: one source can lock itself out of login | separate limiter/bucket for public verify (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
