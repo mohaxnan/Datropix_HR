@@ -772,20 +772,14 @@ async fn discipline_end_to_end() {
     .await
     .unwrap_err();
     assert_eq!(error.code, ErrorCode::Forbidden);
-    // The employee reads his own violations, not the company's or the junior's.
-    let own = discipline::violations::get(&w.discipline, &staff, second.id)
-        .await
-        .unwrap();
-    assert_eq!(own.investigation_notes, second.investigation_notes);
-    let error = discipline::violations::get(&w.discipline, &staff, absence.id)
+    // The employee reads his own violations only through the employee view (T-0131): the HR
+    // views carry the investigation notes, so they refuse his own record; not the company's or
+    // the junior's either.
+    let error = discipline::violations::get(&w.discipline, &staff, second.id)
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::Forbidden);
-    let error = discipline::violations::list(&w.discipline, &staff, Default::default(), &page)
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, ErrorCode::Forbidden);
-    let mine = discipline::violations::list(
+    let error = discipline::violations::list(
         &w.discipline,
         &staff,
         ViolationFilter {
@@ -795,8 +789,26 @@ async fn discipline_end_to_end() {
         &page,
     )
     .await
-    .unwrap();
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    // HR still reads the notes.
+    let as_hr = discipline::violations::get(&w.discipline, &hr, second.id)
+        .await
+        .unwrap();
+    assert_eq!(as_hr.investigation_notes, second.investigation_notes);
+    let error = discipline::violations::get(&w.discipline, &staff, absence.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = discipline::violations::list(&w.discipline, &staff, Default::default(), &page)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let mine = discipline::violations::list_own(&w.discipline, &staff, None, &page)
+        .await
+        .unwrap();
     assert_eq!(mine.items.len(), 4);
+    assert!(mine.items.iter().all(|v| v.employee_id == w.senior));
 
     // --- approvals: approve the second (the first is approved above), reject the absence ----------
     decide_all(
