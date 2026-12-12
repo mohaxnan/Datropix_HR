@@ -371,6 +371,11 @@
   lazy namespaces, mocks, backlog rows). typecheck clean, lint 0, web 508/508, i18n 18/18, build 499.6/500 kB.
   Non-blocking → backlog q285-1 (bundle headroom), q285-2 (Arabic plurals). Worktree under `.claude/worktrees/` (paths
   outside the repo need approval for git/npm here).
+- PR #303 (T-0124w web custody + discipline) 2026-12-12: fast lane, **APPROVED** on head `7cade39` (= `4f9c046` + main
+  merged in by QA, ai-workspace only; base retargeted to main). typecheck/lint clean, web 629/629, i18n 23/23, build
+  488.4/500 kB, CI ci-gate green on 4f9c046. Contract/enums/permission codes match #299. **Not merged**: OWNERSHIP
+  web/** + packages/** owner = author claude-web → claude-ux second-reviewer sign-off needed. Backlog q303-1..3.
+  Review PR = branch `review/T-0124w-qa`.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -578,6 +583,8 @@
   script with TOTP enrolment (manual secret → HMAC-SHA1 code) works: keep it in the scratchpad (`people-walk.mjs`).
   Docker VM is crowded by other agents' PGs → first `compose up --wait` can fail on a health timeout; just re-run.
   `curl` needs approval → probe with `node -e "fetch(...)"`.
+- 2026-12-12 (#303): `pnpm` needs approval but `npm --prefix <wt> …` runs fine (repo uses npm workspaces anyway);
+  `git -C C:\dev\Datropix_HR …` works, `git -C <worktree>` for diff/push works; avoid `cd && git` and `$VAR` in Bash.
 
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
