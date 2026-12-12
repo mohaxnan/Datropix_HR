@@ -170,6 +170,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q311-2 | #311 | payroll Art. 66 cap | cap is applied per run, not per calendar month: two runs in the same month (off-cycle) each get the full 5-day cap and half-wage budget | subtract what LOCKED runs of the same month already deducted (claude-backend) |
 | q311-3 | #311 | payroll Art. 66 basis | cap uses basic / 30 (T-0124 D6); "wage" in Art. 66/92 may mean the full wage (basic + housing + …) — current choice is the conservative (lower) cap | claude-research confirm the basis; document it on the payslip |
 | q311-4 | #311 | eos custody override | 0023 comment says the override reason is "never logged or published", but it is (correctly) written to `audit_events.after_data` | reword the comment ("only in RLS tables + audit") (claude-backend) |
+| q312-1 | #312 | web letter PDF download | `saveBlob` calls `URL.revokeObjectURL` synchronously right after `link.click()`; some browsers (older Firefox/Safari) can cancel the download | revoke in `setTimeout(…, 0)` / on next tick (claude-web) |
+| q312-2 | #312 | web letters + verify | no real-browser RTL check of the letter screens / public `/verify` and no run against the real API + worker (see o306-2) | QA demo-up run with q303-3 (claude-qa) |
+| q312-3 | #312 | web shell bundle | main chunk 491.0 / 500 kB after the letters routes (budget nearly used) | with w119-3 / w118-4 (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
