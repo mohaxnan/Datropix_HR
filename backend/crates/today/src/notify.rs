@@ -91,9 +91,13 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
     let mut audience = Audience::load(tx).await?;
     let mut scanned = Scanned::default();
 
-    for document in
+    // A kind the company switched off (`alerts.disabled_kinds`) is not even read.
+    let documents = if settings.is_enabled(NotificationKind::DocumentExpiring) {
         people::insights::expiring_documents(tx, &EmployeeScope::All, today, furthest, None).await?
-    {
+    } else {
+        Vec::new()
+    };
+    for document in documents {
         let Some(threshold) = bucket(i64::from(document.days_left), &with_due_day) else {
             continue;
         };
@@ -128,6 +132,9 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
             // No alert once probation passed: the lead days have no 0.
             ContractDateKind::ProbationEnd => (NotificationKind::ProbationEnding, &lead_days),
         };
+        if !settings.is_enabled(kind) {
+            continue;
+        }
         let Some(threshold) = bucket(i64::from(date.days_left), thresholds) else {
             continue;
         };
@@ -145,9 +152,16 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
     }
 
     let handed_over_by = today
-        .checked_sub_days(Days::new(u64::try_from(settings.custody_ack_days).unwrap_or(3)))
+        .checked_sub_days(Days::new(
+            u64::try_from(settings.custody_ack_days).unwrap_or(3),
+        ))
         .unwrap_or(today);
-    for open in custody::assignments::unacknowledged(tx, handed_over_by).await? {
+    let open_handovers = if settings.is_enabled(NotificationKind::CustodyUnacknowledged) {
+        custody::assignments::unacknowledged(tx, handed_over_by).await?
+    } else {
+        Vec::new()
+    };
+    for open in open_handovers {
         let notice = Notice::new(
             NotificationKind::CustodyUnacknowledged,
             EntityType::CustodyAssignment,
@@ -173,7 +187,12 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
     }
 
     let submitted_before = now - TimeDelta::days(i64::from(settings.approval_pending_days));
-    for request in approvals::requests::waiting_since(tx, submitted_before).await? {
+    let waiting = if settings.is_enabled(NotificationKind::ApprovalPendingLong) {
+        approvals::requests::waiting_since(tx, submitted_before).await?
+    } else {
+        Vec::new()
+    };
+    for request in waiting {
         let notice = Notice::new(
             NotificationKind::ApprovalPendingLong,
             EntityType::ApprovalRequest,

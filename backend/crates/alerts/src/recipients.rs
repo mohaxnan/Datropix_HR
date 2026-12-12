@@ -125,8 +125,6 @@ mod tests {
         assert_eq!(hr.company_wide(), vec![company.membership_id]);
         // A direct manager without a covering grant gets nothing.
         let no_view = Holders::default();
-        assert!(
-            !hr_and_direct_manager(&hr, &no_view, &subject).contains(&manager.membership_id)
-        );
+        assert!(!hr_and_direct_manager(&hr, &no_view, &subject).contains(&manager.membership_id));
     }
 }

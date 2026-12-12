@@ -58,7 +58,9 @@ async fn world() -> World {
     )
     .await;
     let t = *tenant.tenant_id.as_uuid();
-    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant).await.unwrap();
+    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
     let entity: Uuid = sqlx::query_scalar(
         "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic') RETURNING id",
     )
@@ -94,7 +96,10 @@ async fn world() -> World {
         .fetch_one(&mut *tx)
         .await
         .unwrap();
-    for (id, manager_id) in [(manager_employee, boss_employee), (staff_employee, manager_employee)] {
+    for (id, manager_id) in [
+        (manager_employee, boss_employee),
+        (staff_employee, manager_employee),
+    ] {
         sqlx::query("UPDATE employees SET manager_id = $2 WHERE tenant_id = $1 AND id = $3")
             .bind(t)
             .bind(manager_id)
@@ -255,7 +260,10 @@ async fn the_scan_tells_hr_the_direct_manager_and_the_employee_once() {
         .iter()
         .find(|n| n.kind == NotificationKind::ApprovalPendingLong)
         .unwrap();
-    assert_eq!(pending.params.request_type_code.as_deref(), Some("leave_annual"));
+    assert_eq!(
+        pending.params.request_type_code.as_deref(),
+        Some("leave_annual")
+    );
     assert_eq!(pending.params.pending_days, Some(3));
 
     // The DIRECT manager: his team member's document and contract (not the newbie, not custody).
@@ -287,7 +295,10 @@ async fn the_scan_tells_hr_the_direct_manager_and_the_employee_once() {
         .filter(|n| n.kind == NotificationKind::DocumentExpiring)
         .map(|n| n.params.threshold_days)
         .collect();
-    assert!(later.contains(&Some(30)) && later.contains(&Some(7)), "{later:?}");
+    assert!(
+        later.contains(&Some(30)) && later.contains(&Some(7)),
+        "{later:?}"
+    );
 }
 
 #[tokio::test]
@@ -310,4 +321,28 @@ async fn the_lead_days_are_the_company_setting() {
     assert_eq!(hr.get(&NotificationKind::ContractEnding), None);
     // Probation in 5 days is within 10.
     assert_eq!(hr.get(&NotificationKind::ProbationEnding), Some(&1));
+}
+
+#[tokio::test]
+async fn switched_off_kinds_are_not_scanned() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+         VALUES ($1, 'alerts.disabled_kinds', 'string_list', '[\"DOCUMENT_EXPIRING\", \"APPROVAL_PENDING_LONG\"]'::jsonb)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(scan(&w, now()).await.alerts, 3);
+    assert_eq!(
+        kinds(&inbox(&w, &w.hr).await),
+        BTreeMap::from([
+            (NotificationKind::ContractEnding, 1),
+            (NotificationKind::ProbationEnding, 1),
+            (NotificationKind::CustodyUnacknowledged, 1),
+        ])
+    );
 }

@@ -36,13 +36,29 @@ pub use notify::{Notice, notify};
 /// Receive HR alerts for the people in scope ("the HR permission" of the proactive alerts).
 pub const HR_ALERT_RECEIVE: Permission = Permission::new("alerts.hr_alert.receive");
 
+/// Read and mark one's OWN notifications. Held by every default role: it exists so that a member
+/// without a role, or a suspended one, is refused like on every other endpoint.
+pub const NOTIFICATION_READ_OWN: Permission = Permission::new("alerts.notification.read_own");
+
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// description equals the catalog row of migration 0027.
-pub const PERMISSIONS: &[PermissionDef] = &[PermissionDef {
-    permission: HR_ALERT_RECEIVE,
-    description: "Receive HR alerts (expiring documents, contract / probation ends, custody, bank account changes) for the people in scope",
-    roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
-}];
+/// descriptions equal the catalog rows of migration 0027.
+pub const PERMISSIONS: &[PermissionDef] = &[
+    PermissionDef {
+        permission: HR_ALERT_RECEIVE,
+        description: "Receive HR alerts (expiring documents, contract / probation ends, custody, bank account changes) for the people in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: NOTIFICATION_READ_OWN,
+        description: "Read and mark your own in-app notifications",
+        roles: &[
+            DefaultRole::HrAdmin,
+            DefaultRole::HrOfficer,
+            DefaultRole::Manager,
+            DefaultRole::Employee,
+        ],
+    },
+];
 
 /// The employee a notification is about, as the list shows him (read live; no identity numbers).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

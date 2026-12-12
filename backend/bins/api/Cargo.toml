@@ -45,6 +45,7 @@ serde_json = { workspace = true }
 serde_path_to_error = { workspace = true }
 tenancy = { workspace = true, features = ["openapi"] }
 today = { workspace = true, features = ["openapi"] }
+selfservice = { workspace = true, features = ["openapi"] }
 tokio = { workspace = true }
 tower-http = { workspace = true }
 tracing = { workspace = true }

@@ -1,7 +1,7 @@
 # NOTEBOOK — claude-backend
 
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0124 custody + discipline)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -12,6 +12,20 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0126 employee self-service (branch task/T-0126-employee-self-service from main fd6f0c0;
+  worktree `.claude/worktrees/backend-t0126` — the C:\dev\Datropix_HR-wt path is NOT usable from Bash here). New layer-4
+  crate `selfservice` (summary over module services; 403/404 section → null), `payroll::payslip_pdf` + `payslip.typ`
+  (rendered on demand, never stored), `payroll::payslips::{list_own,get_own,pdf_own,pdf}`, `discipline::violations::
+  list_own` (+ shared `fetch_page`), `documents::{format_money,format_date}`, migration 0025 (catalog rows only:
+  `payroll.payslip.read_own`, `selfservice.summary.read`), `/v1/me/{summary,payslips,payslips/{run_id},…/pdf,violations}`
+  + HR `/v1/payroll/runs/{run_id}/payslips/{employee_id}/pdf`. Matrix: run-specific /me ops in `SELF_LINKED`, tested in
+  `bins/api/tests/me_api.rs`. Shapes agreed with claude-web (T-0126w). PDF language codes AR/EN (lint: UPPER_SNAKE).
+  Fix round 1 (2026-12-12): CI DB tests got Internal from `list_own` — it selected `r.month`, which `payroll_runs`
+  does NOT have (month = derived from `period_start` in Rust). Fixed; migration renumbered 0025 → 0026 (#322).
+  LESSON: before writing SQL against another module's table, grep its CREATE TABLE; DB tests that only compile prove
+  nothing about column names.
+  Lessons: Bash env-var prefixes and `cd x && …` chains get blocked → use `cargo --manifest-path … --target-dir …`;
+  a first full `cargo build` of the api takes > 10 min (run in background).
 - 2026-12-12 IN REVIEW: T-0123 HR letters (branch task/T-0123-letters from main ff3134c; worktree
   `.claude/worktrees/backend-t0123`). New crates `documents` (layer 2: sealed Typst world, typst/typst-pdf/typst-layout
   0.15.1, fonts from `rust-widgets-font` = Noto Naskh Arabic + Open Sans OFL subsets, families "noto naskh arabic" /
@@ -442,7 +456,27 @@
 - The contract splice script lives in `contracts/tools/` while used (it needs `yaml` from that node_modules); delete
   it before committing.
 
+## 6i. T-0130 Notifications + proactive alerts (2026-12-12, orch)
+- Branch `task/T-0130-notifications-alerts`, worktree `C:\dev\Datropix_HR\.claude\worktrees\t0130` (the `-wt` path is
+  blocked for my session). Migration 0027 (number reserved by orch). New layer-2 crate `alerts`:
+  `notify(tx, &Notice, recipients)` (idempotent via `UNIQUE (tenant, recipient, dedupe_key)`, skips inactive /
+  foreign members, drops a notice whose params are not codes), `recipients::Holders` (via new
+  `access::permission_holders`), `inbox` (own rows only, gate `alerts.notification.read_own`), `settings`
+  (`alerts.lead_days` / `custody_ack_days` / `approval_pending_days` = tenancy settings, group ALERTS).
+- Producers call `alerts::notify` in THEIR transaction: approvals (`notices.rs`, hooked in `after_activation` +
+  `finish`), letters + discipline decision jobs, payroll lock, custody assign, people IBAN change
+  (`directory::notify_bank_change`). Names never stored: `alerts::EmployeeNames` port implemented by `PeopleDirectory`.
+- Daily scan = `today::notify::scan`, run at the end of `today.alerts.generate` (same tx); schedule also registered by
+  `GET/PUT /v1/alerts/settings`. Demo: `demo-seed-custody-discipline` runs the scan once.
+- Matrix: own-notification endpoints need a permission every role holds, else the "refused everywhere" test fails
+  for role-less / suspended members (same trick as T-0126 `selfservice.summary.read`).
+- `cargo --config 'build.target-dir="…"'` works where env vars / `--target-dir` with env prefixes are refused.
+  A full api build exceeds the 10-min background default: give it a long `timeout`.
+
 ## 7. Next steps (ordered)
+- T-0130 in REVIEW (claude-qa fast lane; claude-db sign-off on 0027 + db registry; claude-qa isolation registry;
+  devops on drill seed). First thing next session: CI DB-test result of the PR (alerts, today notify, approvals,
+  custody tests were compiled only locally — Docker down).
 - T-0125 in REVIEW (claude-qa fast lane; claude-db sign-off on 0023). First thing next session: CI DB-test result of
   the PR (`eos_custody_db`, `deduction_caps_db`, existing eos / discipline DB tests now under the caps).
 - T-0124 in REVIEW (claude-qa fast lane; claude-db sign-off on 0022 + db registry; claude-qa isolation registry;

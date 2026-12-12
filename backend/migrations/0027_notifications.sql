@@ -49,8 +49,10 @@ GRANT INSERT (tenant_id, recipient_membership_id, kind, entity_type, entity_id, 
     ON notifications TO app_user, app_worker;
 GRANT UPDATE (read_at) ON notifications TO app_user, app_worker;
 
--- Permission catalog (global, no runtime grant): the code the alerts crate uses to pick HR recipients.
+-- Permission catalog (global, no runtime grant): the code the alerts crate uses to pick HR recipients, and the
+-- gate of one's own notifications (every default role; refuses a member without a role or a suspended one).
 INSERT INTO permissions (code, module, description)
 VALUES ('alerts.hr_alert.receive', 'alerts',
-        'Receive HR alerts (expiring documents, contract / probation ends, custody, bank account changes) for the people in scope')
+        'Receive HR alerts (expiring documents, contract / probation ends, custody, bank account changes) for the people in scope'),
+       ('alerts.notification.read_own', 'alerts', 'Read and mark your own in-app notifications')
 ON CONFLICT (code) DO NOTHING;

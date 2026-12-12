@@ -130,11 +130,23 @@ pub const ALERT_CUSTODY_ACK_DAYS: &str = "alerts.custody_ack_days";
 pub const ALERT_APPROVAL_PENDING_DAYS: &str = "alerts.approval_pending_days";
 /// Range of both day counts above.
 pub const ALERT_WAIT_DAYS_RANGE: (i64, i64) = (1, 90);
+/// Daily-scan alert kinds the company switched off (T-0130, orch addition); default none.
+pub const ALERT_DISABLED_KINDS: &str = "alerts.disabled_kinds";
+/// The kinds that may be switched off: the daily-scan alerts only.
+pub const ALERT_SWITCHABLE_KINDS: [&str; 5] = [
+    "DOCUMENT_EXPIRING",
+    "CONTRACT_ENDING",
+    "PROBATION_ENDING",
+    "CUSTODY_UNACKNOWLEDGED",
+    "APPROVAL_PENDING_LONG",
+];
+/// Never switchable: a bank-account change is an anti-fraud alert.
+pub const ALERT_NOT_SWITCHABLE_KINDS: [&str; 1] = ["BANK_ACCOUNT_CHANGED"];
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
 pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
 
 /// Every known setting, in display order.
-pub const SETTINGS: [SettingDef; 21] = [
+pub const SETTINGS: [SettingDef; 22] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -293,6 +305,13 @@ pub const SETTINGS: [SettingDef; 21] = [
         },
     },
     SettingDef {
+        key: ALERT_DISABLED_KINDS,
+        group: SettingGroup::Alerts,
+        value_type: ValueType::StringList,
+        default: || json!([]),
+        check: check_disabled_kinds,
+    },
+    SettingDef {
         key: COMPANY_DISPLAY_NAME_AR,
         group: SettingGroup::Company,
         value_type: ValueType::String,
@@ -364,6 +383,8 @@ pub struct CompanySettings {
     pub alert_custody_ack_days: u16,
     /// Days a request may wait before its approvers are reminded (T-0130).
     pub alert_approval_pending_days: u16,
+    /// Daily-scan alert kinds switched off (codes, T-0130).
+    pub alert_disabled_kinds: Vec<String>,
 }
 
 /// The typed company settings of the transaction's tenant, defaults filled in.
@@ -410,6 +431,15 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
         alert_lead_days: lead_days(&get(ALERT_LEAD_DAYS)),
         alert_custody_ack_days: u16::try_from(int(ALERT_CUSTODY_ACK_DAYS)).unwrap_or(3),
         alert_approval_pending_days: u16::try_from(int(ALERT_APPROVAL_PENDING_DAYS)).unwrap_or(3),
+        alert_disabled_kinds: get(ALERT_DISABLED_KINDS)
+            .as_array()
+            .map(|kinds| {
+                kinds
+                    .iter()
+                    .filter_map(|k| k.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -785,6 +815,29 @@ fn check_lead_days(value: &Value) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Distinct daily-scan kind codes. NOT_SWITCHABLE for the bank-account change alert; INVALID_VALUE
+/// for any other code (personal event kinds are never switchable).
+fn check_disabled_kinds(value: &Value) -> Result<(), &'static str> {
+    let Some(kinds) = value.as_array() else {
+        return Err("INVALID_VALUE");
+    };
+    let mut seen = HashSet::new();
+    for kind in kinds {
+        match kind.as_str() {
+            Some(code) if ALERT_NOT_SWITCHABLE_KINDS.contains(&code) => {
+                return Err("NOT_SWITCHABLE");
+            }
+            Some(code) if ALERT_SWITCHABLE_KINDS.contains(&code) => {
+                if !seen.insert(code) {
+                    return Err("DUPLICATE");
+                }
+            }
+            _ => return Err("INVALID_VALUE"),
+        }
+    }
+    Ok(())
+}
+
 /// The lead days of a checked list, largest first.
 fn lead_days(value: &Value) -> Vec<u16> {
     let mut days: Vec<u16> = value
@@ -835,6 +888,24 @@ mod tests {
         assert_eq!(check_lead_days(&json!(["30"])), Err("INVALID_VALUE"));
         assert_eq!(check_lead_days(&json!(30)), Err("INVALID_VALUE"));
         assert_eq!(lead_days(&json!([7, 60, 30])), vec![60, 30, 7]);
+        assert_eq!(check_disabled_kinds(&json!([])), Ok(()));
+        assert_eq!(
+            check_disabled_kinds(&json!(["DOCUMENT_EXPIRING", "APPROVAL_PENDING_LONG"])),
+            Ok(())
+        );
+        assert_eq!(
+            check_disabled_kinds(&json!(["BANK_ACCOUNT_CHANGED"])),
+            Err("NOT_SWITCHABLE")
+        );
+        assert_eq!(
+            check_disabled_kinds(&json!(["LETTER_READY"])),
+            Err("INVALID_VALUE")
+        );
+        assert_eq!(
+            check_disabled_kinds(&json!(["CONTRACT_ENDING", "CONTRACT_ENDING"])),
+            Err("DUPLICATE")
+        );
+        assert_eq!(check_disabled_kinds(&json!("x")), Err("INVALID_VALUE"));
         let wait = definition(ALERT_CUSTODY_ACK_DAYS).unwrap();
         assert_eq!(wait.check(&json!(0)), Err("OUT_OF_RANGE"));
         assert_eq!(wait.check(&json!(91)), Err("OUT_OF_RANGE"));

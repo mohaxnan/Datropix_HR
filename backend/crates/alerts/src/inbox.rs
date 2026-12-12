@@ -1,7 +1,9 @@
-//! The reader side: YOUR notifications only. Every query filters by the caller's own membership
-//! (`recipient_membership_id = principal.membership_id`) inside his tenant transaction (RLS), so no
-//! permission is needed and another user's notification is indistinguishable from an unknown id
-//! (404). Order: unread first, then newest first; cursor `<u|r>_<created micros>_<id>`.
+//! The reader side: YOUR notifications only. Every call first checks `alerts.notification.read_own`
+//! (every default role holds it; a member without a role or a suspended one is refused), then
+//! every query filters by the caller's own membership (`recipient_membership_id =
+//! principal.membership_id`) inside his tenant transaction (RLS): another user's notification is
+//! indistinguishable from an unknown id (404). Order: unread first, then newest first; cursor
+//! `<u|r>_<created micros>_<id>`.
 
 use std::collections::BTreeMap;
 
@@ -13,7 +15,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::kinds::{EntityType, NotificationKind, NotificationParams};
-use crate::{Alerts, NotificationEmployee, invalid, query_failed};
+use crate::{Alerts, NOTIFICATION_READ_OWN, NotificationEmployee, invalid, query_failed};
 
 /// One notification as its recipient sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -86,6 +88,7 @@ pub async fn list(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
+    caller.grants(&mut tx, NOTIFICATION_READ_OWN).await?;
     // Sort key: (unread DESC, created_at DESC, id DESC). "After the cursor" = a smaller key.
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, kind, entity_type, entity_id, employee_id, params, (read_at IS NULL) AS unread, created_at \
@@ -171,6 +174,7 @@ pub async fn unread_count(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
+    caller.grants(&mut tx, NOTIFICATION_READ_OWN).await?;
     let unread: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM notifications \
          WHERE tenant_id = $1 AND recipient_membership_id = $2 AND read_at IS NULL",
@@ -194,6 +198,7 @@ pub async fn mark_read(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
+    caller.grants(&mut tx, NOTIFICATION_READ_OWN).await?;
     let found: Option<Uuid> = sqlx::query_scalar(
         "UPDATE notifications SET read_at = coalesce(read_at, $4) \
          WHERE tenant_id = $1 AND recipient_membership_id = $2 AND id = $3 RETURNING id",
@@ -218,6 +223,7 @@ pub async fn mark_all_read(alerts: &Alerts, caller: &Caller<'_>) -> Result<u64, 
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
+    caller.grants(&mut tx, NOTIFICATION_READ_OWN).await?;
     let changed = sqlx::query(
         "UPDATE notifications SET read_at = $3 \
          WHERE tenant_id = $1 AND recipient_membership_id = $2 AND read_at IS NULL",
@@ -282,7 +288,14 @@ mod tests {
             ..cursor
         };
         assert_eq!(decode_cursor(&encode_cursor(&read)).unwrap(), read);
-        for bad in ["", "u", "x_1_abc", "u_notanumber_abc", "u_1_notauuid", "u_1"] {
+        for bad in [
+            "",
+            "u",
+            "x_1_abc",
+            "u_notanumber_abc",
+            "u_1_notauuid",
+            "u_1",
+        ] {
             assert!(decode_cursor(bad).is_err(), "{bad}");
         }
     }

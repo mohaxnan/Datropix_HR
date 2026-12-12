@@ -1,5 +1,5 @@
 //! `/v1/me/notifications/*` and `/v1/alerts/settings` (T-0130). Thin HTTP layer: every rule lives
-//! in the `alerts` crate. Notifications are the caller's own (no permission, own rows only); the
+//! in the `alerts` crate. Notifications are the caller's own (`alerts.notification.read_own`, own rows only); the
 //! settings need `platform.settings.read` / `platform.settings.update`. Every endpoint needs an
 //! authenticated caller.
 

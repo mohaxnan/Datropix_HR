@@ -9,7 +9,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 /// What happened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum NotificationKind {
@@ -130,7 +130,6 @@ impl EntityType {
 /// The few values the UI needs to write the sentence; null when they do not apply to the kind.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(default, deny_unknown_fields)]
 pub struct NotificationParams {
     /// APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -199,7 +198,11 @@ impl NotificationParams {
                 return Err(field);
             }
         }
-        if self.period.as_deref().is_some_and(|period| !is_period(period)) {
+        if self
+            .period
+            .as_deref()
+            .is_some_and(|period| !is_period(period))
+        {
             return Err("period");
         }
         for (field, days) in [
@@ -281,10 +284,7 @@ mod tests {
             serde_json::json!({"document_type": "IQAMA", "due_date": "2027-01-05", "threshold_days": 30})
         );
         assert_eq!(NotificationParams::from_db(stored), params);
-        assert_eq!(
-            NotificationParams::default().to_db(),
-            serde_json::json!({})
-        );
+        assert_eq!(NotificationParams::default().to_db(), serde_json::json!({}));
         // Unexpected stored shapes never fail a list.
         assert_eq!(
             NotificationParams::from_db(serde_json::json!({"note": "x"})),

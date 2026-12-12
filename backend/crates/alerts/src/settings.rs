@@ -1,5 +1,6 @@
-//! The company's alert settings (card T-0130): three company settings of the tenancy module
-//! (`alerts.lead_days`, `alerts.custody_ack_days`, `alerts.approval_pending_days`, group ALERTS), shown
+//! The company's alert settings (card T-0130): four company settings of the tenancy module
+//! (`alerts.lead_days`, `alerts.custody_ack_days`, `alerts.approval_pending_days`, `alerts.disabled_kinds`,
+//! group ALERTS), shown
 //! and changed here as one typed object. Reading needs `platform.settings.read`, changing needs
 //! `platform.settings.update` (checked by tenancy, which also writes one audit event per changed key).
 
@@ -10,9 +11,11 @@ use kernel::{AppError, FieldError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tenancy::settings::{
-    ALERT_APPROVAL_PENDING_DAYS, ALERT_CUSTODY_ACK_DAYS, ALERT_LEAD_DAYS, SettingChange,
-    SettingView,
+    ALERT_APPROVAL_PENDING_DAYS, ALERT_CUSTODY_ACK_DAYS, ALERT_DISABLED_KINDS, ALERT_LEAD_DAYS,
+    SettingChange, SettingView,
 };
+
+use crate::kinds::NotificationKind;
 
 /// Proactive alerts of the daily scan. In-app only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,13 +29,26 @@ pub struct AlertSettings {
     pub custody_ack_days: i32,
     /// Remind the approvers when a request still waits this many days after it was submitted (1–90; default 3).
     pub approval_pending_days: i32,
+    /// Daily-scan alert kinds switched off (default none): DOCUMENT_EXPIRING, CONTRACT_ENDING,
+    /// PROBATION_ENDING, CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. BANK_ACCOUNT_CHANGED is never
+    /// switchable (422 NOT_SWITCHABLE); personal event kinds neither (422 INVALID_VALUE). Omitted = none.
+    #[serde(default)]
+    pub disabled_kinds: Vec<NotificationKind>,
+}
+
+impl AlertSettings {
+    /// Whether the daily scan writes alerts of `kind`.
+    pub fn is_enabled(&self, kind: NotificationKind) -> bool {
+        !self.disabled_kinds.contains(&kind)
+    }
 }
 
 /// (field of [`AlertSettings`], company setting key).
-const FIELDS: [(&str, &str); 3] = [
+const FIELDS: [(&str, &str); 4] = [
     ("lead_days", ALERT_LEAD_DAYS),
     ("custody_ack_days", ALERT_CUSTODY_ACK_DAYS),
     ("approval_pending_days", ALERT_APPROVAL_PENDING_DAYS),
+    ("disabled_kinds", ALERT_DISABLED_KINDS),
 ];
 
 /// The settings of the transaction's tenant, defaults filled in (lead days largest first). For jobs.
@@ -46,6 +62,11 @@ pub async fn current(tx: &mut TenantTx) -> Result<AlertSettings, AppError> {
             .collect(),
         custody_ack_days: i32::from(settings.alert_custody_ack_days),
         approval_pending_days: i32::from(settings.alert_approval_pending_days),
+        disabled_kinds: settings
+            .alert_disabled_kinds
+            .iter()
+            .filter_map(|code| NotificationKind::from_db(code))
+            .collect(),
     })
 }
 
@@ -67,6 +88,7 @@ pub async fn update(
         json!(input.lead_days),
         json!(input.custody_ack_days),
         json!(input.approval_pending_days),
+        json!(input.disabled_kinds),
     ];
     let changes: Vec<SettingChange> = FIELDS
         .iter()
@@ -130,6 +152,12 @@ fn from_views(views: &[SettingView]) -> Result<AlertSettings, AppError> {
         lead_days,
         custody_ack_days: int(ALERT_CUSTODY_ACK_DAYS)?,
         approval_pending_days: int(ALERT_APPROVAL_PENDING_DAYS)?,
+        disabled_kinds: value(ALERT_DISABLED_KINDS)?
+            .as_array()
+            .ok_or_else(AppError::internal)?
+            .iter()
+            .filter_map(|code| code.as_str().and_then(NotificationKind::from_db))
+            .collect(),
     })
 }
 
