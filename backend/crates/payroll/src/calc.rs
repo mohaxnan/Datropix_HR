@@ -117,7 +117,7 @@ pub struct Calculated {
 /// Lines that are pay not earned (no work, no pay) rather than deductions from the wage due.
 const NOT_EARNED: [&str; 3] = ["ABSENCE", "UNPAID_LEAVE", "LATE"];
 
-/// The wage due for the month (Labour Law Art. 92, T-0125): the earnings minus the pay not earned
+/// The wage due for the month (Labour Law Art. 93, T-0125): the earnings minus the pay not earned
 /// (absence, unpaid leave, late minutes). Never negative.
 pub fn wage_due(result: &Calculated) -> i64 {
     let not_earned: i64 = result
@@ -129,13 +129,31 @@ pub fn wage_due(result: &Calculated) -> i64 {
     (result.gross - not_earned).max(0)
 }
 
-/// Art. 92: the deductions from the wage (loans, penalties, the run's deduction entries) stay at
-/// or below half the wage due, rounded down. GOSI (a statutory contribution) is not counted.
+/// Art. 93: the deductions from the wage (the Art. 92 list: loans, penalties, the run's deduction
+/// entries AND the GOSI employee share, T-0128) stay at or below half the wage due, rounded down.
 pub fn half_wage_cap(wage_due: i64) -> i64 {
     wage_due.max(0) / 2
 }
 
-/// Art. 66: the penalties of one kind in one month stay at or below 5 days' wage; the daily wage
+/// The statutory contributions taken from the wage (the GOSI employee share). Art. 92 lists them
+/// among the deductions allowed without consent and Art. 93 caps ALL of them at half the wage due,
+/// so they use up the half-wage budget first (T-0128; LEGAL-CONFIRM with counsel, T-0116 L127-11).
+pub fn statutory_deductions(result: &Calculated) -> i64 {
+    result
+        .lines
+        .iter()
+        .filter(|l| l.kind == LineKind::Deduction && l.code == "GOSI_EMPLOYEE")
+        .map(|l| l.amount)
+        .sum()
+}
+
+/// What the Art. 93 half-wage budget leaves for loans, penalties and the run's deduction entries
+/// after the statutory contributions. Never negative.
+pub fn deduction_budget(result: &Calculated) -> i64 {
+    (half_wage_cap(wage_due(result)) - statutory_deductions(result)).max(0)
+}
+
+/// Art. 70: the penalties of one kind in one month stay at or below 5 days' wage; the daily wage
 /// is basic / 30 (the discipline module's basis, T-0124 D6), rounded down.
 pub fn monthly_penalty_cap(basic: i64) -> i64 {
     i64::try_from(i128::from(basic.max(0)) * 5 / DAYS_PER_MONTH_BASIS).unwrap_or(i64::MAX)
@@ -541,6 +559,10 @@ mod tests {
         // 1 300 000 − absence 130 000; the ADVANCE entry and GOSI do not lower the wage due.
         assert_eq!(wage_due(&result), 1_170_000);
         assert_eq!(half_wage_cap(1_170_000), 585_000);
+        // Art. 93 (T-0128): the GOSI employee share (1 250 000 × 9.75 % = 121 875) uses up the
+        // half-wage budget first.
+        assert_eq!(statutory_deductions(&result), 121_875);
+        assert_eq!(deduction_budget(&result), 585_000 - 121_875);
         assert_eq!(half_wage_cap(1_170_001), 585_000);
         assert_eq!(half_wage_cap(-5), 0);
         input.employed_days = 0;

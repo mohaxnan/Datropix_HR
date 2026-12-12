@@ -20,6 +20,8 @@ export const PENALTY_KINDS: readonly PenaltyKind[] = [
   'SUSPENSION',
   'DISMISSAL_WITH_AWARD',
   'DISMISSAL_WITHOUT_AWARD',
+  'WITHHOLD_RAISE',
+  'DEFER_PROMOTION',
 ];
 
 /** Warning codes the server attaches to a proposal / a violation. */
