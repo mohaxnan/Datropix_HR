@@ -18,7 +18,7 @@ weakening of any MFA, reuse or lockout rule.
 ## Evidence
 - `node --test tests/keycloak-config/static.test.mjs` → 24/24 pass.
 - `node --check tests/keycloak-config/live.test.mjs` → OK (live suite not run: no Docker today).
-- `cargo check -p identity --tests` → result in the card/PR.
+- `cargo check -p identity --tests` → exit 0; rustfmt check clean; keycloak dev + demo static suites 26/26.
 - PR + CI: see HANDOFF.
 
 ## Not verified

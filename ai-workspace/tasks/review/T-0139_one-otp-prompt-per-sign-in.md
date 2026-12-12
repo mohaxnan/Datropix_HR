@@ -120,7 +120,9 @@ needs a factor), but no enrolment for MFA users until the API is updated. Deploy
 ## Evidence
 - `node --test tests/keycloak-config/static.test.mjs` → 24/24 pass (local, 2026-12-12).
 - `node --check tests/keycloak-config/live.test.mjs` → OK. Live suite NOT run (no Docker on this machine today).
-- `cargo check -p identity --tests` → see daily report (local).
+- `cargo check -p identity --tests` → Finished, exit 0 (local, 9 m 10 s). `rustfmt --check` on the 3 edited Rust
+  files → clean. `node --test` infra/docker/keycloak + demo static suites → 26/26 (they read the same realm files).
+- API integration tests (`auth_api.rs`, needs Postgres) → CI only.
 - CI ci-gate on the PR head: see PR.
 - Keycloak 26.8.2 source read (tag 26.8.2): `ConditionalLoaAuthenticator`, `AcrStore`, `AcrUtils`, `LoAUtil`,
   `AcrProtocolMapper`, `ConditionalSubFlowExecutedAuthenticator`, `DefaultAuthenticationFlow`.
