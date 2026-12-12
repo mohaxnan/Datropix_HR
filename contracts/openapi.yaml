@@ -108,6 +108,12 @@ tags:
       End of service (T-0122): Labour Law Art. 84 / 85 / 111 rules as effective-dated data, DRAFT settlements (award,
       unused-leave encashment, outstanding loans), confirmation by a person through the approvals engine (end of
       service stays manual), settlement document data.
+  - name: letters
+    description: >-
+      HR letters (T-0123): company templates per letter type in Arabic and English (plain text with placeholders),
+      requests through the approvals engine, the PDF generated on approval (Typst, bundled Arabic font) with a
+      verification code + QR code, revocation, and the PUBLIC check of a printed letter (no sign-in; validity,
+      letter type and issue date only; rate limited per source).
 paths:
   /health:
     get:
@@ -3794,6 +3800,245 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EarlySettlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters:
+    get:
+      tags:
+        - letters
+      operationId: listLetters
+      parameters:
+        - name: employee_id
+          in: query
+          description: One employee's letters (needs read on him); omit for the whole company (scope ALL).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - ISSUED
+              - REJECTED
+              - CANCELLED
+              - REVOKED
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: HR letters, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - letters
+      operationId: requestLetter
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LetterInput"
+        required: true
+      responses:
+        "201":
+          description: The PENDING letter; the approvals request is created in the same transaction. The PDF is generated when it is approved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Letter"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/templates:
+    get:
+      tags:
+        - letters
+      operationId: listLetterTemplates
+      responses:
+        "200":
+          description: Every letter template of the company (Arabic + English per type; built-in wording seeded on first use) and the placeholder list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterTemplateList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/templates/{letter_type}/{language}:
+    put:
+      tags:
+        - letters
+      operationId: updateLetterTemplate
+      parameters:
+        - name: letter_type
+          in: path
+          required: true
+          schema:
+            type: string
+            description: The letter types (wire value = DB value).
+            enum:
+              - SALARY_CERTIFICATE
+              - EXPERIENCE
+              - NOC
+              - EMBASSY
+              - SALARY_TRANSFER
+        - name: language
+          in: path
+          required: true
+          schema:
+            type: string
+            description: The language variant of a letter.
+            enum:
+              - AR
+              - EN
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LetterTemplateInput"
+        required: true
+      responses:
+        "200":
+          description: The template with its new wording (plain text with placeholders; an unknown placeholder is refused).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterTemplate"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/verify/{code}:
+    get:
+      tags:
+        - letters
+      operationId: verifyLetter
+      parameters:
+        - name: code
+          in: path
+          description: The code printed on the letter (`XXXX-XXXX-XXXX-XXXX`; case, dashes and spaces ignored).
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Public check of a printed letter, no sign-in: valid or not, and for an issued or revoked letter its type and issue date. Nothing else. Rate limited per source (429)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterVerification"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/{letter_id}:
+    get:
+      tags:
+        - letters
+      operationId: getLetter
+      parameters:
+        - name: letter_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The letter and its status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Letter"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/{letter_id}/pdf:
+    get:
+      tags:
+        - letters
+      operationId: downloadLetterPdf
+      parameters:
+        - name: letter_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The PDF of an ISSUED letter (attachment, not cached). 409 NOT_ISSUED / REVOKED otherwise.
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/{letter_id}/revoke:
+    post:
+      tags:
+        - letters
+      operationId: revokeLetter
+      parameters:
+        - name: letter_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The REVOKED letter: the public check answers not valid from now on."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Letter"
         default:
           description: Any error, in the standard error format.
           content:
@@ -8538,3 +8783,229 @@ components:
         - BASIC
         - HOUSING
         - OTHER
+    Language:
+      type: string
+      description: The language variant of a letter.
+      enum:
+        - AR
+        - EN
+    Letter:
+      type: object
+      description: "An HR letter (the PDF itself: `GET /v1/letters/{id}/pdf`)."
+      required:
+        - id
+        - reference
+        - employee_id
+        - letter_type
+        - language
+        - addressee
+        - purpose
+        - status
+        - approval_request_id
+        - issued_on
+        - issued_at
+        - decided_at
+        - revoked_at
+        - created_at
+      properties:
+        addressee:
+          type:
+            - string
+            - "null"
+        approval_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "`/v1/approvals/requests/{id}`."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        employee_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        issued_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        issued_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        language:
+          $ref: "#/components/schemas/Language"
+        letter_type:
+          $ref: "#/components/schemas/LetterType"
+        purpose:
+          type:
+            - string
+            - "null"
+        reference:
+          type: string
+          description: "Printed on the letter: `HR-` + 8 hex digits."
+        revoked_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        status:
+          $ref: "#/components/schemas/LetterStatus"
+    LetterInput:
+      type: object
+      description: A new letter request.
+      required:
+        - letter_type
+        - language
+      properties:
+        addressee:
+          type:
+            - string
+            - "null"
+          description: "To whom (≤ 200 characters): required for EMBASSY (the country) and SALARY_TRANSFER (the bank)."
+        employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The employee; omit for yourself.
+        language:
+          $ref: "#/components/schemas/Language"
+        letter_type:
+          $ref: "#/components/schemas/LetterType"
+        purpose:
+          type:
+            - string
+            - "null"
+          description: "Why (≤ 500 characters): required for NOC."
+      additionalProperties: false
+    LetterPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Letter"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    LetterStatus:
+      type: string
+      enum:
+        - PENDING
+        - ISSUED
+        - REJECTED
+        - CANCELLED
+        - REVOKED
+    LetterTemplate:
+      type: object
+      description: A letter template.
+      required:
+        - id
+        - letter_type
+        - language
+        - title
+        - body
+        - active
+        - updated_at
+      properties:
+        active:
+          type: boolean
+          description: An inactive template cannot be requested.
+        body:
+          type: string
+          description: Paragraphs separated by blank lines, with `{{placeholder}}` tokens.
+        id:
+          type: string
+          format: uuid
+        language:
+          $ref: "#/components/schemas/Language"
+        letter_type:
+          $ref: "#/components/schemas/LetterType"
+        title:
+          type: string
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    LetterTemplateInput:
+      type: object
+      description: A new wording of one template.
+      required:
+        - title
+        - body
+        - active
+      properties:
+        active:
+          type: boolean
+        body:
+          type: string
+          description: 1–8000 characters; only placeholders from the list.
+        title:
+          type: string
+          description: 1–200 characters.
+      additionalProperties: false
+    LetterTemplateList:
+      type: object
+      description: Every template of the company with the placeholder list.
+      required:
+        - items
+        - placeholders
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LetterTemplate"
+        placeholders:
+          type: array
+          items:
+            $ref: "#/components/schemas/Placeholder"
+    LetterType:
+      type: string
+      description: The letter types (wire value = DB value).
+      enum:
+        - SALARY_CERTIFICATE
+        - EXPERIENCE
+        - NOC
+        - EMBASSY
+        - SALARY_TRANSFER
+    LetterVerification:
+      type: object
+      description: The answer of the public check.
+      required:
+        - valid
+        - letter_type
+        - issued_on
+      properties:
+        issued_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        letter_type:
+          oneOf:
+            - $ref: "#/components/schemas/LetterType"
+              description: Present for an issued or revoked letter.
+            - type: "null"
+        valid:
+          type: boolean
+          description: True only for an issued letter that was not revoked.
+    PdfDocument:
+      type: string
+      format: binary
+      description: A PDF document.
+    Placeholder:
+      type: object
+      description: One placeholder a template may use.
+      required:
+        - key
+        - description
+      properties:
+        description:
+          type: string
+        key:
+          type: string
+          description: Written as `{{key}}` in a template.

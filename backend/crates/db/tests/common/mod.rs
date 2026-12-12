@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 47] = [
+pub const TENANT_TABLES: [TenantTable; 49] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -311,6 +311,18 @@ pub const TENANT_TABLES: [TenantTable; 47] = [
         insert: "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
                  requested_by_membership_id) SELECT $1, id, 'ADVANCE', 1000, 1, DATE '2027-01-01', $3 FROM employees LIMIT 1",
     },
+    // T-0123 letters: the seeded template is (SALARY_CERTIFICATE, AR), the fixture another pair
+    // (one template per type + language; each attempt is rolled back to a savepoint).
+    TenantTable {
+        name: "hr_letters",
+        insert: "INSERT INTO hr_letters (tenant_id, employee_id, letter_type, language, purpose, \
+                 requested_by_membership_id) SELECT $1, id, 'NOC', 'AR', 'fixture', $3 FROM employees LIMIT 1",
+    },
+    TenantTable {
+        name: "letter_templates",
+        insert: "INSERT INTO letter_templates (tenant_id, letter_type, language, title, body) \
+                 VALUES ($1, 'EXPERIENCE', 'EN', 'Fixture', 'Fixture {{employee.name}}')",
+    },
     // T-0119 today tables: the subject derives from the user id (one alert per runtime role); the
     // receipt's alert is created in the same statement.
     TenantTable {
@@ -581,6 +593,16 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
          SELECT $1, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100000, 50000, 0, 0, 50000, '{}', $3 \
          FROM employees WHERE tenant_id = $1",
+        // T-0123 letters: a template and an ISSUED letter (written the way the decision job does;
+        // the verification hash derives from the tenant id, so it is unique across tenants).
+        "INSERT INTO letter_templates (tenant_id, letter_type, language, title, body) \
+         VALUES ($1, 'SALARY_CERTIFICATE', 'AR', 'Fixture', 'Fixture {{employee.name}}')",
+        "INSERT INTO hr_letters (tenant_id, employee_id, letter_type, language, requested_by_membership_id) \
+         SELECT $1, id, 'SALARY_CERTIFICATE', 'AR', $3 FROM employees WHERE tenant_id = $1 LIMIT 1",
+        "UPDATE hr_letters SET status = 'ISSUED', decided_at = now(), issued_at = now(), issued_on = DATE '2026-12-12', \
+         template_id = (SELECT id FROM letter_templates WHERE tenant_id = $1 LIMIT 1), pdf = '\\x255044462d'::bytea, \
+         pdf_sha256 = sha256('\\x255044462d'::bytea), verification_hash = sha256(convert_to($1::text, 'UTF8')) \
+         WHERE tenant_id = $1",
         // T-0119 today tables: one alert about the employee and the owner's receipt of it.
         "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date) \
          SELECT $1, 'DOCUMENT_EXPIRING', 30, e.id, d.id, d.document_type, d.expiry_date \

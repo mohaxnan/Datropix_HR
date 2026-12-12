@@ -259,6 +259,17 @@ INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_work
                              award_amount, leave_encashment, loan_deduction, net_amount, calculation)
 SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0123 letters (migration 0023): one template, one ISSUED salary certificate per employee (status, PDF and hashes
+-- are not INSERT columns: issued the way the decision job does; the hash derives from the letter id, globally unique).
+INSERT INTO letter_templates (tenant_id, letter_type, language, title, body)
+VALUES (:'tenant'::uuid, 'SALARY_CERTIFICATE', 'AR', 'شهادة تعريف بالراتب', 'تشهد {{company.name}} بأن {{employee.name}} يعمل لديها.');
+INSERT INTO hr_letters (tenant_id, employee_id, letter_type, language)
+SELECT tenant_id, id, 'SALARY_CERTIFICATE', 'AR' FROM employees WHERE tenant_id = :'tenant'::uuid;
+UPDATE hr_letters SET status = 'ISSUED', decided_at = now(), issued_at = now(), issued_on = DATE '2026-12-12',
+       template_id = (SELECT id FROM letter_templates WHERE tenant_id = :'tenant'::uuid LIMIT 1),
+       pdf = '\x255044462d312e370a'::bytea, pdf_sha256 = sha256('\x255044462d312e370a'::bytea),
+       verification_hash = sha256(convert_to(id::text, 'UTF8'))
+WHERE tenant_id = :'tenant'::uuid;
 -- T-0119 today (migration 0018): one alert per identity document and a read receipt of each.
 INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date)
 SELECT tenant_id, 'DOCUMENT_EXPIRING', 90, employee_id, id, document_type, coalesce(expiry_date, DATE '2027-01-01')

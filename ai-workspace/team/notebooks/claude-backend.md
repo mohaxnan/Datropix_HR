@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0122 eos + loans)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
 
 ## 1. My area (what I own, what I must not touch)
 - OWN: backend/crates/** EXCEPT db/, connectors/, services/integrations/ · backend/bins/** ·
@@ -11,6 +11,17 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 IN REVIEW: T-0123 HR letters (branch task/T-0123-letters from main ff3134c; worktree
+  `.claude/worktrees/backend-t0123`). New crates `documents` (layer 2: sealed Typst world, typst/typst-pdf/typst-layout
+  0.15.1, fonts from `rust-widgets-font` = Noto Naskh Arabic + Open Sans OFL subsets, families "noto naskh arabic" /
+  "open sans"; `render_pdf(layout, json)`, `qr_svg`) and `letters` (templates plain text + `{{placeholders}}`, request
+  via approvals type `letter`, decision job renders + stores PDF bytea, verify door). Migration 0023 (`letter_templates`,
+  `hr_letters`, door `letters_verify` + `definer_read` + 4-column grant). `people::letters::letter_facts`. Worker reads
+  `WEB_ORIGIN`. api middleware `THROTTLED_PUBLIC_ROUTES` (verify shares the sign-in limiter). 8 ops `/v1/letters/*`.
+  Renumbered 0022 → 0023 (custody took 0022); next clash: renumber file + AREA row + card.
+  Lessons: typst 0.15 `PagedDocument` is in `typst_layout`; `typst-as-lib` pulls MPL (`option-ext`) → own World;
+  utoipa 6 binary body = hand `PartialSchema` (KnownFormat::Binary); the shared target gets "invalid metadata" when
+  the disk fills mid-write or another session builds with another toolchain → use a private target dir.
 - 2026-12-11 IN REVIEW (stacked, one PR each, worktree `.claude/worktrees/backend-t0119`):
   T-0118b (`task/T-0118b-leave-carry-over`): setting `leave.annual_carry_over_max_days` (default 30, group LEAVE),
   `law::forfeited_x100` per SERVICE year, `LeaveBalance.forfeited_x100`. No migration.
@@ -427,6 +438,9 @@
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
 
 ## 8. Messages from orch
+- 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),
+  PDF with Typst on approval, stored as bytes, verification code + QR, public verify endpoint; one PR, test once, push
+  once, do not merge, noreply identity, reply in Arabic.
 - 2026-12-12 — PAYROLL v1 (new card T-0121): components from contracts, monthly run per legal entity DRAFT →
   CALCULATED → REVIEWED → APPROVED (approvals) → LOCKED, attendance / unpaid leave / overtime Art. 107 / one-offs,
   GOSI as data (verify flag), payslips, WPS SIF export only, comparison with last month, /v1/payroll/*, demo seed;

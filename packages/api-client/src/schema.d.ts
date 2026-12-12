@@ -773,6 +773,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/letters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLetters"];
+        put?: never;
+        post: operations["requestLetter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/{letter_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLetter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/{letter_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadLetterPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/{letter_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revokeLetter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLetterTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/templates/{letter_type}/{language}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateLetterTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/verify/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["verifyLetter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans": {
         parameters: {
             query?: never;
@@ -2778,6 +2890,11 @@ export interface components {
         };
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
+        /**
+         * @description The language variant of a letter.
+         * @enum {string}
+         */
+        Language: "AR" | "EN";
         LeaveBalance: {
             /**
              * Format: int64
@@ -3016,6 +3133,88 @@ export interface components {
          * @enum {string}
          */
         LegalEntityStatus: "ACTIVE" | "INACTIVE";
+        /** @description An HR letter (the PDF itself: `GET /v1/letters/{id}/pdf`). */
+        Letter: {
+            addressee: string | null;
+            /**
+             * Format: uuid
+             * @description `/v1/approvals/requests/{id}`.
+             */
+            approval_request_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            issued_at: components["schemas"]["Timestamp"] | null;
+            issued_on: components["schemas"]["CivilDate"] | null;
+            language: components["schemas"]["Language"];
+            letter_type: components["schemas"]["LetterType"];
+            purpose: string | null;
+            /** @description Printed on the letter: `HR-` + 8 hex digits. */
+            reference: string;
+            revoked_at: components["schemas"]["Timestamp"] | null;
+            status: components["schemas"]["LetterStatus"];
+        };
+        /** @description A new letter request. */
+        LetterInput: {
+            /** @description To whom (≤ 200 characters): required for EMBASSY (the country) and SALARY_TRANSFER (the bank). */
+            addressee?: string | null;
+            /**
+             * Format: uuid
+             * @description The employee; omit for yourself.
+             */
+            employee_id?: string | null;
+            language: components["schemas"]["Language"];
+            letter_type: components["schemas"]["LetterType"];
+            /** @description Why (≤ 500 characters): required for NOC. */
+            purpose?: string | null;
+        };
+        LetterPage: {
+            items: components["schemas"]["Letter"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        LetterStatus: "PENDING" | "ISSUED" | "REJECTED" | "CANCELLED" | "REVOKED";
+        /** @description A letter template. */
+        LetterTemplate: {
+            /** @description An inactive template cannot be requested. */
+            active: boolean;
+            /** @description Paragraphs separated by blank lines, with `{{placeholder}}` tokens. */
+            body: string;
+            /** Format: uuid */
+            id: string;
+            language: components["schemas"]["Language"];
+            letter_type: components["schemas"]["LetterType"];
+            title: string;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description A new wording of one template. */
+        LetterTemplateInput: {
+            active: boolean;
+            /** @description 1–8000 characters; only placeholders from the list. */
+            body: string;
+            /** @description 1–200 characters. */
+            title: string;
+        };
+        /** @description Every template of the company with the placeholder list. */
+        LetterTemplateList: {
+            items: components["schemas"]["LetterTemplate"][];
+            placeholders: components["schemas"]["Placeholder"][];
+        };
+        /**
+         * @description The letter types (wire value = DB value).
+         * @enum {string}
+         */
+        LetterType: "SALARY_CERTIFICATE" | "EXPERIENCE" | "NOC" | "EMBASSY" | "SALARY_TRANSFER";
+        /** @description The answer of the public check. */
+        LetterVerification: {
+            issued_on: components["schemas"]["CivilDate"] | null;
+            letter_type: components["schemas"]["LetterType"] | null;
+            /** @description True only for an issued letter that was not revoked. */
+            valid: boolean;
+        };
         /** @description One refused line. */
         LineError: {
             /** @description `MISSING_COLUMNS`, `INVALID_EMPLOYEE_CODE`, `INVALID_TIMESTAMP`, `INVALID_DIRECTION`, `UNREADABLE`, `UNKNOWN_EMPLOYEE`, `FUTURE_TIMESTAMP`, `OUT_OF_SCOPE`. */
@@ -3385,6 +3584,11 @@ export interface components {
             /** Format: int32 */
             pay_bp: number;
         };
+        /**
+         * Format: binary
+         * @description A PDF document.
+         */
+        PdfDocument: string;
         PeopleEvents: {
             /** @description Birthdays this week; empty when not enabled. */
             birthdays: components["schemas"]["PersonDate"][];
@@ -3410,6 +3614,12 @@ export interface components {
         PersonDate: {
             date: components["schemas"]["CivilDate"];
             employee: components["schemas"]["EmployeeRef"];
+        };
+        /** @description One placeholder a template may use. */
+        Placeholder: {
+            description: string;
+            /** @description Written as `{{key}}` in a template. */
+            key: string;
         };
         /** @description A position. */
         Position: {
@@ -5734,6 +5944,266 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLetters: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's letters (needs read on him); omit for the whole company (scope ALL). */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "ISSUED" | "REJECTED" | "CANCELLED" | "REVOKED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HR letters, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    requestLetter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterInput"];
+            };
+        };
+        responses: {
+            /** @description The PENDING letter; the approvals request is created in the same transaction. The PDF is generated when it is approved. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Letter"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLetter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The letter and its status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Letter"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadLetterPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF of an ISSUED letter (attachment, not cached). 409 NOT_ISSUED / REVOKED otherwise. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeLetter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The REVOKED letter: the public check answers not valid from now on. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Letter"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLetterTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every letter template of the company (Arabic + English per type; built-in wording seeded on first use) and the placeholder list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterTemplateList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateLetterTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                language: "AR" | "EN";
+                letter_type: "SALARY_CERTIFICATE" | "EXPERIENCE" | "NOC" | "EMBASSY" | "SALARY_TRANSFER";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterTemplateInput"];
+            };
+        };
+        responses: {
+            /** @description The template with its new wording (plain text with placeholders; an unknown placeholder is refused). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterTemplate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verifyLetter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The code printed on the letter (`XXXX-XXXX-XXXX-XXXX`; case, dashes and spaces ignored). */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public check of a printed letter, no sign-in: valid or not, and for an issued or revoked letter its type and issue date. Nothing else. Rate limited per source (429). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterVerification"];
                 };
             };
             /** @description Any error, in the standard error format. */

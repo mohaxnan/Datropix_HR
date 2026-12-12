@@ -50,6 +50,7 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "payroll", description = "Payroll: pay components, GOSI rates, monthly runs (approval and manual lock), payslips, the month-over-month comparison and the WPS bank file (export only)."),
         (name = "loans", description = "Loans and salary advances: request through approvals, monthly installment schedule deducted by payroll, early settlement, outstanding balance."),
         (name = "eos", description = "End of service: Labour Law Art. 84/85/111 rules as data, DRAFT settlements (award, leave encashment, outstanding loans), confirmation by a person through approvals, settlement document data."),
+        (name = "letters", description = "HR letters: company templates in Arabic and English, requests through approvals, the PDF generated on approval (Typst) with a verification code + QR, and the public verification of a printed letter."),
         (name = "today", description = "The Today board: expiring documents, contract and probation ends, approvals, absences, new hires, birthdays, headcount and alerts.")
     ),
     modifiers(&SecuritySchemes)

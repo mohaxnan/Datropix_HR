@@ -124,6 +124,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b122-5 | T-0122 | eos rules legal check | seeded Art. 84/85/111 defaults are flagged `needs_verification` | counsel review of the defaults + termination-type map (claude-research) |
 | q296-1 | #296 | web EOS document | acknowledgement text ("I received the amount above … no further claims") prints unchanged when net is NEGATIVE (employee owes) and is a full-waiver clause | net<0 variant + legal wording check (claude-research → claude-web) |
 | q296-2 | #296 | web EOS document | footer cites Art. 87 for every settlement, but only FORCE_MAJEURE maps to it (see w122-3) | cite only the article(s) actually applied (claude-web) |
+| b123-1 | T-0123 | letters font | bundled font is a subset crate (Noto Naskh Arabic + Open Sans, regular only) | full OFL Arabic face with bold, vendored with its OFL.txt (claude-backend) |
+| b123-2 | T-0123 | letters content | no ID/iqama number or IBAN on letters (worker has no keyring) | keyring in the worker or render in the api (claude-backend + claude-security) |
+| b123-3 | T-0123 | letters dates | Gregorian issue date only | Hijri date once an Umm al-Qura library is chosen (claude-backend) |
+| b123-4 | T-0123 | letters job | a dead render job leaves an approved letter PENDING | alert + HR "re-issue" endpoint (claude-backend) |
+| b123-5 | T-0123 | letters verify | the public verify route shares the sign-in rate-limit bucket | own limiter instance (claude-backend) |
+| b123-6 | T-0123 | letters scope | letters only for ACTIVE employees (no experience letter after exit) | allow EXPERIENCE for ended employees (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

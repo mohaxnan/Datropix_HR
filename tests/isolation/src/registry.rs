@@ -421,6 +421,26 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, 'ADVANCE', 1000, 1, DATE '2027-01-01', p.marker FROM e, p"
         ),
     },
+    // T-0123 letters: a letter gets its own employee (`employee_cte!`); a company has ONE template
+    // per (type, language), so the template fixture is an upsert (the positive control runs after
+    // the seed in the same tenant; INSERT ... ON CONFLICT still goes through RLS WITH CHECK).
+    TenantTable {
+        name: "public.hr_letters",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO hr_letters (tenant_id, employee_id, letter_type, language, purpose, \
+             requested_by_membership_id) \
+             SELECT e.tenant_id, e.id, 'NOC', 'AR', p.marker, p.membership_id FROM e, p"
+        ),
+    },
+    TenantTable {
+        name: "public.letter_templates",
+        insert: with_params!(
+            " INSERT INTO letter_templates (tenant_id, letter_type, language, title, body) \
+             SELECT tenant_id, 'EXPERIENCE', 'EN', marker, 'Fixture {{employee.name}}' FROM p \
+             ON CONFLICT (tenant_id, letter_type, language) DO UPDATE SET title = EXCLUDED.title"
+        ),
+    },
     // T-0119 today tables: the receipt's alert is created in the same statement.
     TenantTable {
         name: "public.today_alert_receipts",
@@ -542,6 +562,9 @@ pub const ROLE_MEMBERSHIPS: &[(&str, &[&str])] = &[
 /// so the auth_* definer functions can read memberships across tenants (migration 0003). Any other
 /// policy fails I-SQL-8: a permissive policy is OR-ed with tenant_isolation and widens it.
 pub const DEFINER_READ_POLICIES: &[(&str, &str)] = &[
+    // T-0123: the public letter check `letters_verify` (column grant: hash, type, issue date,
+    // status only; migration 0023).
+    ("public.hr_letters", "definer_read"),
     ("public.membership_roles", "definer_read"),
     // T-0091: pre-auth invite lookup + accept (ADR-0002 A2.4 rule 3, migration 0011).
     ("public.user_invites", "definer_read"),
@@ -577,6 +600,8 @@ pub enum FkTarget {
     PayrollRun,
     /// A loan of B (T-0122).
     Loan,
+    /// A letter template of B (T-0123).
+    LetterTemplate,
     /// A Today-board alert of B (T-0119).
     TodayAlert,
 }
@@ -990,6 +1015,38 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::ApprovalRequest,
         statement: "UPDATE eos_settlements SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM eos_settlements WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
+    },
+    // T-0123 letters (A's own employee / PENDING letter next to the attacked FK; the columns that
+    // are only UPDATE-able are probed with an UPDATE of A's rows).
+    FkProbe {
+        constraint: "public.hr_letters.hr_letters_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO hr_letters (tenant_id, employee_id, letter_type, language) \
+                    VALUES ($2, $1::uuid, 'EXPERIENCE', 'AR')",
+    },
+    FkProbe {
+        constraint: "public.hr_letters.hr_letters_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO hr_letters (tenant_id, employee_id, letter_type, language, requested_by_membership_id) \
+                    SELECT $2, e.id, 'EXPERIENCE', 'AR', $1::uuid FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.hr_letters.hr_letters_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE hr_letters SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM hr_letters WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.hr_letters.hr_letters_template_fk",
+        target: FkTarget::LetterTemplate,
+        statement: "UPDATE hr_letters SET template_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM hr_letters WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.hr_letters.hr_letters_revoked_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE hr_letters SET revoked_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM hr_letters WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
     },
     // T-0119 today tables (A's own alert next to the attacked membership FK).
     FkProbe {
