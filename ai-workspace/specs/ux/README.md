@@ -17,6 +17,7 @@
 | [04-privacy-center.md](04-privacy-center.md) | Privacy center: consent ledger, data map, retention + legal holds, data-subject requests, disclosure log, sub-processors, incidents |
 | [05-approvals.md](05-approvals.md) | Request types list/editor · My requests · Approvals inbox · Request detail + timeline |
 | [06-roles-permissions.md](06-roles-permissions.md) | Roles list · Role page (permission tree with reach, users, history) · Compare · New role · User access · Assign role · Who can (T-0145; replaces 02 §3) |
+| [07-shifts-roster.md](07-shifts-roster.md) | Work patterns list/editor · Roster (draft → publish) · Assign schedule · Publish review · Special cases · My schedule (T-0144) |
 
 ---
 
