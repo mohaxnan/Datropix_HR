@@ -1005,3 +1005,8 @@
 - 2026-12-12 late: finish T-0130 — merge #334 (delta check vs bd6fa28), fast-lane review + merge #351 (T-0135), sync + merge
   #329. Result: all three merged (5335373, 1d879fe, 80a4fb5) with green ci-gate; cards → done. Lessons: re-sync a PR
   whose CI predates main moves touching the same areas before merging; `cli.mjs check` w/o `--server-json` runs cargo.
+- 2026-12-13 06:00: fast lane #361 (T-0138 demo-proc.sh identity check) + merge records #366 and #364. Result: #366 →
+  330f102d, #364 → 53ac630a (T-0116 both sides kept; s362-1/s362-3/q362-1 DONE; BL-1..5 pointer line). #361 APPROVE
+  by reading, NOT merged: this session refused every `bash` run (approval needed, non-interactive) and even
+  PowerShell .NET calls. Backlog q361-2/3. Lessons: in a non-interactive session check first that `bash -n` runs at
+  all; scratchpad is outside the working dirs → write temp files inside the worktree (gitignored path).
