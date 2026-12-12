@@ -9,6 +9,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
+import { CustodyClearanceNotice } from '@/modules/custody/EmployeeCustody';
 import { TerminationSelect, eosFieldErrors } from './EosCalculatorPage';
 import { eosApi } from './eosApi';
 import { type CalculatorErrors, settlementActions } from './eosModel';
@@ -117,6 +118,8 @@ function SettlementView({
         ) : null}
         {s.status === 'DRAFT' ? <InlineMessage tone="info">{t('detail.draftHint')}</InlineMessage> : null}
         {s.status === 'CANCELLED' ? <InlineMessage tone="warning">{t('detail.cancelledHint')}</InlineMessage> : null}
+        {/* Custody clearance (T-0124): un-returned items are a warning, not a block. */}
+        {s.status !== 'CANCELLED' ? <CustodyClearanceNotice employeeId={s.employee_id} /> : null}
       </div>
 
       {draft ? (

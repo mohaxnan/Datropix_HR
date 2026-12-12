@@ -25,6 +25,10 @@ import {
   CalculatorIcon,
   HandCoinsIcon,
   WalletIcon,
+  PackageIcon,
+  PackageCheckIcon,
+  GavelIcon,
+  ScaleIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, isCurrentPath } from '../router';
@@ -60,6 +64,8 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/people/org', labelKey: 'nav.people.org', icon: NetworkIcon },
       { href: '/people/positions', labelKey: 'nav.people.positions', icon: BriefcaseIcon },
       { href: '/people/expiring-documents', labelKey: 'nav.people.expiring', icon: CalendarClockIcon },
+      { href: '/custody/assets', labelKey: 'nav.people.custody', icon: PackageIcon },
+      { href: '/discipline/violations', labelKey: 'nav.people.discipline', icon: GavelIcon },
     ],
   },
   {
@@ -68,6 +74,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
       { href: '/approvals', labelKey: 'nav.approvals.inbox', icon: InboxIcon },
       { href: '/loans/mine', labelKey: 'nav.approvals.loans', icon: WalletIcon },
+      { href: '/custody/mine', labelKey: 'nav.approvals.custody', icon: PackageCheckIcon },
     ],
   },
   {
@@ -103,6 +110,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/request-types', labelKey: 'nav.approvals.types', icon: ListChecksIcon },
       { href: '/admin/leave', labelKey: 'nav.leave.admin', icon: CalendarCogIcon },
       { href: '/admin/time', labelKey: 'nav.time.shifts', icon: TimerIcon },
+      { href: '/discipline/table', labelKey: 'nav.admin.violations', icon: ScaleIcon },
       { href: '/admin/audit', labelKey: 'nav.admin.audit', icon: ScrollTextIcon },
     ],
   },

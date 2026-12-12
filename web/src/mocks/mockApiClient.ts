@@ -1,6 +1,8 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import { createApprovalsDb, createApprovalsHandlers } from './approvalsHandlers';
+import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
+import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
 import { createLoansDb, createLoansHandlers } from './loansHandlers';
@@ -66,6 +68,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createPayrollHandlers(createPayrollDb({ people })),
     ...createLoansHandlers(loans),
     ...createEosHandlers(createEosDb({ loans })),
+    ...createCustodyHandlers(createCustodyDb({ people })),
+    ...createDisciplineHandlers(createDisciplineDb({ people })),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }
