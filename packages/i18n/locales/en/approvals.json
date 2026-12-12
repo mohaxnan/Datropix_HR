@@ -130,6 +130,7 @@
     "cancel": "Cancel request",
     "cancelTitle": "Cancel this request?",
     "cancelConfirm": "Cancelling is final and can't be undone. The request and its history are kept.",
+    "ownPenaltyCancel": "You can't cancel a penalty request about yourself. Another HR colleague can.",
     "cancelKeep": "Keep request",
     "cancelled": "The request was cancelled.",
     "resubmitTitle": "Edit and resubmit",

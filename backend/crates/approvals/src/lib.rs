@@ -33,6 +33,7 @@ use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use db::{Database, DbError};
 use jobs::{EventType, JobKind};
 use kernel::{AppError, Clock, FieldError};
+use uuid::Uuid;
 
 pub use org::{MembershipDirectory, OrgDirectory};
 
@@ -116,12 +117,31 @@ pub const STEP_TIMEOUT: JobKind = JobKind::from_static("approvals.step.timeout")
 /// Saudi Arabia is UTC+3 all year (no DST): civil "today" for delegation windows.
 const SAUDI_OFFSET: TimeDelta = TimeDelta::hours(3);
 
-/// The engine: database, org directory and clock. Cheap to clone.
+/// What a [`CancelGuard`] sees of a cancel attempt: codes and ids only (never personal data).
+#[derive(Debug, Clone, Copy)]
+pub struct CancelAttempt<'a> {
+    pub request_type_code: &'a str,
+    pub subject_ref: Uuid,
+    /// The membership of the person the request is about, when that person has one.
+    pub subject_membership: Option<Uuid>,
+    pub caller_membership: Uuid,
+}
+
+/// A rule of the module that owns a request type, checked on EVERY cancel of a request (after the
+/// permission check, before any write). The engine stays generic: a guard looks at the type code
+/// and refuses only its own module's requests. `Err` refuses the cancel with that error.
+pub trait CancelGuard: Send + Sync {
+    fn check(&self, attempt: &CancelAttempt<'_>) -> Result<(), AppError>;
+}
+
+/// The engine: database, org directory, clock and the owning modules' cancel guards. Cheap to
+/// clone.
 #[derive(Clone)]
 pub struct Approvals {
     pub database: Database,
     pub org: Arc<dyn OrgDirectory>,
     pub clock: Arc<dyn Clock>,
+    pub cancel_guards: Vec<Arc<dyn CancelGuard>>,
 }
 
 impl Approvals {
@@ -130,7 +150,22 @@ impl Approvals {
             database,
             org,
             clock,
+            cancel_guards: Vec::new(),
         }
+    }
+
+    /// Adds a module's cancel guard (wired by the composition root, e.g. the api's approvals
+    /// routes).
+    pub fn with_cancel_guard(mut self, guard: Arc<dyn CancelGuard>) -> Self {
+        self.cancel_guards.push(guard);
+        self
+    }
+
+    /// Runs every cancel guard; the first refusal wins.
+    pub(crate) fn check_cancel(&self, attempt: &CancelAttempt<'_>) -> Result<(), AppError> {
+        self.cancel_guards
+            .iter()
+            .try_for_each(|guard| guard.check(attempt))
     }
 
     pub(crate) fn now(&self) -> DateTime<Utc> {

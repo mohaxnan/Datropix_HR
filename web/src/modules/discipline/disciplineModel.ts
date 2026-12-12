@@ -210,6 +210,7 @@ export const SERVER_CODE: Record<string, string> = {
   BEFORE_OCCURRED_ON: 'record.error.beforeOccurred',
   DISCOVERED_OVER_30_DAYS_AGO: 'record.error.discoveredTooLate',
   INACTIVE: 'record.error.inactive',
+  OWN_VIOLATION_RECORD: 'record.error.ownRecord',
   TOO_LONG: 'form.tooLong',
   INVALID_LENGTH: 'form.tooLong',
   REQUIRED: 'form.required',

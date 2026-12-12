@@ -1030,3 +1030,247 @@ async fn discipline_end_to_end() {
         .unwrap();
     assert!(foreign.items.iter().all(|t| t.needs_verification));
 }
+
+/// T-0136 (decision t131-2): an HR user whose own membership is linked to an employee never reads
+/// the investigation notes on that employee's violations through the HR views (record, get, list
+/// by employee, company list); every other field stays, other employees' notes stay visible, an
+/// HR user without an employee link reads all notes, and another tenant still sees nothing.
+#[tokio::test]
+async fn hr_never_reads_the_notes_on_his_own_violations() {
+    let w = world().await;
+    let (hr, hr2) = (caller(&w.hr), caller(&w.hr2));
+    let page = PageRequest::new(None, None).unwrap();
+    let notes = Some("Synthetic investigation: statement taken.");
+    // hr2 (HR administrator) is the junior employee.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, w.junior, w.hr2.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let about_hr2 = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.junior, "absence_day", day(2026, 12, 2)),
+    )
+    .await
+    .unwrap();
+    let about_senior = discipline::violations::record(
+        &w.discipline,
+        &hr2,
+        &meta(),
+        &violation(w.senior, "late_15_no_impact", day(2026, 12, 1)),
+    )
+    .await
+    .unwrap();
+    // The recorder of another employee's violation gets the notes back.
+    assert_eq!(about_senior.investigation_notes.as_deref(), notes);
+
+    // His own violation: the notes are hidden, the rest is there.
+    let own = discipline::violations::get(&w.discipline, &hr2, about_hr2.id)
+        .await
+        .unwrap();
+    assert_eq!(own.investigation_notes, None);
+    assert_eq!(own.violation_code, "absence_day");
+    assert_eq!(own.penalty, about_hr2.penalty);
+    assert_eq!(own.deduction_amount, about_hr2.deduction_amount);
+    assert_eq!(own.status, ViolationStatus::PendingApproval);
+    let by_employee = discipline::violations::list(
+        &w.discipline,
+        &hr2,
+        ViolationFilter {
+            employee_id: Some(w.junior),
+            status: None,
+        },
+        &page,
+    )
+    .await
+    .unwrap();
+    assert_eq!(by_employee.items.len(), 1);
+    assert_eq!(by_employee.items[0].investigation_notes, None);
+    // The company list: his own row blank, the senior's notes visible.
+    let all = discipline::violations::list(&w.discipline, &hr2, Default::default(), &page)
+        .await
+        .unwrap();
+    assert_eq!(all.items.len(), 2);
+    for v in &all.items {
+        assert_eq!(v.investigation_notes.is_none(), v.employee_id == w.junior);
+    }
+    // Another employee's violation: visible to him.
+    let other = discipline::violations::get(&w.discipline, &hr2, about_senior.id)
+        .await
+        .unwrap();
+    assert_eq!(other.investigation_notes.as_deref(), notes);
+
+    // An HR user without an employee link reads every note, hr2's included.
+    let as_hr = discipline::violations::get(&w.discipline, &hr, about_hr2.id)
+        .await
+        .unwrap();
+    assert_eq!(as_hr.investigation_notes.as_deref(), notes);
+    let all = discipline::violations::list(&w.discipline, &hr, Default::default(), &page)
+        .await
+        .unwrap();
+    assert_eq!(all.items.len(), 2);
+    assert!(all.items.iter().all(|v| v.investigation_notes.is_some()));
+
+    // Tenant isolation unchanged.
+    let foreign = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        foreign,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let stranger = caller(&stranger);
+    let error = discipline::violations::get(&w.discipline, &stranger, about_senior.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let theirs = discipline::violations::list(&w.discipline, &stranger, Default::default(), &page)
+        .await
+        .unwrap();
+    assert!(theirs.items.is_empty());
+}
+
+fn detail_code(error: &kernel::AppError) -> Option<&str> {
+    error.details.first().map(|d| d.code.as_str())
+}
+
+async fn link(w: &World, employee: Uuid, membership: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, employee, membership)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// T-0136 (orch decision, conflict of interest): nobody records a violation on his own employee
+/// record, and nobody cancels the penalty request of a violation about himself — not through the
+/// discipline engine, not through the generic approvals engine the api's cancel endpoint uses, and
+/// not as the company owner. A colleague with `cancel_any` still cancels it, and an employee still
+/// cancels his own leave request through the same generic engine.
+#[tokio::test]
+async fn nobody_records_or_cancels_his_own_penalty() {
+    let w = world().await;
+    let (hr, hr2, owner) = (caller(&w.hr), caller(&w.hr2), caller(&w.owner));
+    // hr2 (HR administrator) is the junior employee.
+    link(&w, w.junior, w.hr2.membership_id).await;
+    // The engine exactly as the api's `/v1/approvals/*` routes build it.
+    let generic = Approvals::new(
+        w.db.app_user().clone(),
+        Arc::new(people::directory::PeopleDirectory),
+        w.discipline.approvals.clock.clone(),
+    )
+    .with_cancel_guard(discipline::cancel_guard());
+    let cancel = approvals::requests::CancelInput { comment: None };
+
+    // (a) Record (and preview) on himself: refused, nothing written.
+    let own = violation(w.junior, "absence_day", day(2026, 12, 2));
+    let error = discipline::violations::record(&w.discipline, &hr2, &meta(), &own)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(detail_code(&error), Some(discipline::OWN_VIOLATION_RECORD));
+    let error = discipline::violations::preview(
+        &w.discipline,
+        &hr2,
+        &PenaltyPreviewInput {
+            employee_id: w.junior,
+            violation_code: "absence_day".into(),
+            occurred_on: day(2026, 12, 2),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(detail_code(&error), Some(discipline::OWN_VIOLATION_RECORD));
+    let page = PageRequest::new(None, None).unwrap();
+    let none = discipline::violations::list(&w.discipline, &hr, Default::default(), &page)
+        .await
+        .unwrap();
+    assert!(none.items.is_empty());
+
+    // A colleague records it: fine.
+    let recorded = discipline::violations::record(&w.discipline, &hr, &meta(), &own)
+        .await
+        .unwrap();
+    let request_id = recorded.approval_request_id.unwrap();
+
+    // (b) hr2 (cancel_any, scope ALL) cancels the request about himself: refused on every engine.
+    for engine in [&w.discipline.approvals, &generic] {
+        let error = approvals::requests::cancel(engine, &hr2, &meta(), request_id, &cancel)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden);
+        assert_eq!(detail_code(&error), Some(discipline::OWN_VIOLATION_CANCEL));
+    }
+    // The company owner, once he is the employee concerned, is refused too (the link is read at
+    // cancel time, not at submit time).
+    link(&w, w.junior, w.owner.membership_id).await;
+    let error = approvals::requests::cancel(&generic, &owner, &meta(), request_id, &cancel)
+        .await
+        .unwrap_err();
+    assert_eq!(detail_code(&error), Some(discipline::OWN_VIOLATION_CANCEL));
+    let still = discipline::violations::get(&w.discipline, &hr, recorded.id)
+        .await
+        .unwrap();
+    assert_eq!(still.status, ViolationStatus::PendingApproval);
+
+    // Back to hr2; another HR user (not the subject) cancels it through the generic endpoint.
+    link(&w, w.junior, w.hr2.membership_id).await;
+    let cancelled = approvals::requests::cancel(&generic, &hr, &meta(), request_id, &cancel)
+        .await
+        .unwrap();
+    assert_eq!(cancelled.status, RequestStatus::Cancelled);
+
+    // The owner (not the subject any more) cancels another penalty request: fine.
+    let second = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.junior, "late_15_no_impact", day(2026, 12, 3)),
+    )
+    .await
+    .unwrap();
+    let cancelled = approvals::requests::cancel(
+        &generic,
+        &owner,
+        &meta(),
+        second.approval_request_id.unwrap(),
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert_eq!(cancelled.status, RequestStatus::Cancelled);
+
+    // hr2 still cancels his OWN leave request through the same generic engine.
+    let leave = leave::Leave::new(
+        w.db.app_user().clone(),
+        w.discipline.approvals.clock.clone(),
+    );
+    let request = leave::requests::submit(
+        &leave,
+        &hr2,
+        &meta(),
+        &leave::requests::LeaveRequestInput {
+            employee_id: None,
+            leave_type_code: "exam".into(),
+            start_date: day(2027, 2, 1),
+            end_date: day(2027, 2, 1),
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    let cancelled = approvals::requests::cancel(
+        &generic,
+        &hr2,
+        &meta(),
+        request.approval_request_id.unwrap(),
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert_eq!(cancelled.status, RequestStatus::Cancelled);
+}

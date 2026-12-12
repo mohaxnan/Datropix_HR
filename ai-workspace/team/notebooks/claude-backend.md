@@ -555,7 +555,25 @@
 - Condition: `rust` CI job was pending at review time. Hardening: b339-1…3 in T-0116.
 - Lesson: a sign-off reply says the head SHA AND the CI state at review time (pending ≠ green).
 
+## 7e. 2026-12-12 — T-0136 (HR never reads notes on his OWN violations, decision t131-2) in REVIEW
+- Branch be/t0136-own-violation-notes, worktree C:\dev\Datropix_HR\.claude\worktrees\be-t0136.
+- `discipline::violations::hide_own_notes` = the single decision; called by `record`, `get`, `list`.
+  `Violation.investigation_notes` is now `Option<String>` (contract `string | null`, still required).
+- Found (reported, not changed): an HR user can RECORD a violation on himself and CANCEL a pending one about himself
+  (`approvals.request.cancel_any` has no subject exclusion); approve/reject is blocked (subject excluded), no edit exists.
+- Lesson: a per-row redaction rule belongs in ONE function every response path calls; grep the struct's
+  constructors (`load`, `fetch_page`) to find every path.
+- Extension (orch decision): self-record → 400 `OWN_VIOLATION_RECORD`; self-cancel → 403 `OWN_VIOLATION_CANCEL`
+  via the new generic `approvals::CancelGuard` hook (`Approvals::with_cancel_guard`), implemented in discipline,
+  wired in `bins/api/src/routes/approvals.rs::cancel_guards()`. A new module-specific cancel rule = one more
+  guard in that list (never a type-code check inside approvals).
+
 ## 8. Messages from orch
+- 2026-12-12 — extend T-0136 / PR #353: block self-record + self-cancel of one's own penalty on every path
+  (generic guard in approvals if none exists, leave/loans cancel unchanged), web codes AR+EN, DB tests, merge
+  main, one push, wait for green ci-gate, do not merge, report head SHA.
+- 2026-12-12 — T-0136 (decision t131-2): hide notes of the caller's own violations on all HR responses, nullable
+  contract + web line, report self record/edit/approve/cancel, DB tests; one PR, push once, do not merge.
 - 2026-12-12 — fast-lane backend area sign-off on PR #339 (T-0132), verdict comment with head SHA, records in one
   ai-workspace-only PR, do not merge.
 - 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),

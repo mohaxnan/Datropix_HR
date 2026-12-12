@@ -5747,7 +5747,12 @@ export interface components {
             employee_id: string;
             /** Format: uuid */
             id: string;
-            investigation_notes: string;
+            /**
+             * @description The investigation (the employee's statement and the findings). `null` when the violation
+             *     concerns the caller himself (his membership is linked to the violation's employee): no one
+             *     reads the notes on his own violations, HR roles included (T-0136). Every other field stays.
+             */
+            investigation_notes: string | null;
             /**
              * @description When the employee was notified of the approved penalty (set with the approval: the decision
              *     is published to the employee's self-service). Starts the Art. 68 180-day repeat window.

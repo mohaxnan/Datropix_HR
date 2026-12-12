@@ -11248,7 +11248,13 @@ components:
           type: string
           format: uuid
         investigation_notes:
-          type: string
+          type:
+            - string
+            - "null"
+          description: |-
+            The investigation (the employee's statement and the findings). `null` when the violation
+            concerns the caller himself (his membership is linked to the violation's employee): no one
+            reads the notes on his own violations, HR roles included (T-0136). Every other field stays.
         occurred_on:
           $ref: "#/components/schemas/CivilDate"
         occurrence:

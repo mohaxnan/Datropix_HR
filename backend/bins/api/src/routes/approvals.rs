@@ -37,13 +37,44 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
 }
 
 /// The engine with the people directory (T-0118): a subject is an employee; a `subject_ref` that
-/// is not an employee is still read as a membership (design delta D2).
+/// is not an employee is still read as a membership (design delta D2). Carries every owning
+/// module's cancel guard, so the generic cancel endpoint enforces their rules (T-0136: discipline).
 fn engine(state: &AppState) -> Approvals {
-    Approvals::new(
-        state.database.clone(),
-        Arc::new(PeopleDirectory),
-        Arc::new(SystemClock),
+    cancel_guards().into_iter().fold(
+        Approvals::new(
+            state.database.clone(),
+            Arc::new(PeopleDirectory),
+            Arc::new(SystemClock),
+        ),
+        Approvals::with_cancel_guard,
     )
+}
+
+/// The modules' cancel guards of the generic engine.
+fn cancel_guards() -> Vec<Arc<dyn approvals::CancelGuard>> {
+    vec![discipline::cancel_guard()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The generic cancel endpoint's engine refuses the subject's own penalty cancel and nothing
+    /// else (leave stays cancellable by its employee).
+    #[test]
+    fn the_generic_engine_carries_the_discipline_cancel_guard() {
+        let guards = cancel_guards();
+        let me = Uuid::now_v7();
+        let attempt = |code: &'static str| approvals::CancelAttempt {
+            request_type_code: code,
+            subject_ref: Uuid::now_v7(),
+            subject_membership: Some(me),
+            caller_membership: me,
+        };
+        let refused = |code| guards.iter().any(|g| g.check(&attempt(code)).is_err());
+        assert!(refused(discipline::APPROVAL_TYPE_CODE));
+        assert!(!refused("leave"));
+    }
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

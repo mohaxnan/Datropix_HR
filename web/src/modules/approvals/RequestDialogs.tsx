@@ -288,6 +288,9 @@ export function DecisionDialog({
   );
 }
 
+/** Server detail code: the caller is the employee the penalty request is about (T-0136). */
+const OWN_PENALTY_CANCEL = 'OWN_VIOLATION_CANCEL';
+
 export function CancelDialog({
   request,
   onClose,
@@ -303,9 +306,11 @@ export function CancelDialog({
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [ownPenalty, setOwnPenalty] = useState(false);
 
   async function submit(): Promise<boolean> {
     setFailure(null);
+    setOwnPenalty(false);
     const found = commentError(comment, false);
     setError(found);
     if (found) return true;
@@ -314,6 +319,11 @@ export function CancelDialog({
     setSaving(false);
     if (outcome.ok) {
       onCancelled(outcome.data);
+      return false;
+    }
+    // T-0136: nobody cancels the penalty request of a violation about himself.
+    if (outcome.failure.details.some((detail) => detail.code === OWN_PENALTY_CANCEL)) {
+      setOwnPenalty(true);
       return false;
     }
     setFailure(outcome.failure);
@@ -332,6 +342,11 @@ export function CancelDialog({
       submitLabel={t('detail.cancel')}
       submitVariant="destructive"
     >
+      {ownPenalty ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('detail.ownPenaltyCancel')}
+        </InlineMessage>
+      ) : null}
       <CommentField label={t('decide.commentOptional')} value={comment} onChange={setComment} error={error ? t(error) : undefined} />
     </FormDialog>
   );

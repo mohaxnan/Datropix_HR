@@ -326,7 +326,11 @@ export function ViolationPage({ id }: { id: string }) {
           <h2 id="investigation-title" className="mb-2 text-sm font-semibold">
             {t('detail.notes')}
           </h2>
-          <p className="whitespace-pre-wrap text-sm">{v.investigation_notes}</p>
+          {v.investigation_notes === null ? (
+            <p className="text-sm text-muted-foreground">{t('detail.notesHidden')}</p>
+          ) : (
+            <p className="whitespace-pre-wrap text-sm">{v.investigation_notes}</p>
+          )}
         </section>
         <p className="text-xs text-muted-foreground">{t('detail.frozen')}</p>
       </div>
