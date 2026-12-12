@@ -55,8 +55,8 @@ roles failed. Add the rows by migration and a CI guard so a future missing code 
 - [ ] CI green after #334 merges (gapless check fails until then — expected).
 
 ## Evidence
-- Local: `cargo check -p api --test permission_catalog` — see Log. DB tests: CI only (no Docker on this machine,
-  per orch instruction).
+- Local: `cargo check -j 2 -p api --test permission_catalog` → Finished, exit 0, no warnings; `cargo fmt -p api
+  -- --check` clean. DB tests: CI only (no Docker on this machine, per orch instruction).
 - PR: see daily report HANDOFF.
 
 ## Log
