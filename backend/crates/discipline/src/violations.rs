@@ -37,7 +37,7 @@ macro_rules! violation_columns {
         "v.id, v.employee_id, v.violation_code, v.occurred_on, v.discovered_on, v.prior_count, v.occurrence, \
          v.penalty_kind, v.deduction_bp, v.suspension_days, v.daily_wage, v.deduction_amount, v.investigation_notes, \
          v.warnings, v.status, v.approval_request_id, v.decided_at, v.deduct_month, v.payroll_run_id, v.deducted_at, \
-         v.created_at, t.name_ar, t.name_en"
+         v.deducted_total, v.created_at, t.name_ar, t.name_en"
     };
 }
 
@@ -135,6 +135,9 @@ pub struct Violation {
     pub penalty: Penalty,
     pub daily_wage: Money,
     pub deduction_amount: Money,
+    /// Deducted so far by locked payroll runs. Labour Law Art. 66 / 92 caps may spread a penalty
+    /// over several months (T-0125).
+    pub deducted_amount: Money,
     pub investigation_notes: String,
     pub warnings: Vec<String>,
     pub status: ViolationStatus,
@@ -609,6 +612,12 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         },
         daily_wage: Money::from_halalas(row.try_get("daily_wage")?),
         deduction_amount: Money::from_halalas(amount),
+        // A row deducted before migration 0023 took its whole amount at once.
+        deducted_amount: Money::from_halalas(if deducted_at.is_some() {
+            amount
+        } else {
+            row.try_get("deducted_total")?
+        }),
         investigation_notes: row.try_get("investigation_notes")?,
         warnings: row.try_get("warnings")?,
         status,

@@ -410,7 +410,21 @@
   `backend/target/debug/incremental` (pure cache) and build with `--config profile.dev.incremental=false`.
 - Docker hung again → DB tests compile-only; CI runs them.
 
+## 6h. T-0125 EOS custody + deduction caps (2026-12-12, orch)
+- Branch `task/T-0125-eos-custody-deduction-caps`, worktree `C:\dev\Datropix_HR\.claude\worktrees\backend-t0125`.
+- Migration `0023_eos_custody_deduction_caps.sql`; eos → custody dependency; payroll `calculate_in` is now two passes
+  (wage due → Art. 92 budget → loans → penalties within Art. 66 caps); `PayslipFacts.carried_forward`.
+- Dropping an UNNAMED constraint: find it by `pg_get_constraintdef` in a DO block (no guessing `_check` / `_check1`).
+- A migration may NOT update closed rows guarded by a "closed rows never change" trigger, and FORCE RLS may hide rows
+  from the migrator → make new CHECKs hold for legacy rows without a data fix; data fixes = best effort only.
+- Python and `cargo --target-dir` with env prefixes are refused; `cargo … --target-dir C:/dev/Datropix_HR/backend/target`
+  (flag, not env) works. Bulk edits: the Edit tool (python scripts need approval).
+- The contract splice script lives in `contracts/tools/` while used (it needs `yaml` from that node_modules); delete
+  it before committing.
+
 ## 7. Next steps (ordered)
+- T-0125 in REVIEW (claude-qa fast lane; claude-db sign-off on 0023). First thing next session: CI DB-test result of
+  the PR (`eos_custody_db`, `deduction_caps_db`, existing eos / discipline DB tests now under the caps).
 - T-0124 in REVIEW (claude-qa fast lane; claude-db sign-off on 0022 + db registry; claude-qa isolation registry;
   devops on demo + drill seed). First thing next session: read the CI DB-test result (not run locally). If another
   backend PR lands migration 0022 first: rename mine to the next free number (file + AREA row + card).

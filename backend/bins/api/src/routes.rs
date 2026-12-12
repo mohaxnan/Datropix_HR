@@ -219,6 +219,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(eos::get_eos_settlement))
         .routes(routes!(eos::recalculate_eos_settlement))
+        .routes(routes!(eos::resolve_eos_settlement_custody))
         .routes(routes!(eos::submit_eos_settlement))
         .routes(routes!(eos::cancel_eos_settlement))
         .routes(routes!(eos::get_eos_settlement_document))
