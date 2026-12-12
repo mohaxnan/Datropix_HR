@@ -13,6 +13,7 @@ import { adminResources } from '../src/admin.ts';
 import { approvalsResources } from '../src/approvals.ts';
 import { custodyResources } from '../src/custody.ts';
 import { disciplineResources } from '../src/discipline.ts';
+import { lettersResources } from '../src/letters.ts';
 import { eosResources } from '../src/eos.ts';
 import { leaveResources } from '../src/leave.ts';
 import { loansResources } from '../src/loans.ts';
@@ -53,6 +54,7 @@ describe('resources', () => {
     loans: loansResources,
     custody: custodyResources,
     discipline: disciplineResources,
+    letters: lettersResources,
   } as const;
 
   // Product/language names, and pure templates whose words come from other (Arabic) strings.

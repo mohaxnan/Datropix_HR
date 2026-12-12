@@ -150,6 +150,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | ux303-2 | #303 | web violation-table dialog | HR must type the category as an English code (`WORK_HOURS`) in a datalist input | select with Arabic labels for known categories, "other" for new (claude-web) |
 | ux303-3 | #303 | web custody catalog a11y | row buttons (تسليم / إرجاع / تعديل / استبعاد) repeat per row without the asset name in the accessible name | sr-only asset name after the visible label, as the discipline edit button (claude-web) |
 | ux303-4 | #303 | web discipline warning copy | DISCOVERED_OVER_30_DAYS_AGO text is soft ("راجع مدى جواز توقيع الجزاء") vs the Art. 72 time limit | confirm wording with claude-research, then claude-ux copy (claude-web) |
+| w123-1 | T-0123w | web letters + /verify | no real-browser RTL check, no QR → `/verify/<code>` run against the real API | QA demo-up run once #306 is merged (claude-qa) |
+| w123-2 | T-0123w | web letters | no letter detail page (approval timeline / decision note inside the letter) | detail page `/letters/<id>` if HR asks (claude-web) |
+| w123-3 | T-0123w | web letter templates | no preview of a template filled with sample data | preview endpoint (claude-backend) + preview pane (claude-web) |
+| w123-4 | T-0123w | web a11y sr-only names | sr-only span after a visible label is concatenated without a space by accname ("PDFHR-…"); custody / discipline row buttons use that pattern | switch them to `aria-label` = visible text + name, as letters did (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

@@ -5,6 +5,7 @@ import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
+import { createLettersDb, createLettersHandlers } from './lettersHandlers';
 import { createLoansDb, createLoansHandlers } from './loansHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers } from './payrollHandlers';
@@ -70,6 +71,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createEosHandlers(createEosDb({ loans })),
     ...createCustodyHandlers(createCustodyDb({ people })),
     ...createDisciplineHandlers(createDisciplineDb({ people })),
+    ...createLettersHandlers(createLettersDb({ people })),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }
