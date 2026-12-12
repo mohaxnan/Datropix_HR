@@ -309,6 +309,14 @@ async fn annual_leave_runs_through_manager_then_hr_and_deducts_the_balance() {
     assert!(forfeited > 0);
     assert_eq!(before.forfeited_x100, forfeited);
     assert_eq!(before.available_x100, expected - forfeited);
+    // T-0140 (UAT L12): the balance says why those days are not counted.
+    let not_counted = before.not_counted.clone().unwrap();
+    assert_eq!(not_counted.days_x100, forfeited);
+    assert_eq!(
+        not_counted.reason,
+        leave::balances::LeaveNotCountedReason::CarryOverCap
+    );
+    assert_eq!(not_counted.carry_over_max_days, 30);
 
     // The staff member asks for himself.
     let request = leave::requests::submit(
@@ -399,6 +407,171 @@ async fn annual_leave_runs_through_manager_then_hr_and_deducts_the_balance() {
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Forbidden);
     w.db.drop_database().await;
+}
+
+/// T-0140 (UAT L5): the approval views carry the names of the requester, the subject, the
+/// assignee and the history actors — to those who may see the request; anyone else still gets
+/// nothing (403 on the detail, an empty inbox).
+#[tokio::test]
+async fn approval_views_name_the_people_only_for_those_who_may_see_the_request() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let request = leave::requests::submit(
+        &w.leave,
+        &caller(&w.staff),
+        &meta,
+        &input(None, "annual", date(2026, 12, 13), date(2026, 12, 14)),
+    )
+    .await
+    .unwrap();
+    let approval_id = request.approval_request_id.unwrap();
+    let engine = &w.leave.approvals;
+    let page = kernel::PageRequest::new(Some(10), None).unwrap();
+
+    // The manager (the assignee) sees whose request it is, by name and employee code.
+    let inbox = approvals::requests::inbox(engine, &caller(&w.manager), &page)
+        .await
+        .unwrap();
+    assert_eq!(inbox.items.len(), 1);
+    let item = &inbox.items[0];
+    assert_eq!(item.subject.as_ref().unwrap().id, w.staff_employee);
+    assert_eq!(item.subject.as_ref().unwrap().employee_code, "STAFF");
+    assert_eq!(item.subject.as_ref().unwrap().full_name_ar, "موظف تجريبي");
+    assert_eq!(
+        item.subject.as_ref().unwrap().full_name_en,
+        "Synthetic Employee"
+    );
+    assert_eq!(item.requester.as_ref().unwrap().employee_code, "STAFF");
+    assert_eq!(item.assignee.as_ref().unwrap().employee_code, "MGR");
+
+    decide(&w, &w.manager, &request, Decision::Approve).await;
+    let detail = approvals::requests::get(engine, &caller(&w.staff), approval_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail.request.requester.as_ref().unwrap().employee_code,
+        "STAFF"
+    );
+    // Assigned to the HR role now: no person to name.
+    assert!(detail.request.assignee.is_none());
+    let decided = detail
+        .history
+        .iter()
+        .find(|h| h.actor_membership_id == Some(w.manager.membership_id))
+        .unwrap();
+    assert_eq!(decided.actor.as_ref().unwrap().employee_code, "MGR");
+    let mine = approvals::requests::list_mine(engine, &caller(&w.staff), &page)
+        .await
+        .unwrap();
+    assert_eq!(
+        mine.items[0].subject.as_ref().unwrap().employee_code,
+        "STAFF"
+    );
+
+    // A member who may not see the request gets neither the request nor the names.
+    let stranger = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await;
+    let error = approvals::requests::get(engine, &caller(&stranger), approval_id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let inbox = approvals::requests::inbox(engine, &caller(&stranger), &page)
+        .await
+        .unwrap();
+    assert!(inbox.items.is_empty());
+}
+
+/// T-0140 (UAT L7): a manager sees the names of HIS reporting line without
+/// `people.employee.read` — never another manager's team, never another company.
+#[tokio::test]
+async fn a_manager_lists_only_his_own_team() {
+    let w = world().await;
+    let names = |team: &[kernel::EmployeeRef]| -> Vec<String> {
+        team.iter().map(|e| e.employee_code.clone()).collect()
+    };
+    // A second manager in the same company with a report of his own.
+    let other_manager = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("manager", DataScope::Team)],
+    )
+    .await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    let entity: Uuid =
+        sqlx::query_scalar("SELECT legal_entity_id FROM employees WHERE tenant_id = $1 LIMIT 1")
+            .bind(t)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let insert = |code: &'static str| {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'آخر', 'تجريبي', 'Other', 'Synthetic', 'SAU', 'MALE', '2020-01-01', $3) RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(entity)
+    };
+    let mgr2 = insert("MGR2").fetch_one(&mut *tx).await.unwrap();
+    let report2 = insert("REP2").fetch_one(&mut *tx).await.unwrap();
+    people::directory::seed_user_link(&mut tx, mgr2, other_manager.membership_id)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE employees SET manager_id = $2 WHERE tenant_id = $1 AND id = $3")
+        .bind(t)
+        .bind(mgr2)
+        .bind(report2)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let team = people::insights::my_team(&mut tx, &w.manager)
+        .await
+        .unwrap();
+    assert_eq!(names(&team), ["NEW", "STAFF"]);
+    let team2 = people::insights::my_team(&mut tx, &other_manager)
+        .await
+        .unwrap();
+    assert_eq!(names(&team2), ["REP2"]);
+    // An employee without reports, and the owner without an employee record: nobody.
+    assert!(
+        people::insights::my_team(&mut tx, &w.staff)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        people::insights::my_team(&mut tx, &w.owner)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    tx.commit().await.unwrap();
+
+    // Another company: its manager sees nothing of this one (RLS + his own line only).
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let foreign = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        other,
+        &[("manager", DataScope::Team)],
+    )
+    .await;
+    let mut tx = w.db.app_user().begin_tenant(&other).await.unwrap();
+    assert!(
+        people::insights::my_team(&mut tx, &foreign)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    tx.commit().await.unwrap();
 }
 
 #[tokio::test]

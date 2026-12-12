@@ -380,6 +380,14 @@ fn line(lines: &serde_json::Value, code: &str) -> Option<i64> {
 }
 
 async fn lock_run(w: &World, run: Uuid) {
+    approve_run(w, run).await;
+    payroll::runs::lock(&w.payroll, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+}
+
+/// Reviews `run` and gets it approved (not locked).
+async fn approve_run(w: &World, run: Uuid) {
     let hr = caller(&w.hr);
     let reviewed = payroll::runs::review(&w.payroll, &hr, &meta(), run)
         .await
@@ -413,9 +421,116 @@ async fn lock_run(w: &World, run: Uuid) {
         }
     }
     drain(w).await;
-    payroll::runs::lock(&w.payroll, &hr, &meta(), run)
+}
+
+/// T-0140 (violations review): a run calculated BEFORE an objection was filed — or before it was
+/// accepted / amended — is refused at lock with a stable code naming the employee, goes back to
+/// CALCULATED, and locks after a recalculation with the right amount.
+#[tokio::test]
+async fn a_lock_after_an_objection_changed_is_refused_until_recalculated() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let decision = |outcome| ObjectionDecisionInput {
+        outcome,
+        amended_amount: None,
+        reason: "Synthetic answer.".into(),
+    };
+    let month_run = |month: &'static str| PayrollRunInput {
+        legal_entity_id: w.entity,
+        month: month.to_owned(),
+    };
+    let refused_codes = |error: &AppError| -> Vec<(String, String)> {
+        error
+            .details
+            .iter()
+            .map(|d| (d.field.clone(), d.code.clone()))
+            .collect()
+    };
+
+    // Case 1: the objection is FILED after the calculation.
+    let penalty = approved(&w, w.senior, "absence_day", day(2026, 12, 1)).await;
+    let december = payroll::runs::create(&w.payroll, &hr, &meta(), &month_run("2026-12"))
         .await
         .unwrap();
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), december.id)
+        .await
+        .unwrap();
+    let (lines, _) = payslip(&w, december.id, w.senior).await;
+    assert!(line(&lines, "DISCIPLINARY_DEDUCTION").is_some());
+    approve_run(&w, december.id).await;
+    let objection = discipline::objections::file(
+        &w.discipline,
+        &caller(&w.staff),
+        &meta(),
+        penalty,
+        &ObjectionInput {
+            text: "Filed after the calculation (synthetic).".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let error = payroll::runs::lock(&w.payroll, &hr, &meta(), december.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(
+        refused_codes(&error),
+        [
+            ("run".to_owned(), "PENALTIES_CHANGED".to_owned()),
+            ("employee:SAU11".to_owned(), "OBJECTION_CHANGED".to_owned()),
+        ]
+    );
+    let reopened = payroll::runs::get(&w.payroll, &hr, december.id)
+        .await
+        .unwrap();
+    assert_eq!(reopened.status, payroll::runs::RunStatus::Calculated);
+    // Nothing was deducted by the refused lock.
+    let held = discipline::violations::get(&w.discipline, &hr, penalty)
+        .await
+        .unwrap();
+    assert_ne!(held.deduction_status, DeductionStatus::Deducted);
+
+    // Case 2: the objection is ACCEPTED between the (re)calculation and the lock.
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), december.id)
+        .await
+        .unwrap();
+    let (lines, facts) = payslip(&w, december.id, w.senior).await;
+    assert_eq!(line(&lines, "DISCIPLINARY_DEDUCTION"), None);
+    assert!(
+        facts["carried_forward"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["reason"] == "OBJECTION_PENDING")
+    );
+    approve_run(&w, december.id).await;
+    discipline::objections::decide(
+        &w.discipline,
+        &caller(&w.hr2),
+        &meta(),
+        objection.id,
+        &decision(ObjectionOutcome::Accepted),
+    )
+    .await
+    .unwrap();
+    let error = payroll::runs::lock(&w.payroll, &hr, &meta(), december.id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused_codes(&error),
+        [
+            ("run".to_owned(), "PENALTIES_CHANGED".to_owned()),
+            ("employee:SAU11".to_owned(), "OBJECTION_CHANGED".to_owned()),
+        ]
+    );
+    // Recalculated and sent again: the lock goes through and the voided penalty is never taken.
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), december.id)
+        .await
+        .unwrap();
+    lock_run(&w, december.id).await;
+    let (lines, _) = payslip(&w, december.id, w.senior).await;
+    assert_eq!(line(&lines, "DISCIPLINARY_DEDUCTION"), None);
+    w.db.drop_database().await;
 }
 
 #[tokio::test]

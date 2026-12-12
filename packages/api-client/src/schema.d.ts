@@ -2143,9 +2143,10 @@ export interface paths {
         /**
          * @description The caller's own reporting line (T-0140): the ACTIVE employees under his employee record in the
          *     manager chain (direct reports and theirs, 10 levels), by employee code — display names and employee
-         *     code only. No permission needed: nobody outside the line is ever returned (empty for a user without
-         *     an employee record or without reports). For the manager's team views (calendar, balances, daily
-         *     board, monthly summary, punches) without `people.employee.read`.
+         *     code only. Nobody outside the line is ever returned (empty for a user without an employee record or
+         *     without reports); the only check is `selfservice.summary.read` (every default role). For the
+         *     manager's team views (calendar, balances, daily board, monthly summary, punches) without
+         *     `people.employee.read`.
          */
         get: operations["listMyTeam"];
         put?: never;

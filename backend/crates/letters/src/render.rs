@@ -157,6 +157,19 @@ pub fn nationality_name(code: &str, language: Language) -> String {
         .unwrap_or_else(|| code.to_owned())
 }
 
+/// Internal value (never a template placeholder): the employee's gender, for `{{gender:…|…}}`.
+const GENDER_KEY: &str = "employee.gender";
+
+/// The text of a `{{key}}` token: a placeholder value, or the form of a gender switch that
+/// matches the employee (masculine when the gender is unknown).
+pub fn resolve(key: &str, values: &HashMap<&'static str, String>) -> String {
+    if let Some((masculine, feminine)) = crate::templates::gender_forms(key) {
+        let female = values.get(GENDER_KEY).is_some_and(|g| g == "FEMALE");
+        return if female { feminine } else { masculine }.to_owned();
+    }
+    values.get(key).cloned().unwrap_or_default()
+}
+
 /// The value of every placeholder for this letter.
 pub fn placeholder_values(
     request: &LetterRequest,
@@ -188,9 +201,21 @@ pub fn placeholder_values(
             (false, true) => "Ms.".to_owned(),
         },
     );
+    let nationality = nationality_name(&facts.nationality, request.language);
+    // T-0140 (UAT L11): the Arabic adjective agrees with a woman (سعودي → سعودية); an unlisted
+    // nationality prints as its ISO code and stays as it is.
+    let listed = nationality != facts.nationality;
     values.insert(
         "employee.nationality",
-        nationality_name(&facts.nationality, request.language),
+        if ar && female && listed {
+            format!("{nationality}ة")
+        } else {
+            nationality
+        },
+    );
+    values.insert(
+        GENDER_KEY,
+        if female { "FEMALE" } else { "MALE" }.to_owned(),
     );
     let title = if ar {
         facts.job_title_ar.clone()
@@ -246,7 +271,7 @@ pub fn layout_inputs(
     verify_url: &str,
 ) -> Result<Value, AppError> {
     let ar = request.language == Language::Ar;
-    let value = |key: &str| values.get(key).cloned().unwrap_or_default();
+    let value = |key: &str| resolve(key, values);
     let title = fill(&template.title, value);
     let body = fill(&template.body, value);
     let paragraphs: Vec<Vec<String>> = body
@@ -457,10 +482,55 @@ mod tests {
         assert_eq!(en["letter.addressee"], "To whom it may concern");
         assert_eq!(en["salary.total"], "—");
         assert_eq!(en["employee.nationality"], "Saudi");
-        // Every placeholder has a value.
+        // Every placeholder has a value (the gender switch is resolved, not looked up).
         for (key, _) in crate::templates::PLACEHOLDERS {
-            assert!(en.contains_key(key), "{key}");
+            if !key.starts_with(crate::templates::GENDER_PREFIX) {
+                assert!(en.contains_key(key), "{key}");
+            }
         }
+    }
+
+    /// T-0140 (UAT L11): an Arabic letter follows the employee's gender in every default type.
+    #[test]
+    fn arabic_letters_follow_the_gender() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let body = |letter_type: LetterType, gender: &str| {
+            let mut facts = facts();
+            facts.gender = gender.to_owned();
+            let request = request(letter_type, Language::Ar);
+            let values = placeholder_values(&request, &facts, ("ش", "C"), day);
+            let (_, text) = crate::templates::default_template(letter_type, Language::Ar);
+            crate::templates::fill(text, |key| resolve(key, &values))
+        };
+        let woman = body(LetterType::Experience, "FEMALE");
+        assert!(woman.contains("السيدة"), "{woman}");
+        assert!(woman.contains("سعودية الجنسية"), "{woman}");
+        assert!(woman.contains("قد عملت لديها"), "{woman}");
+        assert!(woman.contains("وقد كانت طوال فترة عملها"), "{woman}");
+        assert!(woman.contains("على طلبها"), "{woman}");
+        let man = body(LetterType::Experience, "MALE");
+        assert!(man.contains("سعودي الجنسية"), "{man}");
+        assert!(man.contains("قد عمل لديها"), "{man}");
+        assert!(man.contains("على طلبه"), "{man}");
+        for letter_type in LetterType::ALL {
+            let woman = body(letter_type, "FEMALE");
+            assert!(!woman.contains("{{"), "{letter_type:?}: {woman}");
+            for masculine in [" يعمل لديها", "طلبه ", "راتبه", "منحه", "ولا يزال"]
+            {
+                assert!(
+                    !woman.contains(masculine),
+                    "{letter_type:?} has {masculine}"
+                );
+            }
+        }
+        // A gender switch is a known token; a malformed one is not.
+        assert!(
+            crate::templates::unknown_placeholders("{{gender:يعمل|تعمل}} {{gender:|ة}}").is_empty()
+        );
+        assert_eq!(
+            crate::templates::unknown_placeholders("{{gender:a}} {{gender:a|b|c}}").len(),
+            2
+        );
     }
 
     #[test]

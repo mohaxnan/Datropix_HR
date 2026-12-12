@@ -233,13 +233,9 @@ pub async fn seed_synthetic(
                 ContractType::Indefinite
             },
             start_date: CivilDate::from_naive(hire_date),
-            end_date: fixed.then(|| {
-                CivilDate::from_naive(
-                    hire_date
-                        .checked_add_months(Months::new(24))
-                        .unwrap_or(hire_date),
-                )
-            }),
+            // T-0140 (UAT L15): a fixed term long enough (whole 2-year terms) to still cover
+            // today — a demo employee who is still employed always has a contract in force.
+            end_date: fixed.then(|| CivilDate::from_naive(fixed_term_end(hire_date, today))),
             probation_end_date: Some(CivilDate::from_naive(
                 hire_date
                     .checked_add_days(Days::new(90))
@@ -280,4 +276,38 @@ pub async fn seed_synthetic(
         documents::insert(tx, Some(keyring), employee.id, &document).await?;
     }
     Ok(DEMO_EMPLOYEES)
+}
+
+/// The end of a demo fixed-term contract: whole 2-year terms from the hire date, the first end
+/// that is not before `today`.
+fn fixed_term_end(hire_date: NaiveDate, today: NaiveDate) -> NaiveDate {
+    let mut months = 24u32;
+    loop {
+        match hire_date.checked_add_months(Months::new(months)) {
+            Some(end) if end >= today => return end,
+            Some(_) => months += 24,
+            None => return hire_date,
+        }
+    }
+}
+
+#[cfg(test)]
+mod fixed_term_tests {
+    use super::*;
+
+    #[test]
+    fn a_demo_fixed_term_still_covers_today() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+        // EMP-0004 of the UAT: hired 31 months ago; the old 24-month term ended 7 months ago.
+        let hire = NaiveDate::from_ymd_opt(2024, 5, 13).unwrap();
+        assert_eq!(
+            fixed_term_end(hire, today),
+            NaiveDate::from_ymd_opt(2028, 5, 13).unwrap()
+        );
+        let recent = NaiveDate::from_ymd_opt(2026, 9, 13).unwrap();
+        assert_eq!(
+            fixed_term_end(recent, today),
+            NaiveDate::from_ymd_opt(2028, 9, 13).unwrap()
+        );
+    }
 }

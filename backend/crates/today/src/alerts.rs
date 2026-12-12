@@ -183,26 +183,6 @@ pub async fn list(
     Ok(AlertPage { items, page })
 }
 
-/// Number of alerts in the caller's scope he has neither read nor dismissed.
-pub(crate) async fn unread_count(
-    tx: &mut db::TenantTx,
-    membership_id: Uuid,
-    scope: &people::insights::EmployeeScope,
-) -> Result<i64, AppError> {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM today_alerts a \
-         LEFT JOIN today_alert_receipts r \
-           ON r.tenant_id = a.tenant_id AND r.alert_id = a.id AND r.membership_id = $2 \
-         WHERE a.tenant_id = $1 AND r.id IS NULL AND ($3::uuid[] IS NULL OR a.employee_id = ANY($3))",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(membership_id)
-    .bind(scope.ids())
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(query_failed("count unread alerts"))
-}
-
 /// Needs `today.board.read`; 404 when the alert is unknown, 403 when it is outside the caller's scope.
 /// Idempotent.
 pub async fn mark_read(today: &Today, caller: &Caller<'_>, alert_id: Uuid) -> Result<(), AppError> {

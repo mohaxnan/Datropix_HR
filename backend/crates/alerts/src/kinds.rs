@@ -173,7 +173,8 @@ pub struct NotificationParams {
     /// PAYSLIP_AVAILABLE: the payroll run of the payslip.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
-    /// APPROVAL_PENDING_LONG / CUSTODY_UNACKNOWLEDGED: the days-waiting threshold reached.
+    /// APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
+    /// days since the handover when the notification was written (T-0140).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub pending_days: Option<i32>,
 }
@@ -223,13 +224,18 @@ impl NotificationParams {
         {
             return Err("period");
         }
-        for (field, days) in [
-            ("threshold_days", self.threshold_days),
-            ("pending_days", self.pending_days),
-        ] {
-            if days.is_some_and(|days| !(0..=366).contains(&days)) {
-                return Err(field);
-            }
+        if self
+            .threshold_days
+            .is_some_and(|days| !(0..=366).contains(&days))
+        {
+            return Err("threshold_days");
+        }
+        // T-0140: CUSTODY_UNACKNOWLEDGED carries the real days since the handover (may exceed a year).
+        if self
+            .pending_days
+            .is_some_and(|days| !(0..=36_600).contains(&days))
+        {
+            return Err("pending_days");
         }
         Ok(())
     }

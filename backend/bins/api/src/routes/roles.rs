@@ -13,12 +13,14 @@ use access::effective::{
 use access::roles::{
     AssignmentScopeInput, PermissionView, RoleAssignment, RoleAssignmentInput, RoleView,
 };
+use std::collections::HashMap;
+
 use access::users::MemberPage;
 use access::{Caller, Principal};
 use audit::{AccessChangeLog, Actor};
 use axum::extract::State;
 use axum::http::StatusCode;
-use kernel::PageRequest;
+use kernel::{EmployeeRef, PageRequest};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -34,6 +36,46 @@ fn caller(state: &AppState, principal: Principal) -> Caller<'_> {
         principal,
         access: state.access.as_ref(),
     }
+}
+
+/// The employee records behind `memberships` (T-0140): the access crate holds membership ids only
+/// and may not read employees, so the composition root asks the people module. Called only after
+/// the access service checked the caller's permission for the list.
+async fn employees_of(
+    state: &AppState,
+    principal: &Principal,
+    memberships: &[Uuid],
+) -> Result<HashMap<Uuid, EmployeeRef>, ApiError> {
+    if memberships.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut tx = state
+        .database
+        .begin_tenant(&principal.tenant)
+        .await
+        .map_err(kernel::AppError::from)?;
+    let names = people::insights::refs_by_employee_or_membership(&mut tx, memberships).await?;
+    tx.commit().await.map_err(kernel::AppError::from)?;
+    Ok(names)
+}
+
+/// Fills `created_by` of `roles` (the caller may read roles).
+async fn with_creators(
+    state: &AppState,
+    principal: &Principal,
+    roles: &mut [RoleView],
+) -> Result<(), ApiError> {
+    let creators: Vec<Uuid> = roles
+        .iter()
+        .filter_map(|role| role.created_by_membership_id)
+        .collect();
+    let names = employees_of(state, principal, &creators).await?;
+    for role in roles {
+        role.created_by = role
+            .created_by_membership_id
+            .and_then(|id| names.get(&id).cloned());
+    }
+    Ok(())
 }
 
 /// Every permission code the API checks.
@@ -101,9 +143,10 @@ pub async fn list_roles(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
 ) -> Result<ApiJson<RoleListResponse>, ApiError> {
-    let roles =
+    let mut roles =
         access::roles::list_roles(&state.database, &caller(&state, principal), &state.registry)
             .await?;
+    with_creators(&state, &principal, &mut roles).await?;
     Ok(ApiJson(RoleListResponse { roles }))
 }
 
@@ -124,8 +167,13 @@ pub async fn list_users(
     ApiQuery(query): ApiQuery<PageQuery>,
 ) -> Result<ApiJson<MemberPage>, ApiError> {
     let page = PageRequest::new(query.limit, query.cursor)?;
-    let members =
+    let mut members =
         access::users::list_members(&state.database, &caller(&state, principal), &page).await?;
+    let ids: Vec<Uuid> = members.items.iter().map(|m| m.membership_id).collect();
+    let names = employees_of(&state, &principal, &ids).await?;
+    for member in &mut members.items {
+        member.employee = names.get(&member.membership_id).cloned();
+    }
     Ok(ApiJson(members))
 }
 
@@ -256,7 +304,8 @@ pub async fn create_role(
 ) -> Result<(StatusCode, ApiJson<RoleView>), ApiError> {
     let log = AccessChangeLog::new(Actor::from_principal(&principal), meta);
     let caller = caller(&state, principal);
-    let role = access::editor::create_role(editor(&state, &caller, &log), &input).await?;
+    let mut role = access::editor::create_role(editor(&state, &caller, &log), &input).await?;
+    with_creators(&state, &principal, std::slice::from_mut(&mut role)).await?;
     Ok((StatusCode::CREATED, ApiJson(role)))
 }
 
@@ -276,13 +325,14 @@ pub async fn get_role(
     Authenticated(principal): Authenticated,
     ApiPath(path): ApiPath<RolePath>,
 ) -> Result<ApiJson<RoleView>, ApiError> {
-    let role = access::roles::get_role(
+    let mut role = access::roles::get_role(
         &state.database,
         &caller(&state, principal),
         &state.registry,
         &path.role_code,
     )
     .await?;
+    with_creators(&state, &principal, std::slice::from_mut(&mut role)).await?;
     Ok(ApiJson(role))
 }
 
@@ -307,8 +357,9 @@ pub async fn update_role(
 ) -> Result<ApiJson<RoleView>, ApiError> {
     let log = AccessChangeLog::new(Actor::from_principal(&principal), meta);
     let caller = caller(&state, principal);
-    let role =
+    let mut role =
         access::editor::update_role(editor(&state, &caller, &log), &path.role_code, &input).await?;
+    with_creators(&state, &principal, std::slice::from_mut(&mut role)).await?;
     Ok(ApiJson(role))
 }
 
@@ -503,23 +554,31 @@ async fn holder_views(
     let caller = caller(state, principal);
     let holders =
         access::effective::holders(&state.database, &caller, &state.registry, code).await?;
-    let Some(employee_id) = employee_id else {
-        return Ok(holders.into_iter().map(|holder| holder.view).collect());
+    let mut views: Vec<PermissionHolder> = match employee_id {
+        None => holders.into_iter().map(|holder| holder.view).collect(),
+        Some(employee_id) => {
+            let mut tx = state
+                .database
+                .begin_tenant(&principal.tenant)
+                .await
+                .map_err(kernel::AppError::from)?;
+            let subject = people::directory::subject_of_employee(&mut tx, employee_id)
+                .await?
+                .ok_or_else(kernel::AppError::not_found)?;
+            tx.commit().await.map_err(kernel::AppError::from)?;
+            holders
+                .into_iter()
+                .filter(|holder| holder.covers(&subject))
+                .map(|holder| holder.view)
+                .collect()
+        }
     };
-    let mut tx = state
-        .database
-        .begin_tenant(&principal.tenant)
-        .await
-        .map_err(kernel::AppError::from)?;
-    let subject = people::directory::subject_of_employee(&mut tx, employee_id)
-        .await?
-        .ok_or_else(kernel::AppError::not_found)?;
-    tx.commit().await.map_err(kernel::AppError::from)?;
-    Ok(holders
-        .into_iter()
-        .filter(|holder| holder.covers(&subject))
-        .map(|holder| holder.view)
-        .collect())
+    let ids: Vec<Uuid> = views.iter().map(|view| view.membership_id).collect();
+    let names = employees_of(state, &principal, &ids).await?;
+    for view in &mut views {
+        view.employee = names.get(&view.membership_id).cloned();
+    }
+    Ok(views)
 }
 
 #[utoipa::path(
