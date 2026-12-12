@@ -9,6 +9,14 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (newest): T-0126 SELF-SERVICE — #323 **APPROVED @ de556a9** + merged by me (1d0dc90d, noreply id);
+  #321 **APPROVED @ dd23326d**, main merged in twice (1514d161; T-0116 conflict = keep both), no leftover 0025
+  migration, ci-gate green → merged 30e519d2; #324 (ux records) main merged in → merged f7b969d0. Cards T-0126 /
+  T-0126w still in review/ → orch moves. Sign-off delta check: `git patch-id` of
+  the contract diff since the sign-off == main's own diff → no contract change. Backlog q323-1 (employee sees
+  `investigation_notes` + PENDING violations). Review reviews/2026-12-12_claude-qa_PR323_PR321_T-0126.md,
+  branch review/T-0126-ess. Lesson: git on worktrees outside C:\dev\Datropix_HR works only via
+  `git -C <wt> <cmd>` without a path inside the wt as argument (use `git -C C:/dev/Datropix_HR diff A B`).
 - 2026-12-12 18:00 (latest): #328 orch records **APPROVE + merged b3cccf24** (noreply, --no-ff). **T-0115** UAT round-1
   pack (Arabic) in `ai-workspace/uat/` → card review/, PR from `task/T-0115-uat-pack` (worktree `-wt/qa-t0115`).
   Demo findings D1–D6 in `uat/05_*.md` (seed misses today/letters/self-service perms; no worker; no locked run; 2 users

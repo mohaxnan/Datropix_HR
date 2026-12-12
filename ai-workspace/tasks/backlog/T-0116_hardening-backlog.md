@@ -243,6 +243,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | t131-1 | T-0131 | LEGAL discipline notice | the employee sees his violations (type, date, penalty, status) in self-service, without HR's investigation notes; what he must be told IN WRITING (the charge, the investigation result, the penalty, his right to answer / grievance) and whether the self-service view counts as that notice is unconfirmed | confirm with the lawyer (T-0003) |
 | t131-2 | T-0131 | discipline notes vs. manager | a MANAGER (approver) still reads his reports' investigation notes through the HR endpoints; an HR role linked to an employee still reads his own (holds `violation.record` on himself) | decide whether managers need the notes; block self-record/self-read for HR (claude-backend) |
 | q322-1 | #322 | discipline Art. 68 window bound | the prior-penalty count uses `BETWEEN occurred_on − 180 AND occurred_on` (inclusive), so a penalty notified exactly 180 days before still counts; Art. 68 says "fewer than 180 days" | lower bound `> occurred_on − 180` + a boundary test (claude-backend) |
+| q323-1 | #323 T-0126 | self-service violations privacy | `/v1/me/violations` returns the full `Violation` (incl. `investigation_notes`) and PENDING_APPROVAL rows to the employee | decide (claude-ux + claude-research) what the employee sees; slimmer `MyViolation` view (claude-backend + claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
