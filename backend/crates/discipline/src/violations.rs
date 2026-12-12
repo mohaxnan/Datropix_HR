@@ -403,6 +403,7 @@ pub async fn preview(
         .await?;
     let employee =
         require_on_employee(&mut tx, caller, VIOLATION_RECORD, input.employee_id).await?;
+    forbid_own_record(&mut tx, caller, input.employee_id).await?;
     let today = module.today();
     let mut problems = Vec::new();
     let occurred_on = input.occurred_on.as_naive();
@@ -440,6 +441,7 @@ pub async fn record(
         .await?;
     let employee =
         require_on_employee(&mut tx, caller, VIOLATION_RECORD, input.employee_id).await?;
+    forbid_own_record(&mut tx, caller, input.employee_id).await?;
     let today = module.today();
     let mut problems = Vec::new();
     let occurred_on = input.occurred_on.as_naive();
@@ -563,6 +565,24 @@ async fn forbid_self_read(
     let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
     if own == Some(employee_id) {
         require_on_employee(tx, caller, VIOLATION_RECORD, employee_id).await?;
+    }
+    Ok(())
+}
+
+/// Nobody records a violation (or previews its penalty) on his own employee record, whatever his
+/// role, the company owner included (conflict of interest, card T-0136). Checked after the
+/// permission check, so an outsider learns nothing new. 400 `employee_id` / `OWN_VIOLATION_RECORD`.
+async fn forbid_own_record(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+) -> Result<(), AppError> {
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if own == Some(employee_id) {
+        return Err(AppError::validation(vec![field_error(
+            "employee_id",
+            crate::OWN_VIOLATION_RECORD,
+        )]));
     }
     Ok(())
 }

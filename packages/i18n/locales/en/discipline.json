@@ -133,6 +133,7 @@
       "beforeHire": "The date is before the employee's start date.",
       "beforeOccurred": "The discovery date is before the violation date.",
       "inactive": "The employee is not active.",
+      "ownRecord": "You can't record a violation on your own employee record. Ask another HR colleague.",
       "discoveredTooLate": "More than {{days}} days have passed since the violation was discovered, so no penalty may be imposed (Labour Law Art. 69). Correct the discovery date if it is wrong."
     }
   },

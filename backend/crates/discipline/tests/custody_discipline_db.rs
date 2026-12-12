@@ -1114,18 +1114,6 @@ async fn hr_never_reads_the_notes_on_his_own_violations() {
     assert_eq!(all.items.len(), 2);
     assert!(all.items.iter().all(|v| v.investigation_notes.is_some()));
 
-    // Recording on himself is not blocked (reported in T-0136, not changed here); the response
-    // hides the notes all the same.
-    let self_recorded = discipline::violations::record(
-        &w.discipline,
-        &hr2,
-        &meta(),
-        &violation(w.junior, "late_15_no_impact", day(2026, 12, 3)),
-    )
-    .await
-    .unwrap();
-    assert_eq!(self_recorded.investigation_notes, None);
-
     // Tenant isolation unchanged.
     let foreign = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
     let stranger = member_with_role(
@@ -1144,4 +1132,145 @@ async fn hr_never_reads_the_notes_on_his_own_violations() {
         .await
         .unwrap();
     assert!(theirs.items.is_empty());
+}
+
+fn detail_code(error: &kernel::AppError) -> Option<&str> {
+    error.details.first().map(|d| d.code.as_str())
+}
+
+async fn link(w: &World, employee: Uuid, membership: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, employee, membership)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// T-0136 (orch decision, conflict of interest): nobody records a violation on his own employee
+/// record, and nobody cancels the penalty request of a violation about himself — not through the
+/// discipline engine, not through the generic approvals engine the api's cancel endpoint uses, and
+/// not as the company owner. A colleague with `cancel_any` still cancels it, and an employee still
+/// cancels his own leave request through the same generic engine.
+#[tokio::test]
+async fn nobody_records_or_cancels_his_own_penalty() {
+    let w = world().await;
+    let (hr, hr2, owner) = (caller(&w.hr), caller(&w.hr2), caller(&w.owner));
+    // hr2 (HR administrator) is the junior employee.
+    link(&w, w.junior, w.hr2.membership_id).await;
+    // The engine exactly as the api's `/v1/approvals/*` routes build it.
+    let generic = Approvals::new(
+        w.db.app_user().clone(),
+        Arc::new(people::directory::PeopleDirectory),
+        w.discipline.approvals.clock.clone(),
+    )
+    .with_cancel_guard(discipline::cancel_guard());
+    let cancel = approvals::requests::CancelInput { comment: None };
+
+    // (a) Record (and preview) on himself: refused, nothing written.
+    let own = violation(w.junior, "absence_day", day(2026, 12, 2));
+    let error = discipline::violations::record(&w.discipline, &hr2, &meta(), &own)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(detail_code(&error), Some(discipline::OWN_VIOLATION_RECORD));
+    let error = discipline::violations::preview(
+        &w.discipline,
+        &hr2,
+        &PenaltyPreviewInput {
+            employee_id: w.junior,
+            violation_code: "absence_day".into(),
+            occurred_on: day(2026, 12, 2),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(detail_code(&error), Some(discipline::OWN_VIOLATION_RECORD));
+    let page = PageRequest::new(None, None).unwrap();
+    let none = discipline::violations::list(&w.discipline, &hr, Default::default(), &page)
+        .await
+        .unwrap();
+    assert!(none.items.is_empty());
+
+    // A colleague records it: fine.
+    let recorded = discipline::violations::record(&w.discipline, &hr, &meta(), &own)
+        .await
+        .unwrap();
+    let request_id = recorded.approval_request_id.unwrap();
+
+    // (b) hr2 (cancel_any, scope ALL) cancels the request about himself: refused on every engine.
+    for engine in [&w.discipline.approvals, &generic] {
+        let error = approvals::requests::cancel(engine, &hr2, &meta(), request_id, &cancel)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden);
+        assert_eq!(detail_code(&error), Some(discipline::OWN_VIOLATION_CANCEL));
+    }
+    // The company owner, once he is the employee concerned, is refused too (the link is read at
+    // cancel time, not at submit time).
+    link(&w, w.junior, w.owner.membership_id).await;
+    let error = approvals::requests::cancel(&generic, &owner, &meta(), request_id, &cancel)
+        .await
+        .unwrap_err();
+    assert_eq!(detail_code(&error), Some(discipline::OWN_VIOLATION_CANCEL));
+    let still = discipline::violations::get(&w.discipline, &hr, recorded.id)
+        .await
+        .unwrap();
+    assert_eq!(still.status, ViolationStatus::PendingApproval);
+
+    // Back to hr2; another HR user (not the subject) cancels it through the generic endpoint.
+    link(&w, w.junior, w.hr2.membership_id).await;
+    let cancelled = approvals::requests::cancel(&generic, &hr, &meta(), request_id, &cancel)
+        .await
+        .unwrap();
+    assert_eq!(cancelled.status, RequestStatus::Cancelled);
+
+    // The owner (not the subject any more) cancels another penalty request: fine.
+    let second = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.junior, "late_15_no_impact", day(2026, 12, 3)),
+    )
+    .await
+    .unwrap();
+    let cancelled = approvals::requests::cancel(
+        &generic,
+        &owner,
+        &meta(),
+        second.approval_request_id.unwrap(),
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert_eq!(cancelled.status, RequestStatus::Cancelled);
+
+    // hr2 still cancels his OWN leave request through the same generic engine.
+    let leave = leave::Leave::new(
+        w.db.app_user().clone(),
+        w.discipline.approvals.clock.clone(),
+    );
+    let request = leave::requests::submit(
+        &leave,
+        &hr2,
+        &meta(),
+        &leave::requests::LeaveRequestInput {
+            employee_id: None,
+            leave_type_code: "exam".into(),
+            start_date: day(2027, 2, 1),
+            end_date: day(2027, 2, 1),
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    let cancelled = approvals::requests::cancel(
+        &generic,
+        &hr2,
+        &meta(),
+        request.approval_request_id.unwrap(),
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert_eq!(cancelled.status, RequestStatus::Cancelled);
 }

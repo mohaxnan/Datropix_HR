@@ -491,7 +491,8 @@ pub async fn decide(
 }
 
 /// The requester cancels an IN_APPROVAL or RETURNED request; HR with
-/// `approvals.request.cancel_any` (scope covering the subject) cancels anyone's.
+/// `approvals.request.cancel_any` (scope covering the subject) cancels anyone's. The owning
+/// module's [`crate::CancelGuard`]s may still refuse (e.g. discipline: never one's own penalty).
 pub async fn cancel(
     engine: &Approvals,
     caller: &Caller<'_>,
@@ -513,6 +514,20 @@ pub async fn cancel(
         caller
             .require_for(&mut tx, REQUEST_CANCEL_ANY, &target)
             .await?;
+    }
+    if !engine.cancel_guards.is_empty() {
+        // The subject's membership as of now (an employee record may be linked after submit).
+        let live = engine
+            .org
+            .subject(&mut tx, request.subject_ref)
+            .await?
+            .and_then(|subject| subject.membership_id);
+        engine.check_cancel(&crate::CancelAttempt {
+            request_type_code: &request.type_code,
+            subject_ref: request.subject_ref,
+            subject_membership: live.or(request.subject_membership),
+            caller_membership: caller.principal.membership_id,
+        })?;
     }
     if !matches!(
         request.status,

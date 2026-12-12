@@ -563,8 +563,15 @@
   (`approvals.request.cancel_any` has no subject exclusion); approve/reject is blocked (subject excluded), no edit exists.
 - Lesson: a per-row redaction rule belongs in ONE function every response path calls; grep the struct's
   constructors (`load`, `fetch_page`) to find every path.
+- Extension (orch decision): self-record → 400 `OWN_VIOLATION_RECORD`; self-cancel → 403 `OWN_VIOLATION_CANCEL`
+  via the new generic `approvals::CancelGuard` hook (`Approvals::with_cancel_guard`), implemented in discipline,
+  wired in `bins/api/src/routes/approvals.rs::cancel_guards()`. A new module-specific cancel rule = one more
+  guard in that list (never a type-code check inside approvals).
 
 ## 8. Messages from orch
+- 2026-12-12 — extend T-0136 / PR #353: block self-record + self-cancel of one's own penalty on every path
+  (generic guard in approvals if none exists, leave/loans cancel unchanged), web codes AR+EN, DB tests, merge
+  main, one push, wait for green ci-gate, do not merge, report head SHA.
 - 2026-12-12 — T-0136 (decision t131-2): hide notes of the caller's own violations on all HR responses, nullable
   contract + web line, report self record/edit/approve/cancel, DB tests; one PR, push once, do not merge.
 - 2026-12-12 — fast-lane backend area sign-off on PR #339 (T-0132), verdict comment with head SHA, records in one

@@ -29,7 +29,11 @@ violation's employee is the caller's own employee; everything else unchanged.
 - backend/crates/discipline/src/violations.rs, backend/crates/discipline/tests/custody_discipline_db.rs
 - contracts/openapi.yaml (`Violation.investigation_notes` only), packages/api-client/src/schema.d.ts (same field)
 - web/src/modules/discipline/{ViolationsPages.tsx (detail notes section), discipline.test.tsx}
-- packages/i18n/locales/{ar,en}/discipline.json (`detail.notesHidden`)
+- packages/i18n/locales/{ar,en}/discipline.json (`detail.notesHidden`, `record.error.ownRecord`)
+- Extension: backend/crates/approvals/src/{lib.rs,requests.rs} (cancel guard hook only), backend/crates/discipline/src/lib.rs,
+  backend/bins/api/src/routes/approvals.rs (`engine` wiring), web/src/modules/approvals/RequestDialogs.tsx (CancelDialog),
+  web/src/modules/discipline/{disciplineModel.ts,disciplineModel.test.ts}, packages/i18n/locales/{ar,en}/approvals.json
+  (`detail.ownPenaltyCancel`)
 
 ## Decisions (claude-backend, recorded per Owner "speed" rule)
 1. **One function decides:** `discipline::violations::hide_own_notes(tx, caller, &mut [Violation])` resolves the
@@ -60,6 +64,32 @@ violation's employee is the caller's own employee; everything else unchanged.
   ends the violation as CANCELLED. → for claude-orch to decide (proposed: exclude the subject from `cancel_any`,
   and refuse `record` on one's own employee record).
 
+## Extension (orch decision 2026-12-12, Owner delegation — conflict of interest): BLOCK self-record + self-cancel
+Decision by claude-orch: (a) nobody records a violation on his own employee record; (b) nobody cancels the
+approval request of a violation about himself, on every path; other HR users and the owner still cancel; the owner
+is bound too when he is the employee concerned. Implemented (claude-backend defaults):
+6. **Record / preview:** `violations::forbid_own_record` after the permission check in `record` AND `preview` →
+   400 `VALIDATION_FAILED`, detail `employee_id` / `OWN_VIOLATION_RECORD` (preview too, so the dialog never shows
+   a penalty it cannot save). Own employee = `people::directory::employee_of_membership` (same as T-0131).
+7. **Cancel — generic hook in the engine:** the approvals engine had no hook, so the smallest generic one was
+   added: `approvals::CancelGuard` (trait, sync, sees `CancelAttempt` = type code, subject ref, subject
+   membership, caller membership; no PII) + `Approvals::with_cancel_guard`. `requests::cancel` runs every guard
+   after the permission check, before any write, for requester AND `cancel_any` callers. With no guard the
+   behaviour is byte-for-byte the old one (no extra query) → leave, loans, letters, payroll, EOS, attendance
+   unchanged.
+8. **The rule lives in discipline:** `discipline::OwnPenaltyCancelGuard` refuses only `discipline_penalty`
+   requests whose subject membership is the caller → 403 `FORBIDDEN`, detail `request_id` /
+   `OWN_VIOLATION_CANCEL`. The subject's membership is read LIVE through the org directory at cancel time (falls
+   back to the one stored at submit), so a link added after the violation was recorded is honoured.
+9. **Every path:** the only cancel service is `approvals::requests::cancel`; the only HTTP path is
+   `POST /v1/approvals/requests/{id}/cancel`, whose engine (`routes/approvals.rs::engine`) now folds
+   `cancel_guards()` = [discipline]; discipline's own engine carries it too. Unit test in the api pins the wiring.
+10. **Web:** discipline record dialog maps `OWN_VIOLATION_RECORD` to the employee field (`record.error.ownRecord`);
+   the approvals cancel dialog shows `detail.ownPenaltyCancel` on `OWN_VIOLATION_CANCEL` (AR + EN). The cancel
+   button is already shown only to the requester; for a penalty the requester is the recorder, who after (6)
+   can never be the subject → no extra hiding needed (the page has no "my employee id" to compare).
+11. No migration, no contract change (error details are free-form codes; no utoipa text changed).
+
 ## Acceptance criteria
 - [x] own violation: notes `null` on get, list by employee, company list, record response (test
       `hr_never_reads_the_notes_on_his_own_violations`).
@@ -67,6 +97,10 @@ violation's employee is the caller's own employee; everything else unchanged.
 - [x] HR user with no employee link sees all notes (same test + `discipline_end_to_end`).
 - [x] tenant isolation unchanged (same test: other tenant 404 / empty list).
 - [x] contract + client nullable; web detail line AR + EN with a test.
+- [x] own record / preview refused `OWN_VIOLATION_RECORD` (test `nobody_records_or_cancels_his_own_penalty`).
+- [x] own penalty cancel refused `OWN_VIOLATION_CANCEL` on the discipline engine and the api-shaped generic
+      engine, owner-as-subject too (same test); api unit test pins the guard in the generic engine.
+- [x] colleague HR and owner (not the subject) cancel; own leave request still cancellable (same test).
 - [ ] CI green (contract drift, clippy, DB tests, web).
 
 ## Evidence
@@ -77,3 +111,4 @@ violation's employee is the caller's own employee; everything else unchanged.
 
 ## Log
 - 2026-12-12 created + claimed by claude-backend (orch brief, decision t131-2); built; moved to review.
+- 2026-12-12 extended by orch decision (block self-record + self-cancel, decisions 6–11); merged main; back in review.

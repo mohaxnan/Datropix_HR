@@ -94,6 +94,8 @@ describe('validateViolation', () => {
     expect(validateViolation({ ...old, discovered_on: '2026-11-11' }, TODAY).errors.discovered_on).toBe('record.error.discoveredTooLate');
     expect(validateViolation({ ...old, discovered_on: '2026-11-12' }, TODAY).body).not.toBeNull();
     expect(SERVER_CODE.DISCOVERED_OVER_30_DAYS_AGO).toBe('record.error.discoveredTooLate');
+    // T-0136: nobody records a violation on his own employee record.
+    expect(SERVER_CODE.OWN_VIOLATION_RECORD).toBe('record.error.ownRecord');
   });
 
   it('previews only with employee, type and a past date', () => {

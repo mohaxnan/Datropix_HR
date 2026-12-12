@@ -101,6 +101,43 @@ pub fn approval_type() -> BuiltinType {
     }
 }
 
+/// Detail code (field `employee_id`): nobody records a violation on his own employee record
+/// (conflict of interest, card T-0136).
+pub const OWN_VIOLATION_RECORD: &str = "OWN_VIOLATION_RECORD";
+/// Detail code (field `request_id`): nobody cancels the penalty request of a violation about
+/// himself, whatever his role (card T-0136).
+pub const OWN_VIOLATION_CANCEL: &str = "OWN_VIOLATION_CANCEL";
+
+/// The discipline rule on cancelling a penalty request: the person the violation is about never
+/// cancels it, on any path (the generic `/v1/approvals/requests/{id}/cancel` included). Other
+/// request types are not touched — an employee still cancels his own leave or loan request.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OwnPenaltyCancelGuard;
+
+impl approvals::CancelGuard for OwnPenaltyCancelGuard {
+    fn check(&self, attempt: &approvals::CancelAttempt<'_>) -> Result<(), AppError> {
+        if attempt.request_type_code == APPROVAL_TYPE_CODE
+            && attempt.subject_membership == Some(attempt.caller_membership)
+        {
+            return Err(AppError {
+                code: kernel::ErrorCode::Forbidden,
+                message: "Nobody cancels the penalty request of a violation about himself."
+                    .to_owned(),
+                details: vec![kernel::FieldError {
+                    field: "request_id".to_owned(),
+                    code: OWN_VIOLATION_CANCEL.to_owned(),
+                }],
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The discipline cancel guard, for every approvals engine that can cancel requests.
+pub fn cancel_guard() -> Arc<dyn approvals::CancelGuard> {
+    Arc::new(OwnPenaltyCancelGuard)
+}
+
 /// The module: database, the approvals engine (with the people directory) and the clock.
 #[derive(Clone)]
 pub struct Discipline {
@@ -111,7 +148,8 @@ pub struct Discipline {
 impl Discipline {
     pub fn new(database: Database, clock: Arc<dyn Clock>) -> Self {
         Discipline {
-            approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock),
+            approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock)
+                .with_cancel_guard(cancel_guard()),
             database,
         }
     }
