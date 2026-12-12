@@ -191,7 +191,7 @@ pub async fn seed_roles(
     .map_err(query_failed("revoke payroll officer codes"))?;
     sqlx::query(
         "INSERT INTO role_permissions (tenant_id, role_id, permission_code) \
-         SELECT r.tenant_id, r.id, code FROM roles AS r, unnest($3::text[]) AS code \
+         SELECT r.tenant_id, r.id, g.permission_code FROM roles AS r, unnest($3::text[]) AS g(permission_code) \
          WHERE r.tenant_id = $1 AND r.code = $2 ON CONFLICT (tenant_id, role_id, permission_code) DO NOTHING",
     )
     .bind(tenant_id)
