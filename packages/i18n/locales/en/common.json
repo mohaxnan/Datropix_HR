@@ -20,7 +20,8 @@
       "group": "Requests",
       "mine": "My requests",
       "inbox": "Approvals",
-      "types": "Request types"
+      "types": "Request types",
+      "loans": "My loans"
     },
     "leave": {
       "group": "Leave",
@@ -39,7 +40,9 @@
     },
     "payroll": {
       "group": "Payroll",
-      "runs": "Payroll runs"
+      "runs": "Payroll runs",
+      "loans": "Loans",
+      "eos": "End of service"
     },
     "admin": {
       "group": "Company admin",

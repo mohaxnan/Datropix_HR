@@ -1,7 +1,9 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import { createApprovalsDb, createApprovalsHandlers } from './approvalsHandlers';
+import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
+import { createLoansDb, createLoansHandlers } from './loansHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers } from './payrollHandlers';
 import { createPeopleHandlers } from './peopleHandlers';
@@ -34,6 +36,7 @@ export function createMockApiClient(
 export function createDemoApiClient(baseUrl: string): ApiClient {
   const people = createPeopleDb();
   const approvals = createApprovalsDb();
+  const loans = createLoansDb({ people });
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
@@ -61,6 +64,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createTimeHandlers(createTimeDb({ employees: people.employees, approvals })),
     ...createTodayHandlers(),
     ...createPayrollHandlers(createPayrollDb({ people })),
+    ...createLoansHandlers(loans),
+    ...createEosHandlers(createEosDb({ loans })),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }

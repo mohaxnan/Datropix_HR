@@ -12,7 +12,9 @@
     "./time": "./src/time.ts",
     "./today": "./src/today.ts",
     "./admin": "./src/admin.ts",
-    "./payroll": "./src/payroll.ts"
+    "./payroll": "./src/payroll.ts",
+    "./eos": "./src/eos.ts",
+    "./loans": "./src/loans.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

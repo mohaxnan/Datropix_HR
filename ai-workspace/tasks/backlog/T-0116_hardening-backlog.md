@@ -109,11 +109,21 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b121-4 | T-0121 | payroll WPS layout | the file follows the SIF EDR/SCR layout; the exact columns differ per bank / Mudad | verify with the pilot's payroll bank spec, add a per-bank format setting (claude-backend + claude-research) |
 | b121-5 | T-0121 | payroll employee self-service | payslips are HR-only (`payroll.run.read`, scope ALL); employees cannot see their own payslip yet | `GET /v1/payroll/my-payslips` for APPROVED / LOCKED runs (claude-backend) |
 | b121-6 | T-0121 | payroll mid-month changes | a recurring component counts when valid on the last paid day; a contract change mid-month pays the whole month at the contract valid at month end | day-weighted proration across versions (claude-backend) |
+| w122-1 | T-0122w | web EOS / loans contract | built against the UNPUSHED T-0122 backend worktree (Rust structs + `routes/{eos,loans}.rs`): `eosApi.ts` / `loansApi.ts` use one typed cast, `eosTypes.ts` / `loanTypes.ts` mirror the structs | after T-0122 merges: types → `Schemas['…']`, drop the casts; re-check field names (claude-web, small) |
+| w122-2 | T-0122w | web EOS / loans | no real-browser RTL / A4 print check and no run against the real API | `demo-up` check once T-0122 merges (claude-web / claude-ux) |
+| w122-3 | T-0122 | EOS termination types | no type for Art. 87 "female employee ends the contract within 6 months of marriage / 3 months of childbirth" (full award); only FORCE_MAJEURE covers Art. 87 | add the type + default policy FULL after claude-research confirms (claude-backend) |
+| w122-4 | T-0122w | web EOS document | the printable settlement has no amount in Arabic words (تفقيط) and no PDF file (browser print only) | number-to-Arabic-words helper in `packages/i18n` (claude-web) |
+| w122-5 | T-0122w | web approvals | the approvals inbox / request page show no EOS or loan details (leave and time have their own detail sections) | `EosApprovalDetails` / `LoanApprovalDetails` like `LeaveApprovalDetails` (claude-web) |
+| w122-6 | T-0122w | web loans | no company loan policy (max amount, Art. 92 half-wage cap on the installment) — the backend has no policy, the form only checks the hard limits | policy as data + check on request (claude-backend, then web) |
+| w122-7 | T-0122w | web EOS rules | `GET/POST /v1/eos/rules` (rules as data, `needs_verification`) has no admin screen yet | `/admin/eos-rules` page (claude-web) |
+| w122-8 | T-0122w | web my loans | "my employee" read from `/v1/leave/me` (as w120-2) | shared `/v1/people/me` (with w120-2) |
 | b122-1 | T-0122 | eos service period | unpaid leave (Art. 116 > 20 days) is not deducted from the service days | subtract long unpaid leave via `leave::payroll` (claude-backend + claude-research) |
 | b122-2 | T-0122 | eos wage base | recurring payroll components (transport, …) can not be part of the wage base, only contract BASIC / HOUSING / OTHER | expose recurring components through a payroll read helper (claude-backend) |
 | b122-3 | T-0122 | loans held installments | an installment held by a run that is never locked stays held (not settled early / by EOS) | release holds of stale open runs, or settle them with a run recalculation (claude-backend) |
 | b122-4 | T-0122 | eos → people | confirming a settlement does not end the employment in people (end date / status) | an event `eos.settlement.confirmed` the people module reacts to (claude-backend) |
 | b122-5 | T-0122 | eos rules legal check | seeded Art. 84/85/111 defaults are flagged `needs_verification` | counsel review of the defaults + termination-type map (claude-research) |
+| q296-1 | #296 | web EOS document | acknowledgement text ("I received the amount above … no further claims") prints unchanged when net is NEGATIVE (employee owes) and is a full-waiver clause | net<0 variant + legal wording check (claude-research → claude-web) |
+| q296-2 | #296 | web EOS document | footer cites Art. 87 for every settlement, but only FORCE_MAJEURE maps to it (see w122-3) | cite only the article(s) actually applied (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
