@@ -1,4 +1,4 @@
--- 0023 — T-0125: end-of-service custody clearance + monthly / total deduction caps in payroll.
+-- 0024 — T-0125: end-of-service custody clearance + monthly / total deduction caps in payroll.
 --
 -- (1) eos_settlements: the un-returned custody of the employee must be resolved before a settlement is sent for
 --     confirmation — each item either charged to the employee as a settlement deduction with an HR-entered value

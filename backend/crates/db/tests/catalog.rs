@@ -40,7 +40,10 @@ const GLOBAL_TABLES: [&str; 10] = [
 /// tenants. Every other extra policy fails CI, because it would hand EVERY definer function a
 /// cross-tenant view of that table. Adding a pair needs an ADR-0002 amendment + claude-security review.
 /// `user_invites`: ADR-0002 A2.4 rule 3 (pre-auth invite lookup + accept, migration 0011).
-const DEFINER_READ_POLICIES: [(&str, &str); 3] = [
+const DEFINER_READ_POLICIES: [(&str, &str); 4] = [
+    // T-0123: the public letter check (`letters_verify`); app_definer holds a column grant on
+    // four columns only (hash, type, issue date, status).
+    ("public.hr_letters", "definer_read"),
     ("public.membership_roles", "definer_read"),
     ("public.user_invites", "definer_read"),
     ("public.user_memberships", "definer_read"),

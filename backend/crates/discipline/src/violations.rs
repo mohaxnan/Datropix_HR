@@ -612,7 +612,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         },
         daily_wage: Money::from_halalas(row.try_get("daily_wage")?),
         deduction_amount: Money::from_halalas(amount),
-        // A row deducted before migration 0023 took its whole amount at once.
+        // A row deducted before migration 0024 took its whole amount at once.
         deducted_amount: Money::from_halalas(if deducted_at.is_some() {
             amount
         } else {

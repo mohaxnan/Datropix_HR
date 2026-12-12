@@ -22,8 +22,10 @@ const NOBODY: &[&str] = &[];
 
 /// Endpoints with no permission code: no authentication (`/health`, `/openapi.json`), or the
 /// session endpoints that start / end a session (T-0093; tested in `tests/auth_api.rs`).
-const PUBLIC: [(&str, &str); 7] = [
+const PUBLIC: [(&str, &str); 8] = [
     ("GET", "/health"),
+    // T-0123: the public check of a printed letter (tested in crates/letters tests/letters_db.rs).
+    ("GET", "/v1/letters/verify/{code}"),
     ("GET", "/openapi.json"),
     ("POST", "/v1/auth/login"),
     ("POST", "/v1/auth/callback"),
@@ -54,6 +56,8 @@ struct Fixture {
     payroll: PayrollIds,
     /// T-0122: an ACTIVE loan of the fixture employee, two settlement drafts, a free employee.
     eos: EosIds,
+    /// T-0123: an ISSUED letter of the fixture employee (read, download, revoke).
+    letter: Uuid,
     /// T-0124: custody assets / an assignment and a recorded violation of the fixture employee.
     custody: CustodyIds,
 }
@@ -246,6 +250,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     cases.extend(time_cases(fixture));
     cases.extend(payroll_cases(fixture));
     cases.extend(eos_loans_cases(fixture));
+    cases.extend(letters_cases(fixture));
     cases.extend(custody_discipline_cases(fixture));
     cases.extend(today_cases(fixture));
     cases.extend(people_cases(fixture));
@@ -763,6 +768,100 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
 
 /// An ACTIVE loan of the fixture employee (written as the decision job would activate it), two
 /// settlement drafts (fixture employee + a second employee) and a third employee without one.
+/// T-0123: `/v1/letters/*`. The company list, the fixture employee's letter and its PDF need
+/// `letters.letter.read` covering him (HR: he is nobody's own and in no team); a request on his
+/// behalf `letters.letter.request_on_behalf` (HR); revoke `letters.letter.revoke` (owner,
+/// hr_admin); templates read HR, edit owner + hr_admin. Order: the PDF before the revoke.
+fn letters_cases(fixture: &Fixture) -> Vec<Case> {
+    let employee = fixture.employee_id;
+    let letter = fixture.letter;
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    vec![
+        case("GET", "/v1/letters", "/v1/letters".into(), None, HR),
+        case(
+            "POST",
+            "/v1/letters",
+            "/v1/letters".into(),
+            Some(json!({
+                "employee_id": employee, "letter_type": "EXPERIENCE", "language": "EN"
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/letters/{letter_id}",
+            format!("/v1/letters/{letter}"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/letters/{letter_id}/pdf",
+            format!("/v1/letters/{letter}/pdf"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/letters/{letter_id}/revoke",
+            format!("/v1/letters/{letter}/revoke"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/letters/templates",
+            "/v1/letters/templates".into(),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/letters/templates/{letter_type}/{language}",
+            "/v1/letters/templates/NOC/AR".into(),
+            Some(json!({
+                "title": "خطاب عدم ممانعة", "body": "لا تمانع {{company.name}}: {{letter.purpose}}",
+                "active": true
+            })),
+            ADMINS,
+        ),
+    ]
+}
+
+/// An ISSUED letter of the fixture employee, written the way the decision job does (the hash
+/// derives from the letter id: unique across the per-role tenants).
+async fn issued_letter(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Uuid {
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let t = *tenant.tenant_id.as_uuid();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO hr_letters (tenant_id, employee_id, letter_type, language) \
+         VALUES ($1, $2, 'SALARY_CERTIFICATE', 'AR') RETURNING id",
+    )
+    .bind(t)
+    .bind(employee_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE hr_letters SET status = 'ISSUED', decided_at = now(), issued_at = now(), issued_on = DATE '2026-12-12', \
+         pdf = '\\x255044462d'::bytea, pdf_sha256 = sha256('\\x255044462d'::bytea), \
+         verification_hash = sha256(convert_to(id::text, 'UTF8')) WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(t)
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
 async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: Uuid) -> EosIds {
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
     let t = *tenant.tenant_id.as_uuid();
@@ -1651,6 +1750,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     let time = time_ids(db, tenant, employee_id).await;
     let payroll = payroll_ids(db, tenant, legal_entity_id, employee_id).await;
     let eos = eos_ids(db, tenant, legal_entity_id, employee_id).await;
+    let letter = issued_letter(db, tenant, employee_id).await;
     let custody = custody_ids(db, tenant, employee_id).await;
     (
         tenant,
@@ -1668,6 +1768,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             today_alert,
             payroll,
             eos,
+            letter,
             custody,
         },
     )
@@ -1937,6 +2038,7 @@ fn the_matrix_lists_every_documented_operation() {
             to_cancel: Uuid::nil(),
             free_employee: Uuid::nil(),
         },
+        letter: Uuid::nil(),
         custody: CustodyIds {
             asset: Uuid::nil(),
             free_asset: Uuid::nil(),

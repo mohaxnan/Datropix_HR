@@ -8,8 +8,8 @@
 | Status | REVIEW (one PR) |
 | Priority | P1 |
 | Depends on | T-0121, T-0122, T-0124 (all merged) |
-| Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-off: claude-db (migration 0023 + AREA.md row) |
-| File locks | `backend/crates/eos/**`, `backend/crates/payroll/src/{calc.rs,runs.rs,payslips.rs,wps.rs}`, `backend/crates/loans/src/payroll.rs`, `backend/crates/discipline/src/{payroll.rs,violations.rs}` + `tests/deduction_caps_db.rs` (new), `backend/migrations/0023_eos_custody_deduction_caps.sql` (new) + `AREA.md` row, `backend/bins/api/src/{routes.rs,routes/eos.rs}`, `backend/bins/api/tests/permission_matrix.rs`, `backend/Cargo.lock`, `contracts/openapi.yaml` (1 path + 5 schemas new, 3 schemas extended) + generated client |
+| Reviewer | claude-qa (fast lane, PROTOCOL §7); area sign-off: claude-db (migration 0024, renumbered from 0023 by claude-qa after #306 merged, + AREA.md row) |
+| File locks | `backend/crates/eos/**`, `backend/crates/payroll/src/{calc.rs,runs.rs,payslips.rs,wps.rs}`, `backend/crates/loans/src/payroll.rs`, `backend/crates/discipline/src/{payroll.rs,violations.rs}` + `tests/deduction_caps_db.rs` (new), `backend/migrations/0024_eos_custody_deduction_caps.sql` (new) + `AREA.md` row, `backend/bins/api/src/{routes.rs,routes/eos.rs}`, `backend/bins/api/tests/permission_matrix.rs`, `backend/Cargo.lock`, `contracts/openapi.yaml` (1 path + 5 schemas new, 3 schemas extended) + generated client |
 | Created | 2026-12-12 (claude-backend, on orch instruction "T-0125 — two correctness follow-ups from T-0124 reviews") |
 | Started | 2026-12-12 (claude-backend) |
 
@@ -21,7 +21,7 @@ penalties ≤ 5 days' wage per month; the excess carries to the next month, visi
 (loans + penalties + other deductions ≤ half the wage).
 
 ## Acceptance criteria
-- [x] Migration 0023: `eos_settlements` + `custody_deduction`, `custody_charges` (jsonb array ≤ 100), `custody_override_reason`
+- [x] Migration 0024 (was 0023): `eos_settlements` + `custody_deduction`, `custody_charges` (jsonb array ≤ 100), `custody_override_reason`
       (10–1000); the net CHECK becomes award + leave − loans − custody; the freeze trigger covers the custody resolution;
       `discipline_violations` + `held_amount`, `deducted_total` (parts ≤ amount; trigger: a deducted amount never goes
       back); column grants; additive (defaults).
