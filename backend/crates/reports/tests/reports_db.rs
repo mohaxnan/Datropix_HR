@@ -315,11 +315,13 @@ fn filter_for(report: ReportCode, company: &Company) -> ReportFilter {
 }
 
 async fn export_count(db: &TestDb, tenant: &TenantContext) -> i64 {
+    // audit_events has FORCE RLS: read it inside a tenant transaction, like the application does.
+    let mut tx = db.app_user().begin_tenant(tenant).await.unwrap();
     sqlx::query_scalar(
         "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND action = 'reports.report.export'",
     )
     .bind(tenant.tenant_id.as_uuid())
-    .fetch_one(db.migrator())
+    .fetch_one(&mut *tx)
     .await
     .unwrap()
 }
@@ -479,12 +481,13 @@ async fn hr_gets_every_report_and_every_export_is_audited() {
         assert!(!text.contains("<f>"), "{report:?}");
     }
     assert_eq!(export_count(&db, &c.tenant).await, 8);
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
     let (actor, after): (Option<Uuid>, serde_json::Value) = sqlx::query_as(
-        "SELECT membership_id, after FROM audit_events WHERE tenant_id = $1 \
-         AND action = 'reports.report.export' AND after->>'report' = 'PAYROLL'",
+        "SELECT actor_membership_id, after_data FROM audit_events WHERE tenant_id = $1 \
+         AND action = 'reports.report.export' AND after_data->>'report' = 'PAYROLL'",
     )
     .bind(c.tenant.tenant_id.as_uuid())
-    .fetch_one(db.migrator())
+    .fetch_one(&mut *tx)
     .await
     .unwrap();
     assert_eq!(actor, Some(c.hr.membership_id));
