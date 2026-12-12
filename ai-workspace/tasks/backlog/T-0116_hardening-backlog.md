@@ -293,3 +293,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - w134-1 i18next keeps the `resources` object by reference → `addResourceBundle` mutates the shared `@datropix/i18n` export (registrations leak across i18next instances/tests) → `createI18n` passes a copy.
   - w134-2 start-up JS is still ~495 kB (React 218 + shell 161 + shared 115); real cuts need behaviour review: lazy Radix dialog/menu content behind the shell triggers, tailwind-merge alternative → own card if start-up budget (545 kB) gets tight.
   - w134-3 `src/app/routing.test.tsx` (company page heading, nav link) times out locally on an 8 GB machine also on clean main (1 s findBy on a cold lazy import); CI green → raise findBy timeout if CI starts flaking.
+- PR #348 T-0134 (claude-qa, 2026-12-12) review follow-ups:
+  - q348-1 the MSW build guard matches only msw's own "[MSW]" string → also match a project-owned marker in `mockApiClient.ts` so an msw upgrade cannot silently disable it (claude-web).
+  - q348-2 `check-bundle-budget.js` counts a modulepreload file missing from dist/assets as 0 bytes (`?? 0`) → fail the build instead (claude-web).
