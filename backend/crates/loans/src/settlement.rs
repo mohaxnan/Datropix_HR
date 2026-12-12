@@ -44,6 +44,26 @@ pub async fn outstanding_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Outs
     })
 }
 
+/// [`outstanding_of`] after locking the employee's ACTIVE loans and their SCHEDULED installments,
+/// so a concurrent payroll hold or early settlement cannot move the balance before this
+/// transaction ends (used by the eos approval re-check).
+pub async fn lock_outstanding_of(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<Outstanding, AppError> {
+    sqlx::query(
+        "SELECT i.id FROM loans l JOIN loan_installments i \
+              ON i.tenant_id = l.tenant_id AND i.loan_id = l.id AND i.status = 'SCHEDULED' \
+         WHERE l.tenant_id = $1 AND l.employee_id = $2 AND l.status = 'ACTIVE' FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("lock outstanding loans"))?;
+    outstanding_of(tx, employee_id).await
+}
+
 /// Settles the employee's free installments with settlement `eos_id`; returns the settled amount.
 pub async fn settle_for_eos(
     tx: &mut TenantTx,

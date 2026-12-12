@@ -95,9 +95,18 @@ seed: 3 loans + one draft EOS.
   `loans.status/decided_at` (not INSERT-granted) → now inserts PENDING then UPDATEs to ACTIVE like the decision job.
   (3) `eos_loans_db` "last day before hire" case used the senior (hired 2020) so it did not fail → uses the junior
   (hired 2025-06-01). Result: see the PR's ci-gate.
+- QA B1 fix (2026-12-12, fast lane, no re-review): `eos/src/decision.rs` re-reads the free loan balance at approval
+  (`loans::settlement::lock_outstanding_of` locks the ACTIVE loans' SCHEDULED installments first). If it differs from
+  the frozen `loan_deduction` → settlement back to DRAFT with warning `LOANS_CHANGED`, no loan touched; HR
+  recalculates and re-sends. Extra guard: if `settle_for_eos` settles another amount than the frozen one, the job
+  fails with retry (tx rolled back) → the retry sends it to DRAFT. Test `approval_rechecks_the_loan_balance`
+  covers both cases (payroll run holds an installment meanwhile; a new advance becomes ACTIVE meanwhile).
+  fmt + clippy (eos, loans, all targets) clean; DB test runs in CI.
 
 ## Follow-ups (hardening backlog, one line each)
 - Unpaid leave > 20 days not deducted from service; recurring payroll components not in the wage base.
 - An installment held by a run that is never locked stays held (no release job).
 - EOS does not end the employment in people (manual step); the final month's salary is the payroll run's job.
 - `architecture/module-boundaries.md` module list does not name `loans` / `eos` yet (orch doc).
+- B1 re-check compares the free TOTAL only: a swap of equal amounts (one installment held, another loan of the same
+  amount approved) between submit and approval is not detected — the settled amount still equals the deduction.

@@ -747,3 +747,178 @@ async fn loans_payroll_and_end_of_service_end_to_end() {
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
 }
+
+/// QA B1 (PR #295): the loan deduction is frozen at submit; if the free loan balance moves while
+/// the settlement waits for approval, the approval must NOT confirm (no double deduction, no loan
+/// closed unpaid) — the settlement goes back to DRAFT with `LOANS_CHANGED` and no loan is touched.
+#[tokio::test]
+async fn approval_rechecks_the_loan_balance() {
+    let w = world().await;
+    let (hr, staff) = (caller(&w.hr), caller(&w.staff));
+    let engine = &w.loans.approvals;
+    let loans_changed = eos::decision::LOANS_CHANGED.to_owned();
+
+    // --- case 1: a payroll run takes an installment while the settlement is pending -------------
+    let loan = loans::loans::request(
+        &w.loans,
+        &staff,
+        &meta(),
+        &loan_input(None, LoanKind::Loan, 1_200_000, 3),
+    )
+    .await
+    .unwrap();
+    decide_all(
+        engine,
+        &w,
+        loan.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.hr, &w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let senior_input = SettlementInput {
+        employee_id: w.senior,
+        termination_type: TerminationType::ContractEnd,
+        last_working_day: CivilDate::from_naive(date(2026, 12, 31)),
+        note: None,
+    };
+    let draft = eos::settlements::create(&w.eos, &hr, &meta(), &senior_input)
+        .await
+        .unwrap();
+    assert_eq!(draft.loan_deduction.halalas(), 1_200_000);
+    let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    let run = payroll::runs::create(
+        &w.payroll,
+        &hr,
+        &meta(),
+        &PayrollRunInput {
+            legal_entity_id: w.entity,
+            month: "2026-12".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        payslip_line(&w, run.id, w.senior, "LOAN_INSTALLMENT").await,
+        Some(400_000)
+    );
+    decide_all(
+        &w.eos.approvals,
+        &w,
+        pending.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let back = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(back.status, SettlementStatus::Draft);
+    assert!(back.confirmed_at.is_none());
+    assert!(back.warnings.contains(&loans_changed));
+    let untouched = loans::loans::get(&w.loans, &hr, loan.id).await.unwrap();
+    assert_eq!(untouched.status, LoanStatus::Active);
+    assert!(
+        untouched
+            .installments
+            .iter()
+            .all(|i| i.status == InstallmentStatus::Scheduled)
+    );
+    // Recalculated: only the two installments no run holds; then confirmed.
+    let draft =
+        eos::settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &RecalculateInput::default())
+            .await
+            .unwrap();
+    assert_eq!(draft.loan_deduction.halalas(), 800_000);
+    assert!(!draft.warnings.contains(&loans_changed));
+    let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    decide_all(
+        &w.eos.approvals,
+        &w,
+        pending.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let confirmed = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(confirmed.status, SettlementStatus::Confirmed);
+    let loan = loans::loans::get(&w.loans, &hr, loan.id).await.unwrap();
+    assert_eq!(loan.installments[0].status, InstallmentStatus::Scheduled);
+    assert_eq!(loan.installments[0].payroll_run_id, Some(run.id));
+    assert_eq!(loan.installments[1].status, InstallmentStatus::Settled);
+    assert_eq!(loan.installments[2].status, InstallmentStatus::Settled);
+
+    // --- case 2: a new loan becomes ACTIVE while the settlement is pending ----------------------
+    let junior_input = SettlementInput {
+        employee_id: w.junior,
+        termination_type: TerminationType::ContractEnd,
+        last_working_day: CivilDate::from_naive(date(2026, 12, 31)),
+        note: None,
+    };
+    let draft = eos::settlements::create(&w.eos, &hr, &meta(), &junior_input)
+        .await
+        .unwrap();
+    assert_eq!(draft.loan_deduction.halalas(), 0);
+    let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    let mut advance = loan_input(Some(w.junior), LoanKind::Advance, 300_000, 1);
+    advance.first_month = "2027-01".to_owned();
+    let advance = loans::loans::request(&w.loans, &hr, &meta(), &advance)
+        .await
+        .unwrap();
+    decide_all(
+        engine,
+        &w,
+        advance.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    decide_all(
+        &w.eos.approvals,
+        &w,
+        pending.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let back = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(back.status, SettlementStatus::Draft);
+    assert!(back.warnings.contains(&loans_changed));
+    let open = loans::loans::get(&w.loans, &hr, advance.id).await.unwrap();
+    assert_eq!(open.status, LoanStatus::Active);
+    assert_eq!(open.outstanding.halalas(), 300_000);
+    // Recalculated with the new advance; confirmed → the advance is settled by EOS.
+    let draft =
+        eos::settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &RecalculateInput::default())
+            .await
+            .unwrap();
+    assert_eq!(draft.loan_deduction.halalas(), 300_000);
+    let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    decide_all(
+        &w.eos.approvals,
+        &w,
+        pending.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let confirmed = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(confirmed.status, SettlementStatus::Confirmed);
+    let advance = loans::loans::get(&w.loans, &hr, advance.id).await.unwrap();
+    assert_eq!(advance.status, LoanStatus::Completed);
+    assert_eq!(advance.completed_via, Some(CompletedVia::Eos));
+}

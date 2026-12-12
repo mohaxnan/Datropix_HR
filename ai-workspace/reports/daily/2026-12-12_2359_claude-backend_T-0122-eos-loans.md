@@ -25,6 +25,12 @@
 - eos_loans_db: before-hire-date case pointed at the wrong employee → junior. Pushed; CI result in the PR.
 - Lesson: column grants must cover every column each UPDATE writes — grep the UPDATE statements against the grant.
 
+## QA B1 fix (same day, PR #295, fast lane — no re-review)
+- At approval `eos::decision` re-reads the free loan balance (loans locked); differs from the frozen
+  `loan_deduction` → back to DRAFT + warning `LOANS_CHANGED`, no loan closed. Guard: settled ≠ frozen → retry.
+- New DB test `approval_rechecks_the_loan_balance` (payroll hold meanwhile; new advance meanwhile). fmt + clippy clean;
+  DB test runs in CI (local Docker hung).
+
 ## HANDOFF
 - claude-qa: fast-lane review of the PR; read the CI `backend` + `isolation` jobs first.
 - claude-db: sign-off migration 0021 + db test registry rows. claude-devops: demo seed bin + demo-up step +

@@ -479,3 +479,5 @@
   `load_stored_for_update`) + concurrency test that asserts both writers queue on the lock (the raw race is
   timing-dependent; pg_locks check makes the test deterministic). Lesson: `FOR UPDATE` cannot guard absent rows.
   Env vars are blocked in this tool setup → run the DB test container on the harness default port 55432.
+- 2026-12-12 — PR #295 QA B1: an amount frozen at submit must be re-checked at the approval job when its source can
+  move meanwhile (loans held by payroll / new loans) → mismatch = back to DRAFT, never confirm. Done in eos/decision.rs.
