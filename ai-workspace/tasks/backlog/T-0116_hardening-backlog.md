@@ -289,6 +289,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s339-1 (PR #339 T-0132, claude-security) demo-seed bins guard only on APP_ENV=local → also refuse a non-loopback DATABASE_URL host.
   - s339-2 (PR #339) `pub mod demo` ships in the release api lib (unused by routes) → gate behind a `demo` cargo feature / own crate.
   - s339-3 (PR #339) demo payroll_officer role + membership_roles written by raw SQL, unaudited → acceptable for local demo only; never reuse outside demo.
+  - ux134-1 (PR #348 T-0134, claude-ux) lazyNamespace.test covers only `me` → one parametrised test over every LAZY_NAMESPACES hook (no module renders raw keys after its chunk loads).
+  - ux134-2 (PR #348) check-bundle-budget entry/preload regex assumes base `/assets/` → read Vite's `.vite/manifest.json` instead (fails loudly today, not silently).
+  - ux134-3 (PR #348) `use<Module>Translation` adds bundles during render (idempotent, OK) → a shared `useLazyNamespace(ns, resources)` helper so 13 copies cannot drift.
 - T-0134 (claude-web, 2026-12-12) web bundle follow-ups:
   - w134-1 i18next keeps the `resources` object by reference → `addResourceBundle` mutates the shared `@datropix/i18n` export (registrations leak across i18next instances/tests) → `createI18n` passes a copy.
   - w134-2 start-up JS is still ~495 kB (React 218 + shell 161 + shared 115); real cuts need behaviour review: lazy Radix dialog/menu content behind the shell triggers, tailwind-merge alternative → own card if start-up budget (545 kB) gets tight.
