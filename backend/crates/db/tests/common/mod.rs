@@ -245,6 +245,20 @@ pub const TENANT_TABLES: [TenantTable; 56] = [
                  INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
                  SELECT s.tenant_id, s.id, e.id, DATE '2026-01-01' FROM s, employees e LIMIT 1",
     },
+    // T-0144: a pattern period (its shift in the same statement) and a special case.
+    TenantTable {
+        name: "time_shift_periods",
+        insert: "WITH s AS (INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+                 VALUES ($1, 'FXP_' || upper(left(md5($2::text), 12)), 'وردية', 'Fixture shift', TIME '08:00', \
+                 TIME '17:00', '{1}') RETURNING tenant_id, id) \
+                 INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
+                 SELECT s.tenant_id, s.id, 1, 1, TIME '08:00', TIME '17:00', false FROM s",
+    },
+    TenantTable {
+        name: "time_employee_rules",
+        insert: "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, effective_from, \
+                 reason_code) SELECT $1, id, true, false, DATE '2030-01-01', 'SENIOR' FROM employees LIMIT 1",
+    },
     TenantTable {
         name: "time_shifts",
         insert: "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \

@@ -38,7 +38,10 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 8] = [
+const SELF_LINKED: [(&str, &str); 9] = [
+    // T-0144: the caller's own schedule (404 when not linked); tested with a linked employee in
+    // crates/attendance tests/roster_db.rs.
+    ("GET", "/v1/me/schedule"),
     ("GET", "/v1/me/payslips/{run_id}"),
     ("GET", "/v1/me/payslips/{run_id}/pdf"),
     // T-0142: one's OWN violation case (404 for anyone else's); tested with linked employees in
@@ -280,6 +283,12 @@ struct TimeIds {
     shift: Uuid,
     assignment: Uuid,
     correction: Uuid,
+    /// T-0144: an unused pattern (deactivate / activate), a DRAFT change, a future PUBLISHED
+    /// assignment (unpublish) and a special case.
+    spare_pattern: Uuid,
+    draft: Uuid,
+    future: Uuid,
+    rule: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -466,7 +475,7 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         }
         body
     };
-    vec![
+    let mut cases = vec![
         case(
             "GET",
             "/v1/time/shifts",
@@ -571,6 +580,175 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/time/corrections/{correction}"),
             None,
             HR,
+        ),
+    ];
+    cases.extend(roster_cases(fixture));
+    cases
+}
+
+/// T-0144: patterns (read: everyone; manage: `time.shift.manage`), roster (read: HR + manager at
+/// TEAM; draft / publish: HR), special cases (read: everyone filtered; manage: hr_admin). Future
+/// dates (2030) so no past-day rule applies.
+fn roster_cases(fixture: &Fixture) -> Vec<Case> {
+    let employee = fixture.employee_id;
+    let TimeIds {
+        spare_pattern,
+        draft,
+        future,
+        rule,
+        ..
+    } = fixture.time;
+    const ROSTER_READERS: &[&str] = &["owner", "hr_admin", "hr_officer", "manager"];
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    let pattern = json!({
+        "name_ar": "نمط", "name_en": "Pattern", "kind": "FIXED",
+        "periods": [
+            {"weekday": 7, "start_time": "09:00", "end_time": "13:00"},
+            {"weekday": 7, "start_time": "17:00", "end_time": "22:00"}
+        ]
+    });
+    let scope = json!({"from": "2030-03-01", "to": "2030-03-07"});
+    vec![
+        case(
+            "GET",
+            "/v1/time/patterns",
+            "/v1/time/patterns".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/time/patterns",
+            "/v1/time/patterns".into(),
+            Some(pattern.clone()),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/time/patterns/{pattern_id}",
+            format!("/v1/time/patterns/{spare_pattern}"),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "PUT",
+            "/v1/time/patterns/{pattern_id}",
+            format!("/v1/time/patterns/{spare_pattern}"),
+            Some(pattern),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/time/patterns/{pattern_id}/deactivate",
+            format!("/v1/time/patterns/{spare_pattern}/deactivate"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/time/patterns/{pattern_id}/activate",
+            format!("/v1/time/patterns/{spare_pattern}/activate"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/time/roster",
+            "/v1/time/roster?from=2030-03-01&to=2030-03-07".into(),
+            None,
+            ROSTER_READERS,
+        ),
+        case(
+            "GET",
+            "/v1/time/roster/export",
+            "/v1/time/roster/export?from=2030-03-01&to=2030-03-07".into(),
+            None,
+            ROSTER_READERS,
+        ),
+        case(
+            "POST",
+            "/v1/time/roster/changes",
+            "/v1/time/roster/changes".into(),
+            Some(json!({
+                "employee_ids": [employee], "kind": "TEMPORARY", "rest_day": true,
+                "from": "2030-01-05", "to": "2030-01-06"
+            })),
+            HR,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/roster/changes/{assignment_id}",
+            format!("/v1/time/roster/changes/{draft}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/roster/discard",
+            "/v1/time/roster/discard".into(),
+            Some(scope.clone()),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/roster/publish/preview",
+            "/v1/time/roster/publish/preview".into(),
+            Some(scope.clone()),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/roster/publish",
+            "/v1/time/roster/publish".into(),
+            Some(scope),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/roster/unpublish",
+            "/v1/time/roster/unpublish".into(),
+            Some(json!({"assignment_ids": [future]})),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/employee-rules",
+            "/v1/time/employee-rules".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/time/employee-rules",
+            "/v1/time/employee-rules".into(),
+            Some(json!({
+                "employee_id": employee, "punch_exempt": false, "ramadan_reduced": true,
+                "effective_from": "2030-07-01", "reason_code": "ARRANGEMENT"
+            })),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/time/employee-rules/{rule_id}",
+            format!("/v1/time/employee-rules/{rule}"),
+            Some(json!({
+                "punch_exempt": true, "ramadan_reduced": false, "effective_from": "2030-06-02",
+                "reason_code": "FIELD"
+            })),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/employee-rules/{rule_id}",
+            format!("/v1/time/employee-rules/{rule}"),
+            None,
+            ADMINS,
         ),
     ]
 }
@@ -2042,10 +2220,84 @@ async fn time_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Time
     )
     .await
     .unwrap();
+    let date = |y, m, d| kernel::CivilDate::from_ymd(y, m, d).unwrap();
+    let spare = attendance::shifts::create(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::shifts::ShiftInput {
+            code: "MATRIX_SPARE".into(),
+            name_ar: "وردية".into(),
+            name_en: "Spare shift".into(),
+            start_time: "09:00".into(),
+            end_time: "18:00".into(),
+            grace_minutes: 10,
+            work_days: vec![7, 1, 2, 3, 4],
+            is_default: false,
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    let draft = attendance::roster::create_changes(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::roster::RosterChangeInput {
+            employee_ids: Some(vec![employee_id]),
+            org_unit_id: None,
+            kind: attendance::book::AssignmentKind::Temporary,
+            shift_id: Some(shift.id),
+            custom_periods: None,
+            rest_day: None,
+            from: date(2030, 2, 1),
+            to: Some(date(2030, 2, 2)),
+            weekdays: None,
+            note: None,
+            replace_overlaps: None,
+            change_reason: None,
+        },
+    )
+    .await
+    .unwrap();
+    let future = attendance::shifts::create_assignment(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::shifts::ShiftAssignmentInput {
+            shift_id: shift.id,
+            employee_id: Some(employee_id),
+            org_unit_id: None,
+            effective_from: date(2030, 5, 1),
+            effective_to: None,
+        },
+    )
+    .await
+    .unwrap();
+    let rule = attendance::rules::create(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::rules::EmployeeRuleInput {
+            employee_id,
+            punch_exempt: true,
+            ramadan_reduced: false,
+            effective_from: date(2030, 6, 1),
+            effective_to: None,
+            reason_code: attendance::rules::RuleReason::Senior,
+            reason_text: None,
+        },
+    )
+    .await
+    .unwrap();
     TimeIds {
         shift: shift.id,
         assignment: assignment.id,
         correction: correction.id,
+        spare_pattern: spare.id,
+        draft: draft.items[0].id,
+        future: future.id,
+        rule: rule.id,
     }
 }
 
@@ -2226,6 +2478,10 @@ fn the_matrix_lists_every_documented_operation() {
             shift: Uuid::nil(),
             assignment: Uuid::nil(),
             correction: Uuid::nil(),
+            spare_pattern: Uuid::nil(),
+            draft: Uuid::nil(),
+            future: Uuid::nil(),
+            rule: Uuid::nil(),
         },
         payroll: PayrollIds {
             draft: Uuid::nil(),

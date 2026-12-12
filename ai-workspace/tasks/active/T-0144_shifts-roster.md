@@ -36,6 +36,23 @@ roster that is drafted then published; marks exempt and Ramadan-reduced employee
 - [ ] Backfill keeps today's results identical; isolation tests for the new tables
 - [ ] Contract first; publish / past change / special cases audited
 
+## Decisions taken by claude-backend (part A, Owner "speed" rule: sensible defaults, recorded here)
+| # | Decision | Why |
+|---|----------|-----|
+| B1 | New paths `/v1/time/patterns[/{id}[/deactivate|/activate]]` instead of extending `/v1/time/shifts`; the T-0120 `/shifts` and `/shift-assignments` shapes stay unchanged (legacy list = PUBLISHED rows with a pattern) | the current web compiles against them; claude-web moves to `/patterns` in part B, legacy ops retire then |
+| B2 | No new `DayStatus` value: an exempt day and an OPEN-weekly day without punches are `NOT_SCHEDULED` (+ `exempt: true`); new day / totals fields (`short_minutes`, `overtime_minutes`, `unapproved_overtime_minutes`, `over_cap_minutes`, `exempt`, `exempt_days`) are optional in the contract, always sent | adding enum values / required fields breaks the web build (exhaustive maps, mocks); payroll reads the same `report::compute` as the screen, so absence/late numbers never diverge |
+| B3 | DB column defaults keep the T-0120 rule (grace for both sides via trigger, 4 h / 8 h window, no cut-off); the API writes the spec defaults (15 / 0 / 60 / 240 / 240) explicitly for new patterns | raw-SQL seeds and fixtures of other crates keep their results; new patterns follow spec 07 |
+| B4 | A FIXED day with several periods splits its punches at the middle of each gap; a missed period on a present day = `short_minutes`, never minutes counted twice; a first punch later than `check_in_closes_after` = the period is missed | spec §2.3 "later = absent for that period unless corrected" |
+| B5 | OPEN required minutes per pattern (not per period row); `open_latest` is shown, not enforced; WEEKLY short is judged only on whole Sunday-weeks inside the computed range | keeps the period table FIXED-only; a cut week cannot be judged fairly |
+| B6 | Pattern versions: an edit from date D freezes the old values in a hidden copy (`version_of`, `version_until = D-1`); deactivation from tomorrow (`deactivated_on`); default history `default_from` / `default_until`. Legacy `PUT /shifts` also versions its times from tomorrow | D4 — past days and locked months never change silently |
+| B7 | `work.ramadan_ranges` = string list `YYYY-MM-DD/YYYY-MM-DD` (≤ 20, ≤ 40 days each, no overlap); `time.notify_on_publish` boolean default true (group WORK_DAYS) | no new setting value type |
+| B8 | Precedence among temporaries: the most recently published wins (`replace_overlaps` deletes overlapping DRAFT temporaries; published ones are overridden by date, not deleted) | a draft never changes anything until published |
+| B9 | Rest day = TEMPORARY assignment with `rest_day = true` (shift_id NULL); custom times = hidden ad-hoc pattern (needs `time.shift.manage`) | spec §3 cell menu "جعله يوم راحة" |
+| B10 | Org-unit roster changes need a company-wide grant; unit drafts are published / discarded only by company-wide holders | a unit change touches people outside a TEAM / SELF reach |
+| B11 | Special cases (create / edit / delete) that touch a day before today need `time.roster.change_past` and no locked payroll month; reason text never audited | same D4 rule as the roster |
+| B12 | Notification `SCHEDULE_PUBLISHED`, entity `SCHEDULE` (= publish batch id), `due_date` = first changed date, one per employee per batch | ids and dates only |
+| B13 | Locked payroll months come in through the port `attendance::PayrollLocks`, implemented by `payroll::time_locks::LockedMonths` and wired in the api | `time` may not depend on `payroll` (payroll depends on time) |
+
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
 

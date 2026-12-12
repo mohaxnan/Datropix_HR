@@ -47,10 +47,12 @@ pub enum NotificationKind {
     ObjectionDecided,
     /// An objection passed its answer deadline `due_date` unanswered (daily scan, T-0142).
     ObjectionUnanswered,
+    /// Your schedule changed: a roster was published (T-0144; `due_date` = the first changed date).
+    SchedulePublished,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 17] = [
+    pub const ALL: [NotificationKind; 18] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -68,6 +70,7 @@ impl NotificationKind {
         NotificationKind::ObjectionSubmitted,
         NotificationKind::ObjectionDecided,
         NotificationKind::ObjectionUnanswered,
+        NotificationKind::SchedulePublished,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -89,6 +92,7 @@ impl NotificationKind {
             NotificationKind::ObjectionSubmitted => "OBJECTION_SUBMITTED",
             NotificationKind::ObjectionDecided => "OBJECTION_DECIDED",
             NotificationKind::ObjectionUnanswered => "OBJECTION_UNANSWERED",
+            NotificationKind::SchedulePublished => "SCHEDULE_PUBLISHED",
         }
     }
 
@@ -111,10 +115,12 @@ pub enum EntityType {
     Employee,
     IdentityDocument,
     Contract,
+    /// A roster publish batch (T-0144).
+    Schedule,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 8] = [
+    pub const ALL: [EntityType; 9] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -123,6 +129,7 @@ impl EntityType {
         EntityType::Employee,
         EntityType::IdentityDocument,
         EntityType::Contract,
+        EntityType::Schedule,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -135,6 +142,7 @@ impl EntityType {
             EntityType::Employee => "EMPLOYEE",
             EntityType::IdentityDocument => "IDENTITY_DOCUMENT",
             EntityType::Contract => "CONTRACT",
+            EntityType::Schedule => "SCHEDULE",
         }
     }
 

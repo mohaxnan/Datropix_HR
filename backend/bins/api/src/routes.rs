@@ -194,6 +194,26 @@ pub fn documented() -> OpenApiRouter<AppState> {
             time::submit_attendance_correction
         ))
         .routes(routes!(time::get_attendance_correction))
+        .routes(routes!(time::list_work_patterns, time::create_work_pattern))
+        .routes(routes!(time::get_work_pattern, time::update_work_pattern))
+        .routes(routes!(time::deactivate_work_pattern))
+        .routes(routes!(time::activate_work_pattern))
+        .routes(routes!(time::get_roster))
+        .routes(routes!(time::export_roster))
+        .routes(routes!(time::create_roster_changes))
+        .routes(routes!(time::delete_roster_change))
+        .routes(routes!(time::discard_roster_drafts))
+        .routes(routes!(time::preview_roster_publish))
+        .routes(routes!(time::publish_roster))
+        .routes(routes!(time::unpublish_roster))
+        .routes(routes!(
+            time::list_employee_rules,
+            time::create_employee_rule
+        ))
+        .routes(routes!(
+            time::update_employee_rule,
+            time::delete_employee_rule
+        ))
         .routes(routes!(
             payroll::get_employee_pay,
             payroll::create_pay_component
@@ -288,6 +308,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
             alerts::get_alert_settings,
             alerts::update_alert_settings
         ))
+        .routes(routes!(me::get_my_schedule))
         .routes(routes!(me::get_my_summary))
         .routes(routes!(me::list_my_payslips))
         .routes(routes!(me::get_my_payslip))

@@ -1,14 +1,31 @@
-//! The pure attendance arithmetic (no I/O, unit-tested). Card T-0120 decisions:
-//! - Times of day are local Saudi time, UTC+03:00 all year (no daylight saving) — D2;
-//! - a day's punches are those inside its WINDOW: 4 hours before the shift start to 8 hours after
-//!   its end (at most 20 hours after the start, so two days never share a punch); a day without a
-//!   shift uses the local calendar day;
-//! - check-in = the first IN punch, check-out = the last OUT punch after it; a device that labels
-//!   every punch the same way still gives first / last when the day has two or more punches;
-//! - late = minutes after the shift start, counted IN FULL once beyond the grace (within the grace:
-//!   0); early leave the same against the shift end — D4;
-//! - status, first match wins: NOT_EMPLOYED, HOLIDAY, ON_LEAVE, NOT_SCHEDULED (no shift), WEEKEND
-//!   (not a work day of the shift), ABSENT (no punch), PRESENT.
+//! The pure attendance arithmetic (no I/O, unit-tested). Card T-0120 decisions, extended by T-0144:
+//! - Times of day are local Saudi time, UTC+03:00 all year (no daylight saving) — T-0120 D2;
+//! - a day's punches are those inside its WINDOW: `check_in_opens_before` before the first period
+//!   start to `check_out_closes_after` after the last period end (never more than 20 hours after the
+//!   first start, so two days never share a punch). An OPEN day uses 24 hours from its earliest time
+//!   (default midnight); a day without a schedule uses the local calendar day;
+//! - a FIXED day with several periods splits its window at the middle of each gap between periods,
+//!   so every punch belongs to exactly one period (several periods never count a minute twice);
+//! - per period: check-in = the first IN punch, check-out = the last OUT punch after it; a device
+//!   that labels every punch the same way still gives first / last when the period has two or more;
+//!   a first punch later than `check_in_closes_after` after the start is no check-in (the period is
+//!   missed unless corrected; NULL = no cut-off, the T-0120 rule);
+//! - late = minutes after the period start: beyond the late grace counted IN FULL (PERIOD_START,
+//!   the T-0120 rule) or only beyond it (AFTER_GRACE); early leave = minutes before the period end
+//!   beyond the early-leave grace, in full — T-0120 D4, T-0144 D3;
+//! - unpaid breaks are not work time (R-WH-06); a period without a check-out is INCOMPLETE
+//!   (missing punch, no worked minutes) or counted UNTIL_END;
+//! - OPEN: no lateness; DAILY = missing minutes against the required hours (`short_minutes`);
+//!   WEEKLY = judged per week by the report (a day without punches is not an absence);
+//! - overtime (minutes only; pay is payroll's, T-0149/T-0150): after the last period end (AFTER_END)
+//!   or beyond the required / scheduled minutes (AFTER_TARGET), at least `ot_min_minutes`; every
+//!   worked minute on a rest day or public holiday (R-OT-04). With `ot_needs_assignment` the minutes
+//!   are UNAPPROVED (HR review, never paid automatically, R-OT-06);
+//! - status, first match wins: NOT_EMPLOYED, HOLIDAY, ON_LEAVE, NOT_SCHEDULED (no schedule, punch
+//!   exempt, or an OPEN-weekly day without punches), WEEKEND (not a work day / rest day), ABSENT (no
+//!   punch in any period), PRESENT.
+
+use std::collections::BTreeMap;
 
 use chrono::{
     DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveTime, Offset, TimeZone, Utc,
@@ -17,12 +34,14 @@ use serde::{Deserialize, Serialize};
 
 /// Saudi Arabia: UTC+03:00, no daylight saving.
 pub const SAUDI_OFFSET_SECONDS: i32 = 3 * 3600;
-/// Punches up to this long before the shift start belong to the day.
+/// T-0120: punches up to this long before the shift start belong to the day.
 pub const WINDOW_BEFORE_HOURS: i64 = 4;
-/// Punches up to this long after the shift end belong to the day …
+/// T-0120: punches up to this long after the shift end belong to the day …
 pub const WINDOW_AFTER_HOURS: i64 = 8;
-/// … but never later than this after the shift start.
+/// … but never later than this after the first start.
 pub const WINDOW_MAX_HOURS: i64 = 20;
+/// Ramadan reduced hours: at most 6 a day (R-WH-02).
+pub const RAMADAN_DAILY_MINUTES: i64 = 360;
 
 pub fn saudi() -> FixedOffset {
     FixedOffset::east_opt(SAUDI_OFFSET_SECONDS).unwrap_or_else(|| Utc.fix())
@@ -72,30 +91,156 @@ impl PunchDirection {
     }
 }
 
-/// A shift as the arithmetic needs it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ShiftRule {
-    pub start: NaiveTime,
-    pub end: NaiveTime,
-    pub grace_minutes: i64,
-    /// ISO weekdays.
-    pub work_days: Vec<u8>,
+/// FIXED = clock-time periods; OPEN = hours only (no lateness, only missing hours).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PatternKind {
+    Fixed,
+    Open,
 }
 
-impl ShiftRule {
-    /// The shift ends the next day.
-    pub fn overnight(&self) -> bool {
+impl PatternKind {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            PatternKind::Fixed => "FIXED",
+            PatternKind::Open => "OPEN",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "FIXED" => Some(PatternKind::Fixed),
+            "OPEN" => Some(PatternKind::Open),
+            _ => None,
+        }
+    }
+}
+
+/// Beyond the grace, PERIOD_START counts every minute from the period start (the old rule);
+/// AFTER_GRACE counts only the minutes beyond the grace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LateCountsFrom {
+    PeriodStart,
+    AfterGrace,
+}
+
+impl LateCountsFrom {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            LateCountsFrom::PeriodStart => "PERIOD_START",
+            LateCountsFrom::AfterGrace => "AFTER_GRACE",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "PERIOD_START" => Some(LateCountsFrom::PeriodStart),
+            "AFTER_GRACE" => Some(LateCountsFrom::AfterGrace),
+            _ => None,
+        }
+    }
+}
+
+/// A day without a check-out is INCOMPLETE (needs a correction, no silent pay) or counted UNTIL_END
+/// of the period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MissingOutRule {
+    Incomplete,
+    UntilEnd,
+}
+
+impl MissingOutRule {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            MissingOutRule::Incomplete => "INCOMPLETE",
+            MissingOutRule::UntilEnd => "UNTIL_END",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "INCOMPLETE" => Some(MissingOutRule::Incomplete),
+            "UNTIL_END" => Some(MissingOutRule::UntilEnd),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OpenMode {
+    Daily,
+    Weekly,
+}
+
+impl OpenMode {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            OpenMode::Daily => "DAILY",
+            OpenMode::Weekly => "WEEKLY",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "DAILY" => Some(OpenMode::Daily),
+            "WEEKLY" => Some(OpenMode::Weekly),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OvertimeMode {
+    None,
+    AfterEnd,
+    AfterTarget,
+}
+
+impl OvertimeMode {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            OvertimeMode::None => "NONE",
+            OvertimeMode::AfterEnd => "AFTER_END",
+            OvertimeMode::AfterTarget => "AFTER_TARGET",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "NONE" => Some(OvertimeMode::None),
+            "AFTER_END" => Some(OvertimeMode::AfterEnd),
+            "AFTER_TARGET" => Some(OvertimeMode::AfterTarget),
+            _ => None,
+        }
+    }
+}
+
+/// One work period of a weekday (local time; `end <= start` = it ends the next day).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeriodRule {
+    pub start: NaiveTime,
+    pub end: NaiveTime,
+    pub unpaid_break_minutes: i64,
+}
+
+impl PeriodRule {
+    pub fn ends_next_day(&self) -> bool {
         self.end <= self.start
     }
 
-    pub fn works_on(&self, date: NaiveDate) -> bool {
-        self.work_days.contains(&iso_weekday(date))
-    }
-
-    /// Scheduled start and end of the shift that starts on `date`.
+    /// Start and end of the period on `date`.
     pub fn bounds(&self, date: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) {
         let start = local_instant(date, self.start);
-        let end_date = if self.overnight() {
+        let end_date = if self.ends_next_day() {
             date.succ_opt().unwrap_or(date)
         } else {
             date
@@ -103,25 +248,255 @@ impl ShiftRule {
         (start, local_instant(end_date, self.end))
     }
 
-    /// Scheduled minutes of one shift.
-    pub fn scheduled_minutes(&self, date: NaiveDate) -> i64 {
-        let (start, end) = self.bounds(date);
-        (end - start).num_minutes()
+    /// Length minus the unpaid break.
+    pub fn net_minutes(&self) -> i64 {
+        let span = (self.end - self.start).num_minutes();
+        let span = if span <= 0 { span + 24 * 60 } else { span };
+        (span - self.unpaid_break_minutes).max(0)
+    }
+}
+
+/// How punches are judged against a FIXED period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tolerance {
+    pub late_grace_minutes: i64,
+    pub early_leave_grace_minutes: i64,
+    pub late_counts_from: LateCountsFrom,
+    pub check_in_opens_before: i64,
+    /// `None` = no cut-off (T-0120).
+    pub check_in_closes_after: Option<i64>,
+    pub check_out_closes_after: i64,
+    pub missing_out: MissingOutRule,
+}
+
+impl Tolerance {
+    /// The T-0120 rule: one grace for both sides, 4 h / 8 h window, no cut-off.
+    pub fn legacy(grace_minutes: i64) -> Self {
+        Tolerance {
+            late_grace_minutes: grace_minutes,
+            early_leave_grace_minutes: grace_minutes,
+            late_counts_from: LateCountsFrom::PeriodStart,
+            check_in_opens_before: WINDOW_BEFORE_HOURS * 60,
+            check_in_closes_after: None,
+            check_out_closes_after: WINDOW_AFTER_HOURS * 60,
+            missing_out: MissingOutRule::Incomplete,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OvertimeRule {
+    pub mode: OvertimeMode,
+    pub min_minutes: i64,
+    pub needs_assignment: bool,
+    pub daily_cap_minutes: i64,
+}
+
+impl Default for OvertimeRule {
+    fn default() -> Self {
+        OvertimeRule {
+            mode: OvertimeMode::AfterEnd,
+            min_minutes: 30,
+            needs_assignment: true,
+            daily_cap_minutes: 600,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenRule {
+    pub mode: OpenMode,
+    /// Per working day (DAILY) or per week (WEEKLY).
+    pub required_minutes: i64,
+    /// The day's punches count from this local time (default midnight).
+    pub earliest: Option<NaiveTime>,
+}
+
+/// A pattern as the arithmetic needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShiftRule {
+    pub kind: PatternKind,
+    /// ISO weekdays with work.
+    pub work_days: Vec<u8>,
+    /// FIXED: periods per ISO weekday, in start order.
+    pub periods: BTreeMap<u8, Vec<PeriodRule>>,
+    /// FIXED: the Ramadan grid (empty = none).
+    pub ramadan_periods: BTreeMap<u8, Vec<PeriodRule>>,
+    pub tolerance: Tolerance,
+    pub overtime: OvertimeRule,
+    pub open: Option<OpenRule>,
+}
+
+impl ShiftRule {
+    /// A T-0120 shift: one window on every work day, the old tolerance, overtime counted as
+    /// unapproved minutes only.
+    pub fn single(
+        start: NaiveTime,
+        end: NaiveTime,
+        grace_minutes: i64,
+        work_days: Vec<u8>,
+    ) -> Self {
+        let period = PeriodRule {
+            start,
+            end,
+            unpaid_break_minutes: 0,
+        };
+        ShiftRule {
+            kind: PatternKind::Fixed,
+            periods: work_days.iter().map(|d| (*d, vec![period])).collect(),
+            work_days,
+            ramadan_periods: BTreeMap::new(),
+            tolerance: Tolerance::legacy(grace_minutes),
+            overtime: OvertimeRule::default(),
+            open: None,
+        }
+    }
+
+    pub fn works_on(&self, date: NaiveDate) -> bool {
+        self.work_days.contains(&iso_weekday(date))
+    }
+
+    /// The plan of `date` (Ramadan grid when `ramadan` and the pattern has one).
+    pub fn plan(&self, date: NaiveDate, ramadan: bool) -> DayPlan {
+        let weekday = iso_weekday(date);
+        let work_day = self.works_on(date);
+        let kind = match (self.kind, self.open) {
+            (PatternKind::Open, Some(open)) => {
+                let mut open = open;
+                if ramadan && open.mode == OpenMode::Daily {
+                    open.required_minutes = open.required_minutes.min(RAMADAN_DAILY_MINUTES);
+                }
+                PlanKind::Open(open)
+            }
+            _ => {
+                let grid = if ramadan && !self.ramadan_periods.is_empty() {
+                    &self.ramadan_periods
+                } else {
+                    &self.periods
+                };
+                let mut periods = grid.get(&weekday).cloned().unwrap_or_default();
+                periods.sort_by_key(|p| p.start);
+                PlanKind::Fixed(periods)
+            }
+        };
+        let work_day = work_day
+            && match &kind {
+                PlanKind::Fixed(periods) => !periods.is_empty(),
+                PlanKind::Open(_) => true,
+            };
+        DayPlan {
+            work_day,
+            kind,
+            reference: self.reference_periods(),
+            tolerance: self.tolerance,
+            overtime: self.overtime,
+        }
+    }
+
+    /// The periods of the first work day: the punch window of a rest day (as in T-0120, where every
+    /// day used the shift's one window).
+    fn reference_periods(&self) -> Vec<PeriodRule> {
+        let mut periods = self
+            .work_days
+            .iter()
+            .find_map(|day| self.periods.get(day).filter(|p| !p.is_empty()))
+            .cloned()
+            .unwrap_or_default();
+        periods.sort_by_key(|p| p.start);
+        periods
+    }
+
+    /// Scheduled start and end of `date` (first period start, last period end).
+    pub fn bounds(&self, date: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) {
+        let plan = self.plan(date, false);
+        plan.bounds(date).unwrap_or_else(|| {
+            let start = local_instant(date, NaiveTime::MIN);
+            (start, start + Duration::days(1))
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanKind {
+    /// Periods in start order (may be empty on a rest day).
+    Fixed(Vec<PeriodRule>),
+    Open(OpenRule),
+}
+
+/// One person's schedule of one date.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DayPlan {
+    /// False: a rest day of the pattern, or a temporary rest day.
+    pub work_day: bool,
+    pub kind: PlanKind,
+    /// FIXED rest day: the pattern's usual periods, for the punch window only.
+    pub reference: Vec<PeriodRule>,
+    pub tolerance: Tolerance,
+    pub overtime: OvertimeRule,
+}
+
+impl DayPlan {
+    /// A temporary rest day.
+    pub fn rest() -> Self {
+        DayPlan {
+            work_day: false,
+            kind: PlanKind::Fixed(Vec::new()),
+            reference: Vec::new(),
+            tolerance: Tolerance::legacy(0),
+            overtime: OvertimeRule::default(),
+        }
+    }
+
+    fn bounds(&self, date: NaiveDate) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+        match &self.kind {
+            PlanKind::Fixed(periods) => {
+                let periods = if periods.is_empty() {
+                    &self.reference
+                } else {
+                    periods
+                };
+                let first = periods.first()?.bounds(date).0;
+                let last = periods.iter().map(|p| p.bounds(date).1).max()?;
+                Some((first, last))
+            }
+            PlanKind::Open(_) => None,
+        }
+    }
+
+    /// Scheduled minutes net of breaks (FIXED) or the daily requirement (OPEN DAILY).
+    pub fn target_minutes(&self) -> i64 {
+        match &self.kind {
+            PlanKind::Fixed(periods) => periods.iter().map(PeriodRule::net_minutes).sum(),
+            PlanKind::Open(open) if open.mode == OpenMode::Daily => open.required_minutes,
+            PlanKind::Open(_) => 0,
+        }
     }
 }
 
 /// The punch window of `date` (start inclusive, end exclusive).
-pub fn day_window(shift: Option<&ShiftRule>, date: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) {
-    match shift {
-        Some(shift) => {
-            let (start, end) = shift.bounds(date);
-            let to = (end + Duration::hours(WINDOW_AFTER_HOURS))
-                .min(start + Duration::hours(WINDOW_MAX_HOURS));
-            (start - Duration::hours(WINDOW_BEFORE_HOURS), to)
-        }
-        None => {
-            let start = local_instant(date, NaiveTime::MIN);
+pub fn day_window(plan: Option<&DayPlan>, date: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) {
+    let midnight = local_instant(date, NaiveTime::MIN);
+    let Some(plan) = plan else {
+        return (midnight, midnight + Duration::days(1));
+    };
+    match &plan.kind {
+        PlanKind::Open(open) => {
+            let start = local_instant(date, open.earliest.unwrap_or(NaiveTime::MIN));
             (start, start + Duration::days(1))
+        }
+        PlanKind::Fixed(periods) if periods.is_empty() && plan.reference.is_empty() => {
+            // A temporary rest day: the calendar day.
+            (midnight, midnight + Duration::days(1))
+        }
+        PlanKind::Fixed(_) => {
+            let (start, end) = plan.bounds(date).unwrap_or((midnight, midnight));
+            let tolerance = plan.tolerance;
+            let to = (end + Duration::minutes(tolerance.check_out_closes_after))
+                .min(start + Duration::hours(WINDOW_MAX_HOURS));
+            (
+                start - Duration::minutes(tolerance.check_in_opens_before),
+                to,
+            )
         }
     }
 }
@@ -166,7 +541,9 @@ pub struct DayFacts<'a> {
     pub employed: bool,
     pub holiday: bool,
     pub leave: bool,
-    pub shift: Option<&'a ShiftRule>,
+    /// Exempt from punching (special case): not judged.
+    pub exempt: bool,
+    pub plan: Option<&'a DayPlan>,
     /// The punches inside the day's window, oldest first.
     pub punches: &'a [Punch],
     pub correction: Option<Correction>,
@@ -181,13 +558,42 @@ pub struct DayResult {
     pub late_minutes: i64,
     pub early_leave_minutes: i64,
     pub worked_minutes: i64,
-    /// PRESENT with only one of check-in / check-out.
+    /// PRESENT with only one of check-in / check-out in a period.
     pub missing_punch: bool,
     /// An approved correction changed the day.
     pub corrected: bool,
+    /// Scheduled minutes not worked (OPEN missing hours, a missed FIXED period on a present day).
+    pub short_minutes: i64,
+    /// Overtime minutes of a pattern that does not need a prior assignment.
+    pub overtime_minutes: i64,
+    /// Overtime minutes waiting for HR review.
+    pub unapproved_overtime_minutes: i64,
+    /// Work above the daily cap.
+    pub over_cap_minutes: i64,
+    pub exempt: bool,
 }
 
-/// Check-in and check-out from the day's punches (oldest first).
+impl DayResult {
+    fn empty(status: DayStatus) -> Self {
+        DayResult {
+            status,
+            check_in: None,
+            check_out: None,
+            late_minutes: 0,
+            early_leave_minutes: 0,
+            worked_minutes: 0,
+            missing_punch: false,
+            corrected: false,
+            short_minutes: 0,
+            overtime_minutes: 0,
+            unapproved_overtime_minutes: 0,
+            over_cap_minutes: 0,
+            exempt: false,
+        }
+    }
+}
+
+/// Check-in and check-out from punches (oldest first).
 pub fn pick(punches: &[Punch]) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
     let several = punches.len() >= 2;
     let check_in = punches
@@ -210,72 +616,245 @@ pub fn pick(punches: &[Punch]) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>)
     (check_in, check_out)
 }
 
-pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
-    let (mut check_in, mut check_out) = pick(facts.punches);
-    if let Some(correction) = facts.correction {
-        check_in = correction.check_in.or(check_in);
-        check_out = correction.check_out.or(check_out);
-        if let (Some(start), Some(end)) = (check_in, check_out)
-            && end <= start
-        {
-            check_out = None;
-        }
+/// `pick` with an approved correction on top (an out at or before the in is dropped).
+fn corrected(
+    (mut check_in, mut check_out): (Option<DateTime<Utc>>, Option<DateTime<Utc>>),
+    correction_in: Option<DateTime<Utc>>,
+    correction_out: Option<DateTime<Utc>>,
+) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
+    check_in = correction_in.or(check_in);
+    check_out = correction_out.or(check_out);
+    if let (Some(start), Some(end)) = (check_in, check_out)
+        && end <= start
+    {
+        check_out = None;
     }
-    let worked_minutes = match (check_in, check_out) {
+    (check_in, check_out)
+}
+
+fn span_minutes(check_in: Option<DateTime<Utc>>, check_out: Option<DateTime<Utc>>) -> i64 {
+    match (check_in, check_out) {
         (Some(start), Some(end)) => (end - start).num_minutes().max(0),
         _ => 0,
-    };
-    let mut result = DayResult {
-        status: DayStatus::Present,
+    }
+}
+
+pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
+    if !facts.employed {
+        return DayResult::empty(DayStatus::NotEmployed);
+    }
+    let correction = facts.correction.unwrap_or_default();
+    // The day as a whole (statuses without periods, and the T-0120 worked minutes).
+    let (check_in, check_out) = corrected(
+        pick(facts.punches),
+        correction.check_in,
+        correction.check_out,
+    );
+    let mut whole = DayResult {
         check_in,
         check_out,
-        late_minutes: 0,
-        early_leave_minutes: 0,
-        worked_minutes,
-        missing_punch: false,
+        worked_minutes: span_minutes(check_in, check_out),
         corrected: facts.correction.is_some(),
+        ..DayResult::empty(DayStatus::Present)
     };
-    let shift = match (facts.employed, facts.holiday, facts.leave, facts.shift) {
-        (false, ..) => {
-            return DayResult {
-                status: DayStatus::NotEmployed,
-                check_in: None,
-                check_out: None,
-                worked_minutes: 0,
-                corrected: false,
-                ..result
-            };
+    let off_day = |status: DayStatus, mut result: DayResult| {
+        result.status = status;
+        if let Some(plan) = facts.plan
+            && plan.overtime.mode != OvertimeMode::None
+            && result.worked_minutes >= plan.overtime.min_minutes
+            && result.worked_minutes > 0
+        {
+            // R-OT-04: every worked minute on a rest day or public holiday is overtime.
+            book_overtime(&mut result, plan, result.worked_minutes);
         }
-        (true, true, ..) => DayStatus::Holiday,
-        (true, false, true, _) => DayStatus::OnLeave,
-        (true, false, false, None) => DayStatus::NotScheduled,
-        (true, false, false, Some(shift)) if !shift.works_on(facts.date) => DayStatus::Weekend,
-        (true, false, false, Some(shift)) => {
-            if check_in.is_none() && check_out.is_none() {
-                DayStatus::Absent
+        result
+    };
+    if facts.holiday {
+        return off_day(DayStatus::Holiday, whole);
+    }
+    if facts.leave {
+        whole.status = DayStatus::OnLeave;
+        return whole;
+    }
+    if facts.exempt {
+        whole.status = DayStatus::NotScheduled;
+        whole.exempt = true;
+        return whole;
+    }
+    let Some(plan) = facts.plan else {
+        whole.status = DayStatus::NotScheduled;
+        return whole;
+    };
+    if !plan.work_day {
+        return off_day(DayStatus::Weekend, whole);
+    }
+    let mut result = match &plan.kind {
+        PlanKind::Open(open) => open_day(facts, open, whole),
+        PlanKind::Fixed(periods) => fixed_day(facts, plan, periods, correction, whole),
+    };
+    if result.status == DayStatus::Present {
+        let extra = match (&plan.kind, plan.overtime.mode) {
+            (_, OvertimeMode::None) => 0,
+            (PlanKind::Fixed(periods), OvertimeMode::AfterEnd) => periods
+                .last()
+                .and_then(|last| {
+                    let end = last.bounds(facts.date).1;
+                    result.check_out.map(|out| (out - end).num_minutes().max(0))
+                })
+                .unwrap_or(0),
+            (PlanKind::Open(open), _) if open.mode == OpenMode::Weekly => 0,
+            _ => (result.worked_minutes - plan.target_minutes()).max(0),
+        };
+        if extra > 0 && extra >= plan.overtime.min_minutes {
+            book_overtime(&mut result, plan, extra);
+        }
+        result.over_cap_minutes = (result.worked_minutes - plan.overtime.daily_cap_minutes).max(0);
+    }
+    result
+}
+
+fn book_overtime(result: &mut DayResult, plan: &DayPlan, minutes: i64) {
+    if plan.overtime.needs_assignment {
+        result.unapproved_overtime_minutes = minutes;
+    } else {
+        result.overtime_minutes = minutes;
+    }
+}
+
+fn open_day(facts: &DayFacts<'_>, open: &OpenRule, whole: DayResult) -> DayResult {
+    if whole.check_in.is_none() && whole.check_out.is_none() {
+        return DayResult {
+            status: if open.mode == OpenMode::Weekly {
+                DayStatus::NotScheduled
             } else {
-                let (start, end) = shift.bounds(facts.date);
-                if let Some(at) = check_in {
-                    let late = (at - start).num_minutes();
-                    if late > shift.grace_minutes {
-                        result.late_minutes = late;
-                    }
-                }
-                if let Some(at) = check_out {
-                    let early = (end - at).num_minutes();
-                    if early > shift.grace_minutes {
-                        result.early_leave_minutes = early;
-                    }
-                }
-                result.missing_punch = check_in.is_none() || check_out.is_none();
-                DayStatus::Present
+                DayStatus::Absent
+            },
+            ..whole
+        };
+    }
+    let _ = facts;
+    let mut result = whole;
+    result.missing_punch = result.check_in.is_none() || result.check_out.is_none();
+    if open.mode == OpenMode::Daily {
+        result.short_minutes = (open.required_minutes - result.worked_minutes).max(0);
+    }
+    result
+}
+
+/// One period's judged values.
+#[derive(Debug, Default, Clone, Copy)]
+struct PeriodOutcome {
+    check_in: Option<DateTime<Utc>>,
+    check_out: Option<DateTime<Utc>>,
+    late: i64,
+    early: i64,
+    worked: i64,
+    missing_punch: bool,
+    missed: bool,
+}
+
+fn fixed_day(
+    facts: &DayFacts<'_>,
+    plan: &DayPlan,
+    periods: &[PeriodRule],
+    correction: Correction,
+    whole: DayResult,
+) -> DayResult {
+    let date = facts.date;
+    let tolerance = plan.tolerance;
+    let bounds: Vec<_> = periods.iter().map(|p| p.bounds(date)).collect();
+    // Split points: the middle of each gap between consecutive periods.
+    let splits: Vec<DateTime<Utc>> = bounds
+        .windows(2)
+        .map(|pair| pair[0].1 + (pair[1].0 - pair[0].1) / 2)
+        .collect();
+    let last = periods.len().saturating_sub(1);
+    let mut outcomes = Vec::with_capacity(periods.len());
+    for (index, period) in periods.iter().enumerate() {
+        let (start, end) = bounds[index];
+        let lower = if index == 0 {
+            None
+        } else {
+            Some(splits[index - 1])
+        };
+        let upper = splits.get(index).copied();
+        let own: Vec<Punch> = facts
+            .punches
+            .iter()
+            .filter(|p| lower.is_none_or(|l| p.at >= l) && upper.is_none_or(|u| p.at < u))
+            .copied()
+            .collect();
+        let mut picked = pick(&own);
+        if let (Some(at), Some(limit)) = (picked.0, tolerance.check_in_closes_after)
+            && at > start + Duration::minutes(limit)
+        {
+            // Too late to be a check-in: the period is missed unless corrected.
+            picked = (None, None);
+        }
+        let (check_in, mut check_out) = corrected(
+            picked,
+            (index == 0).then_some(correction.check_in).flatten(),
+            (index == last).then_some(correction.check_out).flatten(),
+        );
+        let mut outcome = PeriodOutcome {
+            check_in,
+            check_out,
+            ..PeriodOutcome::default()
+        };
+        if check_in.is_none() && check_out.is_none() {
+            outcome.missed = true;
+            outcomes.push(outcome);
+            continue;
+        }
+        if check_out.is_none()
+            && tolerance.missing_out == MissingOutRule::UntilEnd
+            && check_in.is_some_and(|at| at < end)
+        {
+            check_out = Some(end);
+            outcome.check_out = check_out;
+        }
+        if let Some(at) = check_in {
+            let late = (at - start).num_minutes();
+            if late > tolerance.late_grace_minutes {
+                outcome.late = match tolerance.late_counts_from {
+                    LateCountsFrom::PeriodStart => late,
+                    LateCountsFrom::AfterGrace => late - tolerance.late_grace_minutes,
+                };
             }
         }
-    };
-    DayResult {
-        status: shift,
-        ..result
+        if let Some(at) = check_out {
+            let early = (end - at).num_minutes();
+            if early > tolerance.early_leave_grace_minutes {
+                outcome.early = early;
+            }
+        }
+        outcome.worked = (span_minutes(check_in, check_out) - period.unpaid_break_minutes).max(0);
+        outcome.missing_punch = check_in.is_none() || check_out.is_none();
+        outcomes.push(outcome);
     }
+    if outcomes.iter().all(|o| o.missed) {
+        return DayResult {
+            status: DayStatus::Absent,
+            ..whole
+        };
+    }
+    let mut result = DayResult {
+        status: DayStatus::Present,
+        check_in: outcomes.iter().find_map(|o| o.check_in),
+        check_out: outcomes.iter().rev().find_map(|o| o.check_out),
+        ..whole
+    };
+    result.late_minutes = outcomes.iter().map(|o| o.late).sum();
+    result.early_leave_minutes = outcomes.iter().map(|o| o.early).sum();
+    result.worked_minutes = outcomes.iter().map(|o| o.worked).sum();
+    result.missing_punch = outcomes.iter().any(|o| o.missing_punch);
+    result.short_minutes = outcomes
+        .iter()
+        .zip(periods)
+        .filter(|(o, _)| o.missed)
+        .map(|(_, p)| p.net_minutes())
+        .sum();
+    result
 }
 
 /// Totals over a range of days.
@@ -296,6 +875,11 @@ pub struct AttendanceTotals {
     pub early_leave_minutes: i64,
     pub worked_minutes: i64,
     pub missing_punch_days: i64,
+    /// T-0144: days exempt from punching (counted in not_scheduled_days too); null = no day.
+    pub exempt_days: Option<i64>,
+    pub short_minutes: Option<i64>,
+    pub overtime_minutes: Option<i64>,
+    pub unapproved_overtime_minutes: Option<i64>,
 }
 
 impl AttendanceTotals {
@@ -327,6 +911,13 @@ impl AttendanceTotals {
             self.missing_punch_days += 1;
         }
         self.worked_minutes += day.worked_minutes;
+        if day.status == DayStatus::NotEmployed {
+            return;
+        }
+        *self.exempt_days.get_or_insert(0) += i64::from(day.exempt);
+        *self.short_minutes.get_or_insert(0) += day.short_minutes;
+        *self.overtime_minutes.get_or_insert(0) += day.overtime_minutes;
+        *self.unapproved_overtime_minutes.get_or_insert(0) += day.unapproved_overtime_minutes;
     }
 }
 
@@ -339,12 +930,7 @@ mod tests {
     }
 
     fn day_shift() -> ShiftRule {
-        ShiftRule {
-            start: time(8, 0),
-            end: time(17, 0),
-            grace_minutes: 15,
-            work_days: vec![7, 1, 2, 3, 4],
-        }
+        ShiftRule::single(time(8, 0), time(17, 0), 15, vec![7, 1, 2, 3, 4])
     }
 
     fn at(date: NaiveDate, h: u32, m: u32) -> DateTime<Utc> {
@@ -363,16 +949,31 @@ mod tests {
         NaiveDate::from_ymd_opt(2026, 11, 1).unwrap()
     }
 
-    fn facts<'a>(shift: &'a ShiftRule, punches: &'a [Punch]) -> DayFacts<'a> {
+    fn facts<'a>(plan: &'a DayPlan, punches: &'a [Punch]) -> DayFacts<'a> {
         DayFacts {
             date: sunday(),
             employed: true,
             holiday: false,
             leave: false,
-            shift: Some(shift),
+            exempt: false,
+            plan: Some(plan),
             punches,
             correction: None,
         }
+    }
+
+    fn run(rule: &ShiftRule, date: NaiveDate, punches: &[Punch]) -> DayResult {
+        let plan = rule.plan(date, false);
+        let (w0, w1) = day_window(Some(&plan), date);
+        let inside: Vec<Punch> = punches
+            .iter()
+            .filter(|p| p.at >= w0 && p.at < w1)
+            .copied()
+            .collect();
+        compute_day(&DayFacts {
+            date,
+            ..facts(&plan, &inside)
+        })
     }
 
     #[test]
@@ -386,20 +987,26 @@ mod tests {
     fn on_time_within_grace_and_late_beyond_it() {
         let shift = day_shift();
         let d = sunday();
-        let within = [
-            punch(d, 8, 15, PunchDirection::In),
-            punch(d, 17, 0, PunchDirection::Out),
-        ];
-        let result = compute_day(&facts(&shift, &within));
+        let result = run(
+            &shift,
+            d,
+            &[
+                punch(d, 8, 15, PunchDirection::In),
+                punch(d, 17, 0, PunchDirection::Out),
+            ],
+        );
         assert_eq!(result.status, DayStatus::Present);
         assert_eq!((result.late_minutes, result.early_leave_minutes), (0, 0));
         assert_eq!(result.worked_minutes, 525);
 
-        let late = [
-            punch(d, 8, 16, PunchDirection::In),
-            punch(d, 16, 30, PunchDirection::Out),
-        ];
-        let result = compute_day(&facts(&shift, &late));
+        let result = run(
+            &shift,
+            d,
+            &[
+                punch(d, 8, 16, PunchDirection::In),
+                punch(d, 16, 30, PunchDirection::Out),
+            ],
+        );
         assert_eq!(result.late_minutes, 16, "beyond the grace: counted in full");
         assert_eq!(result.early_leave_minutes, 30);
         assert!(!result.missing_punch);
@@ -409,41 +1016,43 @@ mod tests {
     fn absent_missing_punch_weekend_leave_holiday_and_employment() {
         let shift = day_shift();
         let d = sunday();
-        assert_eq!(compute_day(&facts(&shift, &[])).status, DayStatus::Absent);
+        let plan = shift.plan(d, false);
+        assert_eq!(compute_day(&facts(&plan, &[])).status, DayStatus::Absent);
 
         let only_in = [punch(d, 7, 55, PunchDirection::In)];
-        let result = compute_day(&facts(&shift, &only_in));
+        let result = compute_day(&facts(&plan, &only_in));
         assert_eq!(result.status, DayStatus::Present);
         assert!(result.missing_punch);
         assert_eq!(result.worked_minutes, 0);
 
         let friday = NaiveDate::from_ymd_opt(2026, 11, 6).unwrap();
+        let friday_plan = shift.plan(friday, false);
         let weekend = DayFacts {
             date: friday,
-            ..facts(&shift, &[])
+            ..facts(&friday_plan, &[])
         };
         assert_eq!(compute_day(&weekend).status, DayStatus::Weekend);
 
         let on_leave = DayFacts {
             leave: true,
-            ..facts(&shift, &[])
+            ..facts(&plan, &[])
         };
         assert_eq!(compute_day(&on_leave).status, DayStatus::OnLeave);
         let holiday = DayFacts {
             holiday: true,
             leave: true,
-            ..facts(&shift, &[])
+            ..facts(&plan, &[])
         };
         assert_eq!(compute_day(&holiday).status, DayStatus::Holiday);
         let no_shift = DayFacts {
-            shift: None,
-            ..facts(&shift, &[])
+            plan: None,
+            ..facts(&plan, &[])
         };
         assert_eq!(compute_day(&no_shift).status, DayStatus::NotScheduled);
         let gone = DayFacts {
             employed: false,
             holiday: true,
-            ..facts(&shift, &only_in)
+            ..facts(&plan, &only_in)
         };
         let result = compute_day(&gone);
         assert_eq!(result.status, DayStatus::NotEmployed);
@@ -454,19 +1063,25 @@ mod tests {
     fn devices_that_label_every_punch_alike_still_give_first_and_last() {
         let shift = day_shift();
         let d = sunday();
-        let all_in = [
-            punch(d, 7, 50, PunchDirection::In),
-            punch(d, 12, 0, PunchDirection::In),
-            punch(d, 17, 5, PunchDirection::In),
-        ];
-        let result = compute_day(&facts(&shift, &all_in));
+        let result = run(
+            &shift,
+            d,
+            &[
+                punch(d, 7, 50, PunchDirection::In),
+                punch(d, 12, 0, PunchDirection::In),
+                punch(d, 17, 5, PunchDirection::In),
+            ],
+        );
         assert_eq!(result.check_in, Some(at(d, 7, 50)));
         assert_eq!(result.check_out, Some(at(d, 17, 5)));
-        let all_out = [
-            punch(d, 8, 30, PunchDirection::Out),
-            punch(d, 17, 0, PunchDirection::Out),
-        ];
-        let result = compute_day(&facts(&shift, &all_out));
+        let result = run(
+            &shift,
+            d,
+            &[
+                punch(d, 8, 30, PunchDirection::Out),
+                punch(d, 17, 0, PunchDirection::Out),
+            ],
+        );
         assert_eq!(result.check_in, Some(at(d, 8, 30)));
         assert_eq!(result.check_out, Some(at(d, 17, 0)));
         assert_eq!(result.late_minutes, 30);
@@ -476,13 +1091,14 @@ mod tests {
     fn a_correction_replaces_one_side() {
         let shift = day_shift();
         let d = sunday();
+        let plan = shift.plan(d, false);
         let only_in = [punch(d, 8, 40, PunchDirection::In)];
         let day = DayFacts {
             correction: Some(Correction {
                 check_in: Some(at(d, 8, 0)),
                 check_out: Some(at(d, 17, 0)),
             }),
-            ..facts(&shift, &only_in)
+            ..facts(&plan, &only_in)
         };
         let result = compute_day(&day);
         assert!(result.corrected);
@@ -493,39 +1109,353 @@ mod tests {
 
     #[test]
     fn overnight_shift_window_and_bounds() {
-        let night = ShiftRule {
-            start: time(22, 0),
-            end: time(6, 0),
-            grace_minutes: 0,
-            work_days: vec![1, 2, 3, 4, 5, 6, 7],
-        };
+        let night = ShiftRule::single(time(22, 0), time(6, 0), 0, vec![1, 2, 3, 4, 5, 6, 7]);
         let d = sunday();
         let (start, end) = night.bounds(d);
         assert_eq!(end - start, Duration::hours(8));
-        let (from, to) = day_window(Some(&night), d);
+        let plan = night.plan(d, false);
+        let (from, to) = day_window(Some(&plan), d);
         assert_eq!(from, at(d, 18, 0));
         assert_eq!(to, at(d.succ_opt().unwrap(), 14, 0));
-        let next = day_window(Some(&night), d.succ_opt().unwrap());
+        let next_plan = night.plan(d.succ_opt().unwrap(), false);
+        let next = day_window(Some(&next_plan), d.succ_opt().unwrap());
         assert!(next.0 >= to, "two days never share a punch");
-        let (from, to) = day_window(Some(&day_shift()), d);
+        let day_plan = day_shift().plan(d, false);
+        let (from, to) = day_window(Some(&day_plan), d);
         assert_eq!((from, to), (at(d, 4, 0), at(d.succ_opt().unwrap(), 1, 0)));
+        // Around midnight: in 22:10, out 06:00 the next morning.
+        let tomorrow = d.succ_opt().unwrap();
+        let result = run(
+            &night,
+            d,
+            &[
+                punch(d, 22, 10, PunchDirection::In),
+                punch(tomorrow, 6, 0, PunchDirection::Out),
+            ],
+        );
+        assert_eq!(result.status, DayStatus::Present);
+        assert_eq!(result.late_minutes, 10);
+        assert_eq!(result.worked_minutes, 470);
+        assert_eq!(result.early_leave_minutes, 0);
     }
 
     #[test]
     fn totals_add_up() {
         let shift = day_shift();
         let d = sunday();
-        let late = [
-            punch(d, 8, 30, PunchDirection::In),
-            punch(d, 17, 0, PunchDirection::Out),
-        ];
         let mut totals = AttendanceTotals::default();
-        totals.add(&compute_day(&facts(&shift, &late)));
-        totals.add(&compute_day(&facts(&shift, &[])));
+        totals.add(&run(
+            &shift,
+            d,
+            &[
+                punch(d, 8, 30, PunchDirection::In),
+                punch(d, 17, 0, PunchDirection::Out),
+            ],
+        ));
+        totals.add(&run(&shift, d, &[]));
         assert_eq!(totals.scheduled_days, 2);
         assert_eq!(totals.present_days, 1);
         assert_eq!(totals.absent_days, 1);
         assert_eq!((totals.late_days, totals.late_minutes), (1, 30));
         assert_eq!(totals.worked_minutes, 510);
+        assert_eq!(totals.exempt_days, Some(0));
+    }
+
+    // --- T-0144 table-driven checks (spec 07 §11) ----------------------------------------------
+
+    fn period(sh: u32, sm: u32, eh: u32, em: u32) -> PeriodRule {
+        PeriodRule {
+            start: time(sh, sm),
+            end: time(eh, em),
+            unpaid_break_minutes: 0,
+        }
+    }
+
+    fn fixed(periods: Vec<PeriodRule>, tolerance: Tolerance) -> ShiftRule {
+        let days = vec![1, 2, 3, 4, 5, 6, 7];
+        ShiftRule {
+            kind: PatternKind::Fixed,
+            periods: days.iter().map(|d| (*d, periods.clone())).collect(),
+            work_days: days,
+            ramadan_periods: BTreeMap::new(),
+            tolerance,
+            overtime: OvertimeRule {
+                needs_assignment: false,
+                ..OvertimeRule::default()
+            },
+            open: None,
+        }
+    }
+
+    fn spec_tolerance() -> Tolerance {
+        Tolerance {
+            late_grace_minutes: 15,
+            early_leave_grace_minutes: 0,
+            late_counts_from: LateCountsFrom::PeriodStart,
+            check_in_opens_before: 60,
+            check_in_closes_after: Some(240),
+            check_out_closes_after: 240,
+            missing_out: MissingOutRule::Incomplete,
+        }
+    }
+
+    /// (name, punches (h, m, dir), late, early, worked, short, missing punch, status)
+    type Case = (
+        &'static str,
+        &'static [(u32, u32, PunchDirection)],
+        i64,
+        i64,
+        i64,
+        i64,
+        bool,
+        DayStatus,
+    );
+
+    #[test]
+    fn two_period_fixed_day_table() {
+        use PunchDirection::{In, Out};
+        // Spec §11.1: 9–1 and 5–10, grace 15, full-minutes rule.
+        let rule = fixed(
+            vec![period(9, 0, 13, 0), period(17, 0, 22, 0)],
+            spec_tolerance(),
+        );
+        let cases: &[Case] = &[
+            (
+                "check 1: 1:20 pm out = 0 early, 5:25 pm in = 25 late",
+                &[(9, 0, In), (13, 20, Out), (17, 25, In), (22, 0, Out)],
+                25,
+                0,
+                240 + 275,
+                0,
+                false,
+                DayStatus::Present,
+            ),
+            (
+                "within grace in both periods",
+                &[(9, 10, In), (13, 0, Out), (17, 15, In), (22, 0, Out)],
+                0,
+                0,
+                230 + 285,
+                0,
+                false,
+                DayStatus::Present,
+            ),
+            (
+                "second period missed: short, not absent",
+                &[(9, 0, In), (13, 0, Out)],
+                0,
+                0,
+                240,
+                300,
+                false,
+                DayStatus::Present,
+            ),
+            (
+                "left early in the evening",
+                &[(9, 0, In), (13, 0, Out), (17, 0, In), (21, 0, Out)],
+                0,
+                60,
+                240 + 240,
+                0,
+                false,
+                DayStatus::Present,
+            ),
+            (
+                "no check-out in the morning",
+                &[(9, 0, In), (17, 0, In), (22, 0, Out)],
+                0,
+                0,
+                300,
+                0,
+                true,
+                DayStatus::Present,
+            ),
+            ("no punch at all", &[], 0, 0, 0, 0, false, DayStatus::Absent),
+        ];
+        let d = sunday();
+        for (name, punches, late, early, worked, short, missing, status) in cases {
+            let punches: Vec<Punch> = punches
+                .iter()
+                .map(|(h, m, dir)| punch(d, *h, *m, *dir))
+                .collect();
+            let result = run(&rule, d, &punches);
+            assert_eq!(result.status, *status, "{name}");
+            assert_eq!(result.late_minutes, *late, "{name}: late");
+            assert_eq!(result.early_leave_minutes, *early, "{name}: early");
+            assert_eq!(result.worked_minutes, *worked, "{name}: worked");
+            assert_eq!(result.short_minutes, *short, "{name}: short");
+            assert_eq!(result.missing_punch, *missing, "{name}: missing");
+        }
+    }
+
+    #[test]
+    fn several_periods_never_count_a_punch_twice() {
+        use PunchDirection::{In, Out};
+        let rule = fixed(
+            vec![period(9, 0, 13, 0), period(17, 0, 22, 0)],
+            spec_tolerance(),
+        );
+        let d = sunday();
+        // One long presence 9:00 → 22:00 with no punch in the gap: the morning has an in only, the
+        // evening an out only — never 13 hours of work.
+        let result = run(&rule, d, &[punch(d, 9, 0, In), punch(d, 22, 0, Out)]);
+        assert_eq!(result.worked_minutes, 0);
+        assert!(result.missing_punch);
+        assert!(result.worked_minutes <= rule.plan(d, false).target_minutes());
+    }
+
+    #[test]
+    fn after_grace_rule_cut_off_and_until_end() {
+        use PunchDirection::{In, Out};
+        let d = sunday();
+        let mut tolerance = spec_tolerance();
+        tolerance.late_counts_from = LateCountsFrom::AfterGrace;
+        let rule = fixed(vec![period(8, 0, 17, 0)], tolerance);
+        let result = run(&rule, d, &[punch(d, 8, 25, In), punch(d, 17, 0, Out)]);
+        assert_eq!(result.late_minutes, 10, "only beyond the grace");
+
+        // Check-in more than 240 minutes after the start: the period is missed.
+        let rule = fixed(vec![period(8, 0, 17, 0)], spec_tolerance());
+        let result = run(&rule, d, &[punch(d, 12, 30, In), punch(d, 17, 0, Out)]);
+        assert_eq!(result.status, DayStatus::Absent);
+
+        let mut tolerance = spec_tolerance();
+        tolerance.missing_out = MissingOutRule::UntilEnd;
+        let rule = fixed(vec![period(8, 0, 17, 0)], tolerance);
+        let result = run(&rule, d, &[punch(d, 8, 0, In)]);
+        assert!(!result.missing_punch);
+        assert_eq!(result.worked_minutes, 540);
+    }
+
+    #[test]
+    fn breaks_and_overtime_and_cap() {
+        use PunchDirection::{In, Out};
+        let d = sunday();
+        let mut morning = period(8, 0, 17, 0);
+        morning.unpaid_break_minutes = 60;
+        let mut rule = fixed(vec![morning], spec_tolerance());
+        let result = run(&rule, d, &[punch(d, 8, 0, In), punch(d, 18, 0, Out)]);
+        assert_eq!(result.worked_minutes, 540, "10 h minus the 60-minute break");
+        assert_eq!(result.overtime_minutes, 60);
+        assert_eq!(result.unapproved_overtime_minutes, 0);
+        // Under the minimum: no overtime.
+        let result = run(&rule, d, &[punch(d, 8, 0, In), punch(d, 17, 20, Out)]);
+        assert_eq!(result.overtime_minutes, 0);
+        // Needs an assignment: unapproved.
+        rule.overtime.needs_assignment = true;
+        rule.overtime.daily_cap_minutes = 500;
+        let result = run(&rule, d, &[punch(d, 8, 0, In), punch(d, 18, 0, Out)]);
+        assert_eq!(result.unapproved_overtime_minutes, 60);
+        assert_eq!(result.over_cap_minutes, 40);
+    }
+
+    #[test]
+    fn rest_day_and_holiday_hours_are_all_overtime() {
+        use PunchDirection::{In, Out};
+        let shift = day_shift();
+        let friday = NaiveDate::from_ymd_opt(2026, 11, 6).unwrap();
+        let result = run(
+            &shift,
+            friday,
+            &[punch(friday, 9, 0, In), punch(friday, 14, 0, Out)],
+        );
+        assert_eq!(result.status, DayStatus::Weekend);
+        assert_eq!(result.unapproved_overtime_minutes, 300);
+        let d = sunday();
+        let plan = shift.plan(d, false);
+        let worked = [punch(d, 8, 0, In), punch(d, 13, 0, Out)];
+        let holiday = DayFacts {
+            holiday: true,
+            ..facts(&plan, &worked)
+        };
+        let result = compute_day(&holiday);
+        assert_eq!(result.status, DayStatus::Holiday);
+        assert_eq!(result.unapproved_overtime_minutes, 300, "R-OT-04");
+        assert_eq!(result.late_minutes, 0);
+    }
+
+    fn open_rule(mode: OpenMode, required: i64) -> ShiftRule {
+        let days = vec![7, 1, 2, 3, 4];
+        ShiftRule {
+            kind: PatternKind::Open,
+            periods: BTreeMap::new(),
+            work_days: days,
+            ramadan_periods: BTreeMap::new(),
+            tolerance: spec_tolerance(),
+            overtime: OvertimeRule {
+                mode: OvertimeMode::AfterTarget,
+                ..OvertimeRule::default()
+            },
+            open: Some(OpenRule {
+                mode,
+                required_minutes: required,
+                earliest: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn open_daily_counts_missing_hours_never_lateness() {
+        use PunchDirection::{In, Out};
+        let rule = open_rule(OpenMode::Daily, 480);
+        let d = sunday();
+        // Spec §11.2: 7 h 30 worked = 30 minutes short, never late.
+        let result = run(&rule, d, &[punch(d, 11, 0, In), punch(d, 18, 30, Out)]);
+        assert_eq!(result.status, DayStatus::Present);
+        assert_eq!(result.late_minutes, 0);
+        assert_eq!(result.early_leave_minutes, 0);
+        assert_eq!(result.short_minutes, 30);
+        let result = run(&rule, d, &[punch(d, 7, 0, In), punch(d, 16, 0, Out)]);
+        assert_eq!(result.short_minutes, 0);
+        assert_eq!(result.unapproved_overtime_minutes, 60);
+        assert_eq!(run(&rule, d, &[]).status, DayStatus::Absent);
+        // Ramadan reduced: at most 6 hours required.
+        let plan = rule.plan(d, true);
+        let worked = [punch(d, 9, 0, In), punch(d, 15, 0, Out)];
+        assert_eq!(compute_day(&facts(&plan, &worked)).short_minutes, 0);
+    }
+
+    #[test]
+    fn open_around_midnight_and_weekly() {
+        use PunchDirection::{In, Out};
+        let mut rule = open_rule(OpenMode::Daily, 480);
+        if let Some(open) = rule.open.as_mut() {
+            open.earliest = Some(time(18, 0));
+        }
+        let d = sunday();
+        let next = d.succ_opt().unwrap();
+        let result = run(&rule, d, &[punch(d, 20, 0, In), punch(next, 4, 0, Out)]);
+        assert_eq!(result.worked_minutes, 480);
+        assert_eq!(result.short_minutes, 0);
+        let weekly = open_rule(OpenMode::Weekly, 2400);
+        assert_eq!(run(&weekly, d, &[]).status, DayStatus::NotScheduled);
+    }
+
+    #[test]
+    fn exempt_days_are_never_judged() {
+        let shift = day_shift();
+        let d = sunday();
+        let plan = shift.plan(d, false);
+        let exempt = DayFacts {
+            exempt: true,
+            ..facts(&plan, &[])
+        };
+        let result = compute_day(&exempt);
+        assert_eq!(result.status, DayStatus::NotScheduled);
+        assert!(result.exempt);
+        assert_eq!((result.late_minutes, result.short_minutes), (0, 0));
+    }
+
+    #[test]
+    fn ramadan_grid_replaces_the_normal_one() {
+        let mut rule = fixed(vec![period(8, 0, 17, 0)], spec_tolerance());
+        rule.ramadan_periods = rule
+            .work_days
+            .iter()
+            .map(|d| (*d, vec![period(10, 0, 16, 0)]))
+            .collect();
+        let d = sunday();
+        assert_eq!(rule.plan(d, false).target_minutes(), 540);
+        assert_eq!(rule.plan(d, true).target_minutes(), 360);
     }
 }

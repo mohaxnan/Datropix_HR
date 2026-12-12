@@ -148,11 +148,17 @@ pub const DISCIPLINE_STATEMENT_WINDOW_DAYS: &str = "discipline.statement_window_
 pub const DISCIPLINE_STATEMENT_WINDOW_DAYS_RANGE: (i64, i64) = (1, 30);
 /// Never switchable: a bank-account change is an anti-fraud alert.
 pub const ALERT_NOT_SWITCHABLE_KINDS: [&str; 1] = ["BANK_ACCOUNT_CHANGED"];
+/// The company's Ramadan dates (T-0144, R-WH-02): `YYYY-MM-DD/YYYY-MM-DD` civil ranges, at most
+/// 40 days each, not overlapping, at most 20 entries. Reduced hours apply only to flagged employees.
+pub const RAMADAN_RANGES: &str = "work.ramadan_ranges";
+pub const RAMADAN_RANGES_MAX_COUNT: usize = 20;
+/// Notify the affected employees when a roster is published (T-0144).
+pub const NOTIFY_ON_PUBLISH: &str = "time.notify_on_publish";
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
 pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
 
 /// Every known setting, in display order.
-pub const SETTINGS: [SettingDef; 23] = [
+pub const SETTINGS: [SettingDef; 25] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -328,6 +334,26 @@ pub const SETTINGS: [SettingDef; 23] = [
         },
     },
     SettingDef {
+        key: RAMADAN_RANGES,
+        group: SettingGroup::WorkDays,
+        value_type: ValueType::StringList,
+        default: || json!([]),
+        check: check_ramadan_ranges,
+    },
+    SettingDef {
+        key: NOTIFY_ON_PUBLISH,
+        group: SettingGroup::WorkDays,
+        value_type: ValueType::Boolean,
+        default: || json!(true),
+        check: |v| {
+            if v.is_boolean() {
+                Ok(())
+            } else {
+                Err("INVALID_VALUE")
+            }
+        },
+    },
+    SettingDef {
         key: COMPANY_DISPLAY_NAME_AR,
         group: SettingGroup::Company,
         value_type: ValueType::String,
@@ -403,6 +429,10 @@ pub struct CompanySettings {
     pub alert_disabled_kinds: Vec<String>,
     /// Days of the employee's statement window on a violation (T-0142).
     pub discipline_statement_window_days: u16,
+    /// The company's Ramadan dates, inclusive (T-0144).
+    pub ramadan_ranges: Vec<(chrono::NaiveDate, chrono::NaiveDate)>,
+    /// Notify employees when a roster is published (T-0144).
+    pub notify_on_publish: bool,
 }
 
 /// The typed company settings of the transaction's tenant, defaults filled in.
@@ -460,6 +490,16 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
             .unwrap_or_default(),
         discipline_statement_window_days: u16::try_from(int(DISCIPLINE_STATEMENT_WINDOW_DAYS))
             .unwrap_or(5),
+        ramadan_ranges: get(RAMADAN_RANGES)
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|r| r.as_str().and_then(parse_ramadan_range))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        notify_on_publish: get(NOTIFY_ON_PUBLISH).as_bool().unwrap_or(true),
     })
 }
 
@@ -788,6 +828,41 @@ fn check_timezone(value: &Value) -> Result<(), &'static str> {
     }
 }
 
+/// One `YYYY-MM-DD/YYYY-MM-DD` Ramadan range (`from <= to`, at most 40 days).
+pub fn parse_ramadan_range(text: &str) -> Option<(chrono::NaiveDate, chrono::NaiveDate)> {
+    let (from, to) = text.split_once('/')?;
+    let parse = |t: &str| {
+        (t.len() == 10)
+            .then(|| chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d").ok())
+            .flatten()
+    };
+    let (from, to) = (parse(from)?, parse(to)?);
+    (from <= to && (to - from).num_days() < 40).then_some((from, to))
+}
+
+/// Up to 20 valid, non-overlapping Ramadan ranges.
+fn check_ramadan_ranges(value: &Value) -> Result<(), &'static str> {
+    let Some(items) = value.as_array() else {
+        return Err("INVALID_VALUE");
+    };
+    if items.len() > RAMADAN_RANGES_MAX_COUNT {
+        return Err("OUT_OF_RANGE");
+    }
+    let mut ranges = Vec::new();
+    for item in items {
+        let range = item
+            .as_str()
+            .and_then(parse_ramadan_range)
+            .ok_or("INVALID_VALUE")?;
+        ranges.push(range);
+    }
+    ranges.sort_unstable();
+    if ranges.windows(2).any(|pair| pair[1].0 <= pair[0].1) {
+        return Err("DUPLICATE");
+    }
+    Ok(())
+}
+
 /// 0 to 6 distinct ISO weekdays (a company has at least one working day).
 fn check_weekend_days(value: &Value) -> Result<(), &'static str> {
     let Some(days) = value.as_array() else {
@@ -965,7 +1040,24 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 22] = [
+        let cases: [(&str, Value, Result<(), &str>); 27] = [
+            (RAMADAN_RANGES, json!(["2027-02-08/2027-03-09"]), Ok(())),
+            (
+                RAMADAN_RANGES,
+                json!(["2027-02-08/2027-04-09"]),
+                Err("INVALID_VALUE"),
+            ),
+            (
+                RAMADAN_RANGES,
+                json!(["2027-03-09/2027-02-08"]),
+                Err("INVALID_VALUE"),
+            ),
+            (
+                RAMADAN_RANGES,
+                json!(["2027-02-08/2027-03-09", "2027-03-01/2027-03-05"]),
+                Err("DUPLICATE"),
+            ),
+            (NOTIFY_ON_PUBLISH, json!("no"), Err("INVALID_VALUE")),
             (SHOW_BIRTHDAYS, json!(true), Ok(())),
             (SHOW_BIRTHDAYS, json!("yes"), Err("INVALID_VALUE")),
             (ANNUAL_CARRY_OVER_MAX_DAYS, json!(0), Ok(())),

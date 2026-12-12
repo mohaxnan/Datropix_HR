@@ -336,6 +336,25 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT s.tenant_id, s.id, e.id, DATE '2026-01-01' FROM s, e"
         ),
     },
+    // T-0144: a pattern period (its pattern created in the same statement) and a special case.
+    TenantTable {
+        name: "public.time_shift_periods",
+        insert: with_params!(
+            "WITH s AS (INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+                    SELECT tenant_id, 'QP_' || upper(left(md5(tag), 20)), 'وردية', marker, TIME '08:00', TIME '17:00', \
+                    '{1}' FROM p RETURNING tenant_id, id) \
+             INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
+             SELECT s.tenant_id, s.id, 1, 1, TIME '08:00', TIME '17:00', false FROM s"
+        ),
+    },
+    TenantTable {
+        name: "public.time_employee_rules",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, \
+             effective_from, reason_code) SELECT tenant_id, id, true, false, DATE '2026-01-01', 'SENIOR' FROM e"
+        ),
+    },
     TenantTable {
         name: "public.time_shifts",
         insert: with_params!(
@@ -899,6 +918,19 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Shift,
         statement: "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
                     SELECT $2, $1::uuid, e.id, DATE '2026-01-01' FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    // T-0144: a period of B's pattern, a special case of B's employee.
+    FkProbe {
+        constraint: "public.time_shift_periods.time_shift_periods_shift_fk",
+        target: FkTarget::Shift,
+        statement: "INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, \
+                    ends_next_day) VALUES ($2, $1::uuid, 1, 3, TIME '08:00', TIME '17:00', false)",
+    },
+    FkProbe {
+        constraint: "public.time_employee_rules.time_employee_rules_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, \
+                    effective_from, reason_code) VALUES ($2, $1::uuid, true, false, DATE '2026-01-01', 'SENIOR')",
     },
     // T-0121 payroll FKs (A's own seeded employee / legal entity / DRAFT run for the other FKs of the
     // row; the run columns that are only UPDATE-able are probed with an UPDATE of A's runs).

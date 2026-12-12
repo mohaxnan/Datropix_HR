@@ -103,6 +103,44 @@ pub struct MyViolationQuery {
     pub cursor: Option<String>,
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MyScheduleQuery {
+    #[param(value_type = String, format = Date)]
+    pub from: kernel::CivilDate,
+    /// Inclusive; at most 62 days after `from`.
+    #[param(value_type = String, format = Date)]
+    pub to: kernel::CivilDate,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/me/schedule",
+    tag = "me",
+    operation_id = "getMySchedule",
+    params(MyScheduleQuery),
+    responses(
+        (status = 200, description = "One day per date.", body = attendance::roster::MySchedule),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_my_schedule(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<MyScheduleQuery>,
+) -> Result<ApiJson<attendance::roster::MySchedule>, ApiError> {
+    let caller = caller(&state, principal);
+    let module = attendance::Attendance::new(
+        state.database.clone(),
+        Arc::new(SystemClock),
+        Arc::new(leave::calendar::LeaveCalendar),
+    );
+    Ok(ApiJson(
+        attendance::roster::my_schedule(&module, &caller, query.from, query.to).await?,
+    ))
+}
+
 #[utoipa::path(
     get,
     path = "/v1/me/summary",
