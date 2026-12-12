@@ -4027,6 +4027,44 @@ export interface components {
             /** @description The latest letters (at most 5), newest first. */
             recent_letters: components["schemas"]["Letter"][] | null;
         };
+        /**
+         * @description The employee's own view of a violation (`/v1/me/violations`, T-0131): what was recorded, the
+         *     penalty and where it stands, so he can answer it. It leaves out HR's internal fields: the
+         *     investigation notes, the warnings, and the approval request and payroll run references. A
+         *     separate type on purpose, so a field added to `Violation` never reaches the employee by default.
+         */
+        MyViolation: {
+            created_at: components["schemas"]["Timestamp"];
+            daily_wage: components["schemas"]["Money"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** @description `YYYY-MM`: the first payroll month the approved money penalty may be deducted in. */
+            deduct_month: string | null;
+            deducted_amount: components["schemas"]["Money"];
+            deducted_at: components["schemas"]["Timestamp"] | null;
+            deduction_amount: components["schemas"]["Money"];
+            deduction_status: components["schemas"]["DeductionStatus"];
+            discovered_on: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description When he was notified of the approved penalty. */
+            notified_at: components["schemas"]["Timestamp"] | null;
+            occurred_on: components["schemas"]["CivilDate"];
+            /** Format: int32 */
+            occurrence: number;
+            penalty: components["schemas"]["Penalty"];
+            /** Format: int32 */
+            prior_count: number;
+            status: components["schemas"]["ViolationStatus"];
+            violation_code: string;
+            violation_name_ar: string | null;
+            violation_name_en: string | null;
+        };
+        MyViolationPage: {
+            items: components["schemas"]["MyViolation"][];
+            page: components["schemas"]["PageInfo"];
+        };
         Notification: {
             created_at: components["schemas"]["Timestamp"];
             /** @description The employee it is about; null when there is none (or he no longer exists). */
@@ -4098,44 +4136,6 @@ export interface components {
         NotificationUnreadCount: {
             /** Format: int64 */
             unread: number;
-        };
-        /**
-         * @description The employee's own view of a violation (`/v1/me/violations`, T-0131): what was recorded, the
-         *     penalty and where it stands, so he can answer it. It leaves out HR's internal fields: the
-         *     investigation notes, the warnings, and the approval request and payroll run references. A
-         *     separate type on purpose, so a field added to `Violation` never reaches the employee by default.
-         */
-        MyViolation: {
-            created_at: components["schemas"]["Timestamp"];
-            daily_wage: components["schemas"]["Money"];
-            decided_at: components["schemas"]["Timestamp"] | null;
-            /** @description `YYYY-MM`: the first payroll month the approved money penalty may be deducted in. */
-            deduct_month: string | null;
-            deducted_amount: components["schemas"]["Money"];
-            deducted_at: components["schemas"]["Timestamp"] | null;
-            deduction_amount: components["schemas"]["Money"];
-            deduction_status: components["schemas"]["DeductionStatus"];
-            discovered_on: components["schemas"]["CivilDate"];
-            /** Format: uuid */
-            employee_id: string;
-            /** Format: uuid */
-            id: string;
-            /** @description When he was notified of the approved penalty. */
-            notified_at: components["schemas"]["Timestamp"] | null;
-            occurred_on: components["schemas"]["CivilDate"];
-            /** Format: int32 */
-            occurrence: number;
-            penalty: components["schemas"]["Penalty"];
-            /** Format: int32 */
-            prior_count: number;
-            status: components["schemas"]["ViolationStatus"];
-            violation_code: string;
-            violation_name_ar: string | null;
-            violation_name_en: string | null;
-        };
-        MyViolationPage: {
-            items: components["schemas"]["MyViolation"][];
-            page: components["schemas"]["PageInfo"];
         };
         /**
          * @description What happens when a step stays undecided for `sla_days`.
