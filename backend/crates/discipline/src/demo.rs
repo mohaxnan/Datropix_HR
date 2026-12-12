@@ -48,7 +48,7 @@ pub async fn seed(tx: &mut TenantTx, today: NaiveDate) -> Result<usize, AppError
                 "Synthetic demo investigation: the employee acknowledged the facts.".to_owned(),
             ),
         };
-        let proposal = propose(tx, employee, code, &facts, today).await?;
+        let proposal = propose(tx, employee, code, &facts).await?;
         let id: uuid::Uuid = sqlx::query_scalar(
             "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, \
              discovered_on, prior_count, occurrence, penalty_kind, deduction_bp, suspension_days, daily_wage, \
@@ -73,7 +73,7 @@ pub async fn seed(tx: &mut TenantTx, today: NaiveDate) -> Result<usize, AppError
         .await
         .map_err(query_failed("seed demo violation"))?;
         sqlx::query(
-            "UPDATE discipline_violations SET status = 'APPROVED', decided_at = now(), \
+            "UPDATE discipline_violations SET status = 'APPROVED', decided_at = now(), notified_at = now(), \
              deduct_month = CASE WHEN deduction_amount > 0 THEN date_trunc('month', occurred_on)::date END \
              WHERE tenant_id = $1 AND id = $2",
         )

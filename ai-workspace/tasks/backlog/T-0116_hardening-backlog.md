@@ -210,6 +210,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | L127-12 | T-0127 | LEGAL eos wage base | default `wage_components` Basic + Housing; Arts. 2/84 = last actual wage (all cash allowances) | default to all cash components (claude-backend), counsel confirm |
 | L127-13 | T-0127 | LEGAL eos Art. 85 | exactly 5.00 years of service → 2/3; text "not more than five" → 1/3 | tier compare `>` for 5 years (claude-backend) |
 | L127-14 | T-0127 | LEGAL citations | code cites Art. 66 (→70), Art. 72 (→69), Art. 92 (→93) incl. API value `ART_92_HALF_WAGE_CAP` | fix comments; contract value via deprecation (claude-backend) |
+| t128-1 | T-0128 | LEGAL-CONFIRM payroll Art. 93 | the GOSI employee share now counts INSIDE the half-wage cap (orch decision 4, literal Arts. 92/93 reading, MEDIUM) | counsel confirms or the share is taken out again (T-0003) |
+| t128-2 | T-0128 | discipline Art. 68 notification | `notified_at` = the approval time (decision published to self-service); no way to record a later written delivery (registered mail / refusal) | HR "notified on" field + audit (claude-backend + web) |
+| t128-3 | T-0128 | discipline seed | tenants seeded before T-0128 keep the old table (`late_60`, wrong rows); seeding runs once per tenant | a "sync unverified defaults" action for rows still `needs_verification` (claude-backend) |
+| t128-4 | T-0128 | eos rules stored | rules versions stored before T-0128 keep Basic + Housing and the 5-year tier without `exceeding` | HR saves a new rules version, or a one-off migration of unverified versions (claude-backend + claude-db) |
+| t128-5 | T-0128 | web discipline copy | UI copy still says "similar violations within 180 days"; the count is now "penalties notified within 180 days" (Art. 68); no UI for WITHHOLD_RAISE / DEFER_PROMOTION beyond the label | copy + step editor review (claude-ux + claude-web) |
+| q322-1 | #322 | discipline Art. 68 window bound | the prior-penalty count uses `BETWEEN occurred_on − 180 AND occurred_on` (inclusive), so a penalty notified exactly 180 days before still counts; Art. 68 says "fewer than 180 days" | lower bound `> occurred_on − 180` + a boundary test (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
+- 2026-12-12 claude-backend (T-0128): LEGAL lines of T-0127 fixed in code — L127-1…L127-5 (table rows + 2 kinds),
+  L127-8 first half (Art. 69 discovery → 422), L127-10 (Art. 68 by notification), L127-11 (GOSI in the Art. 93 cap,
+  see t128-1), L127-12 (EOS base), L127-13 (5-year boundary), L127-14 (article numbers). Still open: L127-6, L127-7,
+  L127-8 second half (30-day decision deadline), L127-9 (grievance).

@@ -1,7 +1,8 @@
 //! Recorded violations (card T-0124). HR records a violation of an employee with the investigation
 //! notes (Labour Law Art. 71); the table proposes the penalty of the occurrence — the earlier
-//! violations of the same type in the 180 days up to the occurrence date (PENDING or APPROVED)
-//! count, capped at the 4th step. The penalty and the money it takes (from the basic salary on the
+//! APPROVED penalties of the same type notified in the 180 days up to the occurrence date count
+//! (Art. 68, T-0128), capped at the 4th step. A violation discovered more than 30 days ago is
+//! refused (Art. 69). The penalty and the money it takes (from the basic salary on the
 //! occurrence date) are frozen and sent for approval in ONE transaction (approvals type
 //! `discipline_penalty`). The decision job applies the decision; an approved money penalty is then
 //! deducted by the next payroll run ([`crate::payroll`]).
@@ -27,7 +28,8 @@ use crate::{
 
 pub const VIOLATION_RECORDED: Action = Action::new("discipline.violation.record");
 const MAX_NOTES: usize = 4000;
-/// Art. 72 rule of thumb: a violation discovered more than 30 days ago is flagged.
+/// Labour Law Art. 69: no charge for a violation discovered more than 30 days ago — recording one
+/// is refused (422 `discovered_on: DISCOVERED_OVER_30_DAYS_AGO`, T-0128).
 const DISCOVERY_WINDOW_DAYS: i64 = 30;
 /// A violation may be recorded at most this many days after it occurred.
 const MAX_BACKDATE_DAYS: i64 = 366;
@@ -36,7 +38,7 @@ macro_rules! violation_columns {
     () => {
         "v.id, v.employee_id, v.violation_code, v.occurred_on, v.discovered_on, v.prior_count, v.occurrence, \
          v.penalty_kind, v.deduction_bp, v.suspension_days, v.daily_wage, v.deduction_amount, v.investigation_notes, \
-         v.warnings, v.status, v.approval_request_id, v.decided_at, v.deduct_month, v.payroll_run_id, v.deducted_at, \
+         v.warnings, v.status, v.approval_request_id, v.decided_at, v.notified_at, v.deduct_month, v.payroll_run_id, v.deducted_at, \
          v.deducted_total, v.created_at, t.name_ar, t.name_en"
     };
 }
@@ -103,7 +105,8 @@ pub struct PenaltyProposal {
     pub employee_id: Uuid,
     pub violation_code: String,
     pub occurred_on: CivilDate,
-    /// Earlier violations of the same type in the 180 days up to `occurred_on` (pending or approved).
+    /// Earlier APPROVED penalties of the same type whose notification date (else decision date)
+    /// lies in the 180 days up to `occurred_on` (Labour Law Art. 68).
     pub prior_count: i32,
     /// 1–4 (the 4th step applies to every later occurrence).
     pub occurrence: i32,
@@ -112,7 +115,8 @@ pub struct PenaltyProposal {
     pub daily_wage: Money,
     /// The money the penalty takes (DEDUCTION / SUSPENSION), else 0.
     pub deduction_amount: Money,
-    /// NO_CONTRACT, DISCOVERED_OVER_30_DAYS_AGO, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION.
+    /// NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. (DISCOVERED_OVER_30_DAYS_AGO is
+    /// a 422 since T-0128; violations recorded before may still carry it.)
     pub warnings: Vec<String>,
 }
 
@@ -135,7 +139,7 @@ pub struct Violation {
     pub penalty: Penalty,
     pub daily_wage: Money,
     pub deduction_amount: Money,
-    /// Deducted so far by locked payroll runs. Labour Law Art. 66 / 92 caps may spread a penalty
+    /// Deducted so far by locked payroll runs. Labour Law Art. 70 / 93 caps may spread a penalty
     /// over several months (T-0125).
     pub deducted_amount: Money,
     pub investigation_notes: String,
@@ -147,6 +151,10 @@ pub struct Violation {
     pub approval_request_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_at: Option<Timestamp>,
+    /// When the employee was notified of the approved penalty (set with the approval: the decision
+    /// is published to the employee's self-service). Starts the Art. 68 180-day repeat window.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub notified_at: Option<Timestamp>,
     /// `YYYY-MM`: the first payroll month the approved money penalty may be deducted in.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub deduct_month: Option<String>,
@@ -184,7 +192,8 @@ pub struct ViolationInput {
     pub violation_code: String,
     /// Not after today, not before the hire date, at most a year back.
     pub occurred_on: CivilDate,
-    /// When the company learned of it; default today. Between `occurred_on` and today.
+    /// When the company learned of it; default today. Between `occurred_on` and today, and at most
+    /// 30 days ago (Labour Law Art. 69, else 422 DISCOVERED_OVER_30_DAYS_AGO).
     pub discovered_on: Option<CivilDate>,
     /// The investigation (the employee's statement and the findings), 1–4000 characters.
     pub investigation_notes: String,
@@ -225,6 +234,8 @@ fn check_dates(
         problems.push(field_error("discovered_on", "BEFORE_OCCURRED_ON"));
     } else if discovered > today {
         problems.push(field_error("discovered_on", "IN_THE_FUTURE"));
+    } else if (today - discovered).num_days() > DISCOVERY_WINDOW_DAYS {
+        problems.push(field_error("discovered_on", "DISCOVERED_OVER_30_DAYS_AGO"));
     }
     discovered
 }
@@ -235,7 +246,6 @@ pub(crate) async fn propose(
     employee: &EmployeeFacts,
     code: &str,
     facts: &Facts,
-    today: NaiveDate,
 ) -> Result<PenaltyProposal, AppError> {
     let violation_type = find(tx, code)
         .await?
@@ -243,10 +253,14 @@ pub(crate) async fn propose(
     if !violation_type.active {
         return Err(invalid("violation_code", "INACTIVE"));
     }
+    // Labour Law Art. 68: a repeat counts only after the worker was notified of the earlier
+    // penalty, and only while fewer than 180 days have passed since that notification. So: the
+    // APPROVED penalties of the type notified (else decided; Riyadh calendar day) in the 180 days
+    // up to the occurrence. Pending ones were never notified and do not count (T-0128).
     let prior: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM discipline_violations WHERE tenant_id = $1 AND employee_id = $2 \
-           AND violation_code = $3 AND status IN ('PENDING_APPROVAL', 'APPROVED') \
-           AND occurred_on BETWEEN $4 AND $5",
+           AND violation_code = $3 AND status = 'APPROVED' \
+           AND (COALESCE(notified_at, decided_at) AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $4 AND $5",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -280,9 +294,6 @@ pub(crate) async fn propose(
     );
     if takes_money && basic.is_none() {
         warnings.push("NO_CONTRACT".to_owned());
-    }
-    if (today - facts.discovered_on).num_days() > DISCOVERY_WINDOW_DAYS {
-        warnings.push("DISCOVERED_OVER_30_DAYS_AGO".to_owned());
     }
     if penalty.kind.is_dismissal() {
         warnings.push("DISMISSAL_NEEDS_EOS".to_owned());
@@ -330,7 +341,7 @@ pub async fn preview(
         discovered_on,
         notes: None,
     };
-    let proposal = propose(&mut tx, &employee, &input.violation_code, &facts, today).await?;
+    let proposal = propose(&mut tx, &employee, &input.violation_code, &facts).await?;
     tx.commit().await?;
     Ok(proposal)
 }
@@ -388,7 +399,7 @@ pub async fn record(
         discovered_on,
         notes: Some(notes.to_owned()),
     };
-    let proposal = propose(&mut tx, &employee, &input.violation_code, &facts, today).await?;
+    let proposal = propose(&mut tx, &employee, &input.violation_code, &facts).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
@@ -624,6 +635,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         deduction_status,
         approval_request_id: row.try_get("approval_request_id")?,
         decided_at: at("decided_at")?,
+        notified_at: at("notified_at")?,
         deduct_month: deduct_month.map(|m| format!("{:04}-{:02}", m.year(), m.month())),
         payroll_run_id,
         deducted_at,
@@ -686,6 +698,37 @@ mod tests {
                 ("occurred_on".to_owned(), "BEFORE_HIRE_DATE".to_owned()),
                 ("discovered_on".to_owned(), "BEFORE_OCCURRED_ON".to_owned()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_violation_discovered_over_30_days_ago_is_refused() {
+        // Labour Law Art. 69 (T-0128): 30 days ago is still allowed, 31 is not.
+        let today = day(2026, 12, 12);
+        let who = employee(day(2026, 1, 1));
+        let mut problems = Vec::new();
+        check_dates(
+            day(2026, 11, 1),
+            Some(day(2026, 11, 12)),
+            today,
+            &who,
+            &mut problems,
+        );
+        assert!(problems.is_empty());
+        check_dates(
+            day(2026, 11, 1),
+            Some(day(2026, 11, 11)),
+            today,
+            &who,
+            &mut problems,
+        );
+        let codes: Vec<_> = problems.into_iter().map(|p| (p.field, p.code)).collect();
+        assert_eq!(
+            codes,
+            vec![(
+                "discovered_on".to_owned(),
+                "DISCOVERED_OVER_30_DAYS_AGO".to_owned()
+            )]
         );
     }
 

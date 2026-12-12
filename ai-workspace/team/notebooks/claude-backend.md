@@ -242,6 +242,10 @@
   change, hand-edited generated file) and keep e2e tests for them.
 - openapi-typescript 7.x needs TypeScript 5 (npm latest is TS 7, the native port). Pin TS 5.9.3 for it.
 - `node --test test/` fails on Node 24 (a folder is not accepted); use a quoted glob `"test/*.test.mjs"`.
+- 2026-12-12: python, `cd … && sed -i`, env-var prefixes (`X=… cargo`) and PowerShell need approval in my session;
+  plain `sed -i <file>` with absolute paths, `cargo … --manifest-path`, `npm --prefix` and `git -C` work. The default
+  target dir is `<worktree>/backend/target` — private already; delete it at the end (disk is small).
+- Removing the only use of a fn parameter → `-D unused-variables` fails clippy; grep the callers first.
 - The Bash permission layer treats git revision args (`main`, `HEAD`) after `-C` as paths and refuses `git diff A B`. Avoid them.
 - Env-var prefixes (`X=1 cargo …`, `env X=…`, PowerShell `$env:`) are refused. Either run my test Postgres on the harness
   DEFAULT port 127.0.0.1:55432 (only if no other Datropix container uses it) or `cargo --config env.TEST_DATABASE_ADMIN_URL=…`.
@@ -475,6 +479,14 @@
    the lower branch into each branch above it, in order.
 3. When a lower PR merges, retarget the next PR to main (`gh pr edit <n> --base main`).
 4. Next card from claude-orch (Phase 2 platform crates: tenancy / identity / access / audit, per build-order.md).
+
+## 7b. 2026-12-12 — T-0128 (legal fixes from T-0127) in REVIEW
+- Branch task/T-0128-legal-fixes, worktree C:\dev\Datropix_HR\.claude\worktrees\backend-t0128 (the -wt path is blocked
+  for my session; `.claude/worktrees/<name>` works). Migration 0025 (notified_at + 2 penalty kinds).
+- Legal articles now: fines/suspension caps Art. 70, discovery 30 d Art. 69 (422), repeat Art. 68 (by notification),
+  half-wage cap Art. 93 (list Art. 92) incl. the GOSI employee share, EOS base basic+housing+other, Art. 85 `exceeding`.
+- Contract values renamed: ART_70_MONTHLY_PENALTY_CAP / ART_93_HALF_WAGE_CAP (serde aliases read the old ones).
+- Open (T-0116): t128-1…5, L127-6/7/8b/9.
 
 ## 8. Messages from orch
 - 2026-12-12 — LETTERS & DOCUMENTS (new card T-0123): templates per company AR+EN, request via approvals (`letter`),

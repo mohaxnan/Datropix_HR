@@ -103,7 +103,7 @@ async fn world() -> World {
         sqlx::query_scalar::<_, Uuid>(
             "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
              family_name_en, nationality, gender, hire_date, legal_entity_id) \
-             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', $3::date, $4) RETURNING id",
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'EGY', 'MALE', $3::date, $4) RETURNING id",
         )
         .bind(t)
         .bind(code)

@@ -22,9 +22,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::calc::{
-    EmployeeMonth, LateRule, calculate, half_wage_cap, monthly_penalty_cap, wage_due,
-};
+use crate::calc::{EmployeeMonth, LateRule, calculate, deduction_budget, monthly_penalty_cap};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
 use crate::{
@@ -744,8 +742,9 @@ pub async fn calculate_in(
     let entries = entries_of(tx, run_id).await?;
 
     // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage
-    // due and the legal room for loans and penalties — Labour Law Art. 92 (deductions ≤ half the
-    // wage due) and Art. 66 (penalties ≤ 5 days' wage a month per kind).
+    // due and the legal room for loans and penalties — Labour Law Art. 93 (all deductions, the
+    // GOSI employee share included, ≤ half the wage due; T-0128) and Art. 70 (penalties ≤ 5 days'
+    // wage a month per kind).
     let mut prepared = Vec::with_capacity(employees.len());
     let mut budgets: HashMap<Uuid, i64> = HashMap::new();
     let mut penalty_caps: HashMap<Uuid, i64> = HashMap::new();
@@ -807,7 +806,7 @@ pub async fn calculate_in(
         });
         // Without a contract there is no pay: nothing is held (the budget stays 0).
         if let Some(month) = &month {
-            let half = half_wage_cap(wage_due(&calculate(month)));
+            let half = deduction_budget(&calculate(month));
             let manual: i64 = month.deductions.iter().map(|(_, amount)| amount).sum();
             if manual > half {
                 manual_over_half.push(employee.id);
@@ -860,7 +859,7 @@ pub async fn calculate_in(
             facts.carried_forward.push(CarriedLine {
                 code: code.clone(),
                 amount: *amount,
-                reason: CarryReason::Art92HalfWageCap,
+                reason: CarryReason::Art93HalfWageCap,
             });
         }
         for (code, amount, why) in &penalties.carried {
@@ -868,16 +867,16 @@ pub async fn calculate_in(
                 code: code.clone(),
                 amount: *amount,
                 reason: match why {
-                    CapReason::MonthlyCap => CarryReason::Art66MonthlyPenaltyCap,
-                    CapReason::HalfWage => CarryReason::Art92HalfWageCap,
+                    CapReason::MonthlyCap => CarryReason::Art70MonthlyPenaltyCap,
+                    CapReason::HalfWage => CarryReason::Art93HalfWageCap,
                 },
             });
         }
         let carried = |reason| facts.carried_forward.iter().any(|c| c.reason == reason);
-        if carried(CarryReason::Art66MonthlyPenaltyCap) {
+        if carried(CarryReason::Art70MonthlyPenaltyCap) {
             warnings.push("PENALTIES_OVER_MONTHLY_CAP");
         }
-        if carried(CarryReason::Art92HalfWageCap) {
+        if carried(CarryReason::Art93HalfWageCap) {
             warnings.push("DEDUCTIONS_OVER_HALF_WAGE");
         }
         if manual_over_half.contains(&employee.id) {
