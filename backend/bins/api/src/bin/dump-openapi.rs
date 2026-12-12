@@ -5,12 +5,24 @@
 use std::io::Write;
 use std::process::ExitCode;
 
+/// Stack of the thread that builds the document: the unoptimized router builder (one frame per
+/// registered route) outgrows the 1 MB main-thread stack of Windows (T-0126).
+const BUILD_STACK: usize = 64 * 1024 * 1024;
+
 #[allow(clippy::print_stderr)] // No logger in this one-shot tool; stderr is the error channel.
 fn main() -> ExitCode {
-    let document = match api::openapi::document().to_pretty_json() {
-        Ok(json) => json,
-        Err(error) => {
+    let built = std::thread::Builder::new()
+        .stack_size(BUILD_STACK)
+        .spawn(|| api::openapi::document().to_pretty_json())
+        .map(std::thread::JoinHandle::join);
+    let document = match built {
+        Ok(Ok(Ok(json))) => json,
+        Ok(Ok(Err(error))) => {
             eprintln!("cannot serialize the OpenAPI document: {error}");
+            return ExitCode::FAILURE;
+        }
+        _ => {
+            eprintln!("cannot build the OpenAPI document");
             return ExitCode::FAILURE;
         }
     };

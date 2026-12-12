@@ -53,7 +53,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "letters", description = "HR letters: company templates in Arabic and English, requests through approvals, the PDF generated on approval (Typst) with a verification code + QR, and the public verification of a printed letter."),
         (name = "custody", description = "Custody (asset catalog): assign assets to employees with condition and signed acknowledgement, returns, outstanding custody and the end-of-service clearance."),
         (name = "discipline", description = "Discipline: the violation and penalty table of the work regulation as data, recorded violations with investigation, 180-day repeat count, penalty approval through approvals, payroll deduction of approved money penalties."),
-        (name = "today", description = "The Today board: expiring documents, contract and probation ends, approvals, absences, new hires, birthdays, headcount and alerts.")
+        (name = "today", description = "The Today board: expiring documents, contract and probation ends, approvals, absences, new hires, birthdays, headcount and alerts."),
+        (name = "me", description = "Employee self-service: the employee home summary, own payslips of locked runs (JSON + PDF) and own violations. Only ever the caller's own employee record.")
     ),
     modifiers(&SecuritySchemes)
 )]

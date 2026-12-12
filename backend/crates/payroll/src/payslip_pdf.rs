@@ -1,0 +1,459 @@
+//! The payslip as a PDF (card T-0126), Arabic or English: the stored payslip (lines, totals,
+//! carried-forward amounts) + the employee's names and job title (people) + the legal entity's name
+//! (tenancy), typeset by the `documents` crate with the layout `payslip.typ`. Nothing is stored:
+//! the PDF is rendered on demand from the frozen payslip, so it always equals the JSON payslip.
+
+use chrono::NaiveDate;
+use db::TenantTx;
+use kernel::AppError;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::calc::{LineKind, LineUnit, PayLine};
+use crate::payslips::{CarryReason, Payslip};
+use crate::runs::{PayrollRun, RunStatus};
+
+/// The payslip layout (Typst source, part of the code).
+pub const LAYOUT: &str = include_str!("payslip.typ");
+
+/// The language of a payslip PDF (same codes as the letters).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayslipLanguage {
+    #[default]
+    Ar,
+    En,
+}
+
+/// Who and where, as printed in the header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PayslipHeader {
+    pub company_ar: String,
+    pub company_en: String,
+    pub employee_name_ar: String,
+    pub employee_name_en: String,
+    pub employee_code: String,
+    pub job_title_ar: Option<String>,
+    pub job_title_en: Option<String>,
+}
+
+/// A rendered payslip.
+#[derive(Debug, Clone)]
+pub struct PayslipPdf {
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The printed name of a line code (the code itself for a company's own component or entry code).
+pub fn line_label(code: &str, language: PayslipLanguage) -> String {
+    const LABELS: &[(&str, &str, &str)] = &[
+        ("BASIC", "الراتب الأساسي", "Basic salary"),
+        ("HOUSING", "بدل السكن", "Housing allowance"),
+        ("OTHER", "بدلات أخرى", "Other allowances"),
+        ("OVERTIME", "العمل الإضافي", "Overtime"),
+        ("ABSENCE", "خصم الغياب", "Absence"),
+        ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
+        ("LATE", "خصم التأخير", "Late arrival"),
+        (
+            "GOSI_EMPLOYEE",
+            "التأمينات الاجتماعية (حصة الموظف)",
+            "GOSI (employee share)",
+        ),
+        (
+            "GOSI_EMPLOYER",
+            "التأمينات الاجتماعية (حصة المنشأة)",
+            "GOSI (employer share)",
+        ),
+        ("LOAN_INSTALLMENT", "قسط سلفة", "Loan installment"),
+        ("SALARY_ADVANCE", "سلفة على الراتب", "Salary advance"),
+        (
+            "DISCIPLINARY_DEDUCTION",
+            "جزاء تأديبي",
+            "Disciplinary deduction",
+        ),
+        (
+            "SUSPENSION_UNPAID",
+            "إيقاف عن العمل بدون أجر",
+            "Unpaid suspension",
+        ),
+        ("TRANSPORT", "بدل النقل", "Transport allowance"),
+    ];
+    LABELS
+        .iter()
+        .find(|(c, _, _)| *c == code)
+        .map(|(_, ar, en)| match language {
+            PayslipLanguage::Ar => (*ar).to_owned(),
+            PayslipLanguage::En => (*en).to_owned(),
+        })
+        .unwrap_or_else(|| code.to_owned())
+}
+
+fn detail(line: &PayLine, language: PayslipLanguage) -> String {
+    let ar = language == PayslipLanguage::Ar;
+    if let (Some(quantity), Some(unit)) = (line.quantity, line.unit) {
+        return match (unit, ar) {
+            (LineUnit::Days, true) => format!("{quantity} يوم"),
+            (LineUnit::Days, false) => format!("{quantity} days"),
+            (LineUnit::Minutes, true) => format!("{quantity} دقيقة"),
+            (LineUnit::Minutes, false) => format!("{quantity} min"),
+        };
+    }
+    match line.rate_bp {
+        Some(bp) => format!("{}.{:02}%", bp / 100, bp % 100),
+        None => String::new(),
+    }
+}
+
+/// The printed reference of a payslip: `PS-` + the first 8 hex digits of its id.
+pub fn reference(id: Uuid) -> String {
+    let simple = id.simple().to_string().to_uppercase();
+    format!("PS-{}", &simple[..8])
+}
+
+/// The layout inputs of a payslip. `generated_on` is today (Saudi time).
+pub fn layout_inputs(
+    payslip: &Payslip,
+    run: &PayrollRun,
+    header: &PayslipHeader,
+    language: PayslipLanguage,
+    generated_on: NaiveDate,
+) -> Value {
+    let ar = language == PayslipLanguage::Ar;
+    let pick = |a: &str, e: &str| if ar { a.to_owned() } else { e.to_owned() };
+    let money = documents::format_money;
+    let rows = |kind: LineKind| -> Vec<Value> {
+        payslip
+            .lines
+            .iter()
+            .filter(|l| l.kind == kind)
+            .map(|l| {
+                json!([
+                    line_label(&l.code, language),
+                    detail(l, language),
+                    money(l.amount)
+                ])
+            })
+            .collect()
+    };
+    let mut sections = vec![
+        json!({
+            "title": pick("الاستحقاقات", "Earnings"),
+            "rows": rows(LineKind::Earning),
+            "total_label": pick("إجمالي الاستحقاقات", "Gross pay"),
+            "total": money(payslip.gross_amount.halalas()),
+        }),
+        json!({
+            "title": pick("الاستقطاعات", "Deductions"),
+            "rows": rows(LineKind::Deduction),
+            "total_label": pick("إجمالي الاستقطاعات", "Total deductions"),
+            "total": money(payslip.deduction_amount.halalas()),
+        }),
+    ];
+    let employer = rows(LineKind::Employer);
+    if !employer.is_empty() {
+        sections.push(json!({
+            "title": pick("مساهمات المنشأة (لا تُخصم من الراتب)", "Employer contributions (not deducted)"),
+            "rows": employer,
+            "total_label": pick("الإجمالي", "Total"),
+            "total": money(payslip.employer_contribution.halalas()),
+        }));
+    }
+    let notes: Vec<String> = payslip
+        .facts
+        .carried_forward
+        .iter()
+        .map(|c| {
+            let reason = match (c.reason, ar) {
+                (CarryReason::Art66MonthlyPenaltyCap, true) => "حد الجزاءات الشهري (المادة 66)",
+                (CarryReason::Art66MonthlyPenaltyCap, false) => {
+                    "monthly penalty cap (Labour Law Art. 66)"
+                }
+                (CarryReason::Art92HalfWageCap, true) => "حد نصف الأجر (المادة 92)",
+                (CarryReason::Art92HalfWageCap, false) => "half-wage cap (Labour Law Art. 92)",
+            };
+            let label = line_label(&c.code, language);
+            if ar {
+                format!(
+                    "مُرحّل إلى الشهر التالي: {label} {} ريال — {reason}",
+                    money(c.amount)
+                )
+            } else {
+                format!(
+                    "Carried to next month: {label} SAR {} — {reason}",
+                    money(c.amount)
+                )
+            }
+        })
+        .collect();
+    let title = if ar {
+        header.job_title_ar.clone()
+    } else {
+        header.job_title_en.clone()
+    };
+    let period = format!(
+        "{} – {}",
+        documents::format_date(run.period_start.as_naive()),
+        documents::format_date(run.period_end.as_naive())
+    );
+    let facts = vec![
+        json!([
+            pick("الموظف", "Employee"),
+            pick(&header.employee_name_ar, &header.employee_name_en)
+        ]),
+        json!([pick("الرقم الوظيفي", "Employee code"), header.employee_code]),
+        json!([
+            pick("المسمى الوظيفي", "Job title"),
+            title.unwrap_or_else(|| "—".to_owned())
+        ]),
+        json!([pick("الشهر", "Month"), run.month]),
+        json!([pick("الفترة", "Period"), period]),
+        json!([
+            pick("أيام الاستحقاق", "Days paid"),
+            format!("{} / {}", payslip.employed_days, payslip.days_in_period)
+        ]),
+    ];
+    let draft = if run.status == RunStatus::Locked {
+        String::new()
+    } else {
+        pick(
+            "مسودة — مسير الرواتب لم يُقفل بعد، والمبالغ قابلة للتغيير",
+            "DRAFT — the payroll run is not locked yet; amounts may change",
+        )
+    };
+    json!({
+        "lang": if ar { "ar" } else { "en" },
+        "title": pick("قسيمة راتب", "Payslip"),
+        "company": pick(&header.company_ar, &header.company_en),
+        "draft": draft,
+        "facts": facts,
+        "sections": sections,
+        "net_label": pick("صافي الراتب", "Net pay"),
+        "net": money(payslip.net_amount.halalas()),
+        "currency": pick("ريال", "SAR"),
+        "notes": notes,
+        "footer": if ar {
+            format!("أُصدرت في {} · المرجع {}", documents::format_date(generated_on), reference(payslip.id))
+        } else {
+            format!("Generated {} · Ref. {}", documents::format_date(generated_on), reference(payslip.id))
+        },
+    })
+}
+
+/// Renders `payslip` of `run` in the caller's transaction (reads people + tenancy; no permission
+/// check: the caller checked its own). The Typst compile runs on a blocking thread.
+pub async fn render(
+    tx: &mut TenantTx,
+    payslip: &Payslip,
+    run: &PayrollRun,
+    language: PayslipLanguage,
+    today: NaiveDate,
+) -> Result<PayslipPdf, AppError> {
+    let facts = people::letters::letter_facts(tx, payslip.employee_id, run.period_end.as_naive())
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let names = tenancy::legal_entities::names(tx).await?;
+    let (company_ar, company_en) = names
+        .into_iter()
+        .find(|(id, _, _)| *id == run.legal_entity_id)
+        .map(|(_, ar, en)| (ar, en))
+        .ok_or_else(AppError::internal)?;
+    let header = PayslipHeader {
+        company_ar,
+        company_en,
+        employee_name_ar: facts.full_name_ar,
+        employee_name_en: facts.full_name_en,
+        // The code on the payslip is the one frozen when the run was calculated.
+        employee_code: payslip.employee_code.clone(),
+        job_title_ar: facts.job_title_ar,
+        job_title_en: facts.job_title_en,
+    };
+    let inputs = layout_inputs(payslip, run, &header, language, today);
+    let bytes = tokio::task::spawn_blocking(move || documents::render_pdf(LAYOUT, &inputs))
+        .await
+        .map_err(|_| AppError::internal())?
+        .map_err(|error| {
+            // The kind only: never the inputs (personal data).
+            tracing::error!(error = %error, "payslip render failed");
+            AppError::internal()
+        })?;
+    Ok(PayslipPdf {
+        file_name: format!("payslip-{}-{}.pdf", run.month, reference(payslip.id)),
+        bytes,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use kernel::{CivilDate, Money, Timestamp};
+
+    use super::*;
+    use crate::payslips::{CarriedLine, PayslipFacts};
+
+    fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
+        PayLine {
+            code: code.to_owned(),
+            kind,
+            amount,
+            quantity: None,
+            unit: None,
+            rate_bp: None,
+        }
+    }
+
+    fn run(status: RunStatus) -> PayrollRun {
+        PayrollRun {
+            id: Uuid::from_u128(1),
+            legal_entity_id: Uuid::from_u128(2),
+            month: "2026-11".to_owned(),
+            period_start: CivilDate::from_ymd(2026, 11, 1).unwrap(),
+            period_end: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            status,
+            approval_request_id: None,
+            employee_count: 1,
+            gross_total: Money::from_halalas(0),
+            deduction_total: Money::from_halalas(0),
+            net_total: Money::from_halalas(0),
+            employer_contribution_total: Money::from_halalas(0),
+            warning_count: 0,
+            calculated_at: None,
+            reviewed_at: None,
+            approved_at: None,
+            locked_at: None,
+            created_at: Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
+        }
+    }
+
+    fn payslip() -> Payslip {
+        let mut basic = line("BASIC", LineKind::Earning, 1_000_000);
+        basic.quantity = Some(30);
+        basic.unit = Some(LineUnit::Days);
+        let mut gosi = line("GOSI_EMPLOYEE", LineKind::Deduction, 121_875);
+        gosi.rate_bp = Some(975);
+        let mut gosi_employer = line("GOSI_EMPLOYER", LineKind::Employer, 147_500);
+        gosi_employer.rate_bp = Some(1175);
+        Payslip {
+            id: Uuid::from_u128(0xabcdef12_0000_0000_0000_000000000000),
+            run_id: Uuid::from_u128(1),
+            employee_id: Uuid::from_u128(3),
+            employee_code: "E-0042".to_owned(),
+            gosi_regime: None,
+            days_in_period: 30,
+            employed_days: 30,
+            gross_amount: Money::from_halalas(1_300_000),
+            deduction_amount: Money::from_halalas(271_875),
+            net_amount: Money::from_halalas(1_028_125),
+            employer_contribution: Money::from_halalas(147_500),
+            lines: vec![
+                basic,
+                line("HOUSING", LineKind::Earning, 250_000),
+                line("BONUS_Q4", LineKind::Earning, 50_000),
+                gosi,
+                line("LOAN_INSTALLMENT", LineKind::Deduction, 100_000),
+                line("DISCIPLINARY_DEDUCTION", LineKind::Deduction, 50_000),
+                gosi_employer,
+            ],
+            facts: PayslipFacts {
+                absent_days: 0,
+                late_minutes: 0,
+                unpaid_leave_days: 0,
+                overtime_minutes: 0,
+                attendance_computed_to: None,
+                carried_forward: vec![CarriedLine {
+                    code: "LOAN_INSTALLMENT".to_owned(),
+                    amount: 25_000,
+                    reason: CarryReason::Art92HalfWageCap,
+                }],
+            },
+            warnings: vec![],
+        }
+    }
+
+    fn header() -> PayslipHeader {
+        PayslipHeader {
+            company_ar: "شركة المثال للتجارة".to_owned(),
+            company_en: "Example Trading Co".to_owned(),
+            employee_name_ar: "سارة أحمد".to_owned(),
+            employee_name_en: "Sara Ahmed".to_owned(),
+            employee_code: "E-0042".to_owned(),
+            job_title_ar: Some("محاسبة".to_owned()),
+            job_title_en: None,
+        }
+    }
+
+    #[test]
+    fn labels_and_details() {
+        assert_eq!(line_label("BASIC", PayslipLanguage::En), "Basic salary");
+        assert_eq!(
+            line_label("GOSI_EMPLOYEE", PayslipLanguage::Ar),
+            "التأمينات الاجتماعية (حصة الموظف)"
+        );
+        assert_eq!(line_label("BONUS_Q4", PayslipLanguage::Ar), "BONUS_Q4");
+        let slip = payslip();
+        assert_eq!(detail(&slip.lines[0], PayslipLanguage::En), "30 days");
+        assert_eq!(detail(&slip.lines[3], PayslipLanguage::En), "9.75%");
+        assert_eq!(detail(&slip.lines[1], PayslipLanguage::En), "");
+        assert_eq!(reference(slip.id), "PS-ABCDEF12");
+    }
+
+    #[test]
+    fn inputs_carry_totals_sections_and_the_draft_banner() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let locked = layout_inputs(
+            &payslip(),
+            &run(RunStatus::Locked),
+            &header(),
+            PayslipLanguage::En,
+            day,
+        );
+        assert_eq!(locked["draft"], "");
+        assert_eq!(locked["net"], "10,281.25");
+        assert_eq!(locked["sections"].as_array().unwrap().len(), 3);
+        assert_eq!(locked["sections"][1]["rows"].as_array().unwrap().len(), 3);
+        assert_eq!(locked["notes"].as_array().unwrap().len(), 1);
+        assert_eq!(locked["facts"][2][1], "—");
+        let draft = layout_inputs(
+            &payslip(),
+            &run(RunStatus::Calculated),
+            &header(),
+            PayslipLanguage::Ar,
+            day,
+        );
+        assert_ne!(draft["draft"], "");
+        assert_eq!(draft["facts"][0][1], "سارة أحمد");
+    }
+
+    #[test]
+    fn a_payslip_renders_in_both_languages() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
+            for status in [RunStatus::Locked, RunStatus::Calculated] {
+                let inputs = layout_inputs(&payslip(), &run(status), &header(), language, day);
+                let pdf = documents::render_pdf(LAYOUT, &inputs)
+                    .unwrap_or_else(|e| panic!("{language:?} {status:?}: {e:?}"));
+                assert!(pdf.starts_with(b"%PDF-"));
+            }
+        }
+    }
+
+    /// Manual look: `cargo test -p payroll write_sample_payslips -- --ignored` writes
+    /// `datropix-payslip-sample-{ar,en}.pdf` to the system temp directory.
+    #[test]
+    #[ignore = "writes files; run by hand to look at the PDFs"]
+    fn write_sample_payslips() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        for (language, name) in [(PayslipLanguage::Ar, "ar"), (PayslipLanguage::En, "en")] {
+            let inputs = layout_inputs(
+                &payslip(),
+                &run(RunStatus::Locked),
+                &header(),
+                language,
+                day,
+            );
+            let pdf = documents::render_pdf(LAYOUT, &inputs).unwrap();
+            let path = std::env::temp_dir().join(format!("datropix-payslip-sample-{name}.pdf"));
+            std::fs::write(path, pdf).unwrap();
+        }
+    }
+}
