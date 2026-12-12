@@ -9,6 +9,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 (newest): #353 T-0136 (hide notes / block self-record / block self-cancel) **APPROVE @ 6783fa25 + MERGED 5a7fa7ae**.
+  Each engine carries the cancel guard (generic api engine + discipline). Leave/loans/letters/EOS have no guard, so they are unchanged.
+  Cards T-0136 + T-0137 moved to done via a records PR. Backlog q353-1/2. Review reviews/2026-12-13_0600_claude-qa_PR353_T-0136.md.
+  Lesson: in this session Bash blocks heredoc + python in one call → write records with Write/Edit.
 - 2026-12-12 (newest): #354 T-0137 web copy polish **APPROVE @ 1ce8f793** (text/plural/month labels/touch only; hints match
   openapi defaults; tests only strengthened). Main had new web code → merged main in (ab136b1a), re-ran CI, then merged.
   #356 orch board sync **APPROVE + MERGED 289b984a**. Review reviews/2026-12-12_2330_claude-qa_PR354_PR356.md,
