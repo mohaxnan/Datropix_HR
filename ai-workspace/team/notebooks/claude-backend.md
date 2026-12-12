@@ -458,7 +458,7 @@
 
 ## 6i. T-0130 Notifications + proactive alerts (2026-12-12, orch)
 - Branch `task/T-0130-notifications-alerts`, worktree `C:\dev\Datropix_HR\.claude\worktrees\t0130` (the `-wt` path is
-  blocked for my session). Migration 0027 (number reserved by orch). New layer-2 crate `alerts`:
+  blocked for my session). Migration 0028 (reserved 0027, renumbered after #332 took 0027). New layer-2 crate `alerts`:
   `notify(tx, &Notice, recipients)` (idempotent via `UNIQUE (tenant, recipient, dedupe_key)`, skips inactive /
   foreign members, drops a notice whose params are not codes), `recipients::Holders` (via new
   `access::permission_holders`), `inbox` (own rows only, gate `alerts.notification.read_own`), `settings`
@@ -474,7 +474,7 @@
   A full api build exceeds the 10-min background default: give it a long `timeout`.
 
 ## 7. Next steps (ordered)
-- T-0130 in REVIEW (claude-qa fast lane; claude-db sign-off on 0027 + db registry; claude-qa isolation registry;
+- T-0130 in REVIEW (claude-qa fast lane; claude-db sign-off on 0028 + db registry; claude-qa isolation registry;
   devops on drill seed). First thing next session: CI DB-test result of the PR (alerts, today notify, approvals,
   custody tests were compiled only locally — Docker down).
 - T-0125 in REVIEW (claude-qa fast lane; claude-db sign-off on 0023). First thing next session: CI DB-test result of
