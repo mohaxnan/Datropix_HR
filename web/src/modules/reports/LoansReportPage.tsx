@@ -1,0 +1,91 @@
+import { useDateFormatters } from '@/lib/date';
+import { type LoansReport, reportsApi } from './reportsApi';
+import { DepartmentCell, EmployeeCell, ReportMeta, ReportScreen, ReportSection, ReportTable, Sar, Tiles, numClasses, tdClasses, thClasses } from './reportsUi';
+import { useReportsTranslation } from './useReportsTranslation';
+
+/** `/reports/loans` — loans and advances not yet repaid. */
+export function LoansReportPage() {
+  return (
+    <ReportScreen<LoansReport>
+      code="LOANS"
+      fields={['legal_entity_id', 'org_unit_id']}
+      load={reportsApi.loans}
+      exportXlsx={reportsApi.loansXlsx}
+      isEmpty={(data) => data.items.length === 0}
+    >
+      {(data) => <Loans data={data} />}
+    </ReportScreen>
+  );
+}
+
+function Loans({ data }: { data: LoansReport }) {
+  const { t } = useReportsTranslation();
+  const dates = useDateFormatters();
+  return (
+    <>
+      <ReportMeta>{t('asOf', { date: dates.civil(data.as_of) })}</ReportMeta>
+      <Tiles
+        label={t('report.LOANS.name')}
+        tiles={[
+          { key: 'outstanding', label: t('loans.outstanding'), value: <Sar halalas={data.outstanding_total} /> },
+          { key: 'loans', label: t('loans.loans'), value: data.loan_count },
+          { key: 'employees', label: t('loans.employees'), value: data.employee_count },
+        ]}
+      />
+      {data.by_kind.length > 0 ? (
+        <ReportSection title={t('loans.byKind')}>
+          <ReportTable
+            caption={t('loans.byKind')}
+            head={
+              <tr>
+                <th scope="col" className={thClasses}>{t('loans.kind')}</th>
+                <th scope="col" className={`${thClasses} text-end`}>{t('loans.loans')}</th>
+                <th scope="col" className={`${thClasses} text-end`}>{t('loans.principal')}</th>
+                <th scope="col" className={`${thClasses} text-end`}>{t('loans.outstanding')}</th>
+              </tr>
+            }
+          >
+            {data.by_kind.map((kind) => (
+              <tr key={kind.kind} className="border-t border-border">
+                <th scope="row" className={`${tdClasses} font-normal`}>{t(`loans.kindName.${kind.kind}`)}</th>
+                <td className={numClasses}>{kind.loan_count}</td>
+                <td className={numClasses}><Sar halalas={kind.principal} unit={false} /></td>
+                <td className={numClasses}><Sar halalas={kind.outstanding} unit={false} /></td>
+              </tr>
+            ))}
+          </ReportTable>
+        </ReportSection>
+      ) : null}
+      <ReportSection title={t('loans.table')}>
+        <ReportTable
+          caption={t('loans.table')}
+          head={
+            <tr>
+              <th scope="col" className={thClasses}>{t('col.employee')}</th>
+              <th scope="col" className={thClasses}>{t('col.department')}</th>
+              <th scope="col" className={thClasses}>{t('loans.kind')}</th>
+              <th scope="col" className={`${thClasses} text-end`}>{t('loans.principal')}</th>
+              <th scope="col" className={`${thClasses} text-end`}>{t('loans.repaid')}</th>
+              <th scope="col" className={`${thClasses} text-end`}>{t('loans.outstanding')}</th>
+              <th scope="col" className={thClasses}>{t('loans.installments')}</th>
+              <th scope="col" className={thClasses}>{t('loans.nextDue')}</th>
+            </tr>
+          }
+        >
+          {data.items.map((row) => (
+            <tr key={row.loan_id} className="border-t border-border">
+              <EmployeeCell employee={row.employee} />
+              <DepartmentCell employee={row.employee} />
+              <td className={tdClasses}>{t(`loans.kindName.${row.kind}`)}</td>
+              <td className={numClasses}><Sar halalas={row.principal} unit={false} /></td>
+              <td className={numClasses}><Sar halalas={row.repaid} unit={false} /></td>
+              <td className={`${numClasses} font-semibold`}><Sar halalas={row.outstanding} unit={false} /></td>
+              <td className={tdClasses}>{t('loans.installmentsValue', { open: row.open_installments, total: row.installment_count })}</td>
+              <td className={tdClasses}>{row.next_due_month ? <bdi dir="ltr">{row.next_due_month}</bdi> : t('loans.none')}</td>
+            </tr>
+          ))}
+        </ReportTable>
+      </ReportSection>
+    </>
+  );
+}

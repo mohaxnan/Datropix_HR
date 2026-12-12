@@ -11,6 +11,7 @@ import { createMeDb, createMeHandlers } from './meHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers } from './payrollHandlers';
 import { createPeopleHandlers } from './peopleHandlers';
+import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
 
@@ -77,6 +78,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createDisciplineHandlers(discipline),
     ...createLettersHandlers(letters),
     ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
+    ...createReportsHandlers(createReportsDb({ people })),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }
