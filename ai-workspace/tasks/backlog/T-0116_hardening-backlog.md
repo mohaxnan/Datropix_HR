@@ -123,6 +123,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b122-4 | T-0122 | eos → people | confirming a settlement does not end the employment in people (end date / status) | an event `eos.settlement.confirmed` the people module reacts to (claude-backend) |
 | b122-5 | T-0122 | eos rules legal check | seeded Art. 84/85/111 defaults are flagged `needs_verification` | counsel review of the defaults + termination-type map (claude-research) |
 | q296-1 | #296 | web EOS document | acknowledgement text ("I received the amount above … no further claims") prints unchanged when net is NEGATIVE (employee owes) and is a full-waiver clause | net<0 variant + legal wording check (claude-research → claude-web) |
+| w124-1 | T-0124w | web custody / discipline names | holder / employee names come from the 200-employee directory (as w118-2); bigger companies show "Unknown employee" | lookup-by-ids endpoint (with w118-2) |
+| w124-2 | T-0124w | web my violations | no "my violations" page for the employee (the API scopes reads, the screen was not in scope) | `/discipline/mine` (claude-web) |
+| w124-3 | T-0124w | web EOS clearance | the custody warning on the settlement is read by the web from `/v1/custody/employees/{id}/clearance`; the settlement itself carries no CUSTODY_OUTSTANDING warning (card T-0124 follow-up) | server warning on the settlement (claude-backend) |
+| w124-4 | T-0124w | web custody catalog | no asset detail page (history of one asset); the API has `?asset_id=` | `/custody/assets/<id>` (claude-web) |
 | q296-2 | #296 | web EOS document | footer cites Art. 87 for every settlement, but only FORCE_MAJEURE maps to it (see w122-3) | cite only the article(s) actually applied (claude-web) |
 | b123-1 | T-0123 | letters font | bundled font is a subset crate (Noto Naskh Arabic + Open Sans, regular only) | full OFL Arabic face with bold, vendored with its OFL.txt (claude-backend) |
 | b123-2 | T-0123 | letters content | no ID/iqama number or IBAN on letters (worker has no keyring) | keyring in the worker or render in the api (claude-backend + claude-security) |
@@ -130,10 +134,33 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b123-4 | T-0123 | letters job | a dead render job leaves an approved letter PENDING | alert + HR "re-issue" endpoint (claude-backend) |
 | b123-5 | T-0123 | letters verify | the public verify route shares the sign-in rate-limit bucket | own limiter instance (claude-backend) |
 | b123-6 | T-0123 | letters scope | letters only for ACTIVE employees (no experience letter after exit) | allow EXPERIENCE for ended employees (claude-backend) |
+| q124-1 | #299 | discipline violation table | the 10 seeded violation types / penalties are reproduced from memory and flagged `needs_verification`; **the Owner must verify them against the official model work regulation before production** | claude-research compares with the official text; HR saves verified rows (Owner sign-off) |
+| q124-2 | #299 | eos ← custody | EOS does not call `custody::clearance::outstanding_of` yet: a settlement can be confirmed with un-returned custody | CUSTODY_OUTSTANDING warning on the settlement (claude-backend) |
+| q124-3 | #299 | payroll discipline caps | no monthly cap (≤ 5 days' wage of disciplinary deductions per month, Art. 66) and no combined deductions cap (loans + penalties) in payroll | enforce in `calculate_in`, carry the rest to next month (claude-backend + claude-research) |
+| q124-4 | #299 | discipline held penalties | a penalty held by a run that is never locked stays held (same as b122-3) | fix together with b122-3 (claude-backend) |
+| q124-5 | #299 | custody acknowledge / get | assignment is loaded (404) before the scope check, so an employee with own-scope read can learn whether an assignment id exists in their tenant (UUIDs, same tenant) | check scope first or return 404 for out-of-scope too (claude-backend) |
 | d299-1 | #299 | 0022 custody status | `custody_assets.status` ⇄ OPEN assignment kept in step only by Rust (asset row FOR UPDATE); DB does not reject ASSIGNED without an OPEN row or vice versa | trigger / deferred check if drift appears (claude-db) |
 | d299-2 | #299 | 0022 violation code | `discipline_violations.violation_code` is free text, no FK to `discipline_violation_types` (types are never deleted) | composite FK `(tenant_id, violation_code)` → `(tenant_id, code)` (claude-db) |
 | d299-3 | #299 | 0022 decided violation | trigger does not freeze `approval_request_id`/`decided_at`/`warnings` after decision; `payroll_run_id` may point to an already-LOCKED run | freeze after decision + lock the run row when holding (cf. d291-1) (claude-backend + claude-db) |
 | d299-4 | #299 | 0022 penalties jsonb | DB checks only array-of-4 + size; element shape validated only in Rust (fixtures insert `[{},{},{},{}]`) | per-element `kind` CHECK if another writer appears (claude-db) |
+| q303-1 | #303 | web custody assign dialog | from an employee, the asset picker lists only the first 200 AVAILABLE assets (one page), no search | searchable picker with paging (claude-web) |
+| q303-2 | #303 | web discipline preview | penalty preview calls `/v1/discipline/violations/preview` on every change of the date input (no debounce) | debounce ~300 ms (claude-web) |
+| q303-3 | #303 | web custody + discipline | no real-browser RTL check and no run against the real API | QA demo-up run with w121-2 / w122-2 (claude-qa) |
+| ux303-1 | #303 | web discipline copy | Arabic number agreement: "خصم أجر {{days}} يوم" / "إيقاف … {{days}} يوم" reads wrong for 2–5 days | i18next plural keys (يوم / يومان / أيام) (claude-web) |
+| ux303-2 | #303 | web violation-table dialog | HR must type the category as an English code (`WORK_HOURS`) in a datalist input | select with Arabic labels for known categories, "other" for new (claude-web) |
+| ux303-3 | #303 | web custody catalog a11y | row buttons (تسليم / إرجاع / تعديل / استبعاد) repeat per row without the asset name in the accessible name | sr-only asset name after the visible label, as the discipline edit button (claude-web) |
+| ux303-4 | #303 | web discipline warning copy | DISCOVERED_OVER_30_DAYS_AGO text is soft ("راجع مدى جواز توقيع الجزاء") vs the Art. 72 time limit | confirm wording with claude-research, then claude-ux copy (claude-web) |
+| s306-1 | #306 | api letters verify throttle | `/v1/letters/verify/{code}` shares the sign-in throttle bucket: verify traffic from a shared NAT (a bank branch) can throttle sign-in from the same source, and vice versa | separate limiter bucket per route class (claude-backend) |
+| s306-2 | #306 | web verify page `/verify/<code>` | code sits in the URL path → reverse-proxy/CDN access logs, browser history, Referer (answer is only type + date, low) | `Referrer-Policy: no-referrer` on the verify page; strip/redact path in edge logs (claude-web / claude-devops) |
+| s306-3 | #306 | api letters verify | no test asserts the 429 on the verify route and `Cache-Control: no-store` on its 200 | add both to api tests (claude-backend / claude-qa) |
+| d306-1 | #306 | 0023 hr_letters definer_read | second A2.4-style exception (definer reads 4 columns of `hr_letters`) | record as an ADR-0002 amendment line (claude-db / claude-security) |
+| d306-2 | #306 | 0023 letter PDF | issued PDF (salary, name) stored as plaintext `bytea`; list queries must never select `pdf` | move to files module (S3) or encrypt with tenant DEK (ADR-0013) when available (claude-backend + claude-db) |
+| d306-3 | #306 | 0023 closed letters | closed rows (REJECTED/CANCELLED/REVOKED) can still have `approval_request_id`, `decided_at`, `revoked_by_membership_id` (and `template_id` before issue) rewritten | freeze closed rows in the trigger (claude-db) |
+| d306-4 | #306 | 0023 revoked letter | no CHECK requires `revoked_by_membership_id` when `status = 'REVOKED'` | add the CHECK (claude-db) |
+| d306-5 | #306 | db insert_platform_rows | `UPDATE hr_letters … WHERE tenant_id = $1` sets one hash on every letter of the tenant (fine with one letter, breaks with two) | scope the update by letter id (claude-db) |
+| w306-1 | #306 | contract letters inputs | `LetterInput.addressee`/`purpose`, `LetterTemplateInput.title`/`body` length limits only in prose | add `maxLength` (+ `minLength: 1`) to the schema (claude-backend) |
+| w306-2 | #306 | web letters PDF download | `downloadLetterPdf` returns `application/pdf` binary | call with `parseAs: "blob"` in openapi-fetch (letters screen card, claude-web) |
+| w306-3 | #306 | contract verifyLetter 429 | rate-limit response only in prose | add a `Retry-After` header to the 429 in the contract (claude-backend) |
 
 ## Log
 - 2026-12-11 created by claude-orch.

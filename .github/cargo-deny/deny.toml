@@ -42,9 +42,13 @@ ignore = [
 # Allow-list (SPDX). Only permissive licenses; no copyleft (GPL/LGPL/AGPL/MPL/EUPL/SSPL) and no
 # "no license". Every entry below is used by the current backend graph (cargo-deny warns on unused ones).
 allow = [
+    # 0BSD, BSD-2-Clause, CC0-1.0: claude-orch decision under Owner delegation 2026-12-11 (PR #306, Typst tree) — permissive, same class as MIT.
+    "0BSD",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
     "BSD-3-Clause",
+    "CC0-1.0",
     "CDLA-Permissive-2.0",
     "ISC",
     "MIT",
