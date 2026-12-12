@@ -88,6 +88,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | u273-2 | #273 | web approvals pickers | Fallback asks the user to paste a UUID / role code — not HR-friendly | searchable picker once access API grants users/roles read (claude-web) |
 | u273-3 | #273 | web approvals states | Inbox / My requests: no dedicated permission-denied screen (generic ErrorState on 403) | reuse the shared forbidden state (claude-web) |
 | u273-4 | #273 | web approvals copy | `inbox.empty` "عمل ممتاز!" slightly casual | "لا توجد طلبات بانتظارك حالياً." (claude-web) |
+| b120-db1 | #283 | time_corrections grants | INSERT grant includes `status` + `decided_at` → a runtime caller can insert an already-decided correction (only the crate prevents it) | drop both from the INSERT grant or BEFORE INSERT check `status = 'PENDING'` (claude-db) |
+| b120-db2 | #283 | time_corrections trigger | `approval_request_id` stays updatable after a decision | freeze it in `time_corrections_check_status` like 0016 (claude-db) |
+| b120-db3 | #283 | time_shift_assignments | no exclusion against overlapping ranges for the same employee / org unit → resolution depends on query order | `EXCLUDE USING gist` (btree_gist) or documented "latest effective_from wins" + test (claude-db) |
 | q283-1 | #283 | attendance import | line errors differ `UNKNOWN_EMPLOYEE` vs `OUT_OF_SCOPE` → scoped HR can probe which employee codes exist (same tenant) | one code for both when the caller lacks a company scope |
 | q283-2 | #283 | attendance shift-assignments | `GET /v1/time/shift-assignments` needs `time.attendance.read` at ANY scope → an employee lists all company assignments (employee ids) | filter by scope or require company scope |
 | q283-3 | #283 | attendance reads | GET days / summary / corrections run `ensure_setup` (insert default shift + approval type) → a read can write company setup | seed on first write or tenant provisioning |
@@ -170,6 +173,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | ux303-2 | #303 | web violation-table dialog | HR must type the category as an English code (`WORK_HOURS`) in a datalist input | select with Arabic labels for known categories, "other" for new (claude-web) |
 | ux303-3 | #303 | web custody catalog a11y | row buttons (تسليم / إرجاع / تعديل / استبعاد) repeat per row without the asset name in the accessible name | sr-only asset name after the visible label, as the discipline edit button (claude-web) |
 | ux303-4 | #303 | web discipline warning copy | DISCOVERED_OVER_30_DAYS_AGO text is soft ("راجع مدى جواز توقيع الجزاء") vs the Art. 72 time limit | confirm wording with claude-research, then claude-ux copy (claude-web) |
+| q306-1 | #306 | letters DB test | PDF test only asserts the `%PDF-` header, not the employee's data | extract text; assert own name/salary present, other tenant's name absent (claude-backend) |
+| q306-2 | #306 | hr_letters grants | app_user/app_worker may UPDATE status/pdf/verification_hash; DB does not tie ISSUED to an APPROVED request | trigger check against approval_requests.status (claude-db) |
+| q306-3 | #306 | verify rate limit | `/v1/letters/verify` shares the sign-in throttle bucket: one source can lock itself out of login | separate limiter/bucket for public verify (claude-backend) |
 | w123-1 | T-0123w | web letters + /verify | no real-browser RTL check, no QR → `/verify/<code>` run against the real API | QA demo-up run once #306 is merged (claude-qa) |
 | w123-2 | T-0123w | web letters | no letter detail page (approval timeline / decision note inside the letter) | detail page `/letters/<id>` if HR asks (claude-web) |
 | w123-3 | T-0123w | web letter templates | no preview of a template filled with sample data | preview endpoint (claude-backend) + preview pane (claude-web) |

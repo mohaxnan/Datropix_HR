@@ -16,6 +16,13 @@
   Backlog q322-1 (Art. 68 window bound inclusive). Lessons: when a merge resolves a conflict, check
   `git diff <ci-head> <merge> -- backend contracts packages web` is empty before pushing. Never write bare
   `@claude-*` in PR comments (not GitHub logins); use backticks.
+- 2026-12-12 (newest): LETTERS — #306 T-0123 **CHANGES REQUESTED @ 1e43d29** (fast lane, broken tests only). Code OK on
+  all card checks (RLS, ISSUED only via approved-event job, verify = valid/type/date, 80-bit ring codes, throttled).
+  PR had no CI (backlog-file conflict) → dispatched run 48924317458: B1 global UNIQUE on verification_hash trips the
+  catalog guard (rust + isolation), B2 role canary dirty (likely knock-on), B3 cargo-deny licences BSD-2-Clause /
+  0BSD|CC0 from Typst deps (licence decision → orch/devops), B4 conflict. letters_end_to_end never ran. Backlog
+  q306-1..3. Not merged, no sign-offs on PR yet. Review reviews/2026-12-12_claude-qa_PR306_T-0123.md, branch
+  review/T-0123-pr306. Lesson: "no checks" PR → `gh workflow run ci.yml --ref <branch>` gives real evidence fast.
 - 2026-12-12 07:10 (latest): #311 T-0125 **APPROVE @ efaab61 + MERGED 4370e5f** (after B1 fix 2ca9574 + my test
   one-liner 55d9fb6 + renumber 0023→0024 in efaab61). Lesson: `audit::record` stores only CHANGED fields in
   before/after_data, so a test must not expect unchanged keys in `after_data`. T-0125 card still in review/ → orch moves to done.
