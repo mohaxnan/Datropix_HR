@@ -140,6 +140,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | q303-1 | #303 | web custody assign dialog | from an employee, the asset picker lists only the first 200 AVAILABLE assets (one page), no search | searchable picker with paging (claude-web) |
 | q303-2 | #303 | web discipline preview | penalty preview calls `/v1/discipline/violations/preview` on every change of the date input (no debounce) | debounce ~300 ms (claude-web) |
 | q303-3 | #303 | web custody + discipline | no real-browser RTL check and no run against the real API | QA demo-up run with w121-2 / w122-2 (claude-qa) |
+| ux303-1 | #303 | web discipline copy | Arabic number agreement: "خصم أجر {{days}} يوم" / "إيقاف … {{days}} يوم" reads wrong for 2–5 days | i18next plural keys (يوم / يومان / أيام) (claude-web) |
+| ux303-2 | #303 | web violation-table dialog | HR must type the category as an English code (`WORK_HOURS`) in a datalist input | select with Arabic labels for known categories, "other" for new (claude-web) |
+| ux303-3 | #303 | web custody catalog a11y | row buttons (تسليم / إرجاع / تعديل / استبعاد) repeat per row without the asset name in the accessible name | sr-only asset name after the visible label, as the discipline edit button (claude-web) |
+| ux303-4 | #303 | web discipline warning copy | DISCOVERED_OVER_30_DAYS_AGO text is soft ("راجع مدى جواز توقيع الجزاء") vs the Art. 72 time limit | confirm wording with claude-research, then claude-ux copy (claude-web) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
