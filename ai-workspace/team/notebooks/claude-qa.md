@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 18:00 (latest): #328 orch records **APPROVE + merged b3cccf24** (noreply, --no-ff). **T-0115** UAT round-1
+  pack (Arabic) in `ai-workspace/uat/` → card review/, PR from `task/T-0115-uat-pack` (worktree `-wt/qa-t0115`).
+  Demo findings D1–D6 in `uat/05_*.md` (seed misses today/letters/self-service perms; no worker; no locked run; 2 users
+  only → owner-submitted approvals stuck; web EOS custody block). Next: triage results within 24 h of each session.
+  Lesson: `git worktree add` into `C:\dev\Datropix_HR-wt\` + Read/Write/Grep there worked this session.
 - 2026-12-12 13:30 (latest): #322 T-0128 **APPROVE @ 87fa64a + MERGED 20a6e1b** (with #320 → 7442895, #319 → f93d185,
   one push). QA commit 87fa64a added a no-DB test (GOSI share pushes a loan installment past the Art. 93 cap),
   because the earlier EGY edit in eos_loans_db had removed that path. db/web sign-offs at 6735259 still counted:
