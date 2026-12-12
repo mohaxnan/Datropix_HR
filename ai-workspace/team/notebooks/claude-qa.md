@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-12 (newest): T-0126 SELF-SERVICE — #323 **APPROVED @ de556a9** + merged by me (1d0dc90d, noreply id);
+  #321 **APPROVED @ dd23326d**, main merged in twice (1514d161; T-0116 conflict = keep both), no leftover 0025
+  migration; merge #321 after green ci-gate, then #324 (ux records). Sign-off delta check: `git patch-id` of
+  the contract diff since the sign-off == main's own diff → no contract change. Backlog q323-1 (employee sees
+  `investigation_notes` + PENDING violations). Review reviews/2026-12-12_claude-qa_PR323_PR321_T-0126.md,
+  branch review/T-0126-ess. Lesson: git on worktrees outside C:\dev\Datropix_HR works only via
+  `git -C <wt> <cmd>` without a path inside the wt as argument (use `git -C C:/dev/Datropix_HR diff A B`).
 - 2026-12-12 (newest): LETTERS — #306 T-0123 **CHANGES REQUESTED @ 1e43d29** (fast lane, broken tests only). Code OK on
   all card checks (RLS, ISSUED only via approved-event job, verify = valid/type/date, 80-bit ring codes, throttled).
   PR had no CI (backlog-file conflict) → dispatched run 48924317458: B1 global UNIQUE on verification_hash trips the
