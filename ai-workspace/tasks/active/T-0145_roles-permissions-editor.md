@@ -5,13 +5,13 @@
 | Phase | Phase 2/4 — built locally (Owner exception #26) · wave 1 of the parity plan |
 | Deliverable | Editable roles and permission tree (spec `ai-workspace/specs/ux/06-roles-permissions.md`) |
 | Role | claude-backend (part A: migration + access crate + contract) → claude-web (part B: screens) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (part A) |
+| Status | ACTIVE (part A) |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | T-0096 (users screen) for the entry link only; claude-db sign-off on the migration |
 | Reviewer | claude-qa (fast lane) + claude-security (auth/permission change, PROTOCOL §7) + claude-ux (area sign-off of web) |
 | Branch | task/T-0145-roles-permissions-editor (A) · task/T-0145w-roles-permissions-screens (B) |
-| Created / Started / Done | 2026-12-12 / — / — |
+| Created / Started / Done | 2026-12-12 / 2026-12-12 (A) / — |
 
 ## Goal
 A company owner can create, copy and edit roles, give each grant a reach (self / team / as assigned), assign roles
@@ -38,3 +38,5 @@ with a reach, and see what any user can really do and who holds any permission �
 
 ## Log
 - 2026-12-12 claude-ux: card created with spec 06 (screens, controls, copy, API gaps, decisions D1–D7 for orch).
+- 2026-12-12 claude-backend: claimed part A (branch task/T-0145-roles-permissions-editor, migration 0031 per orch;
+  0030 = T-0142). Contract committed + pushed first so claude-web can start part B.
