@@ -7,6 +7,15 @@ import type { AlertSettings, Notification, NotificationPage } from '@/modules/no
  * and the alert settings with the server's validation. Synthetic data only.
  */
 
+/** Daily-scan kinds a company may switch off (server: `ALERT_SWITCHABLE_KINDS`). */
+const SWITCHABLE: ReadonlyArray<string> = [
+  'DOCUMENT_EXPIRING',
+  'CONTRACT_ENDING',
+  'PROBATION_ENDING',
+  'CUSTODY_UNACKNOWLEDGED',
+  'APPROVAL_PENDING_LONG',
+];
+
 const pad = (n: number) => n.toString(16).padStart(12, '0');
 export const notificationId = (n: number) => `a1e70000-0000-4000-8000-${pad(n)}`;
 const entityId = (n: number) => `e0000000-0000-4000-8000-${pad(n)}`;
@@ -60,7 +69,7 @@ export interface NotificationsDb {
 }
 
 export function createNotificationsDb(items: Notification[] = sampleNotifications()): NotificationsDb {
-  return { items, settings: { lead_days: [60, 30, 7], custody_ack_days: 3, approval_pending_days: 3 } };
+  return { items, settings: { lead_days: [60, 30, 7], custody_ack_days: 3, approval_pending_days: 3, disabled_kinds: [] } };
 }
 
 const notFound = () =>
@@ -116,8 +125,13 @@ export function createNotificationsHandlers(db: NotificationsDb): RequestHandler
       if (body.approval_pending_days < 1 || body.approval_pending_days > 90) {
         details.push({ field: 'approval_pending_days', code: 'OUT_OF_RANGE' });
       }
+      const off = body.disabled_kinds ?? [];
+      off.forEach((kind, index) => {
+        if (kind === 'BANK_ACCOUNT_CHANGED') details.push({ field: `disabled_kinds[${index}]`, code: 'NOT_SWITCHABLE' });
+        else if (!SWITCHABLE.includes(kind)) details.push({ field: `disabled_kinds[${index}]`, code: 'INVALID_VALUE' });
+      });
       if (details.length) return invalid(details);
-      db.settings = { ...body, lead_days: [...body.lead_days].sort((a, b) => b - a) };
+      db.settings = { ...body, lead_days: [...body.lead_days].sort((a, b) => b - a), disabled_kinds: [...new Set(off)] };
       return HttpResponse.json(db.settings);
     }),
   ];

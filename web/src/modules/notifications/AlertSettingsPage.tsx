@@ -10,7 +10,9 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import type { AlertSettings } from './notificationsApi';
 import { notificationsApi } from './notificationsApi';
 import {
+  ALWAYS_ON_KIND,
   LEAD_DAYS_MAX_COUNT,
+  SWITCHABLE_KINDS,
   type SettingsDraft,
   type SettingsErrors,
   type SettingsFieldError,
@@ -22,7 +24,8 @@ import { useNotificationsTranslation } from './useNotificationsTranslation';
 
 /**
  * `/admin/alerts` — the company's proactive-alert thresholds (`/v1/alerts/settings`): lead days before an
- * expiry / contract end / probation end, and the waits for unacknowledged custody and pending approvals.
+ * expiry / contract end / probation end, the waits for unacknowledged custody and pending approvals, and
+ * one on/off switch per daily-scan alert (`disabled_kinds`; the bank-account alert is fixed on).
  * Reading needs `platform.settings.read`, saving `platform.settings.update` (the server checks both).
  */
 export function AlertSettingsPage() {
@@ -179,6 +182,59 @@ function SettingsForm({
           />
         )}
       </Field>
+
+      <fieldset className="flex flex-col gap-3">
+        <legend className="mb-1 text-sm font-medium">{t('settings.kinds.title')}</legend>
+        <p className="text-xs text-muted-foreground">{t('settings.kinds.hint')}</p>
+        <ul className="flex flex-col gap-2">
+          {SWITCHABLE_KINDS.map((kind) => {
+            const id = `alert-kind-${kind}`;
+            const on = !draft.disabledKinds.includes(kind);
+            return (
+              <li key={kind} className="flex items-center gap-3">
+                <input
+                  id={id}
+                  type="checkbox"
+                  role="switch"
+                  checked={on}
+                  disabled={disabled}
+                  onChange={(event) =>
+                    change({
+                      disabledKinds: event.target.checked
+                        ? draft.disabledKinds.filter((k) => k !== kind)
+                        : [...draft.disabledKinds, kind],
+                    })
+                  }
+                  className="size-5 shrink-0 accent-primary"
+                />
+                <label htmlFor={id} className="text-sm">
+                  {t(`settings.kinds.${kind}`)}
+                </label>
+              </li>
+            );
+          })}
+          <li className="flex items-start gap-3">
+            <input
+              id={`alert-kind-${ALWAYS_ON_KIND}`}
+              type="checkbox"
+              role="switch"
+              checked
+              disabled
+              readOnly
+              aria-describedby={`alert-kind-${ALWAYS_ON_KIND}-why`}
+              className="mt-0.5 size-5 shrink-0 accent-primary"
+            />
+            <div className="flex flex-col gap-0.5">
+              <label htmlFor={`alert-kind-${ALWAYS_ON_KIND}`} className="text-sm">
+                {t(`settings.kinds.${ALWAYS_ON_KIND}`)}
+              </label>
+              <p id={`alert-kind-${ALWAYS_ON_KIND}-why`} className="text-xs text-muted-foreground">
+                {t('settings.kinds.alwaysOn')}
+              </p>
+            </div>
+          </li>
+        </ul>
+      </fieldset>
 
       {failure ? <SaveFailureMessage failure={failure} /> : null}
       <div role="status">

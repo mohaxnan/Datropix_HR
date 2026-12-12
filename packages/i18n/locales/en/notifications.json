@@ -82,6 +82,17 @@
     "saved": "Alert settings saved.",
     "reset": "Undo changes",
     "readOnly": "You can view these settings only.",
+    "kinds": {
+      "title": "Alerts in use",
+      "hint": "Switch off any daily-scan alert your company does not need.",
+      "DOCUMENT_EXPIRING": "Documents about to expire",
+      "CONTRACT_ENDING": "Contracts about to end",
+      "PROBATION_ENDING": "Probation periods about to end",
+      "CUSTODY_UNACKNOWLEDGED": "Custody not acknowledged by the employee",
+      "APPROVAL_PENDING_LONG": "Requests waiting too long for approval",
+      "BANK_ACCOUNT_CHANGED": "An employee's bank account changed",
+      "alwaysOn": "Always on: an IBAN change is always reported, to protect salaries from fraudulent redirection."
+    },
     "errors": {
       "required": "Enter a number.",
       "range": "Enter a whole number from {{min}} to {{max}}.",

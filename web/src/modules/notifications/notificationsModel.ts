@@ -119,11 +119,30 @@ export const LEAD_DAYS_MAX_COUNT = 5;
 export const WAIT_DAYS_MIN = 1;
 export const WAIT_DAYS_MAX = 90;
 
+/** Daily-scan alert kinds a company may switch off (`disabled_kinds`), in screen order. */
+export const SWITCHABLE_KINDS = [
+  'DOCUMENT_EXPIRING',
+  'CONTRACT_ENDING',
+  'PROBATION_ENDING',
+  'CUSTODY_UNACKNOWLEDGED',
+  'APPROVAL_PENDING_LONG',
+] as const satisfies ReadonlyArray<Notification['kind']>;
+export type SwitchableKind = (typeof SWITCHABLE_KINDS)[number];
+
+/** Always on: the server answers 422 NOT_SWITCHABLE (payroll fraud protection). Shown as a fixed switch. */
+export const ALWAYS_ON_KIND = 'BANK_ACCOUNT_CHANGED' satisfies Notification['kind'];
+
 /** The form keeps what was typed (text); `parseSettings` turns it into the request body or field errors. */
 export interface SettingsDraft {
   leadDays: string[];
   custodyAckDays: string;
   approvalPendingDays: string;
+  /** Kinds switched OFF. */
+  disabledKinds: SwitchableKind[];
+}
+
+function isSwitchable(kind: string): kind is SwitchableKind {
+  return (SWITCHABLE_KINDS as readonly string[]).includes(kind);
 }
 
 export type SettingsFieldError =
@@ -144,6 +163,8 @@ export function draftFrom(settings: AlertSettings): SettingsDraft {
     leadDays: settings.lead_days.map(String),
     custodyAckDays: String(settings.custody_ack_days),
     approvalPendingDays: String(settings.approval_pending_days),
+    // Omitted = none off. A kind this build does not know is dropped (the server keeps the list it sent).
+    disabledKinds: (settings.disabled_kinds ?? []).filter(isSwitchable),
   };
 }
 
@@ -193,6 +214,8 @@ export function parseSettings(draft: SettingsDraft): { ok: true; body: AlertSett
       lead_days: [...lead].sort((a, b) => b - a),
       custody_ack_days: custody.value,
       approval_pending_days: pending.value,
+      // Always sent (also when empty) so switching the last one back on is saved; screen order, no repeats.
+      disabled_kinds: SWITCHABLE_KINDS.filter((kind) => draft.disabledKinds.includes(kind)),
     },
   };
 }

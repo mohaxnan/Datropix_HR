@@ -19,7 +19,7 @@ import { AlertSettingsPage } from './AlertSettingsPage';
 import { NotificationBell, badgeText } from './NotificationBell';
 import { NotificationsPage } from './NotificationsPage';
 import type { Notification } from './notificationsApi';
-import { notificationHref, parseSettings, sentenceKey, serverErrors } from './notificationsModel';
+import { draftFrom, notificationHref, parseSettings, sentenceKey, serverErrors } from './notificationsModel';
 import { UNREAD_POLL_MS, useUnreadCount } from './useUnreadCount';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -93,11 +93,23 @@ describe('notification model', () => {
   });
 
   it('validates settings like the server and sends lead days largest first', () => {
-    expect(parseSettings({ leadDays: ['7', '٣٠', '60'], custodyAckDays: '3', approvalPendingDays: '5' })).toEqual({
+    expect(
+      parseSettings({
+        leadDays: ['7', '٣٠', '60'],
+        custodyAckDays: '3',
+        approvalPendingDays: '5',
+        disabledKinds: ['PROBATION_ENDING', 'DOCUMENT_EXPIRING'],
+      }),
+    ).toEqual({
       ok: true,
-      body: { lead_days: [60, 30, 7], custody_ack_days: 3, approval_pending_days: 5 },
+      body: {
+        lead_days: [60, 30, 7],
+        custody_ack_days: 3,
+        approval_pending_days: 5,
+        disabled_kinds: ['DOCUMENT_EXPIRING', 'PROBATION_ENDING'],
+      },
     });
-    const bad = parseSettings({ leadDays: ['7', '7', '400', ''], custodyAckDays: '91', approvalPendingDays: '2.5' });
+    const bad = parseSettings({ leadDays: ['7', '7', '400', ''], custodyAckDays: '91', approvalPendingDays: '2.5', disabledKinds: [] });
     expect(bad.ok).toBe(false);
     if (bad.ok) return;
     expect(bad.errors.leadDays).toEqual([
@@ -108,13 +120,28 @@ describe('notification model', () => {
     ]);
     expect(bad.errors.custodyAckDays).toEqual({ code: 'range', min: 1, max: 90 });
     expect(bad.errors.approvalPendingDays).toEqual({ code: 'range', min: 1, max: 90 });
-    const six = parseSettings({ leadDays: ['1', '2', '3', '4', '5', '6'], custodyAckDays: '3', approvalPendingDays: '3' });
+    const six = parseSettings({ leadDays: ['1', '2', '3', '4', '5', '6'], custodyAckDays: '3', approvalPendingDays: '3', disabledKinds: [] });
     expect(six.ok ? null : six.errors.leadDaysList).toEqual({ code: 'count' });
     expect(
-      serverErrors([{ field: 'lead_days[1]', code: 'DUPLICATE' }], { leadDays: ['1', '1'], custodyAckDays: '', approvalPendingDays: '' })
-        ?.leadDays[1],
+      serverErrors([{ field: 'lead_days[1]', code: 'DUPLICATE' }], {
+        leadDays: ['1', '1'],
+        custodyAckDays: '',
+        approvalPendingDays: '',
+        disabledKinds: [],
+      })?.leadDays[1],
     ).toEqual({ code: 'duplicate' });
-    expect(serverErrors([{ field: 'other', code: 'X' }], { leadDays: [], custodyAckDays: '', approvalPendingDays: '' })).toBeNull();
+    expect(
+      serverErrors([{ field: 'other', code: 'X' }], { leadDays: [], custodyAckDays: '', approvalPendingDays: '', disabledKinds: [] }),
+    ).toBeNull();
+  });
+
+  it('reads disabled kinds leniently: omitted = none off, unknown or always-on kinds dropped', () => {
+    const settings = { lead_days: [30], custody_ack_days: 3, approval_pending_days: 3 };
+    expect(draftFrom(settings).disabledKinds).toEqual([]);
+    expect(
+      draftFrom({ ...settings, disabled_kinds: ['CONTRACT_ENDING', 'BANK_ACCOUNT_CHANGED', 'NEW_KIND' as Notification['kind']] })
+        .disabledKinds,
+    ).toEqual(['CONTRACT_ENDING']);
   });
 
   it('opens the profile tab named in the URL', () => {
@@ -360,8 +387,43 @@ describe('alert settings', () => {
     await user.type(custody, '5');
     await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
     expect(await screen.findByText('تم حفظ إعدادات التنبيهات.')).toBeInTheDocument();
-    expect(db.settings).toEqual({ lead_days: [90, 60, 14], custody_ack_days: 5, approval_pending_days: 3 });
+    expect(db.settings).toEqual({ lead_days: [90, 60, 14], custody_ack_days: 5, approval_pending_days: 3, disabled_kinds: [] });
     expect(screen.getByLabelText(/^عدد الأيام رقم 1/)).toHaveValue('90');
+  });
+
+  it('switches daily-scan alerts off and on; the bank-account alert stays on with its reason', async () => {
+    const { client, db } = mockApi();
+    const { user } = renderScreen(<AlertSettingsPage />, { client, permissions: HR });
+    const contract = await screen.findByRole('switch', { name: 'قرب نهاية العقود' });
+    expect(contract).toBeChecked();
+    expect(screen.getAllByRole('switch')).toHaveLength(6);
+    const bank = screen.getByRole('switch', { name: 'تغيير الحساب البنكي لموظف' });
+    expect(bank).toBeChecked();
+    expect(bank).toBeDisabled();
+    expect(bank).toHaveAccessibleDescription(/مفعّل دائمًا/);
+
+    await user.click(contract);
+    await user.click(screen.getByRole('switch', { name: 'طلبات تأخر اعتمادها' }));
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    expect(await screen.findByText('تم حفظ إعدادات التنبيهات.')).toBeInTheDocument();
+    expect(db.settings.disabled_kinds).toEqual(['CONTRACT_ENDING', 'APPROVAL_PENDING_LONG']);
+    expect(screen.getByRole('switch', { name: 'قرب نهاية العقود' })).not.toBeChecked();
+
+    // Back on: an empty list is sent, so the change is saved.
+    await user.click(screen.getByRole('switch', { name: 'قرب نهاية العقود' }));
+    await user.click(screen.getByRole('switch', { name: 'طلبات تأخر اعتمادها' }));
+    await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
+    await waitFor(() => expect(db.settings.disabled_kinds).toEqual([]));
+  });
+
+  it('read-only users see the switches disabled', async () => {
+    const db = createNotificationsDb();
+    db.settings = { ...db.settings, disabled_kinds: ['DOCUMENT_EXPIRING'] };
+    const { client } = mockApi(db);
+    renderScreen(<AlertSettingsPage />, { client, permissions: grantedPermissions([PERMISSION.settingsRead]) });
+    const documents = await screen.findByRole('switch', { name: 'قرب انتهاء المستندات' });
+    expect(documents).not.toBeChecked();
+    expect(documents).toBeDisabled();
   });
 
   it('shows the server field errors', async () => {
