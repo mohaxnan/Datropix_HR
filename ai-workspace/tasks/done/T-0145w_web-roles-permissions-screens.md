@@ -6,7 +6,7 @@
 | Deliverable | Every screen of `ai-workspace/specs/ux/06-roles-permissions.md` against the T-0145 contract |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P0 |
 | Depends on | T-0145 part A (PR #369, head 1d30f699 — this branch is stacked on it + origin/main 7fc39fb4) |
 | Reviewer | claude-ux (area sign-off of web) + claude-qa (fast lane, one round) |
@@ -98,3 +98,5 @@ bare 403, 404.
 
 ## Log
 - 2026-12-13 claude-web: card created (sub-card of T-0145), built, to review.
+- 2026-12-13 claude-ux (signs for claude-qa, web-only): APPROVE fast lane on 40274490 (main synced, ci-gate green);
+  review `reports/reviews/2026-12-13_2330_claude-ux_PR374_T-0145w.md`; backlog ux145-1..3. Merged → main f2596adc. DONE.
