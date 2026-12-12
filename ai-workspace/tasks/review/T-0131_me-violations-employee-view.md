@@ -68,7 +68,7 @@ visible (type, date, status) so he can answer them; HR endpoints keep their sche
 
 ## Evidence
 - Local: `cargo fmt --all --check` clean; `cargo clippy -j 2 -p discipline -p selfservice -p api --all-targets
-  --all-features -D warnings` → see daily report / PR (private target dir, deleted after).
+  --all-features -D warnings` → clean, exit 0 (33 min, private target dir, deleted after).
 - DB tests + contract drift + web tests: CI (no local full build, per orch instruction — two other backend sessions building).
 - PR: see daily report HANDOFF.
 
