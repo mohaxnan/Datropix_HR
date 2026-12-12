@@ -67,3 +67,22 @@ RTL, Arabic plural forms. Main bundle must stay ≤ 500 kB (was 494.6): new page
   (`findByRole` 1 s default, lazy chunk under machine load). Control run with the bell REMOVED from TopBar flaked the
   same way (3 failures, then 27/27) → load, not this change. Default 5 s timeouts also flake in unrelated modules
   (approvals/company/people/leave/audit); all pass alone or with the longer timeout. CI (clean runner) is the judge.
+
+## Round 2 (2026-12-12, after T-0126w #321 / T-0131 #331 / backend `disabled_kinds` #334)
+- Merged origin/main (twice) + `task/T-0130-notifications-alerts` @ bd6fa28; client regenerated
+  (`contracts/tools generate`, zero drift after the final merge).
+- W6 replaced — links by WHO RECEIVES the notification (backend: letters/payslips/custody/violations go to the
+  employee's own user): PAYSLIP_AVAILABLE → `/me/payslips`; VIOLATION_DECIDED → `/me/violations`; LETTER_READY →
+  `/letters/mine`; CUSTODY_ASSIGNED → `/custody/mine`. HR-bound (BANK_ACCOUNT_CHANGED, daily scan) → HR screens
+  (profile tabs, `/discipline/violations/<id>`). No employee is ever sent to the payroll page.
+- W1 closed — `/admin/alerts` "التنبيهات المفعّلة": one switch (`role="switch"`) per daily-scan kind
+  (`disabled_kinds`, always sent, screen order); BANK_ACCOUNT_CHANGED shown as a fixed, disabled, checked switch
+  with the reason "مفعّل دائمًا: … لحماية الرواتب من التحويل الاحتيالي" (aria-describedby). Mock mirrors the
+  server (422 NOT_SWITCHABLE / INVALID_VALUE). Unknown kinds from a newer server are dropped from the draft.
+- Bell hidden on 403 (`alerts.notification.read_own` missing): `useUnreadCount` → `'forbidden'`.
+- Tests: notifications + me + discipline 52/52, `packages/i18n` 26/26, typecheck + eslint clean.
+- `npm run build`: largest chunk `index` **499.3 kB ≤ 500 kB** (main itself grew with T-0126/T-0131; headroom is
+  now 0.7 kB — next shell addition must move something lazy).
+- routing.test: the 2 local failures reproduce IDENTICALLY with `origin/main`'s own `web/src` + `packages` checked
+  out in this worktree (control run) → local machine load (cold lazy chunk ~1.7 s vs 1 s `findBy`), not this
+  branch; CI on main is green with the same test. Not "fixed" by raising timeouts.

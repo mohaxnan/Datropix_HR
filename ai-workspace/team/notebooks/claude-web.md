@@ -338,6 +338,13 @@
   the trigger; `getByLabelText(/x 1/)` also matches an `aria-label` "remove x 1" → anchor with `^`. Under machine load
   the full web suite times out at the default 5 s in unrelated modules; rerun with `--testTimeout=30000`.
 - Contract gap: no per-alert on/off in `AlertSettings` → issue 2026-12-12_1900 (proposal `disabled_kinds`).
+- Round 2: merged main + backend bd6fa28; links by recipient (own-user kinds → `/me/*`, `…/mine`); switches for
+  `disabled_kinds`; bell hidden on 403. Area sign-offs: #331 APPROVE @ 9a368ed, #334 APPROVE @ bd6fa28 (rust red).
+- Lessons: after a textual merge of `schema.d.ts` ALWAYS run `contracts/tools generate` — ordering drift otherwise.
+  Verify a PR's client = generated: `git show pr:contracts/openapi.yaml > contracts/openapi.yaml`, generate, diff,
+  `git checkout HEAD -- contracts packages/api-client`. Shell bundle 499.3/500 kB: NO headroom left.
+  routing.test fails locally on pure main too (machine load) — control-run against main before "fixing" it.
+  node_modules borrowed by `mv` from web-t0113b (root only); move back at the end.
 
 ## 16. 2026-12-12 — T-0126w employee self-service (IN REVIEW, branch `task/T-0126-web-ess`, off main e16127a)
 - Module `me`: `/me` home (one `GET /v1/me/summary`, null section = hidden card), `/me/payslips` (PDF per row,
