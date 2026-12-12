@@ -3,6 +3,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { sarInputValue } from '@/modules/payroll/payrollModel';
 import type {
+  CarriedLine,
   ComparisonItem,
   EmployeePay,
   PayComponent,
@@ -36,6 +37,8 @@ export interface PayrollDb {
   runs: PayrollRun[];
   entries: RunEntry[];
   payslips: Map<string, Payslip[]>;
+  /** Amounts the legal caps carry to next month, per employee (T-0125; set by tests / the demo). */
+  carried: Map<string, CarriedLine[]>;
   today: string;
   seq: number;
 }
@@ -71,7 +74,7 @@ export function createPayrollDb({
   today = todayCivilDate(),
   withRuns = true,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean } = {}): PayrollDb {
-  const db: PayrollDb = { people, components: [], runs: [], entries: [], payslips: new Map(), today, seq: 0 };
+  const db: PayrollDb = { people, components: [], runs: [], entries: [], payslips: new Map(), carried: new Map(), today, seq: 0 };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -167,6 +170,10 @@ function calculate(db: PayrollDb, run: PayrollRun) {
     const deductions = lines.filter((line) => line.kind === 'DEDUCTION').reduce((sum, line) => sum + line.amount, 0);
     const employer = lines.filter((line) => line.kind === 'EMPLOYER').reduce((sum, line) => sum + line.amount, 0);
     const days = Number(run.period_end.slice(8));
+    const carried = db.carried.get(employee.id) ?? [];
+    const warnings = employee.iban ? [] : ['NO_IBAN'];
+    if (carried.some((line) => line.reason === 'ART_70_MONTHLY_PENALTY_CAP')) warnings.push('PENALTIES_OVER_MONTHLY_CAP');
+    if (carried.some((line) => line.reason === 'ART_93_HALF_WAGE_CAP')) warnings.push('DEDUCTIONS_OVER_HALF_WAGE');
     slips.push({
       id: uuid('93000000', ++db.seq),
       run_id: run.id,
@@ -180,8 +187,8 @@ function calculate(db: PayrollDb, run: PayrollRun) {
       net_amount: gross - deductions,
       employer_contribution: employer,
       lines,
-      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null },
-      warnings: employee.iban ? [] : ['NO_IBAN'],
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, carried_forward: carried },
+      warnings,
     });
   }
   slips.sort((a, b) => a.employee_code.localeCompare(b.employee_code));
@@ -386,7 +393,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!run) return error(404, 'NOT_FOUND');
       if (run.status !== 'APPROVED' && run.status !== 'LOCKED') return error(409, 'CONFLICT');
       const slips = db.payslips.get(run.id) ?? [];
-      const included = slips.filter((slip) => slip.net_amount > 0 && slip.warnings.length === 0);
+      const included = slips.filter((slip) => slip.net_amount > 0 && !slip.warnings.includes('NO_IBAN'));
       const skipped = slips.filter((slip) => !included.includes(slip));
       const rows = included.map((slip) => `EDR,${slip.employee_code},SA0000000000000000000000,${sarInputValue(slip.net_amount)}`);
       const body: WpsFile = {

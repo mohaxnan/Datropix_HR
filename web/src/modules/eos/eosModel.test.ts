@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   EMPTY_CALCULATOR,
   calculateSettlement,
+  custodyFormOf,
+  custodyServerErrors,
   daysInclusive,
+  isCustodyOutstanding,
+  uncharged,
+  validateCustody,
   formatYears,
   fractionFor,
   fractionKey,
@@ -97,5 +102,64 @@ describe('display helpers and the form', () => {
     expect(
       validateCalculator({ employee_id: 'e', termination_type: 'RESIGNATION', last_working_day: '2019-01-01', note: '' }, '2020-01-01'),
     ).toEqual({ last_working_day: 'calc.error.beforeHire' });
+  });
+});
+
+describe('custody resolution form (T-0125)', () => {
+  const item = (id: string, charge: number | null = null) => ({
+    assignment_id: id,
+    asset_id: `asset-${id}`,
+    asset_code: `IT-${id}`,
+    category: 'LAPTOP' as const,
+    assigned_on: '2026-01-01',
+    book_value: 100_000,
+    charge,
+  });
+  const items = [item('a'), item('b')];
+
+  it('starts from the saved charges (riyals) and reason', () => {
+    expect(custodyFormOf({ custody: [item('a', 30_050), item('b')], custody_override_reason: 'saved reason text' })).toEqual({
+      amounts: { a: '300.50', b: '' },
+      reason: 'saved reason text',
+    });
+  });
+
+  it('needs a 10–1000 character reason only while an item is left uncharged', () => {
+    expect(uncharged(items, { amounts: { a: '10' }, reason: '' }).map((i) => i.assignment_id)).toEqual(['b']);
+    expect(validateCustody(items, { amounts: { a: '10' }, reason: '' }).errors.reason).toBe('custody.error.reasonRequired');
+    expect(validateCustody(items, { amounts: { a: '10' }, reason: '  short  ' }).errors.reason).toBe('custody.error.reasonShort');
+    expect(validateCustody(items, { amounts: { a: '10' }, reason: 'x'.repeat(1001) }).errors.reason).toBe('custody.error.reasonLong');
+    expect(validateCustody(items, { amounts: { a: '10' }, reason: ' a long enough reason ' }).body).toEqual({
+      charges: [{ assignment_id: 'a', amount: 1_000 }],
+      override_reason: 'a long enough reason',
+    });
+    // Everything charged: no reason sent.
+    expect(validateCustody(items, { amounts: { a: '10', b: '2.5' }, reason: 'left over text' }).body).toEqual({
+      charges: [
+        { assignment_id: 'a', amount: 1_000 },
+        { assignment_id: 'b', amount: 250 },
+      ],
+      override_reason: null,
+    });
+  });
+
+  it('refuses a bad amount per item', () => {
+    const { errors, body } = validateCustody(items, { amounts: { a: '0', b: '1.234' }, reason: '' });
+    expect(body).toBeNull();
+    expect(errors.amounts).toEqual({ a: 'custody.error.amount', b: 'custody.error.amount' });
+  });
+
+  it('maps the server field errors back to the items that were sent', () => {
+    const sent = { charges: [{ assignment_id: 'b', amount: 100 }], override_reason: 'reason text here' };
+    expect(custodyServerErrors([{ field: 'charges[0].assignment_id', code: 'NOT_OUTSTANDING' }], sent)).toEqual({
+      amounts: { b: 'custody.error.notOutstanding' },
+    });
+    expect(custodyServerErrors([{ field: 'override_reason', code: 'TOO_LONG' }], sent)).toEqual({ amounts: {}, reason: 'custody.error.reasonLong' });
+    expect(custodyServerErrors([{ field: 'status', code: 'NOT_DRAFT' }], sent)).toBeNull();
+  });
+
+  it('recognises the submit refusal for unresolved custody', () => {
+    expect(isCustodyOutstanding({ code: 'CONFLICT', details: [{ field: 'custody', code: 'CUSTODY_OUTSTANDING' }] })).toBe(true);
+    expect(isCustodyOutstanding({ code: 'CONFLICT', details: [{ field: 'status', code: 'NOT_DRAFT' }] })).toBe(false);
   });
 });
