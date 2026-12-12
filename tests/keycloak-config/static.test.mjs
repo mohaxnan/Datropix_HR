@@ -181,7 +181,7 @@ test('default roles: only what Keycloak forces at realm creation (+ account cons
 });
 
 test('flows: LoA mapping pinned; reset never removes OTP; first broker login never creates users; ROPC denied', () => {
-  assert.deepEqual(JSON.parse(tenant.attributes['acr.loa.map']), { loa1: 1, loa2: 2 });
+  assert.deepEqual(JSON.parse(tenant.attributes['acr.loa.map']), { loa1: 1, loa2: 2, 'loa2-required': 3 });
   const flows = (r) => Object.fromEntries(r.authenticationFlows.map((f) => [f.alias, f]));
   const providers = (r, alias) => {
     const all = flows(r);
@@ -203,24 +203,60 @@ test('flows: LoA mapping pinned; reset never removes OTP; first broker login nev
     assert.ok(!fbl.includes('idp-email-verification'), `${r.realm}: no link-by-e-mail-only`);
     assert.deepEqual(providers(r, r.directGrantFlow), [['deny-access-authenticator', 'REQUIRED']]);
   }
-  // allow-access-authenticator: exactly once in both files, as the LAST step of 'datropix loa2', after the
-  // conditional OTP sub-flow whose only condition is "datropix user otp not executed".
+  // allow-access-authenticator: only in the two second-factor levels, always the LAST step, after something that
+  // proves a second factor in THIS authentication (T-0139):
+  //  - 'datropix loa2' (level 2): only after BOTH conditions "level 2 requested" and "datropix user otp
+  //    EXECUTED" (that sub-flow succeeds only when the user's own OTP or recovery code was accepted);
+  //  - 'datropix loa2 required' (level 3): only after the conditional OTP sub-flow whose only condition is
+  //    "datropix user otp NOT executed" (OTP form REQUIRED → a user without OTP must enrol).
+  const cfgOf = (r, alias) => r.authenticatorConfig.find((c) => c.alias === alias)?.config;
+  const allowFlows = [];
   for (const r of realms) {
     for (const f of r.authenticationFlows) {
-      const idx = f.authenticationExecutions.findIndex((e) => e.authenticator === 'allow-access-authenticator');
-      if (idx === -1) continue;
-      assert.equal(`${r.realm}/${f.alias}`, 'datropix/datropix loa2', 'allow-access only in the LoA 2 sub-flow');
+      if (!f.authenticationExecutions.some((e) => e.authenticator === 'allow-access-authenticator')) continue;
+      allowFlows.push(`${r.realm}/${f.alias}`);
       const ex = [...f.authenticationExecutions].sort((a, b) => a.priority - b.priority);
-      assert.deepEqual(ex.map((e) => e.authenticator ?? e.flowAlias), ['conditional-level-of-authentication', 'datropix loa2 otp', 'allow-access-authenticator']);
-      assert.deepEqual(ex.map((e) => e.requirement), ['REQUIRED', 'CONDITIONAL', 'REQUIRED']);
-      const otp = flows(r)['datropix loa2 otp'].authenticationExecutions;
-      assert.deepEqual(otp.map((e) => [e.authenticator, e.requirement]), [['conditional-sub-flow-executed', 'REQUIRED'], ['auth-otp-form', 'REQUIRED']]);
-      const cfg = r.authenticatorConfig.find((c) => c.alias === otp[0].authenticatorConfig).config;
-      assert.deepEqual(cfg, { flow_to_check: 'datropix user otp', check_result: 'not-executed' });
+      assert.equal(ex.at(-1).authenticator, 'allow-access-authenticator', `${f.alias}: allow-access is the last step`);
+      assert.equal(ex.filter((e) => e.authenticator === 'allow-access-authenticator').length, 1, `${f.alias}: one allow-access`);
+      if (f.alias === 'datropix loa2') {
+        assert.deepEqual(ex.map((e) => [e.authenticator ?? e.flowAlias, e.requirement, e.authenticatorConfig]), [
+          ['conditional-level-of-authentication', 'REQUIRED', 'datropix-loa2'],
+          ['conditional-sub-flow-executed', 'REQUIRED', 'datropix-user-otp-executed'],
+          ['allow-access-authenticator', 'REQUIRED', undefined],
+        ]);
+        assert.deepEqual(cfgOf(r, 'datropix-user-otp-executed'), { flow_to_check: 'datropix user otp', check_result: 'executed' });
+        // Never reused from an earlier login: max age 0 keeps level 2 out of the SSO session's level map.
+        assert.deepEqual(cfgOf(r, 'datropix-loa2'), { 'loa-condition-level': '2', 'loa-max-age': '0' });
+      } else if (f.alias === 'datropix loa2 required') {
+        assert.deepEqual(ex.map((e) => [e.authenticator ?? e.flowAlias, e.requirement]), [
+          ['conditional-level-of-authentication', 'REQUIRED'],
+          ['datropix loa2 otp', 'CONDITIONAL'],
+          ['allow-access-authenticator', 'REQUIRED'],
+        ]);
+        const otp = flows(r)['datropix loa2 otp'].authenticationExecutions;
+        assert.deepEqual(otp.map((e) => [e.authenticator, e.requirement]), [['conditional-sub-flow-executed', 'REQUIRED'], ['auth-otp-form', 'REQUIRED']]);
+        assert.deepEqual(cfgOf(r, otp[0].authenticatorConfig), { flow_to_check: 'datropix user otp', check_result: 'not-executed' });
+      }
     }
   }
-  const allowCount = realms.flatMap((r) => r.authenticationFlows.flatMap((f) => f.authenticationExecutions)).filter((e) => e.authenticator === 'allow-access-authenticator').length;
-  assert.equal(allowCount, 1);
+  assert.deepEqual(allowFlows.sort(), ['datropix/datropix loa2', 'datropix/datropix loa2 required'], 'allow-access only in the second-factor levels');
+  // The sub-flow the second-factor levels trust: user-has-a-second-factor condition, then ONLY real factors
+  // (OTP or recovery code), and it sits inside level 1 after the password, so "executed" means password + factor.
+  const userOtp = flows(tenant)['datropix user otp'].authenticationExecutions;
+  assert.deepEqual([...userOtp].sort((a, b) => a.priority - b.priority).map((e) => [e.authenticator, e.requirement]), [
+    ['conditional-user-configured', 'REQUIRED'], ['auth-otp-form', 'ALTERNATIVE'], ['auth-recovery-authn-code-form', 'ALTERNATIVE'],
+  ]);
+  const loa1 = [...flows(tenant)['datropix loa1'].authenticationExecutions].sort((a, b) => a.priority - b.priority);
+  assert.deepEqual(loa1.map((e) => e.authenticator ?? e.flowAlias), ['conditional-level-of-authentication', 'auth-username-password-form', 'datropix user otp']);
+  // Exactly one place may run 'datropix user otp' (else "executed" could mean another path).
+  const userOtpRefs = tenant.authenticationFlows.flatMap((f) => f.authenticationExecutions).filter((e) => e.flowAlias === 'datropix user otp');
+  assert.equal(userOtpRefs.length, 1);
+  // Levels in ascending order in the browser forms; each level sub-flow is gated by its own level condition.
+  const forms = [...flows(tenant)['datropix browser forms'].authenticationExecutions].sort((a, b) => a.priority - b.priority);
+  const levelOf = (alias) => Number(cfgOf(tenant, flows(tenant)[alias].authenticationExecutions.find((e) => e.authenticator === 'conditional-level-of-authentication').authenticatorConfig)['loa-condition-level']);
+  assert.deepEqual(forms.map((e) => [e.flowAlias, levelOf(e.flowAlias)]), [['datropix loa1', 1], ['datropix loa2', 2], ['datropix loa2 required', 3]]);
+  // Every level of the map has exactly one level condition, and the reachable acr values are exactly the map's.
+  assert.deepEqual(Object.values(JSON.parse(tenant.attributes['acr.loa.map'])).sort(), forms.map((e) => levelOf(e.flowAlias)));
   const tfbl = providers(tenant, tenant.firstBrokerLoginFlow);
   assert.ok(tfbl.some(([p, q]) => p === 'idp-username-password-form' && q === 'REQUIRED'));
   assert.ok(tfbl.some(([p, q]) => p === 'auth-otp-form' && q === 'REQUIRED'), 'link needs the account OTP');
@@ -372,10 +408,11 @@ const FLOWS = {
     bindings: { browserFlow: 'datropix browser', directGrantFlow: 'datropix direct grant deny', resetCredentialsFlow: 'datropix reset credentials', firstBrokerLoginFlow: 'datropix first broker login', registrationFlow: 'registration', clientAuthenticationFlow: 'clients', dockerAuthenticationFlow: 'docker auth' },
     flows: {
       'datropix browser': [['auth-cookie', 'ALTERNATIVE'], ['identity-provider-redirector', 'ALTERNATIVE'], ['datropix browser forms', 'ALTERNATIVE']],
-      'datropix browser forms': [['datropix loa1', 'CONDITIONAL'], ['datropix loa2', 'CONDITIONAL']],
+      'datropix browser forms': [['datropix loa1', 'CONDITIONAL'], ['datropix loa2', 'CONDITIONAL'], ['datropix loa2 required', 'CONDITIONAL']],
       'datropix loa1': [['conditional-level-of-authentication', 'REQUIRED', 'datropix-loa1'], ['auth-username-password-form', 'REQUIRED'], ['datropix user otp', 'CONDITIONAL']],
       'datropix user otp': [['conditional-user-configured', 'REQUIRED'], ['auth-otp-form', 'ALTERNATIVE'], ['auth-recovery-authn-code-form', 'ALTERNATIVE']],
-      'datropix loa2': [['conditional-level-of-authentication', 'REQUIRED', 'datropix-loa2'], ['datropix loa2 otp', 'CONDITIONAL'], ['allow-access-authenticator', 'REQUIRED']],
+      'datropix loa2': [['conditional-level-of-authentication', 'REQUIRED', 'datropix-loa2'], ['conditional-sub-flow-executed', 'REQUIRED', 'datropix-user-otp-executed'], ['allow-access-authenticator', 'REQUIRED']],
+      'datropix loa2 required': [['conditional-level-of-authentication', 'REQUIRED', 'datropix-loa2-required'], ['datropix loa2 otp', 'CONDITIONAL'], ['allow-access-authenticator', 'REQUIRED']],
       'datropix loa2 otp': [['conditional-sub-flow-executed', 'REQUIRED', 'datropix-user-otp-not-executed'], ['auth-otp-form', 'REQUIRED']],
       'datropix direct grant deny': [['deny-access-authenticator', 'REQUIRED']],
       'datropix reset credentials': [['reset-credentials-choose-user', 'REQUIRED'], ['reset-credential-email', 'REQUIRED'], ['reset-password', 'REQUIRED']],
@@ -384,7 +421,9 @@ const FLOWS = {
     },
     configs: {
       'datropix-loa1': { 'loa-condition-level': '1', 'loa-max-age': '36000' },
-      'datropix-loa2': { 'loa-condition-level': '2', 'loa-max-age': '36000' },
+      'datropix-loa2': { 'loa-condition-level': '2', 'loa-max-age': '0' },
+      'datropix-loa2-required': { 'loa-condition-level': '3', 'loa-max-age': '36000' },
+      'datropix-user-otp-executed': { flow_to_check: 'datropix user otp', check_result: 'executed' },
       'datropix-user-otp-not-executed': { flow_to_check: 'datropix user otp', check_result: 'not-executed' },
     },
   },

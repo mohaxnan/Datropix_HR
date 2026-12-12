@@ -7,7 +7,7 @@
 //!     --config 'env.LIVE_KC_ENV_FILE="<path of the stack .env holding KCT_ADMIN_PASSWORD>"'
 //!
 //! It creates a synthetic user through the master admin, signs in through the real login form
-//! (the crate's authorize URL: code + PKCE S256, `acr_values=loa1`, `prompt=login`, `max_age=0`),
+//! (the crate's authorize URL: code + PKCE S256, `acr_values=loa2`, `prompt=login`, `max_age=0`),
 //! exchanges the code with the crate's client,
 //! validates the RS256 ID token with the crate's checks, ends the Keycloak session through the
 //! provisioning client (Admin API, D2.10) and proves it is gone (KC-12, server side). The user is
@@ -176,7 +176,8 @@ async fn live_login_token_checks_and_admin_logout() {
         state: &state,
         nonce: &nonce,
         code_verifier: &verifier,
-        acr: "loa1",
+        // What a login for a company without MFA asks (T-0139); a password-only user gets loa1.
+        acr: Loa::Password.requested_acr(),
         max_age: std::time::Duration::ZERO,
         prompt_login: true,
     });
@@ -285,7 +286,7 @@ async fn live_login_token_checks_and_admin_logout() {
         .unwrap();
     assert_eq!(deleted.status(), 204);
     println!(
-        "live Keycloak smoke OK (acr={}, RS256 verified)",
-        claims.acr.acr_value()
+        "live Keycloak smoke OK (acr={:?}, RS256 verified)",
+        claims.acr
     );
 }

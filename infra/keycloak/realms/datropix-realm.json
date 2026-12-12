@@ -70,7 +70,7 @@
     "auth": "${DATROPIX_SMTP_AUTH}"
   },
   "attributes": {
-    "acr.loa.map": "{\"loa1\":1,\"loa2\":2}"
+    "acr.loa.map": "{\"loa1\":1,\"loa2\":2,\"loa2-required\":3}"
   },
   "browserFlow": "datropix browser",
   "directGrantFlow": "datropix direct grant deny",
@@ -110,7 +110,7 @@
   "authenticationFlows": [
     {
       "alias": "datropix browser",
-      "description": "ADR-0017 D5: LoA 1 = password (+ OTP whenever the user has OTP), LoA 2 = password + OTP. acr values pinned in acr.loa.map.",
+      "description": "ADR-0017 D5 (T-0139): loa1 = password (+ OTP whenever the user has OTP); loa2 = the user's own second factor ran in this authentication (never enrols); loa2-required = second factor mandatory (enrols). acr values pinned in acr.loa.map.",
       "providerId": "basic-flow",
       "topLevel": true,
       "builtIn": false,
@@ -128,7 +128,8 @@
       "builtIn": false,
       "authenticationExecutions": [
         { "flowAlias": "datropix loa1", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 10, "autheticatorFlow": true, "userSetupAllowed": false },
-        { "flowAlias": "datropix loa2", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 20, "autheticatorFlow": true, "userSetupAllowed": false }
+        { "flowAlias": "datropix loa2", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 20, "autheticatorFlow": true, "userSetupAllowed": false },
+        { "flowAlias": "datropix loa2 required", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 30, "autheticatorFlow": true, "userSetupAllowed": false }
       ]
     },
     {
@@ -157,19 +158,31 @@
     },
     {
       "alias": "datropix loa2",
-      "description": "LoA 2: OTP, unless it was already done at LoA 1 in this authentication. The final allow-access step only completes the level after the conditional OTP sub-flow (Keycloak 26.8.2 fails a sub-flow in which no step succeeded); it never runs before it.",
+      "description": "Level 2 (acr loa2, T-0139): reached ONLY when 'datropix user otp' succeeded in this same authentication (both conditions must match; max age 0 = never reused from an earlier login). No factor of its own and no enrolment: a user without OTP stays at loa1. The allow-access step only completes the level after both conditions matched.",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
       "authenticationExecutions": [
         { "authenticator": "conditional-level-of-authentication", "authenticatorConfig": "datropix-loa2", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 10, "autheticatorFlow": false, "userSetupAllowed": false },
+        { "authenticator": "conditional-sub-flow-executed", "authenticatorConfig": "datropix-user-otp-executed", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 20, "autheticatorFlow": false, "userSetupAllowed": false },
+        { "authenticator": "allow-access-authenticator", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 30, "autheticatorFlow": false, "userSetupAllowed": false }
+      ]
+    },
+    {
+      "alias": "datropix loa2 required",
+      "description": "Level 3 (acr loa2-required): second factor mandatory. OTP unless it was already done in this authentication; a user without OTP must enrol. The final allow-access step only completes the level after the conditional OTP sub-flow (Keycloak 26.8.2 fails a sub-flow in which no step succeeded); it never runs before it.",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "conditional-level-of-authentication", "authenticatorConfig": "datropix-loa2-required", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 10, "autheticatorFlow": false, "userSetupAllowed": false },
         { "flowAlias": "datropix loa2 otp", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 20, "autheticatorFlow": true, "userSetupAllowed": false },
         { "authenticator": "allow-access-authenticator", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 30, "autheticatorFlow": false, "userSetupAllowed": false }
       ]
     },
     {
       "alias": "datropix loa2 otp",
-      "description": "OTP at LoA 2 when 'datropix user otp' did not run; a user without OTP must enrol (CONFIGURE_TOTP)",
+      "description": "OTP at level loa2-required when 'datropix user otp' did not run; a user without OTP must enrol (CONFIGURE_TOTP)",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
@@ -226,7 +239,9 @@
   ],
   "authenticatorConfig": [
     { "alias": "datropix-loa1", "config": { "loa-condition-level": "1", "loa-max-age": "36000" } },
-    { "alias": "datropix-loa2", "config": { "loa-condition-level": "2", "loa-max-age": "36000" } },
+    { "alias": "datropix-loa2", "config": { "loa-condition-level": "2", "loa-max-age": "0" } },
+    { "alias": "datropix-loa2-required", "config": { "loa-condition-level": "3", "loa-max-age": "36000" } },
+    { "alias": "datropix-user-otp-executed", "config": { "flow_to_check": "datropix user otp", "check_result": "executed" } },
     { "alias": "datropix-user-otp-not-executed", "config": { "flow_to_check": "datropix user otp", "check_result": "not-executed" } }
   ],
   "clients": [
