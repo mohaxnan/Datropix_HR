@@ -278,3 +278,16 @@
   Harness blocks `for` loops / variables / `cd && write` in Bash → use absolute paths, one command, or a node script
   in the scratchpad. `npm ci --ignore-scripts` in the reused worktree worked (~5 min).
 - Next: QA review; when T-0121 merges → w121-1 swap + real-browser RTL/print check (w121-2).
+
+## 12. 2026-12-12 — T-0122w EOS + loans screens (IN REVIEW, branch `task/T-0122-web-eos-loans`, off main 514f7c0)
+- Modules `web/src/modules/eos/` (`/eos/settlements`, `/eos/new`, `/eos/settlements/<id>` printable A4 from
+  `GET …/document`) and `web/src/modules/loans/` (`/loans/mine`, `/loans/manage`, `/loans/<id>`). Lazy namespaces
+  `eos` + `loans`. Mocks `mocks/{eosHandlers,loansHandlers}.ts` (EOS deducts the loans mock's scheduled installments).
+- Contract: backend T-0122 was only UNCOMMITTED in `.claude/worktrees/backend-t0122` → I first wrote a guessed draft,
+  then had to rewrite types/API/mocks/UI to the real structs (no preview endpoint, statuses PENDING_APPROVAL /
+  CONFIRMED, `lines`, `/document`, `/cancel`, loans `principal` / `first_month` / `kind`). Lesson: LOOK at the backend
+  worktree (`git status --untracked-files=all`) BEFORE writing a draft — even uncommitted routes beat a guess.
+- Mock arithmetic mirrors backend `rules::calculate` (`mulDiv` = round half away from zero) in `eosModel.ts`.
+- Lessons: the logical-properties lint flags an object key `left:` (i18n interpolation name) → use `remaining`.
+  Lazy namespace ar values need an Arabic letter — a pure "{{kind}} — {{name}}" template fails.
+- Next: QA review; when T-0122 is pushed → w122-1 swap to generated types + w122-2 real-browser check.

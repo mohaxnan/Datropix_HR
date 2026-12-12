@@ -22,6 +22,9 @@ import {
   UsersIcon,
   WalletCardsIcon,
   BanknoteIcon,
+  CalculatorIcon,
+  HandCoinsIcon,
+  WalletIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, isCurrentPath } from '../router';
@@ -64,6 +67,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
       { href: '/approvals', labelKey: 'nav.approvals.inbox', icon: InboxIcon },
+      { href: '/loans/mine', labelKey: 'nav.approvals.loans', icon: WalletIcon },
     ],
   },
   {
@@ -85,7 +89,11 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     labelKey: 'nav.payroll.group',
-    items: [{ href: '/payroll/runs', labelKey: 'nav.payroll.runs', icon: BanknoteIcon }],
+    items: [
+      { href: '/payroll/runs', labelKey: 'nav.payroll.runs', icon: BanknoteIcon },
+      { href: '/loans/manage', labelKey: 'nav.payroll.loans', icon: HandCoinsIcon },
+      { href: '/eos/settlements', labelKey: 'nav.payroll.eos', icon: CalculatorIcon },
+    ],
   },
   {
     labelKey: 'nav.admin.group',

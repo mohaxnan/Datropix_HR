@@ -103,6 +103,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | b121-4 | T-0121 | payroll WPS layout | the file follows the SIF EDR/SCR layout; the exact columns differ per bank / Mudad | verify with the pilot's payroll bank spec, add a per-bank format setting (claude-backend + claude-research) |
 | b121-5 | T-0121 | payroll employee self-service | payslips are HR-only (`payroll.run.read`, scope ALL); employees cannot see their own payslip yet | `GET /v1/payroll/my-payslips` for APPROVED / LOCKED runs (claude-backend) |
 | b121-6 | T-0121 | payroll mid-month changes | a recurring component counts when valid on the last paid day; a contract change mid-month pays the whole month at the contract valid at month end | day-weighted proration across versions (claude-backend) |
+| w122-1 | T-0122w | web EOS / loans contract | built against the UNPUSHED T-0122 backend worktree (Rust structs + `routes/{eos,loans}.rs`): `eosApi.ts` / `loansApi.ts` use one typed cast, `eosTypes.ts` / `loanTypes.ts` mirror the structs | after T-0122 merges: types → `Schemas['…']`, drop the casts; re-check field names (claude-web, small) |
+| w122-2 | T-0122w | web EOS / loans | no real-browser RTL / A4 print check and no run against the real API | `demo-up` check once T-0122 merges (claude-web / claude-ux) |
+| w122-3 | T-0122 | EOS termination types | no type for Art. 87 "female employee ends the contract within 6 months of marriage / 3 months of childbirth" (full award); only FORCE_MAJEURE covers Art. 87 | add the type + default policy FULL after claude-research confirms (claude-backend) |
+| w122-4 | T-0122w | web EOS document | the printable settlement has no amount in Arabic words (تفقيط) and no PDF file (browser print only) | number-to-Arabic-words helper in `packages/i18n` (claude-web) |
+| w122-5 | T-0122w | web approvals | the approvals inbox / request page show no EOS or loan details (leave and time have their own detail sections) | `EosApprovalDetails` / `LoanApprovalDetails` like `LeaveApprovalDetails` (claude-web) |
+| w122-6 | T-0122w | web loans | no company loan policy (max amount, Art. 92 half-wage cap on the installment) — the backend has no policy, the form only checks the hard limits | policy as data + check on request (claude-backend, then web) |
+| w122-7 | T-0122w | web EOS rules | `GET/POST /v1/eos/rules` (rules as data, `needs_verification`) has no admin screen yet | `/admin/eos-rules` page (claude-web) |
+| w122-8 | T-0122w | web my loans | "my employee" read from `/v1/leave/me` (as w120-2) | shared `/v1/people/me` (with w120-2) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
