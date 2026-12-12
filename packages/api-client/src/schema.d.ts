@@ -1701,6 +1701,278 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAttendanceReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/attendance/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportAttendanceReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/discipline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDisciplineReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/discipline/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportDisciplineReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/eos-liability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEosLiabilityReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/eos-liability/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportEosLiabilityReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/expiring-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getExpiringDocumentsReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/expiring-documents/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportExpiringDocumentsReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/headcount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getHeadcountReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/headcount/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportHeadcountReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLeaveReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/leave/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportLeaveReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/loans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLoansReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/loans/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportLoansReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/payroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/payroll/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportPayrollReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenancy/company-profile": {
         parameters: {
             query?: never;
@@ -2415,6 +2687,19 @@ export interface components {
             /** Format: int64 */
             worked_minutes: number;
         };
+        AttendanceReport: {
+            computed_to: components["schemas"]["CivilDate"] | null;
+            from: components["schemas"]["CivilDate"];
+            /** @description Employees employed in the period, by employee code. */
+            items: components["schemas"]["AttendanceRow"][];
+            to: components["schemas"]["CivilDate"];
+            /** @description The sum of every row. */
+            totals: components["schemas"]["AttendanceTotals"];
+        };
+        AttendanceRow: {
+            employee: components["schemas"]["ReportEmployee"];
+            totals: components["schemas"]["AttendanceTotals"];
+        };
         /** @description The monthly summary of the employees in the caller's scope. */
         AttendanceSummary: {
             computed_to: components["schemas"]["CivilDate"] | null;
@@ -2679,6 +2964,17 @@ export interface components {
          * @enum {string}
          */
         CompletedVia: "PAYROLL" | "EARLY_SETTLEMENT" | "EOS";
+        /** @description One pay component (payslip line code) over the payslips counted. */
+        ComponentTotal: {
+            amount: components["schemas"]["Money"];
+            code: string;
+            /**
+             * Format: int64
+             * @description Payslips with this line.
+             */
+            employee_count: number;
+            kind: components["schemas"]["LineKind"];
+        };
         /** @enum {string} */
         Condition: "NEW" | "GOOD" | "FAIR" | "POOR" | "DAMAGED" | "LOST";
         /** @description A contract. */
@@ -2750,6 +3046,18 @@ export interface components {
         /** @description An employee's contracts, newest start first. */
         ContractList: {
             items: components["schemas"]["Contract"][];
+        };
+        ContractRow: {
+            /** Format: uuid */
+            contract_id: string;
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description Negative = already passed.
+             */
+            days_left: number;
+            employee: components["schemas"]["ReportEmployee"];
+            kind: components["schemas"]["ContractDateKind"];
         };
         /** @enum {string} */
         ContractType: "FIXED" | "INDEFINITE";
@@ -2882,6 +3190,31 @@ export interface components {
             items: components["schemas"]["Delegation"][];
             page: components["schemas"]["PageInfo"];
         };
+        DisciplineReport: {
+            approved_deductions: components["schemas"]["Money"];
+            /** @description Key = the penalty kind. */
+            by_penalty_kind: components["schemas"]["GroupCount"][];
+            /** @description Key = PENDING_APPROVAL / APPROVED / REJECTED / CANCELLED. */
+            by_status: components["schemas"]["GroupCount"][];
+            /** @description Most frequent first. */
+            by_violation_type: components["schemas"]["ViolationTypeTotal"][];
+            from: components["schemas"]["CivilDate"];
+            /** @description Employees with at least one violation, by employee code. */
+            items: components["schemas"]["DisciplineRow"][];
+            to: components["schemas"]["CivilDate"];
+            /** Format: int64 */
+            total: number;
+        };
+        DisciplineRow: {
+            /** Format: int64 */
+            approved: number;
+            approved_deductions: components["schemas"]["Money"];
+            employee: components["schemas"]["ReportEmployee"];
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            violations: number;
+        };
         /** @description Expiring identity documents by window. The windows are cumulative and exclude expired ones. */
         DocumentCounts: {
             /** @description Documents per type (expired + expiring within 90 days). */
@@ -2906,6 +3239,18 @@ export interface components {
         DocumentEntity: {
             name_ar: string;
             name_en: string;
+        };
+        DocumentRow: {
+            /**
+             * Format: int32
+             * @description Negative = already expired.
+             */
+            days_left: number;
+            /** Format: uuid */
+            document_id: string;
+            document_type: components["schemas"]["DocumentType"];
+            employee: components["schemas"]["ReportEmployee"];
+            expiry_date: components["schemas"]["RecordedDate"];
         };
         /** @enum {string} */
         DocumentType: "NATIONAL_ID" | "IQAMA" | "PASSPORT" | "BORDER_NUMBER" | "WORK_PERMIT" | "DRIVING_LICENSE" | "HEALTH_CERTIFICATE" | "OTHER";
@@ -3087,6 +3432,39 @@ export interface components {
         EmploymentEventType: "HIRE" | "TRANSFER" | "POSITION_CHANGE" | "MANAGER_CHANGE" | "SALARY_CHANGE" | "CONTRACT_CHANGE" | "TERMINATION";
         /** @enum {string} */
         EntryKind: "ADDITION" | "DEDUCTION" | "OVERTIME";
+        EosLiabilityReport: {
+            as_of: components["schemas"]["CivilDate"];
+            award_total: components["schemas"]["Money"];
+            /** @description By employee code. */
+            items: components["schemas"]["EosLiabilityRow"][];
+            leave_encashment_total: components["schemas"]["Money"];
+            /** @description The EOS rules version used. */
+            rules_effective_from: components["schemas"]["CivilDate"];
+            /** @description The rules are seeded values not yet verified against the law. */
+            rules_need_verification: boolean;
+            total: components["schemas"]["Money"];
+        };
+        EosLiabilityRow: {
+            /** @description The Art. 84 award. */
+            award: components["schemas"]["Money"];
+            employee: components["schemas"]["ReportEmployee"];
+            hire_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Unused annual leave, hundredths of a day.
+             */
+            leave_days_x100: number;
+            leave_encashment: components["schemas"]["Money"];
+            service: components["schemas"]["ServicePeriod"];
+            /** Format: int64 */
+            service_days: number;
+            /** @description award + leave encashment. */
+            total: components["schemas"]["Money"];
+            /** @description The monthly wage the award is based on. */
+            wage_base: components["schemas"]["Money"];
+            /** @description NO_CONTRACT (wage 0), NO_ANNUAL_LEAVE_TYPE. */
+            warnings: string[];
+        };
         /** @description One self-describing settlement line (ADR-0005). */
         EosLine: {
             /**
@@ -3211,6 +3589,17 @@ export interface components {
             items: components["schemas"]["ExpiringDocument"][];
             page: components["schemas"]["PageInfo"];
         };
+        ExpiringDocumentsReport: {
+            as_of: components["schemas"]["CivilDate"];
+            /** @description Soonest first. */
+            contracts: components["schemas"]["ContractRow"][];
+            /** @description Soonest first. */
+            documents: components["schemas"]["DocumentRow"][];
+            /** Format: int64 */
+            expired_count: number;
+            /** Format: int32 */
+            within_days: number;
+        };
         FeatureFlagsResponse: {
             flags: components["schemas"]["FeatureFlagView"][];
         };
@@ -3286,10 +3675,51 @@ export interface components {
         };
         /** @enum {string} */
         GosiRegime: "SAUDI_LEGACY" | "SAUDI_NEW" | "NON_SAUDI";
+        /**
+         * @description A count per group (department, position, gender, …). `key` is the group's id or code; null =
+         *     employees without one (e.g. no department).
+         */
+        GroupCount: {
+            /** Format: int64 */
+            count: number;
+            key: string | null;
+            name_ar: string | null;
+            name_en: string | null;
+        };
         /** @description ACTIVE employees in scope, largest groups first. */
         Headcount: {
             by_legal_entity: components["schemas"]["LegalEntityHeadcount"][];
             by_org_unit: components["schemas"]["OrgUnitHeadcount"][];
+            /** Format: int64 */
+            total: number;
+        };
+        HeadcountReport: {
+            /** @description The counts are of employees employed on this day. */
+            as_of: components["schemas"]["CivilDate"];
+            /** @description Key = MALE / FEMALE. */
+            by_gender: components["schemas"]["GroupCount"][];
+            by_legal_entity: components["schemas"]["GroupCount"][];
+            /** @description Key = SAUDI / NON_SAUDI. */
+            by_nationality_group: components["schemas"]["GroupCount"][];
+            /** @description Key = org unit id; null = no department. */
+            by_org_unit: components["schemas"]["GroupCount"][];
+            /** @description Key = position id; null = no position. */
+            by_position: components["schemas"]["GroupCount"][];
+            /** @description The movement period. */
+            from: components["schemas"]["CivilDate"];
+            /** @description One row per month of the period, oldest first. */
+            movement: components["schemas"]["MonthMovement"][];
+            /** Format: int64 */
+            non_saudi_count: number;
+            /** Format: int64 */
+            saudi_count: number;
+            /**
+             * Format: int64
+             * @description Saudi nationals ÷ total in basis points (10000 = 100 %), rounded; 0 when total is 0. A plain
+             *     share of the employees counted here, not an official Saudization (Nitaqat) figure.
+             */
+            saudi_share_bp: number;
+            to: components["schemas"]["CivilDate"];
             /** Format: int64 */
             total: number;
         };
@@ -3429,6 +3859,16 @@ export interface components {
              */
             used_x100: number;
         };
+        LeaveReport: {
+            /** @description The balances are on this day. */
+            as_of: components["schemas"]["CivilDate"];
+            by_type: components["schemas"]["LeaveTypeTotal"][];
+            /** @description The usage period. */
+            from: components["schemas"]["CivilDate"];
+            /** @description By employee code, then leave type code. */
+            items: components["schemas"]["LeaveRow"][];
+            to: components["schemas"]["CivilDate"];
+        };
         LeaveRequest: {
             /**
              * Format: uuid
@@ -3479,6 +3919,33 @@ export interface components {
             items: components["schemas"]["LeaveRequest"][];
             page: components["schemas"]["PageInfo"];
         };
+        LeaveRow: {
+            /** Format: int64 */
+            adjustment_x100: number;
+            /** Format: int64 */
+            available_x100: number;
+            balance_rule: components["schemas"]["BalanceRule"];
+            employee: components["schemas"]["ReportEmployee"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day, as in the balance API.
+             */
+            entitled_x100: number;
+            /** Format: int64 */
+            forfeited_x100: number;
+            leave_type_code: string;
+            leave_type_name_ar: string;
+            leave_type_name_en: string;
+            /** Format: int64 */
+            pending_x100: number;
+            /**
+             * Format: int64
+             * @description Days of APPROVED requests of this type that start in the period.
+             */
+            taken_in_period_days: number;
+            /** Format: int64 */
+            used_x100: number;
+        };
         /** @enum {string} */
         LeaveStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
         /**
@@ -3526,6 +3993,18 @@ export interface components {
         };
         LeaveTypeList: {
             items: components["schemas"]["LeaveType"][];
+        };
+        /** @description Per leave type: the sums over the employees. */
+        LeaveTypeTotal: {
+            /** Format: int64 */
+            available_x100: number;
+            /** Format: int64 */
+            employee_count: number;
+            leave_type_code: string;
+            name_ar: string;
+            name_en: string;
+            /** Format: int64 */
+            taken_in_period_days: number;
         };
         /** @description A new version of a leave type (a law or policy change from `effective_from` on). */
         LeaveTypeVersionInput: {
@@ -3801,9 +4280,47 @@ export interface components {
         };
         /** @enum {string} */
         LoanKind: "LOAN" | "ADVANCE";
+        LoanKindTotal: {
+            kind: components["schemas"]["LoanKind"];
+            /** Format: int64 */
+            loan_count: number;
+            outstanding: components["schemas"]["Money"];
+            principal: components["schemas"]["Money"];
+        };
         LoanPage: {
             items: components["schemas"]["Loan"][];
             page: components["schemas"]["PageInfo"];
+        };
+        LoanRow: {
+            employee: components["schemas"]["ReportEmployee"];
+            /** Format: int32 */
+            installment_count: number;
+            kind: components["schemas"]["LoanKind"];
+            /** Format: uuid */
+            loan_id: string;
+            /** @description `YYYY-MM` of the next scheduled installment. */
+            next_due_month: string | null;
+            /** Format: int32 */
+            open_installments: number;
+            outstanding: components["schemas"]["Money"];
+            principal: components["schemas"]["Money"];
+            /** @description Deducted by payroll or settled. */
+            repaid: components["schemas"]["Money"];
+        };
+        LoansReport: {
+            /** @description The state is the current one (today). */
+            as_of: components["schemas"]["CivilDate"];
+            by_kind: components["schemas"]["LoanKindTotal"][];
+            /**
+             * Format: int64
+             * @description Employees with at least one active loan.
+             */
+            employee_count: number;
+            /** @description By employee code. */
+            items: components["schemas"]["LoanRow"][];
+            /** Format: int64 */
+            loan_count: number;
+            outstanding_total: components["schemas"]["Money"];
         };
         /** @enum {string} */
         LoanStatus: "PENDING" | "ACTIVE" | "COMPLETED" | "REJECTED" | "CANCELLED";
@@ -3858,6 +4375,26 @@ export interface components {
          * @example 150050
          */
         Money: number;
+        /** @description Hires and leavers of one month (inside the period). */
+        MonthMovement: {
+            /**
+             * Format: int64
+             * @description Employed on the last day of the month (or the period's last day).
+             */
+            headcount_end: number;
+            /**
+             * Format: int64
+             * @description Hire date in the month.
+             */
+            hires: number;
+            /**
+             * Format: int64
+             * @description Last working day (end date) in the month.
+             */
+            leavers: number;
+            /** @description `YYYY-MM`. */
+            month: string;
+        };
         /** @description The caller's own employee record, if his user is linked to one. */
         MyLeave: {
             /** Format: uuid */
@@ -4072,6 +4609,53 @@ export interface components {
              */
             rate_bp: number | null;
             unit: components["schemas"]["LineUnit"] | null;
+        };
+        PayrollAmounts: {
+            deductions: components["schemas"]["Money"];
+            /** Format: int64 */
+            employee_count: number;
+            /** @description GOSI employee share (part of the deductions). */
+            gosi_employee: components["schemas"]["Money"];
+            /** @description GOSI employer share (paid on top, not part of gross or net). */
+            gosi_employer: components["schemas"]["Money"];
+            gross: components["schemas"]["Money"];
+            net: components["schemas"]["Money"];
+        };
+        PayrollDepartmentTotal: {
+            amounts: components["schemas"]["PayrollAmounts"];
+            name_ar: string | null;
+            name_en: string | null;
+            /**
+             * Format: uuid
+             * @description Null: employees without a department.
+             */
+            org_unit_id: string | null;
+        };
+        PayrollReport: {
+            /** @description Largest amount first. */
+            by_component: components["schemas"]["ComponentTotal"][];
+            by_org_unit: components["schemas"]["PayrollDepartmentTotal"][];
+            /** @description By employee code. */
+            items: components["schemas"]["PayrollRow"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            legal_entity_name_ar: string;
+            legal_entity_name_en: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+            /** @description The payslips counted (in scope and in the department filter). */
+            totals: components["schemas"]["PayrollAmounts"];
+        };
+        PayrollRow: {
+            deductions: components["schemas"]["Money"];
+            employee: components["schemas"]["ReportEmployee"];
+            gosi_employee: components["schemas"]["Money"];
+            gosi_employer: components["schemas"]["Money"];
+            gross: components["schemas"]["Money"];
+            net: components["schemas"]["Money"];
         };
         /** @description A payroll run with its totals. */
         PayrollRun: {
@@ -4375,6 +4959,27 @@ export interface components {
             calendar_source: components["schemas"]["CalendarSource"];
             gregorian: components["schemas"]["CivilDate"];
             hijri: null | components["schemas"]["HijriDate"];
+        };
+        /** @description The reports the caller may open (the report menu). */
+        ReportCatalog: {
+            items: components["schemas"]["ReportCode"][];
+        };
+        /**
+         * @description The reports, as stable English codes.
+         * @enum {string}
+         */
+        ReportCode: "HEADCOUNT" | "ATTENDANCE" | "LEAVE" | "PAYROLL" | "EXPIRING_DOCUMENTS" | "EOS_LIABILITY" | "LOANS" | "DISCIPLINE";
+        /** @description An employee as a report row shows him (never an identity number). */
+        ReportEmployee: {
+            employee_code: string;
+            full_name_ar: string;
+            full_name_en: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            org_unit_name_ar: string | null;
+            org_unit_name_en: string | null;
         };
         /** @description A request with its steps snapshot and full history (oldest first). */
         RequestDetail: {
@@ -5039,6 +5644,15 @@ export interface components {
         ViolationTypeList: {
             items: components["schemas"]["ViolationType"][];
         };
+        ViolationTypeTotal: {
+            /** @description Money penalties of APPROVED violations. */
+            approved_deductions: components["schemas"]["Money"];
+            /** Format: int64 */
+            count: number;
+            name_ar: string | null;
+            name_en: string | null;
+            violation_code: string;
+        };
         /** @description The editable part of a violation type (full replacement). */
         ViolationTypeUpdate: {
             active: boolean;
@@ -5080,6 +5694,11 @@ export interface components {
             employee_id: string;
             reason: components["schemas"]["SkipReason"];
         };
+        /**
+         * Format: binary
+         * @description An Excel workbook (.xlsx): Arabic headers, right-to-left sheets, number and date cells.
+         */
+        XlsxWorkbook: string;
     };
     responses: never;
     parameters: never;
@@ -9384,6 +10003,613 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reports you may open (the report menu); 403 when you may open none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCatalog"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getAttendanceReport: {
+        parameters: {
+            query?: {
+                /** @description Start of the period (`YYYY-MM-DD`); see the operation for the default. */
+                from?: string;
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description End of the period; see the operation for the default and the longest period. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Per employee: late days / minutes, absent days, worked minutes, leave and missing punches of the period (default: the month of yesterday up to yesterday; at most 62 days), computed up to yesterday. Needs reports.attendance.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportAttendanceReport: {
+        parameters: {
+            query?: {
+                /** @description Start of the period (`YYYY-MM-DD`); see the operation for the default. */
+                from?: string;
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description End of the period; see the operation for the default and the longest period. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The attendance report as an Excel workbook (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDisciplineReport: {
+        parameters: {
+            query?: {
+                /** @description Start of the period (`YYYY-MM-DD`); see the operation for the default. */
+                from?: string;
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description End of the period; see the operation for the default and the longest period. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Violations that occurred in the period (default 1 January up to today; at most 366 days) by status, penalty and type, and per employee, with the approved money penalties; never the investigation text. Needs reports.discipline.read AND discipline.violation.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisciplineReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportDisciplineReport: {
+        parameters: {
+            query?: {
+                /** @description Start of the period (`YYYY-MM-DD`); see the operation for the default. */
+                from?: string;
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description End of the period; see the operation for the default and the longest period. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The discipline report as an Excel workbook (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEosLiabilityReport: {
+        parameters: {
+            query?: {
+                /** @description The liability is computed as if the employment ended on this day (`YYYY-MM-DD`); default today. */
+                as_of?: string;
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Per employee employed on `as_of`: the Art. 84 award (as if the employer ended the contract that day) and the unused annual leave encashment, with the settlement calculation; loans and custody not deducted. Needs reports.eos.read AND eos.settlement.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EosLiabilityReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportEosLiabilityReport: {
+        parameters: {
+            query?: {
+                /** @description The liability is computed as if the employment ended on this day (`YYYY-MM-DD`); default today. */
+                as_of?: string;
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The EOS liability report as an Excel workbook (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getExpiringDocumentsReport: {
+        parameters: {
+            query?: {
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description Days ahead, 1–365 (default 90). Expired documents are always included. */
+                within_days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Identity documents expiring within the window or expired, and contract / probation ends (up to a year back), of active employees; never a document number. Needs reports.documents.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiringDocumentsReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportExpiringDocumentsReport: {
+        parameters: {
+            query?: {
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description Days ahead, 1–365 (default 90). Expired documents are always included. */
+                within_days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The expiring documents report as an Excel workbook (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getHeadcountReport: {
+        parameters: {
+            query?: {
+                /** @description Count the employees employed on this day (`YYYY-MM-DD`); default today (Saudi time). */
+                as_of?: string;
+                /** @description Start of the hires / leavers period; default the first day of the month 11 months before `as_of`. */
+                from?: string;
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description End of the period (at most 731 days after `from`); default `as_of`. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Employees on `as_of` by legal entity, department, position, nationality group and gender; monthly hires and leavers; the Saudi share (a plain share, not a Nitaqat figure). Needs reports.headcount.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeadcountReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportHeadcountReport: {
+        parameters: {
+            query?: {
+                /** @description Count the employees employed on this day (`YYYY-MM-DD`); default today (Saudi time). */
+                as_of?: string;
+                /** @description Start of the hires / leavers period; default the first day of the month 11 months before `as_of`. */
+                from?: string;
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description End of the period (at most 731 days after `from`); default `as_of`. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The headcount report as an Excel workbook (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLeaveReport: {
+        parameters: {
+            query?: {
+                /** @description The balances are computed for this day (`YYYY-MM-DD`); default today (Saudi time). */
+                as_of?: string;
+                /** @description Start of the usage period; default 1 January of the `as_of` year. */
+                from?: string;
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description End of the usage period (at most 366 days); default `as_of`. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Per employee and leave type with a balance: the balance on `as_of` and the days of approved requests starting in the period. Needs reports.leave.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportLeaveReport: {
+        parameters: {
+            query?: {
+                /** @description The balances are computed for this day (`YYYY-MM-DD`); default today (Saudi time). */
+                as_of?: string;
+                /** @description Start of the usage period; default 1 January of the `as_of` year. */
+                from?: string;
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description End of the usage period (at most 366 days); default `as_of`. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The leave report as an Excel workbook (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLoansReport: {
+        parameters: {
+            query?: {
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every ACTIVE loan and salary advance with what is repaid and still open. Needs reports.loans.read AND loans.loan.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoansReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportLoansReport: {
+        parameters: {
+            query?: {
+                legal_entity_id?: string;
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The loans report as an Excel workbook (attachment, not cached). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollReport: {
+        parameters: {
+            query: {
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description The payroll run (its legal entity and month). */
+                run_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A run's stored payslips summed: totals, by pay component, GOSI shares, by department and per employee. Needs reports.payroll.read AND payroll.run.read; only payslips of employees in both scopes count. 404 unknown run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportPayrollReport: {
+        parameters: {
+            query: {
+                /** @description A department: the org unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description The payroll run (its legal entity and month). */
+                run_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payroll report as an Excel workbook (attachment, not cached; no IBAN or identity number). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

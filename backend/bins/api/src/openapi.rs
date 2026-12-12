@@ -54,7 +54,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "custody", description = "Custody (asset catalog): assign assets to employees with condition and signed acknowledgement, returns, outstanding custody and the end-of-service clearance."),
         (name = "discipline", description = "Discipline: the violation and penalty table of the work regulation as data, recorded violations with investigation, 180-day repeat count, penalty approval through approvals, payroll deduction of approved money penalties."),
         (name = "today", description = "The Today board: expiring documents, contract and probation ends, approvals, absences, new hires, birthdays, headcount and alerts."),
-        (name = "me", description = "Employee self-service: the employee home summary, own payslips of locked runs (JSON + PDF) and own violations. Only ever the caller's own employee record.")
+        (name = "me", description = "Employee self-service: the employee home summary, own payslips of locked runs (JSON + PDF) and own violations. Only ever the caller's own employee record."),
+        (name = "reports", description = "Reports for the people in your scope, each as JSON and as an Excel workbook (Arabic, right-to-left, audited export): headcount, attendance summary, leave balances and usage, payroll summary per run, expiring documents and contracts, end-of-service liability, outstanding loans, discipline summary. Never identity numbers or IBAN.")
     ),
     modifiers(&SecuritySchemes)
 )]

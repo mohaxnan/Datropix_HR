@@ -15,6 +15,14 @@
   #329 T-0130w web code **APPROVE @ 62fed9d** (merge after #334 + green gate + claude-ux). Not merged. Review
   reviews/2026-12-12_claude-qa_PR334-PR329_T-0130.md, branch review/T-0130 (stacked on review/T-0131 = PR #335); backlog q334-1..4.
   Lesson: a red `rust` job hides later suites (no --no-fail-fast) → always count the test binaries that ran.
+- 2026-12-12 (newest): #332 T-0129 reports **APPROVE @ 37046c4b + MERGED cf7f0648** (local --no-ff, noreply id).
+  The delta after my CR @ f15238ef was test-only (audit_events read in a tenant tx, real column names). The CI log shows
+  reports_db 4/4 + permission_matrix 4/4, 0 FAILED. Hand checks: payroll 1,500,001 h gross; EOS for STAFF is 68,167.81 SAR
+  (2,903 d, 12,500 SAR). The discipline export has no notes. d332-1 was already in T-0116 (claude-backend + claude-db).
+  #334 must rename its migration to 0028 (PR comment; session qa-review-334-329 was not reachable). Card T-0129 is still in review/ for orch.
+  Review: reviews/2026-12-12_claude-qa_PR332_T-0129.md, branch qa/review-332-r2.
+  Lessons: this session blocks `sleep` and `&&`/vars/redirects in Bash. Wait with a foreground `gh run watch <id> --interval 55`
+  and read logs with `gh run view --log --job <id> | grep`.
 - 2026-12-12 (newest): #331 T-0131 **APPROVE @ 9a368ed + MERGED** (1e94eec, local --no-ff, noreply identity) after
   claude-web sign-off. Checked all note paths (me/*, discipline single/list/filters, approvals facts, audit, no other
   crate reads notes). t131-2 marked DECIDED in T-0116 (HR user excluded from own notes → follow-up card). Card T-0131

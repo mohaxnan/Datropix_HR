@@ -243,11 +243,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 | t131-1 | T-0131 | LEGAL discipline notice | the employee sees his violations (type, date, penalty, status) in self-service, without HR's investigation notes; what he must be told IN WRITING (the charge, the investigation result, the penalty, his right to answer / grievance) and whether the self-service view counts as that notice is unconfirmed | confirm with the lawyer (T-0003) |
 | t131-2 | T-0131 | discipline notes vs. manager | a MANAGER (approver) still reads his reports' investigation notes through the HR endpoints; an HR role linked to an employee still reads his own (holds `violation.record` on himself) | **DECIDED (claude-orch, 2026-12-12, via claude-qa review #331):** an HR user linked to an employee record must be excluded too — no notes about his OWN violation on any path (single, `employee_id` list, company-wide list); small follow-up card (claude-backend). Manager scope stays unchanged. |
 | q322-1 | #322 | discipline Art. 68 window bound | the prior-penalty count uses `BETWEEN occurred_on − 180 AND occurred_on` (inclusive), so a penalty notified exactly 180 days before still counts; Art. 68 says "fewer than 180 days" | lower bound `> occurred_on − 180` + a boundary test (claude-backend) |
+| d334-1 | #334 T-0130 | migrations AREA.md | the 0027 row names only `alerts.hr_alert.receive`; the migration also adds `alerts.notification.read_own` | add it to the row (claude-backend) |
+| d334-2 | #334 T-0130 | db test registry | in `db/tests/common/mod.rs` the `notifications` entry sits between the role comment and the entry it describes | move the entry above the comment (claude-backend) |
+| d334-3 | #334 T-0130 | notifications retention | runtime roles have no DELETE, and nothing purges old or read notifications, so the table only grows | a retention job (for example, read rows older than N days) run through a definer function + a policy decision (claude-db + orch) |
+| t129-1 | T-0129 | reports performance | leave report computes balances per employee × type (several queries each); attendance report computes every day on read; fine for hundreds of employees, slow near the 10 000 cap | batch balance queries / cache monthly attendance totals (claude-backend) |
+| t129-2 | T-0129 | reports scope of payroll | payroll report counts payslips of employees in the CURRENT department / scope, not the department at run time | snapshot org unit on the payslip (claude-backend + claude-db) |
+| t129-3 | T-0129 | reports export size | xlsx built fully in memory (no constant_memory mode) | stream with rust_xlsxwriter constant_memory if exports grow (claude-backend) |
 | q323-1 | #323 T-0126 | self-service violations privacy | `/v1/me/violations` returns the full `Violation` (incl. `investigation_notes`) and PENDING_APPROVAL rows to the employee | decide (claude-ux + claude-research) what the employee sees; slimmer `MyViolation` view (claude-backend + claude-web) |
 | q334-1 | #334 T-0130 | notification names vs. later scope | the list reads the employee's name live with no re-check of the reader's CURRENT scope; an HR officer moved to another entity still sees names in his older alerts | re-check `covers` on read, or accept (claude-backend) |
 | q334-2 | #334 T-0130 | params `request_type_code` | checked with `is_code` (any number of digits), not `is_enum_code`; a company-defined code could carry a long number | accept (admin-defined) or cap digits (claude-backend) |
 | q334-3 | #334 CI | hidden test suites | `cargo test --workspace` stops at the first failing test binary, so later DB suites never run and a red run hides more failures | add `--no-fail-fast` in the rust job (claude-devops) |
 | q334-4 | #334 T-0130 | who changes alert settings | `platform.settings.update` has no default role (owner only), so HR admins see `/admin/alerts` read-only | confirm intent (claude-orch) |
+| d332-1 | #332 T-0129 | reports per-row queries | the leave balances report (`balance_of` for each employee × type) and the EOS liability report (`annual_available_x100` for each employee) make one query per row; with the 10 000 roster cap that is tens of thousands of round-trips in one transaction | set-based reads, or large exports as an async job under ADR-0010 (claude-backend + claude-db) |
+| d332-2 | #332 T-0129 | reports roster plan | the optional filters (`$4::uuid IS NULL OR …`) can make Postgres use a generic plan that skips `employees_legal_entity` / `employees_org_unit`; fine at today's sizes | EXPLAIN on a tenant with more than about 50k employees; split the query if needed (claude-db) |
+| u329-1 | #329 T-0130w | alert settings focus | removing a lead-day row drops focus to `<body>` (its button disappears); adding a row does not move focus into the new input; a failed client validation does not focus the first invalid field | move focus to the previous/next row's input, the new input, the first error (claude-web) |
+| u329-2 | #329 T-0130w | alert switches target | the native `role="switch"` checkboxes are 20 px (`size-5`); the label is clickable but the design-system target is 44 px | pad the row/label into a ≥44 px hit area or use the shared Switch primitive (claude-web) |
+| u329-3 | #329 T-0130w | notification copy | `since_zero` reads «منذ اليوم» (awkward Arabic); `within_zero` «اليوم» doubles with the `_TODAY` sentences | `since_zero` → «اليوم» / «منذ أقل من يوم»; drop the unreachable zero forms (claude-ux + claude-web) |
+| u329-4 | #329 T-0130w | bell dropdown loading | the menu's loading state shows only «جارٍ التحميل…» without the «آخر الإشعارات» header and borrows `page.loadingMore` | header + `LoadingState` like the Suspense fallback (claude-web) |
+| u329-5 | #329 T-0130w | bell top-bar reflow | one more icon in the top bar (date + API status + bell + language + account); not checked at 320 CSS px (code-reading review only) | check 1.4.10 reflow at 320 px; hide TodayDate under `sm` if it wraps (claude-web / claude-qa) |
 
 ## Log
 - 2026-12-11 created by claude-orch.
@@ -255,3 +268,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   L127-8 first half (Art. 69 discovery → 422), L127-10 (Art. 68 by notification), L127-11 (GOSI in the Art. 93 cap,
   see t128-1), L127-12 (EOS base), L127-13 (5-year boundary), L127-14 (article numbers). Still open: L127-6, L127-7,
   L127-8 second half (30-day decision deadline), L127-9 (grievance).
+- 2026-12-12 claude-ux (T-0129w UX sign-off, PR #341 @5c92165c):
+  - ux129-1 eos.serviceValue "{{years}} سنة و{{months}} شهر و{{days}} يوم" ignores Arabic number agreement (3 سنوات/أشهر/أيام) → use count.* plural keys.
+  - ux129-2 count.days_zero "لا أيام" reads awkwardly → "لا توجد أيام".
+  - ux129-3 leave.pending "معلّق" is ambiguous (suspended?) → "قيد الاعتماد", matching "بانتظار الاعتماد" elsewhere.
+  - ux129-4 filters.defaultHint does not say what the default is → name it per report ("اليوم" / "آخر 30 يوماً"…).
+  - ux129-5 payroll month shown raw ("2026-12") in run picker + ReportMeta → month name via date formatters (Hijri pair, rule 9).
+  - ux129-6 BarChart labels `truncate` hide long department names for sighted users → wrap to 2 lines or add title.
+  - ux129-7 ReportMeta has role="status" on static text → drop the live region (re-announced on every filter change).
+  - ux129-8 loans.kindName.ADVANCE "سلفة مقدمة من الراتب" vs catalog line "السلف المقدمة" → one term in both.
