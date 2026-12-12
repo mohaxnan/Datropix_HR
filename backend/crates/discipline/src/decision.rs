@@ -1,0 +1,101 @@
+//! The post-approval action (card T-0124): the approvals engine publishes `request.approved` /
+//! `request.rejected` / `request.cancelled` in the deciding transaction; the worker fans each one
+//! out to the job [`DECISION_JOB`]. APPROVED makes a PENDING violation APPROVED — a money penalty
+//! is then due in the next payroll run of the occurrence month or later; REJECTED / CANCELLED
+//! close it.
+//!
+//! Idempotent: a violation that is no longer PENDING_APPROVAL with that request is left alone (the
+//! row is locked while the job decides). Events of other modules are ignored.
+
+use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::MODULE;
+use crate::violations::ViolationStatus;
+
+/// The job every approvals decision event is fanned out to.
+pub const DECISION_JOB: JobKind = JobKind::from_static("discipline.violation.decided");
+
+#[derive(Debug, Deserialize)]
+struct Payload {
+    event_type: String,
+    event: Event,
+}
+
+#[derive(Debug, Deserialize)]
+struct Event {
+    request_id: Uuid,
+    module: Option<String>,
+    entity_ref: Option<Uuid>,
+}
+
+/// What a decision event did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    Moved(ViolationStatus),
+    /// Not a discipline event, unknown violation, or already decided.
+    Ignored,
+}
+
+/// The [`DECISION_JOB`] handler (registered and subscribed in `bins/worker`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DecisionHandler;
+
+impl JobHandler for DecisionHandler {
+    fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
+        Box::pin(async move { apply(job).await.map(|_| ()) })
+    }
+}
+
+/// Applies one decision event (see the module docs).
+pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
+    let payload: Payload = job.payload_as()?;
+    let next = match payload.event_type.as_str() {
+        "request.approved" => ViolationStatus::Approved,
+        "request.rejected" => ViolationStatus::Rejected,
+        "request.cancelled" => ViolationStatus::Cancelled,
+        _ => return Ok(Applied::Ignored),
+    };
+    let (Some(MODULE), Some(violation_id)) =
+        (payload.event.module.as_deref(), payload.event.entity_ref)
+    else {
+        return Ok(Applied::Ignored);
+    };
+    let mut tx = job.begin().await?;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let current: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM discipline_violations WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 \
+         FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(violation_id)
+    .bind(payload.event.request_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(failed)?;
+    if current.as_deref() != Some(ViolationStatus::PendingApproval.db_value()) {
+        return Ok(Applied::Ignored);
+    }
+    // An approved money penalty is due from the month the violation occurred in: the next run of
+    // that month or later deducts it (a run of an earlier month never does).
+    sqlx::query(
+        "UPDATE discipline_violations SET status = $3, decided_at = now(), \
+         deduct_month = CASE WHEN $3 = 'APPROVED' AND deduction_amount > 0 \
+             THEN date_trunc('month', occurred_on)::date END \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(violation_id)
+    .bind(next.db_value())
+    .execute(&mut *tx)
+    .await
+    .map_err(failed)?;
+    tx.commit().await?;
+    tracing::info!(violation_id = %violation_id, status = next.db_value(), "violation decided");
+    Ok(Applied::Moved(next))
+}
+
+fn failed(error: sqlx::Error) -> JobFailure {
+    db::DbError::from(error).into()
+}

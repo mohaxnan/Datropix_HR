@@ -1,0 +1,180 @@
+import { CircleCheckIcon, CircleMinusIcon, ClockIcon, FileEditIcon, type LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { InlineMessage } from '@/components/ui/field';
+import { useDateFormatters } from '@/lib/date';
+import { Badge } from '@/modules/approvals/approvalsUi';
+import { formatDaysX100 } from '@/modules/leave/leaveModel';
+import { formatSar } from '@/modules/payroll/payrollModel';
+import { articleOf, formatYears, fractionKey, rateBp, yearsX1000 } from './eosModel';
+import type { Settlement, SettlementStatus } from './eosTypes';
+import { useEosTranslation } from './useEosTranslation';
+
+export const thClasses = 'px-3 py-2.5 text-start font-medium';
+export const tdClasses = 'px-3 py-2.5 text-start align-top';
+export const moneyClasses = 'px-3 py-2.5 text-end align-top tabular-nums whitespace-nowrap';
+
+/** An amount in SAR from halalas, kept left-to-right inside Arabic text; `unit` adds "ر.س" / "SAR". */
+export function Money({ halalas, unit = false, negative = false }: { halalas: number; unit?: boolean; negative?: boolean }) {
+  const { t } = useEosTranslation();
+  return (
+    <span className="whitespace-nowrap tabular-nums">
+      <bdi dir="ltr">{formatSar(negative ? -halalas : halalas)}</bdi>
+      {unit ? <> {t('common.sar')}</> : null}
+    </span>
+  );
+}
+
+const STATUS_LOOK: Record<SettlementStatus, { tone: 'muted' | 'info' | 'success'; icon: LucideIcon }> = {
+  DRAFT: { tone: 'muted', icon: FileEditIcon },
+  PENDING_APPROVAL: { tone: 'info', icon: ClockIcon },
+  CONFIRMED: { tone: 'success', icon: CircleCheckIcon },
+  CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
+};
+
+/** Settlement status = icon shape + text (never colour alone). */
+export function SettlementStatusBadge({ status }: { status: SettlementStatus }) {
+  const { t } = useEosTranslation();
+  const look = STATUS_LOOK[status] ?? STATUS_LOOK.DRAFT;
+  return (
+    <Badge tone={look.tone} icon={look.icon}>
+      {t(`status.${status}`)}
+    </Badge>
+  );
+}
+
+/** "6 سنة، 3 شهر، 12 يوم" (parts with zero are left out). */
+export function useServiceText() {
+  const { t } = useEosTranslation();
+  return (service: Settlement['service']) => {
+    const parts = [
+      service.years ? t('service.years', { n: service.years }) : null,
+      service.months ? t('service.months', { n: service.months }) : null,
+      service.days ? t('service.days', { n: service.days }) : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(t('service.and')) : t('service.none');
+  };
+}
+
+function Row({ label, children, strong = false }: { label: ReactNode; children: ReactNode; strong?: boolean }) {
+  return (
+    <div className={`flex items-baseline justify-between gap-4 py-1.5 ${strong ? 'font-semibold' : ''}`}>
+      <dt className={strong ? undefined : 'text-muted-foreground'}>{label}</dt>
+      <dd className="text-end">{children}</dd>
+    </div>
+  );
+}
+
+const PERIOD_CODES = ['EOS_FIRST_PERIOD', 'EOS_LATER_PERIOD'];
+
+/**
+ * The whole calculation: service, wage base, the award by period (years with fractions), the share
+ * by article, leave encashment, loans deducted, net. Used on the settlement page and in print
+ * (`print` hides the warnings).
+ */
+export function EosBreakdown({ settlement, hireDate, print = false }: { settlement: Settlement; hireDate?: string | null; print?: boolean }) {
+  const { t } = useEosTranslation();
+  const dates = useDateFormatters();
+  const serviceText = useServiceText();
+  const s = settlement;
+  const periods = s.lines.filter((line) => PERIOD_CODES.includes(line.code));
+  const share = fractionKey(s.award_fraction);
+  const negative = s.net_amount < 0;
+
+  return (
+    <div className="flex flex-col gap-6 text-sm">
+      <section aria-labelledby="eos-service" className="break-inside-avoid">
+        <h2 id="eos-service" className="mb-2 text-base font-semibold">{t('breakdown.service')}</h2>
+        <dl className="divide-y divide-border">
+          {hireDate ? <Row label={t('breakdown.start')}>{dates.civil(hireDate)}</Row> : null}
+          <Row label={t('breakdown.end')}>{dates.civil(s.last_working_day)}</Row>
+          <Row label={t('breakdown.length')}>
+            {serviceText(s.service)} <span className="text-muted-foreground">({t('breakdown.totalDays', { n: s.service_days })})</span>
+          </Row>
+          <Row label={t('breakdown.reason')}>
+            {t(`type.${s.termination_type}`)} — {t(`article.${articleOf(s.termination_type)}`)}
+          </Row>
+          <Row label={t('breakdown.wage')}>
+            <Money halalas={s.wage_base} unit />
+          </Row>
+        </dl>
+      </section>
+
+      <section aria-labelledby="eos-award" className="break-inside-avoid">
+        <h2 id="eos-award" className="mb-2 text-base font-semibold">{t('breakdown.award')}</h2>
+        <div className="relative overflow-x-auto">
+          <table className="w-full">
+            <caption className="sr-only">{t('breakdown.awardCaption')}</caption>
+            <thead className="border-b border-border text-muted-foreground">
+              <tr>
+                <th scope="col" className={thClasses}>{t('col.tier')}</th>
+                <th scope="col" className={moneyClasses}>{t('col.years')}</th>
+                <th scope="col" className={thClasses}>{t('col.rate')}</th>
+                <th scope="col" className={moneyClasses}>{t('col.amount')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {periods.map((line) => {
+                const bp = rateBp(line.rate);
+                return (
+                  <tr key={line.code} className="border-b border-border">
+                    <th scope="row" className={`${thClasses} font-normal`}>
+                      {t(`line.${line.code}`)}
+                      <span className="block text-xs text-muted-foreground">{t('breakdown.daysN', { n: line.quantity ?? 0 })}</span>
+                    </th>
+                    <td className={moneyClasses}>
+                      <bdi dir="ltr">{formatYears(yearsX1000(line.quantity ?? 0))}</bdi>
+                    </td>
+                    <td className={tdClasses}>
+                      {bp === 5_000 ? t('rate.half') : bp === 10_000 ? t('rate.full') : bp !== null ? t('rate.bp', { pct: (bp / 100).toFixed(0) }) : '—'}
+                    </td>
+                    <td className={moneyClasses}><Money halalas={line.amount} /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <dl className="mt-2 divide-y divide-border">
+          <Row label={t('breakdown.fullAward')}><Money halalas={s.full_award} /></Row>
+          <Row label={t('breakdown.share')}>
+            {share === 'OTHER' ? <bdi dir="ltr">{s.award_fraction}</bdi> : t(`share.${share}`)}
+          </Row>
+          <Row label={t('breakdown.awardDue')} strong><Money halalas={s.award_amount} unit /></Row>
+        </dl>
+      </section>
+
+      <section aria-labelledby="eos-other" className="break-inside-avoid">
+        <h2 id="eos-other" className="mb-2 text-base font-semibold">{t('breakdown.others')}</h2>
+        <dl className="divide-y divide-border">
+          <Row label={t('breakdown.leave', { days: formatDaysX100(s.leave_days_x100) })}>
+            <Money halalas={s.leave_encashment} />
+          </Row>
+          <Row label={t('breakdown.loans')}>
+            {s.loan_deduction > 0 ? <Money halalas={s.loan_deduction} negative /> : t('breakdown.noLoans')}
+          </Row>
+          {s.loans_in_payroll > 0 ? (
+            <Row label={t('breakdown.loansInPayroll')}>
+              <Money halalas={s.loans_in_payroll} />
+            </Row>
+          ) : null}
+        </dl>
+      </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-muted p-4 break-inside-avoid">
+        <span className="text-base font-semibold">{negative ? t('breakdown.owes') : t('breakdown.total')}</span>
+        <span className="text-xl font-bold">
+          <Money halalas={Math.abs(s.net_amount)} unit />
+        </span>
+      </div>
+      {!print && s.warnings.length > 0 ? (
+        <InlineMessage tone="warning">
+          <ul className="list-disc ps-5">
+            {s.warnings.map((warning) => (
+              <li key={warning}>{t(`warning.${warning}`, { defaultValue: warning })}</li>
+            ))}
+          </ul>
+        </InlineMessage>
+      ) : null}
+    </div>
+  );
+}

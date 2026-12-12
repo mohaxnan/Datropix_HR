@@ -38,3 +38,30 @@ pub async fn unpaid_days(
     .map_err(query_failed("read unpaid leave days"))?;
     Ok(rows.into_iter().collect())
 }
+
+/// The ANNUAL leave balance still available to an employee on `as_of` (hundredths of a day; may
+/// be negative after a correction), for the leave encashment of the end-of-service settlement
+/// (card T-0122; eos depends on leave). `None` for an unknown employee or a company without an
+/// annual (ACCRUAL) leave type. Seeds the leave setup on first use.
+pub async fn annual_available_x100(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    as_of: NaiveDate,
+) -> Result<Option<i64>, AppError> {
+    let Some(employee) = people::directory::employee_facts(tx, employee_id).await? else {
+        return Ok(None);
+    };
+    crate::ensure_setup(tx).await?;
+    let annual = crate::types::current_versions(tx, as_of)
+        .await?
+        .into_iter()
+        .find(|t| t.code == ANNUAL_TYPE_CODE && t.balance_rule == crate::law::BalanceRule::Accrual);
+    let Some(annual) = annual else {
+        return Ok(None);
+    };
+    let balance = crate::balances::balance_of(tx, &employee, &annual, as_of).await?;
+    Ok(Some(balance.available_x100))
+}
+
+/// The code of the annual leave type (leave::law defaults).
+pub const ANNUAL_TYPE_CODE: &str = "annual";

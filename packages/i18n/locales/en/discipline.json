@@ -1,0 +1,183 @@
+{
+  "common": {
+    "sar": "SAR",
+    "unknownEmployee": "Unknown employee",
+    "loading": "Loading…"
+  },
+  "form": {
+    "required": "This field is required.",
+    "invalid": "This value is not valid.",
+    "tooLong": "The text is too long."
+  },
+  "status": {
+    "PENDING_APPROVAL": "Waiting for approval",
+    "APPROVED": "Approved",
+    "REJECTED": "Rejected",
+    "CANCELLED": "Cancelled"
+  },
+  "deduction": {
+    "NONE": "No deduction",
+    "PENDING": "Waiting for approval",
+    "SCHEDULED": "In a coming payroll",
+    "IN_PAYROLL": "In a calculated payroll",
+    "DEDUCTED": "Deducted from salary",
+    "CANCELLED": "Deduction cancelled"
+  },
+  "penalty": {
+    "WRITTEN_WARNING": "Written warning",
+    "deductionPercent": "Deduction of {{percent}}% of a day's wage",
+    "deductionDays": "Deduction of {{days}} days' wage",
+    "suspension": "Suspension for {{days}} days without pay",
+    "DISMISSAL_WITH_AWARD": "Dismissal with the end-of-service award",
+    "DISMISSAL_WITHOUT_AWARD": "Dismissal without the end-of-service award"
+  },
+  "penaltyKind": {
+    "WRITTEN_WARNING": "Written warning",
+    "DEDUCTION": "Wage deduction",
+    "SUSPENSION": "Suspension without pay",
+    "DISMISSAL_WITH_AWARD": "Dismissal with award",
+    "DISMISSAL_WITHOUT_AWARD": "Dismissal without award"
+  },
+  "occurrence": {
+    "1": "1st time",
+    "2": "2nd time",
+    "3": "3rd time",
+    "4": "4th time or more"
+  },
+  "warning": {
+    "NO_CONTRACT": "The employee had no contract in force on the violation date, so no amount is calculated.",
+    "DISCOVERED_OVER_30_DAYS_AGO": "More than 30 days have passed since the violation was discovered; check whether the penalty may still be applied.",
+    "DISMISSAL_NEEDS_EOS": "The penalty is dismissal: ending the contract and the end-of-service settlement are a separate step.",
+    "TABLE_NEEDS_VERIFICATION": "This violation comes from the default table and has not been reviewed yet; check the penalty before approving.",
+    "other": "System notice: {{code}}"
+  },
+  "category": {
+    "WORK_HOURS": "Working hours",
+    "WORK_ORGANISATION": "Work organisation",
+    "BEHAVIOUR": "Conduct"
+  },
+  "table": {
+    "title": "Violations and penalties table",
+    "subtitle": "The penalty of each violation by how often it is repeated within 180 days.",
+    "caption": "Violations and penalties table",
+    "add": "Add a violation",
+    "needsVerification": "Some rows come from the model regulation and nobody has reviewed them yet. Check each row and save it before relying on it.",
+    "emptyTitle": "The table is empty",
+    "empty": "The default violations of the model regulation are added automatically on first use.",
+    "col": {
+      "violation": "Violation",
+      "actions": "Actions"
+    },
+    "inactive": "Inactive",
+    "verify": "Needs review",
+    "edit": "Edit",
+    "footnote": "Changes apply to new violations only; recorded violations keep the penalty they were recorded with. A deduction never exceeds five days' wage per violation.",
+    "saved": "“{{name}}” was saved.",
+    "addTitle": "Add a violation to the table",
+    "editTitle": "Edit violation",
+    "dialogHint": "Set the penalty for each time the violation is repeated. The 4th step applies to every later time too.",
+    "editNote": "Editing does not change the penalty of violations already recorded.",
+    "field": {
+      "name_ar": "Name in Arabic",
+      "name_en": "Name in English",
+      "code": "Code",
+      "codeHint": "Lower-case letters, digits and underscores, e.g. late_15_min.",
+      "codeFixed": "The code does not change once saved.",
+      "category": "Section",
+      "categoryHint": "For example WORK_HOURS or BEHAVIOUR.",
+      "steps": "Penalty by repetition",
+      "percent": "Deduction, % of a day's wage (time {{n}})",
+      "percentHint": "100 = a full day's wage, up to 500 (five days).",
+      "days": "Suspension days (time {{n}})",
+      "daysHint": "From 1 to {{max}} days.",
+      "active": "Active (offered when recording violations)"
+    },
+    "error": {
+      "code": "The code starts with a lower-case letter and has only lower-case letters, digits and underscores.",
+      "category": "The section uses capital letters, digits and underscores, e.g. WORK_HOURS.",
+      "deduction": "The percentage is between 0.01 and 500 (five days' wage at most).",
+      "suspension": "Suspension days are a whole number from 1 to 5.",
+      "duplicate": "Another row already has this code."
+    }
+  },
+  "record": {
+    "title": "Record a violation",
+    "hint": "The table proposes the penalty by how often the violation was repeated within 180 days. Saving sends the penalty for approval.",
+    "submit": "Record and send for approval",
+    "employee": "Employee",
+    "pickEmployee": "Choose an employee",
+    "type": "Violation",
+    "pickType": "Choose a violation from the table",
+    "typesFailed": "The table could not be loaded. Close this window and try again.",
+    "occurredOn": "Violation date",
+    "discoveredOn": "Discovered on",
+    "discoveredHint": "Leave empty when it is the violation date.",
+    "notes": "Investigation record",
+    "notesHint": "The employee's statement and the findings, up to {{max}} characters.",
+    "previewTitle": "Penalty proposed by the table",
+    "previewEmpty": "Choose the employee, the violation and its date to see the proposed penalty.",
+    "previewLoading": "Working out the proposed penalty…",
+    "previewFailed": "The proposed penalty could not be worked out now. You can still save; it is calculated when recorded.",
+    "proposed": "Penalty:",
+    "noPrior": "no similar violation within 180 days",
+    "prior": "similar violations within 180 days: {{count}}",
+    "amount": "Deduction amount:",
+    "dailyWage": "daily wage",
+    "error": {
+      "future": "The date cannot be after today.",
+      "tooOld": "A violation older than a year cannot be recorded.",
+      "beforeHire": "The date is before the employee's start date.",
+      "beforeOccurred": "The discovery date is before the violation date.",
+      "inactive": "The employee is not active."
+    }
+  },
+  "col": {
+    "employee": "Employee",
+    "violation": "Violation",
+    "occurredOn": "Violation date",
+    "penalty": "Penalty",
+    "amount": "Deduction",
+    "status": "Status"
+  },
+  "list": {
+    "title": "Violations and penalties",
+    "subtitle": "Violations recorded against employees and the approval of their penalties.",
+    "caption": "Recorded violations",
+    "openTable": "Penalties table",
+    "record": "Record a violation",
+    "employee": "Employee",
+    "allEmployees": "All employees",
+    "filter": "Filter by status",
+    "all": "All",
+    "emptyTitle": "No violations recorded",
+    "emptyFiltered": "No violations match this filter",
+    "empty": "Recorded violations show here with their penalty and its approval."
+  },
+  "tab": {
+    "caption": "Employee violations",
+    "emptyTitle": "No violations",
+    "empty": "No violation has been recorded for this employee."
+  },
+  "detail": {
+    "back": "Back to violations",
+    "notFoundTitle": "Violation not found",
+    "notFound": "The link may be wrong, or you may not be allowed to see it.",
+    "recorded": "The violation was recorded and the penalty sent for approval.",
+    "waiting": "The penalty is waiting for approval.",
+    "openRequest": "Open the approval request",
+    "dismissalNote": "The dismissal was approved. End the employment and work out the settlement on the end-of-service screen.",
+    "employee": "Employee",
+    "occurredOn": "Violation date",
+    "discoveredOn": "Discovered on",
+    "occurrence": "Repetition",
+    "penalty": "Penalty",
+    "amount": "Deduction amount",
+    "dailyWage": "Daily wage",
+    "deduction": "Salary deduction",
+    "deductMonth": "Deducted from the month of",
+    "recordedAt": "Recorded at",
+    "decidedAt": "Decided at",
+    "notes": "Investigation record",
+    "frozen": "The penalty stays as recorded, even if the table changes later."
+  }
+}

@@ -48,6 +48,10 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "leave", description = "Leave types (labour-law parameters), public holidays, balances and leave requests."),
         (name = "time", description = "Attendance: shifts and assignments, punches (manual and biometric file import), daily attendance, the monthly summary and corrections."),
         (name = "payroll", description = "Payroll: pay components, GOSI rates, monthly runs (approval and manual lock), payslips, the month-over-month comparison and the WPS bank file (export only)."),
+        (name = "loans", description = "Loans and salary advances: request through approvals, monthly installment schedule deducted by payroll, early settlement, outstanding balance."),
+        (name = "eos", description = "End of service: Labour Law Art. 84/85/111 rules as data, DRAFT settlements (award, leave encashment, outstanding loans), confirmation by a person through approvals, settlement document data."),
+        (name = "custody", description = "Custody (asset catalog): assign assets to employees with condition and signed acknowledgement, returns, outstanding custody and the end-of-service clearance."),
+        (name = "discipline", description = "Discipline: the violation and penalty table of the work regulation as data, recorded violations with investigation, 180-day repeat count, penalty approval through approvals, payroll deduction of approved money penalties."),
         (name = "today", description = "The Today board: expiring documents, contract and probation ends, approvals, absences, new hires, birthdays, headcount and alerts.")
     ),
     modifiers(&SecuritySchemes)

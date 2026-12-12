@@ -1,0 +1,184 @@
+{
+  "common": {
+    "sar": "SAR",
+    "unknownEmployee": "Unknown employee"
+  },
+  "form": {
+    "summary": "Check the highlighted fields and try again.",
+    "required": "This field is required.",
+    "date": "Enter a valid date.",
+    "tooLong": "The text is too long.",
+    "invalid": "This value is not valid."
+  },
+  "status": {
+    "DRAFT": "Draft",
+    "PENDING_APPROVAL": "Waiting for approval",
+    "CONFIRMED": "Confirmed",
+    "CANCELLED": "Cancelled"
+  },
+  "type": {
+    "EMPLOYER_TERMINATION": "Terminated by the employer",
+    "CONTRACT_END": "Contract term ended",
+    "RESIGNATION": "Resignation",
+    "ART_81_EMPLOYEE_EXIT": "Employee left under Article 81",
+    "FORCE_MAJEURE": "Force majeure",
+    "RETIREMENT": "Retirement",
+    "DEATH": "Death",
+    "ART_80_DISMISSAL": "Dismissal under Article 80"
+  },
+  "typeHint": {
+    "EMPLOYER_TERMINATION": "Full award: half a month's wage per year for the first five years, a full month per year after (Article 84).",
+    "CONTRACT_END": "Full award under Article 84.",
+    "RESIGNATION": "Article 85: nothing under 2 years, a third from 2 to under 5, two thirds from 5 to under 10, all after 10 years.",
+    "ART_81_EMPLOYEE_EXIT": "The employee left because the employer breached the contract: full award.",
+    "FORCE_MAJEURE": "Article 87: full award when the employee leaves due to force majeure.",
+    "RETIREMENT": "Full award under Article 84.",
+    "DEATH": "Full award, paid to the heirs.",
+    "ART_80_DISMISSAL": "No award for a dismissal under Article 80. Only the leave balance is paid."
+  },
+  "article": {
+    "ART_84": "Article 84",
+    "ART_85": "Article 85",
+    "ART_87": "Article 87",
+    "ART_80": "Article 80"
+  },
+  "line": {
+    "EOS_FIRST_PERIOD": "First five years",
+    "EOS_LATER_PERIOD": "After five years"
+  },
+  "rate": {
+    "half": "Half a month per year",
+    "full": "A month per year",
+    "bp": "{{pct}}% of a month per year"
+  },
+  "share": {
+    "NONE": "No award",
+    "THIRD": "A third of the award",
+    "TWO_THIRDS": "Two thirds of the award",
+    "FULL": "Full award"
+  },
+  "service": {
+    "years": "{{n}} yr",
+    "months": "{{n}} mo",
+    "days": "{{n}} d",
+    "and": ", ",
+    "none": "Less than a day"
+  },
+  "breakdown": {
+    "service": "Length of service",
+    "start": "Start date",
+    "end": "Last working day",
+    "length": "Length",
+    "totalDays": "{{n}} days",
+    "daysN": "{{n}} days",
+    "reason": "Reason the employment ended",
+    "wage": "Monthly wage the award is based on",
+    "award": "End-of-service award",
+    "awardCaption": "Award by service period",
+    "fullAward": "Full award",
+    "share": "Share due",
+    "awardDue": "Award due",
+    "others": "Other dues and deductions",
+    "leave": "Leave balance paid out ({{days}} days)",
+    "loans": "Open loans deducted",
+    "noLoans": "No open loans",
+    "loansInPayroll": "Installments in a calculated payroll run (deducted there)",
+    "total": "Net due to the employee",
+    "owes": "The employee still owes"
+  },
+  "col": {
+    "tier": "Period",
+    "years": "Years",
+    "rate": "Rate",
+    "amount": "Amount",
+    "employee": "Employee",
+    "type": "Reason",
+    "endDate": "Last working day",
+    "status": "Status",
+    "totalSar": "Net (SAR)"
+  },
+  "warning": {
+    "NO_CONTRACT": "This employee has no contract, so the wage counted as zero. Add the contract, then recalculate.",
+    "NET_NEGATIVE": "Open loans are larger than the dues. Agree with the employee how to pay the rest.",
+    "LOANS_IN_PAYROLL": "Some loan installments are in a calculated payroll run; that run deducts them, not this settlement.",
+    "RULES_NEED_VERIFICATION": "The end-of-service rules are the defaults and were not reviewed yet. Check them before approving.",
+    "NO_ANNUAL_LEAVE_TYPE": "There is no annual leave type, so no leave balance was paid out."
+  },
+  "calc": {
+    "title": "End-of-service calculator",
+    "subtitle": "Pick the employee, the reason and the last working day. The system uses the contract, the leave balance and open loans.",
+    "back": "Back to settlements",
+    "employee": "Employee",
+    "loadingEmployees": "Loading employees…",
+    "pickEmployee": "Pick an employee",
+    "type": "Reason the employment ends",
+    "pickType": "Pick a reason",
+    "endDate": "Last working day",
+    "endDateHint": "The last day the employee worked.",
+    "note": "Note",
+    "noteHint": "Optional, up to {{max}} characters. Shown on the settlement.",
+    "savesDraft": "The calculation is saved as a draft for you to review and send for approval.",
+    "calculate": "Calculate and save draft",
+    "calculating": "Calculating…",
+    "openList": "Open settlements",
+    "error": {
+      "beforeHire": "The last working day is before the employee's start date.",
+      "open": "This employee already has a draft settlement or one waiting for approval."
+    }
+  },
+  "list": {
+    "title": "End of service",
+    "subtitle": "Saved settlements: drafts, waiting for approval, and confirmed.",
+    "caption": "End-of-service settlements",
+    "new": "New calculation",
+    "filter": "Filter by status",
+    "all": "All",
+    "emptyTitle": "No settlements yet",
+    "emptyFiltered": "No settlements with this status",
+    "emptyManage": "Start a new calculation for an employee; it is saved as a draft.",
+    "empty": "When HR saves a settlement it shows here."
+  },
+  "detail": {
+    "back": "Back to settlements",
+    "saved": "The settlement was saved as a draft.",
+    "recalculate": "Recalculate",
+    "recalculated": "Recalculated with today's data.",
+    "cancel": "Cancel draft",
+    "cancelTitle": "Cancel this draft?",
+    "cancelHint": "It stays on record as cancelled, and you can calculate a new settlement for the employee.",
+    "cancelConfirm": "Yes, cancel",
+    "cancelled": "The draft was cancelled.",
+    "cancelledHint": "This settlement is cancelled.",
+    "print": "Print",
+    "submit": "Send for approval",
+    "submitting": "Sending…",
+    "submitted": "The settlement was sent for approval.",
+    "waiting": "The settlement is waiting for approval.",
+    "openRequest": "Open the approval request",
+    "draftHint": "Draft: recalculate if the salary, leave balance or loans changed, then send it for approval.",
+    "provisional": "Provisional settlement: not approved yet."
+  },
+  "terms": {
+    "title": "Recalculate",
+    "hint": "The settlement is recalculated with today's data. Change the reason or the last working day if needed.",
+    "submit": "Recalculate"
+  },
+  "doc": {
+    "title": "Final settlement and end-of-service dues",
+    "ref": "Reference",
+    "date": "Date",
+    "employee": "Employee",
+    "code": "Employee number",
+    "service": "Length of service",
+    "note": "Note",
+    "ackTitle": "Acknowledgement of receipt",
+    "ack": "I, {{name}}, confirm that I received the amount shown above as all my dues for my time with the company, and I have no further claims.",
+    "sign": {
+      "employee": "Employee",
+      "hr": "Human resources",
+      "finance": "Finance"
+    },
+    "signature": "Signature and date",
+    "footer": "Dues calculated under the Saudi Labour Law (Articles 84, 85 and 87) with the rules in force from {{date}}. Amounts in Saudi riyals."
+  }
+}

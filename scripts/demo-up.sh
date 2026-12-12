@@ -74,7 +74,7 @@ fi
 
 # --- 2. binaries -----------------------------------------------------------------------------------------------------
 say "building api + migrate (first run: several minutes)"
-cargo build --quiet --manifest-path "$root/backend/Cargo.toml" -p api --bin api --bin demo-seed-people --bin demo-seed-leave --bin demo-seed-time --bin demo-seed-payroll -p db --bin migrate
+cargo build --quiet --manifest-path "$root/backend/Cargo.toml" -p api --bin api --bin demo-seed-people --bin demo-seed-leave --bin demo-seed-time --bin demo-seed-payroll --bin demo-seed-eos-loans --bin demo-seed-custody-discipline -p db --bin migrate
 target="${CARGO_TARGET_DIR:-$root/backend/target}"
 exe=""
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
@@ -84,8 +84,10 @@ people_seed_bin="$target/debug/demo-seed-people$exe"
 leave_seed_bin="$target/debug/demo-seed-leave$exe"
 time_seed_bin="$target/debug/demo-seed-time$exe"
 payroll_seed_bin="$target/debug/demo-seed-payroll$exe"
+eos_loans_seed_bin="$target/debug/demo-seed-eos-loans$exe"
+custody_seed_bin="$target/debug/demo-seed-custody-discipline$exe"
 [ -x "$api_bin" ] && [ -x "$migrate_bin" ] && [ -x "$people_seed_bin" ] && [ -x "$leave_seed_bin" ] &&
-  [ -x "$time_seed_bin" ] && [ -x "$payroll_seed_bin" ] ||
+  [ -x "$time_seed_bin" ] && [ -x "$payroll_seed_bin" ] && [ -x "$eos_loans_seed_bin" ] && [ -x "$custody_seed_bin" ] ||
   die "built binaries not found under $target/debug"
 
 # Local dev key-encryption key (T-0117: identity numbers are field-encrypted, ADR-0013). Generated once into
@@ -138,6 +140,14 @@ say "seeding payroll: pay components, one calculated run of last month (T-0121)"
 APP_ENV=local DEMO_TENANT_ID=d3000000-0000-4000-a000-000000000001 \
   DATABASE_URL="postgres://app_user:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix" \
   "$payroll_seed_bin" || die "payroll seed failed"
+say "seeding loans + end of service: 3 loans, one settlement draft (T-0122)"
+APP_ENV=local DEMO_TENANT_ID=d3000000-0000-4000-a000-000000000001 \
+  DATABASE_URL="postgres://app_user:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix" \
+  "$eos_loans_seed_bin" || die "loans/eos seed failed"
+say "seeding custody + discipline: 6 assets (4 assigned), 3 approved violations (T-0124)"
+APP_ENV=local DEMO_TENANT_ID=d3000000-0000-4000-a000-000000000001 \
+  DATABASE_URL="postgres://app_user:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix" \
+  "$custody_seed_bin" || die "custody/discipline seed failed"
 
 # --- 7. api + web (background) ---------------------------------------------------------------------------------------
 stop_pid() { # pid file → stop that process tree (Windows: taskkill /T; else kill)
