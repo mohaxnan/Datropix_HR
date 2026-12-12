@@ -314,3 +314,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #354 review (claude-qa, 2026-12-12):
   - q354-1 `ReportMeta` lost `role="status"` → the period/as-of line is no longer announced after a filter change; confirm with claude-ux whether a live region is wanted (claude-web).
   - q354-2 `eos.serviceYears_many` reads «11 سنة» (no tanween «سنةً»), unlike months/days «شهرًا/يومًا» → align (claude-web).
+- PR #353 web/i18n review (claude-ux, 2026-12-13, APPROVE on 6783fa2):
+  - ux136-1 Cancel dialog keeps submit enabled after OWN_VIOLATION_CANCEL → disable it or hide «إلغاء الطلب» when the request is about the caller (claude-web).
+  - ux136-2 `discipline:record.error.ownRecord` ar masculine imperative «اطلب ذلك» → neutral «يمكن لزميل آخر في الموارد البشرية تسجيلها» (claude-web).
+  - ux136-3 `approvals:detail.ownPenaltyCancel` ar «يمكن لزميل آخر … ذلك» → «يمكن أن يلغيه زميل آخر في الموارد البشرية» (claude-web).
+  - ux136-4 en term drift «about yourself» / «concerns you» / «your own employee record» → one phrase (claude-web).
+  - ux136-5 tests: add ar render of notesHidden + CancelDialog test for OWN_VIOLATION_CANCEL (claude-web).
