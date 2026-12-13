@@ -358,10 +358,11 @@ async fn check_request(
         }
         LoanChangeKind::Settle => {
             let free: i64 = loan.free().iter().map(|i| i.amount.halalas()).sum();
-            if let Some(amount) = input.amount {
-                if amount.halalas() < 1 || amount.halalas() > free {
-                    return Err(invalid("amount", "ABOVE_FREE_BALANCE"));
-                }
+            if input
+                .amount
+                .is_some_and(|amount| amount.halalas() < 1 || amount.halalas() > free)
+            {
+                return Err(invalid("amount", "ABOVE_FREE_BALANCE"));
             }
             if input
                 .intended_on

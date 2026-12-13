@@ -119,12 +119,9 @@ pub async fn hold_for_run(
     for (employee, list) in due {
         let (taken, held) = allocate(&list, budgets.get(&employee).copied().unwrap_or(0));
         for (id, _, _) in &list {
-            if !taken.contains(id) {
-                if let Some(pair) = loan_of.get(id) {
-                    if !carried_loans.contains(pair) {
-                        carried_loans.push(*pair);
-                    }
-                }
+            let carried = loan_of.get(id).filter(|_| !taken.contains(id));
+            if let Some(pair) = carried.filter(|pair| !carried_loans.contains(pair)) {
+                carried_loans.push(*pair);
             }
         }
         chosen.extend(taken);

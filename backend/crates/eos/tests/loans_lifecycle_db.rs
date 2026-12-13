@@ -623,9 +623,10 @@ async fn a_loan_from_request_to_repaid() {
     // Two clicks on the full payment at once: exactly one goes through.
     let version = odd.loan.schedule_version;
     let full = settle(None, version);
+    let m = meta();
     let (a, b) = tokio::join!(
-        loans::lifecycle::settle(&w.loans, &hr, &meta(), loan.id, Some(&full)),
-        loans::lifecycle::settle(&w.loans, &owner, &meta(), loan.id, Some(&full)),
+        loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, Some(&full)),
+        loans::lifecycle::settle(&w.loans, &owner, &m, loan.id, Some(&full)),
     );
     assert!(a.is_ok() != b.is_ok(), "exactly one settlement");
     let done = loans::loans::get(&w.loans, &hr, loan.id).await.unwrap();
@@ -726,9 +727,10 @@ async fn nobody_acts_on_his_own_loan_and_payout_happens_once() {
     .unwrap_err();
     assert_eq!(code(&error), "OWN_LOAN");
     // Two payouts at once (owner + owner): exactly one is recorded.
+    let m = meta();
     let (a, b) = tokio::join!(
-        loans::lifecycle::disburse(&w.loans, &owner, &meta(), own.id, &paid),
-        loans::lifecycle::disburse(&w.loans, &owner, &meta(), own.id, &paid),
+        loans::lifecycle::disburse(&w.loans, &owner, &m, own.id, &paid),
+        loans::lifecycle::disburse(&w.loans, &owner, &m, own.id, &paid),
     );
     assert!(a.is_ok() != b.is_ok(), "exactly one payout");
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();

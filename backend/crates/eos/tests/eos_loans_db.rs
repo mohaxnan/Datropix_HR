@@ -358,7 +358,7 @@ async fn loans_payroll_and_end_of_service_end_to_end() {
         &staff,
         LoanFilter {
             employee_id: Some(w.senior),
-            status: None,
+            ..LoanFilter::default()
         },
         &page,
     )
