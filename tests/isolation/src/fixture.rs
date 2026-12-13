@@ -58,6 +58,11 @@ pub struct Tenant {
     pub custody_asset: Uuid,
     /// T-0142: a violation of this tenant (statement / objection FK probes).
     pub violation: Uuid,
+    /// T-0148: a task template, a task rule, a task series and a task of this tenant (tasks FK probes).
+    pub task_template: Uuid,
+    pub task_rule: Uuid,
+    pub task_series: Uuid,
+    pub task: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -416,6 +421,10 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         today_alert,
         custody_asset,
         violation,
+        task_template: Uuid::nil(),
+        task_rule: Uuid::nil(),
+        task_series: Uuid::nil(),
+        task: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -442,6 +451,45 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("approval request");
+    // T-0148: a template, a rule, a series and a task of this tenant (tasks FK probes).
+    tenant.task_template = sqlx::query_scalar(
+        "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern) \
+         VALUES ($1, 'قالب', $2, $2) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("task template");
+    tenant.task_rule = sqlx::query_scalar(
+        "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+         VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', $2, jsonb_build_array(jsonb_build_object('title', $2::text)), false) \
+         RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("task rule");
+    tenant.task_series = sqlx::query_scalar(
+        "INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days) \
+         VALUES ($1, $2, 'DAILY', DATE '2026-12-31', 3) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("task series");
+    tenant.task = sqlx::query_scalar(
+        "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, proof_mode) \
+         VALUES ($1, 'TSK-2026-999999', $2, 'MANUAL', $3, $3, 'SELF') RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("task");
     tx.commit().await.expect("commit approval request");
     tenant
 }

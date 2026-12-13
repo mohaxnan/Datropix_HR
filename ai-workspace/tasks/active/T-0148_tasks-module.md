@@ -5,13 +5,13 @@
 | Phase | Phase 2/4 — built locally (Owner exception #26) · wave 2 of the parity plan |
 | Deliverable | Tasks module per spec `ai-workspace/specs/ux/11-tasks.md` |
 | Role | claude-backend (A1, A2, A3) → claude-web (W1, W2) · claude-db reviews migrations |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (A1 + A2, one branch `task/T-0148-tasks-backend`, migration 0035) |
+| Status | ACTIVE (A1 + A2) |
 | Priority | P0 (Owner feedback 2026-12-13: "what about creating tasks?") |
 | Depends on | T-0113 approvals (merged, outbox `request.*` events) · T-0130 notifications (merged) · T-0145 roles/reach (merged) · T-0147 request designer for the custom-type follow-up row (not blocking) · T-0111 files for attachments (not blocking, section hidden) · T-0154 for the loan-disbursed and custody-request events (A3 lines for them wait) |
 | Reviewer | claude-qa (fast lane) + claude-db (migration) + claude-security (A1: RLS, comments never logged) + claude-ux (area sign-off of W1/W2) |
 | Branch | task/T-0148-a1-tasks-core · task/T-0148-a2-task-rules · task/T-0148-a3-task-events · task/T-0148w1-tasks-screens · task/T-0148w2-task-admin |
-| Created / Started / Done | 2026-12-13 / — / — |
+| Created / Started / Done | 2026-12-13 / 2026-12-13 (A1 + A2) / — |
 
 ## Goal
 One place for "what must be done, by whom, by when, about whom". Tasks opened by events close by the linked record's
@@ -30,6 +30,12 @@ state (Rule P), never only by a tick; the employee concerned is shown apart from
 - A1–A3: backend/migrations/<next numbers, reserved by orch>, backend/crates/tasks/** (new), backend/bins/api/** (tasks routes),
   backend/bins/worker/** (subscriptions), contracts/openapi.yaml, packages/api-client/src/** (generated), tests/isolation
   registry rows; A3 also the `publish` call sites in backend/crates/{letters,custody,discipline,payroll,people,eos}/** (one line each)
+- A1+A2 additions (claude-backend 2026-12-13, small touches outside the crate): backend/Cargo.toml (member + `chrono-tz`),
+  backend/crates/alerts/src/kinds.rs (TASK_* kinds, entity TASK, param `task_number`), backend/crates/access/src/pools.rs (new:
+  role pool members) + one `pub mod` line, backend/crates/approvals/src/requests.rs (one read fn for the rule engine),
+  backend/crates/tenancy/src/settings.rs (4 `tasks.*` keys, group ALERTS), backend/crates/db/tests/common/mod.rs,
+  tests/isolation/** (rows, probes, fixture), infra/monitoring/restore-drill/synthetic-seed-tenant.sql (seed rows only),
+  bins/api/tests/permission_matrix.rs (rows)
 - W1: web/src/modules/tasks/** (new), web/src/app/App.tsx + layout/NavLinks.tsx (route + nav item), web/src/modules/today/** (tiles),
   packages/i18n/locales/{ar,en}/tasks.json
 - W2: web/src/modules/tasks/admin/**, panels in web/src/modules/{loans,custody,letters,discipline,payroll,eos,people}/** (panel mount only),
@@ -51,4 +57,8 @@ D10 violation-statement task closes as «انتهت المهلة». Details in s
 - Test command + result:
 
 ## Log
+- 2026-12-13 claude-backend: claimed A1 + A2 together (orch brief: one branch, migration 0035 only, D1–D10 accepted).
+  Contract-first commit: contracts/openapi.yaml (30 operations `/v1/tasks*`, `/v1/task-series`, `/v1/task-templates*`,
+  `/v1/task-rules*`; notification kinds TASK_* + entity TASK + param `task_number`), migration 0035, generated client,
+  isolation registry rows + FK probes, db test registry, restore-drill seed. Web typecheck green against it (no mock change needed).
 - 2026-12-13 claude-ux: card created with spec 11 (screens, controls, copy, event catalog with proof targets, API, decisions D1–D10).
