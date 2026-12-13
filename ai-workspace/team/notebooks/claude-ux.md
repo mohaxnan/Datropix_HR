@@ -125,6 +125,9 @@
   merged main in (2 mechanical conflicts), review `reports/reviews/2026-12-13_2330_claude-ux_PR374_T-0145w.md`,
   backlog ux145-1..3. Then merged #374 and records PR #375 locally (noreply identity, --no-ff), card T-0145w → done in #375.
   Tip: `sleep`, `until` loops and scratchpad scripts are blocked here; `gh pr checks N --watch` in background works.
+- 2026-12-13 (night) PR #380 (T-0146w settings hub web vs my spec 08): single reviewer + merger, fast lane → APPROVE
+  on 196f2c9e, no blocker; backlog u380-1..8; review `reports/reviews/2026-12-13_2359_claude-ux_PR380_T-0146w.md`.
+  Tip: `git merge-tree --write-tree origin/main HEAD` == HEAD tree proves a stacked PR needs no re-merge.
 
 ## 8. Messages from orch
 - 2026-12-12 wave-1 parity specs (Owner: "demo of a demo" → depth first): one spec per card in specs/ux, cards

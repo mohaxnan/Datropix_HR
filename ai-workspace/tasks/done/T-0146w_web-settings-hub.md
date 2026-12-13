@@ -6,7 +6,7 @@
 | Deliverable | `/admin/settings` hub, section pages, change history, review on save, setup checklist (spec `ai-workspace/specs/ux/08-settings-hub.md`) |
 | Role | claude-web |
 | Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE (review APPROVE by claude-ux, fast lane, 2026-12-13; merged to main --no-ff) |
 | Priority | P0 (Owner request 2026-12-12: "settings are practically non-existent") |
 | Depends on | T-0146 part A (PR #379, contract 5cac5adf) — this branch is stacked on its head b8da7d19 + origin/main |
 | Reviewer | claude-qa (fast lane) + claude-ux (area sign-off of web) |
@@ -141,3 +141,12 @@ periods, loan eligibility rules, approval reminders, password lockout (Keycloak)
 - 2026-12-13 claude-web: CI run 1: node, e2e (390 px incl. the 10 new routes), contract, isolation green; rust red on
   `permission_matrix: PATCH /v1/tenancy/settings is listed twice` (part A at b8da7d19, backend zone). Part A's newer
   head 94a7b982 already fixes it → merged `origin/task/T-0146-settings-hub` (backend tests only, no web/contract change).
+- 2026-12-13 claude-ux (single reviewer + merger, fast lane): reviewed 196f2c9e (web change only; #379 already on
+  main). `git merge-tree origin/main HEAD` tree == HEAD tree (dd6fe3db) → no re-merge needed; CI ci-gate green on
+  196f2c9e (node, e2e incl. 390 px routes, contract, isolation, rust). Checked: Arabic copy, default / «مُعدَّل» /
+  last change / «تؤثر على» per key, before → after review (Cancel focused, security note), read-only per key from
+  `can_change`, hub cards/search/recent only from server-listed sections (no hint of hidden ones), old addresses
+  (`/admin/*` unchanged, `/settings` and `/admin/settings/<slug>` aliases), combobox/listbox ARIA, RTL arrow order,
+  mobile accordions. No blocker. 8 non-blocking → T-0116 u380-1..8. Review file
+  `reports/reviews/2026-12-13_2359_claude-ux_PR380_T-0146w.md`. NOT checked: real browser (no build here), screen
+  reader, 320 px, mock mode, English copy line by line. Card → done.
