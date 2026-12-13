@@ -23,6 +23,8 @@ export type SubmitInput = Schemas['SubmitInput'];
 export type ResubmitInput = Schemas['ResubmitInput'];
 export type Member = Schemas['Member'];
 export type RoleView = Schemas['RoleView'];
+/** A person as a screen names him: display names + employee code (T-0140). */
+export type EmployeeRef = Schemas['EmployeeRef'];
 
 /** Flat condition facts: text, integers (money in halalas), booleans. */
 export type Facts = Record<string, string | number | boolean>;

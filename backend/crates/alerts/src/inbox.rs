@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use access::Caller;
 use chrono::{DateTime, Utc};
+use db::TenantTx;
 use kernel::{AppError, PageInfo, PageRequest, Timestamp};
 use serde::Serialize;
 use serde_json::Value;
@@ -186,6 +187,20 @@ pub async fn unread_count(
     .map_err(query_failed("count unread notifications"))?;
     tx.commit().await?;
     Ok(NotificationUnreadCount { unread })
+}
+
+/// The unread count of `membership_id` in the caller's transaction (the Today board shows the
+/// bell's number, card T-0140; no permission check: a user may always count his own).
+pub async fn unread_of(tx: &mut TenantTx, membership_id: Uuid) -> Result<i64, AppError> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM notifications \
+         WHERE tenant_id = $1 AND recipient_membership_id = $2 AND read_at IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(membership_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count unread notifications"))
 }
 
 /// Marks one of your notifications read. 404 when it is unknown OR not yours. Idempotent.

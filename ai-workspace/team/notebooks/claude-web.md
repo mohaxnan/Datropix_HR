@@ -431,3 +431,13 @@
 - Trap: piping `vitest`/`tsc` output through `tail`/`head` in this Bash sometimes printed nothing; `grep -E` worked.
 - Radix DropdownMenu works in jsdom with user-event (`findByRole('menuitem')`); `asChild` Link keeps the href.
 - Gaps waiting for T-0143b are listed in the card ("Not built"), not dropped.
+
+## 22. 2026-12-13 — T-0141 UAT findings web side (IN REVIEW, on PR #376 branch `task/T-0140-uat-live-findings-backend`)
+- Worked in `.claude/worktrees/web-t0141` on local branch `task/T-0141-web-on-t0140` tracking the T-0140 branch (that
+  branch was checked out in the backend worktree) → push with `git push origin HEAD:task/T-0140-uat-live-findings-backend`.
+- New shared pieces: `app/routePermissions.ts` (menu route → any-of codes), `people/employeeDirectory.ts` (company list
+  or `/v1/people/team`), `usePersonLabel` in approvalsUi + rolesUi ("Name · EMP-0001"), global scroll-box rule in
+  globals.css, Today alerts card = bell notifications, e2e mock-mode server on port 5198 + `narrow-screens.spec.ts`.
+- Lessons: node `-e` scripts with template literals inside Bash double quotes lose backticks / `\(` → write a .cjs in
+  the worktree and run it, or use Edit. HR test permission sets must include `people.employee.read` now (the directory
+  falls back to the team otherwise). `myPermissions.test` "hides…" can time out under load on clean code too.

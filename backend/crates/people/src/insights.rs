@@ -5,6 +5,8 @@
 //!
 //! Names are returned for display; identity numbers never are.
 
+use std::collections::HashMap;
+
 use access::{Area, DataScope, Grants, Principal};
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
@@ -52,15 +54,9 @@ impl EmployeeScope {
     }
 }
 
-/// An employee as a board row shows him.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-pub struct EmployeeRef {
-    pub id: Uuid,
-    pub employee_code: String,
-    pub full_name_ar: String,
-    pub full_name_en: String,
-}
+/// An employee as a board row shows him (moved to the kernel in T-0140: approvals, access and
+/// audit return it too).
+pub use kernel::EmployeeRef;
 
 /// Which contract date a [`ContractDate`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -396,6 +392,97 @@ pub async fn employee_refs(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<Employ
         .map(to_ref)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("read employee ref"))
+}
+
+/// The display refs of the people behind `refs` (card T-0140): each reference is an employee id
+/// or a membership id of this company (approvals subjects are either); keyed by the reference
+/// given. References without an employee record are left out. No permission check: the caller
+/// shows them only next to a record the reader may already see.
+pub async fn refs_by_employee_or_membership(
+    tx: &mut TenantTx,
+    refs: &[Uuid],
+) -> Result<HashMap<Uuid, EmployeeRef>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT e.membership_id, ",
+        name_columns!(),
+        " FROM employees e WHERE e.tenant_id = $1 AND (e.id = ANY($2) OR e.membership_id = ANY($2))"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(refs)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read employee refs by reference"))?;
+    let mut out = HashMap::new();
+    for row in &rows {
+        let employee = to_ref(row).map_err(query_failed("read employee ref"))?;
+        let membership: Option<Uuid> = row
+            .try_get("membership_id")
+            .map_err(query_failed("read employee ref"))?;
+        if let Some(membership) = membership.filter(|m| refs.contains(m)) {
+            out.insert(membership, employee.clone());
+        }
+        if refs.contains(&employee.id) {
+            out.insert(employee.id, employee);
+        }
+    }
+    Ok(out)
+}
+
+/// The display refs of the employees linked to `user_ids` in this company (audit actors, T-0140),
+/// keyed by user id. Users without an employee record are left out. No permission check.
+pub async fn refs_by_user(
+    tx: &mut TenantTx,
+    user_ids: &[Uuid],
+) -> Result<HashMap<Uuid, EmployeeRef>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT m.user_id, ",
+        name_columns!(),
+        " FROM employees e JOIN user_memberships m ON m.tenant_id = e.tenant_id AND m.id = e.membership_id \
+         WHERE e.tenant_id = $1 AND m.user_id = ANY($2)"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(user_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read employee refs by user"))?;
+    let mut out = HashMap::new();
+    for row in &rows {
+        let employee = to_ref(row).map_err(query_failed("read employee ref"))?;
+        let user: Uuid = row
+            .try_get("user_id")
+            .map_err(query_failed("read employee ref"))?;
+        out.insert(user, employee);
+    }
+    Ok(out)
+}
+
+/// The caller's own reporting line (card T-0140, UAT finding L7): the ACTIVE employees under his
+/// employee record in the manager chain (10 levels), by employee code. Nobody else is ever
+/// returned, so no permission is needed; empty without an employee record or reports.
+pub async fn my_team(
+    tx: &mut TenantTx,
+    principal: &Principal,
+) -> Result<Vec<EmployeeRef>, AppError> {
+    let scope = scope_of(tx, principal, &Grants::new(vec![DataScope::Team])).await?;
+    let ids = scope.ids().unwrap_or_default();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        name_columns!(),
+        " FROM employees e WHERE e.tenant_id = $1 AND e.id = ANY($2) AND e.status = 'ACTIVE' \
+         ORDER BY e.employee_code"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read my team"))?;
+    rows.iter()
+        .map(to_ref)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("read team member"))
 }
 
 /// The day of the birthday between `from` and `to` (inclusive), if any.

@@ -385,10 +385,21 @@ async fn the_daily_run_writes_alerts_once_and_each_user_reads_his_own() {
     assert!(team[0].read);
     assert!(alerts(&w, &w.manager, true).await.is_empty());
     assert_eq!(alerts(&w, &w.hr, true).await.len(), 4);
+    // T-0140 (UAT L8): the board's unread number is the bell's (notifications), not the alert rows.
     let summary = today::board::summary(&w.today, &caller(&w.hr))
         .await
         .unwrap();
-    assert_eq!(summary.unread_alerts, 4);
+    assert_eq!(summary.unread_alerts, 0);
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    today::notify::scan(&mut tx, now()).await.unwrap();
+    let bell = alerts::inbox::unread_of(&mut tx, w.hr.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let summary = today::board::summary(&w.today, &caller(&w.hr))
+        .await
+        .unwrap();
+    assert_eq!(summary.unread_alerts, bell);
 
     // An alert outside the manager's scope is refused; an unknown one is not found; an employee
     // may not even ask.

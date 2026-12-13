@@ -242,6 +242,64 @@ pub async fn hold_for_run(
     Ok(out)
 }
 
+/// T-0140: releases the refunds `run_id` held for `employee_id` (he has no contract in the run, so
+/// it pays nothing): they stay owed and the next run that covers him holds them again.
+pub async fn release_refunds_of(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE discipline_objections SET refund_run_id = NULL, refund_held = 0 \
+         WHERE tenant_id = $1 AND refund_run_id = $2 AND employee_id = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(employee_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("release refunds of an employee"))?;
+    Ok(())
+}
+
+/// T-0140 (violations review): the employees of `run_id` whose penalties changed after the run was
+/// calculated at `calculated_at`, so locking it now would deduct the wrong amount:
+/// - a penalty the run holds whose objection is now OPEN (filed after the calculation), or whose
+///   objection decision (ACCEPTED / AMENDED) now takes less than the run holds;
+/// - an objection ACCEPTED / AMENDED after the calculation for one of `paid_employees` (those the
+///   run pays; the refund it creates belongs in a recalculation).
+///
+/// Sorted, distinct. The caller refuses the lock and asks for a recalculation.
+pub async fn changed_since_calculation(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    calculated_at: chrono::DateTime<chrono::Utc>,
+    paid_employees: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(concat!(
+        "SELECT DISTINCT employee_id FROM ( \
+           SELECT v.employee_id FROM discipline_violations v \
+            WHERE v.tenant_id = $1 AND v.payroll_run_id = $2 AND v.deducted_at IS NULL AND v.held_amount > 0 \
+              AND (",
+        objection_open!(),
+        " OR v.held_amount > ",
+        effective_amount!(),
+        " - v.deducted_total) \
+           UNION \
+           SELECT o.employee_id FROM discipline_objections o \
+            WHERE o.tenant_id = $1 AND o.status IN ('ACCEPTED', 'AMENDED') AND o.decided_at > $3 \
+              AND o.employee_id = ANY($4) \
+         ) changed ORDER BY employee_id"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(calculated_at)
+    .bind(paid_employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("check penalties changed since calculation"))
+}
+
 /// Holds for `run_id` the refunds the employees are owed: money deducted above an ACCEPTED /
 /// AMENDED objection decision, not yet refunded and not held by another run (lazy: a run locked
 /// after the decision only raises what is owed). Returns (employee, amount) per objection.

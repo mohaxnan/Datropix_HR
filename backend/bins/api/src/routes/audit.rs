@@ -4,7 +4,7 @@
 use access::Caller;
 use audit::{AuditEventPage, AuditFilter};
 use axum::extract::State;
-use kernel::{PageRequest, Timestamp};
+use kernel::{AppError, PageRequest, Timestamp};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -69,6 +69,60 @@ pub async fn list_audit_events(
         principal,
         access: state.access.as_ref(),
     };
-    let events = audit::list(&state.database, &caller, &filter, &page).await?;
+    let mut events = audit::list(&state.database, &caller, &filter, &page).await?;
+    with_employees(&state, &caller, &mut events).await?;
     Ok(ApiJson(events))
+}
+
+/// T-0140 (roles change log): the acting user's employee record and, for a role assignment
+/// change, the employee whose roles changed — only for callers who may also read roles
+/// (`platform.role.read`, company-wide). Everyone else keeps ids only.
+async fn with_employees(
+    state: &AppState,
+    caller: &Caller<'_>,
+    events: &mut AuditEventPage,
+) -> Result<(), ApiError> {
+    if events.items.is_empty() {
+        return Ok(());
+    }
+    let mut tx = state
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await
+        .map_err(AppError::from)?;
+    let roles = caller
+        .access
+        .grants(&mut tx, &caller.principal, access::ROLE_READ)
+        .await?;
+    if !roles.has_all() {
+        tx.commit().await.map_err(AppError::from)?;
+        return Ok(());
+    }
+    let users: Vec<Uuid> = events
+        .items
+        .iter()
+        .filter_map(|event| event.actor_user_id)
+        .collect();
+    let subjects: Vec<Uuid> = events.items.iter().filter_map(subject_membership).collect();
+    let actors = people::insights::refs_by_user(&mut tx, &users).await?;
+    let subject_names =
+        people::insights::refs_by_employee_or_membership(&mut tx, &subjects).await?;
+    tx.commit().await.map_err(AppError::from)?;
+    for event in &mut events.items {
+        event.actor_employee = event.actor_user_id.and_then(|id| actors.get(&id).cloned());
+        event.subject_employee =
+            subject_membership(event).and_then(|id| subject_names.get(&id).cloned());
+    }
+    Ok(())
+}
+
+/// The membership whose roles a `membership_role` event changed (from its after / before data).
+fn subject_membership(event: &audit::AuditEventView) -> Option<Uuid> {
+    if event.entity_type != "membership_role" {
+        return None;
+    }
+    [&event.after, &event.before]
+        .into_iter()
+        .flatten()
+        .find_map(|data| data.get("membership_id")?.as_str()?.parse().ok())
 }

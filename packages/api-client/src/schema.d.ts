@@ -2133,6 +2133,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The caller's own reporting line (T-0140): the ACTIVE employees under his employee record in the
+         *     manager chain (direct reports and theirs, 10 levels), by employee code — display names and employee
+         *     code only. Nobody outside the line is ever returned (empty for a user without an employee record or
+         *     without reports); the only check is `selfservice.summary.read` (every default role). For the
+         *     manager's team views (calendar, balances, daily board, monthly summary, punches) without
+         *     `people.employee.read`.
+         */
+        get: operations["listMyTeam"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reports": {
         parameters: {
             query?: never;
@@ -2952,6 +2976,8 @@ export interface components {
              * @description Send it back with a decision (stale-decision guard).
              */
             activation: number;
+            /** @description The assigned person's employee record; null when a role is assigned or he has none. */
+            assignee: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
@@ -2973,12 +2999,19 @@ export interface components {
             request_type_code: string;
             /** Format: uuid */
             request_type_id: string;
+            /**
+             * @description The requester's employee record (T-0140): display names and employee code only, returned to
+             *     whoever may see the request. Null when the user has no employee record.
+             */
+            requester: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             requester_membership_id: string;
             /** Format: int32 */
             round: number;
             status: components["schemas"]["RequestStatus"];
             step_due_at: components["schemas"]["Timestamp"] | null;
+            /** @description The employee the request is about; null when the subject is not an employee. */
+            subject: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             subject_ref: string;
             submitted_at: components["schemas"]["Timestamp"];
@@ -3232,6 +3265,11 @@ export interface components {
         AuditEventView: {
             /** @description `module.resource.verb`, e.g. `tenancy.setting.update`. */
             action: string;
+            /**
+             * @description The employee record of the acting user in this company (T-0140). Filled only for callers who
+             *     also hold `platform.role.read`; null otherwise, for non-user actors and users without one.
+             */
+            actor_employee: null | components["schemas"]["EmployeeRef"];
             actor_kind: components["schemas"]["ActorKind"];
             /**
              * Format: uuid
@@ -3255,6 +3293,11 @@ export interface components {
             occurred_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             request_id: string | null;
+            /**
+             * @description For a role assignment change (`entity_type` = `membership_role`): the employee record of the
+             *     user whose roles changed. Same visibility rule as `actor_employee`; null otherwise.
+             */
+            subject_employee: null | components["schemas"]["EmployeeRef"];
         };
         AuthResult: {
             authorize_url: string | null;
@@ -3321,20 +3364,23 @@ export interface components {
             amount: number;
             /**
              * @description The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
-             *     DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID.
+             *     DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, or DISCIPLINARY_REFUND (an addition owed to the
+             *     employee, carried when he has no contract in the run).
              */
             code: string;
             /**
              * @description Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
-             *     ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due).
+             *     ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
+             *     OBJECTION_PENDING; NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
+             *     this run stays owed and is paid by the next run that covers him).
              */
             reason: components["schemas"]["CarryReason"];
         };
         /**
-         * @description The legal cap that carried an amount forward.
+         * @description Why an amount was carried forward (a legal cap, an open objection, or no contract in the run).
          * @enum {string}
          */
-        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "OBJECTION_PENDING";
+        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "OBJECTION_PENDING" | "NO_CONTRACT";
         Chain: {
             active: boolean;
             condition: Record<string, never> | null;
@@ -3623,6 +3669,8 @@ export interface components {
             /** Format: uuid */
             created_by_membership_id: string;
             ends_on: components["schemas"]["CivilDate"];
+            /** @description The delegating person's employee record (T-0140); null when none. */
+            from_employee: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             from_membership_id: string;
             /** Format: uuid */
@@ -3631,6 +3679,8 @@ export interface components {
             request_type_id: string | null;
             revoked_at: components["schemas"]["Timestamp"] | null;
             starts_on: components["schemas"]["CivilDate"];
+            /** @description The delegate's employee record (T-0140); null when none. */
+            to_employee: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             to_membership_id: string;
         };
@@ -3931,6 +3981,11 @@ export interface components {
             /** @description By employee code. */
             items: components["schemas"]["EosLiabilityRow"][];
             leave_encashment_total: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Rows whose wage is missing (NO_CONTRACT); the totals leave them out.
+             */
+            missing_wage_count: number;
             /** @description The EOS rules version used. */
             rules_effective_from: components["schemas"]["CivilDate"];
             /** @description The rules are seeded values not yet verified against the law. */
@@ -3938,24 +3993,21 @@ export interface components {
             total: components["schemas"]["Money"];
         };
         EosLiabilityRow: {
-            /** @description The Art. 84 award. */
-            award: components["schemas"]["Money"];
+            award: components["schemas"]["Money"] | null;
             employee: components["schemas"]["ReportEmployee"];
             hire_date: components["schemas"]["CivilDate"];
             /**
              * Format: int64
-             * @description Unused annual leave, hundredths of a day.
+             * @description Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied).
              */
             leave_days_x100: number;
-            leave_encashment: components["schemas"]["Money"];
+            leave_encashment: components["schemas"]["Money"] | null;
             service: components["schemas"]["ServicePeriod"];
             /** Format: int64 */
             service_days: number;
-            /** @description award + leave encashment. */
-            total: components["schemas"]["Money"];
-            /** @description The monthly wage the award is based on. */
-            wage_base: components["schemas"]["Money"];
-            /** @description NO_CONTRACT (wage 0), NO_ANNUAL_LEAVE_TYPE. */
+            total: components["schemas"]["Money"] | null;
+            wage_base: components["schemas"]["Money"] | null;
+            /** @description NO_CONTRACT (wage missing — the amounts are null and left out of the totals), NO_ANNUAL_LEAVE_TYPE. */
             warnings: string[];
         };
         /** @description One self-describing settlement line (ADR-0005). */
@@ -4254,6 +4306,8 @@ export interface components {
         HijriDate: string;
         /** @description One history row. */
         HistoryEntry: {
+            /** @description The acting person's employee record (T-0140); null for the system or a user without one. */
+            actor: null | components["schemas"]["EmployeeRef"];
             /**
              * Format: uuid
              * @description Null = the system (a timeout).
@@ -4264,6 +4318,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             occurred_at: components["schemas"]["Timestamp"];
+            /** @description Whose delegate acted (T-0140); null when nobody. */
+            on_behalf_of: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             on_behalf_of_membership_id: string | null;
             reason: string | null;
@@ -4273,6 +4329,8 @@ export interface components {
             round: number;
             /** Format: int32 */
             step: number | null;
+            /** @description The person the step moved to (T-0140); null when none or a role. */
+            to: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             to_membership_id: string | null;
             to_role_code: string | null;
@@ -4370,6 +4428,11 @@ export interface components {
             forfeited_x100: number;
             leave_type_code: string;
             /**
+             * @description Why `available` is lower than entitled + adjustment − used − pending: the days not counted and
+             *     the reason (T-0140). Null when every day counts.
+             */
+            not_counted: null | components["schemas"]["LeaveNotCounted"];
+            /**
              * Format: int64
              * @description Days of PENDING requests.
              */
@@ -4380,6 +4443,26 @@ export interface components {
              */
             used_x100: number;
         };
+        /** @description Days of a balance that are not counted, and why. */
+        LeaveNotCounted: {
+            /**
+             * Format: int32
+             * @description The company's carry-over cap (setting `leave.annual_carry_over_max_days`): at the end of every
+             *     service year whatever is held above it is lost.
+             */
+            carry_over_max_days: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day (= `forfeited_x100`), > 0.
+             */
+            days_x100: number;
+            reason: components["schemas"]["LeaveNotCountedReason"];
+        };
+        /**
+         * @description CARRY_OVER_CAP = lost at past service-year ends above the company's carry-over cap.
+         * @enum {string}
+         */
+        LeaveNotCountedReason: "CARRY_OVER_CAP";
         LeaveReport: {
             /** @description The balances are on this day. */
             as_of: components["schemas"]["CivilDate"];
@@ -4862,6 +4945,8 @@ export interface components {
         /** @description One user of the company. */
         Member: {
             created_at: components["schemas"]["Timestamp"];
+            /** @description The employee record linked to this user in the company (T-0140); null when none. */
+            employee: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             membership_id: string;
             /** @description Roles held, sorted by role code. */
@@ -5090,7 +5175,8 @@ export interface components {
             letter_type: string | null;
             /**
              * Format: int32
-             * @description APPROVAL_PENDING_LONG / CUSTODY_UNACKNOWLEDGED: the days-waiting threshold reached.
+             * @description APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real days
+             *     since the handover when the notification was written (T-0140), 0–36600.
              */
             pending_days: number | null;
             /** @description PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`. */
@@ -5527,6 +5613,8 @@ export interface components {
             week_start: components["schemas"]["CivilDate"];
         };
         PermissionHolder: {
+            /** @description The holder's employee record in the company (T-0140); null when none. */
+            employee: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             membership_id: string;
             scopes: components["schemas"]["EffectiveScope"][];
@@ -5874,6 +5962,14 @@ export interface components {
         RoleView: {
             /** @description Stable code, e.g. `owner`, `hr_admin`. */
             code: string;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description The creator's employee record (T-0140); null when unknown or not an employee. */
+            created_by: null | components["schemas"]["EmployeeRef"];
+            /**
+             * Format: uuid
+             * @description Who created the role; null for the default roles and roles made before T-0145.
+             */
+            created_by_membership_id: string | null;
             /** @description A default role whose grants the company changed (badge "changed"; restore-defaults is offered). */
             customized: boolean;
             description_ar: string | null;
@@ -5993,6 +6089,12 @@ export interface components {
             membership_id: string;
             /** @description Every company the user may switch to (this one included). */
             memberships: components["schemas"]["MembershipView"][];
+            /**
+             * @description The caller's effective permission codes in the current company, sorted (T-0140; the same source
+             *     as `getEffectivePermissions` for the own membership). A convenience for the menu only: the
+             *     server still checks every call.
+             */
+            permissions: string[];
             /**
              * Format: uuid
              * @description The ONE company this session acts for.
@@ -6273,6 +6375,11 @@ export interface components {
              */
             tenant_id: string;
         };
+        /** @description The caller's reporting line. */
+        TeamList: {
+            /** @description By employee code. */
+            items: components["schemas"]["EmployeeRef"][];
+        };
         /**
          * @description Why the employment ends.
          * @enum {string}
@@ -6322,7 +6429,8 @@ export interface components {
             probation_ending_30_days: number;
             /**
              * Format: int64
-             * @description Alerts in scope you have neither read nor dismissed.
+             * @description Your unread notifications — the same number as the bell (`GET /v1/me/notifications/unread-count`).
+             *     T-0140: the bell is the one source of alerts; the board no longer counts its own alert rows.
              */
             unread_alerts: number;
             week_end: components["schemas"]["CivilDate"];
@@ -11756,6 +11864,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's team. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamList"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {

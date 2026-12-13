@@ -200,6 +200,15 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
   const find = (id: unknown) => db.employees.find((e) => e.id === id);
   const notFound = () => errorBody(404, 'NOT_FOUND');
   return [
+    // T-0140: the caller's reporting line (the mock user is employee 0, everyone's manager): names + code only.
+    http.get('*/v1/people/team', () =>
+      HttpResponse.json({
+        items: db.employees
+          .filter((employee) => employee.manager_id === employeeId(0) && employee.status === 'ACTIVE')
+          .sort((a, b) => a.employee_code.localeCompare(b.employee_code))
+          .map(({ id, employee_code, full_name_ar, full_name_en }) => ({ id, employee_code, full_name_ar, full_name_en })),
+      }),
+    ),
     http.get('*/v1/people/employees', ({ request }) => {
       const url = new URL(request.url);
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();

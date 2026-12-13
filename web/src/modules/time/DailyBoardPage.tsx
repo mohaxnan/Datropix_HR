@@ -10,7 +10,7 @@ import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { Badge, FilterTabs, Ltr, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { peopleApi } from '@/modules/people/peopleApi';
-import type { EmployeeSummary } from '@/modules/people/peopleTypes';
+import type { DirectoryEmployee } from '@/modules/people/employeeDirectory';
 import { BOARD_BUCKETS, type BoardBucket, boardBucket, countBuckets, saudiTimeOf, yesterdayOf } from './timeModel';
 import { TIME_PATHS } from './paths';
 import { timeApi } from './timeApi';
@@ -143,7 +143,7 @@ function Progress({ loaded, total, failed, onRetry }: { loaded: number; total: n
 type Filter = 'all' | BoardBucket;
 
 /** A computed day: buckets from each employee's attendance day. */
-function DayBoard({ employees, date }: { employees: readonly EmployeeSummary[]; date: string }) {
+function DayBoard({ employees, date }: { employees: readonly DirectoryEmployee[]; date: string }) {
   const { t } = useTimeTranslation();
   const client = useApiClient();
   const pick = usePick();
@@ -256,7 +256,7 @@ function DayBoard({ employees, date }: { employees: readonly EmployeeSummary[]; 
 type LiveFilter = 'all' | 'in' | 'notYet';
 
 /** Today, live: who has punched in so far (first in / last out). Late and absent are known after the day ends. */
-function LiveBoard({ employees, date }: { employees: readonly EmployeeSummary[]; date: string }) {
+function LiveBoard({ employees, date }: { employees: readonly DirectoryEmployee[]; date: string }) {
   const { t } = useTimeTranslation();
   const client = useApiClient();
   const pick = usePick();

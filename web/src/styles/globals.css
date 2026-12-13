@@ -22,6 +22,14 @@
     scroll-padding-block-end: 6rem;
   }
 
+  /* T-0141 (L4): a scroll box is the containing block of what it holds. Otherwise a visually hidden label
+     (`sr-only` = position: absolute) inside a wide table escapes the box at its static position and widens
+     the whole page on a phone. One rule for every scroll box, instead of `relative` page by page.
+     `:where` keeps it at zero specificity, so an explicit position utility still wins. */
+  :where(.overflow-x-auto, .overflow-auto, .overflow-x-scroll, .overflow-scroll) {
+    position: relative;
+  }
+
   body {
     min-block-size: 100dvh;
     background-color: var(--color-background);
