@@ -2566,6 +2566,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+    get:
+      tags:
+        - "approvals"
+      operationId: "getRequestType"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "One request type with its designer state."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestType"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     delete:
       tags:
         - "approvals"
@@ -10302,7 +10326,11 @@ components:
         - "after_approval"
         - "fields_count"
         - "chains_count"
+        - "publishable"
       properties:
+        publishable:
+          type: "boolean"
+          description: "No blocking publish-check error (the list's ⚠ when false)."
         code:
           type: "string"
         created_at:
@@ -10503,6 +10531,11 @@ components:
             - "object"
             - "null"
           description: "New facts; omit to keep the current ones."
+        answers:
+          type:
+            - "object"
+            - "null"
+          description: "Corrected form answers (T-0147), validated against the request's own form version; omit to keep."
       additionalProperties: false
     StepActor:
       type: "string"
@@ -10547,7 +10580,18 @@ components:
           format: "int32"
           description: "0 = no timeout; calendar days, at most 90."
           minimum: 0
+        if_no_actor:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/IfNoActor"
+          description: "No approver: ESCALATE to HR admin (default) or SKIP the step (never the last step)."
       additionalProperties: false
+    IfNoActor:
+      type: "string"
+      description: "What happens when a step has no approver (T-0147)."
+      enum:
+        - "ESCALATE"
+        - "SKIP"
     SubmitInput:
       type: "object"
       description: "A new request."

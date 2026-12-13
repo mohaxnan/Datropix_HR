@@ -517,6 +517,7 @@
       "reactivated": "The request type was reactivated.",
       "deleted": "The draft was deleted.",
       "unpublished": "Unpublished changes",
+      "not_publishable": "Cannot be published yet",
       "empty_custom_title": "No company-defined types",
       "empty_custom": "The company has no custom request types yet. Create one for any process you need.",
       "no_match": "No types match the search or filters."

@@ -277,6 +277,9 @@ pub struct RequestType {
     pub fields_count: i32,
     /// Active chains.
     pub chains_count: i32,
+    /// No blocking publish-check error (spec 10 §1: the ⚠ of the list when false). A published type
+    /// without pending changes is publishable when its current state passes the checks.
+    pub publishable: bool,
 }
 
 /// Every request type of the company (a bounded configuration list: always one page).
@@ -374,12 +377,13 @@ pub async fn list_types(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list request types"))?;
-    tx.commit().await?;
-    let items = rows
+    let mut items = rows
         .iter()
         .map(to_type)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("read request type"))?;
+    crate::designer::fill_publishable(engine, &mut tx, &mut items).await?;
+    tx.commit().await?;
     Ok(RequestTypePage {
         items,
         page: PageInfo::last(),
@@ -554,6 +558,7 @@ pub async fn create_type(
         Some(type_snapshot(&created)),
     )
     .await?;
+    crate::designer::fill_publishable(engine, &mut tx, std::slice::from_mut(&mut created)).await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -638,7 +643,7 @@ pub async fn update_type(
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("update request type"))?;
-    let after = to_type(&row).map_err(query_failed("read request type"))?;
+    let mut after = to_type(&row).map_err(query_failed("read request type"))?;
     record(
         &mut tx,
         caller,
@@ -650,6 +655,7 @@ pub async fn update_type(
         Some(type_snapshot(&after)),
     )
     .await?;
+    crate::designer::fill_publishable(engine, &mut tx, std::slice::from_mut(&mut after)).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -681,7 +687,8 @@ pub async fn set_audience(
         return Err(AppError::validation(problems));
     }
     let value = audience_json(audience);
-    let after = update_settings(&mut tx, caller, meta, id, "audience", value).await?;
+    let mut after = update_settings(&mut tx, caller, meta, id, "audience", value).await?;
+    crate::designer::fill_publishable(engine, &mut tx, std::slice::from_mut(&mut after)).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -725,7 +732,8 @@ pub async fn set_after_approval(
         return Err(AppError::validation(problems));
     }
     let value = Some(json_of(input)?);
-    let after = update_settings(&mut tx, caller, meta, id, "after_approval", value).await?;
+    let mut after = update_settings(&mut tx, caller, meta, id, "after_approval", value).await?;
+    crate::designer::fill_publishable(engine, &mut tx, std::slice::from_mut(&mut after)).await?;
     tx.commit().await?;
     Ok(after)
 }
@@ -929,6 +937,7 @@ pub(crate) fn fallback_chain(priority: i32) -> ChainInput {
             manager_level: None,
             sla_days: 0,
             on_timeout: crate::chain::OnTimeout::Escalate,
+            if_no_actor: None,
         }],
         active: true,
     }
@@ -1432,6 +1441,8 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::
             .unwrap_or_default(),
         fields_count,
         chains_count: row.try_get("chains_count")?,
+        // Filled by `designer::fill_publishable` before a type leaves the crate.
+        publishable: false,
     })
 }
 

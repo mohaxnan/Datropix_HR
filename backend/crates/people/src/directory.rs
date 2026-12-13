@@ -359,6 +359,9 @@ impl OrgDirectory for PeopleDirectory {
     }
 }
 
+/// (employee id, own user, legal entity, org unit, hire date).
+type AudienceRow = (Uuid, Option<Uuid>, Uuid, Option<Uuid>, NaiveDate);
+
 /// Every ACTIVE employee (or just `only`) with the ids a request-type audience looks at (T-0147):
 /// legal entity, org unit + the units above it, hire date, own user. No names.
 async fn audience_candidates(
@@ -366,7 +369,7 @@ async fn audience_candidates(
     only: Option<Uuid>,
 ) -> Result<Vec<AudienceCandidate>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let employees: Vec<(Uuid, Option<Uuid>, Uuid, Option<Uuid>, NaiveDate)> = sqlx::query_as(
+    let employees: Vec<AudienceRow> = sqlx::query_as(
         "SELECT id, membership_id, legal_entity_id, org_unit_id, hire_date FROM employees \
          WHERE tenant_id = $1 AND status = 'ACTIVE' AND ($2::uuid IS NULL OR id = $2) \
          ORDER BY hire_date, employee_code LIMIT 20000",

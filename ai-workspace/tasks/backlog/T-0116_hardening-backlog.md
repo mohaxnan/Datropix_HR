@@ -356,7 +356,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - T-0147 request designer part A (claude-backend, 2026-12-13, own follow-ups):
   - b147-1 Built-in module APIs (leave, letters, loans …) do not carry `answers` yet: extra fields of a built-in type are only filled through `POST /v1/approvals/requests` (claude-backend).
   - b147-2 Request reference numbers `{prefix}-000124` (only `reference_prefix` is stored) (claude-backend).
-  - b147-3 Step option "if no approver: skip" (spec §3.4) not built; a missing actor always escalates to HR admin → OWNER (claude-backend).
+  - b147-3 CLOSED in #383 (`if_no_actor`); web step-editor control + resubmit-answers form + GET-one switch = claude-web follow-ups.
   - b147-4 `notify_subject_on_approve / _on_reject` are stored only: the subject is always notified (T-0130 behaviour) (claude-backend + claude-ux).
   - b147-5 Audience candidates are read in full (≤ 20 000 employees) for preview / publish check; page it for very large tenants (claude-backend).
   - b147-6 After-approval role targets are company-wide (scope ALL) holders only, like APPROVAL_WAITING (claude-backend).

@@ -228,6 +228,62 @@ pub(crate) async fn resolve(
     }
 }
 
+/// The first step from `from` (1-based) that gets an approver: a step without one whose
+/// `if_no_actor` is SKIP is skipped, unless it is the last step (that one escalates, so a request
+/// never ends without a decider, T-0147 §3.4). `(step number, resolution, skipped step numbers)`.
+pub(crate) async fn first_active(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    parties: &Parties,
+    steps: &[StepSpec],
+    from: i32,
+) -> Result<(i32, Resolution, Vec<i32>), AppError> {
+    let mut skipped = Vec::new();
+    let mut step_no = from;
+    loop {
+        let index = usize::try_from(step_no - 1).map_err(|_| AppError::internal())?;
+        let step = steps.get(index).ok_or_else(AppError::internal)?;
+        let resolution = resolve(engine, tx, parties, step).await?;
+        let last = index + 1 >= steps.len();
+        if !last
+            && resolution.reason == Some("no_actor")
+            && step.if_no_actor == Some(crate::chain::IfNoActor::Skip)
+        {
+            skipped.push(step_no);
+            step_no += 1;
+            continue;
+        }
+        return Ok((step_no, resolution, skipped));
+    }
+}
+
+/// The SKIP history rows of steps skipped for want of an approver.
+pub(crate) async fn record_skips(
+    tx: &mut TenantTx,
+    request_id: Uuid,
+    round: i32,
+    skipped: &[i32],
+) -> Result<(), AppError> {
+    for step in skipped {
+        insert_history(
+            tx,
+            History {
+                request_id,
+                round,
+                step: Some(*step),
+                event: HistoryEvent::Skip,
+                actor: None,
+                on_behalf_of: None,
+                to: None,
+                reason: Some("no_actor"),
+                comment: None,
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// HR_ADMIN when it has an eligible member, else OWNER (spec §6 "missing actor → HR_ADMIN").
 pub(crate) async fn fallback(
     tx: &mut TenantTx,
@@ -374,9 +430,10 @@ pub(crate) async fn advance(
             request.subject_membership,
         )
         .await?;
-        let step = &request.steps[usize::try_from(next - 1).unwrap_or_default()];
-        let resolution = resolve(engine, tx, &parties, step).await?;
-        activate(tx, request, next, &resolution, now).await?;
+        let (step_no, resolution, skipped) =
+            first_active(engine, tx, &parties, &request.steps, next).await?;
+        record_skips(tx, request.id, request.round, &skipped).await?;
+        activate(tx, request, step_no, &resolution, now).await?;
         Ok(())
     } else {
         finish(tx, request, RequestStatus::Approved, now).await?;

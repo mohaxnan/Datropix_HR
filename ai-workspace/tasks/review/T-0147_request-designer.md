@@ -67,6 +67,12 @@ paths using form answers, timeouts, notifications after approval; employees find
 - A-12 New endpoints: DELETE type, GET available, GET/PUT/DELETE form, PUT audience, POST audience/preview, PUT
   after-approval, POST publish/check, POST publish, POST requests/dry-run (contract commit 99b6f229 first).
 
+- A-13 (orch fold-in, 2026-12-13) PR #383 also carries the web half (branch `task/T-0147w-request-designer-web`,
+  1bfde339 merged) and closes web gaps G1 (GET one type), G3 (`StepSpec.if_no_actor` ESCALATE / SKIP — last step never
+  skipped), G6 (`ResubmitInput.answers`, own form version; migration 0034 now grants UPDATE (answers)), G8
+  (`RequestType.publishable` + list badge); G7 / G9 formats defined in the T-0147w card. Open: G2, G4, G5, G10, G11.
+- A-14 CI fixes: rustfmt; restore-drill seed row for `approval_form_versions` (infra seed, one statement).
+
 ## Evidence (filled by owner before moving to review/)
 - Local (1 GB free, no Docker): `cargo test -p approvals --features openapi --lib` → 22 passed (form, audience,
   templates, condition check); `cargo check -p approvals --tests` and `cargo check -p api --tests` → clean, 0 warnings;

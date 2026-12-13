@@ -71,6 +71,18 @@ read the answers in their language.
 | G10 | Approver "inbox side panel" (spec §7) does not exist in the web | Answers on the request detail, which every inbox row opens. |
 | G11 | Follow-up task (T-0148) and attachment field (T-0111) | Hidden (D6, D4). |
 
+**Backend status after the fold-in into PR #383 (claude-backend, 2026-12-13):**
+- G1 CLOSED: `GET /v1/approvals/request-types/{id}` (`getRequestType`, `approvals.type.read`). Web may switch from the list (follow-up).
+- G3 CLOSED (backend): `StepSpec.if_no_actor` = ESCALATE (default) / SKIP; the last step is never skipped (escalates);
+  dry-run marks a skipped step with `fallback_reason = "skipped"`. Web control in the step editor = follow-up (claude-web).
+- G6 CLOSED (backend): `ResubmitInput.answers`, validated against the request's own form version. Web resubmit form
+  for answers = follow-up (claude-web).
+- G7 DEFINED: 409 details = `[{field: request_type_code, code: LIMIT_REACHED}, {field: next_allowed_on, code: <YYYY-MM-DD>}]`.
+- G8 CLOSED: `RequestType.publishable` (no blocking publish-check error); the list shows «لا يمكن نشره بعد» (done in web).
+- G9 DEFINED: `INACTIVE_PERSON` → `chains[<chain id>].steps[<i>]`, `FIELD_REMOVED` → `fields.<key>`,
+  `CONDITION_FIELD_MISSING` → `chains[<chain id>].condition`, others `fields` / `chains` / `audience` / `form`.
+- Still open (listed): G2, G4, G5, G10, G11.
+
 ## Acceptance criteria (spec 10 §10, web side)
 - [x] 1 expense claim 1,250.00 → 3 steps, 500.00 → 2 steps — `designer.test.tsx` "checks answers, shows who decides…", "takes the two-step path…" (mock engine)
 - [x] 2 draft type absent from picker; direct link says not available — "lists only the published types…", "says a draft type is not available…"

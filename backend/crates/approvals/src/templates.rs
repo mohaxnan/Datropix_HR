@@ -205,6 +205,7 @@ fn manager() -> StepSpec {
         manager_level: Some(1),
         sla_days: 3,
         on_timeout: OnTimeout::Escalate,
+        if_no_actor: None,
     }
 }
 
@@ -216,6 +217,7 @@ fn role(code: &str) -> StepSpec {
         manager_level: None,
         sla_days: 3,
         on_timeout: OnTimeout::Escalate,
+        if_no_actor: None,
     }
 }
 

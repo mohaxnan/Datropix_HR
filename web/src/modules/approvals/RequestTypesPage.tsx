@@ -131,7 +131,11 @@ export function RequestTypesPage() {
   };
 
   const flag = (type: RequestType) =>
-    type.has_draft_form ? (
+    !type.publishable ? (
+      <Badge tone="warning" icon={CircleAlertIcon}>
+        {t('rd.list.not_publishable')}
+      </Badge>
+    ) : type.has_draft_form ? (
       <Badge tone="warning" icon={CircleAlertIcon}>
         {t('rd.list.unpublished')}
       </Badge>

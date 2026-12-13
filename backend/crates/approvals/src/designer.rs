@@ -595,7 +595,8 @@ pub async fn publish(
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("publish request type"))?;
-    let after = to_type(&row).map_err(query_failed("read request type"))?;
+    let mut after = to_type(&row).map_err(query_failed("read request type"))?;
+    fill_publishable(engine, &mut tx, std::slice::from_mut(&mut after)).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -615,6 +616,41 @@ pub async fn publish(
     .await?;
     tx.commit().await?;
     Ok(after)
+}
+
+/// Sets `publishable` on each type: no blocking publish-check error (NOTHING_TO_PUBLISH aside).
+pub(crate) async fn fill_publishable(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    types: &mut [RequestType],
+) -> Result<(), AppError> {
+    for request_type in types {
+        let check = check(engine, tx, request_type).await?;
+        request_type.publishable = check
+            .errors
+            .iter()
+            .all(|issue| issue.code == "NOTHING_TO_PUBLISH");
+    }
+    Ok(())
+}
+
+/// One request type with its designer state (`approvals.type.read`, like the list).
+pub async fn get_type(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    request_type_id: Uuid,
+) -> Result<RequestType, AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.grants(&mut tx, crate::TYPE_READ).await?;
+    let mut request_type = find_type(&mut tx, request_type_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    fill_publishable(engine, &mut tx, std::slice::from_mut(&mut request_type)).await?;
+    tx.commit().await?;
+    Ok(request_type)
 }
 
 async fn check(
@@ -1018,8 +1054,24 @@ pub async fn dry_run(
             .and_then(|subject| subject.membership_id);
         let parties: Parties =
             engine::parties(engine, &mut tx, requester, subject_ref, subject_membership).await?;
-        for step in &chain.steps {
+        for (index, step) in chain.steps.iter().enumerate() {
             let resolution = engine::resolve(engine, &mut tx, &parties, step).await?;
+            let last = index + 1 == chain.steps.len();
+            if !last
+                && resolution.reason == Some("no_actor")
+                && step.if_no_actor == Some(crate::chain::IfNoActor::Skip)
+            {
+                steps.push(DryRunStep {
+                    actor: step.actor,
+                    role_code: step.role_code.clone(),
+                    manager_level: step.manager_level,
+                    assignee_membership_id: None,
+                    assignee_role_code: None,
+                    fallback_reason: Some("skipped".to_owned()),
+                    assignee: None,
+                });
+                continue;
+            }
             let (member, role) = engine::split(&resolution.assignee);
             steps.push(DryRunStep {
                 actor: step.actor,

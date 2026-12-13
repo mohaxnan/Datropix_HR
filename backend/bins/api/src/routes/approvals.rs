@@ -204,6 +204,31 @@ pub async fn update_request_type(
 }
 
 #[utoipa::path(
+    get,
+    path = "/v1/approvals/request-types/{request_type_id}",
+    tag = "approvals",
+    operation_id = "getRequestType",
+    params(RequestTypePath),
+    responses(
+        (status = 200, description = "One request type with its designer state.", body = RequestType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_request_type(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<RequestTypePath>,
+) -> Result<ApiJson<RequestType>, ApiError> {
+    let found = approvals::designer::get_type(
+        &engine(&state),
+        &caller(&state, principal),
+        path.request_type_id,
+    )
+    .await?;
+    Ok(ApiJson(found))
+}
+
+#[utoipa::path(
     delete,
     path = "/v1/approvals/request-types/{request_type_id}",
     tag = "approvals",

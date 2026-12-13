@@ -73,6 +73,7 @@ export const MOCK_TYPE_DEFAULTS: Pick<
   | 'after_approval'
   | 'fields_count'
   | 'chains_count'
+  | 'publishable'
 > = {
   category: 'PEOPLE',
   description_ar: null,
@@ -87,6 +88,7 @@ export const MOCK_TYPE_DEFAULTS: Pick<
   after_approval: {},
   fields_count: 0,
   chains_count: 1,
+  publishable: true,
 };
 
 /** The employee record of a mock user; null for anyone else (the reference is then the fallback). */

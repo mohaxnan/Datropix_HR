@@ -282,6 +282,7 @@ fn role_step(code: &str, sla_days: u16, on_timeout: OnTimeout) -> StepSpec {
         manager_level: None,
         sla_days,
         on_timeout,
+        if_no_actor: None,
     }
 }
 
@@ -629,6 +630,7 @@ async fn answers_are_validated_shown_only_to_the_right_people_and_never_leak() {
             manager_level: Some(1),
             sla_days: 0,
             on_timeout: OnTimeout::Escalate,
+            if_no_actor: None,
         }],
     )
     .await;
@@ -1116,4 +1118,139 @@ async fn publish_guards_and_draft_deletion() {
         .await
         .unwrap_err();
     assert_eq!(denied.code, ErrorCode::Forbidden);
+}
+
+/// §3.4 "if no approver: skip" skips a middle step (SKIP history row) but never the last one; a
+/// RETURNED form request is resubmitted with corrected answers, validated against its own version.
+#[tokio::test]
+async fn a_step_without_approver_can_be_skipped_and_returned_answers_can_be_corrected() {
+    let w = World::new().await;
+    let kind = w
+        .designer_type("Skip type", Some(RequestTemplate::GeneralHr))
+        .await;
+    let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind.id)
+        .await
+        .unwrap();
+    // `hr_officer` has no member in this tenant: step 1 is skipped, step 2 (manager) decides.
+    let mut missing = role_step("hr_officer", 0, OnTimeout::Escalate);
+    missing.if_no_actor = Some(approvals::chain::IfNoActor::Skip);
+    approvals::config::update_chain(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        chains.items[0].id,
+        &ChainInput {
+            name: "Skip then manager".into(),
+            priority: 0,
+            condition: None,
+            steps: vec![
+                missing.clone(),
+                role_step("manager", 0, OnTimeout::Escalate),
+            ],
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    w.publish(kind.id).await;
+    let request = w
+        .submit(
+            w.employee,
+            &kind.code,
+            None,
+            json!({"f1": "o1", "f2": "first"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(request.current_step, Some(2));
+    assert_eq!(request.assignee_role_code.as_deref(), Some("manager"));
+    let detail = approvals::requests::get(&w.engine(), &w.caller(w.employee), request.id)
+        .await
+        .unwrap();
+    assert!(detail.history.iter().any(|h| h.step == Some(1)
+        && h.event == approvals::requests::HistoryEvent::Skip
+        && h.reason.as_deref() == Some("no_actor")));
+    // Returned → resubmitted with corrected answers (an invalid one is refused).
+    let returned = approvals::requests::decide(
+        &w.engine(),
+        &w.caller(w.manager),
+        &RequestMeta::default(),
+        request.id,
+        &approvals::requests::DecisionInput {
+            decision: approvals::requests::Decision::Return,
+            activation: request.activation,
+            comment: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(returned.status, RequestStatus::Returned);
+    let resubmit = |answers: Value| approvals::requests::ResubmitInput {
+        facts: None,
+        comment: None,
+        answers: Some(answers),
+    };
+    let error = approvals::requests::resubmit(
+        &w.engine(),
+        &w.caller(w.employee),
+        &RequestMeta::default(),
+        request.id,
+        &resubmit(json!({"f1": "o9", "f2": "x"})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&error),
+        [("answers.f1".to_owned(), "INVALID_VALUE".to_owned())]
+    );
+    approvals::requests::resubmit(
+        &w.engine(),
+        &w.caller(w.employee),
+        &RequestMeta::default(),
+        request.id,
+        &resubmit(json!({"f1": "o2", "f2": "corrected"})),
+    )
+    .await
+    .unwrap();
+    let again = approvals::requests::get(&w.engine(), &w.caller(w.employee), request.id)
+        .await
+        .unwrap();
+    assert_eq!(again.answers.unwrap()["f2"], json!("corrected"));
+    assert_eq!(again.request.facts, json!({"f1": "o2"}));
+    assert_eq!(again.request.form_version, Some(1));
+
+    // The last step is never skipped: alone and without approver it escalates to HR admin.
+    let kind2 = w
+        .designer_type("Last skip", Some(RequestTemplate::GeneralHr))
+        .await;
+    let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind2.id)
+        .await
+        .unwrap();
+    approvals::config::update_chain(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        chains.items[0].id,
+        &ChainInput {
+            name: "Only missing".into(),
+            priority: 0,
+            condition: None,
+            steps: vec![missing],
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    w.publish(kind2.id).await;
+    let last = w
+        .submit(
+            w.employee,
+            &kind2.code,
+            None,
+            json!({"f1": "o1", "f2": "x"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(last.status, RequestStatus::InApproval);
+    assert_eq!(last.assignee_role_code.as_deref(), Some("hr_admin"));
 }

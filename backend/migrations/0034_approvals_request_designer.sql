@@ -8,8 +8,9 @@
 --   approval_chains         DELETE only for the chains of a never-published draft type (trigger-guarded).
 --   approval_requests       form_version + answers. Answers may hold free text: they are read under RLS by the
 --                           approvals crate only, never logged, audited, published or put in a notification (D8).
---                           Condition fields are also copied into `facts` as scalars by the crate. No UPDATE grant:
---                           answers never change after submit.
+--                           Condition fields are also copied into `facts` as scalars by the crate. UPDATE (answers)
+--                           only for the requester's resubmit of a RETURNED request (crate rule; the status trigger
+--                           still freezes terminal requests).
 -- Expand only (backend/migrations/README.md rule 2): every new column is nullable or has a default; existing rows keep
 -- their meaning (every existing type is PUBLISHED with no form, so built-in requests behave exactly as before).
 -- Number 0034 given by claude-orch (0033 = T-0144).
@@ -178,3 +179,4 @@ COMMENT ON COLUMN approval_requests.answers IS
 CREATE INDEX approval_requests_type_subject ON approval_requests (tenant_id, request_type_id, subject_ref, submitted_at DESC);
 
 GRANT INSERT (form_version, answers) ON approval_requests TO app_user, app_worker;
+GRANT UPDATE (answers) ON approval_requests TO app_user, app_worker;

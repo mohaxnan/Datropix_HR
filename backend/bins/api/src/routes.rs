@@ -140,6 +140,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
             approvals::create_request_type
         ))
         .routes(routes!(
+            approvals::get_request_type,
             approvals::update_request_type,
             approvals::delete_request_type
         ))

@@ -65,6 +65,22 @@ pub struct StepSpec {
     /// 0 = no timeout; calendar days, at most 90.
     pub sla_days: u16,
     pub on_timeout: OnTimeout,
+    /// When the step has no approver (missing manager, inactive person, empty role): ESCALATE to HR
+    /// admin (default) or SKIP the step (T-0147 §3.4). The last step is never skipped: it escalates,
+    /// so a request never ends without a decider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub if_no_actor: Option<IfNoActor>,
+}
+
+/// What happens when a step has no approver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum IfNoActor {
+    /// To HR admin (else OWNER), as before.
+    Escalate,
+    /// Skip the step (not the last one).
+    Skip,
 }
 
 /// Structural checks of a chain's steps (references are checked against the database by the
@@ -214,6 +230,7 @@ mod tests {
             manager_level: Some(1),
             sla_days: 3,
             on_timeout: OnTimeout::Escalate,
+            if_no_actor: None,
         };
         assert!(validate_steps(std::slice::from_ref(&ok)).is_ok());
         let bad = vec![

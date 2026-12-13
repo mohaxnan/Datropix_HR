@@ -275,6 +275,7 @@ fn step(actor: StepActor, sla_days: u16, on_timeout: OnTimeout) -> StepSpec {
         manager_level: None,
         sla_days,
         on_timeout,
+        if_no_actor: None,
     }
 }
 
@@ -536,6 +537,7 @@ async fn returned_request_resubmits_into_a_new_round_and_keeps_history() {
     let input = ResubmitInput {
         facts: Some(json!({"days": 4})),
         comment: Some("fixed".into()),
+        answers: None,
     };
     let error = approvals::requests::resubmit(
         &w.engine(),

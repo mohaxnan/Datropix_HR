@@ -2083,7 +2083,14 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         // T-0147 request designer: configuration = approvals.type.manage; picker / dry-run = the
-        // submit permissions (everyone submits for himself).
+        // submit permissions (everyone submits for himself); one type = approvals.type.read.
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}",
+            format!("/v1/approvals/request-types/{type_id}"),
+            None,
+            EVERYONE,
+        ),
         case(
             "GET",
             "/v1/approvals/request-types/{request_type_id}/form",
@@ -2612,6 +2619,7 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
                 manager_level: None,
                 sla_days: 0,
                 on_timeout: OnTimeout::Escalate,
+                if_no_actor: None,
             }],
             active: true,
         },

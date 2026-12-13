@@ -458,7 +458,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["getRequestType"];
         put: operations["updateRequestType"];
         post?: never;
         /** @description Deletes a company-defined type that was never published, with its draft form and chains (T-0147). Audited. */
@@ -5128,6 +5128,11 @@ export interface components {
         IdentityDocumentList: {
             items: components["schemas"]["IdentityDocument"][];
         };
+        /**
+         * @description What happens when a step has no approver (T-0147).
+         * @enum {string}
+         */
+        IfNoActor: "ESCALATE" | "SKIP";
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
         /**
@@ -6702,6 +6707,8 @@ export interface components {
             module: string | null;
             name_ar: string;
             name_en: string;
+            /** @description No blocking publish-check error (the list's ⚠ when false). */
+            publishable: boolean;
             /**
              * Format: int32
              * @description The form version employees fill; null = never published (or a type without a form).
@@ -6792,6 +6799,8 @@ export interface components {
             expected_version: number;
         };
         ResubmitInput: {
+            /** @description Corrected form answers (T-0147), validated against the request's own form version; omit to keep. */
+            answers?: Record<string, never> | null;
             /** @description Up to 2000 characters. */
             comment?: string | null;
             /** @description New facts; omit to keep the current ones. */
@@ -7508,6 +7517,8 @@ export interface components {
         /** @description One step of a chain (stored as JSON in the chain and copied into each request at submit). */
         StepSpec: {
             actor: components["schemas"]["StepActor"];
+            /** @description No approver: ESCALATE to HR admin (default) or SKIP the step (never the last step). */
+            if_no_actor?: null | components["schemas"]["IfNoActor"];
             /**
              * Format: int32
              * @description DIRECT_MANAGER only, 1–3.
@@ -8938,6 +8949,37 @@ export interface operations {
         responses: {
             /** @description The created request type. */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRequestType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One request type with its designer state. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
