@@ -31,8 +31,6 @@ letters = { workspace = true }
 payroll = { workspace = true }
 people = { workspace = true }
 serde = { workspace = true }
-# T-0156: the summary's sections run concurrently (tokio::join!).
-tokio = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
@@ -47,6 +45,7 @@ kernel = { workspace = true, features = ["test-util"] }
 secrets = { workspace = true, features = ["test-util"] }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true
