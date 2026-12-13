@@ -16,6 +16,7 @@ use crate::chain::StepSpec;
 use crate::condition::{Facts, validate_facts};
 use crate::config::{RequestType, candidate, chains_of, find_type_by_code};
 use crate::engine::{self, Assignee, History, Parties, RequestRow, Resolution, request_columns};
+use crate::form::{EmployeeScope, FormField};
 use crate::{
     Approvals, REQUEST_CANCEL_ANY, REQUEST_READ, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF,
     conflict, cursor, field_error, query_failed, saudi_date,
@@ -141,9 +142,8 @@ pub enum Decision {
     Return,
 }
 
-/// A new request.
+/// A new request as an owning module submits it (in its own transaction, [`submit_in`]).
 #[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SubmitInput {
     pub request_type_code: String,
@@ -152,8 +152,42 @@ pub struct SubmitInput {
     /// The owning module's record (e.g. a leave request).
     pub entity_ref: Option<Uuid>,
     /// Flat condition facts: text (≤ 200 chars), integers (money in halalas), booleans. No names.
-    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
     pub facts: Option<Value>,
+}
+
+/// A new request (the API body: [`SubmitInput`] + the form answers of T-0147).
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(as = SubmitInput))]
+#[serde(deny_unknown_fields)]
+pub struct SubmitRequest {
+    pub request_type_code: String,
+    /// The person the request is about; omit for yourself.
+    #[serde(default)]
+    pub subject_ref: Option<Uuid>,
+    /// The owning module's record (e.g. a leave request).
+    #[serde(default)]
+    pub entity_ref: Option<Uuid>,
+    /// Flat condition facts: text (≤ 200 chars), integers (money in halalas), booleans. No names.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    #[serde(default)]
+    pub facts: Option<Value>,
+    /// Form answers by field key (T-0147), validated against the published form version.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    #[serde(default)]
+    pub answers: Option<Value>,
+}
+
+impl From<&SubmitInput> for SubmitRequest {
+    fn from(input: &SubmitInput) -> Self {
+        SubmitRequest {
+            request_type_code: input.request_type_code.clone(),
+            subject_ref: input.subject_ref,
+            entity_ref: input.entity_ref,
+            facts: input.facts.clone(),
+            answers: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -184,6 +218,11 @@ pub struct ResubmitInput {
     pub facts: Option<Value>,
     /// Up to 2000 characters.
     pub comment: Option<String>,
+    /// Corrected form answers (T-0147), validated against the request's own form version; omit to
+    /// keep the current ones.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    #[serde(default)]
+    pub answers: Option<Value>,
 }
 
 /// A request (summary).
@@ -226,6 +265,9 @@ pub struct ApprovalRequest {
     /// The assigned person's employee record; null when a role is assigned or he has none.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub assignee: Option<EmployeeRef>,
+    /// The form version the request was submitted with (T-0147); null when the type has no form.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub form_version: Option<i32>,
 }
 
 /// One history row.
@@ -270,6 +312,15 @@ pub struct RequestDetail {
     pub request: ApprovalRequest,
     pub steps: Vec<StepSpec>,
     pub history: Vec<HistoryEntry>,
+    /// The form version the request was submitted with; null when the type has no form.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub form_version: Option<i32>,
+    /// The form answers by field key (T-0147). Only for the requester, the deciders of this request
+    /// and holders of `approvals.request.read` covering the subject; null for anyone else.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>, required = true))]
+    pub answers: Option<Value>,
+    /// The field definitions of `form_version` (labels in both languages); empty without a form.
+    pub form_fields: Vec<FormField>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -289,18 +340,20 @@ pub struct HistoryPage {
 // --- submit ---------------------------------------------------------------------------------------
 
 /// Submit for yourself (`approvals.request.submit`) or for another person in your scope
-/// (`approvals.request.submit_on_behalf`). Selects the chain, snapshots its steps, activates step 1.
+/// (`approvals.request.submit_on_behalf`). Checks the audience, the submit limit and the answers of
+/// the published form (T-0147); selects the chain, snapshots its steps, activates step 1.
 pub async fn submit(
     engine: &Approvals,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    input: &SubmitInput,
+    input: impl Into<SubmitRequest>,
 ) -> Result<ApprovalRequest, AppError> {
+    let input = input.into();
     let mut tx = engine
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let mut created = submit_in(engine, &mut tx, caller, meta, input).await?;
+    let mut created = submit_core(engine, &mut tx, caller, meta, &input).await?;
     crate::names::fill(engine, &mut tx, std::slice::from_mut(&mut created), &mut []).await?;
     tx.commit().await?;
     Ok(created)
@@ -314,6 +367,16 @@ pub async fn submit_in(
     caller: &Caller<'_>,
     meta: &RequestMeta,
     input: &SubmitInput,
+) -> Result<ApprovalRequest, AppError> {
+    submit_core(engine, tx, caller, meta, &SubmitRequest::from(input)).await
+}
+
+async fn submit_core(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &SubmitRequest,
 ) -> Result<ApprovalRequest, AppError> {
     let me = caller.principal.membership_id;
     crate::require_module_access(tx, caller).await?;
@@ -340,22 +403,54 @@ pub async fn submit_in(
             .ok_or_else(|| AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")]))?
     };
     let request_type = submittable_type(tx, &input.request_type_code, on_behalf).await?;
-    let facts = facts_of(input.facts.as_ref())?;
+    let now = engine.now();
+    let today = saudi_date(now);
+    // Who may submit (T-0147): enforced here for self and on-behalf submits alike.
+    if !crate::audience::subject_admitted(engine, tx, &request_type.audience, subject_ref, today)
+        .await?
+    {
+        return Err(AppError {
+            code: kernel::ErrorCode::Forbidden,
+            message: "This request isn't available for this person.".to_owned(),
+            details: vec![field_error("request_type_code", "NOT_ELIGIBLE")],
+        });
+    }
+    if request_type.submit_limit.kind != crate::config::SubmitLimitKind::None {
+        crate::designer::lock_limit(tx, request_type.id, subject_ref).await?;
+        let (reached, next) =
+            crate::designer::limit_state(tx, &request_type, subject_ref, now).await?;
+        if reached {
+            let mut details = vec![field_error("request_type_code", "LIMIT_REACHED")];
+            if let Some(next) = next {
+                details.push(field_error("next_allowed_on", &next.to_string()));
+            }
+            return Err(AppError {
+                code: kernel::ErrorCode::Conflict,
+                message: "The submit limit of this request type is reached.".to_owned(),
+                details,
+            });
+        }
+    }
     let subject = engine.org.subject(tx, subject_ref).await?;
+    let (facts, form_version, answers) =
+        facts_and_answers(engine, tx, &request_type, input, subject.as_ref(), today).await?;
     let subject_membership = subject.as_ref().and_then(|subject| subject.membership_id);
     let (chain_id, chain_version, steps) =
         select(engine, tx, &request_type, subject_ref, &facts).await?;
     let parties = engine::parties(engine, tx, me, subject_ref, subject_membership).await?;
-    let first = steps.first().ok_or_else(AppError::internal)?;
-    let resolution = engine::resolve(engine, tx, &parties, first).await?;
-    let now = engine.now();
-    let due = engine::due_at(first, now);
+    let (step_no, resolution, skipped) =
+        engine::first_active(engine, tx, &parties, &steps, 1).await?;
+    let active = usize::try_from(step_no - 1)
+        .ok()
+        .and_then(|index| steps.get(index))
+        .ok_or_else(AppError::internal)?;
+    let due = engine::due_at(active, now);
     let (member, role) = engine::split(&resolution.assignee);
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
          subject_membership_id, entity_ref, facts, chain_id, chain_version, steps, current_step, \
-         assignee_membership_id, assignee_role_code, step_due_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12, $13) RETURNING id",
+         assignee_membership_id, assignee_role_code, step_due_at, form_version, answers) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $16, $11, $12, $13, $14, $15) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(request_type.id)
@@ -370,6 +465,9 @@ pub async fn submit_in(
     .bind(member)
     .bind(role)
     .bind(due)
+    .bind(form_version)
+    .bind(answers)
+    .bind(step_no)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert request"))?;
@@ -378,7 +476,8 @@ pub async fn submit_in(
         history(id, 1, Some(1), HistoryEvent::Submit, Some(me), None),
     )
     .await?;
-    engine::after_activation(tx, id, 1, 1, 1, &resolution, due).await?;
+    engine::record_skips(tx, id, 1, &skipped).await?;
+    engine::after_activation(tx, id, 1, step_no, 1, &resolution, due).await?;
     record(tx, caller, meta, REQUEST_SUBMITTED, id, json!({
         "request_type_code": request_type.code, "chain_id": chain_id, "chain_version": chain_version,
         "on_behalf": on_behalf,
@@ -396,9 +495,13 @@ async fn submittable_type(
     code: &str,
     on_behalf: bool,
 ) -> Result<RequestType, AppError> {
+    // A draft is invisible to submitters (T-0147 D1); a stopped type takes no new requests.
     let request_type = find_type_by_code(tx, code)
         .await?
-        .filter(|request_type| request_type.enabled)
+        .filter(|request_type| {
+            request_type.enabled
+                && request_type.lifecycle == crate::config::TypeLifecycle::Published
+        })
         .ok_or_else(|| AppError::validation(vec![field_error("request_type_code", "NOT_FOUND")]))?;
     let allowed = if on_behalf {
         request_type.submit_mode.allows_on_behalf()
@@ -554,7 +657,13 @@ pub async fn cancel(
     let request = engine::load(&mut tx, id, true)
         .await?
         .ok_or_else(AppError::not_found)?;
-    if request.requester != caller.principal.membership_id {
+    // The requester cancels his own request unless the type forbids it (T-0147: then only
+    // `approvals.request.cancel_any`).
+    let requester_may = request.requester == caller.principal.membership_id
+        && crate::config::find_type(&mut tx, request.request_type_id)
+            .await?
+            .is_none_or(|request_type| request_type.requester_can_cancel);
+    if !requester_may {
         let target = subject_target(engine, &mut tx, &request).await?;
         caller
             .require_for(&mut tx, REQUEST_CANCEL_ANY, &target)
@@ -634,14 +743,49 @@ pub async fn resubmit(
     if request.status != RequestStatus::Returned {
         return Err(conflict("Only a returned request can be resubmitted."));
     }
-    let facts = match &input.facts {
-        Some(facts) => facts_of(Some(facts))?,
-        None => request.facts.clone(),
-    };
     let request_type = crate::config::find_type(&mut tx, request.request_type_id)
         .await?
         .filter(|request_type| request_type.enabled)
         .ok_or_else(|| AppError::validation(vec![field_error("request_type_code", "NOT_FOUND")]))?;
+    // A form request's facts come from its answers (kept as submitted): no new facts (T-0147).
+    if request.form_version.is_some()
+        && request_type.module.is_none()
+        && given(input.facts.as_ref())
+    {
+        return Err(AppError::validation(vec![field_error(
+            "facts",
+            "NOT_ALLOWED",
+        )]));
+    }
+    let mut facts = match &input.facts {
+        Some(facts) if request.form_version.is_none() || given(Some(facts)) => {
+            facts_of(Some(facts))?
+        }
+        _ => request.facts.clone(),
+    };
+    let now = engine.now();
+    // Corrected answers (T-0147 G6): validated against the request's OWN form version.
+    let mut new_answers = None;
+    if given(input.answers.as_ref()) {
+        let version = request
+            .form_version
+            .ok_or_else(|| AppError::validation(vec![field_error("answers", "NOT_ALLOWED")]))?;
+        let fields = crate::designer::fields_of(&mut tx, request.request_type_id, version).await?;
+        let answers =
+            crate::form::validate_answers(&fields, input.answers.as_ref(), saudi_date(now))
+                .map_err(AppError::validation)?;
+        let subject = engine.org.subject(&mut tx, request.subject_ref).await?;
+        check_employee_answers(engine, &mut tx, &answers, subject.as_ref()).await?;
+        if request_type.module.is_none() {
+            facts = Facts::new();
+        } else {
+            // A built-in request keeps its module facts; the old answer facts are replaced.
+            facts.retain(|key, _| !crate::form::is_field_key(key));
+        }
+        facts.extend(answers.facts);
+        validate_facts(&facts)?;
+        new_answers = Some(Value::Object(answers.values));
+    }
     let (chain_id, chain_version, steps) =
         select(engine, &mut tx, &request_type, request.subject_ref, &facts).await?;
     let parties = engine::parties(
@@ -652,15 +796,19 @@ pub async fn resubmit(
         request.subject_membership,
     )
     .await?;
-    let first = steps.first().ok_or_else(AppError::internal)?;
-    let resolution: Resolution = engine::resolve(engine, &mut tx, &parties, first).await?;
-    let now = engine.now();
-    let due = engine::due_at(first, now);
+    let (step_no, resolution, skipped): (i32, Resolution, Vec<i32>) =
+        engine::first_active(engine, &mut tx, &parties, &steps, 1).await?;
+    let active = usize::try_from(step_no - 1)
+        .ok()
+        .and_then(|index| steps.get(index))
+        .ok_or_else(AppError::internal)?;
+    let due = engine::due_at(active, now);
     let (member, role) = engine::split(&resolution.assignee);
     let row = sqlx::query(
         "UPDATE approval_requests SET status = 'IN_APPROVAL', round = round + 1, facts = $3, chain_id = $4, \
-         chain_version = $5, steps = $6, current_step = 1, assignee_membership_id = $7, assignee_role_code = $8, \
-         activation = activation + 1, step_due_at = $9, submitted_at = $10, decided_at = NULL \
+         chain_version = $5, steps = $6, current_step = $11, assignee_membership_id = $7, assignee_role_code = $8, \
+         activation = activation + 1, step_due_at = $9, submitted_at = $10, decided_at = NULL, \
+         answers = COALESCE($12, answers) \
          WHERE tenant_id = $1 AND id = $2 RETURNING round, activation",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -673,6 +821,8 @@ pub async fn resubmit(
     .bind(role)
     .bind(due)
     .bind(now)
+    .bind(step_no)
+    .bind(new_answers)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("resubmit request"))?;
@@ -692,7 +842,8 @@ pub async fn resubmit(
         ),
     )
     .await?;
-    engine::after_activation(&mut tx, id, round, 1, activation, &resolution, due).await?;
+    engine::record_skips(&mut tx, id, round, &skipped).await?;
+    engine::after_activation(&mut tx, id, round, step_no, activation, &resolution, due).await?;
     record(
         &mut tx,
         caller,
@@ -730,16 +881,39 @@ pub async fn get(
         .await?
         .ok_or_else(AppError::not_found)?;
     let me = caller.principal.membership_id;
-    let involved = request.requester == me
-        || request.subject_membership == Some(me)
-        || acted_on(&mut tx, id, me).await?
+    let decider = acted_on(&mut tx, id, me).await?
         || authority(engine, &mut tx, &request, &caller.principal, engine.now())
             .await?
             .is_some();
+    let involved = request.requester == me || request.subject_membership == Some(me) || decider;
+    // Answers (T-0147): the requester, the deciders, and holders of `approvals.request.read` in
+    // reach — not the subject alone.
+    let mut sees_answers = request.requester == me || decider;
     if !involved {
         let target = subject_target(engine, &mut tx, &request).await?;
         caller.require_for(&mut tx, REQUEST_READ, &target).await?;
+        sees_answers = true;
+    } else if !sees_answers && request.form_version.is_some() {
+        let target = subject_target(engine, &mut tx, &request).await?;
+        sees_answers = caller
+            .access
+            .grants(&mut tx, &caller.principal, REQUEST_READ)
+            .await?
+            .covers(&caller.principal, &target);
     }
+    let (answers, form_fields) = match request.form_version {
+        Some(version) => {
+            let fields =
+                crate::designer::fields_of(&mut tx, request.request_type_id, version).await?;
+            let answers = if sees_answers {
+                answers_of(&mut tx, id).await?
+            } else {
+                None
+            };
+            (answers, fields)
+        }
+        None => (None, Vec::new()),
+    };
     let rows = sqlx::query(concat!(
         "SELECT ",
         history_columns!(),
@@ -762,9 +936,25 @@ pub async fn get(
     tx.commit().await?;
     Ok(RequestDetail {
         steps: request.steps.clone(),
+        form_version: request.form_version,
         request: view,
         history,
+        answers,
+        form_fields,
     })
+}
+
+/// The stored answers of one request. Only [`get`] reads them, after its visibility check.
+async fn answers_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Value>, AppError> {
+    sqlx::query_scalar::<_, Option<Value>>(
+        "SELECT answers FROM approval_requests WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read answers"))
+    .map(Option::flatten)
 }
 
 /// The caller's own requests, newest first.
@@ -1112,6 +1302,89 @@ async fn subject_target(
     Ok(Target::Subject(subject))
 }
 
+/// Present and not empty (`null` and `{}` count as absent).
+fn given(value: Option<&Value>) -> bool {
+    value.is_some_and(|value| {
+        !value.is_null() && value.as_object().is_none_or(|map| !map.is_empty())
+    })
+}
+
+/// The facts, the form version and the stored answers of a submit (T-0147). A type without a
+/// published form takes no answers. A company-defined type with a form takes no `facts`: its
+/// condition facts are the scalar answers (D8). A built-in module that submits without answers keeps
+/// exactly its old behaviour.
+async fn facts_and_answers(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request_type: &RequestType,
+    input: &SubmitRequest,
+    subject: Option<&Subject>,
+    today: chrono::NaiveDate,
+) -> Result<(Facts, Option<i32>, Option<Value>), AppError> {
+    let Some(version) = request_type.published_form_version else {
+        if given(input.answers.as_ref()) {
+            return Err(AppError::validation(vec![field_error(
+                "answers",
+                "NOT_ALLOWED",
+            )]));
+        }
+        return Ok((facts_of(input.facts.as_ref())?, None, None));
+    };
+    let custom = request_type.module.is_none();
+    if !custom && input.answers.is_none() {
+        return Ok((facts_of(input.facts.as_ref())?, None, None));
+    }
+    if custom && given(input.facts.as_ref()) {
+        return Err(AppError::validation(vec![field_error(
+            "facts",
+            "NOT_ALLOWED",
+        )]));
+    }
+    let fields = crate::designer::fields_of(tx, request_type.id, version).await?;
+    let answers = crate::form::validate_answers(&fields, input.answers.as_ref(), today)
+        .map_err(AppError::validation)?;
+    check_employee_answers(engine, tx, &answers, subject).await?;
+    let mut facts = if custom {
+        Facts::new()
+    } else {
+        facts_of(input.facts.as_ref())?
+    };
+    facts.extend(answers.facts);
+    validate_facts(&facts)?;
+    Ok((facts, Some(version), Some(Value::Object(answers.values))))
+}
+
+/// EMPLOYEE answers: an employee of this company, inside the field's scope.
+async fn check_employee_answers(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    answers: &crate::form::Answers,
+    subject: Option<&Subject>,
+) -> Result<(), AppError> {
+    let mut problems = Vec::new();
+    for (key, id, scope) in &answers.employees {
+        let target = engine.org.subject(tx, *id).await?;
+        let ok = match (target, scope) {
+            (None, _) => false,
+            (Some(_), EmployeeScope::Anyone) => true,
+            (Some(target), EmployeeScope::Team) => subject
+                .and_then(|subject| subject.membership_id)
+                .is_some_and(|member| target.managers.contains(&member)),
+            (Some(target), EmployeeScope::SameUnit) => subject
+                .and_then(|subject| subject.org_units.first())
+                .is_some_and(|unit| target.org_units.first() == Some(unit)),
+        };
+        if !ok {
+            problems.push(field_error(format!("answers.{key}"), "NOT_FOUND"));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
+
 fn facts_of(value: Option<&Value>) -> Result<Facts, AppError> {
     let facts = match value {
         None | Some(Value::Null) => Facts::new(),
@@ -1231,6 +1504,7 @@ pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
         requester: None,
         subject: None,
         assignee: None,
+        form_version: request.form_version,
     }
 }
 

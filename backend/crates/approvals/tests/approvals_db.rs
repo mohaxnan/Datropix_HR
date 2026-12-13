@@ -143,12 +143,13 @@ impl World {
             &hr,
             &RequestMeta::default(),
             &RequestTypeInput {
-                code: code.into(),
+                code: Some(code.into()),
                 name_ar: "طلب تجريبي".into(),
                 name_en: "Synthetic request".into(),
                 module: Some("leave".into()),
-                enabled: true,
-                submit_mode: SubmitMode::Both,
+                enabled: Some(true),
+                submit_mode: Some(SubmitMode::Both),
+                ..RequestTypeInput::default()
             },
         )
         .await
@@ -274,6 +275,7 @@ fn step(actor: StepActor, sla_days: u16, on_timeout: OnTimeout) -> StepSpec {
         manager_level: None,
         sla_days,
         on_timeout,
+        if_no_actor: None,
     }
 }
 
@@ -535,6 +537,7 @@ async fn returned_request_resubmits_into_a_new_round_and_keeps_history() {
     let input = ResubmitInput {
         facts: Some(json!({"days": 4})),
         comment: Some("fixed".into()),
+        answers: None,
     };
     let error = approvals::requests::resubmit(
         &w.engine(),
@@ -869,12 +872,13 @@ async fn history_per_actor_cancel_and_permissions() {
         &w.caller(w.employee),
         &RequestMeta::default(),
         &RequestTypeInput {
-            code: "x".into(),
+            code: Some("x".into()),
             name_ar: "س".into(),
             name_en: "x".into(),
             module: None,
-            enabled: true,
-            submit_mode: SubmitMode::OwnSelf,
+            enabled: Some(true),
+            submit_mode: Some(SubmitMode::OwnSelf),
+            ..RequestTypeInput::default()
         },
     )
     .await

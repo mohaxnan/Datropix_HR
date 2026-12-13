@@ -5,7 +5,6 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import {
-  CONDITION_OPS,
   type ChainErrors,
   type ChainValues,
   type ConditionOp,
@@ -23,7 +22,8 @@ import {
   validateChain,
 } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
-import { type Chain, ON_TIMEOUTS, STEP_ACTORS, type StepActor, type OnTimeout } from './approvalsTypes';
+import { type Chain, type FormField, ON_TIMEOUTS, STEP_ACTORS, type StepActor, type OnTimeout } from './approvalsTypes';
+import { ConditionFieldPicker, ConditionValueInput, allowedOps } from './designer/conditionInputs';
 import { CheckboxField, FormDialog } from './approvalsUi';
 import { MemberField, RoleField, useDirectory } from './pickers';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
@@ -35,12 +35,15 @@ export function ChainDialog({
   typeId,
   chain,
   existing,
+  formFields = [],
   onClose,
   onSaved,
 }: {
   typeId: string;
   chain: Chain | null;
   existing: readonly Chain[];
+  /** Saved form fields usable in conditions (the designer): picked by name instead of typing `request.f2`. */
+  formFields?: readonly FormField[];
   onClose: () => void;
   onSaved: (chain: Chain) => void;
 }) {
@@ -158,6 +161,7 @@ export function ChainDialog({
                 key={index}
                 n={index + 1}
                 row={row}
+                formFields={formFields}
                 errors={errors.conditionRows[index]}
                 onChange={(patch) => setRows(condition.rows.map((r, i) => (i === index ? { ...r, ...patch } : r)))}
                 onRemove={() => setRows(condition.rows.filter((_, i) => i !== index))}
@@ -225,28 +229,46 @@ export function ChainDialog({
 function ConditionRowEditor({
   n,
   row,
+  formFields,
   errors,
   onChange,
   onRemove,
 }: {
   n: number;
   row: ConditionRow;
+  formFields: readonly FormField[];
   errors?: { field?: string; value?: string };
   onChange: (patch: Partial<ConditionRow>) => void;
   onRemove: () => void;
 }) {
   const { t } = useApprovalsTranslation();
+  const known = formFields.find((field) => `request.${field.key}` === row.field) ?? null;
+  const ops = allowedOps(known);
   return (
     <fieldset className="flex flex-col gap-2 rounded-input border border-border p-3">
       <legend className="px-1 text-xs font-medium text-muted-foreground">{t('chains.conditionRow', { n })}</legend>
       <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-3">
-      <Field label={t('chains.conditionField')} hint={n === 1 ? t('chains.conditionFieldHint') : undefined} error={errors?.field ? t(errors.field) : undefined}>
-        {(control) => <Input {...control} name={`condition-field-${n}`} dir="ltr" autoComplete="off" value={row.field} onChange={(e) => onChange({ field: e.target.value })} />}
-      </Field>
+      {formFields.length > 0 ? (
+        <ConditionFieldPicker
+          n={n}
+          value={row.field}
+          formFields={formFields}
+          error={errors?.field ? t(errors.field) : undefined}
+          onChange={(field) => {
+            const next = formFields.find((candidate) => `request.${candidate.key}` === field) ?? null;
+            const nextOps = allowedOps(next);
+            onChange({ field, value: '', op: nextOps.includes(row.op) ? row.op : nextOps[0]! });
+          }}
+        />
+      ) : (
+        <Field label={t('chains.conditionField')} hint={n === 1 ? t('chains.conditionFieldHint') : undefined} error={errors?.field ? t(errors.field) : undefined}>
+          {(control) => <Input {...control} name={`condition-field-${n}`} dir="ltr" autoComplete="off" value={row.field} onChange={(e) => onChange({ field: e.target.value })} />}
+        </Field>
+      )}
       <Field label={t('chains.conditionOp')}>
         {(control) => (
           <Select {...control} name={`condition-op-${n}`} value={row.op} onChange={(e) => onChange({ op: e.target.value as ConditionOp })}>
-            {CONDITION_OPS.map((op) => (
+            {(ops.includes(row.op) ? ops : [row.op, ...ops]).map((op) => (
               <option key={op} value={op}>
                 {t(`chains.op.${op}`)}
               </option>
@@ -255,9 +277,13 @@ function ConditionRowEditor({
         )}
       </Field>
       {opTakesValue(row.op) ? (
-        <Field label={t('chains.conditionValue')} hint={n === 1 ? t('chains.conditionValueHint') : undefined} error={errors?.value ? t(errors.value) : undefined}>
-          {(control) => <Input {...control} name={`condition-value-${n}`} autoComplete="off" value={row.value} onChange={(e) => onChange({ value: e.target.value })} />}
-        </Field>
+        known ? (
+          <ConditionValueInput n={n} field={known} op={row.op} value={row.value} error={errors?.value ? t(errors.value) : undefined} onChange={(value) => onChange({ value })} />
+        ) : (
+          <Field label={t('chains.conditionValue')} hint={n === 1 ? t('chains.conditionValueHint') : undefined} error={errors?.value ? t(errors.value) : undefined}>
+            {(control) => <Input {...control} name={`condition-value-${n}`} autoComplete="off" value={row.value} onChange={(e) => onChange({ value: e.target.value })} />}
+          </Field>
+        )
       ) : null}
       </div>
       <Button type="button" variant="ghost" size="sm" className="self-end" aria-label={t('chains.removeCondition', { n })} onClick={onRemove}>

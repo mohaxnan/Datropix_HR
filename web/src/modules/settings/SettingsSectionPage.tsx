@@ -1,13 +1,14 @@
 import { HistoryIcon } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useLocationSearch } from '@/app/router';
-import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { SettingControl, formatSettingValue } from './SettingControl';
 import { SettingsHistory } from './SettingsHistory';
@@ -38,6 +39,7 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
   const dates = useDateFormatters();
   const changerName = useChangerName();
   const permissionLabel = usePermissionLabel();
+  const permissions = usePermissions();
   const search = useLocationSearch();
   const focusKey = useMemo(() => new URLSearchParams(search).get('focus'), [search]);
   const { state, reload, setData } = useApiLoad(() => client.GET('/v1/tenancy/settings'), [client]);
@@ -74,9 +76,12 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
     if (!ready || !focusKey) return;
     const box = document.querySelector<HTMLElement>(`[data-setting="${CSS.escape(focusKey)}"]`);
     if (!box) return;
-    const control = box.querySelector<HTMLElement>('input, select, textarea, button');
+    // A read-only setting has no control: focus its box (tabIndex -1) so the arrival is announced.
+    const control = box.querySelector<HTMLElement>(
+      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+    );
     box.scrollIntoView({ block: 'center' });
-    control?.focus({ preventScroll: true });
+    (control ?? box).focus({ preventScroll: true });
     setHighlight(focusKey);
     const timer = window.setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
     return () => window.clearTimeout(timer);
@@ -102,6 +107,23 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
       <>
         <SectionHeader def={def} />
         <ApiFailureState failure={state.failure} onRetry={reload} />
+      </>
+    );
+  }
+
+  // No key listed and no right that reads this section's groups (the server rule: settings read, settings
+  // update, or the section's change right) → a deep link the caller may not open: the denied pattern,
+  // nothing about the section shown (spec 08 §1, D1). A readable section without keys (PAYROLL today)
+  // still explains itself below.
+  const mayReadKeys =
+    permissions.can(PERMISSION.settingsRead) ||
+    permissions.can(PERMISSION.settingsUpdate) ||
+    (def.changeCode !== null && permissions.can(def.changeCode));
+  if (settings.length === 0 && !mayReadKeys) {
+    return (
+      <>
+        <SectionHeader def={def} />
+        <DeniedState />
       </>
     );
   }
@@ -174,66 +196,65 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
         <InlineMessage className="mb-6">{t('settings.readonly_by', { permission: permissionLabel(def.changeCode) })}</InlineMessage>
       ) : null}
 
-      {settings.length === 0 ? (
-        <InlineMessage className="mb-6">{t('settings.no_keys')}</InlineMessage>
-      ) : (
-        <form
-          noValidate
-          aria-labelledby="settings-section-title"
-          aria-busy={saving}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (pending.length > 0) setReviewing(true);
-          }}
-          className="flex flex-col gap-6"
-        >
-          <h2 id="settings-section-title" className="sr-only">
-            {t(`hub.section.${def.section}`)}
-          </h2>
-          <div role="status" aria-live="polite">
-            {saved ? <InlineMessage tone="success">{t('settings.saved')}</InlineMessage> : null}
-          </div>
-          {groups.map((group) => (
-            <Fragment key={group}>
-              {groups.length > 1 ? <h3 className="text-lg font-semibold">{t(`settings.group.${group}`)}</h3> : null}
-              {settings
-                .filter((s) => s.group === group)
-                .map((setting) => (
-                  <SettingControl
-                    key={setting.key}
-                    setting={setting}
-                    value={shownValue(setting, drafts)}
-                    isDefault={shownIsDefault(setting, drafts)}
-                    weekStart={weekStart}
-                    readOnly={!setting.can_change || saving}
-                    errorCode={errors[setting.key]}
-                    onChange={(value) => setDraft(setting.key, value)}
-                    onRestoreDefault={() => setDraft(setting.key, null)}
-                    details={details(setting)}
-                    highlighted={highlight === setting.key}
-                  />
-                ))}
-            </Fragment>
-          ))}
-          {failure ? <SaveFailureMessage failure={failure} /> : null}
-          {!readOnly && pending.length > 0 ? (
-            <div
-              data-sticky-actions
-              className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-border bg-background py-4"
-            >
-              <p className="text-sm text-muted-foreground">{t('settings.unsaved')}</p>
-              <div className="ms-auto flex flex-wrap gap-2">
-                <Button type="submit" disabled={saving}>
-                  {saving ? t('common.saving') : t('settings.save')}
-                </Button>
-                <Button type="button" variant="outline" onClick={discard} disabled={saving}>
-                  {t('settings.discard')}
-                </Button>
-              </div>
+      {settings.length === 0 ? <InlineMessage className="mb-6">{t('settings.no_keys')}</InlineMessage> : null}
+      <form
+        hidden={settings.length === 0}
+        noValidate
+        aria-labelledby="settings-section-title"
+        aria-busy={saving}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (pending.length > 0) setReviewing(true);
+        }}
+        className="flex flex-col gap-6"
+      >
+        <h2 id="settings-section-title" className="sr-only">
+          {t(`hub.section.${def.section}`)}
+        </h2>
+        <div role="status" aria-live="polite">
+          {saved ? <InlineMessage tone="success">{t('settings.saved')}</InlineMessage> : null}
+        </div>
+        {groups.map((group) => (
+          <Fragment key={group}>
+            {groups.length > 1 ? <h3 className="text-lg font-semibold">{t(`settings.group.${group}`)}</h3> : null}
+            {settings
+              .filter((s) => s.group === group)
+              .map((setting) => (
+                <SettingControl
+                  key={setting.key}
+                  setting={setting}
+                  value={shownValue(setting, drafts)}
+                  isDefault={shownIsDefault(setting, drafts)}
+                  weekStart={weekStart}
+                  readOnly={!setting.can_change}
+                  busy={saving}
+                  errorCode={errors[setting.key]}
+                  onChange={(value) => setDraft(setting.key, value)}
+                  onRestoreDefault={() => setDraft(setting.key, null)}
+                  details={details(setting)}
+                  highlighted={highlight === setting.key}
+                />
+              ))}
+          </Fragment>
+        ))}
+        {failure ? <SaveFailureMessage failure={failure} /> : null}
+        {!readOnly && pending.length > 0 ? (
+          <div
+            data-sticky-actions
+            className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-border bg-background py-4"
+          >
+            <p className="text-sm text-muted-foreground">{t('settings.unsaved')}</p>
+            <div className="ms-auto flex flex-wrap gap-2">
+              <Button type="submit" disabled={saving}>
+                {saving ? t('common.saving') : t('settings.save')}
+              </Button>
+              <Button type="button" variant="outline" onClick={discard} disabled={saving}>
+                {t('settings.discard')}
+              </Button>
             </div>
-          ) : null}
-        </form>
-      )}
+          </div>
+        ) : null}
+      </form>
 
       <SectionLinks def={def} />
 

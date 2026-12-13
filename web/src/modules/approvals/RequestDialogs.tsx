@@ -1,10 +1,9 @@
 import { PlusIcon, Trash2Icon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Field, Input, InlineMessage, Select } from '@/components/ui/field';
+import { Field, Input, InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
 import {
   COMMENT_MAX,
   type FactRow,
@@ -12,14 +11,11 @@ import {
   MAX_FACTS,
   commentError,
   factsToRows,
-  isUuid,
   rowsToFacts,
-  serverFieldErrors,
 } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
-import { type ApprovalRequest, type Decision, type RequestType, asApiObject } from './approvalsTypes';
-import { CheckboxField, FormDialog, usePick } from './approvalsUi';
-import { MemberField, useDirectory } from './pickers';
+import { type ApprovalRequest, type Decision, asApiObject } from './approvalsTypes';
+import { FormDialog } from './approvalsUi';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 function CommentField({
@@ -105,105 +101,6 @@ function FactsEditor({
         </Button>
       ) : null}
     </fieldset>
-  );
-}
-
-/** New request: a type the user may submit, optional subject (on behalf), and facts. */
-export function SubmitDialog({
-  types,
-  onClose,
-  onSubmitted,
-}: {
-  types: readonly RequestType[];
-  onClose: () => void;
-  onSubmitted: (request: ApprovalRequest) => void;
-}) {
-  const { t } = useApprovalsTranslation();
-  const client = useApiClient();
-  const pick = usePick();
-  const permissions = usePermissions();
-  const mayOnBehalf = permissions.can(PERMISSION.approvalsSubmitOnBehalf);
-  const [typeCode, setTypeCode] = useState(types.length === 1 ? types[0]!.code : '');
-  const [onBehalf, setOnBehalf] = useState(false);
-  const [subject, setSubject] = useState('');
-  const [rows, setRows] = useState<FactRow[]>([]);
-  const [errors, setErrors] = useState<{ type?: string; subject?: string; facts: FactRowErrors }>({ facts: [] });
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const type = types.find((candidate) => candidate.code === typeCode);
-  const canOnBehalf = mayOnBehalf && !!type && type.submit_mode !== 'SELF';
-  const selfOnly = !!type && type.submit_mode === 'ON_BEHALF';
-  const behalf = selfOnly || (canOnBehalf && onBehalf);
-
-  async function submit(): Promise<boolean> {
-    setFailure(null);
-    const facts = rowsToFacts(rows);
-    const found = {
-      type: typeCode ? undefined : 'approvals:form.required',
-      subject: behalf && !subject.trim() ? 'approvals:form.required' : behalf && !isUuid(subject) ? 'approvals:picker.uuidInvalid' : undefined,
-      facts: facts.errors,
-    };
-    setErrors(found);
-    if (found.type || found.subject || facts.hasErrors) return true;
-    setSaving(true);
-    const outcome = await callApi(() =>
-      approvalsApi.submitRequest(client, {
-        request_type_code: typeCode,
-        subject_ref: behalf ? subject.trim().toLowerCase() : null,
-        facts: Object.keys(facts.facts).length > 0 ? asApiObject(facts.facts) : null,
-      }),
-    );
-    setSaving(false);
-    if (outcome.ok) {
-      onSubmitted(outcome.data);
-      return false;
-    }
-    const server = serverFieldErrors(outcome.failure.details, ['request_type_code', 'subject_ref'] as const);
-    setErrors({ type: server.request_type_code, subject: server.subject_ref, facts: [] });
-    setFailure(outcome.failure);
-    return !!(server.request_type_code || server.subject_ref);
-  }
-
-  return (
-    <FormDialog
-      title={t('submit.title')}
-      description={t('submit.description')}
-      saving={saving}
-      failure={failure}
-      hasErrors={!!errors.type || !!errors.subject || errors.facts.some((e) => e.name || e.value)}
-      onClose={onClose}
-      onSubmit={submit}
-      submitLabel={t('submit.submit')}
-    >
-      <Field label={t('submit.type')} required error={errors.type ? t(errors.type) : undefined}>
-        {(control) => (
-          <Select {...control} name="request_type_code" value={typeCode} onChange={(e) => setTypeCode(e.target.value)}>
-            <option value="">{t('submit.chooseType')}</option>
-            {types.map((option) => (
-              <option key={option.id} value={option.code}>
-                {pick(option.name_ar, option.name_en)}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      {canOnBehalf && !selfOnly ? (
-        <CheckboxField name="on_behalf" label={t('submit.onBehalf')} checked={onBehalf} onChange={setOnBehalf} />
-      ) : null}
-      {behalf ? (
-        <SubjectField value={subject} onChange={setSubject} error={errors.subject ? t(errors.subject) : undefined} />
-      ) : null}
-      <FactsEditor rows={rows} errors={errors.facts} onChange={setRows} />
-    </FormDialog>
-  );
-}
-
-/** The subject picker: mounted only when submitting on behalf, so most users never load the user list. */
-function SubjectField({ value, onChange, error }: { value: string; onChange: (value: string) => void; error?: string }) {
-  const { t } = useApprovalsTranslation();
-  const { members } = useDirectory();
-  return (
-    <MemberField name="subject_ref" label={t('submit.subject')} value={value} onChange={onChange} members={members} required error={error} />
   );
 }
 
@@ -355,10 +252,13 @@ export function CancelDialog({
 /** A RETURNED request back into approval: new facts (prefilled) and a note. */
 export function ResubmitDialog({
   request,
+  withFacts = true,
   onClose,
   onResubmitted,
 }: {
   request: ApprovalRequest;
+  /** False for a request with a form (T-0147): its facts come from the answers, which a resubmit can't change yet. */
+  withFacts?: boolean;
   onClose: () => void;
   onResubmitted: (request: ApprovalRequest) => void;
 }) {
@@ -378,7 +278,10 @@ export function ResubmitDialog({
     if (found.comment || facts.hasErrors) return true;
     setSaving(true);
     const outcome = await callApi(() =>
-      approvalsApi.resubmitRequest(client, request.id, { comment: comment.trim() || null, facts: asApiObject(facts.facts) }),
+      approvalsApi.resubmitRequest(client, request.id, {
+        comment: comment.trim() || null,
+        ...(withFacts ? { facts: asApiObject(facts.facts) } : {}),
+      }),
     );
     setSaving(false);
     if (outcome.ok) {
@@ -400,7 +303,7 @@ export function ResubmitDialog({
       onSubmit={submit}
       submitLabel={t('submit.submit')}
     >
-      <FactsEditor rows={rows} errors={errors.facts} onChange={setRows} />
+      {withFacts ? <FactsEditor rows={rows} errors={errors.facts} onChange={setRows} /> : null}
       <CommentField
         label={t('decide.commentOptional')}
         value={comment}

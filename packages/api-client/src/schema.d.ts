@@ -458,9 +458,58 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["getRequestType"];
         put: operations["updateRequestType"];
         post?: never;
+        /** @description Deletes a company-defined type that was never published, with its draft form and chains (T-0147). Audited. */
+        delete: operations["deleteRequestType"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/after-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateRequestAfterApproval"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/audience": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateRequestAudience"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/audience/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewRequestAudience"];
         delete?: never;
         options?: never;
         head?: never;
@@ -477,6 +526,70 @@ export interface paths {
         get: operations["listApprovalChains"];
         put?: never;
         post: operations["createApprovalChain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRequestForm"];
+        put: operations["updateRequestForm"];
+        post?: never;
+        delete: operations["discardRequestFormDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["publishRequestType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/publish/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["checkRequestTypePublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/available": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAvailableRequestTypes"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -557,6 +670,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["resubmitRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dryRunRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3217,6 +3346,17 @@ export interface components {
          * @enum {string}
          */
         ActorKind: "USER" | "SYSTEM" | "PLATFORM";
+        /** @description Who is told after the final decision (the requester always is). In-app notices carry the type and the request only, never answers. */
+        AfterApproval: {
+            /** @description The subject's direct manager. */
+            notify_manager_on_approve?: boolean;
+            /** @description Up to 20 specific people (memberships), told on approval. */
+            notify_membership_ids?: string[];
+            /** @description Up to 10 role codes; their members company-wide are told on approval. */
+            notify_role_codes?: string[];
+            notify_subject_on_approve?: boolean;
+            notify_subject_on_reject?: boolean;
+        };
         Alert: {
             created_at: components["schemas"]["Timestamp"];
             /**
@@ -3303,6 +3443,11 @@ export interface components {
             /** Format: uuid */
             entity_ref: string | null;
             facts: Record<string, never>;
+            /**
+             * Format: int32
+             * @description The form version the request was submitted with (T-0147); null when the type has no form.
+             */
+            form_version: number | null;
             /** Format: uuid */
             id: string;
             request_type_code: string;
@@ -3585,6 +3730,33 @@ export interface components {
             /** Format: int64 */
             worked_minutes: number;
         };
+        /**
+         * @description Who may submit (D5): every non-empty rule must hold (AND), then `include` adds and `exclude` removes people.
+         *     All empty = every active employee. Ids and codes only.
+         */
+        Audience: {
+            /** @description Employees never allowed (≤ 200). */
+            exclude?: string[];
+            /** @description Employees always allowed, even when the rules exclude them (≤ 200). */
+            include?: string[];
+            /** @description The employee's legal entity is one of these (≤ 50). */
+            legal_entity_ids?: string[];
+            /**
+             * Format: int32
+             * @description At least this many full months since the hire date (1–600).
+             */
+            min_service_months?: number | null;
+            /** @description The employee's org unit is one of these or below them (≤ 50). */
+            org_unit_ids?: string[];
+            /** @description The employee's user holds one of these roles (≤ 20). */
+            role_codes?: string[];
+        };
+        AudiencePreview: {
+            /** Format: int64 */
+            count: number;
+            /** @description Up to 20 employee ids. */
+            sample: string[];
+        };
         AuditEventPage: {
             items: components["schemas"]["AuditEventView"][];
             page: components["schemas"]["PageInfo"];
@@ -3638,6 +3810,32 @@ export interface components {
         };
         /** @enum {string} */
         AuthResultKind: "SIGNED_IN" | "REDIRECT";
+        /** @description A request type the caller (or the subject) may submit now, with its published form. */
+        AvailableType: {
+            category: components["schemas"]["RequestCategory"];
+            code: string;
+            description_ar: string | null;
+            description_en: string | null;
+            /** @description The published fields (for a built-in type: its extra fields only). */
+            fields: components["schemas"]["FormField"][];
+            /** Format: int32 */
+            form_version: number | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The submit limit refuses a new request now. */
+            limit_reached: boolean;
+            /** @description Built-in types are submitted through their module's screen. */
+            module: string | null;
+            name_ar: string;
+            name_en: string;
+            /** @description When the limit is "once every N days": the first day a new request is allowed. */
+            next_allowed_on: components["schemas"]["CivilDate"] | null;
+            submit_mode: components["schemas"]["SubmitMode"];
+        };
+        AvailableTypePage: {
+            items: components["schemas"]["AvailableType"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /**
          * @description How the award applies to a termination type.
          * @enum {string}
@@ -3751,6 +3949,8 @@ export interface components {
             items: components["schemas"]["Chain"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @enum {string} */
+        ChoiceDisplay: "LIST" | "RADIO";
         /**
          * Format: date
          * @description Gregorian calendar date, YYYY-MM-DD, no time or zone.
@@ -4112,6 +4312,43 @@ export interface components {
             count: number;
             document_type: components["schemas"]["DocumentType"];
         };
+        DryRun: {
+            /** @description What a submit with these answers would refuse (`answers.{key}`). */
+            answer_errors: components["schemas"]["FieldError"][];
+            /** Format: uuid */
+            chain_id: string | null;
+            chain_name: string | null;
+            /** @description The audience allows the subject. */
+            eligible: boolean;
+            limit_reached: boolean;
+            next_allowed_on: components["schemas"]["CivilDate"] | null;
+            /** @description Who would decide each step if every step became active now. */
+            steps: components["schemas"]["DryRunStep"][];
+        };
+        DryRunInput: {
+            answers?: Record<string, never> | null;
+            /** Format: uuid */
+            request_type_id: string;
+            /**
+             * Format: uuid
+             * @description Omit for yourself; anyone else needs `approvals.request.submit_on_behalf` (or `approvals.type.manage`).
+             */
+            subject_employee_id?: string | null;
+            /** @description Test the unpublished draft form (designer test tab; needs `approvals.type.manage`). */
+            use_draft?: boolean;
+        };
+        DryRunStep: {
+            actor: components["schemas"]["StepActor"];
+            assignee: null | components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            assignee_membership_id: string | null;
+            assignee_role_code: string | null;
+            /** @description `no_actor` (missing manager, inactive person …) or `self_actor`: the step goes to HR admin. */
+            fallback_reason: string | null;
+            /** Format: int32 */
+            manager_level: number | null;
+            role_code: string | null;
+        };
         /** @description The outcome of an early settlement. */
         EarlySettlement: {
             /** @description Installments a calculated payroll run already holds: they are deducted by that run. */
@@ -4306,6 +4543,11 @@ export interface components {
         };
         /** @enum {string} */
         EmployeeRuleReason: "SENIOR" | "FIELD" | "ARRANGEMENT" | "OTHER";
+        /**
+         * @description Which employees an EMPLOYEE field accepts.
+         * @enum {string}
+         */
+        EmployeeScope: "ANYONE" | "TEAM" | "SAME_UNIT";
         /** @enum {string} */
         EmployeeStatus: "ACTIVE" | "INACTIVE";
         /** @description An employee as listed (no identity numbers, no IBAN), with display names of unit and position. */
@@ -4541,11 +4783,105 @@ export interface components {
             code: string;
             field: string;
         };
+        FieldOption: {
+            /** @description Stable code (`o1`, `o2` …) generated by the server for a new option; never reused. */
+            code?: string | null;
+            /** @description 1–100 characters. */
+            label_ar: string;
+            /** @description 1–100 characters. */
+            label_en: string;
+        };
+        /**
+         * @description NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`.
+         * @enum {string}
+         */
+        FieldType: "SHORT_TEXT" | "LONG_TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "DATE_RANGE" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "YES_NO" | "EMPLOYEE";
         /**
          * @description DEFAULT = no stored value (the default in code) · PLAN = from the subscription plan · TENANT = company override.
          * @enum {string}
          */
         FlagSource: "DEFAULT" | "PLAN" | "TENANT";
+        FormChange: {
+            field_key: string;
+            kind: components["schemas"]["FormChangeKind"];
+        };
+        /** @enum {string} */
+        FormChangeKind: "ADDED" | "CHANGED" | "REMOVED";
+        /**
+         * @description One form field. Answers: SHORT_TEXT / LONG_TEXT a string; NUMBER an integer in units of 10^-decimals;
+         *     AMOUNT an integer in halalas; DATE `YYYY-MM-DD`; DATE_RANGE `{from, to}`; SINGLE_CHOICE an option code;
+         *     MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id.
+         */
+        FormField: {
+            /**
+             * Format: int32
+             * @description NUMBER only, 0–2.
+             */
+            decimals?: number | null;
+            /** @description YES_NO only: the preset value. */
+            default_yes?: boolean | null;
+            /** @description SINGLE_CHOICE only (default LIST). */
+            display?: null | components["schemas"]["ChoiceDisplay"];
+            /** @description EMPLOYEE only (default ANYONE). */
+            employee_scope?: null | components["schemas"]["EmployeeScope"];
+            field_type: components["schemas"]["FieldType"];
+            /** @description Up to 200 characters. */
+            help_ar?: string | null;
+            /** @description Up to 200 characters. */
+            help_en?: string | null;
+            /** @description `f1`, `f2` … generated by the server for a new field (send null); never reused. */
+            key?: string | null;
+            /** @description 1–100 characters. */
+            label_ar: string;
+            /** @description 1–100 characters. */
+            label_en: string;
+            /**
+             * Format: int64
+             * @description NUMBER / AMOUNT upper bound.
+             */
+            max?: number | null;
+            /**
+             * Format: int32
+             * @description DATE_RANGE only: longest period in days (1–366).
+             */
+            max_days?: number | null;
+            /**
+             * Format: int32
+             * @description DATE only: latest allowed date relative to the submit day.
+             */
+            max_days_from_today?: number | null;
+            /**
+             * Format: int32
+             * @description SHORT_TEXT 1–200 (default 100), LONG_TEXT 1–2000 (default 1000).
+             */
+            max_length?: number | null;
+            /**
+             * Format: int32
+             * @description MULTI_CHOICE only.
+             */
+            max_picks?: number | null;
+            /**
+             * Format: int64
+             * @description NUMBER / AMOUNT lower bound (same units as the answer).
+             */
+            min?: number | null;
+            /**
+             * Format: int32
+             * @description DATE only: earliest allowed date relative to the submit day (0 = not before today).
+             */
+            min_days_from_today?: number | null;
+            /**
+             * Format: int32
+             * @description MULTI_CHOICE only.
+             */
+            min_picks?: number | null;
+            /** @description SINGLE_CHOICE / MULTI_CHOICE: 2–30 options. */
+            options?: components["schemas"]["FieldOption"][];
+            required?: boolean;
+            show_if?: null | components["schemas"]["ShowIf"];
+        };
+        /** @enum {string} */
+        FormStatus: "DRAFT" | "PUBLISHED";
         /** @enum {string} */
         Gender: "MALE" | "FEMALE";
         /** @description One rate version. */
@@ -4792,6 +5128,11 @@ export interface components {
         IdentityDocumentList: {
             items: components["schemas"]["IdentityDocument"][];
         };
+        /**
+         * @description What happens when a step has no approver (T-0147).
+         * @enum {string}
+         */
+        IfNoActor: "ESCALATE" | "SKIP";
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
         /**
@@ -5685,7 +6026,7 @@ export interface components {
          * @description What happens when a step stays undecided for `sla_days`.
          * @enum {string}
          */
-        OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE";
+        OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE" | "AUTO_APPROVE";
         /** @enum {string} */
         OpenMode: "DAILY" | "WEEKLY";
         /** @description An org unit. */
@@ -6172,6 +6513,30 @@ export interface components {
              */
             people: number | null;
         };
+        PublishCheck: {
+            changes: components["schemas"]["FormChange"][];
+            /** @description Blocking: NO_FIELDS, NO_FALLBACK, CONDITION_FIELD_MISSING, AUDIENCE_EMPTY, NOTHING_TO_PUBLISH. */
+            errors: components["schemas"]["PublishIssue"][];
+            /**
+             * Format: int32
+             * @description The version a publish would create; send it as `expected_draft_version`.
+             */
+            next_version: number;
+            /** @description FALLBACK_ONLY, INACTIVE_PERSON, FIELD_REMOVED. */
+            warnings: components["schemas"]["PublishIssue"][];
+        };
+        PublishInput: {
+            /**
+             * Format: int32
+             * @description `next_version` of the check the admin reviewed; another value → 409.
+             */
+            expected_draft_version: number;
+        };
+        PublishIssue: {
+            code: string;
+            /** @description e.g. `fields[2].options`, `chains[<id>].condition`, `audience`. */
+            path: string;
+        };
         /** @enum {string} */
         PunchDirection: "IN" | "OUT";
         /** @description The biometric export file as text (see the import operation for the format). */
@@ -6265,11 +6630,43 @@ export interface components {
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
         };
+        /**
+         * @description Groups the employee's picker.
+         * @enum {string}
+         */
+        RequestCategory: "PEOPLE" | "TIME" | "FINANCE" | "SERVICES" | "OTHER";
         /** @description A request with its steps snapshot and full history (oldest first). */
         RequestDetail: {
+            /**
+             * @description The form answers by field key (T-0147). Only for the requester, the deciders of this request and holders
+             *     of `approvals.request.read` covering the subject; null for anyone else and when there are none.
+             */
+            answers: Record<string, never> | null;
+            /** @description The field definitions of `form_version` (labels in both languages); empty without a form. */
+            form_fields: components["schemas"]["FormField"][];
+            /**
+             * Format: int32
+             * @description The form version the request was submitted with; null when the type has no form.
+             */
+            form_version: number | null;
             history: components["schemas"]["HistoryEntry"][];
             request: components["schemas"]["ApprovalRequest"];
             steps: components["schemas"]["StepSpec"][];
+        };
+        RequestForm: {
+            fields: components["schemas"]["FormField"][];
+            published_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            request_type_id: string;
+            status: components["schemas"]["FormStatus"];
+            /** @description Null for a draft that is not stored yet. */
+            updated_at: components["schemas"]["Timestamp"] | null;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description The draft fields (full replace), at most 30. */
+        RequestFormInput: {
+            fields: components["schemas"]["FormField"][];
         };
         RequestPage: {
             items: components["schemas"]["ApprovalRequest"][];
@@ -6277,30 +6674,83 @@ export interface components {
         };
         /** @enum {string} */
         RequestStatus: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+        /**
+         * @description Starter templates (spec 10 §8.4).
+         * @enum {string}
+         */
+        RequestTemplate: "GENERAL_HR" | "EXPENSE_CLAIM" | "SHIFT_CHANGE" | "TRAINING";
         RequestType: {
+            after_approval: components["schemas"]["AfterApproval"];
+            audience: components["schemas"]["Audience"];
+            category: components["schemas"]["RequestCategory"];
+            /**
+             * Format: int32
+             * @description Active chains.
+             */
+            chains_count: number;
             code: string;
             created_at: components["schemas"]["Timestamp"];
+            description_ar: string | null;
+            description_en: string | null;
+            /** @description false = stopped: no new submissions; open requests continue. */
             enabled: boolean;
+            /**
+             * Format: int32
+             * @description Fields of the published form (0 without one).
+             */
+            fields_count: number;
+            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). */
+            has_draft_form: boolean;
             /** Format: uuid */
             id: string;
+            lifecycle: components["schemas"]["TypeLifecycle"];
             module: string | null;
             name_ar: string;
             name_en: string;
+            /** @description No blocking publish-check error (the list's ⚠ when false). */
+            publishable: boolean;
+            /**
+             * Format: int32
+             * @description The form version employees fill; null = never published (or a type without a form).
+             */
+            published_form_version: number | null;
+            reference_prefix: string | null;
+            requester_can_cancel: boolean;
+            submit_limit: components["schemas"]["SubmitLimit"];
             submit_mode: components["schemas"]["SubmitMode"];
             updated_at: components["schemas"]["Timestamp"];
         };
-        /** @description A new request type. */
+        /**
+         * @description A new request type. Without `code` (the designer): the server generates `c_` + 8 characters and the type
+         *     starts as a DRAFT with a fallback chain (HR admin); `template` or `copy_from_id` fill it.
+         *     With `code` (integrations): created PUBLISHED without a form, as before.
+         */
         RequestTypeInput: {
-            /** @description `^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes. */
-            code: string;
-            enabled: boolean;
+            /** @description Default PEOPLE (or the template's). */
+            category?: null | components["schemas"]["RequestCategory"];
+            /** @description `^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes. Omit in the designer. */
+            code?: string | null;
+            /**
+             * Format: uuid
+             * @description Copy settings, chains and the latest form of this type (designer only).
+             */
+            copy_from_id?: string | null;
+            /** @description Shown above the form; up to 300 characters. */
+            description_ar?: string | null;
+            /** @description Shown above the form; up to 300 characters. */
+            description_en?: string | null;
+            /** @description Default true. */
+            enabled?: boolean | null;
             /** @description Owning module of a built-in type (`leave`, `loans` …); omit for a company-defined type. */
             module?: string | null;
-            /** @description 1–200 characters. */
+            /** @description 1–200 characters, unique in the company. */
             name_ar: string;
-            /** @description 1–200 characters. */
+            /** @description 1–200 characters, unique in the company. */
             name_en: string;
-            submit_mode: components["schemas"]["SubmitMode"];
+            /** @description Default BOTH. */
+            submit_mode?: null | components["schemas"]["SubmitMode"];
+            /** @description Start from a starter template (designer only). */
+            template?: null | components["schemas"]["RequestTemplate"];
         };
         /** @description Every request type of the company (a bounded configuration list: always one page). */
         RequestTypePage: {
@@ -6309,9 +6759,21 @@ export interface components {
         };
         /** @description The editable fields of a request type (full replace). */
         RequestTypeUpdate: {
+            /** @description Omit to keep. */
+            category?: null | components["schemas"]["RequestCategory"];
+            /** @description Omit to keep; empty clears it. */
+            description_ar?: string | null;
+            /** @description Omit to keep; empty clears it. */
+            description_en?: string | null;
             enabled: boolean;
             name_ar: string;
             name_en: string;
+            /** @description 2–6 Latin capitals; omit to keep, empty clears it. */
+            reference_prefix?: string | null;
+            /** @description Omit to keep. */
+            requester_can_cancel?: boolean | null;
+            /** @description Omit to keep. */
+            submit_limit?: null | components["schemas"]["SubmitLimit"];
             submit_mode: components["schemas"]["SubmitMode"];
         };
         /**
@@ -6337,6 +6799,8 @@ export interface components {
             expected_version: number;
         };
         ResubmitInput: {
+            /** @description Corrected form answers (T-0147), validated against the request's own form version; omit to keep. */
+            answers?: Record<string, never> | null;
             /** @description Up to 2000 characters. */
             comment?: string | null;
             /** @description New facts; omit to keep the current ones. */
@@ -7029,6 +7493,12 @@ export interface components {
         ShiftList: {
             items: components["schemas"]["Shift"][];
         };
+        /** @description Show the field only when an earlier SINGLE_CHOICE field has this option, or an earlier YES_NO field this value. */
+        ShowIf: {
+            field_key: string;
+            option_code?: string | null;
+            yes?: boolean | null;
+        };
         /**
          * @description Why an employee is left out of the file.
          * @enum {string}
@@ -7047,6 +7517,8 @@ export interface components {
         /** @description One step of a chain (stored as JSON in the chain and copied into each request at submit). */
         StepSpec: {
             actor: components["schemas"]["StepActor"];
+            /** @description No approver: ESCALATE to HR admin (default) or SKIP the step (never the last step). */
+            if_no_actor?: null | components["schemas"]["IfNoActor"];
             /**
              * Format: int32
              * @description DIRECT_MANAGER only, 1–3.
@@ -7069,6 +7541,12 @@ export interface components {
         /** @description A new request. */
         SubmitInput: {
             /**
+             * @description Form answers by field key (T-0147), validated against the published form version: 400 `answers.{key}`
+             *     REQUIRED / INVALID_VALUE / TOO_LONG / OUT_OF_RANGE; 403 NOT_ELIGIBLE (audience); 409 LIMIT_REACHED.
+             *     A company-defined type with a form takes no `facts`: its condition facts come from the answers.
+             */
+            answers?: Record<string, never> | null;
+            /**
              * Format: uuid
              * @description The owning module's record (e.g. a leave request).
              */
@@ -7082,6 +7560,16 @@ export interface components {
              */
             subject_ref?: string | null;
         };
+        SubmitLimit: {
+            /**
+             * Format: int32
+             * @description EVERY_N_DAYS only, 1–365.
+             */
+            days?: number | null;
+            kind: components["schemas"]["SubmitLimitKind"];
+        };
+        /** @enum {string} */
+        SubmitLimitKind: "NONE" | "ONE_OPEN" | "EVERY_N_DAYS";
         /**
          * @description Who may submit requests of a type.
          * @enum {string}
@@ -7155,6 +7643,11 @@ export interface components {
             week_end: components["schemas"]["CivilDate"];
             week_start: components["schemas"]["CivilDate"];
         };
+        /**
+         * @description DRAFT (admins only) → PUBLISHED. A stopped type is `enabled = false`.
+         * @enum {string}
+         */
+        TypeLifecycle: "DRAFT" | "PUBLISHED";
         UserLink: {
             /** Format: uuid */
             employee_id: string;
@@ -8474,6 +8967,37 @@ export interface operations {
             };
         };
     };
+    getRequestType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One request type with its designer state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     updateRequestType: {
         parameters: {
             query?: never;
@@ -8496,6 +9020,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteRequestType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateRequestAfterApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AfterApproval"];
+            };
+        };
+        responses: {
+            /** @description The request type with its new notify targets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateRequestAudience: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Audience"];
+            };
+        };
+        responses: {
+            /** @description The request type with its new audience (applies at once). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewRequestAudience: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Audience"];
+            };
+        };
+        responses: {
+            /** @description How many employees the audience matches now, and up to 20 of their ids. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiencePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -8562,6 +9220,202 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRequestForm: {
+        parameters: {
+            query?: {
+                /** @description `draft` (default: the draft, else the published version), `published`, or a version number. */
+                version?: string;
+            };
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The form fields of that version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestForm"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateRequestForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestFormInput"];
+            };
+        };
+        responses: {
+            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestForm"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    discardRequestFormDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The unpublished draft is discarded; the published version stays. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    publishRequestType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishInput"];
+            };
+        };
+        responses: {
+            /** @description The published type (new form version). Audited `approvals.type.publish`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkRequestTypePublish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Blocking errors, warnings and the changes since the published version. Writes nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAvailableRequestTypes: {
+        parameters: {
+            query?: {
+                /** @description On behalf of this employee (needs `approvals.request.submit_on_behalf` covering him); omit for yourself. */
+                subject_employee_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The published, enabled types the caller (or the subject) may submit now, with their published form. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableTypePage"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -8765,6 +9619,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dryRunRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DryRunInput"];
+            };
+        };
+        responses: {
+            /** @description Eligibility, limit and the path the request would take now. Writes nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryRun"];
                 };
             };
             /** @description Any error, in the standard error format. */

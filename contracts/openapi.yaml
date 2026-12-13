@@ -2566,6 +2566,332 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+    get:
+      tags:
+        - "approvals"
+      operationId: "getRequestType"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "One request type with its designer state."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestType"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - "approvals"
+      operationId: "deleteRequestType"
+      description: "Deletes a company-defined type that was never published, with its draft form and chains (T-0147). Audited."
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "204":
+          description: "Deleted."
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  # --- request designer (T-0147): form versions, audience, after approval, publish, picker, dry-run ---
+  /v1/approvals/request-types/available:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listAvailableRequestTypes"
+      parameters:
+        - name: "subject_employee_id"
+          in: "query"
+          description: "On behalf of this employee (needs `approvals.request.submit_on_behalf` covering him); omit for yourself."
+          required: false
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "The published, enabled types the caller (or the subject) may submit now, with their published form."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvailableTypePage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}/form:
+    get:
+      tags:
+        - "approvals"
+      operationId: "getRequestForm"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "version"
+          in: "query"
+          description: "`draft` (default: the draft, else the published version), `published`, or a version number."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "The form fields of that version."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestForm"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - "approvals"
+      operationId: "updateRequestForm"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestFormInput"
+        required: true
+      responses:
+        "200":
+          description: "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestForm"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - "approvals"
+      operationId: "discardRequestFormDraft"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "204":
+          description: "The unpublished draft is discarded; the published version stays."
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}/audience:
+    put:
+      tags:
+        - "approvals"
+      operationId: "updateRequestAudience"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Audience"
+        required: true
+      responses:
+        "200":
+          description: "The request type with its new audience (applies at once)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestType"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}/audience/preview:
+    post:
+      tags:
+        - "approvals"
+      operationId: "previewRequestAudience"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Audience"
+        required: true
+      responses:
+        "200":
+          description: "How many employees the audience matches now, and up to 20 of their ids."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AudiencePreview"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}/after-approval:
+    put:
+      tags:
+        - "approvals"
+      operationId: "updateRequestAfterApproval"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AfterApproval"
+        required: true
+      responses:
+        "200":
+          description: "The request type with its new notify targets."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestType"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}/publish/check:
+    post:
+      tags:
+        - "approvals"
+      operationId: "checkRequestTypePublish"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "Blocking errors, warnings and the changes since the published version. Writes nothing."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublishCheck"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}/publish:
+    post:
+      tags:
+        - "approvals"
+      operationId: "publishRequestType"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishInput"
+        required: true
+      responses:
+        "200":
+          description: "The published type (new form version). Audited `approvals.type.publish`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestType"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/dry-run:
+    post:
+      tags:
+        - "approvals"
+      operationId: "dryRunRequest"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DryRunInput"
+        required: true
+      responses:
+        "200":
+          description: "Eligibility, limit and the path the request would take now. Writes nothing."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DryRun"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/approvals/request-types/{request_type_id}/chains:
     get:
       tags:
@@ -9504,7 +9830,14 @@ components:
         - "requester"
         - "subject"
         - "assignee"
+        - "form_version"
       properties:
+        form_version:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          description: "The form version the request was submitted with (T-0147); null when the type has no form."
         requester:
           oneOf:
             - type: "null"
@@ -9908,6 +10241,7 @@ components:
         - "ESCALATE"
         - "AUTO_SKIP"
         - "DELEGATE"
+        - "AUTO_APPROVE"
     RequestDetail:
       type: "object"
       description: "A request with its steps snapshot and full history (oldest first)."
@@ -9915,7 +10249,28 @@ components:
         - "request"
         - "steps"
         - "history"
+        - "form_version"
+        - "answers"
+        - "form_fields"
       properties:
+        form_version:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          description: "The form version the request was submitted with; null when the type has no form."
+        answers:
+          type:
+            - "object"
+            - "null"
+          description: |-
+            The form answers by field key (T-0147). Only for the requester, the deciders of this request and holders
+            of `approvals.request.read` covering the subject; null for anyone else and when there are none.
+        form_fields:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/FormField"
+          description: "The field definitions of `form_version` (labels in both languages); empty without a form."
         history:
           type: "array"
           items:
@@ -9958,13 +10313,31 @@ components:
         - "submit_mode"
         - "created_at"
         - "updated_at"
+        - "category"
+        - "description_ar"
+        - "description_en"
+        - "lifecycle"
+        - "published_form_version"
+        - "has_draft_form"
+        - "audience"
+        - "submit_limit"
+        - "requester_can_cancel"
+        - "reference_prefix"
+        - "after_approval"
+        - "fields_count"
+        - "chains_count"
+        - "publishable"
       properties:
+        publishable:
+          type: "boolean"
+          description: "No blocking publish-check error (the list's ⚠ when false)."
         code:
           type: "string"
         created_at:
           $ref: "#/components/schemas/Timestamp"
         enabled:
           type: "boolean"
+          description: "false = stopped: no new submissions; open requests continue."
         id:
           type: "string"
           format: "uuid"
@@ -9980,21 +10353,67 @@ components:
           $ref: "#/components/schemas/SubmitMode"
         updated_at:
           $ref: "#/components/schemas/Timestamp"
+        category:
+          $ref: "#/components/schemas/RequestCategory"
+        description_ar:
+          type:
+            - "string"
+            - "null"
+        description_en:
+          type:
+            - "string"
+            - "null"
+        lifecycle:
+          $ref: "#/components/schemas/TypeLifecycle"
+        published_form_version:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          description: "The form version employees fill; null = never published (or a type without a form)."
+        has_draft_form:
+          type: "boolean"
+          description: "An unpublished form draft exists (the designer's \"unpublished changes\" bar)."
+        audience:
+          $ref: "#/components/schemas/Audience"
+        submit_limit:
+          $ref: "#/components/schemas/SubmitLimit"
+        requester_can_cancel:
+          type: "boolean"
+        reference_prefix:
+          type:
+            - "string"
+            - "null"
+        after_approval:
+          $ref: "#/components/schemas/AfterApproval"
+        fields_count:
+          type: "integer"
+          format: "int32"
+          description: "Fields of the published form (0 without one)."
+        chains_count:
+          type: "integer"
+          format: "int32"
+          description: "Active chains."
     RequestTypeInput:
       type: "object"
-      description: "A new request type."
+      description: |-
+        A new request type. Without `code` (the designer): the server generates `c_` + 8 characters and the type
+        starts as a DRAFT with a fallback chain (HR admin); `template` or `copy_from_id` fill it.
+        With `code` (integrations): created PUBLISHED without a form, as before.
       required:
-        - "code"
         - "name_ar"
         - "name_en"
-        - "enabled"
-        - "submit_mode"
       properties:
         code:
-          type: "string"
-          description: "`^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes."
+          type:
+            - "string"
+            - "null"
+          description: "`^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes. Omit in the designer."
         enabled:
-          type: "boolean"
+          type:
+            - "boolean"
+            - "null"
+          description: "Default true."
         module:
           type:
             - "string"
@@ -10002,12 +10421,41 @@ components:
           description: "Owning module of a built-in type (`leave`, `loans` …); omit for a company-defined type."
         name_ar:
           type: "string"
-          description: "1–200 characters."
+          description: "1–200 characters, unique in the company."
         name_en:
           type: "string"
-          description: "1–200 characters."
+          description: "1–200 characters, unique in the company."
         submit_mode:
-          $ref: "#/components/schemas/SubmitMode"
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SubmitMode"
+          description: "Default BOTH."
+        category:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RequestCategory"
+          description: "Default PEOPLE (or the template's)."
+        description_ar:
+          type:
+            - "string"
+            - "null"
+          description: "Shown above the form; up to 300 characters."
+        description_en:
+          type:
+            - "string"
+            - "null"
+          description: "Shown above the form; up to 300 characters."
+        copy_from_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "Copy settings, chains and the latest form of this type (designer only)."
+        template:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RequestTemplate"
+          description: "Start from a starter template (designer only)."
       additionalProperties: false
     RequestTypePage:
       type: "object"
@@ -10039,6 +10487,36 @@ components:
           type: "string"
         submit_mode:
           $ref: "#/components/schemas/SubmitMode"
+        category:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RequestCategory"
+          description: "Omit to keep."
+        description_ar:
+          type:
+            - "string"
+            - "null"
+          description: "Omit to keep; empty clears it."
+        description_en:
+          type:
+            - "string"
+            - "null"
+          description: "Omit to keep; empty clears it."
+        submit_limit:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SubmitLimit"
+          description: "Omit to keep."
+        requester_can_cancel:
+          type:
+            - "boolean"
+            - "null"
+          description: "Omit to keep."
+        reference_prefix:
+          type:
+            - "string"
+            - "null"
+          description: "2–6 Latin capitals; omit to keep, empty clears it."
       additionalProperties: false
     ResubmitInput:
       type: "object"
@@ -10053,6 +10531,11 @@ components:
             - "object"
             - "null"
           description: "New facts; omit to keep the current ones."
+        answers:
+          type:
+            - "object"
+            - "null"
+          description: "Corrected form answers (T-0147), validated against the request's own form version; omit to keep."
       additionalProperties: false
     StepActor:
       type: "string"
@@ -10097,7 +10580,18 @@ components:
           format: "int32"
           description: "0 = no timeout; calendar days, at most 90."
           minimum: 0
+        if_no_actor:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/IfNoActor"
+          description: "No approver: ESCALATE to HR admin (default) or SKIP the step (never the last step)."
       additionalProperties: false
+    IfNoActor:
+      type: "string"
+      description: "What happens when a step has no approver (T-0147)."
+      enum:
+        - "ESCALATE"
+        - "SKIP"
     SubmitInput:
       type: "object"
       description: "A new request."
@@ -10123,6 +10617,14 @@ components:
             - "null"
           format: "uuid"
           description: "The person the request is about; omit for yourself."
+        answers:
+          type:
+            - "object"
+            - "null"
+          description: |-
+            Form answers by field key (T-0147), validated against the published form version: 400 `answers.{key}`
+            REQUIRED / INVALID_VALUE / TOO_LONG / OUT_OF_RANGE; 403 NOT_ELIGIBLE (audience); 409 LIMIT_REACHED.
+            A company-defined type with a form takes no `facts`: its condition facts come from the answers.
       additionalProperties: false
     SubmitMode:
       type: "string"
@@ -10131,6 +10633,599 @@ components:
         - "SELF"
         - "ON_BEHALF"
         - "BOTH"
+    # --- request designer (T-0147) ---
+    AfterApproval:
+      type: "object"
+      description: "Who is told after the final decision (the requester always is). In-app notices carry the type and the request only, never answers."
+      properties:
+        notify_subject_on_approve:
+          type: "boolean"
+        notify_manager_on_approve:
+          type: "boolean"
+          description: "The subject's direct manager."
+        notify_role_codes:
+          type: "array"
+          items:
+            type: "string"
+          description: "Up to 10 role codes; their members company-wide are told on approval."
+        notify_membership_ids:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          description: "Up to 20 specific people (memberships), told on approval."
+        notify_subject_on_reject:
+          type: "boolean"
+      additionalProperties: false
+    Audience:
+      type: "object"
+      description: |-
+        Who may submit (D5): every non-empty rule must hold (AND), then `include` adds and `exclude` removes people.
+        All empty = every active employee. Ids and codes only.
+      properties:
+        legal_entity_ids:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          description: "The employee's legal entity is one of these (≤ 50)."
+        org_unit_ids:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          description: "The employee's org unit is one of these or below them (≤ 50)."
+        min_service_months:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          minimum: 0
+          description: "At least this many full months since the hire date (1–600)."
+        role_codes:
+          type: "array"
+          items:
+            type: "string"
+          description: "The employee's user holds one of these roles (≤ 20)."
+        include:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          description: "Employees always allowed, even when the rules exclude them (≤ 200)."
+        exclude:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          description: "Employees never allowed (≤ 200)."
+      additionalProperties: false
+    AudiencePreview:
+      type: "object"
+      required:
+        - "count"
+        - "sample"
+      properties:
+        count:
+          type: "integer"
+          format: "int64"
+        sample:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          description: "Up to 20 employee ids."
+    AvailableType:
+      type: "object"
+      description: "A request type the caller (or the subject) may submit now, with its published form."
+      required:
+        - "id"
+        - "code"
+        - "name_ar"
+        - "name_en"
+        - "module"
+        - "category"
+        - "description_ar"
+        - "description_en"
+        - "submit_mode"
+        - "form_version"
+        - "fields"
+        - "limit_reached"
+        - "next_allowed_on"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        code:
+          type: "string"
+        name_ar:
+          type: "string"
+        name_en:
+          type: "string"
+        module:
+          type:
+            - "string"
+            - "null"
+          description: "Built-in types are submitted through their module's screen."
+        category:
+          $ref: "#/components/schemas/RequestCategory"
+        description_ar:
+          type:
+            - "string"
+            - "null"
+        description_en:
+          type:
+            - "string"
+            - "null"
+        submit_mode:
+          $ref: "#/components/schemas/SubmitMode"
+        form_version:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+        fields:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/FormField"
+          description: "The published fields (for a built-in type: its extra fields only)."
+        limit_reached:
+          type: "boolean"
+          description: "The submit limit refuses a new request now."
+        next_allowed_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "When the limit is \"once every N days\": the first day a new request is allowed."
+    AvailableTypePage:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AvailableType"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    ChoiceDisplay:
+      type: "string"
+      enum:
+        - "LIST"
+        - "RADIO"
+    DryRun:
+      type: "object"
+      required:
+        - "eligible"
+        - "limit_reached"
+        - "next_allowed_on"
+        - "chain_id"
+        - "chain_name"
+        - "steps"
+        - "answer_errors"
+      properties:
+        eligible:
+          type: "boolean"
+          description: "The audience allows the subject."
+        limit_reached:
+          type: "boolean"
+        next_allowed_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        chain_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        chain_name:
+          type:
+            - "string"
+            - "null"
+        steps:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/DryRunStep"
+          description: "Who would decide each step if every step became active now."
+        answer_errors:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/FieldError"
+          description: "What a submit with these answers would refuse (`answers.{key}`)."
+    DryRunInput:
+      type: "object"
+      required:
+        - "request_type_id"
+      properties:
+        request_type_id:
+          type: "string"
+          format: "uuid"
+        subject_employee_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "Omit for yourself; anyone else needs `approvals.request.submit_on_behalf` (or `approvals.type.manage`)."
+        answers:
+          type:
+            - "object"
+            - "null"
+        use_draft:
+          type: "boolean"
+          description: "Test the unpublished draft form (designer test tab; needs `approvals.type.manage`)."
+      additionalProperties: false
+    DryRunStep:
+      type: "object"
+      required:
+        - "actor"
+        - "role_code"
+        - "manager_level"
+        - "assignee_membership_id"
+        - "assignee_role_code"
+        - "fallback_reason"
+        - "assignee"
+      properties:
+        actor:
+          $ref: "#/components/schemas/StepActor"
+        role_code:
+          type:
+            - "string"
+            - "null"
+        manager_level:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          minimum: 0
+        assignee_membership_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        assignee_role_code:
+          type:
+            - "string"
+            - "null"
+        fallback_reason:
+          type:
+            - "string"
+            - "null"
+          description: "`no_actor` (missing manager, inactive person …) or `self_actor`: the step goes to HR admin."
+        assignee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+    EmployeeScope:
+      type: "string"
+      description: "Which employees an EMPLOYEE field accepts."
+      enum:
+        - "ANYONE"
+        - "TEAM"
+        - "SAME_UNIT"
+    FieldOption:
+      type: "object"
+      required:
+        - "label_ar"
+        - "label_en"
+      properties:
+        code:
+          type:
+            - "string"
+            - "null"
+          description: "Stable code (`o1`, `o2` …) generated by the server for a new option; never reused."
+        label_ar:
+          type: "string"
+          description: "1–100 characters."
+        label_en:
+          type: "string"
+          description: "1–100 characters."
+      additionalProperties: false
+    FieldType:
+      type: "string"
+      description: "NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`."
+      enum:
+        - "SHORT_TEXT"
+        - "LONG_TEXT"
+        - "NUMBER"
+        - "AMOUNT"
+        - "DATE"
+        - "DATE_RANGE"
+        - "SINGLE_CHOICE"
+        - "MULTI_CHOICE"
+        - "YES_NO"
+        - "EMPLOYEE"
+    FormChange:
+      type: "object"
+      required:
+        - "kind"
+        - "field_key"
+      properties:
+        kind:
+          $ref: "#/components/schemas/FormChangeKind"
+        field_key:
+          type: "string"
+    FormChangeKind:
+      type: "string"
+      enum:
+        - "ADDED"
+        - "CHANGED"
+        - "REMOVED"
+    FormField:
+      type: "object"
+      description: |-
+        One form field. Answers: SHORT_TEXT / LONG_TEXT a string; NUMBER an integer in units of 10^-decimals;
+        AMOUNT an integer in halalas; DATE `YYYY-MM-DD`; DATE_RANGE `{from, to}`; SINGLE_CHOICE an option code;
+        MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id.
+      required:
+        - "field_type"
+        - "label_ar"
+        - "label_en"
+      properties:
+        key:
+          type:
+            - "string"
+            - "null"
+          description: "`f1`, `f2` … generated by the server for a new field (send null); never reused."
+        field_type:
+          $ref: "#/components/schemas/FieldType"
+        label_ar:
+          type: "string"
+          description: "1–100 characters."
+        label_en:
+          type: "string"
+          description: "1–100 characters."
+        help_ar:
+          type:
+            - "string"
+            - "null"
+          description: "Up to 200 characters."
+        help_en:
+          type:
+            - "string"
+            - "null"
+          description: "Up to 200 characters."
+        required:
+          type: "boolean"
+        max_length:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          minimum: 0
+          description: "SHORT_TEXT 1–200 (default 100), LONG_TEXT 1–2000 (default 1000)."
+        min:
+          type:
+            - "integer"
+            - "null"
+          format: "int64"
+          description: "NUMBER / AMOUNT lower bound (same units as the answer)."
+        max:
+          type:
+            - "integer"
+            - "null"
+          format: "int64"
+          description: "NUMBER / AMOUNT upper bound."
+        decimals:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          minimum: 0
+          description: "NUMBER only, 0–2."
+        min_days_from_today:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          description: "DATE only: earliest allowed date relative to the submit day (0 = not before today)."
+        max_days_from_today:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          description: "DATE only: latest allowed date relative to the submit day."
+        max_days:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          minimum: 0
+          description: "DATE_RANGE only: longest period in days (1–366)."
+        options:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/FieldOption"
+          description: "SINGLE_CHOICE / MULTI_CHOICE: 2–30 options."
+        min_picks:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          minimum: 0
+          description: "MULTI_CHOICE only."
+        max_picks:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          minimum: 0
+          description: "MULTI_CHOICE only."
+        display:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/ChoiceDisplay"
+          description: "SINGLE_CHOICE only (default LIST)."
+        default_yes:
+          type:
+            - "boolean"
+            - "null"
+          description: "YES_NO only: the preset value."
+        employee_scope:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeScope"
+          description: "EMPLOYEE only (default ANYONE)."
+        show_if:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/ShowIf"
+      additionalProperties: false
+    FormStatus:
+      type: "string"
+      enum:
+        - "DRAFT"
+        - "PUBLISHED"
+    PublishCheck:
+      type: "object"
+      required:
+        - "next_version"
+        - "errors"
+        - "warnings"
+        - "changes"
+      properties:
+        next_version:
+          type: "integer"
+          format: "int32"
+          description: "The version a publish would create; send it as `expected_draft_version`."
+        errors:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/PublishIssue"
+          description: "Blocking: NO_FIELDS, NO_FALLBACK, CONDITION_FIELD_MISSING, AUDIENCE_EMPTY, NOTHING_TO_PUBLISH."
+        warnings:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/PublishIssue"
+          description: "FALLBACK_ONLY, INACTIVE_PERSON, FIELD_REMOVED."
+        changes:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/FormChange"
+    PublishInput:
+      type: "object"
+      required:
+        - "expected_draft_version"
+      properties:
+        expected_draft_version:
+          type: "integer"
+          format: "int32"
+          description: "`next_version` of the check the admin reviewed; another value → 409."
+      additionalProperties: false
+    PublishIssue:
+      type: "object"
+      required:
+        - "code"
+        - "path"
+      properties:
+        code:
+          type: "string"
+        path:
+          type: "string"
+          description: "e.g. `fields[2].options`, `chains[<id>].condition`, `audience`."
+    RequestCategory:
+      type: "string"
+      description: "Groups the employee's picker."
+      enum:
+        - "PEOPLE"
+        - "TIME"
+        - "FINANCE"
+        - "SERVICES"
+        - "OTHER"
+    RequestForm:
+      type: "object"
+      required:
+        - "request_type_id"
+        - "version"
+        - "status"
+        - "fields"
+        - "published_at"
+        - "updated_at"
+      properties:
+        request_type_id:
+          type: "string"
+          format: "uuid"
+        version:
+          type: "integer"
+          format: "int32"
+        status:
+          $ref: "#/components/schemas/FormStatus"
+        fields:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/FormField"
+        published_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        updated_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: "Null for a draft that is not stored yet."
+    RequestFormInput:
+      type: "object"
+      description: "The draft fields (full replace), at most 30."
+      required:
+        - "fields"
+      properties:
+        fields:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/FormField"
+      additionalProperties: false
+    RequestTemplate:
+      type: "string"
+      description: "Starter templates (spec 10 §8.4)."
+      enum:
+        - "GENERAL_HR"
+        - "EXPENSE_CLAIM"
+        - "SHIFT_CHANGE"
+        - "TRAINING"
+    ShowIf:
+      type: "object"
+      description: "Show the field only when an earlier SINGLE_CHOICE field has this option, or an earlier YES_NO field this value."
+      required:
+        - "field_key"
+      properties:
+        field_key:
+          type: "string"
+        option_code:
+          type:
+            - "string"
+            - "null"
+        yes:
+          type:
+            - "boolean"
+            - "null"
+      additionalProperties: false
+    SubmitLimit:
+      type: "object"
+      required:
+        - "kind"
+      properties:
+        kind:
+          $ref: "#/components/schemas/SubmitLimitKind"
+        days:
+          type:
+            - "integer"
+            - "null"
+          format: "int32"
+          minimum: 0
+          description: "EVERY_N_DAYS only, 1–365."
+      additionalProperties: false
+    SubmitLimitKind:
+      type: "string"
+      enum:
+        - "NONE"
+        - "ONE_OPEN"
+        - "EVERY_N_DAYS"
+    TypeLifecycle:
+      type: "string"
+      description: "DRAFT (admins only) → PUBLISHED. A stopped type is `enabled = false`."
+      enum:
+        - "DRAFT"
+        - "PUBLISHED"
     AttendanceCorrection:
       type: "object"
       required:
