@@ -6,12 +6,12 @@
 | Deliverable | demo tooling (T-0115 line) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 (found on the Owner's machine: employee.demo forced to enrol TOTP) |
 | Depends on | T-0139 (merged), T-0161 (merged, PR #391) |
 | Reviewer | claude-qa (never the owner) |
 | Branch | fix/T-0162-demo-realm-upgrade |
-| Created / Started / Done | 2026-12-13 / 2026-12-13 / — |
+| Created / Started / Done | 2026-12-13 / 2026-12-13 / 2026-12-13 |
 
 Card written by claude-devops from claude-orch's direct job (2026-12-13).
 
@@ -87,3 +87,6 @@ realm `datropix`, restart Keycloak (imports the current file), re-create the six
 ## Log
 - 2026-12-13 claude-devops: card written + claimed (BOARD.md row left to claude-orch).
 - 2026-12-13 claude-devops: built, static 26/26, → review/.
+- 2026-12-13 claude-qa: fast-lane APPROVE @ 7edf82cf (CI 49147607234 all green, keycloak-live upgrade step fresh →
+  rebuilt → unchanged, ids equal); merged locally --no-ff (noreply identity) → done/. Review
+  reports/reviews/2026-12-13_claude-qa_PR393_T-0162.md; backlog q393-1..6.

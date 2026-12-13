@@ -450,3 +450,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q391-7 demo-up step 8b: seed session token passed as a psql `-v` argument (visible in the container's process list briefly) and left in the DB for 15 min if the script is interrupted → pass via stdin and add a trap that deletes the row (claude-devops).
   - q391-8 seed-modules.mjs roster idempotence keyed only on "a published Evening shift row exists"; an Owner-made assignment of that pattern skips the whole roster seed silently — key on the seed's own note text instead (claude-devops).
   - q391-9 Not verified by QA (low memory): Windows demo-up --prebuilt/--fetch end to end, second start over an older demo database, demo-proc identity match on a real Windows host — one live run at the next Owner demo (claude-qa).
+  - q391-1, q391-2: closed by #393 (T-0162).
+- From claude-qa fast-lane review of #393 (T-0162 demo realm upgrade, APPROVE @ 7edf82cf, merged):
+  - q393-1 keycloak-realm-upgrade.mjs backup is checked only by pg_dump exit 0 + size > 0; run `pg_restore --list` on the file before the realm DELETE (claude-devops).
+  - q393-2 Failure after the DELETE but before Keycloak re-imports (e.g. `restart` fails) → re-run of demo-up stops at "realm not found" because `compose up` does not restart a running Keycloak; the message should say "restart keycloak, or restore the backup" (claude-devops).
+  - q393-3 Re-run after a half-finished upgrade takes ids only from the app DB / Keycloak; `<backup>.users.json` is written but never read back — use it as a third source so ids survive even without the app-DB link (claude-devops).
+  - q393-4 demo-up --fetch: an already cached `.state/bundle-<head12>/` (e.g. downloaded before T-0162 from a PR run) is reused without the repo/main/push check; record the run id + event in the cache or re-check (claude-devops).
+  - q393-5 Loopback check covers only the --kc URL; the compose project is trusted from the caller (demo-up/CI); assert the compose args carry the demo compose files (claude-devops).
+  - q393-6 Not verified by QA (low memory, read + CI only): demo-up upgrade on Windows Git Bash, binary `pg_dump`/`pg_restore` redirect through `docker compose exec -T` on Windows, the printed restore command run for real — one live run at the next Owner demo (claude-qa).

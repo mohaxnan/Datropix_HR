@@ -9,6 +9,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 night (newest): #393 T-0162 (demo realm upgrade) fast lane **APPROVE @ 7edf82cf + MERGED** (local --no-ff,
+  noreply id, records commit on top); card → done. Backlog q393-1..6; q391-1/2 closed. Read + CI logs only (keycloak-live
+  step: fresh → rebuilt → unchanged). Lesson: Bash refuses `cd X && git …` → use `git -C <dir>` per call.
 - 2026-12-13 evening (newest): #391 (T-0138/T-0155/T-0161 fast demo on Windows, replaces #361 + #372) fast lane
   **APPROVE @ 631a0dc6 + MERGED 47838781** (local --no-ff, noreply identity, pushed with a records commit); #361/#372
   closed as replaced; 3 cards → done. Backlog q391-1..9. Review by reading + CI logs only (low memory, no Docker/build).
