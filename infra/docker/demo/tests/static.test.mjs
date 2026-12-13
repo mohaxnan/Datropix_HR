@@ -134,7 +134,10 @@ test('demo-up --release / --prebuilt: optimised binaries, no cargo with a bundle
   assert.match(up, /--prebuilt\)/);
   assert.match(up, /\[ "\$mode" = prebuilt \] \|\| tools\+=\(cargo\)/);
   assert.match(up, /BUILD-INFO\.txt missing/);
-  assert.match(up, /WARNING: the bundle was built from/);
+  // A bundle from another commit: fine when only docs differ, otherwise a stop with the three ways out.
+  assert.match(up, /git -C "\$root" diff --quiet "\$built_from" HEAD -- "\$\{code_paths\[@\]\}"/);
+  assert.match(up, /DEMO_ALLOW_STALE_BUNDLE:-0\}" = 1/);
+  assert.match(up, /bash scripts\/demo-up\.sh --fetch\n\s+2\. go back to the bundle's code:\s+git checkout \$built_from/);
   assert.match(up, /if \[ "\$mode" = release \]; then profile_args=\(--release\); profile_dir=release; fi/);
   // The debug default is unchanged (dev server), the fast modes serve the built app through vite preview.
   assert.match(up, /run dev -- --host localhost --port "\$DEMO_WEB_PORT" --strictPort/);
@@ -180,4 +183,47 @@ test('perf workflow: pinned actions, read-only token, no secrets, short-lived ar
   assert.match(perfCode, /BUILD-INFO\.txt/);
   assert.match(perfCode, /-p api --bin api "\$\{args\[@\]\}" -p worker --bin worker -p db --bin migrate/);
   assert.match(perfCode, /for name in api worker migrate \$seeds; do cp/);
+  // The bundle is checked (every file demo-up needs, every seed exe starts) before it is uploaded.
+  assert.ok(perfCode.indexOf('Bundle check') < perfCode.indexOf('name: demo-bundle-windows-x64'));
+  for (const file of ['web/index.html', 'bin/api.exe', 'bin/worker.exe', 'bin/migrate.exe']) assert.ok(perfCode.includes(file), file);
+});
+
+// Fast demo on main: newer screens seeded through the api ------------------------------------------------------------
+const modules = read('infra/docker/demo/seed-modules.mjs');
+
+test('demo-up --fetch downloads the bundle of THIS commit with gh, Windows only, into the gitignored state folder', () => {
+  assert.match(up, /--fetch\) mode=prebuilt; prebuilt="" ; fetch=1 ;;/);
+  assert.match(up, /gh run list --workflow perf\.yml --commit "\$head_sha" --status success --limit 1/);
+  assert.match(up, /gh run download "\$run_id" --name demo-bundle-windows-x64 --dir "\$prebuilt"/);
+  assert.match(up, /prebuilt="\$state\/bundle-\$\{head_sha:0:12\}"/);
+});
+
+test('modules seed: throwaway admin session from the environment, deleted afterwards, after the api is up', () => {
+  assert.match(modules, /const token = process\.env\.DEMO_SEED_TOKEN;/);
+  assert.doesNotMatch(modules, /token: \{ type: 'string' \}/); // never on the command line
+  assert.match(up, /DEMO_SEED_TOKEN="\$seed_token" node "\$demo\/seed-modules\.mjs"/);
+  assert.match(up, /now\(\) \+ interval '15 minutes', now\(\), true, 900/);
+  const insert = up.indexOf('INSERT INTO sessions');
+  const run = up.indexOf('node "$demo/seed-modules.mjs"');
+  const remove = up.indexOf('DELETE FROM sessions WHERE token_hash');
+  assert.ok(up.indexOf('wait_http "http://127.0.0.1:$DEMO_API_PORT/health"') < insert && insert < run && run < remove);
+  // The seed's failure is reported only after the session row is gone.
+  assert.ok(remove < up.indexOf('[ "$seed_status" = 0 ] || die'));
+  // Output: counts and error codes only (never a body, never the token).
+  for (const line of modules.split('\n').filter((l) => /console\.(log|error)/.test(l))) {
+    for (const [, expr] of line.matchAll(/\$\{([^}]*)\}/g)) assert.doesNotMatch(expr, /token|body|csrf|json/i, line.trim());
+  }
+  assert.doesNotMatch(modules, /console\.(log|error)\(\s*[^'`\s]/); // only literal / template text is printed
+});
+
+test('modules seed: idempotent (looked up by name before create) and synthetic (no personal data)', () => {
+  assert.match(modules, /existing\.has\(pattern\.name_en\)/);
+  assert.match(modules, /if \(published\.length > 0\) return;/);
+  assert.match(modules, /if \(seen\.has\(spec\.title\)\) continue;/);
+  assert.match(modules, /if \(type\?\.lifecycle === 'PUBLISHED'\) return;/);
+  assert.doesNotMatch(modules, /@(?!demo\.example\.test)[a-z0-9-]+\.[a-z]/i); // no e-mail address
+  assert.doesNotMatch(modules, /\b(05|9665)\d{8}\b/); // no phone number
+  assert.doesNotMatch(modules, /\b[12]\d{9}\b/); // no national / iqama number
+  // perf.yml runs it twice on a fresh database and requires the second run to create nothing.
+  assert.match(perfCode, /second seed run is not idempotent/);
 });

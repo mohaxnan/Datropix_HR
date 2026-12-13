@@ -22,7 +22,13 @@
 #                       (brotli/gzip, hashed assets cached for a year). Compiles locally: needs a strong machine.
 #   --prebuilt <dir>    no compiling at all: the unzipped artifact `demo-bundle-windows-x64` of the GitHub workflow
 #                       "release build + perf" (<dir>/bin/*.exe + <dir>/web/). cargo is not needed. Warns when the
-#                       bundle was built from another commit than this checkout (migrations must match).
+#                       bundle was built from another commit than this checkout; STOPS when backend/web code differs
+#                       (set DEMO_ALLOW_STALE_BUNDLE=1 to run anyway).
+#   --fetch             like --prebuilt, but first downloads the bundle built for THIS checkout's commit with the
+#                       GitHub CLI (gh, signed in) into infra/docker/demo/.state/bundle-<commit>/ (Windows only).
+#
+# After the api is up, infra/docker/demo/seed-modules.mjs seeds the newer screens THROUGH THE API as tenant.admin
+# (work patterns + a published roster with one draft, tasks in every state, one custom request type); idempotent.
 #
 # Knobs (environment or infra/docker/demo/.env): DEMO_DB_PORT (55440), DEMO_KC_PORT (58280), DEMO_MAIL_PORT (58225),
 # DEMO_API_PORT (58300), DEMO_WEB_PORT (5180), DEMO_PROJECT (datropix-demo). Memory budget: README in infra/docker/demo.
@@ -30,6 +36,7 @@ set -euo pipefail
 
 mode=debug
 prebuilt=""
+fetch=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --release) mode=release ;;
@@ -40,7 +47,8 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --prebuilt=*) mode=prebuilt; prebuilt="${1#--prebuilt=}" ;;
-    -h | --help) sed -n '2,30p' "$0"; exit 0 ;;
+    --fetch) mode=prebuilt; prebuilt="" ; fetch=1 ;;
+    -h | --help) sed -n '2,36p' "$0"; exit 0 ;;
     *) echo "demo-up: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -70,6 +78,25 @@ tools=(docker node npm curl)
 for tool in "${tools[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || die "missing tool: $tool (see infra/docker/demo/README.md)"
 done
+if [ "$fetch" = 1 ]; then
+  # The artifact of .github/workflows/perf.yml ("release build + perf") for exactly this commit.
+  case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) die "--fetch: the bundle is Windows x64 only; use --release here" ;; esac
+  command -v gh >/dev/null 2>&1 || die "--fetch needs the GitHub CLI: install it (https://cli.github.com), run 'gh auth login', try again"
+  head_sha="$(git -C "$root" rev-parse HEAD)"
+  prebuilt="$state/bundle-${head_sha:0:12}"
+  if [ ! -f "$prebuilt/BUILD-INFO.txt" ]; then
+    run_id="$(cd "$root" && gh run list --workflow perf.yml --commit "$head_sha" --status success --limit 1 \
+      --json databaseId --jq '.[0].databaseId // empty')" || die "--fetch: gh could not list the workflow runs (gh auth status?)"
+    [ -n "$run_id" ] || die "--fetch: no successful 'release build + perf' run for $head_sha yet.
+  Wait for it (GitHub → Actions), start one with: gh workflow run perf.yml --ref <this branch>,
+  or check out main again (git checkout main && git pull) and repeat --fetch"
+    say "downloading the demo bundle of run $run_id (commit ${head_sha:0:12})"
+    rm -rf "$prebuilt"
+    mkdir -p "$prebuilt"
+    (cd "$root" && gh run download "$run_id" --name demo-bundle-windows-x64 --dir "$prebuilt") \
+      || die "--fetch: download failed (artifacts are kept 7 days: re-run the workflow with: gh run rerun $run_id)"
+  fi
+fi
 if [ "$mode" = prebuilt ]; then
   [ -d "$prebuilt" ] || die "--prebuilt: folder not found: $prebuilt"
   prebuilt="$(cd "$prebuilt" && pwd)"
@@ -135,8 +162,28 @@ if [ "$mode" = prebuilt ]; then
   built_from="$(sed -n 's/^commit=//p' "$prebuilt/BUILD-INFO.txt")"
   here="$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)"
   if [ "$built_from" != "$here" ]; then
-    printf 'demo-up: WARNING: the bundle was built from %s, this checkout is %s.\n' "$built_from" "$here" >&2
-    printf '         Migrations and seeds come from the bundle; check out that commit if anything fails.\n' >&2
+    # The binaries (migrations, seeds) and the web app come from the bundle; seed.sql, keycloak-setup.mjs and
+    # seed-modules.mjs from this checkout. Only a difference in that code matters.
+    code_paths=(backend web packages infra/docker/demo infra/keycloak scripts/demo-up.sh)
+    if ! git -C "$root" cat-file -e "${built_from}^{commit}" 2>/dev/null; then
+      differs="unknown (commit $built_from is not in this clone: git fetch origin)"
+    elif git -C "$root" diff --quiet "$built_from" HEAD -- "${code_paths[@]}"; then
+      differs=""
+    else
+      differs="$(git -C "$root" diff --name-only "$built_from" HEAD -- "${code_paths[@]}" | wc -l | tr -d ' ') files"
+    fi
+    if [ -z "$differs" ]; then
+      say "bundle built from ${built_from:0:12}, checkout is ${here:0:12}: only docs differ, fine"
+    elif [ "${DEMO_ALLOW_STALE_BUNDLE:-0}" = 1 ]; then
+      printf 'demo-up: WARNING: bundle (%s) and checkout (%s) differ in code: %s. Running anyway.\n' \
+        "${built_from:0:12}" "${here:0:12}" "$differs" >&2
+    else
+      die "the bundle was built from ${built_from:0:12}, this checkout is ${here:0:12}; app code differs ($differs).
+  Pick one:
+    1. the bundle for this checkout (recommended):  bash scripts/demo-up.sh --fetch
+    2. go back to the bundle's code:                git checkout $built_from   (then the same command again)
+    3. run anyway (migrations or screens may not match): DEMO_ALLOW_STALE_BUNDLE=1 bash scripts/demo-up.sh --prebuilt <dir>"
+    fi
   fi
 else
   profile_args=()
@@ -166,7 +213,10 @@ say "starting containers (Keycloak's first boot can take a few minutes)"
 # --- 4. migrations ---------------------------------------------------------------------------------------------------
 say "applying migrations"
 DATABASE_MIGRATOR_URL="postgres://app_migrator:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix" \
-  APP_ENV=local "$(bin migrate)" >"$state/migrate.log" 2>&1 || { tail -20 "$state/migrate.log" >&2; die "migrations failed"; }
+  APP_ENV=local "$(bin migrate)" >"$state/migrate.log" 2>&1 || { tail -20 "$state/migrate.log" >&2; die "migrations failed.
+  If the log says a migration was applied but is missing: this database was set up by a NEWER build than these
+  binaries. Use the newer build (bash scripts/demo-up.sh --fetch on an updated checkout) or start clean with
+  bash scripts/demo-down.sh (deletes the demo data) and run this again."; }
 
 # --- 5. worker (background) ------------------------------------------------------------------------------------------
 # Role app_worker (same generated password as every app role, infra/docker/postgres/init). It applies approval
@@ -240,6 +290,25 @@ APP_ENV=local LOG_LEVEL=info API_BIND_ADDR="127.0.0.1:$DEMO_API_PORT" \
 remember_proc "$state/api.pid" $! "$(bin api)"
 wait_http "http://127.0.0.1:$DEMO_API_PORT/health" "the api" "$state/api.log"
 
+# --- 8b. newer screens through the api (shifts + roster, tasks, a custom request type) ---------------------------------
+# A throwaway 15-minute session of tenant.admin (same row shape as .github/workflows/perf.yml), deleted right after.
+say "seeding work patterns + roster, tasks and a custom request type (through the api)"
+seed_token="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
+session_sql() { # $1 SQL using :'token'
+  printf '%s\n' "$1" | MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T db \
+    psql -q -v ON_ERROR_STOP=1 -U postgres -d datropix -v token="$seed_token" >/dev/null
+}
+session_sql "INSERT INTO sessions (token_hash, user_id, tenant_id, expires_at, authenticated_at, mfa_verified,
+               idle_timeout_s, idle_expires_at, last_seen_at)
+             VALUES (sha256(convert_to(:'token', 'UTF8')), 'd3000000-0000-4000-b000-000000000001', '$tenant_id',
+               now() + interval '15 minutes', now(), true, 900, now() + interval '15 minutes', now());"
+seed_status=0
+DEMO_SEED_TOKEN="$seed_token" node "$demo/seed-modules.mjs" --base "http://127.0.0.1:$DEMO_API_PORT" \
+  --origin "$web_origin" || seed_status=$?
+session_sql "DELETE FROM sessions WHERE token_hash = sha256(convert_to(:'token', 'UTF8'));"
+unset seed_token
+[ "$seed_status" = 0 ] || die "seeding the newer screens failed (see the line above and $state/api.log)"
+
 if [ ! -d "$root/node_modules/vite" ] && [ ! -d "$root/web/node_modules/vite" ]; then
   say "installing web dependencies (npm ci, once)"
   npm ci --prefix "$root" --no-audit --no-fund >"$state/npm-ci.log" 2>&1 || { tail -20 "$state/npm-ci.log" >&2; die "npm ci failed"; }
@@ -283,6 +352,7 @@ Datropix HR demo is up (synthetic data only).
                    employee.demo  employee, own data only
                    employee2.demo second employee, own data only
   Passwords      : infra/docker/demo/.env  -> DEMO_<USER>_PASSWORD (gitignored, local only; see the README table)
+  Newer screens  : shifts (4 patterns, published roster + 1 draft), tasks (every state), request type "Business trip"
   Mail catcher   : http://localhost:$DEMO_MAIL_PORT
   Keycloak admin : http://localhost:$DEMO_KC_PORT/admin  (user demo-admin, DEMO_KC_ADMIN_PASSWORD; this machine only)
   Logs           : infra/docker/demo/.state/{api,worker,web,migrate}.log

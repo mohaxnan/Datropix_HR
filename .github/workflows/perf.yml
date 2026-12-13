@@ -27,6 +27,7 @@ on:
     paths:
       - backend/Cargo.toml
       - infra/docker/demo/vite-preview.config.mjs
+      - infra/docker/demo/seed-modules.mjs
       - .github/workflows/perf.yml
       - .github/scripts/api-bench.mjs
 
@@ -116,6 +117,22 @@ jobs:
           } > "$RUNNER_TEMP/bundle/BUILD-INFO.txt"
           cat "$RUNNER_TEMP/bundle/BUILD-INFO.txt"
           du -sh "$RUNNER_TEMP/bundle"/*
+      - name: Bundle check (everything demo-up --prebuilt needs; every exe starts on Windows)
+        run: |
+          b="$RUNNER_TEMP/bundle"
+          seeds=$(grep -E '^seed "' scripts/demo-up.sh | sed -E 's/^seed "[^"]*" ([a-z-]+).*/\1/' | sort -u)
+          missing=0
+          for f in BUILD-INFO.txt web/index.html bin/api.exe bin/worker.exe bin/migrate.exe; do
+            [ -s "$b/$f" ] || { echo "::error::bundle lacks $f"; missing=1; }
+          done
+          for name in $seeds; do
+            [ -s "$b/bin/$name.exe" ] || { echo "::error::bundle lacks bin/$name.exe"; missing=1; }
+            # Without APP_ENV=local every seed refuses at once: proves the exe loads (no missing DLL) and is ours.
+            out=$("$b/bin/$name.exe" 2>&1 < /dev/null || true)
+            echo "$out" | grep -q 'refusing: APP_ENV must be local' || { echo "::error::$name.exe: $out"; missing=1; }
+          done
+          ls "$b/web/assets" | grep -qE '\.js$' || { echo "::error::bundle web/ has no built assets"; missing=1; }
+          exit "$missing"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: demo-bundle-windows-x64
@@ -251,6 +268,19 @@ jobs:
           echo "::error::api did not answer /health"; exit 1
           EOF
           bash "$RUNNER_TEMP/api.sh" backend/target/release/api
+
+      - name: Seed the newer screens through the api (demo-up step 8b), twice — the second run must create nothing
+        run: |
+          export DEMO_SEED_TOKEN
+          DEMO_SEED_TOKEN=$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1])).admin)' "$RUNNER_TEMP/tokens.json")
+          first=$(node infra/docker/demo/seed-modules.mjs --base "http://127.0.0.1:$API_PORT" --origin "$WEB_ORIGIN")
+          second=$(node infra/docker/demo/seed-modules.mjs --base "http://127.0.0.1:$API_PORT" --origin "$WEB_ORIGIN")
+          printf '### demo modules seed\n- first run: %s\n- second run: %s\n' "$first" "$second" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$first" | grep -qE ': 4 patterns, [1-9][0-9]* roster changes \([1-9][0-9]* published, [1-9][0-9]* left as draft\), 7 tasks, 1 request types' \
+            || { echo "::error::first seed run did not create everything"; exit 1; }
+          echo "$second" | grep -q ': 0 patterns, 0 roster changes (0 published, 0 left as draft), 0 tasks, 0 request types' \
+            || { echo "::error::second seed run is not idempotent"; exit 1; }
+          psql -U postgres -d datropix -Atc "SELECT 'roster rows: ' || count(*) FILTER (WHERE status = 'PUBLISHED') || ' published, ' || count(*) FILTER (WHERE status = 'DRAFT') || ' draft' FROM time_shift_assignments; SELECT 'tasks by state: ' || string_agg(state || '=' || n, ', ' ORDER BY state) FROM (SELECT state, count(*) n FROM tasks GROUP BY state) s; SELECT 'custom request types published: ' || count(*) FROM approval_request_types WHERE module IS NULL AND lifecycle = 'PUBLISHED' AND published_form_version IS NOT NULL" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Issue one HR letter (request + approvals + worker PDF), so the letter PDF can be measured
         run: node .github/scripts/api-bench.mjs prepare --base "http://127.0.0.1:$API_PORT" --tokens "$RUNNER_TEMP/tokens.json" --origin "$WEB_ORIGIN"
