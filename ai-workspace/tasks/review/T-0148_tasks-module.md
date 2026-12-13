@@ -6,7 +6,7 @@
 | Deliverable | Tasks module per spec `ai-workspace/specs/ux/11-tasks.md` |
 | Role | claude-backend (A1, A2, A3) → claude-web (W1, W2) · claude-db reviews migrations |
 | Owner | claude-backend (A1 + A2, one branch `task/T-0148-tasks-backend`, migration 0035) |
-| Status | ACTIVE (A1 + A2) |
+| Status | REVIEW (A1 + A2; A3, W1, W2 open) |
 | Priority | P0 (Owner feedback 2026-12-13: "what about creating tasks?") |
 | Depends on | T-0113 approvals (merged, outbox `request.*` events) · T-0130 notifications (merged) · T-0145 roles/reach (merged) · T-0147 request designer for the custom-type follow-up row (not blocking) · T-0111 files for attachments (not blocking, section hidden) · T-0154 for the loan-disbursed and custody-request events (A3 lines for them wait) |
 | Reviewer | claude-qa (fast lane) + claude-db (migration) + claude-security (A1: RLS, comments never logged) + claude-ux (area sign-off of W1/W2) |
@@ -53,12 +53,77 @@ record access, facts hidden · D4 attachments after T-0111 · D5 reassignment ru
 lead time, old occurrences stay open · D8 calendar days · D9 exit plan blocks sending the EOS settlement, override with reason ·
 D10 violation-statement task closes as «انتهت المهلة». Details in spec §12.
 
+## Build decisions A1 + A2 (claude-backend 2026-12-13; D1–D10 accepted by orch)
+- B1 New layer-4 crate `tasks`; it depends on access, alerts, approvals, audit, jobs, people, tenancy only — NOT on
+  payroll / loans / eos / letters / custody / discipline (so no task action can change them). Linked-record facts
+  come through the port `records::RecordReader`, implemented in the api (`routes/tasks.rs::ApiRecords`) by calling
+  each module's own `get` with the caller's rights (403/404 → `access: false`, D3).
+- B2 New crate dependency `chrono-tz 0.10` (MIT OR Apache-2.0, maintained) to resolve the company timezone
+  (`general.timezone`); unknown id → Asia/Riyadh.
+- B3 Settings `tasks.remind_before_days` 1 (0–7), `tasks.overdue_repeat_days` 3 (1–14), `tasks.escalate_after_days`
+  3 (0–30, 0 = off), `tasks.repeat_lead_days` 3 (0–30) in group ALERTS (no new `SettingGroup` value → no contract
+  enum change, no clash with T-0158; the hub may move them later).
+- B4 People are memberships (`*_membership_id`); the subject is an employee. Pool = `pool_role_id` with
+  `assignee_membership_id` NULL; taking keeps the pool role (hand-back possible, D5).
+- B5 Proof: `proof_mode` RECORD/CHECKLIST/SELF + `proof_state`; `closed_as` PROVEN/CHECKLIST/SELF/UNPROVEN (DONE) and
+  MANUAL/SOURCE_CANCELLED/WINDOW_ENDED (CANCELLED, D10). DB CHECKs enforce Rule P; trigger keeps the origin immutable,
+  forbids reopening a PROVEN task and requires version +1 per change.
+- B6 Concurrency: every action locks the task row (`FOR UPDATE`); second actor gets 409 STATE_CHANGED; optional
+  `version` in the body refuses stale screens (instead of an If-Match header).
+- B7 Engine job `tasks.rule.apply` subscribed to `request.approved/rejected/cancelled` and a new generic event
+  `record.state_changed {record_type, record_id, state, cancelled}` (A3 modules publish it). Idempotent: unique
+  `(rule_id, source_ref, rule_line)` + `ON CONFLICT DO NOTHING`; closes/cancels only open rows.
+- B8 Event catalog, seeded rules, default assignees and due triggers are DATA (`rules::CATALOG`, `task_rules` rows),
+  per orch note 2. A2 events available: REQUEST_APPROVED, LEAVE_APPROVED; LOAN_APPROVED / LETTER_APPROVED and the A3
+  events are listed `available: false`. Seeded rules `loan_disburse` (hr_admin pool; finance role missing) and
+  `letter_issue` (hr_officer pool) are seeded **disabled** until their proof event exists (no task waits for a proof
+  that cannot come); A3 / T-0154 enable them.
+- B9 Plan lines carry `blocks_settlement` (default false) + `termination_reasons` / `contract_types` (orch note 1);
+  lines with conditions are skipped until A3 supplies EOS facts; the gate itself is A3.
+- B10 Daily job runs hourly at :15 (schedule `tasks.daily`, created lazily on list / summary / create); due-today from
+  09:00 company time; dedupe keys per (task, kind, due date, day) make re-runs add nothing.
+- B11 D6: anyone → himself; without `create_any` → own team + direct manager; pools need `create_any` or `manage`;
+  a linked record must be readable by the creator.
+- B12 Module gate `tasks.task.create` (every default role) on every endpoint → a member without a role gets 403.
+- B13 Notifications TASK_* (10 kinds incl. TASK_ESCALATED) + entity TASK + optional param `task_number` (title read
+  live by the UI, never stored). List search `q` covers title and number (subject-name search left for W1 via the
+  subject filter — logged as a follow-up).
+- B14 CSV export of tasks is not in §11.3 → not built (nothing to leak); the report is JSON.
+
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+A1 + A2 (claude-backend, 2026-12-13). Machine had ~1 GB free: only bounded crate checks locally (orch brief); the api /
+worker build, the DB tests, the contract drift check and the isolation suite run in CI `ci-gate`.
+- `cargo check -p tasks --tests -j 1` → Finished (0 errors; compiles access, alerts, approvals, tenancy, people, jobs changes).
+- `cargo clippy -p tasks --tests -j 1 -- -D warnings` → clean (after 3 fixes).
+- `cargo fmt --all` applied. `npm --prefix contracts/tools run generate` → lint clean, client written;
+  `npm --prefix contracts/tools run typecheck` and `npm --prefix web run typecheck` → green against the contract.
+- NOT run locally: `cargo check/clippy -p api -p worker`, any DB test, `contracts/tools check` (needs the api build),
+  `tests/isolation`. CI result: see the PR.
+- Tests written (CI): `crates/tasks/tests/tasks_db.rs`
+  · `an_approved_loan_opens_one_record_proven_pool_task_that_closes_only_by_its_record` — §13.1 (re-delivered event →
+    one task; done → 409 NEEDS_PROOF; `record.state_changed` → PROVEN; PROVEN never reopens), §13.2 Rule S, §13.3
+    concurrent take (exactly one wins, 409 STATE_CHANGED), §13.9 D3 (no facts without record read);
+  · `closing_without_proof_needs_the_permission_and_a_reason_and_is_reported` — §13.4 (403, reason 10–500, report, audit
+    holds no reason text);
+  · `a_rejected_request_cancels_its_open_automatic_tasks` — source cancel;
+  · `an_employee_assigns_only_to_himself_and_his_direct_manager` — D6 on the server, past due refused, 404 for strangers;
+  · `a_checklist_task_closes_on_the_last_tick_and_reopens_within_30_days` — §13.5;
+  · `overdue_notices_on_day_one_and_four_escalate_on_day_three_and_reminders_are_limited` — §13.6 (fixed clock, company
+    timezone, due-today from 09:00, idempotent re-run, remind once per 24 h, notice carries the number only);
+  · `comment_text_never_reaches_a_notification_and_only_readers_hear_of_a_mention` — §13.10 privacy;
+  · `a_monthly_series_creates_the_next_occurrence_lead_days_early_and_stops` — §13.11;
+  · `a_member_without_a_role_is_refused_everywhere`.
+  Unit tests: model codes, time zone / short months, overdue cadence, series rules, catalog consistency, placeholders,
+  store derived flags, request→event mapping. Permission matrix: 8 rows + `TASK_OWNED` exemptions (23 per-task ops tested
+  in the crate). Isolation: 8 `TenantTable` rows, 23 `FkProbe`s, 4 new `FkTarget`s; db `TENANT_TABLES` 59 → 67; restore
+  drill seed.
+- §13 checks 7, 8, 12 are web (W1) / A3 (exit plan) — not in this part.
+- Payroll / EOS confirmation stay manual: the `tasks` crate does not depend on payroll, loans or eos (Cargo.toml).
 
 ### W1 (claude-web, 2026-12-13) — IN REVIEW, PR "T-0148 W1: tasks screens (spec 11)" (base `task/T-0148-tasks-backend`)
-Branch `task/T-0148w1-tasks-screens` on the contract-first commit efd8b2a6. The card file stays in `active/` because
-A1 + A2 are still active on it; W1's state is this section.
+Branch `task/T-0148w1-tasks-screens` on the contract-first commit efd8b2a6, then merged with the A1 + A2 head 3ab146aa
+(contract delta = rule-line fields only, no W1 effect). The card (in `review/` since A1 + A2) is shared; W1's state is
+this section.
 - Local (low-memory machine: tsc, eslint on changed files, single test files only):
   - `tsc -p web/tsconfig.json` → 0 errors · `eslint --max-warnings=0` on modules/tasks, modules/today, app, mocks → clean
   - `vitest run src/modules/tasks/tasksModel.test.ts` → 18/18 · `src/modules/tasks/tasks.test.tsx` → 13/13
@@ -98,14 +163,22 @@ A1 + A2 are still active on it; W1's state is this section.
     box uses `proof_state` codes mapped in `proof_state.*` (unknown code shown raw); `tasks.warn.assignee_no_access`
     can't be shown (no reach check endpoint).
   - G7 No tasks CSV export endpoint → the «⋮ تصدير CSV» menu is not built (W2 owns the ⋮ menu: templates / rules / report).
-  - G8 `title_key` catalogue not in the contract → `auto.*` keys guessed from spec §8 names; align with A2 seeds.
+  - G8 `title_key` catalogue, fact codes and proof states are not enums in the contract → the web strings were aligned
+    by hand with the A1 + A2 code (13 `tasks.auto.*` seeds in `rules.rs`, fact codes in `routes/tasks.rs`, proof states
+    DISBURSED / ISSUED / ACKNOWLEDGED / RETURNED / STATEMENT_SUBMITTED / OBJECTION_DECIDED / REVIEWED / LOCKED / RENEWED /
+    APPROVED / DECIDED); a new code shows raw until a string is added. Proposal: enums in the contract.
+  - G9 `q` does not search the subject name yet (backend follow-up) although the search box says «اسم موظف».
 - Not built in W1 (outside the W1 lock): `TASK_*` sentences + `/tasks/{id}` link in the bell (`web/src/modules/notifications/**`
   + notifications.json) and the employee home card «مهامي» (spec 12 §1, `web/src/modules/me/**`) → follow-up card / W2.
   Attachments hidden (D4).
 
 ## Log
-- 2026-12-13 claude-web: W1 claimed and built on `task/T-0148w1-tasks-screens` (from efd8b2a6); evidence, gaps G1–G8
-  and decisions in the W1 section above; PR to `task/T-0148-tasks-backend`, IN REVIEW (claude-ux area sign-off + claude-qa).
+- 2026-12-13 claude-web: W1 claimed and built on `task/T-0148w1-tasks-screens` (from efd8b2a6, then merged 3ab146aa);
+  evidence, gaps G1–G9 and decisions in the W1 section above; PR to `task/T-0148-tasks-backend`, IN REVIEW
+  (claude-ux area sign-off + claude-qa).
+- 2026-12-13 claude-backend: A1 + A2 built (server, worker, tests); orch notes applied (plan-line `blocks_settlement` +
+  condition lists as data; A3 not started). Follow-ups: subject-name search in `q`; record readers for IDENTITY_DOCUMENT /
+  EMPLOYEE (link only today); enable seeded loan / letter rules in A3 / T-0154. Card → review/.
 - 2026-12-13 claude-backend: claimed A1 + A2 together (orch brief: one branch, migration 0035 only, D1–D10 accepted).
   Contract-first commit: contracts/openapi.yaml (30 operations `/v1/tasks*`, `/v1/task-series`, `/v1/task-templates*`,
   `/v1/task-rules*`; notification kinds TASK_* + entity TASK + param `task_number`), migration 0035, generated client,

@@ -28,7 +28,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     }
 }
 
-fn module(state: &AppState) -> Loans {
+pub(crate) fn module(state: &AppState) -> Loans {
     Loans::new(state.database.clone(), Arc::new(SystemClock))
 }
 

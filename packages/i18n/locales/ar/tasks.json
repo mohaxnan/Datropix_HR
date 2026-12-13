@@ -137,20 +137,24 @@
     "DECIDED": "تم البت فيه",
     "STATEMENT_SUBMITTED": "قُدّمت الإفادة",
     "CLEARED": "مُخلى الطرف",
-    "CONFIRMED": "مؤكدة"
+    "CONFIRMED": "مؤكدة",
+    "OBJECTION_DECIDED": "تم البت في الاعتراض",
+    "RENEWED": "مُجدَّدة"
   },
   "fact": {
     "other": "معلومة",
     "money": "{{amount}} ر.س",
-    "amount": "المبلغ",
     "principal": "مبلغ السلفة",
-    "item": "الصنف",
-    "period": "الفترة",
+    "first_month": "أول شهر استقطاع",
+    "leave_type": "نوع الإجازة",
+    "start_date": "من",
+    "end_date": "إلى",
+    "asset": "الصنف",
+    "assigned_on": "تاريخ التسليم",
+    "violation_code": "المخالفة",
+    "occurred_on": "تاريخ المخالفة",
     "month": "الشهر",
-    "letter_type": "نوع الخطاب",
-    "document_type": "نوع الوثيقة",
-    "expires_on": "تاريخ الانتهاء",
-    "date": "التاريخ"
+    "net_total": "صافي الرواتب"
   },
   "proof": {
     "title": "كيف تُنجز هذه المهمة",
@@ -536,6 +540,8 @@
     "open_all": "عرض كل المهام"
   },
   "auto": {
+    "request_follow_up": "متابعة تنفيذ طلب {{employee}}",
+    "leave_follow_up": "متابعة إجازة {{employee}}",
     "loan_disburse": "صرف سلفة {{employee}}",
     "letter_issue": "إصدار خطاب لـ{{employee}}",
     "custody_handover": "تسليم عهدة لـ{{employee}}",
@@ -545,7 +551,7 @@
     "payroll_review": "مراجعة مسير الرواتب",
     "payroll_pay": "تحويل الرواتب وقفل المسير",
     "document_renew": "تجديد وثيقة {{employee}}",
-    "leave_handover": "تسليم أعمال {{employee}} خلال الإجازة",
-    "leave_ticket": "إصدار تذكرة أو تأشيرة إجازة {{employee}}"
+    "onboarding": "تجهيز تعيين {{employee}}",
+    "offboarding": "إخلاء طرف {{employee}}"
   }
 }

@@ -133,20 +133,24 @@
     "DECIDED": "Decided",
     "STATEMENT_SUBMITTED": "Statement submitted",
     "CLEARED": "Cleared",
-    "CONFIRMED": "Confirmed"
+    "CONFIRMED": "Confirmed",
+    "OBJECTION_DECIDED": "Objection decided",
+    "RENEWED": "Renewed"
   },
   "fact": {
     "other": "Detail",
     "money": "SAR {{amount}}",
-    "amount": "Amount",
     "principal": "Loan amount",
-    "item": "Item",
-    "period": "Period",
+    "first_month": "First deduction month",
+    "leave_type": "Leave type",
+    "start_date": "From",
+    "end_date": "To",
+    "asset": "Item",
+    "assigned_on": "Handed over on",
+    "violation_code": "Violation",
+    "occurred_on": "Occurred on",
     "month": "Month",
-    "letter_type": "Letter type",
-    "document_type": "Document type",
-    "expires_on": "Expires on",
-    "date": "Date"
+    "net_total": "Net pay total"
   },
   "proof": {
     "title": "How this task gets done",
@@ -528,6 +532,8 @@
     "open_all": "View all tasks"
   },
   "auto": {
+    "request_follow_up": "Follow up {{employee}}'s request",
+    "leave_follow_up": "Follow up {{employee}}'s leave",
     "loan_disburse": "Disburse {{employee}}'s loan",
     "letter_issue": "Issue a letter for {{employee}}",
     "custody_handover": "Hand over custody to {{employee}}",
@@ -537,7 +543,7 @@
     "payroll_review": "Review the payroll run",
     "payroll_pay": "Transfer salaries and lock the run",
     "document_renew": "Renew {{employee}}'s document",
-    "leave_handover": "Hand over {{employee}}'s work during leave",
-    "leave_ticket": "Issue a leave ticket or visa for {{employee}}"
+    "onboarding": "Prepare the hiring of {{employee}}",
+    "offboarding": "Clearance of {{employee}}"
   }
 }

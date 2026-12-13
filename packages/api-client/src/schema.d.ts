@@ -8427,12 +8427,18 @@ export interface components {
         /** @description One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200). */
         TaskRuleLine: {
             assignee: components["schemas"]["TaskAssigneeSpec"];
+            /** @description Plans (exit clearance) — an open task of this line blocks sending the settlement (gate in part A3). */
+            blocks_settlement?: boolean;
             checklist?: string[];
+            /** @description Plans — create this line only for these contract type codes (empty = any). */
+            contract_types?: string[];
             details?: string | null;
             due: components["schemas"]["TaskDueSpec"];
             priority?: components["schemas"]["TaskPriority"] | null;
             /** Format: uuid */
             template_id?: string | null;
+            /** @description Plans — create this line only for these termination reason codes (empty = any). */
+            termination_reasons?: string[];
             title?: string | null;
         };
         TaskRuleList: {
