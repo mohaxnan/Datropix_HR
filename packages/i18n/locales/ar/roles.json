@@ -329,6 +329,7 @@
   },
   "log": {
     "caption": "سجل تغييرات الدور",
+    "subject": "للمستخدم: {{user}}",
     "colWhen": "متى",
     "colWho": "من",
     "colWhat": "ماذا",

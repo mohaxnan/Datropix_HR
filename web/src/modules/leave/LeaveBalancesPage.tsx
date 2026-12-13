@@ -1,5 +1,5 @@
 import { SearchIcon, UsersIcon } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -11,7 +11,8 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, Ltr, Notice, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { peopleApi } from '@/modules/people/peopleApi';
-import type { EmployeeStatus, EmployeeSummary } from '@/modules/people/peopleTypes';
+import { type DirectoryEmployee, useVisibleEmployees } from '@/modules/people/employeeDirectory';
+import type { EmployeeStatus } from '@/modules/people/peopleTypes';
 import { AdjustBalanceDialog } from './AdjustBalanceDialog';
 import { formatDaysX100, requestableTypes } from './leaveModel';
 import { LEAVE_PAGE_SIZE, leaveApi } from './leaveApi';
@@ -45,7 +46,60 @@ export function LeaveBalancesPage() {
   );
 }
 
+/**
+ * HR reads every employee; a manager without `people.employee.read` gets his own team instead (T-0141,
+ * UAT L7) — known from the permissions, or learnt from a 403 on the company list.
+ */
 function BalancesView() {
+  const { can } = usePermissions();
+  const [denied, setDenied] = useState(false);
+  return can(PERMISSION.employeeRead) && !denied ? <CompanyBalancesView onDenied={() => setDenied(true)} /> : <TeamBalancesView />;
+}
+
+function TeamBalancesView() {
+  const { t } = useLeaveTranslation();
+  const leaveTypes = useLeaveTypes();
+  const team = useVisibleEmployees({ activeOnly: true });
+  const [open, setOpen] = useState<DirectoryEmployee | null>(null);
+  if (team.state.status === 'loading') return <LoadingState lines={8} />;
+  if (team.state.status === 'failed') return <ApiFailureState failure={team.state.failure} onRetry={team.reload} />;
+  if (team.state.data.items.length === 0) return <EmptyState icon={UsersIcon} title={t('hr.emptyTitle')} description={t('hr.teamEmpty')} />;
+  return (
+    <>
+      <p className="mb-4 text-sm text-muted-foreground">{t('hr.teamOnly')}</p>
+      <BalancesTable employees={team.state.data.items} onOpen={setOpen} />
+      {open ? <EmployeeLeaveDrawer employee={open} leaveTypes={leaveTypes} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}
+
+function BalancesTable({ employees, onOpen }: { employees: readonly DirectoryEmployee[]; onOpen: (employee: DirectoryEmployee) => void }) {
+  const { t } = useLeaveTranslation();
+  return (
+    <TableRegion label={t('hr.caption')}>
+      <table className="w-full text-sm">
+        <caption className="sr-only">{t('hr.caption')}</caption>
+        <thead className="bg-muted text-muted-foreground">
+          <tr>
+            <th scope="col" className={leaveThClasses}>{t('col.employee')}</th>
+            <th scope="col" className={leaveThClasses}>{t('hr.col.unit')}</th>
+            <th scope="col" className={leaveThClasses}>{t('hr.col.annual')}</th>
+            <th scope="col" className={leaveThClasses}>{t('hr.col.pending')}</th>
+            <th scope="col" className={leaveThClasses}>{t('hr.col.sickUsed')}</th>
+            <th scope="col" className={leaveThClasses}>{t('hr.col.actions')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {employees.map((employee) => (
+            <EmployeeRow key={employee.id} employee={employee} onOpen={() => onOpen(employee)} />
+          ))}
+        </tbody>
+      </table>
+    </TableRegion>
+  );
+}
+
+function CompanyBalancesView({ onDenied }: { onDenied: () => void }) {
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const pick = usePick();
@@ -64,8 +118,12 @@ function BalancesView() {
       }),
     [client, filters],
   );
-  const [open, setOpen] = useState<EmployeeSummary | null>(null);
+  const [open, setOpen] = useState<DirectoryEmployee | null>(null);
   const unitList = units.state.status === 'ready' ? units.state.data.items : [];
+  const listDenied = list.state.status === 'failed' && list.state.failure.kind === 'denied';
+  useEffect(() => {
+    if (listDenied) onDenied();
+  }, [listDenied, onDenied]);
 
   function apply(event: FormEvent) {
     event.preventDefault();
@@ -124,26 +182,7 @@ function BalancesView() {
         <EmptyState icon={UsersIcon} title={t('hr.emptyTitle')} description={t('hr.empty')} />
       ) : (
         <>
-          <TableRegion label={t('hr.caption')}>
-            <table className="w-full text-sm">
-              <caption className="sr-only">{t('hr.caption')}</caption>
-              <thead className="bg-muted text-muted-foreground">
-                <tr>
-                  <th scope="col" className={leaveThClasses}>{t('col.employee')}</th>
-                  <th scope="col" className={leaveThClasses}>{t('hr.col.unit')}</th>
-                  <th scope="col" className={leaveThClasses}>{t('hr.col.annual')}</th>
-                  <th scope="col" className={leaveThClasses}>{t('hr.col.pending')}</th>
-                  <th scope="col" className={leaveThClasses}>{t('hr.col.sickUsed')}</th>
-                  <th scope="col" className={leaveThClasses}>{t('hr.col.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.items.map((employee) => (
-                  <EmployeeRow key={employee.id} employee={employee} onOpen={() => setOpen(employee)} />
-                ))}
-              </tbody>
-            </table>
-          </TableRegion>
+          <BalancesTable employees={list.items} onOpen={setOpen} />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
@@ -154,7 +193,7 @@ function BalancesView() {
   );
 }
 
-function EmployeeRow({ employee, onOpen }: { employee: EmployeeSummary; onOpen: () => void }) {
+function EmployeeRow({ employee, onOpen }: { employee: DirectoryEmployee; onOpen: () => void }) {
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const pick = usePick();
@@ -200,7 +239,7 @@ function EmployeeLeaveDrawer({
   leaveTypes,
   onClose,
 }: {
-  employee: EmployeeSummary;
+  employee: DirectoryEmployee;
   leaveTypes: ReturnType<typeof useLeaveTypes>;
   onClose: () => void;
 }) {
@@ -345,9 +384,9 @@ function RequestsView() {
  * (a lookup-by-ids endpoint is a backlog item). Missing names show "Employee".
  */
 export function useEmployeeNames() {
-  const client = useApiClient();
-  const people = useApiLoad(() => peopleApi.listEmployees(client, { limit: 200 }), [client]);
-  const map = new Map<string, EmployeeSummary>();
+  // The company list, or the caller's team when he may not read it (T-0141, UAT L7/L16).
+  const people = useVisibleEmployees();
+  const map = new Map<string, DirectoryEmployee>();
   if (people.state.status === 'ready') for (const employee of people.state.data.items) map.set(employee.id, employee);
   return map;
 }

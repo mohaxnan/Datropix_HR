@@ -269,6 +269,7 @@ pub async fn complete_login(
             info(&meta),
         )
         .await?;
+    let outcome = with_outcome_permissions(&state, outcome).await?;
     Ok(outcome_response(outcome))
 }
 
@@ -288,7 +289,43 @@ pub async fn get_session(
 ) -> Result<ApiJson<SessionView>, ApiError> {
     let identity = identity(&state)?;
     let session = session.ok_or_else(unauthenticated)?;
-    Ok(ApiJson(identity.session_view(&session).await?))
+    let mut view = identity.session_view(&session).await?;
+    with_permissions(&state, &mut view).await?;
+    Ok(ApiJson(view))
+}
+
+/// T-0140 (UAT L6): the session's effective permission codes in its company, sorted — the same
+/// source as `getEffectivePermissions` for the own membership (no second rule). Menu only.
+async fn with_permissions(state: &AppState, view: &mut SessionView) -> Result<(), ApiError> {
+    let caller = access::Caller {
+        principal: access::Principal {
+            tenant: kernel::TenantContext {
+                tenant_id: view.tenant_id,
+            },
+            user_id: view.user_id,
+            membership_id: view.membership_id,
+        },
+        access: state.access.as_ref(),
+    };
+    let effective =
+        access::effective::effective_permissions(&state.database, &caller, view.membership_id)
+            .await?;
+    let mut codes: Vec<String> = effective.items.into_iter().map(|item| item.code).collect();
+    codes.sort();
+    codes.dedup();
+    view.permissions = codes;
+    Ok(())
+}
+
+/// [`with_permissions`] on a signed-in outcome.
+async fn with_outcome_permissions(state: &AppState, outcome: Outcome) -> Result<Outcome, ApiError> {
+    match outcome {
+        Outcome::SignedIn(mut signed_in) => {
+            with_permissions(state, &mut signed_in.view).await?;
+            Ok(Outcome::SignedIn(signed_in))
+        }
+        other => Ok(other),
+    }
 }
 
 #[utoipa::path(
@@ -317,6 +354,7 @@ pub async fn switch_company(
             info(&meta),
         )
         .await?;
+    let outcome = with_outcome_permissions(&state, outcome).await?;
     Ok(outcome_response(outcome))
 }
 

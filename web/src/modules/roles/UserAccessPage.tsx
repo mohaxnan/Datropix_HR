@@ -82,7 +82,7 @@ export function UserAccessPage({ membershipId, self = false }: { membershipId: s
   const member = members.status === 'ready' ? members.data.find((candidate) => candidate.membership_id === membershipId) : undefined;
   const canAssign = !self && permissions.can(PERMISSION.roleAssign);
   const canAudit = !self && permissions.can(PERMISSION.auditRead);
-  const user = memberLabel(membershipId);
+  const user = memberLabel(membershipId, member?.employee);
   const title = self ? t('access.titleSelf') : t('access.titleOf', { user });
 
   function changed(message: string) {

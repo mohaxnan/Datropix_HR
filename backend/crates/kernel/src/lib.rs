@@ -15,6 +15,7 @@ pub mod money;
 #[cfg(feature = "openapi")]
 mod openapi;
 pub mod pagination;
+pub mod people;
 pub mod pii;
 
 #[cfg(feature = "test-util")]
@@ -27,6 +28,7 @@ pub use ids::{TenantId, UserId};
 pub use instant::Timestamp;
 pub use money::Money;
 pub use pagination::{InvalidCursor, PageInfo, PageRequest};
+pub use people::EmployeeRef;
 pub use pii::Pii;
 
 /// Re-exports used by kernel macros (`typed_id!`) so calling crates need no extra dependencies.

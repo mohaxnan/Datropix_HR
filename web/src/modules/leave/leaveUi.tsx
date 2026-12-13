@@ -60,6 +60,8 @@ export function BalanceCards({ items, typeName }: { items: readonly LeaveBalance
           [t('balance.adjustment'), balance.adjustment_x100],
           [t('balance.used'), balance.used_x100],
           [t('balance.pending'), balance.pending_x100],
+          // T-0141 (UAT L12): what is not counted, so the card adds up.
+          ...(balance.not_counted ? ([[t('balance.notCounted'), -balance.not_counted.days_x100]] as Array<[string, number]>) : []),
         ];
         return (
           <li key={balance.leave_type_code} className="rounded-card border border-border bg-card p-4">
@@ -78,6 +80,11 @@ export function BalanceCards({ items, typeName }: { items: readonly LeaveBalance
                 </div>
               ))}
             </dl>
+            {balance.not_counted ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {t('balance.notCountedWhy', { max: balance.not_counted.carry_over_max_days })}
+              </p>
+            ) : null}
           </li>
         );
       })}

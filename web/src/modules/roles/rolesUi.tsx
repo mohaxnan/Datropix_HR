@@ -1,3 +1,4 @@
+import type { Schemas } from '@datropix/api-client';
 import { CircleAlertIcon, type LucideIcon, ShieldAlertIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +19,8 @@ import {
   shortRef,
 } from './rolesModel';
 import { useRolesTranslation } from './useRolesTranslation';
+
+type EmployeeRef = Schemas['EmployeeRef'];
 
 export const thClasses = 'px-4 py-3 text-start font-medium';
 export const tdClasses = 'px-4 py-3 text-start align-top';
@@ -40,14 +43,22 @@ export function useMyMembershipId(): string | null {
   return session?.state.status === 'signed-in' ? session.state.session.membership_id : null;
 }
 
+/** "Name · EMP-0001" in the active language (T-0141). */
+export function usePersonLabel() {
+  const pick = usePick();
+  return (person: EmployeeRef): string => `${pick(person.full_name_ar, person.full_name_en)} · ${person.employee_code}`;
+}
+
 /**
- * How a user is shown. The access API carries membership ids only (names come with the identity
- * directory, T-0096) → "You" for the signed-in user, else a short reference.
+ * How a user is shown: "You" for the signed-in user; else his name and employee number when the API sent
+ * his employee record (T-0140/T-0141); a short reference only when he has none.
  */
 export function useMemberLabel() {
   const { t } = useRolesTranslation();
   const me = useMyMembershipId();
-  return (id: string): string => (me && id === me ? t('common.you') : t('common.member', { ref: shortRef(id) }));
+  const person = usePersonLabel();
+  return (id: string, employee?: EmployeeRef | null): string =>
+    me && id === me ? t('common.you') : employee ? person(employee) : t('common.member', { ref: shortRef(id) });
 }
 
 /** Arabic label of a permission code; an unknown code shows as itself (and fails the label test in CI). */

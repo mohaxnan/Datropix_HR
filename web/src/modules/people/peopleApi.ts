@@ -20,6 +20,8 @@ export const PEOPLE_PAGE_SIZE = 25;
 export const peopleApi = {
   listEmployees: (client: ApiClient, query: EmployeeListQuery) =>
     client.GET('/v1/people/employees', { params: { query: compact(query) } }),
+  /** The caller's own reporting line (T-0140): names + codes only; for managers without `people.employee.read`. */
+  listMyTeam: (client: ApiClient) => client.GET('/v1/people/team'),
   getEmployee: (client: ApiClient, id: string) =>
     client.GET('/v1/people/employees/{employee_id}', { params: { path: { employee_id: id } } }),
   createEmployee: (client: ApiClient, body: EmployeeInput) => client.POST('/v1/people/employees', { body }),

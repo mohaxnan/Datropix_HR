@@ -171,7 +171,8 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
         .about(Some(open.employee_id))
         .with(NotificationParams {
             due_date: Some(CivilDate::from_naive(open.assigned_on)),
-            pending_days: Some(settings.custody_ack_days),
+            // T-0140 (UAT L14): the real days since the handover, not the setting's threshold.
+            pending_days: Some(days_since(open.assigned_on, today)),
             ..NotificationParams::default()
         });
         let mut recipients = audience.about(tx, open.employee_id).await?;
@@ -230,9 +231,25 @@ fn threshold_key(due: CivilDate, threshold: i32) -> String {
     format!("{due}.{threshold}")
 }
 
+/// Whole days from `from` to `to` (0 when `to` is not later), capped at the notification bound.
+fn days_since(from: chrono::NaiveDate, to: chrono::NaiveDate) -> i32 {
+    i32::try_from((to - from).num_days().clamp(0, MAX_PENDING_DAYS)).unwrap_or(0)
+}
+
+/// The largest `pending_days` a notification holds (`alerts::NotificationParams::check`).
+const MAX_PENDING_DAYS: i64 = 36_600;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custody_days_are_the_real_days_since_the_handover() {
+        let day = |m, d| chrono::NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        assert_eq!(days_since(day(6, 1), day(12, 13)), 195);
+        assert_eq!(days_since(day(12, 13), day(12, 13)), 0);
+        assert_eq!(days_since(day(12, 14), day(12, 13)), 0);
+    }
 
     #[test]
     fn lead_day_buckets_with_the_due_day() {

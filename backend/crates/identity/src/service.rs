@@ -143,6 +143,9 @@ pub struct SessionView {
     pub csrf_token: String,
     /// Every company the user may switch to (this one included).
     pub memberships: Vec<MembershipView>,
+    /// The caller's effective permission codes in the current company, sorted (T-0140). The api
+    /// fills it from the access crate (identity does not read grants); a menu convenience only.
+    pub permissions: Vec<String>,
 }
 
 /// The facts of one callback POST.
@@ -301,6 +304,7 @@ impl Identity {
             idle_expires_at: session.idle_expires_at.into(),
             csrf_token: session.csrf_token.clone(),
             memberships: memberships.into_iter().map(membership_view).collect(),
+            permissions: Vec::new(),
         })
     }
 
@@ -391,6 +395,7 @@ fn session_view(
         idle_expires_at: created.idle_expires_at.into(),
         csrf_token: csrf_token_for(session_token),
         memberships: memberships.into_iter().map(membership_view).collect(),
+        permissions: Vec::new(),
     }
 }
 

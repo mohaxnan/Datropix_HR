@@ -17,25 +17,8 @@
     "empty": "No alerts. Anything that needs your attention will show here.",
     "emptyTitle": "No alerts",
     "markRead": "Mark as read",
-    "dismiss": "Dismiss",
     "readMark": "Read",
-    "dismissed": "Alert dismissed.",
-    "open": "Open",
-    "document": "Document",
-    "due": "Due {{date}}",
-    "kind": {
-      "DOCUMENT_EXPIRING": "{{doc}} of {{name}} expires soon",
-      "DOCUMENT_EXPIRED": "{{doc}} of {{name}} has expired",
-      "CONTRACT_ENDING": "The contract of {{name}} is ending",
-      "PROBATION_ENDING": "The probation of {{name}} is ending",
-      "APPROVAL_OVERDUE": "A request waiting for approval is overdue",
-      "APPROVAL_OVERDUE_FOR": "A request for {{name}} is overdue for approval"
-    },
-    "severity": {
-      "INFO": "Info",
-      "WARNING": "Warning",
-      "CRITICAL": "Urgent"
-    }
+    "viewAll": "All notifications"
   },
   "documents": {
     "title": "Documents expiring soon",

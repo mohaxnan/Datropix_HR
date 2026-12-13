@@ -45,6 +45,29 @@ pub struct LeaveBalance {
     pub forfeited_x100: i64,
     /// entitled + adjustment − used − pending − forfeited (may be negative after a correction).
     pub available_x100: i64,
+    /// Why `available` is lower than entitled + adjustment − used − pending (T-0140, UAT L12);
+    /// null when every day counts.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub not_counted: Option<LeaveNotCounted>,
+}
+
+/// Days of a balance that are not counted, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LeaveNotCounted {
+    /// Hundredths of a day (= `forfeited_x100`), > 0.
+    pub days_x100: i64,
+    pub reason: LeaveNotCountedReason,
+    /// The company's carry-over cap (setting `leave.annual_carry_over_max_days`).
+    pub carry_over_max_days: i32,
+}
+
+/// CARRY_OVER_CAP = lost at past service-year ends above the company's carry-over cap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LeaveNotCountedReason {
+    CarryOverCap,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -177,6 +200,7 @@ pub(crate) async fn balance_of(
     as_of: NaiveDate,
 ) -> Result<LeaveBalance, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
+    let mut cap_days = 0;
     let (entitled, adjustment, used, pending, forfeited) = match leave_type.balance_rule {
         BalanceRule::Accrual => {
             let until = employee.end_date.map_or(as_of, |end| end.min(as_of));
@@ -205,7 +229,9 @@ pub(crate) async fn balance_of(
             let (adjustment, used) = stored.unwrap_or_default();
             let pending =
                 days_with_status(tx, employee.id, &leave_type.code, "PENDING", None).await?;
-            let forfeited = forfeited_of(tx, employee, &leave_type.code, until, accrual).await?;
+            let (forfeited, cap) =
+                forfeited_of(tx, employee, &leave_type.code, until, accrual).await?;
+            cap_days = cap;
             (accrued, adjustment, used, pending * 100, forfeited)
         }
         BalanceRule::SickTiers => {
@@ -230,6 +256,11 @@ pub(crate) async fn balance_of(
         pending_x100: pending,
         forfeited_x100: forfeited,
         available_x100: entitled + adjustment - used - pending - forfeited,
+        not_counted: (forfeited > 0).then_some(LeaveNotCounted {
+            days_x100: forfeited,
+            reason: LeaveNotCountedReason::CarryOverCap,
+            carry_over_max_days: cap_days,
+        }),
     })
 }
 
@@ -243,8 +274,9 @@ async fn forfeited_of(
     code: &str,
     until: NaiveDate,
     accrual: law::Accrual,
-) -> Result<i64, AppError> {
+) -> Result<(i64, i32), AppError> {
     let settings = tenancy::current_settings(tx).await?;
+    let cap_days = i32::try_from(settings.annual_carry_over_max_days).unwrap_or(i32::MAX);
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let approved: Vec<(NaiveDate, i32)> = sqlx::query_as(
         "SELECT start_date, days FROM leave_requests \
@@ -273,14 +305,15 @@ async fn forfeited_of(
     let (adjustment, used) = stored.unwrap_or_default();
     let explained: i64 = approved.iter().map(|(_, days)| days * 100).sum();
     let opening = adjustment - (used - explained).max(0);
-    Ok(law::forfeited_x100(
+    let forfeited = law::forfeited_x100(
         employee.hire_date,
         until,
         accrual,
         i64::from(settings.annual_carry_over_max_days) * 100,
         opening,
         &approved,
-    ))
+    );
+    Ok((forfeited, cap_days))
 }
 
 /// The sick window ending on `on` (inclusive): the 365 days up to it.

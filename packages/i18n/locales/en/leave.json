@@ -20,7 +20,9 @@
     "used": "Used",
     "pending": "Waiting for approval",
     "availableHint": "Available balance",
-    "sickAvailableHint": "Sick leave days left within a year"
+    "sickAvailableHint": "Sick leave days left within a year",
+    "notCounted": "Not counted",
+    "notCountedWhy": "Days above the carry-over limit ({{max}} days) at the end of past service years were lost and are not part of the available balance."
   },
   "my": {
     "title": "My leave",
@@ -139,6 +141,8 @@
     },
     "emptyTitle": "No employees",
     "empty": "No employees match these filters.",
+    "teamOnly": "Your team only: the employees who report to you.",
+    "teamEmpty": "No active employee reports to you.",
     "caption": "Employee balances",
     "col": {
       "unit": "Department",

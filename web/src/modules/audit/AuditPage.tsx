@@ -22,6 +22,7 @@ import {
   validateFilters,
 } from './auditModel';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
+import { usePick } from '@/modules/approvals/approvalsUi';
 
 const PAGE_SIZE = 50;
 
@@ -36,6 +37,7 @@ type ListState =
  */
 export function AuditPage() {
   const { t } = useAdminTranslation();
+  const pick = usePick();
   const client = useApiClient();
   const formatters = useDateFormatters();
   const defaults = useMemo(() => defaultFilters(), []);
@@ -280,7 +282,7 @@ export function AuditPage() {
                           <span className="sr-only">{t('audit.open', { action })}</span>
                         </button>
                       </td>
-                      <td className="px-4 py-3">{actorLabel(t, event)}</td>
+                      <td className="px-4 py-3">{actorLabel(t, event, pick)}</td>
                       <td className="px-4 py-3">{action}</td>
                       <td className="px-4 py-3">{recordLabel(t, event)}</td>
                     </tr>

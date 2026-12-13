@@ -167,6 +167,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(people::list_expiring_documents))
         .routes(routes!(people::list_contracts, people::create_contract))
         .routes(routes!(people::update_contract))
+        .routes(routes!(people::list_my_team))
         .routes(routes!(people::list_org_units, people::create_org_unit))
         .routes(routes!(
             people::get_org_unit,
