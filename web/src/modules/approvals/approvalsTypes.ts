@@ -82,4 +82,21 @@ export function asApiObject(value: Record<string, unknown>): ApiObject {
 export const SUBMIT_MODES: readonly SubmitMode[] = ['SELF', 'ON_BEHALF', 'BOTH'];
 export const STEP_ACTORS: readonly StepActor[] = ['DIRECT_MANAGER', 'DEPARTMENT_HEAD', 'ROLE', 'PERSON'];
 export const ON_TIMEOUTS: readonly OnTimeout[] = ['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'AUTO_APPROVE'];
+
+/**
+ * Money request types (T-0160): payroll, loans, end of service / final settlement are confirmed by a
+ * person, never by the clock. Mirrors `approvals::money` on the server (which enforces it); the
+ * screen only hides the choices the server would refuse.
+ */
+const MONEY_TYPE_CODES: readonly string[] = ['payroll_run', 'loan', 'eos_settlement'];
+const MONEY_MODULES: readonly string[] = ['payroll', 'loans', 'eos'];
+export function isMoneyType(type: { code: string; module?: string | null }): boolean {
+  return MONEY_TYPE_CODES.includes(type.code) || (!!type.module && MONEY_MODULES.includes(type.module));
+}
+
+/** The timeout choices a step may offer: a money type never approves by timeout (none on any step, no skip on the last). */
+export function timeoutChoices(money: boolean, last: boolean): readonly OnTimeout[] {
+  if (!money) return ON_TIMEOUTS;
+  return ON_TIMEOUTS.filter((choice) => choice !== 'AUTO_APPROVE' && !(last && choice === 'AUTO_SKIP'));
+}
 export const OPEN_STATUSES: readonly RequestStatus[] = ['IN_APPROVAL', 'RETURNED'];

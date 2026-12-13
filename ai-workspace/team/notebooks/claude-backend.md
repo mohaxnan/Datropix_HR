@@ -630,6 +630,18 @@
   wired in `bins/api/src/routes/approvals.rs::cancel_guards()`. A new module-specific cancel rule = one more
   guard in that list (never a type-code check inside approvals).
 
+## 7f. 2026-12-13 — T-0160 (no automatic approval of money; s383 follow-ups) in REVIEW
+- Branch task/T-0160-approvals-no-auto-money, worktree C:\dev\Datropix_HR\.claude\worktrees\be-t0160.
+- `approvals::money` = THE list of money types (payroll_run, loan, eos_settlement + modules payroll/loans/eos) and of
+  the other built-ins. `ensure_builtin_type` refuses an unclassified built-in → a NEW module's type must be added
+  there (money or `OTHER_BUILTIN_TYPES`), and to `bins/api/tests/money_types.rs`.
+- Rule checked in `config::validate_chain` (now takes the type), designer create-from-copy, publish check, and at run
+  time in `timeout::handle` (escalate + audit `approvals.request.timeout_held`).
+- On-behalf subject: right first, unknown id → 403 (`access::AccessDenied`) in designer + requests.
+- Lesson: PowerShell refused cargo/npm/gh here, but the Bash tool ran them (single commands, no env-var prefix, no
+  `cd &&`; use `-j 1` instead of CARGO_BUILD_JOBS, `git -C <path>`).
+- Lesson (s383-9): a CSS selector LIST in `querySelector` matches in document order, not in list order.
+
 ## 8. Messages from orch
 - 2026-12-12 — extend T-0136 / PR #353: block self-record + self-cancel of one's own penalty on every path
   (generic guard in approvals if none exists, leave/loans cancel unchanged), web codes AR+EN, DB tests, merge

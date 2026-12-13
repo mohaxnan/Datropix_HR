@@ -56,8 +56,9 @@ export function RequestTypeDesigner({ id }: { id: string }) {
   const pick = usePick();
   const permissions = usePermissions();
   const search = useLocationSearch();
-  const types = useApiLoad(() => approvalsApi.listRequestTypes(client), [client]);
-  const form = useApiLoad(() => approvalsApi.getForm(client, id, 'draft'), [client, id]);
+  // One type, not the whole list (s383-8).
+  const types = useApiLoad(() => approvalsApi.getRequestType(client, id), [client, id]);
+  const form =useApiLoad(() => approvalsApi.getForm(client, id, 'draft'), [client, id]);
   const chains = useApiLoad(() => approvalsApi.listChains(client, id), [client, id]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -76,9 +77,11 @@ export function RequestTypeDesigner({ id }: { id: string }) {
   if (types.state.status === 'loading' || chains.state.status === 'loading' || form.state.status === 'loading') {
     return <LoadingState lines={8} />;
   }
-  if (types.state.status === 'failed') return <ApiFailureState failure={types.state.failure} onRetry={types.reload} />;
-  const type = types.state.data.items.find((candidate) => candidate.id === id);
-  if (!type) return <ErrorState code="NOT_FOUND" title={t('chains.typeNotFound')} />;
+  if (types.state.status === 'failed') {
+    if (types.state.failure.code === 'NOT_FOUND') return <ErrorState code="NOT_FOUND" title={t('chains.typeNotFound')} />;
+    return <ApiFailureState failure={types.state.failure} onRetry={types.reload} />;
+  }
+  const type = types.state.data;
   if (chains.state.status === 'failed') return <ApiFailureState failure={chains.state.failure} onRetry={chains.reload} />;
   // A type without any form yet (built-in, nothing added) answers 404 → an empty draft.
   if (form.state.status === 'failed' && form.state.failure.code !== 'NOT_FOUND') {
@@ -269,7 +272,7 @@ export function RequestTypeDesigner({ id }: { id: string }) {
       ) : null}
       {dialog === 'copy' ? (
         <NewTypeDialog
-          types={types.state.data.items}
+          types={[type]}
           copyFrom={type}
           onClose={() => setDialog(null)}
           onCreated={(created) => {

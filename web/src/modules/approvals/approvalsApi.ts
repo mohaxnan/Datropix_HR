@@ -24,6 +24,8 @@ export const APPROVALS_PAGE_SIZE = 50;
 /** Every approvals call (PROTOCOL §4: the generated client only). */
 export const approvalsApi = {
   listRequestTypes: (client: ApiClient) => client.GET('/v1/approvals/request-types'),
+  getRequestType: (client: ApiClient, id: string) =>
+    client.GET('/v1/approvals/request-types/{request_type_id}', { params: { path: { request_type_id: id } } }),
   createRequestType: (client: ApiClient, body: RequestTypeInput) => client.POST('/v1/approvals/request-types', { body }),
   updateRequestType: (client: ApiClient, id: string, body: RequestTypeUpdate) =>
     client.PUT('/v1/approvals/request-types/{request_type_id}', { params: { path: { request_type_id: id } }, body }),

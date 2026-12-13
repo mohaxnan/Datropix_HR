@@ -376,7 +376,15 @@
     "slaHint": "0 = no time limit. At most 90.",
     "slaInvalid": "Enter a whole number from 0 to 90.",
     "onTimeout": "If overdue",
-    "actorMismatch": "Complete the approver for this step."
+    "actorMismatch": "Complete the approver for this step.",
+    "ifNoActor": "If no approver is found",
+    "ifNoActorLast": "The last step is never skipped: it goes to the HR admin.",
+    "ifNoActorOption": {
+      "ESCALATE": "Send to the HR admin",
+      "SKIP": "Skip this step"
+    },
+    "moneyNote": "This is a money request (payroll, loan or end of service): a person always approves it; it is never approved automatically when overdue. That is why \"Approve automatically\" and skipping the last step are not offered.",
+    "moneyNotAllowed": "Not allowed on a money request: money is never approved automatically."
   },
   "rd": {
     "new_type": "New request type",

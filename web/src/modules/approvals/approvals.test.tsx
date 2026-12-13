@@ -280,6 +280,31 @@ describe('Admin: request types and approval paths', () => {
     expect(within(table).getByText('Applies when all of: request.amount at least 500000')).toBeInTheDocument();
   });
 
+  it('never offers automatic approval on a money type and offers "no approver: skip" on earlier steps', async () => {
+    const { client, db } = mockApi();
+    // The built-in type becomes the loans type (T-0160: payroll, loans, end of service).
+    Object.assign(db.types[0]!, { code: 'loan', module: 'loans' });
+    const { user } = renderScreen(<RequestTypeDesigner id={db.types[0]!.id} />, { client, locale: 'en' });
+    expect(await screen.findAllByText(/This is a money request/)).not.toHaveLength(0);
+    await user.click(await screen.findByRole('button', { name: 'Edit المسار العام' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit المسار العام' });
+    const options = (select: HTMLElement) => within(select).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
+    // One step = the last: no automatic approval, no skip, and no "no approver: skip".
+    expect(options(within(dialog).getByLabelText('If overdue'))).toEqual(['ESCALATE', 'DELEGATE']);
+    expect(within(dialog).queryByLabelText('If no approver is found')).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
+    const step1 = within(dialog).getByRole('group', { name: 'Step 1' });
+    // An earlier step may skip on timeout but never approve; it may skip when nobody can decide it.
+    expect(options(within(step1).getByLabelText('If overdue'))).toEqual(['ESCALATE', 'AUTO_SKIP', 'DELEGATE']);
+    await user.selectOptions(within(step1).getByLabelText('If no approver is found'), 'SKIP');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const saved = db.chains.find((chain) => chain.name === 'المسار العام')!;
+    expect(saved.steps[0]).toMatchObject({ actor: 'DIRECT_MANAGER', if_no_actor: 'SKIP' });
+    expect(saved.steps[1]).not.toHaveProperty('if_no_actor');
+  });
+
   it('shows the server priority clash on the field', async () => {
     const { client, db } = mockApi();
     // A built-in type opens on its approval paths (the old link of this page keeps working).
