@@ -18,7 +18,9 @@ append-only approval history; effects leave through the outbox.
 | `requests::{submit, decide, cancel, resubmit, get, list_mine, inbox, history_by_actor}` | `src/requests.rs` | row lock per transition; history + audit in the same tx |
 | `delegations::{create, list_mine, revoke}` | `src/delegations.rs` | Saudi civil-date window; shares authority; audited |
 | `timeout::{StepTimeoutHandler, handle}` | `src/timeout.rs` | registered in `bins/worker` |
-| `OrgDirectory`, `MembershipDirectory` | `src/org.rs` | port to the people module |
+| `OrgDirectory`, `MembershipDirectory` | `src/org.rs` | port to the people module (+ `audience_candidates`, T-0147) |
+| `designer::{get_form, put_form, discard_draft, preview_audience, publish_check, publish, available, dry_run}` | `src/designer.rs` | T-0147 request designer; form = `src/form.rs`, audience = `src/audience.rs`, templates = `src/templates.rs` |
+| `config::{set_audience, set_after_approval, delete_type}` | `src/config.rs` | T-0147; `approvals.type.manage`, audited |
 
 ## 3. Invariants
 | # | Invariant | Guarded by |
@@ -32,8 +34,14 @@ append-only approval history; effects leave through the outbox.
 | 7 | Timeouts act only on the activation they were made for (idempotent) | `…::timeouts_skip_escalate_and_delegate_on_the_fake_clock` |
 | 8 | `request.approved` / `.rejected` / `.cancelled` are published in the deciding transaction | `…::approve_through_every_step_emits_request_approved_in_the_outbox` |
 | 9 | History is append-only; a terminal status never changes (DB) | `…::history_is_append_only_and_a_terminal_status_never_changes` |
-| 10 | Tenant isolation of the 5 tables | `backend/crates/db/tests/isolation.rs`, `tests/isolation` (registry + FK probes) |
+| 10 | Tenant isolation of the 6 tables (+ `approval_form_versions`, T-0147) | `backend/crates/db/tests/isolation.rs`, `tests/isolation` (registry + FK probes) |
 | 11 | Role × endpoint matrix | `bins/api/tests/permission_matrix.rs` |
+| 12 | A request keeps the form version (fields) and path it was submitted with; published versions are immutable (DB) | `tests/designer_db.rs::expense_template_routes_by_amount_and_old_requests_keep_their_version` |
+| 13 | Drafts are never submittable; the audience is enforced on submit, on-behalf submit, picker and dry-run | `…::a_draft_type_is_invisible_and_cannot_be_submitted`, `…::audience_is_enforced_on_submit_on_behalf_and_in_the_picker` |
+| 14 | Answers: validated on the server; visible to the requester, the deciders and `approvals.request.read` in reach only; never in audit, outbox, jobs, notifications, history (answers are not in `RequestRow`) | `…::answers_are_validated_shown_only_to_the_right_people_and_never_leak`, `form::tests::*` |
+| 15 | A timeout never approves a company-defined request unless the step says AUTO_APPROVE | `…::a_timeout_never_approves_a_custom_request_unless_the_step_says_so` |
+| 16 | Publish refuses a path that can end with nobody (no fallback), missing condition fields and an empty audience; every designer type gets a fallback chain (HR admin → OWNER) | `…::publish_guards_and_draft_deletion` |
+| 17 | Built-in module submits (no answers) behave exactly as before, also after extra fields are published | `…::a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged` |
 
 ## 4. How to change X safely
 **Add an operator or a fact type.** Extend the enum in `condition.rs` + its parser + a table test; never add string

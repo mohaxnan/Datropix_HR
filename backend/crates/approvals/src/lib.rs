@@ -6,7 +6,9 @@
 //! - [`requests`] — submit (chain selected, steps snapshotted), decide (APPROVE / REJECT / RETURN),
 //!   cancel, resubmit after RETURN, the inbox and the append-only history per request / per actor;
 //! - [`delegations`] — "Y may decide for X between two civil dates";
-//! - [`timeout`] — the `approvals.step.timeout` job (ESCALATE / AUTO_SKIP / DELEGATE).
+//! - [`timeout`] — the `approvals.step.timeout` job (ESCALATE / AUTO_SKIP / DELEGATE / AUTO_APPROVE);
+//! - [`designer`], [`form`], [`audience`] — the request designer (T-0147): form versions with
+//!   server-validated answers, who may submit, publish, the picker and the dry-run.
 //!
 //! Effects leave through the outbox in the deciding transaction (`request.approved`,
 //! `request.rejected`, `request.cancelled`), so the owning module applies them exactly when the
@@ -15,16 +17,20 @@
 //! Every API service opens the caller's tenant transaction, checks permission / authority FIRST,
 //! writes history and its audit event in the same transaction.
 
+pub mod audience;
 pub mod chain;
 pub mod condition;
 pub mod config;
 mod cursor;
 pub mod delegations;
+pub mod designer;
 mod engine;
+pub mod form;
 mod names;
 mod notices;
 pub mod org;
 pub mod requests;
+mod templates;
 pub mod timeout;
 
 use std::future::Future;

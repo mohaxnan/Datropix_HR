@@ -13,7 +13,7 @@ import type {
 } from '@/modules/leave/leaveTypes';
 import { LEAVE_APPROVAL_TYPE_CODE } from '@/modules/leave/leaveTypes';
 import type { Employee } from '@/modules/people/peopleTypes';
-import { type ApprovalsDb, MOCK_COLLEAGUE, MOCK_ME, assignMock, submitMockRequest } from './approvalsHandlers';
+import { type ApprovalsDb, MOCK_COLLEAGUE, MOCK_ME, MOCK_TYPE_DEFAULTS, assignMock, submitMockRequest } from './approvalsHandlers';
 import { createPeopleDb, employeeId } from './peopleData';
 
 /**
@@ -128,6 +128,7 @@ export function createLeaveDb({
       submit_mode: 'BOTH',
       created_at: T0,
       updated_at: T0,
+      ...MOCK_TYPE_DEFAULTS,
     });
     approvals.chains.push({
       id: uuid('20000000', 99),

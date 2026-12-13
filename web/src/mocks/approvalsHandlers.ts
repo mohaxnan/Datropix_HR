@@ -7,6 +7,7 @@ import type {
   Delegation,
   DelegationInput,
   EmployeeRef,
+  FormField,
   HistoryEntry,
   HistoryEvent,
   Member,
@@ -18,6 +19,19 @@ import type {
   SubmitInput,
 } from '@/modules/approvals/approvalsTypes';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
+import {
+  FieldIssue,
+  type TypeForms,
+  answerErrors,
+  assignKeys,
+  audienceCount,
+  eligible,
+  emptyForms,
+  factsFromAnswers,
+  latestPublished,
+  publishCheck,
+  templateOf,
+} from './requestDesignerMock';
 
 /**
  * MSW handlers for the T-0113 approvals API (same paths and shapes as `contracts/openapi.yaml`),
@@ -43,6 +57,40 @@ const MOCK_PEOPLE: Record<string, EmployeeRef> = {
   [MOCK_HR]: { id: uuid('e0000000', 4), employee_code: 'EMP-0004', full_name_ar: 'فهد ناصر', full_name_en: 'Fahd Nasser' },
 };
 
+/** The request-designer fields (T-0147) of a mock type that never used the designer (contract defaults). */
+export const MOCK_TYPE_DEFAULTS: Pick<
+  RequestType,
+  | 'category'
+  | 'description_ar'
+  | 'description_en'
+  | 'lifecycle'
+  | 'published_form_version'
+  | 'has_draft_form'
+  | 'audience'
+  | 'submit_limit'
+  | 'requester_can_cancel'
+  | 'reference_prefix'
+  | 'after_approval'
+  | 'fields_count'
+  | 'chains_count'
+  | 'publishable'
+> = {
+  category: 'PEOPLE',
+  description_ar: null,
+  description_en: null,
+  lifecycle: 'PUBLISHED',
+  published_form_version: null,
+  has_draft_form: false,
+  audience: {},
+  submit_limit: { kind: 'NONE', days: null },
+  requester_can_cancel: true,
+  reference_prefix: null,
+  after_approval: {},
+  fields_count: 0,
+  chains_count: 1,
+  publishable: true,
+};
+
 /** The employee record of a mock user; null for anyone else (the reference is then the fallback). */
 export function mockPersonOf(membershipId: string | null | undefined): EmployeeRef | null {
   return (membershipId && MOCK_PEOPLE[membershipId]) || null;
@@ -54,11 +102,16 @@ export function assignMock(request: ApprovalRequest, membershipId: string | null
   request.assignee = mockPersonOf(membershipId);
 }
 
+/** A stored request: the summary plus its steps snapshot and (T-0147) answers with the fields of its form version. */
+export type MockRequest = ApprovalRequest & { steps: StepSpec[]; answers?: Record<string, unknown> | null; form_fields?: FormField[] };
+
 export interface ApprovalsDb {
   me: string;
   types: RequestType[];
   chains: Chain[];
-  requests: Array<ApprovalRequest & { steps: StepSpec[] }>;
+  /** Form versions + draft per request type id (T-0147). */
+  forms: Record<string, TypeForms>;
+  requests: MockRequest[];
   history: HistoryEntry[];
   delegations: Delegation[];
   members: Member[];
@@ -118,6 +171,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     submit_mode: 'BOTH',
     created_at: T0,
     updated_at: T0,
+    ...MOCK_TYPE_DEFAULTS,
   };
   const letter: RequestType = {
     id: uuid('10000000', 2),
@@ -129,6 +183,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     submit_mode: 'SELF',
     created_at: T0,
     updated_at: T0,
+    ...MOCK_TYPE_DEFAULTS,
   };
   const chains: Chain[] = [
     {
@@ -175,6 +230,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     me: MOCK_ME,
     types: [leave, letter],
     chains,
+    forms: {},
     requests: [],
     history: [],
     delegations: [],
@@ -194,6 +250,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     seq: 0,
     now: () => new Date('2026-12-11T09:00:00Z'),
   };
+  seedDesignerTypes(db);
   if (withRequests) {
     // Mine: one waiting at step 1, one returned. Colleague's: one waiting for me (overdue), one on time.
     submit(db, MOCK_ME, { request_type_code: 'leave.annual', facts: asApiObject({ days: 3 }) }, '2026-12-05T07:20:00Z');
@@ -305,14 +362,25 @@ export function submitMockRequest(db: ApprovalsDb, requester: string, input: Sub
 
 function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: string) {
   const type = db.types.find((candidate) => candidate.code === input.request_type_code);
-  if (!type || !type.enabled) throw new MockError(422, 'VALIDATION_FAILED', [{ field: 'request_type_code', code: 'NOT_FOUND' }]);
-  const facts = (input.facts ?? {}) as Record<string, unknown>;
+  if (!type || !type.enabled || type.lifecycle !== 'PUBLISHED') {
+    throw new MockError(422, 'VALIDATION_FAILED', [{ field: 'request_type_code', code: 'NOT_FOUND' }]);
+  }
+  const form = latestPublished(db.forms[type.id]);
+  const answers = (input.answers ?? null) as Record<string, unknown> | null;
+  const subjectEmployee = input.subject_ref ?? mockPersonOf(requester)?.id ?? null;
+  if (form || answers) {
+    if (!eligible(type.audience, subjectEmployee)) throw new MockError(403, 'FORBIDDEN', [{ field: 'subject_ref', code: 'NOT_ELIGIBLE' }]);
+    if (limitOf(db, type, subjectEmployee).reached) throw new MockError(409, 'CONFLICT', [{ field: 'request_type_code', code: 'LIMIT_REACHED' }]);
+    const errors = answerErrors(form?.fields ?? [], answers ?? {}, at.slice(0, 10));
+    if (errors.length > 0) throw new MockError(422, 'VALIDATION_FAILED', errors);
+  }
+  const facts = form ? factsFromAnswers(form.fields, answers ?? {}, at.slice(0, 10)) : ((input.facts ?? {}) as Record<string, unknown>);
   const chain = db.chains
     .filter((candidate) => candidate.request_type_id === type.id && candidate.active)
     .sort((a, b) => b.priority - a.priority)
     .find((candidate) => matches(candidate.condition, facts));
   if (!chain) throw new MockError(422, 'VALIDATION_FAILED', [{ field: 'request_type_code', code: 'NO_MATCHING_CHAIN' }]);
-  const request: ApprovalRequest & { steps: StepSpec[] } = {
+  const request: MockRequest = {
     id: next(db, '40000000'),
     request_type_id: type.id,
     request_type_code: type.code,
@@ -328,8 +396,11 @@ function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: stri
     assignee_membership_id: null,
     assignee_role_code: null,
     requester: mockPersonOf(requester),
-    subject: mockPersonOf(input.subject_ref ?? requester),
+    subject: mockPersonOf(input.subject_ref ?? requester) ?? personByEmployeeId(input.subject_ref),
     assignee: null,
+    form_version: form?.version ?? null,
+    answers: form ? (answers ?? {}) : null,
+    form_fields: form?.fields ?? [],
     activation: 0,
     step_due_at: null,
     submitted_at: at,
@@ -377,6 +448,8 @@ function page<T>(items: T[], url: URL) {
 function summary(request: ApprovalsDb['requests'][number]): ApprovalRequest {
   const copy: Partial<ApprovalsDb['requests'][number]> = { ...request };
   delete copy.steps;
+  delete copy.answers;
+  delete copy.form_fields;
   return copy as ApprovalRequest;
 }
 
@@ -392,6 +465,302 @@ async function guard(run: () => Response | Promise<Response>): Promise<Response>
 
 const CODE_PATTERN = /^[a-z][a-z0-9_.]{0,62}$/;
 
+// ---------------------------------------------------------------------------------------------
+// Request designer (T-0147): seed types, counts, limits, and the designer / picker / dry-run handlers.
+
+const HR_STEP: StepSpec = { actor: 'ROLE', role_code: 'hr_admin', sla_days: 3, on_timeout: 'ESCALATE' };
+
+function personByEmployeeId(id: string | null | undefined): EmployeeRef | null {
+  return (id && Object.values(MOCK_PEOPLE).find((person) => person.id === id)) || null;
+}
+
+/** The list fields the server computes: published version, draft flag, field and path counts. */
+function withCounts(db: ApprovalsDb, type: RequestType): RequestType {
+  const forms = db.forms[type.id];
+  const published = latestPublished(forms);
+  return {
+    ...type,
+    published_form_version: published?.version ?? null,
+    has_draft_form: !!forms?.draft,
+    fields_count: published?.fields.length ?? 0,
+    chains_count: db.chains.filter((chain) => chain.request_type_id === type.id && chain.active).length,
+  };
+}
+
+/** The submit limit for one employee now: reached, and the first allowed day for "every N days". */
+function limitOf(db: ApprovalsDb, type: RequestType, employeeId: string | null): { reached: boolean; next: string | null } {
+  const limit = type.submit_limit;
+  if (!limit || limit.kind === 'NONE') return { reached: false, next: null };
+  const theirs = db.requests.filter((request) => request.request_type_id === type.id && (request.subject?.id ?? null) === employeeId);
+  if (limit.kind === 'ONE_OPEN') {
+    return { reached: theirs.some((request) => request.status === 'IN_APPROVAL' || request.status === 'RETURNED'), next: null };
+  }
+  const last = theirs.map((request) => request.submitted_at).sort().at(-1);
+  if (!last) return { reached: false, next: null };
+  const nextDay = new Date(Date.parse(`${last.slice(0, 10)}T00:00:00Z`) + (limit.days ?? 30) * 86_400_000).toISOString().slice(0, 10);
+  const today = db.now().toISOString().slice(0, 10);
+  return today < nextDay ? { reached: true, next: nextDay } : { reached: false, next: null };
+}
+
+function seedType(
+  db: ApprovalsDb,
+  n: number,
+  names: [string, string],
+  template: Parameters<typeof templateOf>[0],
+  { published = true, extra = {} }: { published?: boolean; extra?: Partial<RequestType> } = {},
+) {
+  const T = templateOf(template);
+  const type: RequestType = {
+    ...MOCK_TYPE_DEFAULTS,
+    id: uuid('1a000000', n),
+    code: `c_seed000${n}`,
+    name_ar: names[0],
+    name_en: names[1],
+    module: null,
+    enabled: true,
+    submit_mode: 'BOTH',
+    category: T.category,
+    lifecycle: published ? 'PUBLISHED' : 'DRAFT',
+    created_at: T0,
+    updated_at: T0,
+    ...extra,
+  };
+  db.types.push(type);
+  const forms = emptyForms();
+  db.forms[type.id] = forms;
+  const fields = assignKeys(forms, T.fields);
+  if (published) forms.published.push({ version: 1, fields, published_at: T0 });
+  else forms.draft = fields;
+  T.chains.forEach((chain, index) =>
+    db.chains.push({
+      id: uuid('2a000000', n * 10 + index),
+      request_type_id: type.id,
+      name: chain.name,
+      priority: chain.priority,
+      condition: chain.condition ? asApiObject(chain.condition) : null,
+      steps: chain.steps.map((step) => ({ ...step })),
+      active: true,
+      version: 1,
+      created_at: T0,
+      updated_at: T0,
+    }),
+  );
+}
+
+/** Company-defined types for the designer and the picker: two published, one draft (synthetic). */
+function seedDesignerTypes(db: ApprovalsDb) {
+  seedType(db, 1, ['طلب عام للموارد البشرية', 'General HR request'], 'GENERAL_HR', {
+    extra: { description_ar: 'لأي طلب غير مدرج في القائمة.', description_en: 'For any request not in the list.' },
+  });
+  seedType(db, 2, ['طلب تعويض مصروف', 'Expense claim'], 'EXPENSE_CLAIM', {
+    extra: { submit_limit: { kind: 'EVERY_N_DAYS', days: 30 }, reference_prefix: 'EXP' },
+  });
+  seedType(db, 3, ['طلب تغيير دوام', 'Shift change request'], 'SHIFT_CHANGE', { published: false });
+}
+
+function dryRunSteps(steps: readonly StepSpec[]) {
+  return steps.map((step) => {
+    const membership = step.actor === 'DIRECT_MANAGER' || step.actor === 'DEPARTMENT_HEAD' ? MOCK_MANAGER : step.actor === 'PERSON' ? (step.membership_id ?? null) : null;
+    return {
+      actor: step.actor,
+      role_code: step.role_code ?? null,
+      manager_level: step.manager_level ?? null,
+      assignee_membership_id: membership,
+      assignee_role_code: step.actor === 'ROLE' ? (step.role_code ?? null) : null,
+      fallback_reason: null,
+      assignee: mockPersonOf(membership),
+    };
+  });
+}
+
+function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
+  const at = () => db.now().toISOString();
+  const today = () => at().slice(0, 10);
+  const typeOf = (id: unknown) => {
+    const type = db.types.find((candidate) => candidate.id === id);
+    if (!type) throw new MockError(404, 'NOT_FOUND');
+    return type;
+  };
+  const formsOf = (type: RequestType) => (db.forms[type.id] ??= emptyForms());
+  const myEmployee = () => mockPersonOf(db.me)?.id ?? null;
+  const draftForm = (type: RequestType) => {
+    const forms = formsOf(type);
+    const published = latestPublished(forms);
+    return {
+      request_type_id: type.id,
+      version: (published?.version ?? 0) + 1,
+      status: 'DRAFT' as const,
+      fields: forms.draft ?? published?.fields ?? [],
+      published_at: null,
+      updated_at: forms.draftUpdatedAt,
+    };
+  };
+  return [
+    http.get('*/v1/approvals/request-types/available', ({ request }) =>
+      guard(() => {
+        const subject = new URL(request.url).searchParams.get('subject_employee_id') || myEmployee();
+        const items = db.types
+          .filter((type) => type.enabled && type.lifecycle === 'PUBLISHED' && eligible(type.audience, subject))
+          .map((type) => {
+            const form = latestPublished(db.forms[type.id]);
+            const limit = limitOf(db, type, subject);
+            return {
+              id: type.id,
+              code: type.code,
+              name_ar: type.name_ar,
+              name_en: type.name_en,
+              module: type.module ?? null,
+              category: type.category,
+              description_ar: type.description_ar,
+              description_en: type.description_en,
+              submit_mode: type.submit_mode,
+              form_version: form?.version ?? null,
+              fields: form?.fields ?? [],
+              limit_reached: limit.reached,
+              next_allowed_on: limit.next,
+            };
+          });
+        return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } });
+      }),
+    ),
+    http.get('*/v1/approvals/request-types/:id/form', ({ request, params }) =>
+      guard(() => {
+        const type = typeOf(params.id);
+        const version = new URL(request.url).searchParams.get('version') ?? 'draft';
+        if (version === 'draft') return HttpResponse.json(draftForm(type));
+        const forms = formsOf(type);
+        const row = version === 'published' ? latestPublished(forms) : forms.published.find((candidate) => candidate.version === Number(version));
+        if (!row) throw new MockError(404, 'NOT_FOUND');
+        return HttpResponse.json({
+          request_type_id: type.id,
+          version: row.version,
+          status: 'PUBLISHED',
+          fields: row.fields,
+          published_at: row.published_at,
+          updated_at: row.published_at,
+        });
+      }),
+    ),
+    http.put('*/v1/approvals/request-types/:id/form', async ({ request, params }) =>
+      guard(async () => {
+        const type = typeOf(params.id);
+        const forms = formsOf(type);
+        const input = (await request.json()) as { fields: FormField[] };
+        const current = forms.draft ?? latestPublished(forms)?.fields ?? [];
+        const removed = current.filter((field) => !input.fields.some((candidate) => candidate.key === field.key));
+        const used = db.chains.filter(
+          (chain) => chain.request_type_id === type.id && removed.some((field) => JSON.stringify(chain.condition ?? {}).includes(`request.${field.key}"`)),
+        );
+        if (used.length > 0) throw new MockError(409, 'CONFLICT', [{ field: 'fields', code: 'USED_IN_CONDITION' }]);
+        let fields: FormField[];
+        try {
+          fields = assignKeys(forms, input.fields);
+        } catch (error) {
+          if (error instanceof FieldIssue) throw new MockError(422, 'VALIDATION_FAILED', [{ field: error.field, code: error.code }]);
+          throw error;
+        }
+        forms.draft = fields;
+        forms.draftUpdatedAt = at();
+        return HttpResponse.json(draftForm(type));
+      }),
+    ),
+    http.delete('*/v1/approvals/request-types/:id/form', ({ params }) =>
+      guard(() => {
+        const forms = formsOf(typeOf(params.id));
+        forms.draft = null;
+        forms.draftUpdatedAt = null;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    ),
+    http.delete('*/v1/approvals/request-types/:id', ({ params }) =>
+      guard(() => {
+        const type = typeOf(params.id);
+        if (type.module || type.lifecycle !== 'DRAFT' || latestPublished(db.forms[type.id])) throw new MockError(409, 'CONFLICT');
+        db.types = db.types.filter((candidate) => candidate.id !== type.id);
+        db.chains = db.chains.filter((chain) => chain.request_type_id !== type.id);
+        delete db.forms[type.id];
+        return new HttpResponse(null, { status: 204 });
+      }),
+    ),
+    http.put('*/v1/approvals/request-types/:id/audience', async ({ request, params }) =>
+      guard(async () => {
+        const type = typeOf(params.id);
+        type.audience = (await request.json()) as RequestType['audience'];
+        type.updated_at = at();
+        return HttpResponse.json(withCounts(db, type));
+      }),
+    ),
+    http.post('*/v1/approvals/request-types/:id/audience/preview', async ({ request, params }) =>
+      guard(async () => {
+        typeOf(params.id);
+        const audience = (await request.json()) as RequestType['audience'];
+        const sample = [...(audience.include ?? []), ...Object.values(MOCK_PEOPLE).map((person) => person.id)]
+          .filter((id, index, all) => all.indexOf(id) === index && !(audience.exclude ?? []).includes(id))
+          .slice(0, 20);
+        return HttpResponse.json({ count: audienceCount(audience), sample });
+      }),
+    ),
+    http.put('*/v1/approvals/request-types/:id/after-approval', async ({ request, params }) =>
+      guard(async () => {
+        const type = typeOf(params.id);
+        type.after_approval = (await request.json()) as RequestType['after_approval'];
+        type.updated_at = at();
+        return HttpResponse.json(withCounts(db, type));
+      }),
+    ),
+    http.post('*/v1/approvals/request-types/:id/publish/check', ({ params }) =>
+      guard(() => {
+        const type = typeOf(params.id);
+        const chains = db.chains.filter((chain) => chain.request_type_id === type.id);
+        return HttpResponse.json(publishCheck(type, formsOf(type), chains, audienceCount(type.audience)));
+      }),
+    ),
+    http.post('*/v1/approvals/request-types/:id/publish', async ({ request, params }) =>
+      guard(async () => {
+        const type = typeOf(params.id);
+        const forms = formsOf(type);
+        const chains = db.chains.filter((chain) => chain.request_type_id === type.id);
+        const check = publishCheck(type, forms, chains, audienceCount(type.audience));
+        const input = (await request.json()) as { expected_draft_version: number };
+        if (input.expected_draft_version !== check.next_version) throw new MockError(409, 'CONFLICT', [{ field: 'expected_draft_version', code: 'STALE' }]);
+        if (check.errors.length > 0) throw new MockError(422, 'VALIDATION_FAILED', check.errors.map((issue) => ({ field: issue.path, code: issue.code })));
+        forms.published.push({ version: check.next_version, fields: forms.draft ?? latestPublished(forms)?.fields ?? [], published_at: at() });
+        forms.draft = null;
+        forms.draftUpdatedAt = null;
+        type.lifecycle = 'PUBLISHED';
+        type.updated_at = at();
+        return HttpResponse.json(withCounts(db, type));
+      }),
+    ),
+    http.post('*/v1/approvals/requests/dry-run', async ({ request }) =>
+      guard(async () => {
+        const input = (await request.json()) as { request_type_id: string; subject_employee_id?: string | null; answers?: Record<string, unknown> | null; use_draft?: boolean };
+        const type = typeOf(input.request_type_id);
+        const forms = formsOf(type);
+        const fields = input.use_draft ? (forms.draft ?? latestPublished(forms)?.fields ?? []) : (latestPublished(forms)?.fields ?? []);
+        const answers = input.answers ?? {};
+        const subject = input.subject_employee_id ?? myEmployee();
+        const facts = factsFromAnswers(fields, answers, today());
+        const chain = db.chains
+          .filter((candidate) => candidate.request_type_id === type.id && candidate.active)
+          .sort((a, b) => b.priority - a.priority)
+          .find((candidate) => matches(candidate.condition, facts));
+        const limit = limitOf(db, type, subject);
+        return HttpResponse.json({
+          eligible: eligible(type.audience, subject),
+          limit_reached: limit.reached,
+          next_allowed_on: limit.next,
+          chain_id: chain?.id ?? null,
+          chain_name: chain?.name ?? null,
+          steps: dryRunSteps(chain?.steps ?? [HR_STEP]),
+          answer_errors: answerErrors(fields, answers, today()),
+        });
+      }),
+    ),
+  ];
+}
+
+
 export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): RequestHandler[] {
   const at = () => db.now().toISOString();
   const find = (id: string | readonly string[] | undefined) => {
@@ -403,25 +772,95 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
     http.get('*/v1/access/users', ({ request }) => HttpResponse.json(page(db.members, new URL(request.url)))),
     http.get('*/v1/access/roles', () => HttpResponse.json({ roles: db.roles })),
 
+    ...createDesignerHandlers(db),
     http.get('*/v1/approvals/request-types', () =>
-      HttpResponse.json({ items: db.types, page: { has_more: false, next_cursor: null } }),
+      HttpResponse.json({ items: db.types.map((type) => withCounts(db, type)), page: { has_more: false, next_cursor: null } }),
     ),
     http.post('*/v1/approvals/request-types', async ({ request }) =>
       guard(async () => {
         const input = (await request.json()) as RequestTypeInput;
-        if (!CODE_PATTERN.test(input.code)) throw new MockError(422, 'VALIDATION_FAILED', [{ field: 'code', code: 'INVALID_VALUE' }]);
-        if (db.types.some((type) => type.code === input.code)) throw new MockError(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
-        const type: RequestType = { id: next(db, '10000000'), module: null, ...input, created_at: at(), updated_at: at() };
+        const designer = !input.code;
+        const code = input.code ?? `c_${next(db, '10000000').slice(-8)}`;
+        if (!CODE_PATTERN.test(code)) throw new MockError(422, 'VALIDATION_FAILED', [{ field: 'code', code: 'INVALID_VALUE' }]);
+        if (db.types.some((type) => type.code === code)) throw new MockError(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
+        if (db.types.some((type) => type.name_ar === input.name_ar)) {
+          throw new MockError(409, 'CONFLICT', [{ field: 'name_ar', code: 'DUPLICATE' }]);
+        }
+        const source = input.copy_from_id ? db.types.find((type) => type.id === input.copy_from_id) : undefined;
+        if (input.copy_from_id && !source) throw new MockError(422, 'VALIDATION_FAILED', [{ field: 'copy_from_id', code: 'NOT_FOUND' }]);
+        const template = input.template ? templateOf(input.template) : null;
+        const type: RequestType = {
+          ...MOCK_TYPE_DEFAULTS,
+          ...(source
+            ? {
+                audience: structuredClone(source.audience),
+                submit_limit: { ...source.submit_limit },
+                requester_can_cancel: source.requester_can_cancel,
+                after_approval: structuredClone(source.after_approval),
+              }
+            : {}),
+          id: next(db, '10000000'),
+          code,
+          name_ar: input.name_ar,
+          name_en: input.name_en,
+          module: input.module ?? null,
+          enabled: input.enabled ?? true,
+          submit_mode: input.submit_mode ?? source?.submit_mode ?? 'BOTH',
+          category: input.category ?? template?.category ?? source?.category ?? 'PEOPLE',
+          description_ar: input.description_ar ?? null,
+          description_en: input.description_en ?? null,
+          lifecycle: designer ? 'DRAFT' : 'PUBLISHED',
+          created_at: at(),
+          updated_at: at(),
+        };
         db.types.push(type);
-        return HttpResponse.json(type, { status: 201 });
+        if (designer) {
+          const forms = emptyForms();
+          db.forms[type.id] = forms;
+          const sourceForms = source ? db.forms[source.id] : undefined;
+          const fields = template?.fields ?? (sourceForms ? (sourceForms.draft ?? latestPublished(sourceForms)?.fields ?? []) : []);
+          if (fields.length > 0) {
+            forms.draft = assignKeys(
+              forms,
+              fields.map((field) => ({ ...field, key: null, options: field.options?.map((option) => ({ ...option, code: null })) })),
+            );
+            forms.draftUpdatedAt = at();
+          }
+          const chains = template
+            ? template.chains
+            : source
+              ? db.chains
+                  .filter((chain) => chain.request_type_id === source.id)
+                  .map((chain) => ({ ...chain, condition: chain.condition as Record<string, unknown> | null }))
+              : [];
+          const list = chains.length > 0 ? chains : [{ name: 'المسار الافتراضي', priority: 1, condition: null, steps: [HR_STEP] }];
+          for (const chain of list) {
+            db.chains.push({
+              id: next(db, '20000000'),
+              request_type_id: type.id,
+              name: chain.name,
+              priority: chain.priority,
+              condition: chain.condition ? asApiObject(chain.condition) : null,
+              steps: chain.steps.map((step) => ({ ...step })),
+              active: true,
+              version: 1,
+              created_at: at(),
+              updated_at: at(),
+            });
+          }
+        }
+        return HttpResponse.json(withCounts(db, type), { status: 201 });
       }),
     ),
     http.put('*/v1/approvals/request-types/:id', async ({ request, params }) =>
       guard(async () => {
         const type = db.types.find((candidate) => candidate.id === params.id);
         if (!type) throw new MockError(404, 'NOT_FOUND');
-        Object.assign(type, (await request.json()) as RequestTypeUpdate, { updated_at: at() });
-        return HttpResponse.json(type);
+        const input = (await request.json()) as RequestTypeUpdate;
+        const patch: Record<string, unknown> = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
+        for (const key of ['description_ar', 'description_en', 'reference_prefix']) if (patch[key] === '') patch[key] = null;
+        Object.assign(type, patch, { updated_at: at() });
+        return HttpResponse.json(withCounts(db, type));
       }),
     ),
     http.get('*/v1/approvals/request-types/:id/chains', ({ params }) =>
@@ -487,6 +926,9 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           request: summary(request),
           steps: request.steps,
           history: db.history.filter((entry) => entry.request_id === request.id),
+          form_version: request.form_version,
+          answers: request.answers ? asApiObject(request.answers) : null,
+          form_fields: request.form_fields ?? [],
         });
       }),
     ),
