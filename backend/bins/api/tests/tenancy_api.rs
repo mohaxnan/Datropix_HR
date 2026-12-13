@@ -317,13 +317,19 @@ async fn company_admin_flow_is_audited_isolated_and_logs_no_values() {
         .find(|s| s["key"] == "work.weekend_days")
         .unwrap()
         .clone();
-    assert_eq!(
-        weekend,
-        json!({
-            "key": "work.weekend_days", "group": "WORK_DAYS", "value_type": "INTEGER_LIST",
-            "value": [5], "default_value": [5, 6], "is_default": false
-        })
-    );
+    // T-0146 meta: the change just made, by this caller (no employee linked → names null).
+    assert!(weekend["changed_at"].is_string());
+    let mut expected = json!({
+        "key": "work.weekend_days", "group": "WORK_DAYS", "value_type": "INTEGER_LIST",
+        "value": [5], "default_value": [5, 6], "is_default": false, "can_change": true,
+        "changed_by": {
+            "membership_id": weekend["changed_by"]["membership_id"].clone(),
+            "display_name_ar": null, "display_name_en": null
+        }
+    });
+    expected["changed_at"] = weekend["changed_at"].clone();
+    assert!(weekend["changed_by"]["membership_id"].is_string());
+    assert_eq!(weekend, expected);
     let response = send(
         app_a.clone(),
         request(
