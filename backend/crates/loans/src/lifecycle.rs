@@ -21,18 +21,17 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::loans::{
-    CompletedVia, EarlySettlement, InstallmentStatus, LOAN_SETTLED, Loan, LoanInstallment, LoanStage,
-    LoanStatus, PayoutMethod,
-    complete_if_done, format_month, load, lock, parse_month, require_manage, require_repaying,
-    settle_free_installments,
+    CompletedVia, EarlySettlement, InstallmentStatus, LOAN_SETTLED, Loan, LoanInstallment,
+    LoanStage, LoanStatus, PayoutMethod, complete_if_done, format_month, load, lock, parse_month,
+    require_manage, require_repaying, settle_free_installments,
 };
 use crate::policy::{
     CheckOutcome, EligibilityCheck, EligibilityCode, PlannedInstallment, share_bp, with_balances,
 };
 use crate::schedule::{Planned, add_months, month_start, months_between, plan, plan_by_amount};
 use crate::{
-    LOAN_DISBURSE, LOAN_DISBURSED_EVENT, Loans, PayrollMonths, conflict,
-    field_error, invalid, notices, query_failed, require_on_employee,
+    LOAN_DISBURSE, LOAN_DISBURSED_EVENT, Loans, PayrollMonths, conflict, field_error, invalid,
+    notices, query_failed, require_on_employee,
 };
 
 pub const LOAN_DISBURSED: Action = Action::new("loans.loan.disburse");
@@ -693,8 +692,8 @@ pub(crate) async fn apply_postpone(
         chosen.push((row.seq, month_of(row)?));
     }
     let policy = tenancy::settings::loan_policy(tx).await?;
-    let year_start =
-        NaiveDate::from_ymd_opt(chrono::Datelike::year(&by.today), 1, 1).ok_or_else(AppError::internal)?;
+    let year_start = NaiveDate::from_ymd_opt(chrono::Datelike::year(&by.today), 1, 1)
+        .ok_or_else(AppError::internal)?;
     let used: Option<i64> = sqlx::query_scalar(
         "SELECT SUM(count)::bigint FROM loan_events WHERE tenant_id = $1 AND loan_id = $2 AND kind = 'POSTPONED' \
          AND (at AT TIME ZONE 'Asia/Riyadh')::date >= $3",
@@ -854,7 +853,8 @@ pub(crate) async fn plan_reschedule(
             "NOTHING_TO_RESCHEDULE",
         ));
     }
-    let from = parse_month(&input.from_month).ok_or_else(|| invalid("from_month", "INVALID_FORMAT"))?;
+    let from =
+        parse_month(&input.from_month).ok_or_else(|| invalid("from_month", "INVALID_FORMAT"))?;
     if from < month_start(today) {
         return Err(invalid("from_month", "IN_THE_PAST"));
     }
@@ -956,9 +956,15 @@ pub async fn reschedule(
         change_request_id: None,
         today: module.today(),
     };
-    let count =
-        apply_reschedule(&mut tx, module.payroll_months.as_ref(), &loan, &employee, &plan_input, by)
-            .await?;
+    let count = apply_reschedule(
+        &mut tx,
+        module.payroll_months.as_ref(),
+        &loan,
+        &employee,
+        &plan_input,
+        by,
+    )
+    .await?;
     audit_change(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1135,7 +1141,8 @@ pub async fn settle(
             (settled, None)
         }
         Some(input) => {
-            let (settled, payment) = settle_with_payment(&mut tx, module, caller, &loan, input).await?;
+            let (settled, payment) =
+                settle_with_payment(&mut tx, module, caller, &loan, input).await?;
             (settled, Some(payment))
         }
     };
@@ -1185,11 +1192,7 @@ pub(crate) enum Spread {
 }
 
 /// `free` = the free installments by month (seq, month, amount); `amount` < their sum.
-pub(crate) fn spread(
-    free: &[(i32, NaiveDate, i64)],
-    amount: i64,
-    effect: SettleEffect,
-) -> Spread {
+pub(crate) fn spread(free: &[(i32, NaiveDate, i64)], amount: i64, effect: SettleEffect) -> Spread {
     let total: i64 = free.iter().map(|f| f.2).sum();
     let first = free.first().map(|f| f.1);
     let rest = total - amount;
@@ -1209,7 +1212,10 @@ pub(crate) fn spread(
         let monthly = free.first().map_or(rest, |f| f.2);
         return Spread::Replan(first.map_or_else(Vec::new, |m| plan_by_amount(rest, monthly, m)));
     }
-    let count = i32::try_from(free.len()).unwrap_or(1).min(i32::try_from(rest).unwrap_or(1)).max(1);
+    let count = i32::try_from(free.len())
+        .unwrap_or(1)
+        .min(i32::try_from(rest).unwrap_or(1))
+        .max(1);
     Spread::Replan(first.map_or_else(Vec::new, |m| plan(rest, count, m)))
 }
 
@@ -1232,7 +1238,11 @@ async fn settle_with_payment(
     check_version(loan, input.schedule_version)?;
     let free_rows = loan.free();
     let free: i64 = free_rows.iter().map(|i| i.amount.halalas()).sum();
-    let smallest = free_rows.iter().map(|i| i.amount.halalas()).min().unwrap_or(0);
+    let smallest = free_rows
+        .iter()
+        .map(|i| i.amount.halalas())
+        .min()
+        .unwrap_or(0);
     let amount = input.amount.map_or(free, Money::halalas);
     if amount > free {
         return Err(invalid("amount", "ABOVE_FREE_BALANCE"));
@@ -1312,7 +1322,13 @@ mod tests {
 
     fn free(n: i32, amount: i64) -> Vec<(i32, NaiveDate, i64)> {
         (1..=n)
-            .map(|i| (i + 3, add_months(d(2027, 1), u32::try_from(i - 1).unwrap()), amount))
+            .map(|i| {
+                (
+                    i + 3,
+                    add_months(d(2027, 1), u32::try_from(i - 1).unwrap()),
+                    amount,
+                )
+            })
             .collect()
     }
 
@@ -1352,11 +1368,25 @@ mod tests {
         let today = d(2026, 12);
         assert!(check_payment(today, PayoutMethod::BankTransfer, None, None, today, None).is_err());
         assert!(
-            check_payment(today, PayoutMethod::Cash, None, None, today, Some(add_months(today, 1)))
-                .is_err()
+            check_payment(
+                today,
+                PayoutMethod::Cash,
+                None,
+                None,
+                today,
+                Some(add_months(today, 1))
+            )
+            .is_err()
         );
-        let ok = check_payment(today, PayoutMethod::BankTransfer, Some(" TRX-1 "), Some(" "), today, None)
-            .unwrap();
+        let ok = check_payment(
+            today,
+            PayoutMethod::BankTransfer,
+            Some(" TRX-1 "),
+            Some(" "),
+            today,
+            None,
+        )
+        .unwrap();
         assert_eq!(ok, (Some("TRX-1".to_owned()), None));
         assert!(check_reason("short").is_err());
         assert!(check_reason("  a sufficiently long reason  ").is_ok());

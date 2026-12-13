@@ -15,8 +15,8 @@ use kernel::{PageRequest, SystemClock};
 use loans::Loans;
 use loans::changes::{LoanChangeInput, LoanChangeRequest, LoanChangeRequestList};
 use loans::lifecycle::{
-    CancelLoanInput, DisburseInput, PostponeInput, ReschedulePlanInput, ReschedulePreview,
-    RescheduleInput, SettleInput,
+    CancelLoanInput, DisburseInput, PostponeInput, RescheduleInput, ReschedulePlanInput,
+    ReschedulePreview, SettleInput,
 };
 use loans::loans::{
     EarlySettlement, Loan, LoanFilter, LoanInput, LoanKind, LoanPage, LoanStage, LoanStatus,
@@ -351,8 +351,7 @@ pub async fn reschedule_loan(
 ) -> Result<ApiJson<Loan>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        loans::lifecycle::reschedule(&module(&state), &caller, &meta, path.loan_id, &input)
-            .await?,
+        loans::lifecycle::reschedule(&module(&state), &caller, &meta, path.loan_id, &input).await?,
     ))
 }
 

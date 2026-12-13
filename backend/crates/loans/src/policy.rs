@@ -275,13 +275,16 @@ pub fn check(
         // Today's rule (a first month after the end is refused as a field error) stays; an
         // installment after the end month only warns (EOS settles the rest).
         let past_end = last_month.is_some_and(|last| last > month_start(end));
-        lines.push(
-            EligibilityCheck::new(C::ExitDate, false, None, None).warn_if(past_end),
-        );
+        lines.push(EligibilityCheck::new(C::ExitDate, false, None, None).warn_if(past_end));
     }
     if policy.block_on_probation {
         let on_probation = facts.probation_end.is_some_and(|end| facts.today <= end);
-        lines.push(EligibilityCheck::new(C::Probation, on_probation, None, None));
+        lines.push(EligibilityCheck::new(
+            C::Probation,
+            on_probation,
+            None,
+            None,
+        ));
     }
     lines
 }
@@ -483,12 +486,28 @@ mod tests {
         let mut f = facts();
         f.end_date = Some(d(2027, 3, 15));
         let policy = LoanPolicy::default();
-        let warn = check(&policy, &f, LoanKind::Loan, 300_000, 4, Some(d(2027, 4, 1)), 75_000);
+        let warn = check(
+            &policy,
+            &f,
+            LoanKind::Loan,
+            300_000,
+            4,
+            Some(d(2027, 4, 1)),
+            75_000,
+        );
         assert_eq!(
             outcome(&warn, EligibilityCode::ExitDate),
             Some(CheckOutcome::Warn)
         );
-        let pass = check(&policy, &f, LoanKind::Loan, 300_000, 3, Some(d(2027, 3, 1)), 100_000);
+        let pass = check(
+            &policy,
+            &f,
+            LoanKind::Loan,
+            300_000,
+            3,
+            Some(d(2027, 3, 1)),
+            100_000,
+        );
         assert_eq!(
             outcome(&pass, EligibilityCode::ExitDate),
             Some(CheckOutcome::Pass)

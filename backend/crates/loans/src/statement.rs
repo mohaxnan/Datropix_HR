@@ -106,7 +106,10 @@ pub fn layout_inputs(
     let currency = pick(language, "ر.س", "SAR");
     let mut facts = vec![
         json!([pick(language, "الموظف", "Employee"), employee_name]),
-        json!([pick(language, "الرقم الوظيفي", "Employee no."), employee_code]),
+        json!([
+            pick(language, "الرقم الوظيفي", "Employee no."),
+            employee_code
+        ]),
         json!([pick(language, "النوع", "Type"), kind]),
         json!([
             pick(language, "المبلغ", "Amount"),
@@ -201,7 +204,14 @@ pub async fn pdf(
         .map(|(_, ar, en)| pick(language, &ar, &en))
         .unwrap_or_default();
     let name = pick(language, &facts.full_name_ar, &facts.full_name_en);
-    let inputs = layout_inputs(&loan, &company, &name, &facts.employee_code, language, today);
+    let inputs = layout_inputs(
+        &loan,
+        &company,
+        &name,
+        &facts.employee_code,
+        language,
+        today,
+    );
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -237,7 +247,10 @@ mod tests {
     #[test]
     fn months_are_named_in_both_languages() {
         assert_eq!(month_label("2027-01", StatementLanguage::Ar), "يناير 2027");
-        assert_eq!(month_label("2027-10", StatementLanguage::En), "October 2027");
+        assert_eq!(
+            month_label("2027-10", StatementLanguage::En),
+            "October 2027"
+        );
         assert_eq!(month_label("bad", StatementLanguage::En), "bad");
     }
 

@@ -105,7 +105,10 @@ pub async fn timeline(
         .await?
         .ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
-    let mut items = vec![entry(loan.created_at.as_datetime(), LoanEventKind::Requested)];
+    let mut items = vec![entry(
+        loan.created_at.as_datetime(),
+        LoanEventKind::Requested,
+    )];
     let events = events_of(&mut tx, loan_id).await?;
     let cancelled_after_approval = events.iter().any(|e| e.kind == LoanEventKind::Cancelled);
     if let Some(decided) = loan.decided_at {

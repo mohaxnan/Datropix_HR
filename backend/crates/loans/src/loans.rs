@@ -42,10 +42,20 @@ const MAX_NOTE: usize = 500;
 macro_rules! stage_sql {
     ($p:literal) => {
         concat!(
-            "(CASE WHEN ", $p, "status = 'PENDING' THEN 'AWAITING_APPROVAL' WHEN ", $p,
-            "status = 'ACTIVE' AND ", $p, "payout_required AND ", $p,
-            "disbursed_on IS NULL THEN 'AWAITING_PAYOUT' WHEN ", $p,
-            "status = 'ACTIVE' THEN 'REPAYING' WHEN ", $p, "status = 'COMPLETED' THEN 'REPAID' ELSE ", $p,
+            "(CASE WHEN ",
+            $p,
+            "status = 'PENDING' THEN 'AWAITING_APPROVAL' WHEN ",
+            $p,
+            "status = 'ACTIVE' AND ",
+            $p,
+            "payout_required AND ",
+            $p,
+            "disbursed_on IS NULL THEN 'AWAITING_PAYOUT' WHEN ",
+            $p,
+            "status = 'ACTIVE' THEN 'REPAYING' WHEN ",
+            $p,
+            "status = 'COMPLETED' THEN 'REPAID' ELSE ",
+            $p,
             "status END)"
         )
     };
@@ -508,7 +518,8 @@ pub async fn request(
     refuse_ineligible(&preview)?;
     ensure_setup(&mut tx).await?;
     let principal = input.principal.halalas();
-    let consent_at = (preview.consent_required && input.consent == Some(true)).then(|| module.now());
+    let consent_at =
+        (preview.consent_required && input.consent == Some(true)).then(|| module.now());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
          requested_by_membership_id, note, consent_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
@@ -841,7 +852,17 @@ pub async fn summary(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employees = scope_filter(&mut tx, caller, &filter).await?;
-    type Row = (Uuid, Uuid, String, i64, i64, i64, i64, bool, Option<NaiveDate>);
+    type Row = (
+        Uuid,
+        Uuid,
+        String,
+        i64,
+        i64,
+        i64,
+        i64,
+        bool,
+        Option<NaiveDate>,
+    );
     // Per loan: id, employee, stage, principal, repaid, outstanding, due this month, carried,
     // the last open month.
     let rows: Vec<Row> = sqlx::query_as(concat!(

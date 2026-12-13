@@ -182,12 +182,7 @@ pub trait PayrollMonths: Send + Sync {
 pub struct NoPayrollMonths;
 
 impl PayrollMonths for NoPayrollMonths {
-    fn locked<'a>(
-        &'a self,
-        _: &'a mut TenantTx,
-        _: uuid::Uuid,
-        _: NaiveDate,
-    ) -> MonthsFuture<'a> {
+    fn locked<'a>(&'a self, _: &'a mut TenantTx, _: uuid::Uuid, _: NaiveDate) -> MonthsFuture<'a> {
         Box::pin(async { Ok(false) })
     }
 }

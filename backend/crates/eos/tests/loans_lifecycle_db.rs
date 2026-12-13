@@ -180,7 +180,10 @@ async fn drain(w: &World) {
             jobs::JobOptions::default(),
         )
         .unwrap();
-    for kind in [payroll::decision::DECISION_JOB, loans::decision::DECISION_JOB] {
+    for kind in [
+        payroll::decision::DECISION_JOB,
+        loans::decision::DECISION_JOB,
+    ] {
         for event in [
             approvals::REQUEST_APPROVED,
             approvals::REQUEST_REJECTED,
@@ -370,7 +373,10 @@ async fn a_loan_from_request_to_repaid() {
         .iter()
         .map(|p| p.amount.halalas())
         .collect();
-    assert_eq!(amounts, vec![71_428, 71_428, 71_428, 71_428, 71_428, 71_428, 71_432]);
+    assert_eq!(
+        amounts,
+        vec![71_428, 71_428, 71_428, 71_428, 71_428, 71_428, 71_432]
+    );
     assert_eq!(preview.schedule[6].balance_after.halalas(), 0);
     // 71,432 of a 13,000.00 wage = 5.5 %: under the 10 % default, no consent asked.
     assert_eq!(preview.installment_share_bp, Some(550));
@@ -473,9 +479,10 @@ async fn a_loan_from_request_to_repaid() {
     assert_eq!(code(&limit), "POSTPONE_LIMIT");
     // An installment a calculated run holds never moves.
     hold(&w, loan.id, 1, Some(december)).await;
-    let held = loans::lifecycle::postpone(&w.loans, &owner, &meta(), loan.id, &postpone(vec![1], 4))
-        .await
-        .unwrap_err();
+    let held =
+        loans::lifecycle::postpone(&w.loans, &owner, &meta(), loan.id, &postpone(vec![1], 4))
+            .await
+            .unwrap_err();
     assert_eq!(code(&held), "IN_PAYROLL");
     hold(&w, loan.id, 1, None).await;
 
@@ -568,7 +575,10 @@ async fn a_loan_from_request_to_repaid() {
     let changes = loans::changes::list(&w.loans, &hr, loan.id).await.unwrap();
     // The yearly limit (2) is used up by HR's postpones: approved but not applied.
     assert_eq!(changes.items[0].status, LoanChangeStatus::NotApplied);
-    assert_eq!(changes.items[0].outcome_code.as_deref(), Some("POSTPONE_LIMIT"));
+    assert_eq!(
+        changes.items[0].outcome_code.as_deref(),
+        Some("POSTPONE_LIMIT")
+    );
     assert_eq!(notices(&w, &w.staff, "LOAN_CHANGE_DECIDED").await, 1);
     let loan = loans::loans::get(&w.loans, &hr, loan.id).await.unwrap();
     assert_balanced(&loan);
@@ -744,13 +754,12 @@ async fn nobody_acts_on_his_own_loan_and_payout_happens_once() {
     .unwrap();
     assert_eq!(events, 1);
     // The database refuses a second payment record and cancelling a paid-out loan.
-    let refused = sqlx::query(
-        "UPDATE loans SET disbursement_ref = 'X' WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(w.tenant.tenant_id.as_uuid())
-    .bind(own.id)
-    .execute(&mut *tx)
-    .await;
+    let refused =
+        sqlx::query("UPDATE loans SET disbursement_ref = 'X' WHERE tenant_id = $1 AND id = $2")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(own.id)
+            .execute(&mut *tx)
+            .await;
     assert!(refused.is_err());
     tx.rollback().await.unwrap();
 

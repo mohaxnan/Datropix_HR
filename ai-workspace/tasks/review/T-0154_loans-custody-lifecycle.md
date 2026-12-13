@@ -116,7 +116,17 @@ Built (contract first, d98a182d pushed early for claude-web):
   sign-off note please).
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result: see B1 evidence below.
+- B1, local (1 GB free memory, no Docker): `cargo clippy --workspace --tests -- -D warnings` clean;
+  `cargo fmt --check` clean; `cargo test -p loans -p tenancy -p settingshub -p alerts -p payroll --lib` → 86
+  passed (9 + 24 + 32 + 4 + 17; schedule / policy / spread / payment fields / stages / statement PDF render /
+  settings rights). Contract lint + client generation OK.
+- B1, CI only: DB tests `crates/eos/tests/loans_lifecycle_db.rs` (§23 checks 1–7: preview = schedule, no
+  deduction before payout, shift after a locked month, postpone + limit + IN_PAYROLL, reschedule, partial / full
+  settlement with principal = installments, change request NOT_APPLIED, own loan, one payout / one settlement
+  under concurrency, ONE_ACTIVE, timeline, statement, summary; upgrade test from schema 34 — schedule and payroll
+  hold identical to the halala), updated `eos_loans_db` / `deduction_caps_db`, permission matrix (+11 rows),
+  db isolation suites (+3 tables), contract drift check, restore drill. Result: see PR `ci-gate`.
+- Main merged twice (incl. #385 and T-0148's 0035 → gapless migrations).
 
 ## Log
 - 2026-12-13 claude-ux: card created with spec 13 (inventory of today vs missing, screens, copy, API, decisions D1–D10).
