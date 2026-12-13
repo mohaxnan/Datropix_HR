@@ -1,0 +1,966 @@
+//! T-0154 B1: the whole life of a loan against a real PostgreSQL (TestDb): preview = server
+//! schedule, approval, NO deduction before the payment is recorded, payment after a locked month
+//! shifts the schedule, postpone (limit, held by payroll), reschedule, partial and full early
+//! payment (principal = the non-cancelled installments after every change), the employee's change
+//! request through approvals, nobody acts on his own loan, one-active policy, concurrency (one
+//! payout / one settlement), timeline, statement PDF, HR summary. Plus the upgrade test: a loan
+//! written before migration 0036 keeps its schedule and its payroll deduction to the halala.
+//! Synthetic data only. (Lives in the eos crate: it has payroll, approvals and loans together.)
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use access::testing::{member, member_with_role, tenant_with_roles};
+use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
+use approvals::Approvals;
+use approvals::requests::{Decision, DecisionInput, RequestStatus};
+use audit::RequestMeta;
+use chrono::{NaiveDate, TimeZone, Utc};
+use db::testing::TestDb;
+use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
+use kernel::{CivilDate, ErrorCode, FakeClock, Money, TenantContext, TenantId};
+use loans::Loans;
+use loans::changes::{LoanChangeInput, LoanChangeKind, LoanChangeStatus};
+use loans::lifecycle::{
+    CancelLoanInput, DisburseInput, PostponeInput, RescheduleInput, SettleEffect, SettleInput,
+};
+use loans::loans::{
+    CompletedVia, InstallmentState, InstallmentStatus, Loan, LoanFilter, LoanInput, LoanKind,
+    LoanStage, LoanStatus, PayoutMethod,
+};
+use loans::statement::StatementLanguage;
+use loans::timeline::LoanEventKind;
+use payroll::Payroll;
+use payroll::runs::{PayrollRunInput, RunStatus};
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+    leave::PERMISSIONS,
+    attendance::PERMISSIONS,
+    payroll::PERMISSIONS,
+    loans::PERMISSIONS,
+    eos::PERMISSIONS,
+]);
+
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    loans: Loans,
+    payroll: Payroll,
+    owner: Principal,
+    hr: Principal,
+    officer: Principal,
+    staff: Principal,
+    entity: Uuid,
+    /// Hired 2020-01-01, linked to `staff`; wage 13,000.00.
+    senior: Uuid,
+    /// Hired 2025-06-01, linked to `hr` (his own loans).
+    junior: Uuid,
+}
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta::default()
+}
+
+fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+}
+
+fn civil(y: i32, m: u32, d: u32) -> CivilDate {
+    CivilDate::from_ymd(y, m, d).unwrap()
+}
+
+async fn world() -> World {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let officer =
+        member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrOfficer).await;
+    let staff = member(
+        db.migrator(),
+        db.app_user(),
+        tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let t = *tenant.tenant_id.as_uuid();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة تجريبية', 'Synthetic Co') \
+         RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let mut ids = Vec::new();
+    for (code, hire) in [("LN01", "2020-01-01"), ("LN02", "2025-06-01")] {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', $3::date, $4) RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(hire)
+        .bind(entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+             housing_allowance, other_allowances) VALUES ($1, $2, 'INDEFINITE', $3::date, 40, 1000000, 250000, 50000)",
+        )
+        .bind(t)
+        .bind(id)
+        .bind(hire)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    people::directory::seed_user_link(&mut tx, ids[0], staff.membership_id)
+        .await
+        .unwrap();
+    people::directory::seed_user_link(&mut tx, ids[1], hr.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // 2026-12-11 12:00 Riyadh.
+    let clock = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
+    ));
+    World {
+        loans: Loans::new(db.app_user().clone(), clock.clone())
+            .with_payroll_months(Arc::new(payroll::time_locks::LockedMonths)),
+        payroll: Payroll::new(
+            db.app_user().clone(),
+            clock,
+            Arc::new(leave::calendar::LeaveCalendar),
+            None,
+        ),
+        db,
+        tenant,
+        owner,
+        hr,
+        officer,
+        staff,
+        entity,
+        senior: ids[0],
+        junior: ids[1],
+    }
+}
+
+async fn drain(w: &World) {
+    let mut registry = JobRegistry::new();
+    registry
+        .register_job(
+            payroll::decision::DECISION_JOB,
+            payroll::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    registry
+        .register_job(
+            loans::decision::DECISION_JOB,
+            loans::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    for kind in [
+        payroll::decision::DECISION_JOB,
+        loans::decision::DECISION_JOB,
+    ] {
+        for event in [
+            approvals::REQUEST_APPROVED,
+            approvals::REQUEST_REJECTED,
+            approvals::REQUEST_CANCELLED,
+        ] {
+            registry
+                .subscribe(event, kind.clone(), Retry::UpTo(3))
+                .unwrap();
+        }
+    }
+    let worker = Worker::new(
+        w.db.app_worker().clone(),
+        registry,
+        WorkerConfig::new("loans-lifecycle-test"),
+    )
+    .unwrap();
+    for _ in 0..30 {
+        if worker.run_once().await.unwrap() == 0 {
+            break;
+        }
+    }
+}
+
+async fn decide_all(engine: &Approvals, w: &World, request: Uuid, deciders: &[&Principal]) {
+    for _ in 0..4 {
+        let detail = approvals::requests::get(engine, &caller(&w.owner), request)
+            .await
+            .unwrap();
+        if detail.request.status != RequestStatus::InApproval {
+            return;
+        }
+        let mut decided = false;
+        for principal in deciders {
+            let result = approvals::requests::decide(
+                engine,
+                &caller(principal),
+                &meta(),
+                request,
+                &DecisionInput {
+                    decision: Decision::Approve,
+                    activation: detail.request.activation,
+                    comment: None,
+                },
+            )
+            .await;
+            if result.is_ok() {
+                decided = true;
+                break;
+            }
+        }
+        assert!(decided, "nobody could decide the step");
+    }
+}
+
+fn input(employee: Option<Uuid>, principal: i64, count: i32, first: &str) -> LoanInput {
+    LoanInput {
+        employee_id: employee,
+        kind: LoanKind::Loan,
+        principal: Money::from_halalas(principal),
+        installment_count: count,
+        first_month: first.to_owned(),
+        note: None,
+        consent: None,
+    }
+}
+
+/// The non-cancelled installments always sum to the principal.
+fn assert_balanced(loan: &Loan) {
+    let sum: i64 = loan
+        .installments
+        .iter()
+        .filter(|i| i.status != InstallmentStatus::Cancelled)
+        .map(|i| i.amount.halalas())
+        .sum();
+    assert_eq!(sum, loan.principal.halalas(), "principal = installments");
+}
+
+fn code(error: &kernel::AppError) -> &str {
+    error.details.first().map_or("", |d| d.code.as_str())
+}
+
+async fn notices(w: &World, principal: &Principal, kind: &str) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2 AND kind = $3",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(principal.membership_id)
+    .bind(kind)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    count
+}
+
+async fn payslip_line(w: &World, run: Uuid, employee: Uuid, code: &str) -> Option<i64> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let lines: serde_json::Value = sqlx::query_scalar(
+        "SELECT lines FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 AND employee_id = $3",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(run)
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["code"] == code)
+        .map(|l| l["amount"].as_i64().unwrap())
+}
+
+/// Requests (as `who`) and approves (by HR, then the owner) a loan.
+async fn approved(w: &World, who: &Principal, loan: &LoanInput) -> Loan {
+    let created = loans::loans::request(&w.loans, &caller(who), &meta(), loan)
+        .await
+        .unwrap();
+    decide_all(
+        &w.loans.approvals,
+        w,
+        created.approval_request_id.unwrap(),
+        &[&w.hr, &w.owner],
+    )
+    .await;
+    drain(w).await;
+    loans::loans::get(&w.loans, &caller(&w.owner), created.id)
+        .await
+        .unwrap()
+}
+
+async fn lock_december(w: &World) -> Uuid {
+    let hr = caller(&w.hr);
+    let run = payroll::runs::create(
+        &w.payroll,
+        &hr,
+        &meta(),
+        &PayrollRunInput {
+            legal_entity_id: w.entity,
+            month: "2026-12".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    payroll::runs::calculate_run(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    let reviewed = payroll::runs::review(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    decide_all(
+        &w.payroll.attendance.approvals,
+        w,
+        reviewed.approval_request_id.unwrap(),
+        &[&w.owner],
+    )
+    .await;
+    drain(w).await;
+    let locked = payroll::runs::lock(&w.payroll, &hr, &meta(), run.id)
+        .await
+        .unwrap();
+    assert_eq!(locked.status, RunStatus::Locked);
+    run.id
+}
+
+#[tokio::test]
+async fn a_loan_from_request_to_repaid() {
+    let w = world().await;
+    let (hr, officer, staff, owner) = (
+        caller(&w.hr),
+        caller(&w.officer),
+        caller(&w.staff),
+        caller(&w.owner),
+    );
+
+    // §23 check 1: the preview equals the server schedule (5,000 in 7: the last takes the rest).
+    let request = input(None, 500_000, 7, "2026-12");
+    let preview = loans::loans::preview(&w.loans, &staff, &request)
+        .await
+        .unwrap();
+    assert!(preview.eligible);
+    let amounts: Vec<i64> = preview
+        .schedule
+        .iter()
+        .map(|p| p.amount.halalas())
+        .collect();
+    assert_eq!(
+        amounts,
+        vec![71_428, 71_428, 71_428, 71_428, 71_428, 71_428, 71_432]
+    );
+    assert_eq!(preview.schedule[6].balance_after.halalas(), 0);
+    // 71,432 of a 13,000.00 wage = 5.5 %: under the 10 % default, no consent asked.
+    assert_eq!(preview.installment_share_bp, Some(550));
+    assert!(!preview.consent_required);
+
+    // Approved → AWAITING_PAYOUT; the December run holds nothing of it (§23 check 3).
+    let loan = approved(&w, &w.staff, &request).await;
+    assert_eq!(loan.stage, LoanStage::AwaitingPayout);
+    let planned: Vec<i64> = loan
+        .installments
+        .iter()
+        .map(|i| i.amount.halalas())
+        .collect();
+    assert_eq!(planned, amounts);
+    let december = lock_december(&w).await;
+    assert_eq!(
+        payslip_line(&w, december, w.senior, "LOAN_INSTALLMENT").await,
+        None,
+        "no deduction before the payment is recorded"
+    );
+
+    // Paid out on the 11th, after December was locked: the schedule moves one whole month.
+    let error = loans::lifecycle::disburse(
+        &w.loans,
+        &officer,
+        &meta(),
+        loan.id,
+        &DisburseInput {
+            paid_on: civil(2026, 12, 11),
+            method: PayoutMethod::Cash,
+            reference: None,
+            note: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let bank_without_ref = loans::lifecycle::disburse(
+        &w.loans,
+        &hr,
+        &meta(),
+        loan.id,
+        &DisburseInput {
+            paid_on: civil(2026, 12, 11),
+            method: PayoutMethod::BankTransfer,
+            reference: None,
+            note: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(code(&bank_without_ref), "REQUIRED");
+    let paid = DisburseInput {
+        paid_on: civil(2026, 12, 11),
+        method: PayoutMethod::BankTransfer,
+        reference: Some("TRX-SYNTH-1".to_owned()),
+        note: Some("Synthetic".to_owned()),
+    };
+    let loan = loans::lifecycle::disburse(&w.loans, &hr, &meta(), loan.id, &paid)
+        .await
+        .unwrap();
+    assert_eq!(loan.stage, LoanStage::Repaying);
+    assert_eq!(loan.installments[0].due_month, "2027-01");
+    assert_eq!(loan.installments[6].due_month, "2027-07");
+    assert_eq!(loan.schedule_version, 2);
+    assert_balanced(&loan);
+    assert_eq!(notices(&w, &w.staff, "LOAN_SHIFTED").await, 1);
+    assert_eq!(notices(&w, &w.staff, "LOAN_DISBURSED").await, 1);
+    // Once only.
+    let again = loans::lifecycle::disburse(&w.loans, &hr, &meta(), loan.id, &paid)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&again), "ALREADY_DISBURSED");
+
+    // §23 check 4: postpone seq 2 → after the last month; a third one this year is refused.
+    let postpone = |seqs: Vec<i32>, version: i32| PostponeInput {
+        installment_seqs: seqs,
+        reason: "Synthetic postpone reason".to_owned(),
+        schedule_version: version,
+    };
+    let loan = loans::lifecycle::postpone(&w.loans, &hr, &meta(), loan.id, &postpone(vec![2], 2))
+        .await
+        .unwrap();
+    let second = loan.installments.iter().find(|i| i.seq == 2).unwrap();
+    assert_eq!(second.due_month, "2027-08");
+    assert_eq!(second.postponed_from_month.as_deref(), Some("2027-02"));
+    assert_eq!(second.state, InstallmentState::Postponed);
+    assert_balanced(&loan);
+    // A retry with the old version changes nothing.
+    let stale = loans::lifecycle::postpone(&w.loans, &hr, &meta(), loan.id, &postpone(vec![3], 2))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&stale), "STALE");
+    let loan = loans::lifecycle::postpone(&w.loans, &hr, &meta(), loan.id, &postpone(vec![3], 3))
+        .await
+        .unwrap();
+    let limit = loans::lifecycle::postpone(&w.loans, &hr, &meta(), loan.id, &postpone(vec![4], 4))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&limit), "POSTPONE_LIMIT");
+    // An installment a calculated run holds never moves.
+    hold(&w, loan.id, 1, Some(december)).await;
+    let held =
+        loans::lifecycle::postpone(&w.loans, &owner, &meta(), loan.id, &postpone(vec![1], 4))
+            .await
+            .unwrap_err();
+    assert_eq!(code(&held), "IN_PAYROLL");
+    hold(&w, loan.id, 1, None).await;
+
+    // §23 check 5: reschedule the free balance from March at 1,000.00 a month.
+    let free: i64 = loan
+        .installments
+        .iter()
+        .filter(|i| i.status == InstallmentStatus::Scheduled)
+        .map(|i| i.amount.halalas())
+        .sum();
+    let loan = loans::lifecycle::reschedule(
+        &w.loans,
+        &hr,
+        &meta(),
+        loan.id,
+        &RescheduleInput {
+            from_month: "2027-03".to_owned(),
+            installment_count: None,
+            monthly_amount: Some(Money::from_halalas(100_000)),
+            reason: "Synthetic reschedule reason".to_owned(),
+            schedule_version: 4,
+        },
+    )
+    .await
+    .unwrap();
+    assert_balanced(&loan);
+    let open: Vec<&loans::loans::LoanInstallment> = loan
+        .installments
+        .iter()
+        .filter(|i| i.status == InstallmentStatus::Scheduled)
+        .collect();
+    assert_eq!(open.iter().map(|i| i.amount.halalas()).sum::<i64>(), free);
+    assert!(open.iter().all(|i| i.schedule_version == 5));
+    assert_eq!(open[0].due_month, "2027-03");
+    assert!(
+        loan.installments
+            .iter()
+            .any(|i| i.state == InstallmentState::Rescheduled)
+    );
+
+    // The employee asks to postpone; HR approves; the system applies it.
+    let change = loans::changes::create(
+        &w.loans,
+        &staff,
+        &meta(),
+        loan.id,
+        &LoanChangeInput {
+            kind: LoanChangeKind::Postpone,
+            installment_seqs: Some(vec![open[0].seq]),
+            installment_count: None,
+            monthly_amount: None,
+            from_month: None,
+            amount: None,
+            effect: None,
+            intended_on: None,
+            reason: Some("سبب تجريبي".to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(change.status, LoanChangeStatus::Pending);
+    let twice = loans::changes::create(
+        &w.loans,
+        &staff,
+        &meta(),
+        loan.id,
+        &LoanChangeInput {
+            kind: LoanChangeKind::Settle,
+            installment_seqs: None,
+            installment_count: None,
+            monthly_amount: None,
+            from_month: None,
+            amount: None,
+            effect: None,
+            intended_on: None,
+            reason: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(code(&twice), "PENDING_REQUEST");
+    decide_all(
+        &w.loans.approvals,
+        &w,
+        change.approval_request_id.unwrap(),
+        &[&w.hr, &w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let changes = loans::changes::list(&w.loans, &hr, loan.id).await.unwrap();
+    // The yearly limit (2) is used up by HR's postpones: approved but not applied.
+    assert_eq!(changes.items[0].status, LoanChangeStatus::NotApplied);
+    assert_eq!(
+        changes.items[0].outcome_code.as_deref(),
+        Some("POSTPONE_LIMIT")
+    );
+    assert_eq!(notices(&w, &w.staff, "LOAN_CHANGE_DECIDED").await, 1);
+    let loan = loans::loans::get(&w.loans, &hr, loan.id).await.unwrap();
+    assert_balanced(&loan);
+
+    // §23 check 6: a partial payment of whole installments settles the last ones.
+    let last_two: i64 = {
+        let mut open: Vec<&loans::loans::LoanInstallment> = loan
+            .installments
+            .iter()
+            .filter(|i| i.status == InstallmentStatus::Scheduled)
+            .collect();
+        open.sort_by(|a, b| a.due_month.cmp(&b.due_month));
+        open.iter().rev().take(2).map(|i| i.amount.halalas()).sum()
+    };
+    let settle = |amount: Option<i64>, version: i32| SettleInput {
+        amount: amount.map(Money::from_halalas),
+        effect: Some(SettleEffect::FewerInstallments),
+        paid_on: civil(2026, 12, 10),
+        method: PayoutMethod::Cash,
+        reference: None,
+        note: None,
+        schedule_version: version,
+        change_request_id: None,
+    };
+    let version = loan.schedule_version;
+    let partial = loans::lifecycle::settle(
+        &w.loans,
+        &hr,
+        &meta(),
+        loan.id,
+        Some(&settle(Some(last_two), version)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(partial.settled_amount.halalas(), last_two);
+    assert!(partial.payment_id.is_some());
+    assert_balanced(&partial.loan);
+    // A partial amount that is not whole installments re-plans the rest at the same instalment.
+    let loan = partial.loan;
+    let odd = loans::lifecycle::settle(
+        &w.loans,
+        &hr,
+        &meta(),
+        loan.id,
+        Some(&settle(Some(100_001), loan.schedule_version)),
+    )
+    .await
+    .unwrap();
+    assert_balanced(&odd.loan);
+    assert_eq!(odd.loan.status, LoanStatus::Active);
+
+    // Two clicks on the full payment at once: exactly one goes through.
+    let version = odd.loan.schedule_version;
+    let full = settle(None, version);
+    let m = meta();
+    let (a, b) = tokio::join!(
+        loans::lifecycle::settle(&w.loans, &hr, &m, loan.id, Some(&full)),
+        loans::lifecycle::settle(&w.loans, &owner, &m, loan.id, Some(&full)),
+    );
+    assert!(a.is_ok() != b.is_ok(), "exactly one settlement");
+    let done = loans::loans::get(&w.loans, &hr, loan.id).await.unwrap();
+    assert_eq!(done.status, LoanStatus::Completed);
+    assert_eq!(done.stage, LoanStage::Repaid);
+    assert_eq!(done.completed_via, Some(CompletedVia::EarlySettlement));
+    assert_eq!(done.repaid.halalas(), 500_000);
+    assert_balanced(&done);
+    assert_eq!(notices(&w, &w.staff, "LOAN_COMPLETED").await, 1);
+
+    // History and statement.
+    let timeline = loans::timeline::timeline(&w.loans, &staff, loan.id)
+        .await
+        .unwrap();
+    let kinds: Vec<LoanEventKind> = timeline.items.iter().map(|e| e.kind).collect();
+    for kind in [
+        LoanEventKind::Requested,
+        LoanEventKind::Approved,
+        LoanEventKind::Disbursed,
+        LoanEventKind::Shifted,
+        LoanEventKind::Postponed,
+        LoanEventKind::Rescheduled,
+        LoanEventKind::ChangeRequested,
+        LoanEventKind::ChangeDecided,
+        LoanEventKind::SettledEarly,
+        LoanEventKind::Completed,
+    ] {
+        assert!(kinds.contains(&kind), "{kind:?}");
+    }
+    let pdf = loans::statement::pdf(&w.loans, &staff, &meta(), loan.id, StatementLanguage::Ar)
+        .await
+        .unwrap();
+    assert!(pdf.bytes.starts_with(b"%PDF"));
+
+    // HR totals come from the server, over every matching loan.
+    let summary = loans::loans::summary(&w.loans, &officer, LoanFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(summary.count, 1);
+    assert_eq!(summary.principal_total.halalas(), 500_000);
+    assert_eq!(summary.repaid_total.halalas(), 500_000);
+    w.db.drop_database().await;
+}
+
+/// Sets (or clears) the payroll run holding installment `seq` (as a calculated run does).
+async fn hold(w: &World, loan: Uuid, seq: i32, run: Option<Uuid>) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE loan_installments SET payroll_run_id = $3 WHERE tenant_id = $1 AND loan_id = $2 AND seq = $4",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(loan)
+    .bind(run)
+    .bind(seq)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn nobody_acts_on_his_own_loan_and_payout_happens_once() {
+    let w = world().await;
+    let (hr, owner) = (caller(&w.hr), caller(&w.owner));
+    // HR's own advance (junior is linked to `hr`): the engine never lets him approve it, and he
+    // can neither pay it out nor cancel it.
+    let own = approved(
+        &w,
+        &w.hr,
+        &LoanInput {
+            kind: LoanKind::Advance,
+            ..input(None, 200_000, 1, "2027-01")
+        },
+    )
+    .await;
+    assert_eq!(own.employee_id, w.junior);
+    assert_eq!(own.stage, LoanStage::AwaitingPayout);
+    let paid = DisburseInput {
+        paid_on: civil(2026, 12, 11),
+        method: PayoutMethod::Cash,
+        reference: None,
+        note: None,
+    };
+    let error = loans::lifecycle::disburse(&w.loans, &hr, &meta(), own.id, &paid)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), "OWN_LOAN");
+    let error = loans::lifecycle::cancel(
+        &w.loans,
+        &hr,
+        &meta(),
+        own.id,
+        &CancelLoanInput {
+            reason: "Synthetic cancel reason".to_owned(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(code(&error), "OWN_LOAN");
+    // Two payouts at once (owner + owner): exactly one is recorded.
+    let m = meta();
+    let (a, b) = tokio::join!(
+        loans::lifecycle::disburse(&w.loans, &owner, &m, own.id, &paid),
+        loans::lifecycle::disburse(&w.loans, &owner, &m, own.id, &paid),
+    );
+    assert!(a.is_ok() != b.is_ok(), "exactly one payout");
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM loan_events WHERE tenant_id = $1 AND loan_id = $2 AND kind = 'DISBURSED'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(own.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(events, 1);
+    // The database refuses a second payment record and cancelling a paid-out loan.
+    let refused =
+        sqlx::query("UPDATE loans SET disbursement_ref = 'X' WHERE tenant_id = $1 AND id = $2")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(own.id)
+            .execute(&mut *tx)
+            .await;
+    assert!(refused.is_err());
+    tx.rollback().await.unwrap();
+
+    // A second approved loan, not paid out: cancelled by the owner; its schedule is cancelled.
+    let other = approved(&w, &w.staff, &input(None, 120_000, 3, "2027-01")).await;
+    let cancelled = loans::lifecycle::cancel(
+        &w.loans,
+        &owner,
+        &meta(),
+        other.id,
+        &CancelLoanInput {
+            reason: "Synthetic cancel reason".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(cancelled.stage, LoanStage::Cancelled);
+    assert!(
+        cancelled
+            .installments
+            .iter()
+            .all(|i| i.status == InstallmentStatus::Cancelled)
+    );
+
+    // The one-active policy (off by default): on, a second open request is refused.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, 'loans.one_active', 'boolean', 'true')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let first = loans::loans::request(
+        &w.loans,
+        &caller(&w.staff),
+        &meta(),
+        &input(None, 100_000, 1, "2027-01"),
+    )
+    .await
+    .unwrap();
+    let error = loans::loans::request(
+        &w.loans,
+        &caller(&w.staff),
+        &meta(),
+        &input(None, 100_000, 1, "2027-02"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(code(&error), "ONE_ACTIVE");
+    assert_eq!(first.stage, LoanStage::AwaitingApproval);
+    w.db.drop_database().await;
+}
+
+/// The guard of «nobody's deductions change»: a loan written before migration 0036 keeps its
+/// schedule, counts as paid out, and a payroll run holds exactly what it held before, to the
+/// halala; a loan written after 0036 waits for its payment record.
+#[tokio::test]
+async fn loans_from_before_0036_keep_their_schedule_and_deductions() {
+    let db = TestDb::create_empty().await;
+    let migrator = db.migrator();
+    db::migrations::MIGRATOR.run_to(34, migrator).await.unwrap();
+    let t = Uuid::now_v7();
+    sqlx::query("INSERT INTO tenants (id, name_ar, name_en) VALUES ($1, 'شركة', 'Synthetic Co')")
+        .bind(t)
+        .execute(migrator)
+        .await
+        .unwrap();
+    let mut tx = migrator.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(t.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'E') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let employee: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) VALUES \
+         ($1, 'OLD1', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $2) RETURNING id",
+    )
+    .bind(t)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let loan: Uuid = sqlx::query_scalar(
+        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+         VALUES ($1, $2, 'LOAN', 1000000, 3, DATE '2026-11-01') RETURNING id",
+    )
+    .bind(t)
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for planned in loans::schedule::plan(1_000_000, 3, date(2026, 11, 1)) {
+        sqlx::query(
+            "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(t)
+        .bind(loan)
+        .bind(planned.seq)
+        .bind(planned.due_month)
+        .bind(planned.amount)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE id = $1")
+        .bind(loan)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let run: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+         VALUES ($1, $2, DATE '2026-12-01', DATE '2026-12-31') RETURNING id",
+    )
+    .bind(t)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let schedule = |rows: Vec<(i32, NaiveDate, i64, String)>| rows;
+    let read = "SELECT seq, due_month, amount, status FROM loan_installments WHERE loan_id = $1 ORDER BY seq";
+    let mut tx = migrator.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(t.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let before = schedule(
+        sqlx::query_as(read)
+            .bind(loan)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap(),
+    );
+    tx.commit().await.unwrap();
+
+    // Upgrade (0035 belongs to T-0148 and may be missing on this branch).
+    db::migrations::MIGRATOR.run(migrator).await.unwrap();
+
+    let tenant = TenantContext {
+        tenant_id: TenantId::from_uuid(t),
+    };
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let after = schedule(
+        sqlx::query_as(read)
+            .bind(loan)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(before, after, "the schedule is unchanged to the halala");
+    let (required, version): (bool, i32) =
+        sqlx::query_as("SELECT payout_required, schedule_version FROM loans WHERE id = $1")
+            .bind(loan)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(!required, "a loan from before 0036 counts as paid out");
+    assert_eq!(version, 1);
+    // The December run holds the November and December installments, as before T-0154.
+    let budgets = std::collections::HashMap::from([(employee, i64::MAX / 4)]);
+    let held = loans::payroll::hold_for_run(&mut tx, run, date(2026, 12, 1), &budgets)
+        .await
+        .unwrap();
+    let expected: i64 = before
+        .iter()
+        .filter(|(_, month, _, _)| *month <= date(2026, 12, 1))
+        .map(|(_, _, amount, _)| amount)
+        .sum();
+    assert_eq!(held[&employee].total(), expected);
+    assert_eq!(
+        held[&employee].lines,
+        vec![("LOAN_INSTALLMENT".to_owned(), 666_666)]
+    );
+    // A loan written after 0036 waits for its payment record.
+    let fresh: Uuid = sqlx::query_scalar(
+        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+         VALUES ($1, $2, 'ADVANCE', 50000, 1, DATE '2026-12-01') RETURNING id",
+    )
+    .bind(t)
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let required: bool = sqlx::query_scalar("SELECT payout_required FROM loans WHERE id = $1")
+        .bind(fresh)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert!(required);
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}

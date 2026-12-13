@@ -282,7 +282,23 @@ fn loan_input(employee: Option<Uuid>, kind: LoanKind, principal: i64, count: i32
         installment_count: count,
         first_month: "2026-12".to_owned(),
         note: Some("synthetic".to_owned()),
+        consent: None,
     }
+}
+
+/// T-0154: payroll and end of service deduct a loan only once its payment to the employee is
+/// recorded (written as `/disburse` does; the API path is tested in crates/loans).
+async fn pay_out(w: &World, loan: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE loans SET disbursed_on = DATE '2026-11-30', disbursement_method = 'CASH', \
+         disbursement_recorded_at = now() WHERE id = $1",
+    )
+    .bind(loan)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -342,7 +358,7 @@ async fn loans_payroll_and_end_of_service_end_to_end() {
         &staff,
         LoanFilter {
             employee_id: Some(w.senior),
-            status: None,
+            ..LoanFilter::default()
         },
         &page,
     )
@@ -406,6 +422,9 @@ async fn loans_payroll_and_end_of_service_end_to_end() {
             .iter()
             .all(|i| i.status == InstallmentStatus::Cancelled)
     );
+
+    pay_out(&w, loan.id).await;
+    pay_out(&w, advance.id).await;
 
     // --- payroll: the December run deducts the due installments ---------------------------------
     let run = payroll::runs::create(
@@ -498,6 +517,7 @@ async fn loans_payroll_and_end_of_service_end_to_end() {
     )
     .await;
     drain(&w).await;
+    pay_out(&w, later.id).await;
 
     let input = SettlementInput {
         employee_id: w.junior,
@@ -776,6 +796,7 @@ async fn approval_rechecks_the_loan_balance() {
     )
     .await;
     drain(&w).await;
+    pay_out(&w, loan.id).await;
     let senior_input = SettlementInput {
         employee_id: w.senior,
         termination_type: TerminationType::ContractEnd,
@@ -883,6 +904,7 @@ async fn approval_rechecks_the_loan_balance() {
     )
     .await;
     drain(&w).await;
+    pay_out(&w, advance.id).await;
     decide_all(
         &w.eos.approvals,
         &w,

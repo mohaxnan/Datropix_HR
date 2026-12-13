@@ -191,6 +191,15 @@ async fn active_loan(w: &World, month: &str, amount: i64) -> Uuid {
         .execute(&mut *tx)
         .await
         .unwrap();
+    // T-0154: payroll deducts a loan only once its payment to the employee is recorded.
+    sqlx::query(
+        "UPDATE loans SET disbursed_on = DATE '2026-01-01', disbursement_method = 'CASH', \
+         disbursement_recorded_at = now() WHERE id = $1",
+    )
+    .bind(loan)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     loan
 }

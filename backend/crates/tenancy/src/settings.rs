@@ -52,6 +52,8 @@ pub enum SettingGroup {
     Attendance,
     /// The settings-hub setup checklist (card T-0146).
     Setup,
+    /// The company loan policy (card T-0154, spec 13 §9).
+    Loans,
     /// Company profile values: changed through the company-profile endpoint, not listed here.
     #[serde(skip)]
     Company,
@@ -164,6 +166,44 @@ pub const NOTIFY_ON_PUBLISH: &str = "time.notify_on_publish";
 pub const SETUP_CHECKLIST_HIDDEN: &str = "setup.checklist_hidden";
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
 pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
+// The loan policy (card T-0154, spec 13 §9). Every default keeps the behaviour before T-0154; a
+// change applies to new requests only.
+/// Smallest loan, halalas (default 1 SAR).
+pub const LOANS_MIN_AMOUNT: &str = "loans.min_amount";
+/// Largest loan, halalas (default 10 million SAR).
+pub const LOANS_MAX_AMOUNT: &str = "loans.max_amount";
+/// The loan amount range (halalas) both amount keys accept.
+pub const LOANS_AMOUNT_RANGE: (i64, i64) = (100, 1_000_000_000);
+/// Largest loan as a multiple of the monthly contract wage; 0 = off (default).
+pub const LOANS_MAX_WAGE_MULTIPLE: &str = "loans.max_wage_multiple";
+pub const LOANS_MAX_WAGE_MULTIPLE_RANGE: (i64, i64) = (0, 24);
+/// Most monthly instalments (default 120).
+pub const LOANS_MAX_INSTALLMENTS: &str = "loans.max_installments";
+pub const LOANS_MAX_INSTALLMENTS_RANGE: (i64, i64) = (1, 120);
+/// Months of service before a loan may be requested (default 0).
+pub const LOANS_MIN_SERVICE_MONTHS: &str = "loans.min_service_months";
+pub const LOANS_MIN_SERVICE_MONTHS_RANGE: (i64, i64) = (0, 120);
+/// No new loan while one is awaiting approval, awaiting payout or repaying (default off).
+pub const LOANS_ONE_ACTIVE: &str = "loans.one_active";
+/// Largest instalment as a percentage of the monthly wage; a warning only (Art. 92 «to confirm»,
+/// spec 13 A1). Default 10.
+pub const LOANS_MAX_INSTALLMENT_PCT: &str = "loans.max_installment_pct";
+pub const LOANS_MAX_INSTALLMENT_PCT_RANGE: (i64, i64) = (1, 100);
+/// No loan during probation (default off).
+pub const LOANS_BLOCK_ON_PROBATION: &str = "loans.block_on_probation";
+/// Postponed instalments per loan and calendar year (default 2).
+pub const LOANS_MAX_POSTPONES_PER_YEAR: &str = "loans.max_postpones_per_year";
+pub const LOANS_MAX_POSTPONES_PER_YEAR_RANGE: (i64, i64) = (0, 12);
+/// Salary advances may be requested (default on).
+pub const LOANS_ADVANCE_ENABLED: &str = "loans.advance_enabled";
+
+fn boolean(value: &Value) -> Result<(), &'static str> {
+    if value.is_boolean() {
+        Ok(())
+    } else {
+        Err("INVALID_VALUE")
+    }
+}
 
 /// Every known setting, in display order.
 /// Tasks (T-0148, spec 11 §5): days before the due date of the "due soon" reminder (0 = none).
@@ -179,7 +219,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 30] = [
+pub const SETTINGS: [SettingDef; 40] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -429,6 +469,97 @@ pub const SETTINGS: [SettingDef; 30] = [
         },
     },
     SettingDef {
+        key: LOANS_MIN_AMOUNT,
+        group: SettingGroup::Loans,
+        value_type: ValueType::Integer,
+        default: || json!(100),
+        check: |v| {
+            let (min, max) = LOANS_AMOUNT_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: LOANS_MAX_AMOUNT,
+        group: SettingGroup::Loans,
+        value_type: ValueType::Integer,
+        default: || json!(1_000_000_000),
+        check: |v| {
+            let (min, max) = LOANS_AMOUNT_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: LOANS_MAX_WAGE_MULTIPLE,
+        group: SettingGroup::Loans,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: |v| {
+            let (min, max) = LOANS_MAX_WAGE_MULTIPLE_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: LOANS_MAX_INSTALLMENTS,
+        group: SettingGroup::Loans,
+        value_type: ValueType::Integer,
+        default: || json!(120),
+        check: |v| {
+            let (min, max) = LOANS_MAX_INSTALLMENTS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: LOANS_MIN_SERVICE_MONTHS,
+        group: SettingGroup::Loans,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: |v| {
+            let (min, max) = LOANS_MIN_SERVICE_MONTHS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: LOANS_ONE_ACTIVE,
+        group: SettingGroup::Loans,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: boolean,
+    },
+    SettingDef {
+        key: LOANS_MAX_INSTALLMENT_PCT,
+        group: SettingGroup::Loans,
+        value_type: ValueType::Integer,
+        default: || json!(10),
+        check: |v| {
+            let (min, max) = LOANS_MAX_INSTALLMENT_PCT_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: LOANS_BLOCK_ON_PROBATION,
+        group: SettingGroup::Loans,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: boolean,
+    },
+    SettingDef {
+        key: LOANS_MAX_POSTPONES_PER_YEAR,
+        group: SettingGroup::Loans,
+        value_type: ValueType::Integer,
+        default: || json!(2),
+        check: |v| {
+            let (min, max) = LOANS_MAX_POSTPONES_PER_YEAR_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: LOANS_ADVANCE_ENABLED,
+        group: SettingGroup::Loans,
+        value_type: ValueType::Boolean,
+        default: || json!(true),
+        check: boolean,
+    },
+    SettingDef {
         key: COMPANY_DISPLAY_NAME_AR,
         group: SettingGroup::Company,
         value_type: ValueType::String,
@@ -515,6 +646,61 @@ pub struct CompanySettings {
     pub tasks_overdue_repeat_days: u16,
     pub tasks_escalate_after_days: u16,
     pub tasks_repeat_lead_days: u16,
+}
+
+/// The company loan policy (card T-0154, spec 13 §9), defaults filled in. Money in halalas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoanPolicy {
+    pub min_amount: i64,
+    pub max_amount: i64,
+    /// 0 = off.
+    pub max_wage_multiple: i64,
+    pub max_installments: i32,
+    pub min_service_months: i32,
+    pub one_active: bool,
+    /// Warning only.
+    pub max_installment_pct: i64,
+    pub block_on_probation: bool,
+    pub max_postpones_per_year: i32,
+    pub advance_enabled: bool,
+}
+
+impl Default for LoanPolicy {
+    /// The behaviour before T-0154.
+    fn default() -> Self {
+        LoanPolicy {
+            min_amount: 100,
+            max_amount: 1_000_000_000,
+            max_wage_multiple: 0,
+            max_installments: 120,
+            min_service_months: 0,
+            one_active: false,
+            max_installment_pct: 10,
+            block_on_probation: false,
+            max_postpones_per_year: 2,
+            advance_enabled: true,
+        }
+    }
+}
+
+/// The loan policy of the transaction's tenant.
+pub async fn loan_policy(tx: &mut TenantTx) -> Result<LoanPolicy, AppError> {
+    let stored = load_stored(tx).await?;
+    let int = |key: &str| effective(&stored, key).as_i64().unwrap_or_default();
+    let small = |key: &str| i32::try_from(int(key)).unwrap_or_default();
+    let flag = |key: &str| effective(&stored, key).as_bool().unwrap_or_default();
+    Ok(LoanPolicy {
+        min_amount: int(LOANS_MIN_AMOUNT),
+        max_amount: int(LOANS_MAX_AMOUNT),
+        max_wage_multiple: int(LOANS_MAX_WAGE_MULTIPLE),
+        max_installments: small(LOANS_MAX_INSTALLMENTS),
+        min_service_months: small(LOANS_MIN_SERVICE_MONTHS),
+        one_active: flag(LOANS_ONE_ACTIVE),
+        max_installment_pct: int(LOANS_MAX_INSTALLMENT_PCT),
+        block_on_probation: flag(LOANS_BLOCK_ON_PROBATION),
+        max_postpones_per_year: small(LOANS_MAX_POSTPONES_PER_YEAR),
+        advance_enabled: flag(LOANS_ADVANCE_ENABLED),
+    })
 }
 
 /// The typed company settings of the transaction's tenant, defaults filled in.
@@ -640,6 +826,8 @@ pub const PAYROLL_SETTINGS_CHANGE: Permission = Permission::new("payroll.compone
 pub const ATTENDANCE_SETTINGS_CHANGE: Permission = Permission::new("time.shift.manage");
 /// Disciplinary-procedure keys: the violation-table manager.
 pub const DISCIPLINE_SETTINGS_CHANGE: Permission = Permission::new("discipline.rule.manage");
+/// Loan policy keys: the loans manager (card T-0154).
+pub const LOANS_SETTINGS_CHANGE: Permission = Permission::new("loans.loan.manage");
 
 /// Attendance-rule keys that change pay (late deduction): a module right changes them only with
 /// [`PAYROLL_SETTINGS_CHANGE`] as well (card T-0158, s379-1).
@@ -653,6 +841,7 @@ pub fn change_permission(group: SettingGroup) -> Permission {
         SettingGroup::Payroll => PAYROLL_SETTINGS_CHANGE,
         SettingGroup::Attendance => ATTENDANCE_SETTINGS_CHANGE,
         SettingGroup::Discipline => DISCIPLINE_SETTINGS_CHANGE,
+        SettingGroup::Loans => LOANS_SETTINGS_CHANGE,
         SettingGroup::Company => COMPANY_UPDATE,
         SettingGroup::General
         | SettingGroup::Dates
@@ -693,6 +882,7 @@ pub struct SettingRights {
     pub payroll: bool,
     pub attendance: bool,
     pub discipline: bool,
+    pub loans: bool,
 }
 
 impl SettingRights {
@@ -705,6 +895,7 @@ impl SettingRights {
             payroll: holds(tx, caller, PAYROLL_SETTINGS_CHANGE).await?,
             attendance: holds(tx, caller, ATTENDANCE_SETTINGS_CHANGE).await?,
             discipline: holds(tx, caller, DISCIPLINE_SETTINGS_CHANGE).await?,
+            loans: holds(tx, caller, LOANS_SETTINGS_CHANGE).await?,
         })
     }
 
@@ -714,6 +905,7 @@ impl SettingRights {
             SettingGroup::Payroll => self.payroll,
             SettingGroup::Attendance => self.attendance,
             SettingGroup::Discipline => self.discipline,
+            SettingGroup::Loans => self.loans,
             _ => false,
         }
     }
@@ -1455,6 +1647,7 @@ mod tests {
             (G::Payroll, "payroll.component.manage"),
             (G::Attendance, "time.shift.manage"),
             (G::Discipline, "discipline.rule.manage"),
+            (G::Loans, "loans.loan.manage"),
         ];
         for (group, code) in expected {
             assert_eq!(change_permission(group).to_string(), code, "{group:?}");

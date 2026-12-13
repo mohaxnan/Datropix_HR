@@ -66,6 +66,32 @@ where
     }
 }
 
+/// A JSON request body that may be left out (card T-0154: `/v1/loans/{id}/settle` keeps working
+/// without a body). No `Content-Type` and no body = `None`; anything else is read as [`ApiJson`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OptionalApiJson<T>(pub Option<T>);
+
+impl<T, S> FromRequest<S> for OptionalApiJson<T>
+where
+    T: DeserializeOwned + ToSchema,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let headers = request.headers();
+        let typed = headers.contains_key(axum::http::header::CONTENT_TYPE);
+        let empty = headers
+            .get(axum::http::header::CONTENT_LENGTH)
+            .is_none_or(|length| length == "0");
+        if !typed && empty {
+            return Ok(OptionalApiJson(None));
+        }
+        let ApiJson(value) = ApiJson::<T>::from_request(request, state).await?;
+        Ok(OptionalApiJson(Some(value)))
+    }
+}
+
 impl<T, S> FromRequestParts<S> for ApiPath<T>
 where
     T: DeserializeOwned + Send,

@@ -500,6 +500,38 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 1, DATE '2027-01-01', 1000 FROM n"
         ),
     },
+    // T-0154 loans lifecycle: the parent loan (and its employee) are created in the same statement.
+    TenantTable {
+        name: "public.loan_change_requests",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id, employee_id) \
+             INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, reason, requested_by_membership_id) \
+             SELECT n.tenant_id, n.id, n.employee_id, 'POSTPONE', p.marker, p.membership_id FROM n, p"
+        ),
+    },
+    TenantTable {
+        name: "public.loan_events",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id, employee_id) \
+             INSERT INTO loan_events (tenant_id, loan_id, kind, reason, actor_membership_id) \
+             SELECT n.tenant_id, n.id, 'POSTPONED', p.marker, p.membership_id FROM n, p"
+        ),
+    },
+    TenantTable {
+        name: "public.loan_payments",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id, employee_id) \
+             INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, note, \
+             recorded_by_membership_id) \
+             SELECT n.tenant_id, n.id, 100, DATE '2027-01-15', 'CASH', 'FULL', p.marker, p.membership_id FROM n, p"
+        ),
+    },
     TenantTable {
         name: "public.loans",
         insert: with_params!(
@@ -826,6 +858,9 @@ pub enum FkTarget {
     TaskRule,
     TaskSeries,
     Task,
+    /// T-0154: a loan change request and a loan payment of B.
+    LoanChangeRequest,
+    LoanPayment,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1266,6 +1301,88 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE loan_installments SET payroll_run_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM loan_installments WHERE tenant_id = $2 AND status = 'SCHEDULED' \
                     ORDER BY id LIMIT 1)",
+    },
+    // T-0154 loans lifecycle. A change request probe creates its own fresh loan of A (one PENDING
+    // request per loan), the payment column is probed by settling one of A's open installments.
+    FkProbe {
+        constraint: "public.loans.loans_disbursed_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE loans SET disbursed_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM loans WHERE tenant_id = $2 AND disbursed_on IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.loan_installments.loan_installments_payment_fk",
+        target: FkTarget::LoanPayment,
+        statement: "UPDATE loan_installments SET status = 'SETTLED', closed_at = now(), payment_id = $1::uuid \
+                    WHERE tenant_id = $2 AND id = (SELECT id FROM loan_installments WHERE tenant_id = $2 \
+                    AND status = 'SCHEDULED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.loan_payments.loan_payments_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, \
+                    recorded_by_membership_id) VALUES ($2, $1::uuid, 100, DATE '2027-01-15', 'CASH', 'FULL', $3)",
+    },
+    FkProbe {
+        constraint: "public.loan_payments.loan_payments_recorded_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, \
+                    recorded_by_membership_id) SELECT $2, id, 100, DATE '2027-01-15', 'CASH', 'FULL', $1::uuid \
+                    FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_payments.loan_payments_change_request_fk",
+        target: FkTarget::LoanChangeRequest,
+        statement: "INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, \
+                    recorded_by_membership_id, change_request_id) SELECT $2, id, 100, DATE '2027-01-15', 'CASH', \
+                    'FULL', $3, $1::uuid FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_change_requests.loan_change_requests_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
+                    SELECT $2, $1::uuid, id, 'POSTPONE', $3 FROM employees WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_change_requests.loan_change_requests_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT $2, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees WHERE tenant_id = $2 ORDER BY id \
+                    LIMIT 1 RETURNING id) \
+                    INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
+                    SELECT $2, n.id, $1::uuid, 'POSTPONE', $3 FROM n",
+    },
+    FkProbe {
+        constraint: "public.loan_change_requests.loan_change_requests_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE loan_change_requests SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM loan_change_requests WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.loan_change_requests.loan_change_requests_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT $2, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees WHERE tenant_id = $2 ORDER BY id \
+                    LIMIT 1 RETURNING id, employee_id) \
+                    INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
+                    SELECT $2, n.id, n.employee_id, 'POSTPONE', $1::uuid FROM n",
+    },
+    FkProbe {
+        constraint: "public.loan_events.loan_events_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_events (tenant_id, loan_id, kind) VALUES ($2, $1::uuid, 'POSTPONED')",
+    },
+    FkProbe {
+        constraint: "public.loan_events.loan_events_change_request_fk",
+        target: FkTarget::LoanChangeRequest,
+        statement: "INSERT INTO loan_events (tenant_id, loan_id, kind, change_request_id) \
+                    SELECT $2, id, 'CHANGE_DECIDED', $1::uuid FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_events.loan_events_actor_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_events (tenant_id, loan_id, kind, actor_membership_id) \
+                    SELECT $2, id, 'POSTPONED', $1::uuid FROM loans WHERE tenant_id = $2 ORDER BY id LIMIT 1",
     },
     FkProbe {
         constraint: "public.eos_settlements.eos_settlements_employee_fk",

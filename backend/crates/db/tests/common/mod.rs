@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 67] = [
+pub const TENANT_TABLES: [TenantTable; 70] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -338,6 +338,28 @@ pub const TENANT_TABLES: [TenantTable; 67] = [
         name: "loans",
         insert: "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
                  requested_by_membership_id) SELECT $1, id, 'ADVANCE', 1000, 1, DATE '2027-01-01', $3 FROM employees LIMIT 1",
+    },
+    // T-0154 loans lifecycle: the parent loan is created in the same statement.
+    TenantTable {
+        name: "loan_change_requests",
+        insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                 SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id, employee_id) \
+                 INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
+                 SELECT tenant_id, id, employee_id, 'POSTPONE', $3 FROM l",
+    },
+    TenantTable {
+        name: "loan_events",
+        insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                 SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO loan_events (tenant_id, loan_id, kind, actor_membership_id) \
+                 SELECT tenant_id, id, 'CHANGE_REQUESTED', $3 FROM l",
+    },
+    TenantTable {
+        name: "loan_payments",
+        insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                 SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, recorded_by_membership_id) \
+                 SELECT tenant_id, id, 1000, DATE '2027-01-15', 'CASH', 'FULL', $3 FROM l",
     },
     // T-0123 letters: the seeded template is (SALARY_CERTIFICATE, AR), the fixture another pair
     // (one template per type + language; each attempt is rolled back to a savepoint).
@@ -726,6 +748,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 1, DATE '2026-03-01', 120000 FROM loans WHERE tenant_id = $1",
         "UPDATE loan_installments SET payroll_run_id = (SELECT id FROM payroll_runs WHERE tenant_id = $1 LIMIT 1) \
          WHERE tenant_id = $1",
+        // T-0154 loans lifecycle: a change request, a payment and a timeline event of the loan.
+        "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id) \
+         SELECT $1, id, employee_id, 'POSTPONE', $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
+        "INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, recorded_by_membership_id) \
+         SELECT $1, id, 100, DATE '2026-03-15', 'CASH', 'FULL', $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
+        "INSERT INTO loan_events (tenant_id, loan_id, kind, actor_membership_id) \
+         SELECT $1, id, 'CHANGE_REQUESTED', $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO eos_rules (tenant_id, effective_from, rules) VALUES ($1, DATE '2005-01-01', '{\"days_per_year\": 365}')",
         "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base, \
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \

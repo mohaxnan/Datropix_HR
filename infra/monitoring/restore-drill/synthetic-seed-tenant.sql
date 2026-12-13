@@ -264,6 +264,16 @@ SELECT l.tenant_id, l.id, s.seq, (DATE '2026-03-01' + make_interval(months => s.
 FROM loans AS l CROSS JOIN generate_series(1, 3) AS s(seq) WHERE l.tenant_id = :'tenant'::uuid;
 -- status is not an INSERT column (grants): activate the way the decision job does.
 UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
+-- T-0154 loans lifecycle (migration 0036): a payment record, a change request and a timeline event per loan.
+INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, recorded_by_membership_id)
+SELECT l.tenant_id, l.id, 100000, DATE '2026-03-20', 'CASH', 'FEWER_INSTALLMENTS', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = l.tenant_id ORDER BY m.id LIMIT 1)
+FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
+INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, requested_by_membership_id)
+SELECT l.tenant_id, l.id, l.employee_id, 'POSTPONE', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = l.tenant_id ORDER BY m.id LIMIT 1)
+FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
+INSERT INTO loan_events (tenant_id, loan_id, kind, actor_membership_id)
+SELECT l.tenant_id, l.id, 'CHANGE_REQUESTED', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = l.tenant_id ORDER BY m.id LIMIT 1)
+FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
 INSERT INTO eos_rules (tenant_id, effective_from, rules)
 VALUES (:'tenant'::uuid, DATE '2005-01-01', '{"days_per_year": 365, "first_years": 5, "first_rate_bp": 5000}');
 INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base,

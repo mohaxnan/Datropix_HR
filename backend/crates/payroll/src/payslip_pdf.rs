@@ -118,6 +118,12 @@ pub fn line_label(code: &str, language: PayslipLanguage) -> String {
         ),
         ("LOAN_INSTALLMENT", "قسط سلفة", "Loan installment"),
         ("SALARY_ADVANCE", "سلفة على الراتب", "Salary advance"),
+        // The loans crate's line code of a salary advance (T-0154: the label was missing).
+        (
+            "ADVANCE_RECOVERY",
+            "استرداد سلفة على الراتب",
+            "Salary advance recovery",
+        ),
         (
             "DISCIPLINARY_DEDUCTION",
             "جزاء تأديبي",
@@ -533,6 +539,14 @@ mod tests {
             "التأمينات الاجتماعية (حصة الموظف)"
         );
         assert_eq!(line_label("BONUS_Q4", PayslipLanguage::Ar), "BONUS_Q4");
+        // T-0154: the code the loans crate writes for a salary advance has a label.
+        assert_eq!(
+            line_label(
+                ::loans::loans::LoanKind::Advance.line_code(),
+                PayslipLanguage::En
+            ),
+            "Salary advance recovery"
+        );
         let slip = payslip();
         assert_eq!(detail(&slip.lines[0], PayslipLanguage::En), "30 days");
         assert_eq!(detail(&slip.lines[3], PayslipLanguage::En), "9.75%");

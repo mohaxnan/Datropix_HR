@@ -69,10 +69,22 @@ pub enum NotificationKind {
     TaskReassigned,
     /// A task of yours was cancelled.
     TaskCancelled,
+    /// The payment of your loan was recorded (T-0154).
+    LoanDisbursed,
+    /// Your loan was paid out after its first month, so the schedule moved (`period` = new first
+    /// month, T-0154).
+    LoanShifted,
+    /// A loan instalment due this month waits for a later month (Art. 93 cap; `period`, T-0154).
+    LoanCarried,
+    /// Your loan is fully repaid (T-0154).
+    LoanCompleted,
+    /// Your loan change request was decided (`decision` = APPLIED / APPROVED / NOT_APPLIED /
+    /// REJECTED, T-0154).
+    LoanChangeDecided,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 28] = [
+    pub const ALL: [NotificationKind; 33] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -101,6 +113,11 @@ impl NotificationKind {
         NotificationKind::TaskDone,
         NotificationKind::TaskReassigned,
         NotificationKind::TaskCancelled,
+        NotificationKind::LoanDisbursed,
+        NotificationKind::LoanShifted,
+        NotificationKind::LoanCarried,
+        NotificationKind::LoanCompleted,
+        NotificationKind::LoanChangeDecided,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -133,6 +150,11 @@ impl NotificationKind {
             NotificationKind::TaskDone => "TASK_DONE",
             NotificationKind::TaskReassigned => "TASK_REASSIGNED",
             NotificationKind::TaskCancelled => "TASK_CANCELLED",
+            NotificationKind::LoanDisbursed => "LOAN_DISBURSED",
+            NotificationKind::LoanShifted => "LOAN_SHIFTED",
+            NotificationKind::LoanCarried => "LOAN_CARRIED",
+            NotificationKind::LoanCompleted => "LOAN_COMPLETED",
+            NotificationKind::LoanChangeDecided => "LOAN_CHANGE_DECIDED",
         }
     }
 
@@ -159,10 +181,12 @@ pub enum EntityType {
     Schedule,
     /// A task (T-0148).
     Task,
+    /// A loan or salary advance (T-0154).
+    Loan,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 10] = [
+    pub const ALL: [EntityType; 11] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -173,6 +197,7 @@ impl EntityType {
         EntityType::Contract,
         EntityType::Schedule,
         EntityType::Task,
+        EntityType::Loan,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -187,6 +212,7 @@ impl EntityType {
             EntityType::Contract => "CONTRACT",
             EntityType::Schedule => "SCHEDULE",
             EntityType::Task => "TASK",
+            EntityType::Loan => "LOAN",
         }
     }
 

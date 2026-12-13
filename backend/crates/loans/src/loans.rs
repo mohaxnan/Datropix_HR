@@ -1,7 +1,8 @@
-//! Loans and salary advances (card T-0122): request (the loan, its installment schedule and its
-//! approvals request in ONE transaction) → the decision job makes it ACTIVE (or REJECTED /
-//! CANCELLED) → payroll deducts one installment per month → COMPLETED. HR can settle the rest early
-//! (paid in cash); the end-of-service settlement deducts what is still outstanding.
+//! Loans and salary advances (cards T-0122, T-0154): request (the loan, its installment schedule
+//! and its approvals request in ONE transaction, after the company policy's eligibility checks) →
+//! the decision job makes it ACTIVE (or REJECTED / CANCELLED) → HR records the payment made outside
+//! the system → payroll deducts one installment per month → COMPLETED. HR can settle early, postpone
+//! or reschedule ([`crate::lifecycle`]); the end-of-service settlement deducts what is outstanding.
 //!
 //! Outstanding = the SCHEDULED installments of an ACTIVE loan. An installment already held by a
 //! calculated payroll run stays with that run (it is deducted when the run is locked), so early
@@ -14,13 +15,14 @@ use approvals::requests::SubmitInput;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, Money, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
 use people::directory::EmployeeFacts;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::policy::{self, CheckOutcome, EligibilityCode, LoanPreview};
 use crate::schedule::{month_start, plan};
 use crate::{
     APPROVAL_TYPE_CODE, LOAN_MANAGE, LOAN_READ, LOAN_REQUEST, LOAN_REQUEST_ON_BEHALF, Loans,
@@ -36,10 +38,36 @@ pub const MIN_PRINCIPAL: i64 = 100;
 pub const MAX_INSTALLMENTS: i32 = 120;
 const MAX_NOTE: usize = 500;
 
+/// The derived stage (spec 13 §1) as SQL over a `loans` row.
+macro_rules! stage_sql {
+    ($p:literal) => {
+        concat!(
+            "(CASE WHEN ",
+            $p,
+            "status = 'PENDING' THEN 'AWAITING_APPROVAL' WHEN ",
+            $p,
+            "status = 'ACTIVE' AND ",
+            $p,
+            "payout_required AND ",
+            $p,
+            "disbursed_on IS NULL THEN 'AWAITING_PAYOUT' WHEN ",
+            $p,
+            "status = 'ACTIVE' THEN 'REPAYING' WHEN ",
+            $p,
+            "status = 'COMPLETED' THEN 'REPAID' ELSE ",
+            $p,
+            "status END)"
+        )
+    };
+}
+pub(crate) use stage_sql;
+
 macro_rules! loan_columns {
     () => {
         "id, employee_id, kind, principal, installment_count, first_month, status, completed_via, \
-         approval_request_id, note, decided_at, completed_at, created_at"
+         approval_request_id, note, decided_at, completed_at, created_at, payout_required, disbursed_on, \
+         disbursement_method, disbursement_ref, disbursement_note, disbursement_recorded_at, schedule_version, \
+         consent_at, date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh')::date AS current_month"
     };
 }
 
@@ -84,7 +112,7 @@ impl LoanKind {
 pub enum LoanStatus {
     /// Waiting for the approval decision.
     Pending,
-    /// Approved: installments are deducted in payroll.
+    /// Approved: installments are deducted in payroll (once paid out, T-0154).
     Active,
     /// Fully repaid or settled.
     Completed,
@@ -111,6 +139,45 @@ impl LoanStatus {
             "REJECTED" => Some(LoanStatus::Rejected),
             "CANCELLED" => Some(LoanStatus::Cancelled),
             _ => None,
+        }
+    }
+}
+
+/// The one vocabulary of a loan's life (spec 13 §1, D1), derived from the status and the payment
+/// record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LoanStage {
+    AwaitingApproval,
+    /// Approved; the payment to the employee is not recorded yet.
+    AwaitingPayout,
+    Repaying,
+    Repaid,
+    Rejected,
+    Cancelled,
+}
+
+impl LoanStage {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            LoanStage::AwaitingApproval => "AWAITING_APPROVAL",
+            LoanStage::AwaitingPayout => "AWAITING_PAYOUT",
+            LoanStage::Repaying => "REPAYING",
+            LoanStage::Repaid => "REPAID",
+            LoanStage::Rejected => "REJECTED",
+            LoanStage::Cancelled => "CANCELLED",
+        }
+    }
+
+    pub fn of(status: LoanStatus, payout_required: bool, disbursed: bool) -> Self {
+        match status {
+            LoanStatus::Pending => LoanStage::AwaitingApproval,
+            LoanStatus::Active if payout_required && !disbursed => LoanStage::AwaitingPayout,
+            LoanStatus::Active => LoanStage::Repaying,
+            LoanStatus::Completed => LoanStage::Repaid,
+            LoanStatus::Rejected => LoanStage::Rejected,
+            LoanStatus::Cancelled => LoanStage::Cancelled,
         }
     }
 }
@@ -157,7 +224,7 @@ pub enum InstallmentStatus {
     Deducted,
     /// Settled early or by the end-of-service settlement.
     Settled,
-    /// The loan was rejected or cancelled.
+    /// The loan was rejected or cancelled, or the installment was rescheduled.
     Cancelled,
 }
 
@@ -168,6 +235,54 @@ impl InstallmentStatus {
             "DEDUCTED" => Some(InstallmentStatus::Deducted),
             "SETTLED" => Some(InstallmentStatus::Settled),
             "CANCELLED" => Some(InstallmentStatus::Cancelled),
+            _ => None,
+        }
+    }
+}
+
+/// What the schedule shows for one installment (spec 13 §1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum InstallmentState {
+    Scheduled,
+    /// Held by a calculated payroll run.
+    InRun,
+    Deducted,
+    /// Its month passed and payroll could not hold it (Art. 93 half-wage cap).
+    Carried,
+    Postponed,
+    SettledEarly,
+    SettledEos,
+    Cancelled,
+    /// Replaced by a new schedule version.
+    Rescheduled,
+}
+
+/// How a payment was made (outside the system).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayoutMethod {
+    BankTransfer,
+    Cash,
+    Cheque,
+}
+
+impl PayoutMethod {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            PayoutMethod::BankTransfer => "BANK_TRANSFER",
+            PayoutMethod::Cash => "CASH",
+            PayoutMethod::Cheque => "CHEQUE",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "BANK_TRANSFER" => Some(PayoutMethod::BankTransfer),
+            "CASH" => Some(PayoutMethod::Cash),
+            "CHEQUE" => Some(PayoutMethod::Cheque),
             _ => None,
         }
     }
@@ -187,6 +302,33 @@ pub struct LoanInstallment {
     pub payroll_run_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub closed_at: Option<Timestamp>,
+    pub state: InstallmentState,
+    /// The schedule version that created it.
+    pub schedule_version: i32,
+    /// `YYYY-MM` it was due in before it was postponed.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub postponed_from_month: Option<String>,
+}
+
+/// The recorded payment of the loan to the employee (made outside the system).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanDisbursement {
+    pub paid_on: CivilDate,
+    pub method: PayoutMethod,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reference: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub note: Option<String>,
+    pub recorded_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanNextInstallment {
+    /// `YYYY-MM`.
+    pub due_month: String,
+    pub amount: Money,
 }
 
 /// A loan or salary advance with its schedule and balance.
@@ -218,6 +360,36 @@ pub struct Loan {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub completed_at: Option<Timestamp>,
     pub created_at: Timestamp,
+    pub stage: LoanStage,
+    /// The recorded payment; null while not paid out (and for loans from before T-0154).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub disbursement: Option<LoanDisbursement>,
+    /// Revision of the schedule; sent back by postpone / reschedule / settle.
+    pub schedule_version: i32,
+    /// Open installments a calculated payroll run already holds (part of `outstanding`).
+    pub in_payroll: Money,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub next_installment: Option<LoanNextInstallment>,
+    /// An open installment falls after the employee's end-of-service month.
+    pub ends_after_exit: bool,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub consent_at: Option<Timestamp>,
+    /// Pre-0036 loans need no payment record (internal).
+    #[serde(skip)]
+    pub payout_required: bool,
+}
+
+impl Loan {
+    /// The free SCHEDULED installments (no payroll run holds them), by month then seq.
+    pub(crate) fn free(&self) -> Vec<&LoanInstallment> {
+        let mut free: Vec<&LoanInstallment> = self
+            .installments
+            .iter()
+            .filter(|i| i.status == InstallmentStatus::Scheduled && i.payroll_run_id.is_none())
+            .collect();
+        free.sort_by(|a, b| (&a.due_month, a.seq).cmp(&(&b.due_month, b.seq)));
+        free
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -227,7 +399,7 @@ pub struct LoanPage {
     pub page: PageInfo,
 }
 
-/// A new loan or advance request.
+/// A new loan or advance request (also the body of the preview).
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -245,6 +417,10 @@ pub struct LoanInput {
     pub first_month: String,
     /// Up to 500 characters.
     pub note: Option<String>,
+    /// The employee agrees to an instalment above the policy share of his wage (stored with the
+    /// time).
+    #[serde(default)]
+    pub consent: Option<bool>,
 }
 
 /// The list filter.
@@ -252,6 +428,30 @@ pub struct LoanInput {
 pub struct LoanFilter {
     pub employee_id: Option<Uuid>,
     pub status: Option<LoanStatus>,
+    pub stage: Option<LoanStage>,
+    pub kind: Option<LoanKind>,
+    pub legal_entity_id: Option<Uuid>,
+    pub org_unit_id: Option<Uuid>,
+    /// The first day of the month.
+    pub first_month: Option<NaiveDate>,
+}
+
+/// Totals over every loan matching a filter (spec 13 §8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanSummary {
+    pub count: i64,
+    pub principal_total: Money,
+    pub repaid_total: Money,
+    pub outstanding_total: Money,
+    /// Open installments due in the current month.
+    pub this_month_total: Money,
+    /// Approved loans whose payment is not recorded.
+    pub awaiting_payout: i64,
+    /// Repaying loans with an installment whose month passed undeducted.
+    pub carried: i64,
+    /// Repaying loans with an installment after the employee's end-of-service month.
+    pub ends_after_exit: i64,
 }
 
 /// The outcome of an early settlement.
@@ -263,6 +463,9 @@ pub struct EarlySettlement {
     /// Installments a calculated payroll run already holds: they are deducted by that run.
     pub left_in_payroll: Money,
     pub loan: Loan,
+    /// The recorded payment (null without a body).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub payment_id: Option<Uuid>,
 }
 
 /// `YYYY-MM` → the first day of that month.
@@ -274,14 +477,17 @@ pub fn parse_month(value: &str) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(year.parse().ok()?, month.parse().ok()?, 1)
 }
 
-fn format_month(date: NaiveDate) -> String {
+pub(crate) fn format_month(date: NaiveDate) -> String {
     format!("{:04}-{:02}", date.year(), date.month())
 }
 
 // --- request ------------------------------------------------------------------------------------
 
 /// Self: `loans.loan.request`; for another employee: `loans.loan.request_on_behalf` with a scope
-/// covering him. The approvals permissions apply as well. Audited (no note text in the audit row).
+/// covering him. The approvals permissions apply as well. The company loan policy is checked
+/// (T-0154): amount limits → 400 `principal` BELOW_MIN / ABOVE_MAX, instalments → 400
+/// `installment_count` ABOVE_MAX, any other FAIL line → 409 NOT_ELIGIBLE with one detail per line
+/// (field `eligibility`). Audited (no note text in the audit row).
 pub async fn request(
     module: &Loans,
     caller: &Caller<'_>,
@@ -305,11 +511,18 @@ pub async fn request(
     if employee.end_date.is_some_and(|end| first_month > end) {
         return Err(invalid("first_month", "AFTER_EMPLOYMENT_END"));
     }
+    // One request per employee at a time: the one-active rule and the eligibility lines see the
+    // other requests of this employee committed.
+    lock_employee(&mut tx, employee.id).await?;
+    let preview = policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
+    refuse_ineligible(&preview)?;
     ensure_setup(&mut tx).await?;
     let principal = input.principal.halalas();
+    let consent_at =
+        (preview.consent_required && input.consent == Some(true)).then(|| module.now());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
-         requested_by_membership_id, note) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+         requested_by_membership_id, note, consent_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -319,6 +532,7 @@ pub async fn request(
     .bind(first_month)
     .bind(caller.principal.membership_id)
     .bind(note)
+    .bind(consent_at)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert loan"))?;
@@ -335,6 +549,24 @@ pub async fn request(
         .await
         .map_err(query_failed("insert installment"))?;
     }
+    // Approval facts are scalars only (approvals::condition): the share is left out without a wage,
+    // the warning codes travel as one comma-separated string.
+    let mut facts = json!({
+        "kind": input.kind.db_value(), "principal": principal,
+        "installment_count": input.installment_count,
+    });
+    if let Some(share) = preview.installment_share_bp {
+        facts["installment_share_bp"] = json!(share);
+    }
+    let warnings: Vec<&str> = preview
+        .checks
+        .iter()
+        .filter(|c| c.outcome == CheckOutcome::Warn)
+        .map(|c| c.code.code())
+        .collect();
+    if !warnings.is_empty() {
+        facts["warnings"] = json!(warnings.join(","));
+    }
     let approval = approvals::requests::submit_in(
         &module.approvals,
         &mut tx,
@@ -344,10 +576,7 @@ pub async fn request(
             request_type_code: APPROVAL_TYPE_CODE.to_owned(),
             subject_ref: Some(employee.id),
             entity_ref: Some(id),
-            facts: Some(json!({
-                "kind": input.kind.db_value(), "principal": principal,
-                "installment_count": input.installment_count,
-            })),
+            facts: Some(facts),
         },
     )
     .await?;
@@ -370,7 +599,7 @@ pub async fn request(
             after: Some(json!({
                 "employee_id": employee.id, "kind": input.kind, "principal": principal,
                 "installment_count": input.installment_count, "first_month": input.first_month,
-                "approval_request_id": approval.id,
+                "approval_request_id": approval.id, "consent": consent_at.is_some(),
             })),
         },
     )
@@ -378,6 +607,82 @@ pub async fn request(
     let created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(created)
+}
+
+/// The eligibility lines and schedule a request would get (T-0154 §3). Same permissions as a
+/// request; nothing is written. Field errors as for a request.
+pub async fn preview(
+    module: &Loans,
+    caller: &Caller<'_>,
+    input: &LoanInput,
+) -> Result<LoanPreview, AppError> {
+    let first_month = check_input(input, module.today())?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    let preview = policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
+    tx.commit().await?;
+    Ok(preview)
+}
+
+/// Serializes requests of one employee (transaction-scoped advisory lock).
+pub(crate) async fn lock_employee(tx: &mut TenantTx, employee_id: Uuid) -> Result<(), AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('loans.employee:' || $1::text, 0))")
+        .bind(employee_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("lock employee loans"))?;
+    Ok(())
+}
+
+/// 400 for the amount / instalment limits, 409 NOT_ELIGIBLE for any other FAIL line.
+fn refuse_ineligible(preview: &LoanPreview) -> Result<(), AppError> {
+    let fails: Vec<EligibilityCode> = preview
+        .checks
+        .iter()
+        .filter(|c| c.outcome == CheckOutcome::Fail)
+        .map(|c| c.code)
+        .collect();
+    let mut fields = Vec::new();
+    for code in &fails {
+        match code {
+            EligibilityCode::MinAmount => fields.push(field_error("principal", "BELOW_MIN")),
+            EligibilityCode::MaxAmount | EligibilityCode::MaxWageMultiple => {
+                fields.push(field_error("principal", "ABOVE_MAX"));
+            }
+            EligibilityCode::MaxInstallments => {
+                fields.push(field_error("installment_count", "ABOVE_MAX"));
+            }
+            _ => {}
+        }
+    }
+    let others: Vec<_> = fails
+        .iter()
+        .filter(|c| {
+            !matches!(
+                c,
+                EligibilityCode::MinAmount
+                    | EligibilityCode::MaxAmount
+                    | EligibilityCode::MaxWageMultiple
+                    | EligibilityCode::MaxInstallments
+            )
+        })
+        .map(|c| field_error("eligibility", c.code()))
+        .collect();
+    if !others.is_empty() {
+        return Err(AppError {
+            code: kernel::ErrorCode::Conflict,
+            message: "The employee is not eligible for this loan.".to_owned(),
+            details: others,
+        });
+    }
+    if !fields.is_empty() {
+        fields.dedup();
+        return Err(AppError::validation(fields));
+    }
+    Ok(())
 }
 
 /// The first month of a valid input (field errors otherwise).
@@ -444,8 +749,9 @@ pub async fn get(module: &Loans, caller: &Caller<'_>, id: Uuid) -> Result<Loan, 
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.grants(&mut tx, LOAN_READ).await?;
-    let loan = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    let mut loan = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
+    fill_exit(&mut tx, std::slice::from_mut(&mut loan)).await?;
     tx.commit().await?;
     Ok(loan)
 }
@@ -463,12 +769,7 @@ pub async fn list(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    match filter.employee_id {
-        Some(employee) => {
-            require_on_employee(&mut tx, caller, LOAN_READ, employee).await?;
-        }
-        None => caller.require(&mut tx, LOAN_READ).await?,
-    }
+    let employees = scope_filter(&mut tx, caller, &filter).await?;
     let (after_at, after_id) = after.unzip();
     let rows = sqlx::query(concat!(
         "SELECT ",
@@ -476,6 +777,10 @@ pub async fn list(
         " FROM loans WHERE tenant_id = $1 \
            AND ($2::uuid IS NULL OR employee_id = $2) AND ($3::text IS NULL OR status = $3) \
            AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5)) \
+           AND ($7::text IS NULL OR ",
+        stage_sql!(""),
+        " = $7) AND ($8::text IS NULL OR kind = $8) AND ($9::date IS NULL OR first_month = $9) \
+           AND ($10::uuid[] IS NULL OR employee_id = ANY($10)) \
          ORDER BY created_at DESC, id DESC LIMIT $6"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -484,6 +789,10 @@ pub async fn list(
     .bind(after_at)
     .bind(after_id)
     .bind(i64::from(page.limit) + 1)
+    .bind(filter.stage.map(LoanStage::db_value))
+    .bind(filter.kind.map(LoanKind::db_value))
+    .bind(filter.first_month)
+    .bind(employees.as_deref())
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list loans"))?;
@@ -501,7 +810,6 @@ pub async fn list(
                 .map_err(query_failed("decode loan"))?,
         );
     }
-    tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
         items.truncate(limit);
@@ -517,7 +825,147 @@ pub async fn list(
     } else {
         PageInfo::last()
     };
+    fill_exit(&mut tx, &mut items).await?;
+    tx.commit().await?;
     Ok(LoanPage { items, page })
+}
+
+/// The permission check of a list / summary and the employees the entity / unit filters leave
+/// (`None` = no such filter).
+async fn scope_filter(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    filter: &LoanFilter,
+) -> Result<Option<Vec<Uuid>>, AppError> {
+    match filter.employee_id {
+        Some(employee) => {
+            require_on_employee(tx, caller, LOAN_READ, employee).await?;
+        }
+        None => caller.require(tx, LOAN_READ).await?,
+    }
+    if filter.legal_entity_id.is_none() && filter.org_unit_id.is_none() {
+        return Ok(None);
+    }
+    let facts =
+        people::directory::facts_of(tx, None, filter.legal_entity_id, filter.org_unit_id).await?;
+    Ok(Some(facts.into_keys().collect()))
+}
+
+/// Totals over EVERY loan matching `filter` (not one page), same permission as [`list`].
+pub async fn summary(
+    module: &Loans,
+    caller: &Caller<'_>,
+    filter: LoanFilter,
+) -> Result<LoanSummary, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employees = scope_filter(&mut tx, caller, &filter).await?;
+    type Row = (
+        Uuid,
+        Uuid,
+        String,
+        i64,
+        i64,
+        i64,
+        i64,
+        bool,
+        Option<NaiveDate>,
+    );
+    // Per loan: id, employee, stage, principal, repaid, outstanding, due this month, carried,
+    // the last open month.
+    let rows: Vec<Row> = sqlx::query_as(concat!(
+        "SELECT l.id, l.employee_id, ",
+        stage_sql!("l."),
+        " AS stage, l.principal, \
+           COALESCE(SUM(i.amount) FILTER (WHERE i.status IN ('DEDUCTED', 'SETTLED')), 0)::bigint, \
+           COALESCE(SUM(i.amount) FILTER (WHERE i.status = 'SCHEDULED' AND l.status = 'ACTIVE'), 0)::bigint, \
+           COALESCE(SUM(i.amount) FILTER (WHERE i.status = 'SCHEDULED' AND l.status = 'ACTIVE' \
+               AND i.due_month = date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh')::date), 0)::bigint, \
+           COALESCE(bool_or(i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND l.status = 'ACTIVE' \
+               AND NOT (l.payout_required AND l.disbursed_on IS NULL) \
+               AND i.due_month < date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh')::date), false), \
+           MAX(i.due_month) FILTER (WHERE i.status = 'SCHEDULED' AND l.status = 'ACTIVE') \
+         FROM loans l LEFT JOIN loan_installments i ON i.tenant_id = l.tenant_id AND i.loan_id = l.id \
+         WHERE l.tenant_id = $1 AND ($2::uuid IS NULL OR l.employee_id = $2) AND ($3::text IS NULL OR l.status = $3) \
+           AND ($4::text IS NULL OR ",
+        stage_sql!("l."),
+        " = $4) AND ($5::text IS NULL OR l.kind = $5) AND ($6::date IS NULL OR l.first_month = $6) \
+           AND ($7::uuid[] IS NULL OR l.employee_id = ANY($7)) \
+         GROUP BY l.id"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(filter.employee_id)
+    .bind(filter.status.map(LoanStatus::db_value))
+    .bind(filter.stage.map(LoanStage::db_value))
+    .bind(filter.kind.map(LoanKind::db_value))
+    .bind(filter.first_month)
+    .bind(employees.as_deref())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("loan summary"))?;
+    let people: Vec<Uuid> = rows.iter().map(|r| r.1).collect();
+    let facts = people::directory::facts_of(&mut tx, Some(&people), None, None).await?;
+    tx.commit().await?;
+    let mut out = LoanSummary {
+        count: 0,
+        principal_total: Money::ZERO,
+        repaid_total: Money::ZERO,
+        outstanding_total: Money::ZERO,
+        this_month_total: Money::ZERO,
+        awaiting_payout: 0,
+        carried: 0,
+        ends_after_exit: 0,
+    };
+    let (mut principal, mut repaid, mut outstanding, mut this_month) = (0_i64, 0_i64, 0_i64, 0_i64);
+    for (_, employee, stage, p, r, o, m, carried, last_open) in rows {
+        out.count += 1;
+        principal += p;
+        repaid += r;
+        outstanding += o;
+        this_month += m;
+        if stage == LoanStage::AwaitingPayout.db_value() {
+            out.awaiting_payout += 1;
+        }
+        if carried {
+            out.carried += 1;
+        }
+        let end = facts.get(&employee).and_then(|f| f.end_date);
+        if after_exit(last_open, end) {
+            out.ends_after_exit += 1;
+        }
+    }
+    out.principal_total = Money::from_halalas(principal);
+    out.repaid_total = Money::from_halalas(repaid);
+    out.outstanding_total = Money::from_halalas(outstanding);
+    out.this_month_total = Money::from_halalas(this_month);
+    Ok(out)
+}
+
+/// An open installment month after the end-of-service month.
+pub(crate) fn after_exit(last_open: Option<NaiveDate>, end: Option<NaiveDate>) -> bool {
+    matches!((last_open, end), (Some(last), Some(end)) if last > month_start(end))
+}
+
+/// Fills `ends_after_exit` from the employees' end dates.
+pub(crate) async fn fill_exit(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), AppError> {
+    let ids: Vec<Uuid> = loans.iter().map(|l| l.employee_id).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let facts = people::directory::facts_of(tx, Some(&ids), None, None).await?;
+    for loan in loans {
+        let last_open = loan
+            .installments
+            .iter()
+            .filter(|i| i.status == InstallmentStatus::Scheduled)
+            .filter_map(|i| parse_month(&i.due_month))
+            .max();
+        let end = facts.get(&loan.employee_id).and_then(|f| f.end_date);
+        loan.ends_after_exit = loan.status == LoanStatus::Active && after_exit(last_open, end);
+    }
+    Ok(())
 }
 
 fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
@@ -547,35 +995,57 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Loan>, Ap
         .map_err(query_failed("decode loan"))
 }
 
+/// An installment row as read, before the loan's stage is known.
+struct InstallmentRow {
+    installment: LoanInstallment,
+    eos: bool,
+    rescheduled: bool,
+    postponed: bool,
+    due: NaiveDate,
+}
+
 async fn installments_of(
     tx: &mut TenantTx,
     loans: &[Uuid],
-) -> Result<HashMap<Uuid, Vec<LoanInstallment>>, AppError> {
+) -> Result<HashMap<Uuid, Vec<InstallmentRow>>, AppError> {
     let rows = sqlx::query(
-        "SELECT loan_id, seq, due_month, amount, status, payroll_run_id, closed_at FROM loan_installments \
-         WHERE tenant_id = $1 AND loan_id = ANY($2) ORDER BY loan_id, seq",
+        "SELECT loan_id, seq, due_month, amount, status, payroll_run_id, closed_at, schedule_version, \
+                postponed_from_month, cancel_reason, eos_settlement_id IS NOT NULL AS by_eos \
+         FROM loan_installments WHERE tenant_id = $1 AND loan_id = ANY($2) ORDER BY loan_id, due_month, seq",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(loans)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list installments"))?;
-    let mut out: HashMap<Uuid, Vec<LoanInstallment>> = HashMap::new();
+    let mut out: HashMap<Uuid, Vec<InstallmentRow>> = HashMap::new();
     for row in &rows {
-        let decode = || -> Result<(Uuid, LoanInstallment), sqlx::Error> {
+        let decode = || -> Result<(Uuid, InstallmentRow), sqlx::Error> {
             let status: String = row.try_get("status")?;
             let due: NaiveDate = row.try_get("due_month")?;
             let closed: Option<DateTime<Utc>> = row.try_get("closed_at")?;
+            let postponed: Option<NaiveDate> = row.try_get("postponed_from_month")?;
+            let cancel: Option<String> = row.try_get("cancel_reason")?;
+            let status = InstallmentStatus::from_db(&status)
+                .ok_or_else(|| sqlx::Error::Decode("unknown installment status".into()))?;
             Ok((
                 row.try_get("loan_id")?,
-                LoanInstallment {
-                    seq: row.try_get("seq")?,
-                    due_month: format_month(due),
-                    amount: Money::from_halalas(row.try_get("amount")?),
-                    status: InstallmentStatus::from_db(&status)
-                        .ok_or_else(|| sqlx::Error::Decode("unknown installment status".into()))?,
-                    payroll_run_id: row.try_get("payroll_run_id")?,
-                    closed_at: closed.map(Timestamp::from_datetime),
+                InstallmentRow {
+                    installment: LoanInstallment {
+                        seq: row.try_get("seq")?,
+                        due_month: format_month(due),
+                        amount: Money::from_halalas(row.try_get("amount")?),
+                        status,
+                        payroll_run_id: row.try_get("payroll_run_id")?,
+                        closed_at: closed.map(Timestamp::from_datetime),
+                        state: InstallmentState::Scheduled,
+                        schedule_version: row.try_get("schedule_version")?,
+                        postponed_from_month: postponed.map(format_month),
+                    },
+                    eos: row.try_get("by_eos")?,
+                    rescheduled: cancel.as_deref() == Some("RESCHEDULED"),
+                    postponed: postponed.is_some(),
+                    due,
                 },
             ))
         };
@@ -585,33 +1055,97 @@ async fn installments_of(
     Ok(out)
 }
 
-fn to_loan(
-    row: &sqlx::postgres::PgRow,
-    installments: Vec<LoanInstallment>,
-) -> Result<Loan, sqlx::Error> {
+/// The state the schedule shows (spec 13 §1).
+fn state_of(row: &InstallmentRow, stage: LoanStage, current_month: NaiveDate) -> InstallmentState {
+    let i = &row.installment;
+    match i.status {
+        InstallmentStatus::Scheduled if i.payroll_run_id.is_some() => InstallmentState::InRun,
+        InstallmentStatus::Scheduled if stage == LoanStage::Repaying && row.due < current_month => {
+            InstallmentState::Carried
+        }
+        InstallmentStatus::Scheduled if row.postponed => InstallmentState::Postponed,
+        InstallmentStatus::Scheduled => InstallmentState::Scheduled,
+        InstallmentStatus::Deducted => InstallmentState::Deducted,
+        InstallmentStatus::Settled if row.eos => InstallmentState::SettledEos,
+        InstallmentStatus::Settled => InstallmentState::SettledEarly,
+        InstallmentStatus::Cancelled if row.rescheduled => InstallmentState::Rescheduled,
+        InstallmentStatus::Cancelled => InstallmentState::Cancelled,
+    }
+}
+
+fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loan, sqlx::Error> {
     let kind: String = row.try_get("kind")?;
     let status: String = row.try_get("status")?;
     let status =
         LoanStatus::from_db(&status).ok_or_else(|| sqlx::Error::Decode("unknown status".into()))?;
     let via: Option<String> = row.try_get("completed_via")?;
     let first: NaiveDate = row.try_get("first_month")?;
+    let current_month: NaiveDate = row.try_get("current_month")?;
     let at = |column: &str| -> Result<Option<Timestamp>, sqlx::Error> {
         let value: Option<DateTime<Utc>> = row.try_get(column)?;
         Ok(value.map(Timestamp::from_datetime))
     };
     let created: DateTime<Utc> = row.try_get("created_at")?;
-    let sum = |wanted: &[InstallmentStatus]| -> i64 {
+    let payout_required: bool = row.try_get("payout_required")?;
+    let disbursed_on: Option<NaiveDate> = row.try_get("disbursed_on")?;
+    let stage = LoanStage::of(status, payout_required, disbursed_on.is_some());
+    let disbursement = match disbursed_on {
+        Some(paid_on) => {
+            let method: String = row.try_get("disbursement_method")?;
+            let recorded: DateTime<Utc> = row.try_get("disbursement_recorded_at")?;
+            Some(LoanDisbursement {
+                paid_on: CivilDate::from_naive(paid_on),
+                method: PayoutMethod::from_db(&method)
+                    .ok_or_else(|| sqlx::Error::Decode("unknown method".into()))?,
+                reference: row.try_get("disbursement_ref")?,
+                note: row.try_get("disbursement_note")?,
+                recorded_at: Timestamp::from_datetime(recorded),
+            })
+        }
+        None => None,
+    };
+    let installments: Vec<LoanInstallment> = rows
+        .iter()
+        .map(|r| LoanInstallment {
+            state: state_of(r, stage, current_month),
+            ..r.installment.clone()
+        })
+        .collect();
+    let sum = |keep: &dyn Fn(&LoanInstallment) -> bool| -> i64 {
         installments
             .iter()
-            .filter(|i| wanted.contains(&i.status))
+            .filter(|i| keep(i))
             .map(|i| i.amount.halalas())
             .sum()
     };
-    let repaid = sum(&[InstallmentStatus::Deducted, InstallmentStatus::Settled]);
-    let outstanding = if status == LoanStatus::Active {
-        sum(&[InstallmentStatus::Scheduled])
+    let repaid = sum(&|i| {
+        matches!(
+            i.status,
+            InstallmentStatus::Deducted | InstallmentStatus::Settled
+        )
+    });
+    let active = status == LoanStatus::Active;
+    let outstanding = if active {
+        sum(&|i| i.status == InstallmentStatus::Scheduled)
     } else {
         0
+    };
+    let in_payroll = if active {
+        sum(&|i| i.status == InstallmentStatus::Scheduled && i.payroll_run_id.is_some())
+    } else {
+        0
+    };
+    let next_installment = if active {
+        installments
+            .iter()
+            .filter(|i| i.status == InstallmentStatus::Scheduled)
+            .min_by(|a, b| (&a.due_month, a.seq).cmp(&(&b.due_month, b.seq)))
+            .map(|i| LoanNextInstallment {
+                due_month: i.due_month.clone(),
+                amount: i.amount,
+            })
+    } else {
+        None
     };
     Ok(Loan {
         id: row.try_get("id")?,
@@ -630,66 +1164,27 @@ fn to_loan(
         decided_at: at("decided_at")?,
         completed_at: at("completed_at")?,
         created_at: Timestamp::from_datetime(created),
+        stage,
+        disbursement,
+        schedule_version: row.try_get("schedule_version")?,
+        in_payroll: Money::from_halalas(in_payroll),
+        next_installment,
+        ends_after_exit: false,
+        consent_at: at("consent_at")?,
+        payout_required,
     })
 }
 
-// --- early settlement ---------------------------------------------------------------------------
+// --- early settlement (today's shape) -----------------------------------------------------------
 
-/// Needs `loans.loan.manage` on the loan's employee. 404 unknown; 409 NOT_ACTIVE; 409
-/// NOTHING_TO_SETTLE when every open installment is already held by a payroll run. Settles every
-/// SCHEDULED installment no payroll run holds; the loan is COMPLETED (EARLY_SETTLEMENT) when none
-/// is left. Audited.
+/// Today's early settlement (no body): see [`crate::lifecycle::settle`].
 pub async fn settle_early(
     module: &Loans,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     id: Uuid,
 ) -> Result<EarlySettlement, AppError> {
-    let mut tx = module
-        .database
-        .begin_tenant(&caller.principal.tenant)
-        .await?;
-    caller.grants(&mut tx, LOAN_MANAGE).await?;
-    let loan = lock(&mut tx, id).await?;
-    require_on_employee(&mut tx, caller, LOAN_MANAGE, loan.employee_id).await?;
-    if loan.status != LoanStatus::Active {
-        return Err(conflict(
-            "Only an active loan can be settled.",
-            "status",
-            "NOT_ACTIVE",
-        ));
-    }
-    let settled = settle_free_installments(&mut tx, &[id], None).await?;
-    if settled == 0 {
-        return Err(conflict(
-            "Every open installment is already in a payroll run.",
-            "status",
-            "NOTHING_TO_SETTLE",
-        ));
-    }
-    complete_if_done(&mut tx, &[id], CompletedVia::EarlySettlement).await?;
-    let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
-    audit::record(
-        &mut tx,
-        &Actor::from_principal(&caller.principal),
-        meta,
-        AuditEvent {
-            action: LOAN_SETTLED,
-            entity_type: "loan",
-            entity_id: Some(id),
-            before: Some(json!({ "status": loan.status, "outstanding": loan.outstanding })),
-            after: Some(json!({
-                "status": after.status, "settled_amount": settled, "outstanding": after.outstanding,
-            })),
-        },
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(EarlySettlement {
-        settled_amount: Money::from_halalas(settled),
-        left_in_payroll: after.outstanding,
-        loan: after,
-    })
+    crate::lifecycle::settle(module, caller, meta, id, None).await
 }
 
 /// The loan, row-locked for the rest of the transaction (404 unknown).
@@ -703,47 +1198,82 @@ pub(crate) async fn lock(tx: &mut TenantTx, id: Uuid) -> Result<Loan, AppError> 
     load(tx, id).await?.ok_or_else(AppError::not_found)
 }
 
-/// Settles the SCHEDULED installments of ACTIVE `loans` that no payroll run holds; returns the
-/// settled amount. `eos` = the end-of-service settlement that settles them.
+/// Settles the SCHEDULED installments of paid-out ACTIVE `loans` that no payroll run holds;
+/// returns the settled amount. `eos` = the end-of-service settlement that settles them; `payment`
+/// = the early payment that settles them. A loan whose payment is not recorded is left alone (no
+/// deduction before payment, T-0154).
 pub(crate) async fn settle_free_installments(
     tx: &mut TenantTx,
     loans: &[Uuid],
     eos: Option<Uuid>,
+    payment: Option<Uuid>,
 ) -> Result<i64, AppError> {
     let settled: Option<i64> = sqlx::query_scalar(
-        "WITH s AS (UPDATE loan_installments i SET status = 'SETTLED', closed_at = now(), eos_settlement_id = $3 \
+        "WITH s AS (UPDATE loan_installments i SET status = 'SETTLED', closed_at = now(), eos_settlement_id = $3, \
+                payment_id = $4 \
          FROM loans l WHERE i.tenant_id = $1 AND i.loan_id = ANY($2) AND i.status = 'SCHEDULED' \
            AND i.payroll_run_id IS NULL AND l.tenant_id = i.tenant_id AND l.id = i.loan_id AND l.status = 'ACTIVE' \
+           AND NOT (l.payout_required AND l.disbursed_on IS NULL) \
          RETURNING i.amount) SELECT SUM(amount)::bigint FROM s",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(loans)
     .bind(eos)
+    .bind(payment)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("settle installments"))?;
     Ok(settled.unwrap_or(0))
 }
 
-/// Marks the ACTIVE loans among `loans` without any SCHEDULED installment COMPLETED.
+/// Marks the ACTIVE loans among `loans` without any SCHEDULED installment COMPLETED, notifies their
+/// employees (LOAN_COMPLETED) and publishes `loan.completed`.
 pub(crate) async fn complete_if_done(
     tx: &mut TenantTx,
     loans: &[Uuid],
     via: CompletedVia,
 ) -> Result<(), AppError> {
-    sqlx::query(
+    let done: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "UPDATE loans l SET status = 'COMPLETED', completed_via = $3, completed_at = now() \
          WHERE l.tenant_id = $1 AND l.id = ANY($2) AND l.status = 'ACTIVE' AND NOT EXISTS ( \
              SELECT 1 FROM loan_installments i WHERE i.tenant_id = l.tenant_id AND i.loan_id = l.id \
-               AND i.status = 'SCHEDULED')",
+               AND i.status = 'SCHEDULED') RETURNING l.id, l.employee_id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(loans)
     .bind(via.db_value())
-    .execute(&mut **tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("complete loans"))?;
-    Ok(())
+    crate::notices::completed(tx, &done).await
+}
+
+/// 409 unless the loan is repaying (ACTIVE and paid out).
+pub(crate) fn require_repaying(loan: &Loan) -> Result<(), AppError> {
+    match loan.stage {
+        LoanStage::Repaying => Ok(()),
+        LoanStage::AwaitingPayout => Err(conflict(
+            "The loan's payment is not recorded yet.",
+            "status",
+            "NOT_DISBURSED",
+        )),
+        _ => Err(conflict(
+            "Only a loan being repaid can be changed.",
+            "status",
+            "NOT_ACTIVE",
+        )),
+    }
+}
+
+/// The manage permission on the loan's employee, never on one's own loan.
+pub(crate) async fn require_manage(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    loan: &Loan,
+) -> Result<EmployeeFacts, AppError> {
+    let facts = require_on_employee(tx, caller, LOAN_MANAGE, loan.employee_id).await?;
+    crate::forbid_own_loan(tx, caller, loan.employee_id).await?;
+    Ok(facts)
 }
 
 #[cfg(test)]
@@ -758,6 +1288,7 @@ mod tests {
             installment_count: 10,
             first_month: "2026-12".to_owned(),
             note: None,
+            consent: None,
         }
     }
 
@@ -807,5 +1338,27 @@ mod tests {
     fn line_codes() {
         assert_eq!(LoanKind::Loan.line_code(), "LOAN_INSTALLMENT");
         assert_eq!(LoanKind::Advance.line_code(), "ADVANCE_RECOVERY");
+    }
+
+    #[test]
+    fn stages_follow_status_and_payment() {
+        use LoanStage as S;
+        use LoanStatus as L;
+        assert_eq!(S::of(L::Pending, true, false), S::AwaitingApproval);
+        assert_eq!(S::of(L::Active, true, false), S::AwaitingPayout);
+        assert_eq!(S::of(L::Active, true, true), S::Repaying);
+        // A loan from before 0036 needs no payment record: it is repaying as before.
+        assert_eq!(S::of(L::Active, false, false), S::Repaying);
+        assert_eq!(S::of(L::Completed, true, true), S::Repaid);
+        assert_eq!(S::of(L::Cancelled, true, false), S::Cancelled);
+    }
+
+    #[test]
+    fn exit_flag_compares_months() {
+        let d = |y, m, day| NaiveDate::from_ymd_opt(y, m, day);
+        assert!(!after_exit(d(2027, 3, 1), d(2027, 3, 15)));
+        assert!(after_exit(d(2027, 4, 1), d(2027, 3, 15)));
+        assert!(!after_exit(None, d(2027, 3, 15)));
+        assert!(!after_exit(d(2027, 4, 1), None));
     }
 }

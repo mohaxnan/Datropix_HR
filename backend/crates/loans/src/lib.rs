@@ -9,20 +9,38 @@
 //!   calculated, mark them DEDUCTED when the run is locked;
 //! - [`settlement`] — what the end-of-service module calls: the outstanding balance of an
 //!   employee and settling it when the settlement is confirmed;
-//! - [`demo`] — synthetic demo data (local demo only).
+//! - [`demo`] — synthetic demo data (local demo only);
+//! - [`policy`] — the company loan policy (card T-0154, spec 13 §9): eligibility lines, preview;
+//! - [`lifecycle`] — after approval (T-0154): record the payment made outside the system,
+//!   postpone, reschedule, early payment (full / partial), cancel before payment;
+//! - [`changes`] — the employee's change requests through the approvals type `loan_change`;
+//! - [`timeline`] / [`statement`] — the loan's history and its PDF statement.
+//!
+//! Rules that hold everywhere (T-0154): no installment is deducted before the loan's payment is
+//! recorded (loans from before migration 0036 count as paid out); the non-cancelled installments
+//! always sum to the principal; a payroll-held or deducted installment never moves; nobody pays
+//! out, postpones, reschedules, settles or cancels his own loan.
 //!
 //! Every API service opens the caller's tenant transaction, checks its permission FIRST (scoped on
 //! the employee through the people directory), and audits every write in the same transaction.
 
+pub mod changes;
 pub mod decision;
 pub mod demo;
+pub mod lifecycle;
 #[allow(clippy::module_inception)]
 pub mod loans;
+mod notices;
 pub mod payroll;
+pub mod policy;
 pub mod reporting;
 pub mod schedule;
 pub mod settlement;
+pub mod statement;
+pub mod timeline;
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use access::{Caller, DefaultRole, Permission, PermissionDef, Target};
@@ -40,8 +58,10 @@ pub const LOAN_READ: Permission = Permission::new("loans.loan.read");
 pub const LOAN_REQUEST: Permission = Permission::new("loans.loan.request");
 /// Request a loan or advance for another employee in scope.
 pub const LOAN_REQUEST_ON_BEHALF: Permission = Permission::new("loans.loan.request_on_behalf");
-/// Settle a loan early.
+/// Change loans (postpone, reschedule, cancel) and record early settlements.
 pub const LOAN_MANAGE: Permission = Permission::new("loans.loan.manage");
+/// Record the payment of an approved loan to the employee (card T-0154).
+pub const LOAN_DISBURSE: Permission = Permission::new("loans.loan.disburse");
 
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
@@ -70,13 +90,25 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     },
     PermissionDef {
         permission: LOAN_MANAGE,
-        description: "Settle loans early",
+        description: "Change loans (postpone, reschedule, cancel) and record early settlements",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: LOAN_DISBURSE,
+        description: "Record the payment of approved loans to employees in scope (never one's own)",
         roles: &[DefaultRole::HrAdmin],
     },
 ];
 
 /// The approvals request type of loans and advances.
 pub const APPROVAL_TYPE_CODE: &str = "loan";
+/// The approvals request type of an employee's loan change request (T-0154).
+pub const CHANGE_APPROVAL_TYPE_CODE: &str = "loan_change";
+/// Outbox events other modules (spec 11 tasks, T-0148) may subscribe to; payloads hold ids only.
+pub const LOAN_DISBURSED_EVENT: jobs::EventType = jobs::EventType::from_static("loan.disbursed");
+pub const LOAN_COMPLETED_EVENT: jobs::EventType = jobs::EventType::from_static("loan.completed");
+pub const LOAN_CHANGE_DECIDED_EVENT: jobs::EventType =
+    jobs::EventType::from_static("loan.change.decided");
 /// The module name in the approvals events.
 pub const MODULE: &str = "loans";
 
@@ -111,11 +143,57 @@ pub fn approval_type() -> BuiltinType {
     }
 }
 
-/// The module: database, the approvals engine (with the people directory) and the clock.
+/// The built-in approvals type of a loan change request: HR administrator (card T-0154 §6).
+pub fn change_approval_type() -> BuiltinType {
+    BuiltinType {
+        code: CHANGE_APPROVAL_TYPE_CODE,
+        module: MODULE,
+        name_ar: "طلب تعديل سلفة",
+        name_en: "Loan change request",
+        default_steps: vec![StepSpec {
+            actor: StepActor::Role,
+            membership_id: None,
+            role_code: Some(DefaultRole::HrAdmin.code().to_owned()),
+            manager_level: None,
+            sla_days: 3,
+            on_timeout: OnTimeout::Escalate,
+            if_no_actor: None,
+        }],
+    }
+}
+
+/// The future a [`PayrollMonths`] port returns.
+pub type MonthsFuture<'a> = Pin<Box<dyn Future<Output = Result<bool, AppError>> + Send + 'a>>;
+
+/// What loans needs to know of payroll (payroll depends on loans, so it comes in through this
+/// port; `payroll::time_locks::LockedMonths` implements it): is the month starting `month` LOCKED
+/// for `legal_entity_id`? A schedule change never puts an installment into a locked month.
+pub trait PayrollMonths: Send + Sync {
+    fn locked<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        legal_entity_id: uuid::Uuid,
+        month: NaiveDate,
+    ) -> MonthsFuture<'a>;
+}
+
+/// No payroll lock is known (unit tests, jobs): every month counts as open.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoPayrollMonths;
+
+impl PayrollMonths for NoPayrollMonths {
+    fn locked<'a>(&'a self, _: &'a mut TenantTx, _: uuid::Uuid, _: NaiveDate) -> MonthsFuture<'a> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
+/// The module: database, the approvals engine (with the people directory), the clock and the
+/// payroll port.
 #[derive(Clone)]
 pub struct Loans {
     pub database: Database,
     pub approvals: Approvals,
+    pub payroll_months: Arc<dyn PayrollMonths>,
 }
 
 impl Loans {
@@ -123,7 +201,19 @@ impl Loans {
         Loans {
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock),
             database,
+            payroll_months: Arc::new(NoPayrollMonths),
         }
+    }
+
+    /// With the payroll module's locked months (composition root).
+    pub fn with_payroll_months(mut self, months: Arc<dyn PayrollMonths>) -> Self {
+        self.payroll_months = months;
+        self
+    }
+
+    /// Now (the module clock).
+    pub fn now(&self) -> chrono::DateTime<chrono::Utc> {
+        self.approvals.clock.now()
     }
 
     /// Today in Saudi Arabia.
@@ -135,7 +225,25 @@ impl Loans {
 /// Seeds the approvals type `loan` with its default chain the first time loans are used. Runs in
 /// the caller's transaction; concurrent first uses are safe (ON CONFLICT).
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
-    approvals::config::ensure_builtin_type(tx, &approval_type()).await
+    approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
+    approvals::config::ensure_builtin_type(tx, &change_approval_type()).await
+}
+
+/// Detail code: the caller's own loan.
+pub const OWN_LOAN: &str = "OWN_LOAN";
+
+/// 400 `loan_id` / `OWN_LOAN`: nobody pays out, changes, settles or cancels his own loan, whatever
+/// his role (checked after the permission check, so an outsider learns nothing new).
+pub(crate) async fn forbid_own_loan(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee_id: uuid::Uuid,
+) -> Result<(), AppError> {
+    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    if own == Some(employee_id) {
+        return Err(invalid("loan_id", OWN_LOAN));
+    }
+    Ok(())
 }
 
 /// Permission `permission` on `employee_id`: 403 when the caller holds it nowhere (no hint whether
@@ -208,7 +316,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_chain_is_valid() {
+    fn the_default_chains_are_valid() {
         assert!(approvals::chain::validate_steps(&approval_type().default_steps).is_ok());
+        assert!(approvals::chain::validate_steps(&change_approval_type().default_steps).is_ok());
     }
 }

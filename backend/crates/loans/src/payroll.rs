@@ -10,6 +10,10 @@
 //!
 //! An installment held by a run that is never locked stays held: early settlement and end of
 //! service leave it to that run (documented trade-off, hardening backlog).
+//!
+//! T-0154: a run never holds an installment of a loan whose payment is not recorded (loans from
+//! before migration 0036 need no record), and the employee hears once per loan and month when an
+//! installment due in or before the run's month waits for a later run (LOAN_CARRIED).
 
 use std::collections::HashMap;
 
@@ -88,11 +92,12 @@ pub async fn hold_for_run(
     .await
     .map_err(query_failed("release installments"))?;
     let employees: Vec<Uuid> = budgets.keys().copied().collect();
-    let rows: Vec<(Uuid, Uuid, String, i64)> = sqlx::query_as(
-        "SELECT i.id, l.employee_id, l.kind, i.amount FROM loan_installments i \
+    let rows: Vec<(Uuid, Uuid, Uuid, String, i64)> = sqlx::query_as(
+        "SELECT i.id, l.id, l.employee_id, l.kind, i.amount FROM loan_installments i \
          JOIN loans l ON l.tenant_id = i.tenant_id AND l.id = i.loan_id \
          WHERE i.tenant_id = $1 AND i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND i.due_month <= $2 \
            AND l.status = 'ACTIVE' AND l.employee_id = ANY($3) \
+           AND NOT (l.payout_required AND l.disbursed_on IS NULL) \
          ORDER BY l.employee_id, i.due_month, l.created_at, l.id, i.seq FOR UPDATE OF i",
     )
     .bind(tenant)
@@ -102,16 +107,40 @@ pub async fn hold_for_run(
     .await
     .map_err(query_failed("read due installments"))?;
     let mut due: HashMap<Uuid, Vec<(Uuid, &'static str, i64)>> = HashMap::new();
-    for (id, employee, kind, amount) in rows {
+    let mut loan_of: HashMap<Uuid, (Uuid, Uuid)> = HashMap::new();
+    for (id, loan, employee, kind, amount) in rows {
         let code = LoanKind::from_db(&kind).map_or("LOAN_INSTALLMENT", LoanKind::line_code);
         due.entry(employee).or_default().push((id, code, amount));
+        loan_of.insert(id, (loan, employee));
     }
     let mut chosen = Vec::new();
+    let mut carried_loans: Vec<(Uuid, Uuid)> = Vec::new();
     let mut out = HashMap::new();
     for (employee, list) in due {
         let (taken, held) = allocate(&list, budgets.get(&employee).copied().unwrap_or(0));
+        for (id, _, _) in &list {
+            let carried = loan_of.get(id).filter(|_| !taken.contains(id));
+            if let Some(pair) = carried.filter(|pair| !carried_loans.contains(pair)) {
+                carried_loans.push(*pair);
+            }
+        }
         chosen.extend(taken);
         out.insert(employee, held);
+    }
+    for (loan, employee) in carried_loans {
+        let period = crate::notices::period(month_start);
+        crate::notices::to_employee(
+            tx,
+            alerts::NotificationKind::LoanCarried,
+            loan,
+            employee,
+            alerts::NotificationParams {
+                period: Some(period.clone()),
+                ..alerts::NotificationParams::default()
+            },
+            Some(period),
+        )
+        .await?;
     }
     if !chosen.is_empty() {
         sqlx::query(

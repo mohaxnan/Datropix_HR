@@ -63,6 +63,9 @@ pub struct Tenant {
     pub task_rule: Uuid,
     pub task_series: Uuid,
     pub task: Uuid,
+    /// T-0154: a change request and a payment of this tenant's loan (loans lifecycle FK probes).
+    pub loan_change_request: Uuid,
+    pub loan_payment: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -425,6 +428,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         task_rule: Uuid::nil(),
         task_series: Uuid::nil(),
         task: Uuid::nil(),
+        loan_change_request: Uuid::nil(),
+        loan_payment: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -490,6 +495,30 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("task");
+    // T-0154: a change request and a payment of this tenant's loan.
+    tenant.loan_change_request = sqlx::query_scalar(
+        "INSERT INTO loan_change_requests (tenant_id, loan_id, employee_id, kind, reason, requested_by_membership_id) \
+         VALUES ($1, $2, $3, 'POSTPONE', $4, $5) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.loan)
+    .bind(tenant.employee)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("loan change request");
+    tenant.loan_payment = sqlx::query_scalar(
+        "INSERT INTO loan_payments (tenant_id, loan_id, amount, paid_on, method, effect, note, recorded_by_membership_id) \
+         VALUES ($1, $2, 100, DATE '2027-01-15', 'CASH', 'FULL', $3, $4) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.loan)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("loan payment");
     tx.commit().await.expect("commit approval request");
     tenant
 }

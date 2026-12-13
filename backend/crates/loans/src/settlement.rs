@@ -4,6 +4,10 @@
 //!   (no payroll run holds it) and what a calculated payroll run already holds;
 //! - [`settle_for_eos`] — on confirmation: settle the free installments and complete the loans
 //!   that have nothing left.
+//!
+//! T-0154: a loan whose payment to the employee is not recorded owes nothing yet: it is not part
+//! of the balance and the settlement never deducts it (HR cancels it or records the payment).
+//! Loans from before migration 0036 count as paid out, so every existing balance is unchanged.
 
 use db::TenantTx;
 use kernel::AppError;
@@ -30,7 +34,8 @@ pub async fn outstanding_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Outs
                 COUNT(DISTINCT l.id) \
          FROM loans l LEFT JOIN loan_installments i \
               ON i.tenant_id = l.tenant_id AND i.loan_id = l.id AND i.status = 'SCHEDULED' \
-         WHERE l.tenant_id = $1 AND l.employee_id = $2 AND l.status = 'ACTIVE'",
+         WHERE l.tenant_id = $1 AND l.employee_id = $2 AND l.status = 'ACTIVE' \
+           AND NOT (l.payout_required AND l.disbursed_on IS NULL)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
@@ -54,7 +59,8 @@ pub async fn lock_outstanding_of(
     sqlx::query(
         "SELECT i.id FROM loans l JOIN loan_installments i \
               ON i.tenant_id = l.tenant_id AND i.loan_id = l.id AND i.status = 'SCHEDULED' \
-         WHERE l.tenant_id = $1 AND l.employee_id = $2 AND l.status = 'ACTIVE' FOR UPDATE",
+         WHERE l.tenant_id = $1 AND l.employee_id = $2 AND l.status = 'ACTIVE' \
+           AND NOT (l.payout_required AND l.disbursed_on IS NULL) FOR UPDATE",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
@@ -71,7 +77,8 @@ pub async fn settle_for_eos(
     eos_id: Uuid,
 ) -> Result<i64, AppError> {
     let loans: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM loans WHERE tenant_id = $1 AND employee_id = $2 AND status = 'ACTIVE' FOR UPDATE",
+        "SELECT id FROM loans WHERE tenant_id = $1 AND employee_id = $2 AND status = 'ACTIVE' \
+         AND NOT (payout_required AND disbursed_on IS NULL) FOR UPDATE",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
@@ -81,7 +88,7 @@ pub async fn settle_for_eos(
     if loans.is_empty() {
         return Ok(0);
     }
-    let settled = settle_free_installments(tx, &loans, Some(eos_id)).await?;
+    let settled = settle_free_installments(tx, &loans, Some(eos_id), None).await?;
     complete_if_done(tx, &loans, CompletedVia::Eos).await?;
     Ok(settled)
 }
