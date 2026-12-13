@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
 import { AlertsCard } from './AlertsCard';
+import { TasksCard } from './TasksCard';
 import {
   ApprovalsCard,
   ContractEndingsCard,
@@ -36,6 +37,7 @@ export function TodayPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <AlertsCard refreshKey={refreshKey} className="md:col-span-2 xl:col-span-2" />
         <ApprovalsCard refreshKey={refreshKey} />
+        <TasksCard refreshKey={refreshKey} />
         <ExpiringDocumentsCard refreshKey={refreshKey} />
         <ContractEndingsCard refreshKey={refreshKey} />
         <OnLeaveCard refreshKey={refreshKey} />

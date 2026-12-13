@@ -13,6 +13,11 @@ const ROUTES = [
   '/me/payslips',
   '/me/violations',
   '/me/access',
+  // Tasks (T-0148 W1): list (cards on a phone), board (one column), the record-proven loan task page.
+  '/tasks',
+  '/tasks?view=board',
+  '/tasks?tab=all',
+  '/tasks/7a000000-0000-4000-8000-000000000001',
   '/notifications',
   '/people/employees',
   '/people/org',
