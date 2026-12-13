@@ -18,7 +18,7 @@ import type {
   ShiftInput,
 } from '@/modules/time/timeTypes';
 import { CORRECTION_APPROVAL_TYPE_CODE } from '@/modules/time/timeTypes';
-import { type ApprovalsDb, MOCK_ME, submitMockRequest } from './approvalsHandlers';
+import { type ApprovalsDb, MOCK_ME, MOCK_TYPE_DEFAULTS, submitMockRequest } from './approvalsHandlers';
 import { createPeopleDb, employeeId } from './peopleData';
 
 /**
@@ -98,6 +98,7 @@ export function createTimeDb({
       submit_mode: 'BOTH',
       created_at: T0,
       updated_at: T0,
+      ...MOCK_TYPE_DEFAULTS,
     });
     approvals.chains.push({
       id: uuid('20000000', 120),

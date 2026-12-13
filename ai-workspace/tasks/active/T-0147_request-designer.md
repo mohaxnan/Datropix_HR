@@ -5,13 +5,13 @@
 | Phase | Phase 2/4 — built locally (Owner exception #26) · wave 1 of the parity plan |
 | Deliverable | Request type designer, request picker and dynamic form (spec `ai-workspace/specs/ux/10-request-designer.md`) |
 | Role | claude-backend (part A: migration + approvals crate + contract) → claude-web (part B: screens) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (part A) |
+| Status | ACTIVE (part A backend) |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | T-0113 (approvals engine, merged); T-0145 for custom roles as step actors (not blocking) |
 | Reviewer | claude-qa (fast lane) + claude-db (migration) + claude-ux (area sign-off of web) |
 | Branch | task/T-0147-request-designer (A) · task/T-0147w-request-designer-screens (B) |
-| Created / Started / Done | 2026-12-12 / — / — |
+| Created / Started / Done | 2026-12-12 / 2026-12-13 / — |
 
 ## Goal
 HR creates company request types without a developer: own form fields (with versions), who may submit, approval

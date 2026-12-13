@@ -43,6 +43,38 @@ const MOCK_PEOPLE: Record<string, EmployeeRef> = {
   [MOCK_HR]: { id: uuid('e0000000', 4), employee_code: 'EMP-0004', full_name_ar: 'فهد ناصر', full_name_en: 'Fahd Nasser' },
 };
 
+/** The request-designer fields (T-0147) of a mock type that never used the designer (contract defaults). */
+export const MOCK_TYPE_DEFAULTS: Pick<
+  RequestType,
+  | 'category'
+  | 'description_ar'
+  | 'description_en'
+  | 'lifecycle'
+  | 'published_form_version'
+  | 'has_draft_form'
+  | 'audience'
+  | 'submit_limit'
+  | 'requester_can_cancel'
+  | 'reference_prefix'
+  | 'after_approval'
+  | 'fields_count'
+  | 'chains_count'
+> = {
+  category: 'PEOPLE',
+  description_ar: null,
+  description_en: null,
+  lifecycle: 'PUBLISHED',
+  published_form_version: null,
+  has_draft_form: false,
+  audience: {},
+  submit_limit: { kind: 'NONE', days: null },
+  requester_can_cancel: true,
+  reference_prefix: null,
+  after_approval: {},
+  fields_count: 0,
+  chains_count: 1,
+};
+
 /** The employee record of a mock user; null for anyone else (the reference is then the fallback). */
 export function mockPersonOf(membershipId: string | null | undefined): EmployeeRef | null {
   return (membershipId && MOCK_PEOPLE[membershipId]) || null;
@@ -118,6 +150,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     submit_mode: 'BOTH',
     created_at: T0,
     updated_at: T0,
+    ...MOCK_TYPE_DEFAULTS,
   };
   const letter: RequestType = {
     id: uuid('10000000', 2),
@@ -129,6 +162,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     submit_mode: 'SELF',
     created_at: T0,
     updated_at: T0,
+    ...MOCK_TYPE_DEFAULTS,
   };
   const chains: Chain[] = [
     {
@@ -330,6 +364,7 @@ function submit(db: ApprovalsDb, requester: string, input: SubmitInput, at: stri
     requester: mockPersonOf(requester),
     subject: mockPersonOf(input.subject_ref ?? requester),
     assignee: null,
+    form_version: null,
     activation: 0,
     step_due_at: null,
     submitted_at: at,
@@ -409,9 +444,22 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
     http.post('*/v1/approvals/request-types', async ({ request }) =>
       guard(async () => {
         const input = (await request.json()) as RequestTypeInput;
-        if (!CODE_PATTERN.test(input.code)) throw new MockError(422, 'VALIDATION_FAILED', [{ field: 'code', code: 'INVALID_VALUE' }]);
-        if (db.types.some((type) => type.code === input.code)) throw new MockError(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
-        const type: RequestType = { id: next(db, '10000000'), module: null, ...input, created_at: at(), updated_at: at() };
+        const code = input.code ?? `c_${next(db, '10000000').slice(-8)}`;
+        if (!CODE_PATTERN.test(code)) throw new MockError(422, 'VALIDATION_FAILED', [{ field: 'code', code: 'INVALID_VALUE' }]);
+        if (db.types.some((type) => type.code === code)) throw new MockError(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
+        const type: RequestType = {
+          ...MOCK_TYPE_DEFAULTS,
+          id: next(db, '10000000'),
+          code,
+          name_ar: input.name_ar,
+          name_en: input.name_en,
+          module: input.module ?? null,
+          enabled: input.enabled ?? true,
+          submit_mode: input.submit_mode ?? 'BOTH',
+          lifecycle: input.code ? 'PUBLISHED' : 'DRAFT',
+          created_at: at(),
+          updated_at: at(),
+        };
         db.types.push(type);
         return HttpResponse.json(type, { status: 201 });
       }),
@@ -487,6 +535,9 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           request: summary(request),
           steps: request.steps,
           history: db.history.filter((entry) => entry.request_id === request.id),
+          form_version: null,
+          answers: null,
+          form_fields: [],
         });
       }),
     ),
