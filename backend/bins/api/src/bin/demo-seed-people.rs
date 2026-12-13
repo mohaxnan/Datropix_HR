@@ -52,7 +52,16 @@ async fn main() -> ExitCode {
     let tenant = TenantContext {
         tenant_id: TenantId::from_uuid(tenant_id),
     };
-    let result = people::demo::seed_tenant(&database, &keyring, &tenant).await;
+    // T-0156: DEMO_EMPLOYEE_COUNT (CI bench only, e.g. 400) — default 40, the demo company.
+    let count = match var("DEMO_EMPLOYEE_COUNT").map(|v| v.trim().parse::<usize>()) {
+        None => people::demo::DEMO_EMPLOYEES,
+        Some(Ok(n)) if (1..=people::demo::MAX_DEMO_EMPLOYEES).contains(&n) => n,
+        Some(_) => {
+            database.close().await;
+            return fail("DEMO_EMPLOYEE_COUNT must be a number from 1 to 2000");
+        }
+    };
+    let result = people::demo::seed_tenant_with(&database, &keyring, &tenant, count).await;
     database.close().await;
     match result {
         Ok(0) => {

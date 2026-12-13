@@ -11,7 +11,8 @@
 //!
 //! Anything else (no membership, suspended, no role, unknown code) gives no grant: deny by default.
 //! Every module checks through [`Grants`] (`covers`, `has_all`, `people::insights::scope_of`), so
-//! a narrower reach limits every existing endpoint on the next request; nothing is cached.
+//! a narrower reach limits every existing endpoint on the next request; nothing is cached across
+//! requests (T-0156: within ONE request the grants are read once, see [`crate::request_cache`]).
 
 use db::TenantTx;
 use kernel::AppError;
@@ -20,7 +21,7 @@ use uuid::Uuid;
 
 use crate::{
     AccessControl, DataScope, GrantReach, Grants, GrantsFuture, Permission, Principal, ScopeKind,
-    query_failed,
+    query_failed, request_cache,
 };
 
 /// One (assignment × grant) row: the role a membership holds, one code of it, the grant's reach
@@ -96,6 +97,27 @@ impl AccessControl for RoleAccess {
         permission: Permission,
     ) -> GrantsFuture<'a> {
         Box::pin(async move {
+            if request_cache::active() {
+                // T-0156: inside a request, all of the caller's grants are read once and every
+                // later check filters them in memory (same rows, same order as the code filter).
+                if tx.tenant() != principal.tenant {
+                    tracing::error!("permission lookup in a transaction of another tenant");
+                    return Err(AppError::internal());
+                }
+                let held = match request_cache::lookup(principal) {
+                    Some(held) => held,
+                    None => {
+                        let held = std::sync::Arc::new(held_scopes(tx, principal, None).await?);
+                        request_cache::store(principal, &held);
+                        held
+                    }
+                };
+                return Ok(Grants::new(
+                    held.iter()
+                        .filter(|(code, _)| code == permission.code())
+                        .map(|(_, scope)| *scope),
+                ));
+            }
             let held = held_scopes(tx, principal, Some(permission.code())).await?;
             Ok(Grants::new(held.into_iter().map(|(_, scope)| scope)))
         })

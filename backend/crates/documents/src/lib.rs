@@ -30,6 +30,9 @@ pub const ARABIC_FAMILY: &str = "noto naskh arabic";
 /// The bundled Latin face (Open Sans subset: ASCII + Latin-1).
 pub const LATIN_FAMILY: &str = "open sans";
 
+/// Renders after which an unused memoized Typst result is evicted (T-0156, see [`render_pdf`]).
+pub const MEMO_MAX_AGE: usize = 10;
+
 /// Largest PDF we hand back (a one-page letter is ~30–60 KB).
 pub const MAX_PDF_BYTES: usize = 2 * 1024 * 1024;
 
@@ -144,8 +147,13 @@ pub fn render_pdf(layout: &str, inputs: &serde_json::Value) -> Result<Vec<u8>, R
             errors.iter().map(|e| e.message.to_string()).collect(),
         )),
     };
-    // Typst memoizes per process; nothing of one letter should stay in memory for the next.
-    comemo::evict(0);
+    // Typst memoizes per process. T-0156: results that are used by every render (the standard
+    // library, our layouts, font shaping of the fixed labels) stay warm; anything not reused within
+    // the last MEMO_MAX_AGE renders (e.g. one employee's text) is evicted. Memoized results are
+    // keyed by a hash of their inputs, so a cached result can only answer an identical input —
+    // never put one person's data into another's PDF. Before T-0156 everything was evicted after
+    // every render (evict(0)), which made every PDF a cold compile.
+    comemo::evict(MEMO_MAX_AGE);
     let pdf = result?;
     if pdf.len() > MAX_PDF_BYTES {
         return Err(RenderError::TooLarge);
@@ -242,6 +250,28 @@ mod tests {
         .unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(pdf.len() < MAX_PDF_BYTES);
+    }
+
+    #[test]
+    fn a_warm_memo_gives_the_same_pdf_as_a_cold_one() {
+        // T-0156: memoized results stay between renders. The bytes must be those of a cold render,
+        // and the second person's PDF must not carry anything of the first's.
+        let qr_a = qr_svg("https://example.test/verify/AAAA-AAAA").unwrap();
+        let qr_b = qr_svg("https://example.test/verify/BBBB-BBBB").unwrap();
+        let a = json!({ "lang": "ar", "body": "الموظف أ — Salary 12,500.00 SAR", "qr": qr_a });
+        let b = json!({ "lang": "en", "body": "Employee B — Salary 9,000.00 SAR", "qr": qr_b });
+        comemo::evict(0);
+        let cold_a = render_pdf(LAYOUT, &a).unwrap();
+        comemo::evict(0);
+        let cold_b = render_pdf(LAYOUT, &b).unwrap();
+        // Warm: A then B then A again, without a full eviction in between.
+        let warm_a = render_pdf(LAYOUT, &a).unwrap();
+        let warm_b = render_pdf(LAYOUT, &b).unwrap();
+        let warm_a_again = render_pdf(LAYOUT, &a).unwrap();
+        assert_eq!(warm_a, cold_a);
+        assert_eq!(warm_b, cold_b);
+        assert_eq!(warm_a_again, cold_a);
+        assert_ne!(cold_a, cold_b);
     }
 
     #[test]

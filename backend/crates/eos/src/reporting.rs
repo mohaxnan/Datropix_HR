@@ -56,7 +56,12 @@ pub async fn liabilities(
     employees: &[RosterEmployee],
     as_of: NaiveDate,
 ) -> Result<Liabilities, AppError> {
-    ensure_setup(tx).await?;
+    // T-0156: a read must not write on every call. The setup (rules + approvals type) is only
+    // seeded when the company has no rules yet — the only case in which ensure_setup changed
+    // anything (both of its statements are insert-if-missing). Settlements still call it.
+    if !rules_exist(tx).await? {
+        ensure_setup(tx).await?;
+    }
     let (rules_effective_from, rules, rules_need_verification) = rules_on(tx, as_of).await?;
     let entities: BTreeSet<Uuid> = employees.iter().map(|e| e.legal_entity_id).collect();
     let mut wages: HashMap<Uuid, ContractWage> = HashMap::new();
@@ -74,14 +79,19 @@ pub async fn liabilities(
             }
         }
     }
+    let employed: Vec<&RosterEmployee> =
+        employees.iter().filter(|e| e.employed_on(as_of)).collect();
+    // T-0156: one batched read instead of annual_available_x100 per employee (same rules).
+    let ids: Vec<Uuid> = employed.iter().map(|e| e.id).collect();
+    let available = leave::payroll::annual_available_for(tx, &ids, as_of).await?;
     let mut items = Vec::new();
-    for employee in employees.iter().filter(|e| e.employed_on(as_of)) {
+    for employee in employed {
         let mut warnings = Vec::new();
         let wage = wages.get(&employee.id).copied().unwrap_or_else(|| {
             warnings.push("NO_CONTRACT");
             ContractWage::default()
         });
-        let leave = leave::payroll::annual_available_x100(tx, employee.id, as_of).await?;
+        let leave = available.get(&employee.id).copied().flatten();
         if leave.is_none() {
             warnings.push("NO_ANNUAL_LEAVE_TYPE");
         }
@@ -113,4 +123,12 @@ pub async fn liabilities(
         rules_need_verification,
         items,
     })
+}
+
+async fn rules_exist(tx: &mut TenantTx) -> Result<bool, AppError> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM eos_rules WHERE tenant_id = $1)")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(crate::query_failed("check eos rules"))
 }
