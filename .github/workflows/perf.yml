@@ -72,6 +72,8 @@ jobs:
 
   windows-bundle:
     name: windows-bundle (release, x64)
+    # T-0156 measurement branch: not needed for the before/after numbers.
+    if: ${{ false }}
     needs: web
     runs-on: windows-2025
     timeout-minutes: 90
@@ -124,10 +126,15 @@ jobs:
           retention-days: 7
 
   bench:
-    name: bench (api read latency, debug vs release)
+    # T-0156 measurement: main (before) vs T-0156 (after), both RELEASE, same database, 40 and 400 employees.
+    name: bench (${{ matrix.employees }} employees, main vs T-0156, release)
     needs: web
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        employees: [40, 400]
     services:
       # Same image + digest as ci.yml and the demo (restore-drill requires ONE distinct Postgres image).
       postgres:
@@ -174,16 +181,24 @@ jobs:
           args=()
           for name in $seeds; do args+=(--bin "$name"); done
           start=$(date +%s)
-          cargo build --release --locked -p api --bin api "${args[@]}" -p worker --bin worker -p db --bin migrate
+          # BEFORE: the release api of main a59101df (T-0156's base), built first into the same target dir.
+          git -C .. fetch --no-tags --depth=1 origin a59101df827f0f12eb775c2e10f3e295889cbb21
+          git -C .. worktree add "$RUNNER_TEMP/base" FETCH_HEAD
+          # Same [profile.release] (#372) for both builds: the workspace manifest differs only in that table.
+          cp Cargo.toml "$RUNNER_TEMP/base/backend/Cargo.toml"
+          cargo build --release --locked --manifest-path "$RUNNER_TEMP/base/backend/Cargo.toml" \
+            --target-dir "$PWD/target" -p api --bin api
+          mkdir -p "$RUNNER_TEMP/main-release"
+          cp target/release/api "$RUNNER_TEMP/main-release/api"
           mid=$(date +%s)
-          cargo build --locked -p api --bin api
+          # AFTER: this branch (T-0156 + the #372 bench), release api + worker + migrate + seeds.
+          cargo build --release --locked -p api --bin api "${args[@]}" -p worker --bin worker -p db --bin migrate
           end=$(date +%s)
-          ls -l target/release/api target/debug/api
+          ls -l target/release/api "$RUNNER_TEMP/main-release/api"
           {
-            echo "### build"
-            echo "- release (api, worker, migrate, $(echo $seeds | wc -w) seeds): $((mid - start)) s (cache: see rust-cache step)"
-            echo "- debug api: $((end - mid)) s"
-            echo "- size: release api $(du -h target/release/api | cut -f1), debug api $(du -h target/debug/api | cut -f1)"
+            echo "### build (${{ matrix.employees }} employees)"
+            echo "- main a59101df release api: $((mid - start)) s"
+            echo "- T-0156 release (api, worker, migrate, seeds): $((end - mid)) s"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Database, migrations and the synthetic demo company (same seeds as scripts/demo-up.sh)
@@ -210,7 +225,7 @@ jobs:
           grep -E '^seed "' scripts/demo-up.sh | sed -E 's/^seed "[^"]*" //' | while read -r name rest; do
             echo "--- $name $rest"
             # shellcheck disable=SC2086 # rest = the binary's arguments
-            APP_ENV=local DEMO_TENANT_ID="$TENANT" DATABASE_URL="$APP_URL" SECRETS_LOCAL_KEK_FILE="$RUNNER_TEMP/dev-kek.key" \
+            DEMO_EMPLOYEE_COUNT="${{ matrix.employees }}" APP_ENV=local DEMO_TENANT_ID="$TENANT" DATABASE_URL="$APP_URL" SECRETS_LOCAL_KEK_FILE="$RUNNER_TEMP/dev-kek.key" \
               DEMO_ADMIN_USER_ID=d3000000-0000-4000-b000-000000000001 DEMO_EMPLOYEE_USER_ID=d3000000-0000-4000-b000-000000000002 \
               DEMO_MANAGER_USER_ID=d3000000-0000-4000-b000-000000000005 \
               "backend/target/release/$name" $rest < /dev/null
@@ -284,18 +299,20 @@ jobs:
           hdr http://localhost:5180/ | grep -qi '^cache-control: no-cache' || { echo "::error::index.html not no-cache"; exit 1; }
           curl -fsS http://localhost:5180/health | grep -q OK || { echo "::error::api proxy"; exit 1; }
 
-      - name: Bench the release api (50 calls per endpoint)
-        run: node .github/scripts/api-bench.mjs run --base "http://127.0.0.1:$API_PORT" --tokens "$RUNNER_TEMP/tokens.json" --origin "$WEB_ORIGIN" --runs 50 --label release --out "$RUNNER_TEMP/release.json"
+      - name: Bench T-0156 (release, 50 calls per endpoint) — runs first, so main gets the warmer database
+        run: node .github/scripts/api-bench.mjs run --base "http://127.0.0.1:$API_PORT" --tokens "$RUNNER_TEMP/tokens.json" --origin "$WEB_ORIGIN" --runs 50 --label t0156 --out "$RUNNER_TEMP/release.json"
 
-      - name: Bench the debug api (what the demo ran before T-0155)
+      - name: Bench main a59101df (release, before T-0156)
         run: |
           kill "$(cat "$RUNNER_TEMP/api.pid")"; sleep 2
-          bash "$RUNNER_TEMP/api.sh" backend/target/debug/api
-          node .github/scripts/api-bench.mjs run --base "http://127.0.0.1:$API_PORT" --tokens "$RUNNER_TEMP/tokens.json" --origin "$WEB_ORIGIN" --runs 50 --label debug --out "$RUNNER_TEMP/debug.json"
+          bash "$RUNNER_TEMP/api.sh" "$RUNNER_TEMP/main-release/api"
+          node .github/scripts/api-bench.mjs run --base "http://127.0.0.1:$API_PORT" --tokens "$RUNNER_TEMP/tokens.json" --origin "$WEB_ORIGIN" --runs 50 --label main --out "$RUNNER_TEMP/debug.json"
           kill "$(cat "$RUNNER_TEMP/api.pid")" || true
 
-      - name: Report (job summary)
-        run: node .github/scripts/api-bench.mjs compare --before "$RUNNER_TEMP/debug.json" --after "$RUNNER_TEMP/release.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Report (job summary; before = main, after = T-0156)
+        run: |
+          echo "## ${{ matrix.employees }} employees — before = main a59101df (release), after = T-0156 (release)" >> "$GITHUB_STEP_SUMMARY"
+          node .github/scripts/api-bench.mjs compare --before "$RUNNER_TEMP/debug.json" --after "$RUNNER_TEMP/release.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Logs on failure
         if: failure()
@@ -304,7 +321,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: api-bench
+          name: api-bench-${{ matrix.employees }}
           path: |
             ${{ runner.temp }}/release.json
             ${{ runner.temp }}/debug.json
