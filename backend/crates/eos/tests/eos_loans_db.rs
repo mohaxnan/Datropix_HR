@@ -517,6 +517,7 @@ async fn loans_payroll_and_end_of_service_end_to_end() {
     )
     .await;
     drain(&w).await;
+    pay_out(&w, later.id).await;
 
     let input = SettlementInput {
         employee_id: w.junior,
@@ -795,6 +796,7 @@ async fn approval_rechecks_the_loan_balance() {
     )
     .await;
     drain(&w).await;
+    pay_out(&w, loan.id).await;
     let senior_input = SettlementInput {
         employee_id: w.senior,
         termination_type: TerminationType::ContractEnd,
@@ -902,6 +904,7 @@ async fn approval_rechecks_the_loan_balance() {
     )
     .await;
     drain(&w).await;
+    pay_out(&w, advance.id).await;
     decide_all(
         &w.eos.approvals,
         &w,
