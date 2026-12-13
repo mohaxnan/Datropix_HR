@@ -20,7 +20,8 @@
   changer names). api: `/v1/settings/{hub,setup}`; GET/PATCH tenancy settings go through settingshub. T-0144 owns
   `work.ramadan_ranges` + `time.notify_on_publish` (second merger moves notify to ATTENDANCE). Card A1–A10.
   LESSON: default roles — HR_ADMIN does NOT hold `platform.settings.update` (owner only) but holds the module
-  manage codes; check `PermissionDef.roles` before choosing a gate.
+  manage codes; check `PermissionDef.roles` before choosing a gate. Matrix = exactly one row per operation (a
+  second case for the same route goes into its own test).
 - 2026-12-13 IN REVIEW: T-0140 UAT findings L5–L15 backend (branch task/T-0140-uat-live-findings-backend from #369
   head, worktree `.claude/worktrees/be-t0140`). Contract pushed first (1c4a035f). `kernel::EmployeeRef` (moved from
   people::insights, re-exported) = THE person shape on screens; approvals gets names via new port
