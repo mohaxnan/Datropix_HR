@@ -5,11 +5,11 @@
 | Phase | Phase 1 — demo / UAT support |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 (Owner found the product slow) |
 | Depends on | T-0155 (#372, cause list + bench); built on main a59101df (#369 reach, #377 roster merged) |
 | Reviewer | claude-qa (never the owner); claude-security for the grant cache (auth path) |
-| Branch | task/T-0156-backend-speed · PR (see Log) |
+| Branch | task/T-0156-backend-speed · PR #385 (measurement draft #386, do not merge) |
 | Created / Started / Done | 2026-12-13 / 2026-12-13 / — |
 
 ## Goal
@@ -87,17 +87,75 @@ equal to the halala, the same permissions, the same rows.
    byte-identical to before (identifier formats rewritten to equal forms: `1{n:09}` == `10000000{n:02}` for n < 100).
 
 ## Acceptance criteria
-- [ ] Items 1 (grants), 2, 3, 4, 5, 6, 7 changed as above; no migration; approvals and db crates untouched.
-- [ ] Equality tests (CI): leave 60 employees × all types × 3 dates × 2 caps; EOS 40 employees incl. no contract,
+- [x] Items 1 (grants), 2, 3, 4, 5, 6, 7 changed as above; no migration; approvals and db crates untouched.
+- [x] Equality tests (CI): leave 60 employees × all types × 3 dates × 2 caps; EOS 40 employees incl. no contract,
       leavers, first-read setup; subjects 36 employees incl. broken manager chains; grants cached == uncached for every
       registry permission and 5 principals (incl. suspended + other tenant); role change applies next request + after a
       write in the same request; warm Typst memo == cold.
-- [ ] ci-gate green.
-- [ ] Before/after per endpoint from CI (40 and 400 employees).
+- [x] ci-gate green.
+- [x] Before/after per endpoint from CI (40 and 400 employees).
 
 ## Evidence
-(filled at the end)
+- Local (Windows, no Docker): `cargo check` + `cargo clippy --tests -D warnings` on access, people, leave, eos,
+  attendance, selfservice, today, payroll, documents, api → clean; `cargo test -p access --lib request_cache` 2/2,
+  `cargo test -p documents --lib` 6/6 (incl. `a_warm_memo_gives_the_same_pdf_as_a_cold_one`).
+- CI PR #385 head 78697f9f: **ci-gate pass** (run 49058453373). The new DB tests ran against PostgreSQL and passed:
+  `batched_balances_equal_the_per_employee_balance`, `batched_liability_equals_the_per_employee_calculation`,
+  `batched_subjects_equal_the_per_employee_subject`, `cached_checks_answer_exactly_what_uncached_checks_answer`,
+  `a_role_change_applies_on_the_next_request_and_after_a_write_in_the_same_request` (+ the 3 unit tests). Every
+  existing test passed too (reports, self-service, attendance, leave, payroll, letters, permission matrix).
+- Bench: draft PR #386 (measurement only, `perf/T-0156-measure` = #385 + #372 + perf.yml variant), perf run
+  49058462950. Release api of main a59101df (before) vs release api of T-0156 (after), same profile, same seeded
+  database, 50 sequential calls per endpoint, T-0156 measured FIRST (main gets the warmer database → conservative).
+  Response sizes equal for every JSON endpoint; the only differences are the audit list (it grows with the bench's own
+  exports) and ±1 byte in xlsx files (zip timestamps — also on the untouched payroll xlsx).
+
+**400 employees** (ms, median / p95; ubuntu 4 vCPU, PostgreSQL on the same runner):
+
+| endpoint | main | T-0156 | speed-up |
+|---|---:|---:|---:|
+| reports/eos-liability/xlsx | 458.4 / 473.4 | 18.0 / 27.0 | 25.4× |
+| reports/eos-liability | 454.8 / 479.1 | 14.9 / 20.6 | 30.5× |
+| reports/leave/xlsx | 355.1 / 395.6 | 18.2 / 26.5 | 19.5× |
+| reports/leave | 346.5 / 362.3 | 13.5 / 17.2 | 25.6× |
+| reports/attendance | 295.2 / 308.2 | 22.8 / 33.6 | 13.0× |
+| time/attendance/summary | 39.7 / 41.6 | 8.8 / 10.8 | 4.5× |
+| employee: me/summary | 16.1 / 19.7 | 9.5 / 19.0 | 1.7× |
+| employee: me/payslips/{run}/pdf | 11.9 / 13.7 | 11.4 / 12.3 | 1.0× |
+| payroll/runs/{run}/payslips/{emp}/pdf | 10.6 / 11.1 | 11.5 / 15.0 | 0.9× |
+
+Sum of medians over 85 endpoints: **2298.8 → 451.8 ms**.
+
+**40 employees** (the demo company):
+
+| endpoint | main | T-0156 | speed-up |
+|---|---:|---:|---:|
+| reports/eos-liability/xlsx | 28.0 / 38.6 | 5.9 / 6.6 | 4.8× |
+| reports/eos-liability | 27.4 / 37.1 | 5.2 / 6.5 | 5.2× |
+| reports/leave/xlsx | 24.6 / 32.8 | 5.7 / 6.1 | 4.3× |
+| reports/leave | 22.6 / 31.4 | 4.4 / 4.9 | 5.1× |
+| time/attendance/summary | 17.4 / 22.4 | 7.1 / 8.6 | 2.5× |
+| reports/attendance | 17.2 / 21.4 | 7.5 / 13.3 | 2.3× |
+| employee: me/summary | 10.4 / 11.6 | 6.6 / 11.8 | 1.6× |
+| reports (catalog, many checks) | 4.0 / 4.6 | 2.6 / 2.8 | 1.6× |
+| payslip PDFs | 8.6–8.8 | 8.8–9.3 | ~1.0× |
+
+Sum of medians over 85 endpoints: **390.7 → 289.4 ms**. Other endpoints: within ±10 % (noise; one check per call).
+
+Round trips (counted from the code, per call): leave report ≈ 7 × employees × balance types → 4; EOS liability
+≈ 8 × employees + 2 writes → 6 (+ the wage read per legal entity, unchanged); attendance unit chains 3 × employees
+with a unit → 3, summary scope filter 3 × employees → 3; grant reads: 1 per permission check → 1 per request.
+
+What did NOT get faster: the payslip PDF (≈ 9–11 ms, the Typst compile itself; a warm memo did not move it — the
+per-call `Library` build + layout dominate). Kept anyway because the connection is no longer held during the render.
+
+Not tested: the grant cache under real concurrent requests on a live api (each request has its own scope by
+construction, tested at unit level + DB level); me/summary pool pressure at many simultaneous users (7 connections
+per call, pool 10); a Windows laptop run (Owner/QA).
 
 ## Log
 - 2026-12-13 claude-backend: card created + claimed (orch brief, UPDATE 2026-12-13: build on main a59101df, item 5 in
   scope, no approvals crate, no migration).
+- 2026-12-13 claude-backend: PR #385 (head 78697f9f) ci-gate pass; bench via draft #386 (40 + 400 employees); evidence
+  filled, card → review. Session part of item 1 left out (Decision 2). Reviewers: claude-qa, claude-security
+  (request_cache).
