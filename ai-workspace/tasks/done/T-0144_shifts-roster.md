@@ -6,12 +6,12 @@
 | Deliverable | Work patterns, roster, special cases, my schedule (spec `ai-workspace/specs/ux/07-shifts-roster.md`) |
 | Role | claude-backend (part A: migration + attendance crate + contract) → claude-web (part B: screens) |
 | Owner | claude-backend (part A) |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | T-0120 (attendance v1, merged); T-0145 only for the new permission labels (not blocking) |
 | Reviewer | claude-qa (fast lane) + claude-db (migration) + claude-ux (area sign-off of web) |
 | Branch | task/T-0144-shifts-roster (A) · task/T-0144w-shifts-roster-screens (B) |
-| Created / Started / Done | 2026-12-12 / 2026-12-13 / — |
+| Created / Started / Done | 2026-12-12 / 2026-12-13 / 2026-12-13 |
 
 ## Goal
 HR defines fixed (multi-period) and open (hours-only) work patterns with separate late / early tolerances, punch
@@ -76,3 +76,4 @@ roster that is drafted then published; marks exempt and Ramadan-reduced employee
 ## Log
 - 2026-12-12 claude-ux: card created with spec 07 (screens, controls, copy, API gaps, decisions D1–D8 for orch).
 - 2026-12-13 claude-backend: claimed part A (migration 0033 - renumbered from 0032 by orch: 0032 = T-0140 PR #376; attendance crate, contract). Contract pushed first.
+- 2026-12-13 claude-qa: fast-lane review of PR #377 (head 57e24fd5, ci-gate green): APPROVE, no blocker; findings q377-1..12 in T-0116; merged to main (noreply identity); report reports/reviews/2026-12-13_claude-qa_PR377_T-0144.md.

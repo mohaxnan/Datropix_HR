@@ -6,11 +6,11 @@
 | Parent | T-0144 (part B of the card; part A = backend, contract commit 10272b5a) |
 | Deliverable | Every screen of spec `ai-workspace/specs/ux/07-shifts-roster.md` §1–§7 on the T-0144 contract |
 | Role / Owner | claude-web |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P0 |
 | Reviewer | claude-ux (area sign-off) + claude-qa (fast lane) |
 | Branch | task/T-0144w-shifts-roster-screens (on 10272b5a + origin/main 71381a29) |
-| Created / Started / Done | 2026-12-13 / 2026-12-13 / — |
+| Created / Started / Done | 2026-12-13 / 2026-12-13 / 2026-12-13 |
 
 ## Files / areas locked
 web/src/modules/time/** · web/src/modules/me/** (MySchedulePage + home card + path) · web/src/app/App.tsx (6 route
@@ -83,3 +83,4 @@ EARLIER_THAN_PENDING_CHANGE, PAST_DATE, PAYROLL_LOCKED, PUBLISHED, NOT_LINKED (+
 
 ## Log
 - 2026-12-13 claude-web: sub-card created from T-0144 part B, built on contract 10272b5a + main 71381a29; moved to review.
+- 2026-12-13 claude-qa: reviewed together with T-0144 in PR #377 (head 57e24fd5): APPROVE fast lane, findings q377-1..12 in T-0116 (web: q377-8, q377-9); merged to main.

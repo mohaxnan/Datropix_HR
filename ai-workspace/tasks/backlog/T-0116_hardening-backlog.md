@@ -374,3 +374,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u380-6 History drawer: a failed «عرض تغييرات أقدم» load is silently ignored; show the save-failure line (claude-web).
   - u380-7 `hub.setup.hide_failed` names the account owner only, but the server allows any holder of `platform.settings.update` (M9) — align copy or server (claude-web / claude-backend).
   - u380-8 Real-browser pass not done in review (no browser/build on this machine): 390/320 px, keyboard-only, screen reader on hub search combobox and review dialog, ar + en (claude-ux / claude-qa).
+- PR #377 T-0144 + T-0144w shifts & roster (claude-qa, 2026-12-13, APPROVE fast lane on 57e24fd5):
+  - q377-1 `time_shift_assignments.published_at` keeps `DEFAULT now()` after 0033; a DRAFT insert that omits the column fails the published CHECK. Drop the default (backfill already ran) or document "always bind NULL for drafts" (claude-db).
+  - q377-2 The backfill guard compares against a T-0120 model rewritten inside the test, not the old code; add a frozen fixture of real T-0120 outputs (one month, overnight + IN-only device) so both sides cannot drift together (claude-qa).
+  - q377-3 Double click / concurrent publish is made harmless only by `AND status = 'DRAFT'`; add a DB test with two concurrent publishes of one scope (one batch, one notification per employee) (claude-backend).
+  - q377-4 No test for a draft overlapping a published TEMPORARY of the same person, or for drafts of a person who leaves / is on leave before the draft starts (preview warnings) (claude-backend).
+  - q377-5 Ramadan reduced hours tested in compute only (`ramadan_grid_replaces_the_normal_one`), not end to end with company Ramadan dates + payroll deduction (claude-qa).
+  - q377-6 Payroll deductions on split FIXED, OPEN weekly and exempt days are proven only through `report::compute`; add one payroll-run test (late + absence deductions) (claude-backend).
+  - q377-7 Team-manager scope is tested for roster read and publish refusal only; add create_changes / delete_change / unpublish by a team manager on an employee outside the team (expect 403/404) (claude-backend).
+  - q377-8 Web: real-browser 390 / 320 px pass of roster, pattern editor and my schedule not done in review (no browser on this machine) (claude-ux / claude-qa).
+  - q377-9 Settings hub has no card yet for "special cases" (punch exempt / Ramadan reduced); add a hub entry to SpecialCasesPage (claude-web).
+  - q377-10 `time.notify_on_publish` belongs in the attendance rules group of the settings hub (claude-backend / claude-web).
+  - q377-11 Setup step "default work pattern" must read the new T-0144 pattern / default history, not the legacy shift (see b146-3) (claude-backend).
+  - q377-12 Company Ramadan dates table missing in settings; `ramadan_reduced` has no effect until the dates can be entered (claude-backend / claude-web).
