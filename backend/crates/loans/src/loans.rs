@@ -549,7 +549,24 @@ pub async fn request(
         .await
         .map_err(query_failed("insert installment"))?;
     }
-    let share = preview.installment_share_bp;
+    // Approval facts are scalars only (approvals::condition): the share is left out without a wage,
+    // the warning codes travel as one comma-separated string.
+    let mut facts = json!({
+        "kind": input.kind.db_value(), "principal": principal,
+        "installment_count": input.installment_count,
+    });
+    if let Some(share) = preview.installment_share_bp {
+        facts["installment_share_bp"] = json!(share);
+    }
+    let warnings: Vec<&str> = preview
+        .checks
+        .iter()
+        .filter(|c| c.outcome == CheckOutcome::Warn)
+        .map(|c| c.code.code())
+        .collect();
+    if !warnings.is_empty() {
+        facts["warnings"] = json!(warnings.join(","));
+    }
     let approval = approvals::requests::submit_in(
         &module.approvals,
         &mut tx,
@@ -559,14 +576,7 @@ pub async fn request(
             request_type_code: APPROVAL_TYPE_CODE.to_owned(),
             subject_ref: Some(employee.id),
             entity_ref: Some(id),
-            facts: Some(json!({
-                "kind": input.kind.db_value(), "principal": principal,
-                "installment_count": input.installment_count,
-                "installment_share_bp": share,
-                "warnings": preview.checks.iter()
-                    .filter(|c| c.outcome == CheckOutcome::Warn)
-                    .map(|c| c.code).collect::<Vec<_>>(),
-            })),
+            facts: Some(facts),
         },
     )
     .await?;
