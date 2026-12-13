@@ -9,6 +9,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 (newest): #384 T-0158 **APPROVE + MERGED f4ce1073** (main merged in first, CI re-run). #385 T-0156 **APPROVE**
+  after my orch-approved edit (me/summary sequential again: pool 10 vs 7 connections per request), main merged in,
+  CI re-run, then merged (SHA in card). #386 closed. Backlog q384-1/2, q385-1 (fixed) .. q385-5.
+  Review reviews/2026-12-13_claude-qa_PR384_PR385_T-0158_T-0156.md. Lessons: a PR whose CI finished before another
+  code PR landed on main → merge main in + re-run before merging. `rustfmt --edition 2024 --check <file>` is a cheap
+  format check without cargo. `gh run watch` > 600 s moves to the background → fine, wait for the notification.
 - 2026-12-13 03:00 (newest): #362 T-0139 **CHANGES REQUESTED @ 6baefa67, not merged**: realm does not import (2 flow
   descriptions > 255 chars → Keycloak exits at boot) + SSO reuse with `acr_values=loa2` → HTTP 400 (L1/L2 fail, fail-closed).
   L3 L4 L5 L7 L8 pass, L9 not run. #361 T-0138 **CHANGES REQUESTED @ 50c1e148**: `stop_pid` kills stale pids unchecked.

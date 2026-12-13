@@ -1,9 +1,10 @@
 import type { Schemas } from '@datropix/api-client';
 import { adminResources } from '@datropix/i18n/admin';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ROUTE_PERMISSIONS } from '@/app/routePermissions';
 import { allSettings, auditEvent, fields } from '@/test/adminFixtures';
+import { grantedPermissions } from '@/lib/permissions';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
 import { integerInput } from './SettingControl';
 import { historyRows } from './SettingsHistory';
@@ -11,7 +12,15 @@ import { SettingsHubPage } from './SettingsHubPage';
 import { SettingsRoutePage } from './SettingsRoutePage';
 import { SettingsSectionPage } from './SettingsSectionPage';
 import { EosRulesPage, GosiRatesPage, percentOf } from './SettingsViewPages';
-import { changesFor, errorsByKey, i18nKeyOf, weekdaysFrom } from './settingsModel';
+import {
+  changesFor,
+  errorsByKey,
+  i18nKeyOf,
+  ramadanProblems,
+  ramadanRows,
+  ramadanValue,
+  weekdaysFrom,
+} from './settingsModel';
 import { buildIndex, normalize, search } from './settingsSearch';
 import { HUB_MENU_CODES, SECTIONS, sectionBySlug, sectionOfGroup } from './settingsSections';
 
@@ -151,18 +160,83 @@ describe('section page (spec 08 §2.2)', () => {
     const { client } = api();
     const { user } = renderScreen(<SettingsSectionPage def={def('general')} />, { client, locale: 'en' });
     await user.click(await screen.findByRole('radio', { name: 'Hijri first' }));
-    expect(screen.getByText('You have unsaved changes in this group.')).toBeInTheDocument();
+    expect(screen.getByText('You have unsaved changes in this section.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Discard changes' }));
     expect(screen.getByRole('radio', { name: 'Both' })).toBeChecked();
   });
 
-  it('read-only when the caller may not change the keys: disabled controls, the needed permission named', async () => {
+  it('read-only when the caller may not change the keys: values as text, the needed permission named (u380-1)', async () => {
     const settings = allSettings().map((s) => ({ ...s, can_change: false }));
     const { client } = api({}, settings);
     renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
-    expect(await screen.findByLabelText('Grace minutes per month')).toBeDisabled();
+    const grace = await screen.findByRole('group', { name: 'Grace minutes per month' });
+    expect(within(grace).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(within(grace).getByText('0')).toBeInTheDocument();
+    const late = screen.getByRole('group', { name: 'Late deduction' });
+    expect(within(late).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(late).getByText('Do not deduct')).toBeInTheDocument();
+    // The roster notice is an attendance rule now (q377-10).
+    expect(within(screen.getByRole('group', { name: 'Notify employees when a roster is published' })).getByText('On')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.getByText('View only. Changing needs the "Manage shifts" permission.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Restore default/ })).not.toBeInTheDocument();
+  });
+
+  it('arriving from search on a read-only setting focuses its box (u380-2)', async () => {
+    window.history.replaceState(null, '', '/admin/settings/attendance?focus=payroll.late_allowance_minutes');
+    const settings = allSettings().map((s) => ({ ...s, can_change: false }));
+    const { client } = api({}, settings);
+    renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
+    const box = await screen.findByRole('group', { name: 'Grace minutes per month' });
+    await waitFor(() => expect(box).toHaveFocus());
+  });
+
+  it('the attendance rules link to special cases (q377-9)', async () => {
+    const { client } = api();
+    renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
+    expect(await screen.findByRole('link', { name: 'Special cases' })).toHaveAttribute('href', '/admin/time/special-cases');
+  });
+
+  it('a deep link to a section the caller may not read shows the denied pattern only (u380-4)', async () => {
+    const settings = allSettings().filter((s) => s.group === 'LEAVE');
+    const { client } = api({}, settings);
+    renderScreen(<SettingsSectionPage def={def('security')} />, {
+      client,
+      locale: 'en',
+      permissions: grantedPermissions(['leave.type.manage']),
+    });
+    expect(await screen.findByRole('heading', { name: "You don't have access to this page" })).toBeInTheDocument();
+    expect(screen.queryByText(/Changed by people with/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no settings of its own yet/)).not.toBeInTheDocument();
+  });
+
+  it('Ramadan dates: add, edit and delete ranges; the Hijri year is shown; saved as from/to strings (q377-12)', async () => {
+    const settings = allSettings().map((s) =>
+      s.key === 'work.ramadan_ranges' ? { ...s, value: ['2026-02-18/2026-03-19'], is_default: false } : s,
+    );
+    const { client, requests } = api({}, settings);
+    const { user } = renderScreen(<SettingsSectionPage def={def('calendar')} />, { client, locale: 'en' });
+    const group = await screen.findByRole('group', { name: 'Ramadan dates' });
+    const table = within(group).getByRole('table', { name: 'Ramadan dates per year' });
+    expect(within(table).getByRole('rowheader', { name: '1447 AH' })).toBeInTheDocument();
+
+    await user.click(within(group).getByRole('button', { name: 'Add year' }));
+    // A new row has no year until its start date is set.
+    expect(within(group).getByText('Enter the start and end date.')).toBeInTheDocument();
+    fireEvent.change(within(group).getByLabelText('Start of Ramadan —'), { target: { value: '2027-02-08' } });
+    fireEvent.change(within(group).getByLabelText('End of Ramadan 1448 AH'), { target: { value: '2027-02-01' } });
+    expect(within(group).getByText('The end date is before the start date.')).toBeInTheDocument();
+    fireEvent.change(within(group).getByLabelText('End of Ramadan 1448 AH'), { target: { value: '2027-03-09' } });
+    expect(within(group).queryByText('The end date is before the start date.')).not.toBeInTheDocument();
+
+    await user.click(within(group).getByRole('button', { name: 'Delete Ramadan dates 1447 AH' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Save 1 change' }));
+    await screen.findByText('Settings saved.');
+    expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({
+      changes: [{ key: 'work.ramadan_ranges', value: ['2027-02-08/2027-03-09'] }],
+    });
   });
 
   it('a section without keys of its own explains it and shows its lists', async () => {
@@ -206,6 +280,28 @@ describe('section page (spec 08 §2.2)', () => {
     expect(await within(drawer).findByText('48 → 40')).toBeInTheDocument();
     expect(within(drawer).queryByText(/Asia\/Dubai/)).not.toBeInTheDocument();
     expect(requests.find((r) => r.path === '/v1/audit/events')?.query.get('entity_type')).toBe('tenant_setting');
+  });
+
+  it('a failed «Show older changes» is said, the rows already shown stay (u380-6)', async () => {
+    const first = auditEvent({
+      id: 'e1',
+      action: 'tenancy.setting.update',
+      entity_type: 'tenant_setting',
+      before: fields({ 'work.weekly_hours': 48 }),
+      after: fields({ 'work.weekly_hours': 40 }),
+    });
+    const { client } = api({
+      'GET /v1/audit/events': (request) =>
+        request.query.get('cursor')
+          ? errorResponse(503, 'SERVICE_UNAVAILABLE')
+          : jsonResponse(200, { items: [first], page: { next_cursor: 'c1' } }),
+    });
+    const { user } = renderScreen(<SettingsSectionPage def={def('calendar')} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Change history' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Change history' });
+    await user.click(await within(drawer).findByRole('button', { name: 'Show older changes' }));
+    expect(await within(drawer).findByRole('alert')).toBeInTheDocument();
+    expect(within(drawer).getByText('48 → 40')).toBeInTheDocument();
   });
 
   it('the history drawer says when the audit log may not be read', async () => {
@@ -309,6 +405,17 @@ describe('settings hub (spec 08 §1)', () => {
     expect(screen.queryByText('Company setup: 2 of 3 steps done')).not.toBeInTheDocument();
   });
 
+  it('a refused «hide» names the right the server asks for (u380-7)', async () => {
+    const { client } = hubApi({ 'PATCH /v1/tenancy/settings': () => errorResponse(403, 'FORBIDDEN') });
+    const { user } = renderScreen(<SettingsHubPage />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Continue setup' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Company setup' });
+    await user.click(within(drawer).getByRole('button', { name: 'Hide checklist' }));
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
+      'Hiding it needs the "Change company settings" permission.',
+    );
+  });
+
   it('no setup bar when the checklist is denied (not owner / HR admin)', async () => {
     const { client } = hubApi({ 'GET /v1/settings/setup': () => errorResponse(403, 'FORBIDDEN') });
     renderScreen(<SettingsHubPage />, { client, locale: 'en' });
@@ -347,7 +454,13 @@ describe('settings hub (spec 08 §1)', () => {
     await user.clear(box);
     await user.type(box, 'zzzz');
     expect(await screen.findByText('Nothing found for "zzzz". Try another word.')).toBeInTheDocument();
-    expect(screen.getByText('Suggestions:')).toBeInTheDocument();
+    // The popular sections the caller may open, not the first three cards (u380-5).
+    const suggest = screen.getByText('Suggestions:').parentElement as HTMLElement;
+    expect(within(suggest).getAllByRole('link').map((a) => a.textContent)).toEqual([
+      'Work week and calendar',
+      'Payroll rules',
+      'Sign-in and security',
+    ]);
     // Keys of sections the caller cannot see are not searchable.
     await user.clear(box);
     await user.type(box, 'grace');
@@ -547,6 +660,14 @@ describe('settings model', () => {
     expect(errorsByKey([{ field: 'changes[1].value', code: 'INCONSISTENT' }, { field: 'x', code: 'Y' }], changes)).toEqual({
       b: 'INCONSISTENT',
     });
+  });
+
+  it('Ramadan rows: same hints as the server (missing, order, > 40 days, overlap)', () => {
+    const rows = ramadanRows(['2026-02-18/2026-03-19', '2027-02-08/', '2028-03-01/2028-01-01', '2029-01-01/2029-03-01', '2026-03-10/2026-03-30']);
+    expect(ramadanProblems(rows)).toEqual(['OVERLAP', 'MISSING', 'ORDER', 'TOO_LONG', 'OVERLAP']);
+    expect(ramadanValue(rows.slice(0, 1))).toEqual(['2026-02-18/2026-03-19']);
+    expect(ramadanProblems(ramadanRows(['2026-02-18/2026-03-29']))).toEqual([null]); // exactly 40 days
+    expect(ramadanRows('nonsense')).toEqual([]);
   });
 
   it('orders weekdays from the week start', () => {

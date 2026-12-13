@@ -156,11 +156,18 @@ pub async fn monthly_summary(
     employees.sort_by_key(|e| e.id);
     employees.retain(|e| after.is_none_or(|after| e.id > after));
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    // T-0156: the subjects in one batched read (same rules as subject_of_employee per employee).
+    let mut subjects = if grants.has_all() {
+        HashMap::new()
+    } else {
+        let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
+        people::directory::subjects_of(&mut tx, &ids).await?
+    };
     let mut selected = Vec::new();
     let mut more = false;
     for employee in employees {
         let covered = grants.has_all()
-            || match people::directory::subject_of_employee(&mut tx, employee.id).await? {
+            || match subjects.remove(&employee.id) {
                 Some(subject) => grants.covers(&caller.principal, &Target::Subject(subject)),
                 None => false,
             };

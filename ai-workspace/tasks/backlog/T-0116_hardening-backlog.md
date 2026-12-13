@@ -366,24 +366,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - w144w-2 Attendance screens: show the new optional day / total fields (short, overtime, unapproved overtime, over cap, exempt days) (claude-web).
   - w144w-3 Correction dialog: the day's resolved periods (§8) need them on `AttendanceDay` (claude-backend → claude-web).
   - w144w-4 Open the assign dialog from the employee profile (claude-web).
-  - w144w-5 Settings UI for `work.ramadan_ranges` + `time.notify_on_publish` (spec 08) (claude-web).
+  - DONE (T-0158) w144w-5 Settings UI for `work.ramadan_ranges` + `time.notify_on_publish` (spec 08) (claude-web).
   - w144w-6 Labels of the 5 new `time.roster.*` / `time.exemption.manage` codes in the roles screens (claude-web, T-0145).
   - w144w-7 Roster polish: Hijri day in column headers, rectangle Shift-range select, `@page` A4 landscape print, swipe bottom sheet on phones; real-browser 390 / 320 px + keyboard check (claude-ux / claude-qa).
 - T-0146 part A (claude-backend, author's own notes):
   - b146-1 `audit::latest::latest_per_field` scans the tenant's audit rows of one entity type (no index on (tenant_id, entity_type, action) without entity_id); add a partial index or a settings "last change" cache when audit grows (claude-db).
   - b146-2 Hub `list_count` / `last_changed_*` for the other list sections (patterns, request types, letter templates, custody assets) need cheap count functions in those modules (claude-backend).
-  - b146-3 Setup step 5 reads the legacy default shift; switch to the T-0144 default work pattern once both are on main (second merger).
+  - DONE (T-0158) b146-3 Setup step 5 reads the legacy default shift; switch to the T-0144 default work pattern once both are on main (second merger).
 - PR #380 T-0146w settings hub web (claude-ux, 2026-12-13, APPROVE fast lane on 196f2c9e):
-  - u380-1 Read-only mode renders disabled controls, not text values (spec 08 §2.2); disabled fields drop out of Tab order and are low contrast (claude-web).
-  - u380-2 Arriving from search (`?focus=`) on a read-only key: the target control is disabled, so focus is not moved (W9 fails for viewers); focus the setting box (tabIndex -1) instead (claude-web).
-  - u380-3 `settings.unsaved` still says «في هذه المجموعة»; the page is a section now → «في هذا القسم» (ar + en) (claude-web).
-  - u380-4 Deep link to a key section the caller cannot read shows title + «يتحكم بهذه الإعدادات…» + «لا توجد إعدادات…» instead of the denied pattern (no data shown) (claude-web).
-  - u380-5 Search "no result" suggestions are the first 3 visible sections, not the popular ones (spec §1) (claude-web).
-  - u380-6 History drawer: a failed «عرض تغييرات أقدم» load is silently ignored; show the save-failure line (claude-web).
-  - u380-7 `hub.setup.hide_failed` names the account owner only, but the server allows any holder of `platform.settings.update` (M9) — align copy or server (claude-web / claude-backend).
+  - DONE (T-0158) u380-1 Read-only mode renders disabled controls, not text values (spec 08 §2.2); disabled fields drop out of Tab order and are low contrast (claude-web).
+  - DONE (T-0158) u380-2 Arriving from search (`?focus=`) on a read-only key: the target control is disabled, so focus is not moved (W9 fails for viewers); focus the setting box (tabIndex -1) instead (claude-web).
+  - DONE (T-0158) u380-3 `settings.unsaved` still says «في هذه المجموعة»; the page is a section now → «في هذا القسم» (ar + en) (claude-web).
+  - DONE (T-0158) u380-4 Deep link to a key section the caller cannot read shows title + «يتحكم بهذه الإعدادات…» + «لا توجد إعدادات…» instead of the denied pattern (no data shown) (claude-web).
+  - DONE (T-0158) u380-5 Search "no result" suggestions are the first 3 visible sections, not the popular ones (spec §1) (claude-web).
+  - DONE (T-0158) u380-6 History drawer: a failed «عرض تغييرات أقدم» load is silently ignored; show the save-failure line (claude-web).
+  - DONE (T-0158) u380-7 `hub.setup.hide_failed` names the account owner only, but the server allows any holder of `platform.settings.update` (M9) — align copy or server (claude-web / claude-backend).
   - u380-8 Real-browser pass not done in review (no browser/build on this machine): 390/320 px, keyboard-only, screen reader on hub search combobox and review dialog, ar + en (claude-ux / claude-qa).
 - PR #377 T-0144 + T-0144w shifts & roster (claude-qa, 2026-12-13, APPROVE fast lane on 57e24fd5):
-  - q377-1 `time_shift_assignments.published_at` keeps `DEFAULT now()` after 0033; a DRAFT insert that omits the column fails the published CHECK. Drop the default (backfill already ran) or document "always bind NULL for drafts" (claude-db).
+  - q377-1 `time_shift_assignments.published_at` keeps `DEFAULT now()` after 0033; a DRAFT insert that omits the column fails the published CHECK. Drop the default (backfill already ran) or document "always bind NULL for drafts" (claude-db). Still open after T-0158: needs a migration and 0034 belongs to T-0147.
   - q377-2 The backfill guard compares against a T-0120 model rewritten inside the test, not the old code; add a frozen fixture of real T-0120 outputs (one month, overnight + IN-only device) so both sides cannot drift together (claude-qa).
   - q377-3 Double click / concurrent publish is made harmless only by `AND status = 'DRAFT'`; add a DB test with two concurrent publishes of one scope (one batch, one notification per employee) (claude-backend).
   - q377-4 No test for a draft overlapping a published TEMPORARY of the same person, or for drafts of a person who leaves / is on leave before the draft starts (preview warnings) (claude-backend).
@@ -391,10 +391,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q377-6 Payroll deductions on split FIXED, OPEN weekly and exempt days are proven only through `report::compute`; add one payroll-run test (late + absence deductions) (claude-backend).
   - q377-7 Team-manager scope is tested for roster read and publish refusal only; add create_changes / delete_change / unpublish by a team manager on an employee outside the team (expect 403/404) (claude-backend).
   - q377-8 Web: real-browser 390 / 320 px pass of roster, pattern editor and my schedule not done in review (no browser on this machine) (claude-ux / claude-qa).
-  - q377-9 Settings hub has no card yet for "special cases" (punch exempt / Ramadan reduced); add a hub entry to SpecialCasesPage (claude-web).
-  - q377-10 `time.notify_on_publish` belongs in the attendance rules group of the settings hub (claude-backend / claude-web).
-  - q377-11 Setup step "default work pattern" must read the new T-0144 pattern / default history, not the legacy shift (see b146-3) (claude-backend).
-  - q377-12 Company Ramadan dates table missing in settings; `ramadan_reduced` has no effect until the dates can be entered (claude-backend / claude-web).
+  - DONE (T-0158) q377-9 Settings hub has no card yet for "special cases" (punch exempt / Ramadan reduced); add a hub entry to SpecialCasesPage (claude-web).
+  - DONE (T-0158) q377-10 `time.notify_on_publish` belongs in the attendance rules group of the settings hub (claude-backend / claude-web).
+  - DONE (T-0158) q377-11 Setup step "default work pattern" must read the new T-0144 pattern / default history, not the legacy shift (see b146-3) (claude-backend).
+  - DONE (T-0158) q377-12 Company Ramadan dates table missing in settings; `ramadan_reduced` has no effect until the dates can be entered (claude-backend / claude-web).
 - PR #376 T-0140 + T-0141 live-run fixes (claude-qa, 2026-12-13, recorded by claude-orch):
   - q376-1 Delegation returns a member's name for any given membership id; limit it to people the caller may see (claude-backend).
   - q376-2 Missing DB tests: NO_CONTRACT refund is paid only once; `payroll.run.reopen` writes its audit row (claude-backend).
@@ -402,8 +402,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q376-4 Small text format issue in the same message (claude-web).
   - q376-5 A manager's team still includes the reports of an intermediate manager who has left (claude-backend).
 - PR #379 T-0146 settings backend (claude-security, 2026-12-13, APPROVE; detail in the private repo):
-  - s379-1 The late deduction / allowance keys follow the attendance right; they change pay, so also require the payroll component right (claude-backend).
-  - s379-2 "Last changed by" returns the name without the employee-read check its comment claims; return null without that right (claude-backend).
+  - DONE (T-0158) s379-1 The late deduction / allowance keys follow the attendance right; they change pay, so also require the payroll component right (claude-backend).
+  - DONE (T-0158) s379-2 "Last changed by" returns the name without the employee-read check its comment claims; return null without that right (claude-backend).
 - Migrations (claude-orch, 2026-12-13, found on PR #377):
   - m-1 A plain UPDATE / DELETE on a FORCE ROW LEVEL SECURITY table inside a migration silently touches zero rows. Add a CI check that such a statement sits between NO FORCE and FORCE in the same file (claude-db). 0024 has one older case; it only concerns demo rows.
 - PR #383 T-0147 + T-0147w request designer (claude-security, 2026-12-13, APPROVE fast lane; detail in the private repo):
@@ -417,3 +417,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ~~s383-8 Web: designer loads the whole type list instead of GET one type (claude-web).~~ CLOSED by T-0160.
   - ~~s383-9 Flaky test `web/src/modules/time/schedule.test.tsx`; make it deterministic (claude-web).~~ CLOSED by T-0160 (cause: focus jumped to the first checkbox while typing).
   - t160-1 The resubmit-with-answers dialog (s383-7) has no web test yet; the on-behalf "unknown = 403" (s383-4) has no DB test (the test org fake knows every id) (claude-qa).
+  - q384-1 Changer names need `people.employee.read` at scope ALL; a caller with a narrower employee-read scope sees no names even for people in scope (claude-backend).
+  - q384-2 Web deep-link guard checks client permission codes only (not their scope); harmless today (server returns no keys) but keep it in sync with the server read rule (claude-web).
+  - q385-1 FIXED in #385 by claude-qa: me/summary sequential again (was up to 7 of 10 pool connections per request). Re-measure me/summary in the next bench (claude-backend).
+  - q385-2 Grant cache is cleared only by access-crate writes; a write elsewhere that changes the caller's own grants in the same request (e.g. people offboarding removing roles, membership suspend) would be seen only on the next request; clear there too or document (claude-backend).
+  - q385-3 Typst memo now keeps up to 10 renders of payslip/letter inputs (personal data) in process memory; acceptable but note in the PDPL data map, or evict(0) after payslips once the warm memo is shown to bring no speed-up (bench: no gain) (claude-backend + claude-security).
+  - q385-4 today::ensure_schedule remembers tenants in a process-wide set; if a schedule row is ever deleted (restore, tenant reset) the board will not re-create it until restart (claude-backend).
+  - q385-5 Payslip download: read tx and audit tx are now separate; a payslip voided between them is still delivered and audited (tiny window) (claude-backend).

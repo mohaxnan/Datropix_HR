@@ -431,6 +431,8 @@ async fn write_grants(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("bump role version"))?;
+    // T-0156: a later check in this request reads the new grants.
+    crate::request_cache::clear();
     Ok(())
 }
 
