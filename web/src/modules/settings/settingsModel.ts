@@ -78,6 +78,55 @@ export function errorsByKey(
   return out;
 }
 
+// --- Ramadan dates (`work.ramadan_ranges`: `YYYY-MM-DD/YYYY-MM-DD` strings, T-0144 B7) ----------
+
+export const RAMADAN_KEY = 'work.ramadan_ranges';
+/** Server limits (tenancy `check_ramadan_ranges`); the client only hints, the server decides. */
+export const RAMADAN_MAX_COUNT = 20;
+export const RAMADAN_MAX_DAYS = 40;
+
+export interface RamadanRow {
+  readonly from: string;
+  readonly to: string;
+}
+
+export type RamadanProblem = 'MISSING' | 'ORDER' | 'TOO_LONG' | 'OVERLAP';
+
+const CIVIL = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The stored list → editable rows (a malformed entry keeps what it has, so nothing is lost silently). */
+export function ramadanRows(value: unknown): RamadanRow[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((entry) => {
+    const [from = '', to = ''] = typeof entry === 'string' ? entry.split('/') : [];
+    return { from, to };
+  });
+}
+
+/** Rows → the stored list. */
+export function ramadanValue(rows: readonly RamadanRow[]): string[] {
+  return rows.map((row) => `${row.from}/${row.to}`);
+}
+
+/** Days from `from` to `to`, both counted (UTC dates, no time zone shift). */
+function inclusiveDays(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+}
+
+/** Client hint per row (same rules as the server): missing date, end before start, too long, overlap. */
+export function ramadanProblems(rows: readonly RamadanRow[]): Array<RamadanProblem | null> {
+  return rows.map((row, index) => {
+    if (!CIVIL.test(row.from) || !CIVIL.test(row.to)) return 'MISSING';
+    if (row.to < row.from) return 'ORDER';
+    if (inclusiveDays(row.from, row.to) > RAMADAN_MAX_DAYS) return 'TOO_LONG';
+    const overlaps = rows.some(
+      (other, j) =>
+        j !== index && CIVIL.test(other.from) && CIVIL.test(other.to) && other.from <= row.to && row.from <= other.to,
+    );
+    return overlaps ? 'OVERLAP' : null;
+  });
+}
+
 /** ISO weekdays (1 = Monday … 7 = Sunday) starting from `weekStart`. */
 export function weekdaysFrom(weekStart: number): number[] {
   const start = weekStart >= 1 && weekStart <= 7 ? weekStart : 7;

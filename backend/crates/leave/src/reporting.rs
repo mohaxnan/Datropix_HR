@@ -9,7 +9,7 @@ use kernel::AppError;
 use people::directory::EmployeeFacts;
 use uuid::Uuid;
 
-use crate::balances::{LeaveBalance, balance_of};
+use crate::balances::{LeaveBalance, balances_of};
 use crate::law::BalanceRule;
 use crate::types::current_versions;
 use crate::{ensure_setup, query_failed};
@@ -35,14 +35,8 @@ pub async fn balances(
         .into_iter()
         .filter(|t| t.balance_rule != BalanceRule::None)
         .collect();
-    let mut out = HashMap::new();
-    for employee in employees {
-        let mut items = Vec::with_capacity(types.len());
-        for leave_type in &types {
-            items.push(balance_of(tx, employee, leave_type, as_of).await?);
-        }
-        out.insert(employee.id, items);
-    }
+    // T-0156: one batched read instead of balance_of per employee × type (same rules).
+    let out = balances_of(tx, employees, &types, as_of).await?;
     let labels = types
         .into_iter()
         .map(|t| BalanceType {

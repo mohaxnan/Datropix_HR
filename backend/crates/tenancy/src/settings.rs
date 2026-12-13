@@ -350,7 +350,8 @@ pub const SETTINGS: [SettingDef; 26] = [
     },
     SettingDef {
         key: NOTIFY_ON_PUBLISH,
-        group: SettingGroup::WorkDays,
+        // Attendance rules (card T-0158, q377-10): changed with the shift manager's right.
+        group: SettingGroup::Attendance,
         value_type: ValueType::Boolean,
         default: || json!(true),
         check: |v| {
@@ -576,6 +577,10 @@ pub const ATTENDANCE_SETTINGS_CHANGE: Permission = Permission::new("time.shift.m
 /// Disciplinary-procedure keys: the violation-table manager.
 pub const DISCIPLINE_SETTINGS_CHANGE: Permission = Permission::new("discipline.rule.manage");
 
+/// Attendance-rule keys that change pay (late deduction): a module right changes them only with
+/// [`PAYROLL_SETTINGS_CHANGE`] as well (card T-0158, s379-1).
+pub const PAY_AFFECTING_KEYS: [&str; 2] = [LATE_DEDUCTION, LATE_ALLOWANCE_MINUTES];
+
 /// The module permission that also changes the keys of `group` (no new codes, spec 08 D2). Groups
 /// without one are changed with `platform.settings.update` only — SECURITY among them.
 pub fn change_permission(group: SettingGroup) -> Permission {
@@ -652,6 +657,14 @@ impl SettingRights {
     /// The keys of `group` may be changed. Company profile keys never (own endpoint).
     pub fn can_change(&self, group: SettingGroup) -> bool {
         group != SettingGroup::Company && (self.settings_update || self.module(group))
+    }
+
+    /// `key` may be changed: the right of its group, and for a key that changes pay
+    /// ([`PAY_AFFECTING_KEYS`]) also the payroll-component right unless the caller holds
+    /// `platform.settings.update` (card T-0158, s379-1).
+    pub fn can_change_key(&self, def: &SettingDef) -> bool {
+        self.can_change(def.group)
+            && (self.settings_update || self.payroll || !PAY_AFFECTING_KEYS.contains(&def.key))
     }
 
     /// The keys of `group` may be read: `platform.settings.read`, or a change right on the group.
@@ -733,7 +746,7 @@ pub async fn list_visible_settings(
         .into_iter()
         .filter(|view| rights.can_read(view.group))
         .map(|mut view| {
-            view.can_change = rights.can_change(view.group);
+            view.can_change = definition(&view.key).is_some_and(|def| rights.can_change_key(def));
             if let Some((at, by)) = latest.get(&view.key) {
                 view.changed_at = Some(*at);
                 view.changed_by.clone_from(by);
@@ -938,13 +951,13 @@ fn views(stored: &Stored) -> Vec<SettingView> {
         .collect()
 }
 
-/// Every (known, deduplicated) key must be in a group the caller may change.
+/// Every (known, deduplicated) key must be one the caller may change ([`SettingRights::can_change_key`]).
 fn check_rights(rights: &SettingRights, changes: &[SettingChange]) -> Result<(), AppError> {
     let problems: Vec<_> = changes
         .iter()
         .enumerate()
         .filter(|(_, change)| {
-            definition(&change.key).is_some_and(|def| !rights.can_change(def.group))
+            definition(&change.key).is_some_and(|def| !rights.can_change_key(def))
         })
         .map(|(index, _)| field_error(format!("changes[{index}].key"), "NOT_ALLOWED"))
         .collect();
@@ -1498,6 +1511,73 @@ mod tests {
             assert!(!rights.can_change(G::Security));
         }
         assert!(!SettingRights::default().reads_any());
+    }
+
+    #[test]
+    fn pay_affecting_attendance_keys_also_need_the_payroll_right() {
+        let def = |key: &str| *definition(key).unwrap();
+        let shift_manager = SettingRights {
+            attendance: true,
+            ..SettingRights::default()
+        };
+        // The shift manager changes the attendance group, but not the keys that change pay.
+        assert!(shift_manager.can_change(SettingGroup::Attendance));
+        for key in PAY_AFFECTING_KEYS {
+            assert_eq!(def(key).group, SettingGroup::Attendance, "{key}");
+            assert!(!shift_manager.can_change_key(&def(key)), "{key}");
+        }
+        assert!(shift_manager.can_change_key(&def(NOTIFY_ON_PUBLISH)));
+        let error = check_rights(
+            &shift_manager,
+            &[
+                SettingChange {
+                    key: NOTIFY_ON_PUBLISH.into(),
+                    value: Some(json!(false)),
+                },
+                SettingChange {
+                    key: LATE_DEDUCTION.into(),
+                    value: Some(json!("MINUTE_RATE")),
+                },
+            ],
+        )
+        .unwrap_err();
+        let fields: Vec<String> = error.details.into_iter().map(|d| d.field).collect();
+        assert_eq!(fields, ["changes[1].key"]);
+
+        // With the payroll-component right as well, or as settings admin: allowed.
+        for rights in [
+            SettingRights {
+                attendance: true,
+                payroll: true,
+                ..SettingRights::default()
+            },
+            SettingRights {
+                settings_update: true,
+                ..SettingRights::default()
+            },
+        ] {
+            for key in PAY_AFFECTING_KEYS {
+                assert!(rights.can_change_key(&def(key)), "{key}");
+            }
+        }
+        // The payroll right alone never opens the attendance group.
+        let payroll = SettingRights {
+            payroll: true,
+            ..SettingRights::default()
+        };
+        assert!(!payroll.can_change_key(&def(LATE_DEDUCTION)));
+    }
+
+    #[test]
+    fn roster_notification_is_an_attendance_rule() {
+        assert_eq!(
+            definition(NOTIFY_ON_PUBLISH).unwrap().group,
+            SettingGroup::Attendance
+        );
+        assert_eq!(
+            definition(RAMADAN_RANGES).unwrap().group,
+            SettingGroup::WorkDays
+        );
     }
 
     #[test]

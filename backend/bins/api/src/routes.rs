@@ -449,6 +449,9 @@ pub fn finish_full(
         keyring,
     };
     router
+        // Innermost (T-0156): every handler runs with its own, empty grant cache that ends with
+        // the request (access::request_cache: never shared between requests, users or tenants).
+        .route_layer(axum::middleware::from_fn(request_grant_cache))
         // Inner: runs after the documented-route guard, with the matched route known.
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -461,6 +464,14 @@ pub fn finish_full(
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)
         .with_state(state)
+}
+
+/// Runs the request with a fresh per-request grant cache ([`access::request_cache`]).
+async fn request_grant_cache(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    access::request_cache::scope(next.run(request)).await
 }
 
 /// The (method, path template) pairs listed in the OpenAPI document.

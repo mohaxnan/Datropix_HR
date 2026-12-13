@@ -139,7 +139,7 @@
     "reset_default": "Restore default",
     "save": "Save changes",
     "discard": "Discard changes",
-    "unsaved": "You have unsaved changes in this group.",
+    "unsaved": "You have unsaved changes in this section.",
     "readonly": "You can view settings only. The account owner can change them.",
     "saved": "Settings saved.",
     "security_confirm": {
@@ -235,6 +235,37 @@
       "setup_checklist_hidden": {
         "label": "Hide the setup checklist",
         "desc": "Hides the company setup bar on the settings page."
+      },
+      "time_notify_on_publish": {
+        "label": "Notify employees when a roster is published",
+        "desc": "Employees get a notification when a roster that concerns them is published."
+      },
+      "work_ramadan_ranges": {
+        "label": "Ramadan dates",
+        "desc": "Used for the Ramadan times of work patterns, for employees with reduced hours only."
+      }
+    },
+    "ramadan": {
+      "caption": "Ramadan dates per year",
+      "year": "Hijri year",
+      "from": "From",
+      "to": "To",
+      "actions": "Actions",
+      "hijri_year": "{{year}} AH",
+      "unknown_year": "—",
+      "add": "Add year",
+      "remove": "Delete",
+      "remove_label": "Delete Ramadan dates {{year}}",
+      "from_label": "Start of Ramadan {{year}}",
+      "to_label": "End of Ramadan {{year}}",
+      "empty": "No Ramadan dates yet. Ramadan times do not apply until you add them.",
+      "max": "At most {{max}} years.",
+      "range": "{{year}}: {{from}} – {{to}}",
+      "problem": {
+        "MISSING": "Enter the start and end date.",
+        "ORDER": "The end date is before the start date.",
+        "TOO_LONG": "The range is longer than 40 days.",
+        "OVERLAP": "This range overlaps another year."
       }
     },
     "value": {
@@ -478,9 +509,9 @@
       "ORG": "Departments and units, and who heads each one.",
       "POSITIONS": "The job titles employees are hired on.",
       "GENERAL": "Time zone, currency, language and how dates show.",
-      "CALENDAR": "Week start, rest days, working hours and public holidays.",
+      "CALENDAR": "Week start, rest days, working hours, Ramadan dates and public holidays.",
       "PATTERNS": "Shifts, working hours and who works which shift.",
-      "ATTENDANCE": "How lateness is treated and the grace minutes.",
+      "ATTENDANCE": "How lateness is treated, grace minutes, roster publish notices and special cases.",
       "LEAVE": "Leave types, annual carry-over and public holidays.",
       "PAYROLL": "Payroll rules, with links to GOSI rates and end of service.",
       "PAY_COMPONENTS": "GOSI contribution rates by regime and date.",
@@ -498,7 +529,7 @@
     "link": {
       "legal_entities": "Legal entities",
       "holidays": "Public holidays",
-      "shifts": "Shifts and special cases",
+      "shifts": "Shifts",
       "shift_assignments": "Shift assignments",
       "leave_types": "Leave types",
       "gosi_rates": "GOSI rates",
@@ -507,7 +538,8 @@
       "violation_types": "Violations table",
       "role_lookup": "Who can do what?",
       "role_compare": "Compare two roles",
-      "alert_schedule": "Alert days and alert types"
+      "alert_schedule": "Alert days and alert types",
+      "special_cases": "Special cases"
     },
     "syn": {
       "COMPANY": "company profile, logo, commercial registration, unified number, establishment, الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة",
@@ -531,7 +563,7 @@
       "AUDIT": "audit, log, history, who changed, السجل، التدقيق، من غير",
       "legal_entities": "entities, branches, commercial registration, الكيانات، الفروع، السجلات",
       "holidays": "public holidays, eid, national day, العطل الرسمية، الأعياد، اليوم الوطني، يوم التأسيس",
-      "shifts": "special cases, ramadan hours, حالات خاصة، دوام رمضان",
+      "shifts": "shifts, الورديات، الشفتات",
       "shift_assignments": "assign shift, roster, توزيع الدوام، جدول الدوام",
       "leave_types": "sick leave, maternity, hajj, annual, الإجازة المرضية، الأمومة، الحج، الإجازة السنوية",
       "gosi_rates": "gosi, social insurance, التأمينات الاجتماعية",
@@ -540,7 +572,8 @@
       "violation_types": "violation types, penalty table, لائحة الجزاءات، جدول المخالفات، أنواع المخالفات",
       "role_lookup": "who can, permission lookup, من يستطيع",
       "role_compare": "compare roles, مقارنة الأدوار",
-      "alert_schedule": "expiry alerts, iqama, contract end, انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه"
+      "alert_schedule": "expiry alerts, iqama, contract end, انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه",
+      "special_cases": "special cases, punch exempt, ramadan reduced hours, حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",
@@ -564,7 +597,9 @@
       "general_default_language": "language, arabic, english, اللغة، العربية، الإنجليزية",
       "display_calendar": "hijri, gregorian, calendar, الهجري، الميلادي، التقويم",
       "display_digits": "digits, numbers, الأرقام",
-      "setup_checklist_hidden": "setup checklist, قائمة الإعداد"
+      "setup_checklist_hidden": "setup checklist, قائمة الإعداد",
+      "time_notify_on_publish": "publish notification, roster, إشعار النشر، نشر الجدول، جدول الدوام",
+      "work_ramadan_ranges": "ramadan, ramadan dates, رمضان، دوام رمضان، تواريخ رمضان"
     },
     "perm": {
       "platform_company_update": "Change company profile",
@@ -593,7 +628,9 @@
       "today": "the Today board",
       "statement_window": "the statement window of new violations only",
       "timezone": "every time and alert in the company",
-      "display": "how dates and numbers show for everyone"
+      "display": "how dates and numbers show for everyone",
+      "roster_notify": "employee notifications when a roster is published",
+      "ramadan": "Ramadan times of work patterns · late minutes in Ramadan"
     },
     "setup": {
       "title": "Company setup",
@@ -601,7 +638,7 @@
       "continue": "Continue setup",
       "hide": "Hide checklist",
       "hidden": "The checklist is hidden. It stays available here in Settings.",
-      "hide_failed": "The checklist could not be hidden. Only the account owner can hide it.",
+      "hide_failed": "The checklist could not be hidden. Hiding it needs the \"Change company settings\" permission.",
       "intro": "Each step is ticked from your company's data, not by hand.",
       "done": "Done",
       "todo": "Not done yet",

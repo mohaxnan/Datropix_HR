@@ -81,6 +81,9 @@ export function allSettings(): Schemas['SettingView'][] {
     setting('alerts.approval_pending_days', 'ALERTS', 'INTEGER', 3),
     setting('alerts.disabled_kinds', 'ALERTS', 'STRING_LIST', []),
     setting('discipline.statement_window_days', 'DISCIPLINE', 'INTEGER', 5),
+    // T-0144 keys (T-0158: notify moved to ATTENDANCE).
+    setting('work.ramadan_ranges', 'WORK_DAYS', 'STRING_LIST', []),
+    setting('time.notify_on_publish', 'ATTENDANCE', 'BOOLEAN', true),
     setting('setup.checklist_hidden', 'SETUP', 'BOOLEAN', false),
   ];
 }

@@ -503,15 +503,17 @@ pub async fn setup(
         SettingsSection::Org,
         units.map(|list| !list.items.is_empty()),
     );
-    let shifts = if visible.contains(&SettingsSection::Patterns) {
-        optional(attendance::shifts::list(&module.attendance(), caller).await)?
+    // The T-0144 work patterns (T-0158, q377-11 / b146-3): done when an active pattern is the
+    // company default.
+    let patterns = if visible.contains(&SettingsSection::Patterns) {
+        optional(attendance::patterns::list(&module.attendance(), caller, false).await)?
     } else {
         None
     };
     push(
         SetupStep::DefaultPattern,
         SettingsSection::Patterns,
-        shifts.map(|list| list.items.iter().any(|s| s.is_default && s.active)),
+        patterns.map(|list| list.items.iter().any(|p| p.is_default && p.active)),
     );
     push(
         SetupStep::LeaveTypes,
@@ -568,17 +570,23 @@ pub async fn settings(
             .filter_map(|v| v.changed_by.as_ref().map(|by| by.membership_id)),
     )
     .await?;
+    apply_names(&mut views, &names);
+    Ok(views)
+}
+
+/// Fills the changer's names from `names`; a membership missing there keeps null names.
+fn apply_names(views: &mut [SettingView], names: &BTreeMap<Uuid, (String, String)>) {
     for by in views.iter_mut().filter_map(|v| v.changed_by.as_mut()) {
         if let Some((ar, en)) = names.get(&by.membership_id) {
             by.display_name_ar = Some(ar.clone());
             by.display_name_en = Some(en.clone());
         }
     }
-    Ok(views)
 }
 
 /// membership → (Arabic, English) full name of its employee. Users without an employee are missing.
-/// Only the name of the person who made a change the caller may already see is shown.
+/// Names are an employee read: without `people.employee.read` for the whole company nothing is
+/// returned and every name stays null (card T-0158, s379-2).
 async fn changer_names(
     database: &Database,
     caller: &Caller<'_>,
@@ -590,6 +598,10 @@ async fn changer_names(
         return Ok(names);
     }
     let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
+    if !holds(&mut tx, caller, people::EMPLOYEE_READ).await? {
+        tx.commit().await?;
+        return Ok(names);
+    }
     let mut employee_of = HashMap::new();
     for membership in memberships {
         if let Some(employee) =
@@ -625,6 +637,36 @@ mod tests {
             .find(|d| d.section == section)
             .unwrap();
         decide(def, read, change, &rights)
+    }
+
+    #[test]
+    fn changer_names_stay_null_when_not_given() {
+        let membership = Uuid::from_u128(7);
+        let def = tenancy::settings::SETTINGS[0];
+        let view = || SettingView {
+            key: def.key.to_owned(),
+            group: def.group,
+            value_type: def.value_type,
+            value: def.default_value(),
+            default_value: def.default_value(),
+            is_default: true,
+            can_change: false,
+            changed_at: None,
+            changed_by: Some(SettingChanger {
+                membership_id: membership,
+                display_name_ar: None,
+                display_name_en: None,
+            }),
+        };
+        // No names (the caller lacks people.employee.read): null, not the name.
+        let mut views = vec![view()];
+        apply_names(&mut views, &BTreeMap::new());
+        let by = views[0].changed_by.as_ref().unwrap();
+        assert!(by.display_name_ar.is_none() && by.display_name_en.is_none());
+        let names = BTreeMap::from([(membership, ("أ".to_owned(), "A".to_owned()))]);
+        apply_names(&mut views, &names);
+        let by = views[0].changed_by.as_ref().unwrap();
+        assert_eq!(by.display_name_en.as_deref(), Some("A"));
     }
 
     #[test]

@@ -325,6 +325,44 @@ pub async fn render(
     language: PayslipLanguage,
     today: NaiveDate,
 ) -> Result<PayslipPdf, AppError> {
+    let prepared = prepare(tx, payslip, run, language, today).await?;
+    prepared.render().await
+}
+
+/// Everything the PDF shows, read from the database: render it with [`Prepared::render`] after
+/// the transaction is closed (T-0156: the connection is not held during the Typst compile).
+pub struct Prepared {
+    inputs: serde_json::Value,
+    file_name: String,
+}
+
+impl Prepared {
+    /// The Typst compile on a blocking thread; no database access.
+    pub async fn render(self) -> Result<PayslipPdf, AppError> {
+        let inputs = self.inputs;
+        let bytes = tokio::task::spawn_blocking(move || documents::render_pdf(LAYOUT, &inputs))
+            .await
+            .map_err(|_| AppError::internal())?
+            .map_err(|error| {
+                // The kind only: never the inputs (personal data).
+                tracing::error!(error = %error, "payslip render failed");
+                AppError::internal()
+            })?;
+        Ok(PayslipPdf {
+            file_name: self.file_name,
+            bytes,
+        })
+    }
+}
+
+/// The database part of [`render`]: the layout inputs of `payslip` of `run`.
+pub async fn prepare(
+    tx: &mut TenantTx,
+    payslip: &Payslip,
+    run: &PayrollRun,
+    language: PayslipLanguage,
+    today: NaiveDate,
+) -> Result<Prepared, AppError> {
     let facts = people::letters::letter_facts(tx, payslip.employee_id, run.period_end.as_naive())
         .await?
         .ok_or_else(AppError::internal)?;
@@ -345,18 +383,9 @@ pub async fn render(
         job_title_en: facts.job_title_en,
         component_names: component_names(tx, payslip.employee_id).await?,
     };
-    let inputs = layout_inputs(payslip, run, &header, language, today);
-    let bytes = tokio::task::spawn_blocking(move || documents::render_pdf(LAYOUT, &inputs))
-        .await
-        .map_err(|_| AppError::internal())?
-        .map_err(|error| {
-            // The kind only: never the inputs (personal data).
-            tracing::error!(error = %error, "payslip render failed");
-            AppError::internal()
-        })?;
-    Ok(PayslipPdf {
+    Ok(Prepared {
+        inputs: layout_inputs(payslip, run, &header, language, today),
         file_name: format!("payslip-{}-{}.pdf", run.month, reference(payslip.id)),
-        bytes,
     })
 }
 

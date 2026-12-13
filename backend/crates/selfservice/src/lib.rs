@@ -199,19 +199,77 @@ pub async fn summary(module: &SelfService, caller: &Caller<'_>) -> Result<MySumm
         });
     };
 
+    // T-0156: the sections are independent reads, each through its module's own service and
+    // transaction (unchanged). They run ONE AFTER THE OTHER on purpose (claude-qa review of #385):
+    // running them concurrently took up to 7 pool connections per request (pool 10), which two
+    // employees opening the home page together could exhaust, for ~4 ms gain. The caller's grants
+    // are read once per request (per-request cache, access crate), so the sections do not read
+    // them again. Errors: a 403/404 section is null and any other error fails the summary.
+    let attendance_module = module.attendance();
+    let approvals = approvals::Approvals::new(
+        module.database.clone(),
+        Arc::new(people::directory::PeopleDirectory),
+        module.clock.clone(),
+    );
+    let custody = Custody::new(module.database.clone(), module.clock.clone());
+    let discipline = Discipline::new(module.database.clone(), module.clock.clone());
+    let payroll_module = module.payroll();
+    let letters_module = Letters::new(module.database.clone(), module.clock.clone());
+    let (count_page, one_page, letters_page) =
+        (page(COUNT_LIMIT)?, page(1)?, page(RECENT_LETTERS)?);
     let leave_balances = optional(leave::balances::get(&leave, caller, employee, None).await)?;
-
     let punches = optional(
         attendance::punches::list(
-            &module.attendance(),
+            &attendance_module,
             caller,
             employee,
             as_of,
             as_of,
-            &page(COUNT_LIMIT)?,
+            &count_page,
         )
         .await,
     )?;
+    let mine = optional(approvals::requests::list_mine(&approvals, caller, &count_page).await)?;
+    let open_custody = optional(
+        custody::assignments::list(
+            &custody,
+            caller,
+            AssignmentFilter {
+                employee_id: Some(employee),
+                asset_id: None,
+                status: Some(AssignmentStatus::Open),
+            },
+            &count_page,
+        )
+        .await,
+    )?;
+    let open_violations = optional(
+        discipline::violations::list_own(
+            &discipline,
+            caller,
+            Some(ViolationStatus::PendingApproval),
+            &count_page,
+        )
+        .await,
+    )?
+    .map(|p| count(p.items.len()));
+    let latest_payslip =
+        optional(payroll::payslips::list_own(&payroll_module, caller, &one_page).await)?
+            .and_then(|p| p.items.into_iter().next());
+    let recent_letters = optional(
+        letters::letters::list(
+            &letters_module,
+            caller,
+            LetterFilter {
+                employee_id: Some(employee),
+                status: None,
+            },
+            &letters_page,
+        )
+        .await,
+    )?
+    .map(|p| p.items);
+
     let attendance_today = punches.map(|punches| {
         let first_in = punches
             .items
@@ -232,13 +290,6 @@ pub async fn summary(module: &SelfService, caller: &Caller<'_>) -> Result<MySumm
         }
     });
 
-    let approvals = approvals::Approvals::new(
-        module.database.clone(),
-        Arc::new(people::directory::PeopleDirectory),
-        module.clock.clone(),
-    );
-    let mine =
-        optional(approvals::requests::list_mine(&approvals, caller, &page(COUNT_LIMIT)?).await)?;
     let pending_requests = mine.map(|mine| {
         count(
             mine.items
@@ -254,55 +305,10 @@ pub async fn summary(module: &SelfService, caller: &Caller<'_>) -> Result<MySumm
         )
     });
 
-    let custody = Custody::new(module.database.clone(), module.clock.clone());
-    let open_custody = optional(
-        custody::assignments::list(
-            &custody,
-            caller,
-            AssignmentFilter {
-                employee_id: Some(employee),
-                asset_id: None,
-                status: Some(AssignmentStatus::Open),
-            },
-            &page(COUNT_LIMIT)?,
-        )
-        .await,
-    )?;
     let custody_open = open_custody.as_ref().map(|p| count(p.items.len()));
     let custody_unacknowledged = open_custody
         .as_ref()
         .map(|p| count(p.items.iter().filter(|a| !a.acknowledged).count()));
-
-    let discipline = Discipline::new(module.database.clone(), module.clock.clone());
-    let open_violations = optional(
-        discipline::violations::list_own(
-            &discipline,
-            caller,
-            Some(ViolationStatus::PendingApproval),
-            &page(COUNT_LIMIT)?,
-        )
-        .await,
-    )?
-    .map(|p| count(p.items.len()));
-
-    let latest_payslip =
-        optional(payroll::payslips::list_own(&module.payroll(), caller, &page(1)?).await)?
-            .and_then(|p| p.items.into_iter().next());
-
-    let letters_module = Letters::new(module.database.clone(), module.clock.clone());
-    let recent_letters = optional(
-        letters::letters::list(
-            &letters_module,
-            caller,
-            LetterFilter {
-                employee_id: Some(employee),
-                status: None,
-            },
-            &page(RECENT_LETTERS)?,
-        )
-        .await,
-    )?
-    .map(|p| p.items);
 
     Ok(MySummary {
         employee_id: Some(employee),
