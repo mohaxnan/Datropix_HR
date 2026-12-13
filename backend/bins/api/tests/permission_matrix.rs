@@ -372,14 +372,6 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"changes": [{"key": "general.timezone", "value": "Asia/Riyadh"}]})),
             OWNER,
         ),
-        // T-0146 D2: an attendance-rule key follows `time.shift.manage` (HR_ADMIN) too.
-        case(
-            "PATCH",
-            "/v1/tenancy/settings",
-            "/v1/tenancy/settings".into(),
-            Some(json!({"changes": [{"key": "payroll.late_allowance_minutes", "value": 15}]})),
-            ADMINS,
-        ),
         // T-0146: hub cards need a read or change permission with scope ALL (HR roles); the setup
         // checklist needs `platform.company.update`.
         case(
@@ -2401,6 +2393,28 @@ fn the_matrix_lists_every_documented_operation() {
 #[test]
 fn the_registry_is_valid() {
     assert_eq!(PERMISSION_REGISTRY.problems(), Vec::<String>::new());
+}
+
+/// T-0146 D2: an attendance-rule key follows `time.shift.manage` too, so HR_ADMIN (who holds it but
+/// not `platform.settings.update`) may change it; the matrix has one row per operation, so the
+/// second PATCH row lives here.
+#[tokio::test]
+async fn attendance_rule_keys_follow_the_shift_permission() {
+    let db = TestDb::create().await;
+    let case = Case {
+        method: "PATCH",
+        template: "/v1/tenancy/settings",
+        uri: "/v1/tenancy/settings".to_owned(),
+        body: Some(json!({"changes": [{"key": "payroll.late_allowance_minutes", "value": 15}]})),
+        allowed: ADMINS,
+    };
+    for role in DefaultRole::ALL {
+        let (tenant, _) = make_fixture(&db).await;
+        let principal = member_with_role(db.migrator(), db.app_user(), tenant, role).await;
+        let allowed = case.allowed.contains(&role.code());
+        check(db.app_user(), role.code(), principal, &case, allowed).await;
+    }
+    db.drop_database().await;
 }
 
 /// T-0146: the settings hub and the per-group setting rights only look up existing codes (spec 08
