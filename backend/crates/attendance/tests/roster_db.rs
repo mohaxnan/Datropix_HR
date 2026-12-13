@@ -320,8 +320,9 @@ async fn backfill_keeps_every_existing_result() {
     ] {
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
-             family_name_en, nationality, gender, hire_date, end_date, legal_entity_id, org_unit_id) VALUES \
-             ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', $3, $4, $5, $6) RETURNING id",
+             family_name_en, nationality, gender, hire_date, end_date, legal_entity_id, org_unit_id, status) VALUES \
+             ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', $3, $4, $5, $6, \
+              CASE WHEN $4::date IS NULL THEN 'ACTIVE' ELSE 'INACTIVE' END) RETURNING id",
         )
         .bind(t)
         .bind(code)
@@ -916,7 +917,7 @@ async fn a_draft_changes_nothing_until_published_and_publish_is_audited() {
     assert!(mine.days[0].temporary);
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let (actor, after_json): (Option<Uuid>, serde_json::Value) = sqlx::query_as(
-        "SELECT actor_membership_id, after FROM audit_events WHERE tenant_id = $1 AND action = 'time.roster.publish'",
+        "SELECT actor_membership_id, after_data FROM audit_events WHERE tenant_id = $1 AND action = 'time.roster.publish'",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .fetch_one(&mut *tx)
