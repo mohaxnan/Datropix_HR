@@ -139,7 +139,7 @@
     "reset_default": "استعادة الافتراضي",
     "save": "حفظ التغييرات",
     "discard": "تجاهل التغييرات",
-    "unsaved": "لديك تغييرات غير محفوظة في هذه المجموعة.",
+    "unsaved": "لديك تغييرات غير محفوظة في هذا القسم.",
     "readonly": "يمكنك الاطلاع على الإعدادات فقط. التعديل لمالك الحساب.",
     "saved": "تم حفظ الإعدادات.",
     "security_confirm": {
@@ -235,6 +235,37 @@
       "setup_checklist_hidden": {
         "label": "إخفاء قائمة الإعداد",
         "desc": "يخفي شريط إعداد الشركة في صفحة الإعدادات."
+      },
+      "time_notify_on_publish": {
+        "label": "إشعار الموظفين عند نشر جدول الدوام",
+        "desc": "يصل الموظف إشعار عندما يُنشر جدول دوام يخصه."
+      },
+      "work_ramadan_ranges": {
+        "label": "تواريخ رمضان",
+        "desc": "تُستخدم لأوقات رمضان في أنماط الدوام، للموظفين المشمولين بالساعات المخفّضة فقط."
+      }
+    },
+    "ramadan": {
+      "caption": "تواريخ رمضان لكل سنة",
+      "year": "السنة الهجرية",
+      "from": "من",
+      "to": "إلى",
+      "actions": "إجراءات",
+      "hijri_year": "{{year}} هـ",
+      "unknown_year": "—",
+      "add": "إضافة سنة",
+      "remove": "حذف",
+      "remove_label": "حذف تواريخ رمضان {{year}}",
+      "from_label": "بداية رمضان {{year}}",
+      "to_label": "نهاية رمضان {{year}}",
+      "empty": "لم تُضف تواريخ رمضان بعد. لن تُطبَّق أوقات رمضان حتى تُضاف.",
+      "max": "الحد الأعلى {{max}} سنة.",
+      "range": "{{year}}: {{from}} – {{to}}",
+      "problem": {
+        "MISSING": "أدخل تاريخ البداية والنهاية.",
+        "ORDER": "تاريخ النهاية قبل تاريخ البداية.",
+        "TOO_LONG": "المدة أطول من 40 يوماً.",
+        "OVERLAP": "تتداخل هذه المدة مع سنة أخرى."
       }
     },
     "value": {
@@ -498,9 +529,9 @@
       "ORG": "الإدارات والوحدات، ومن يرأس كل واحدة.",
       "POSITIONS": "المسميات الوظيفية التي يُعيَّن عليها الموظفون.",
       "GENERAL": "المنطقة الزمنية والعملة واللغة وطريقة عرض التاريخ.",
-      "CALENDAR": "أول يوم في الأسبوع، أيام الراحة، ساعات العمل والعطل الرسمية.",
+      "CALENDAR": "أول يوم في الأسبوع، أيام الراحة، ساعات العمل، تواريخ رمضان والعطل الرسمية.",
       "PATTERNS": "الورديات وأوقات العمل ومن يعمل في كل وردية.",
-      "ATTENDANCE": "كيف يُعامَل التأخير، ودقائق السماح.",
+      "ATTENDANCE": "كيف يُعامَل التأخير، دقائق السماح، إشعار نشر الجدول، والحالات الخاصة.",
       "LEAVE": "أنواع الإجازات، ترحيل الرصيد السنوي، والعطل الرسمية.",
       "PAYROLL": "قواعد المسير، مع روابط نسب التأمينات ونهاية الخدمة.",
       "PAY_COMPONENTS": "نسب اشتراك التأمينات الاجتماعية حسب النظام والتاريخ.",
@@ -518,7 +549,7 @@
     "link": {
       "legal_entities": "الكيانات النظامية",
       "holidays": "العطل الرسمية",
-      "shifts": "الورديات والحالات الخاصة",
+      "shifts": "الورديات",
       "shift_assignments": "توزيع الورديات",
       "leave_types": "أنواع الإجازات",
       "gosi_rates": "نسب التأمينات",
@@ -527,7 +558,8 @@
       "violation_types": "جدول المخالفات",
       "role_lookup": "من يستطيع ماذا؟",
       "role_compare": "مقارنة دورين",
-      "alert_schedule": "أيام التنبيه وأنواعه"
+      "alert_schedule": "أيام التنبيه وأنواعه",
+      "special_cases": "حالات خاصة"
     },
     "syn": {
       "COMPANY": "الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة، company profile, logo, commercial registration, unified number, establishment",
@@ -551,7 +583,7 @@
       "AUDIT": "السجل، التدقيق، من غير، audit, log, history, who changed",
       "legal_entities": "الكيانات، الفروع، السجلات، entities, branches, commercial registration",
       "holidays": "العطل الرسمية، الأعياد، اليوم الوطني، يوم التأسيس، public holidays, eid, national day",
-      "shifts": "حالات خاصة، دوام رمضان، special cases, ramadan hours",
+      "shifts": "الورديات، الشفتات، shifts",
       "shift_assignments": "توزيع الدوام، جدول الدوام، assign shift, roster",
       "leave_types": "الإجازة المرضية، الأمومة، الحج، الإجازة السنوية، sick leave, maternity, hajj, annual",
       "gosi_rates": "التأمينات الاجتماعية، gosi, social insurance",
@@ -560,7 +592,8 @@
       "violation_types": "لائحة الجزاءات، جدول المخالفات، أنواع المخالفات، violation types, penalty table",
       "role_lookup": "من يستطيع، البحث عن صلاحية، who can, permission lookup",
       "role_compare": "مقارنة الأدوار، compare roles",
-      "alert_schedule": "انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه، expiry alerts, iqama, contract end"
+      "alert_schedule": "انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه، expiry alerts, iqama, contract end",
+      "special_cases": "حالات خاصة، معفى من البصمة، دوام رمضان المخفض، الساعات المخفضة، special cases, punch exempt, ramadan reduced hours"
     },
     "key_syn": {
       "work_weekend_days": "الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة، weekend, days off, rest days",
@@ -584,7 +617,9 @@
       "general_default_language": "اللغة، العربية، الإنجليزية، language, arabic, english",
       "display_calendar": "الهجري، الميلادي، التقويم، hijri, gregorian, calendar",
       "display_digits": "الأرقام، digits, numbers",
-      "setup_checklist_hidden": "قائمة الإعداد، setup checklist"
+      "setup_checklist_hidden": "قائمة الإعداد، setup checklist",
+      "time_notify_on_publish": "إشعار النشر، نشر الجدول، جدول الدوام، publish notification, roster",
+      "work_ramadan_ranges": "رمضان، دوام رمضان، تواريخ رمضان، ramadan, ramadan dates"
     },
     "perm": {
       "platform_company_update": "تعديل ملف الشركة",
@@ -613,7 +648,9 @@
       "today": "لوحة اليوم",
       "statement_window": "مهلة إفادة الموظف في المخالفات الجديدة فقط",
       "timezone": "كل الأوقات والتنبيهات في الشركة",
-      "display": "طريقة عرض التواريخ والأرقام للجميع"
+      "display": "طريقة عرض التواريخ والأرقام للجميع",
+      "roster_notify": "إشعارات الموظفين عند نشر جدول الدوام",
+      "ramadan": "أوقات رمضان في أنماط الدوام · احتساب التأخير في رمضان"
     },
     "setup": {
       "title": "إعداد الشركة",
@@ -621,7 +658,7 @@
       "continue": "متابعة الإعداد",
       "hide": "إخفاء القائمة",
       "hidden": "أُخفيت القائمة. تبقى متاحة هنا في الإعدادات.",
-      "hide_failed": "تعذّر إخفاء القائمة. صاحب الحساب وحده يستطيع إخفاءها.",
+      "hide_failed": "تعذّر إخفاء القائمة. إخفاؤها يحتاج صلاحية «تعديل إعدادات الشركة».",
       "intro": "تُحسب كل خطوة من بيانات شركتك، ولا تُعلَّم يدويًا.",
       "done": "مكتملة",
       "todo": "لم تكتمل بعد",
