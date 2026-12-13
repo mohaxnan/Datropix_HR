@@ -1,6 +1,15 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-13 (demo fast lane on main)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-13 (T-0162 demo realm upgrade)
+
+- 2026-12-13: T-0162 (worktree `.claude/worktrees/do-t0162`, branch `fix/T-0162-demo-realm-upgrade`, card in review/).
+  `infra/docker/demo/keycloak-realm-upgrade.mjs` = whole upgrade (fingerprint `.state/realm-datropix.sha256`, backup
+  `.state/keycloak-backup-<UTC>.dump`, delete realm, `compose restart keycloak`, partialImport users WITH ids, reset-
+  password); demo-up calls it after migrations, before keycloak-setup; `record` after. `--fetch` pinned to origin repo +
+  main + push, docs-only fallback via `same_code`. Live check = step in ci.yml `keycloak-live` (old realm = 52dd80f2).
+  Lessons: `--import-realm` never updates an existing realm; Keycloak substitutes `${ENV}` only at file import, so a
+  rebuild needs delete + restart (admin-API import would keep the placeholders). lib.mjs reads `KCT_URL` at import →
+  keep it step-level. App users.kc_subject is set once by trigger `users_kc_link_set_once` → keep ids, never update.
 
 - 2026-12-13: T-0161 fast demo on main (worktree `.claude/worktrees/do-demo2`, branch `fix/demo-fast-on-main` = #372 head
   + origin/main merge; replaces #361/#372). New `infra/docker/demo/seed-modules.mjs`: seeds patterns/roster, tasks,

@@ -11,7 +11,8 @@
 #      baseline + the datropix login theme (T-0095, only if web/keycloak-theme/datropix exists), mail catcher
 #   4. applies the migrations (backend/migrations, as app_migrator)
 #   5. starts the worker (job queue: applies approval decisions, renders letter PDFs, daily alerts) in the background
-#   6. creates the six synthetic Keycloak users and reads the client secrets into .env
+#   6. rebuilds realm datropix when its file changed since the last set-up (T-0162: backup first, the demo users keep
+#      their ids, they re-link an authenticator app), creates the six synthetic Keycloak users, reads the client secrets
 #   7. seeds the synthetic company: seed.sql (company, legal entities, users), roles from the code registry,
 #      40 employees, leave, attendance, payroll (last month LOCKED with payslips, this month a DRAFT), loans + EOS,
 #      custody + discipline. Every seed binary refuses unless APP_ENV=local.
@@ -26,6 +27,8 @@
 #                       (set DEMO_ALLOW_STALE_BUNDLE=1 to run anyway).
 #   --fetch             like --prebuilt, but first downloads the bundle built for THIS checkout's commit with the
 #                       GitHub CLI (gh, signed in) into infra/docker/demo/.state/bundle-<commit>/ (Windows only).
+#                       Only perf.yml runs of a push to main of origin's repository; a docs-only commit uses the newest
+#                       earlier main bundle with the same code (T-0162).
 #
 # After the api is up, infra/docker/demo/seed-modules.mjs seeds the newer screens THROUGH THE API as tenant.admin
 # (work patterns + a published roster with one draft, tasks in every state, one custom request type); idempotent.
@@ -48,7 +51,7 @@ while [ $# -gt 0 ]; do
       ;;
     --prebuilt=*) mode=prebuilt; prebuilt="${1#--prebuilt=}" ;;
     --fetch) mode=prebuilt; prebuilt="" ; fetch=1 ;;
-    -h | --help) sed -n '2,36p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,37p' "$0"; exit 0 ;;
     *) echo "demo-up: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -78,23 +81,52 @@ tools=(docker node npm curl)
 for tool in "${tools[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || die "missing tool: $tool (see infra/docker/demo/README.md)"
 done
+# The paths whose code the bundle (binaries + built web app) and this checkout (seed.sql, keycloak-*.mjs,
+# seed-modules.mjs, the realm files) must agree on. A difference elsewhere (docs, ai-workspace) never matters.
+code_paths=(backend web packages infra/docker/demo infra/keycloak scripts/demo-up.sh)
+same_code() { # $1 commit: true when it is in this clone and its code paths equal HEAD's
+  git -C "$root" cat-file -e "${1}^{commit}" 2>/dev/null && git -C "$root" diff --quiet "$1" HEAD -- "${code_paths[@]}"
+}
 if [ "$fetch" = 1 ]; then
-  # The artifact of .github/workflows/perf.yml ("release build + perf") for exactly this commit.
+  # The artifact of .github/workflows/perf.yml ("release build + perf"), only from a push to main of THIS repository
+  # (T-0162, backlog q391-1: never a pull-request run, never a fork). The run of this commit; when there is none (a
+  # docs-only commit does not start perf.yml, q391-2) the newest earlier main run whose code paths equal this checkout.
   case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) die "--fetch: the bundle is Windows x64 only; use --release here" ;; esac
   command -v gh >/dev/null 2>&1 || die "--fetch needs the GitHub CLI: install it (https://cli.github.com), run 'gh auth login', try again"
   head_sha="$(git -C "$root" rev-parse HEAD)"
   prebuilt="$state/bundle-${head_sha:0:12}"
   if [ ! -f "$prebuilt/BUILD-INFO.txt" ]; then
-    run_id="$(cd "$root" && gh run list --workflow perf.yml --commit "$head_sha" --status success --limit 1 \
-      --json databaseId --jq '.[0].databaseId // empty')" || die "--fetch: gh could not list the workflow runs (gh auth status?)"
-    [ -n "$run_id" ] || die "--fetch: no successful 'release build + perf' run for $head_sha yet.
-  Wait for it (GitHub → Actions), start one with: gh workflow run perf.yml --ref <this branch>,
-  or check out main again (git checkout main && git pull) and repeat --fetch"
-    say "downloading the demo bundle of run $run_id (commit ${head_sha:0:12})"
-    rm -rf "$prebuilt"
-    mkdir -p "$prebuilt"
-    (cd "$root" && gh run download "$run_id" --name demo-bundle-windows-x64 --dir "$prebuilt") \
-      || die "--fetch: download failed (artifacts are kept 7 days: re-run the workflow with: gh run rerun $run_id)"
+    origin_url="$(git -C "$root" remote get-url origin 2>/dev/null)" || die "--fetch: this clone has no 'origin' remote"
+    repo_slug="$(printf '%s\n' "$origin_url" | sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\2#p')"
+    repo_slug="${repo_slug%.git}"
+    [ -n "$repo_slug" ] || die "--fetch: origin ($origin_url) is not a github.com repository"
+    runs="$(gh run list --repo "$repo_slug" --workflow perf.yml --branch main --event push --status success --limit 50 \
+      --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')" \
+      || die "--fetch: gh could not list the workflow runs of $repo_slug (gh auth status?)"
+    run_id=""
+    bundle_sha=""
+    while read -r id sha; do # exact commit first
+      [ "$sha" = "$head_sha" ] && { run_id="$id"; bundle_sha="$sha"; break; }
+    done <<<"$runs"
+    if [ -z "$run_id" ]; then
+      while read -r id sha; do # newest first (gh lists newest first)
+        [ -n "$sha" ] && same_code "$sha" && { run_id="$id"; bundle_sha="$sha"; break; }
+      done <<<"$runs"
+      [ -z "$run_id" ] || say "no bundle for ${head_sha:0:12} itself (docs-only commit?); using the one of ${bundle_sha:0:12}: same code"
+    fi
+    [ -n "$run_id" ] || die "--fetch: no successful 'release build + perf' run on main of $repo_slug for this code (${head_sha:0:12}).
+  Wait for it (GitHub → Actions), or check out main again (git checkout main && git pull --ff-only) and repeat --fetch.
+  Not on main yet (a branch): bash scripts/demo-up.sh --release (compiles here)"
+    prebuilt="$state/bundle-${bundle_sha:0:12}"
+    if [ ! -f "$prebuilt/BUILD-INFO.txt" ]; then
+      say "downloading the demo bundle of run $run_id (commit ${bundle_sha:0:12})"
+      rm -rf "$prebuilt"
+      mkdir -p "$prebuilt"
+      gh run download "$run_id" --repo "$repo_slug" --name demo-bundle-windows-x64 --dir "$prebuilt" \
+        || die "--fetch: download failed (artifacts are kept 7 days: re-run the workflow with: gh run rerun $run_id --repo $repo_slug)"
+    fi
+    [ "$(sed -n 's/^commit=//p' "$prebuilt/BUILD-INFO.txt")" = "$bundle_sha" ] \
+      || die "--fetch: the downloaded bundle does not say commit=$bundle_sha (delete $prebuilt and retry)"
   fi
 fi
 if [ "$mode" = prebuilt ]; then
@@ -163,11 +195,10 @@ if [ "$mode" = prebuilt ]; then
   here="$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)"
   if [ "$built_from" != "$here" ]; then
     # The binaries (migrations, seeds) and the web app come from the bundle; seed.sql, keycloak-setup.mjs and
-    # seed-modules.mjs from this checkout. Only a difference in that code matters.
-    code_paths=(backend web packages infra/docker/demo infra/keycloak scripts/demo-up.sh)
+    # seed-modules.mjs from this checkout. Only a difference in that code matters (code_paths, above).
     if ! git -C "$root" cat-file -e "${built_from}^{commit}" 2>/dev/null; then
       differs="unknown (commit $built_from is not in this clone: git fetch origin)"
-    elif git -C "$root" diff --quiet "$built_from" HEAD -- "${code_paths[@]}"; then
+    elif same_code "$built_from"; then
       differs=""
     else
       differs="$(git -C "$root" diff --name-only "$built_from" HEAD -- "${code_paths[@]}" | wc -l | tr -d ' ') files"
@@ -231,10 +262,19 @@ remember_proc "$state/worker.pid" $! "$(bin worker)"
 sleep 2
 kill -0 "$(head -n 1 "$state/worker.pid")" 2>/dev/null || { tail -20 "$state/worker.log" >&2; die "the worker stopped"; }
 
-# --- 6. Keycloak users + client secrets ------------------------------------------------------------------------------
-say "Keycloak: six demo users + client secrets"
+# --- 6. Keycloak realm upgrade, users + client secrets ---------------------------------------------------------------
+# T-0162: --import-realm skips an existing realm, so a demo made before a change of the realm file keeps the old sign-in
+# settings. When the file differs from the one of the last good set-up: backup, rebuild the realm, the six demo users
+# back with their ids (app link users.kc_subject is set once and never touched). Same file: nothing happens.
 kc_base="http://localhost:$DEMO_KC_PORT"
+realm_file="$root/infra/keycloak/realms/datropix-realm.json"
+upgrade_args=(--env-file "$env_file" --kc "$kc_base" --realm-file "$realm_file" --state "$state")
+node "$demo/keycloak-realm-upgrade.mjs" upgrade "${upgrade_args[@]}" -- "${compose[@]}" >/dev/null \
+  || die "Keycloak realm upgrade stopped (see the lines above)"
+say "Keycloak: six demo users + client secrets"
 subs="$(node "$demo/keycloak-setup.mjs" "$env_file" "$kc_base" "$web_origin")"
+# The realm now matches the file: remember its fingerprint (the next run with the same file does nothing).
+node "$demo/keycloak-realm-upgrade.mjs" record --realm-file "$realm_file" --state "$state"
 psql_subs=()
 for key in admin employee hr payroll manager employee2; do
   value="$(printf '%s\n' "$subs" | sed -n "s/^${key}_sub=//p")"
