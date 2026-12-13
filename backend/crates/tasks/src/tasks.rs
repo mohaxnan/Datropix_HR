@@ -3,7 +3,6 @@
 
 use access::{Caller, Grants};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
-use chrono_tz::Tz;
 use db::TenantTx;
 use kernel::{AppError, CivilDate, PageInfo, PageRequest, Timestamp};
 use sqlx::Row;
@@ -16,7 +15,7 @@ use crate::model::{
 };
 use crate::reach::{self, Relation};
 use crate::store::{self, NewTask, Refs, TaskRow, task_columns};
-use crate::time::{add_days, company_zone, local_today};
+use crate::time::{CompanyZone, add_days, company_zone, local_today};
 use crate::{
     TASK_CLOSE_UNPROVEN, TASK_CREATE, TASK_READ, Tasks, field_error, invalid, optional_text,
     query_failed, required_text, state_changed,
@@ -34,9 +33,9 @@ pub(crate) const REMIND_HOURS: i64 = 24;
 const Q_MAX: usize = 100;
 
 /// The company's zone and today, read once per transaction.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct CompanyDay {
-    pub zone: Tz,
+    pub zone: CompanyZone,
     pub today: NaiveDate,
     pub now: DateTime<Utc>,
 }
@@ -48,8 +47,8 @@ pub(crate) async fn company_day(
     let settings = tenancy::settings::current_settings(tx).await?;
     let zone = company_zone(&settings.timezone);
     Ok(CompanyDay {
+        today: local_today(now, &zone),
         zone,
-        today: local_today(now, zone),
         now,
     })
 }

@@ -5,16 +5,10 @@ use kernel::{CivilDate, EmployeeRef, Money, PageInfo, Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// A closed code list stored as text: serde, utoipa and the database use the same codes.
-macro_rules! code_enum {
-    ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident = $code:literal),+ $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-        #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-        pub enum $name {
-            $($(#[$vmeta])* #[serde(rename = $code)] $variant),+
-        }
-
+/// The database / wire codes of a closed code list (the enum itself is declared with
+/// `rename_all = "SCREAMING_SNAKE_CASE"`; the unit test proves wire code == stored code).
+macro_rules! codes {
+    ($name:ident { $($variant:ident = $code:literal),+ $(,)? }) => {
         impl $name {
             pub const ALL: &[$name] = &[$($name::$variant),+];
 
@@ -34,16 +28,25 @@ macro_rules! code_enum {
     };
 }
 
-code_enum!(
-    /// OPEN (new), IN_PROGRESS, WAITING (reason shown), DONE, CANCELLED.
-    TaskState {
-        Open = "OPEN",
-        InProgress = "IN_PROGRESS",
-        Waiting = "WAITING",
-        Done = "DONE",
-        Cancelled = "CANCELLED",
-    }
-);
+/// OPEN (new), IN_PROGRESS, WAITING (reason shown), DONE, CANCELLED.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskState {
+    Open,
+    InProgress,
+    Waiting,
+    Done,
+    Cancelled,
+}
+
+codes!(TaskState {
+    Open = "OPEN",
+    InProgress = "IN_PROGRESS",
+    Waiting = "WAITING",
+    Done = "DONE",
+    Cancelled = "CANCELLED",
+});
 
 impl TaskState {
     /// Not DONE / CANCELLED.
@@ -58,45 +61,84 @@ impl TaskState {
 /// The open states, as stored.
 pub const OPEN_STATES: [&str; 3] = ["OPEN", "IN_PROGRESS", "WAITING"];
 
-code_enum!(TaskPriority {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskPriority {
+    Low,
+    Normal,
+    High,
+    Urgent,
+}
+
+codes!(TaskPriority {
     Low = "LOW",
     Normal = "NORMAL",
     High = "HIGH",
     Urgent = "URGENT",
 });
 
-code_enum!(
-    /// What opened the task (MANUAL = a person; the others = an automatic rule).
-    TaskSource {
-        Manual = "MANUAL",
-        Request = "REQUEST",
-        Leave = "LEAVE",
-        Loan = "LOAN",
-        Custody = "CUSTODY",
-        Letter = "LETTER",
-        Violation = "VIOLATION",
-        Payroll = "PAYROLL",
-        Onboarding = "ONBOARDING",
-        Offboarding = "OFFBOARDING",
-        Document = "DOCUMENT",
-    }
-);
+/// What opened the task (MANUAL = a person; the others = an automatic rule).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskSource {
+    Manual,
+    Request,
+    Leave,
+    Loan,
+    Custody,
+    Letter,
+    Violation,
+    Payroll,
+    Onboarding,
+    Offboarding,
+    Document,
+}
 
-code_enum!(
-    /// The kind of record a task is linked to.
-    TaskRecordType {
-        Request = "REQUEST",
-        LeaveRequest = "LEAVE_REQUEST",
-        Loan = "LOAN",
-        CustodyAssignment = "CUSTODY_ASSIGNMENT",
-        Letter = "LETTER",
-        Violation = "VIOLATION",
-        PayrollRun = "PAYROLL_RUN",
-        EosSettlement = "EOS_SETTLEMENT",
-        IdentityDocument = "IDENTITY_DOCUMENT",
-        Employee = "EMPLOYEE",
-    }
-);
+codes!(TaskSource {
+    Manual = "MANUAL",
+    Request = "REQUEST",
+    Leave = "LEAVE",
+    Loan = "LOAN",
+    Custody = "CUSTODY",
+    Letter = "LETTER",
+    Violation = "VIOLATION",
+    Payroll = "PAYROLL",
+    Onboarding = "ONBOARDING",
+    Offboarding = "OFFBOARDING",
+    Document = "DOCUMENT",
+});
+
+/// The kind of record a task is linked to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskRecordType {
+    Request,
+    LeaveRequest,
+    Loan,
+    CustodyAssignment,
+    Letter,
+    Violation,
+    PayrollRun,
+    EosSettlement,
+    IdentityDocument,
+    Employee,
+}
+
+codes!(TaskRecordType {
+    Request = "REQUEST",
+    LeaveRequest = "LEAVE_REQUEST",
+    Loan = "LOAN",
+    CustodyAssignment = "CUSTODY_ASSIGNMENT",
+    Letter = "LETTER",
+    Violation = "VIOLATION",
+    PayrollRun = "PAYROLL_RUN",
+    EosSettlement = "EOS_SETTLEMENT",
+    IdentityDocument = "IDENTITY_DOCUMENT",
+    Employee = "EMPLOYEE",
+});
 
 impl TaskRecordType {
     /// The state of this record that proves a manual "close on record" task done; `None` = the
@@ -117,30 +159,76 @@ impl TaskRecordType {
     }
 }
 
-code_enum!(
-    /// RECORD = closes only when the linked record reaches `proof_state` (Rule P); CHECKLIST =
-    /// closes on the last tick; SELF = the assignee marks it done.
-    TaskProofMode {
-        Record = "RECORD",
-        Checklist = "CHECKLIST",
-        OwnWord = "SELF",
-    }
-);
+/// RECORD = closes only when the linked record reaches `proof_state` (Rule P); CHECKLIST =
+/// closes on the last tick; SELF = the assignee marks it done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskProofMode {
+    Record,
+    Checklist,
+    #[serde(rename = "SELF")]
+    OwnWord,
+}
 
-code_enum!(
-    /// How a closed task closed.
-    TaskClosure {
-        Proven = "PROVEN",
-        Checklist = "CHECKLIST",
-        OwnWord = "SELF",
-        Unproven = "UNPROVEN",
-        Manual = "MANUAL",
-        SourceCancelled = "SOURCE_CANCELLED",
-        WindowEnded = "WINDOW_ENDED",
-    }
-);
+codes!(TaskProofMode {
+    Record = "RECORD",
+    Checklist = "CHECKLIST",
+    OwnWord = "SELF",
+});
 
-code_enum!(TaskEventKind {
+/// How a closed task closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskClosure {
+    Proven,
+    Checklist,
+    #[serde(rename = "SELF")]
+    OwnWord,
+    Unproven,
+    Manual,
+    SourceCancelled,
+    WindowEnded,
+}
+
+codes!(TaskClosure {
+    Proven = "PROVEN",
+    Checklist = "CHECKLIST",
+    OwnWord = "SELF",
+    Unproven = "UNPROVEN",
+    Manual = "MANUAL",
+    SourceCancelled = "SOURCE_CANCELLED",
+    WindowEnded = "WINDOW_ENDED",
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskEventKind {
+    Created,
+    Assigned,
+    Taken,
+    Reassigned,
+    ReturnedToPool,
+    Started,
+    Waiting,
+    Done,
+    Reopened,
+    Cancelled,
+    ClosedUnproven,
+    ProofReceived,
+    DueChanged,
+    Edited,
+    ChecklistTicked,
+    ChecklistUnticked,
+    ChecklistChanged,
+    ReminderSent,
+    Escalated,
+    SeriesStopped,
+}
+
+codes!(TaskEventKind {
     Created = "CREATED",
     Assigned = "ASSIGNED",
     Taken = "TAKEN",
@@ -163,7 +251,19 @@ code_enum!(TaskEventKind {
     SeriesStopped = "SERIES_STOPPED",
 });
 
-code_enum!(TaskRepeatFrequency {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskRepeatFrequency {
+    Daily,
+    Weekly,
+    Monthly,
+    Yearly,
+    #[serde(rename = "EVERY_N_DAYS")]
+    EveryNDays,
+}
+
+codes!(TaskRepeatFrequency {
     Daily = "DAILY",
     Weekly = "WEEKLY",
     Monthly = "MONTHLY",
@@ -171,55 +271,104 @@ code_enum!(TaskRepeatFrequency {
     EveryNDays = "EVERY_N_DAYS",
 });
 
-code_enum!(TaskRepeatEnd {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskRepeatEnd {
+    Never,
+    AfterCount,
+    OnDate,
+}
+
+codes!(TaskRepeatEnd {
     Never = "NEVER",
     AfterCount = "AFTER_COUNT",
     OnDate = "ON_DATE",
 });
 
-code_enum!(TaskBulkAction {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskBulkAction {
+    Reassign,
+    ChangeDue,
+    Cancel,
+}
+
+codes!(TaskBulkAction {
     Reassign = "REASSIGN",
     ChangeDue = "CHANGE_DUE",
     Cancel = "CANCEL",
 });
 
-code_enum!(
-    /// Who gets a task made from a template or a rule.
-    TaskAssigneeKind {
-        Person = "PERSON",
-        Role = "ROLE",
-        SubjectManager = "SUBJECT_MANAGER",
-        Subject = "SUBJECT",
-        LastApprover = "LAST_APPROVER",
-    }
-);
+/// Who gets a task made from a template or a rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskAssigneeKind {
+    Person,
+    Role,
+    SubjectManager,
+    Subject,
+    LastApprover,
+}
 
-code_enum!(
-    /// AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date ± N days.
-    TaskDueKind {
-        AfterEvent = "AFTER_EVENT",
-        EventDate = "EVENT_DATE",
-    }
-);
+codes!(TaskAssigneeKind {
+    Person = "PERSON",
+    Role = "ROLE",
+    SubjectManager = "SUBJECT_MANAGER",
+    Subject = "SUBJECT",
+    LastApprover = "LAST_APPROVER",
+});
 
-code_enum!(
-    /// The list tabs.
-    TaskView {
-        Mine = "MINE",
-        Given = "GIVEN",
-        All = "ALL",
-    }
-);
+/// AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date ± N days.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskDueKind {
+    AfterEvent,
+    EventDate,
+}
 
-code_enum!(
-    /// The due filter of the list (company timezone).
-    TaskDueFilter {
-        Overdue = "OVERDUE",
-        Today = "TODAY",
-        ThisWeek = "THIS_WEEK",
-        NoDate = "NONE",
-    }
-);
+codes!(TaskDueKind {
+    AfterEvent = "AFTER_EVENT",
+    EventDate = "EVENT_DATE",
+});
+
+/// The list tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskView {
+    Mine,
+    Given,
+    All,
+}
+
+codes!(TaskView {
+    Mine = "MINE",
+    Given = "GIVEN",
+    All = "ALL",
+});
+
+/// The due filter of the list (company timezone).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaskDueFilter {
+    Overdue,
+    Today,
+    ThisWeek,
+    #[serde(rename = "NONE")]
+    NoDate,
+}
+
+codes!(TaskDueFilter {
+    Overdue = "OVERDUE",
+    Today = "TODAY",
+    ThisWeek = "THIS_WEEK",
+    NoDate = "NONE",
+});
 
 /// A person of this company (a membership) and, when linked, his employee record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -954,15 +1103,43 @@ pub struct TaskReport {
 mod tests {
     use super::*;
 
+    /// Every code: stored value == wire value, and it reads back (the contract lists these codes).
+    macro_rules! assert_codes {
+        ($($name:ident),+) => {$(
+            for value in $name::ALL {
+                assert_eq!($name::from_db(value.db_value()), Some(*value));
+                assert_eq!(
+                    serde_json::to_value(value).unwrap(),
+                    serde_json::Value::String(value.db_value().to_owned()),
+                    "{}",
+                    stringify!($name)
+                );
+                let back: $name = serde_json::from_value(serde_json::to_value(value).unwrap()).unwrap();
+                assert_eq!(back, *value);
+            }
+        )+};
+    }
+
     #[test]
     fn codes_round_trip_and_match_the_wire() {
-        for state in TaskState::ALL {
-            assert_eq!(TaskState::from_db(state.db_value()), Some(*state));
-            assert_eq!(
-                serde_json::to_value(state).unwrap(),
-                serde_json::Value::String(state.db_value().to_owned())
-            );
-        }
+        assert_codes!(
+            TaskState,
+            TaskPriority,
+            TaskSource,
+            TaskRecordType,
+            TaskProofMode,
+            TaskClosure,
+            TaskEventKind,
+            TaskRepeatFrequency,
+            TaskRepeatEnd,
+            TaskBulkAction,
+            TaskAssigneeKind,
+            TaskDueKind,
+            TaskView,
+            TaskDueFilter
+        );
+        assert_eq!(TaskDueFilter::NoDate.db_value(), "NONE");
+        assert_eq!(TaskRepeatFrequency::EveryNDays.db_value(), "EVERY_N_DAYS");
         assert_eq!(TaskProofMode::OwnWord.db_value(), "SELF");
         assert_eq!(
             TaskClosure::from_db("UNPROVEN"),

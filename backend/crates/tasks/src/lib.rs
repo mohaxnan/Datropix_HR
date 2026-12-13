@@ -43,7 +43,7 @@ use db::{Database, DbError};
 use kernel::{AppError, Clock, FieldError};
 
 pub use records::{NoRecords, RecordReader};
-pub use time::{company_zone, local_today};
+pub use time::{CompanyZone, company_zone, local_today};
 
 /// View the tasks of people in scope.
 pub const TASK_READ: Permission = Permission::new("tasks.task.read");

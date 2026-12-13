@@ -17,7 +17,8 @@
   `tasks` (no dependency on payroll/loans/eos → no task action can touch them); record facts via port
   `records::RecordReader` implemented in the api (`routes/tasks.rs::ApiRecords`, module `get` with the caller's rights).
   Engine job `tasks.rule.apply` on `request.*` + new generic `record.state_changed` (A3 publishes); hourly job
-  `tasks.daily.run`. `chrono-tz` added (company timezone). `access::pools` (role pool members), `approvals::requests::
+  `tasks.daily.run`. `jiff 0.2` + bundled tzdb (company timezone; `chrono-tz` is cargo-deny "unmaintained").
+  A row trigger that demands `version = old + 1` breaks the isolation suite's generic UPDATE control — don't. `access::pools` (role pool members), `approvals::requests::
   follow_up_facts`, 4 `tasks.*` settings (group ALERTS), alerts TASK_* kinds + `task_number` param. Decisions B1–B14 in
   the card. LESSONS: machine has ~1 GB free → only `cargo check -p tasks` locally (≈ 1 h with -j 1); the api build and
   every DB test run only in CI. `close()` must take the module clock (not SQL now()) or fixed-clock tests of the report /

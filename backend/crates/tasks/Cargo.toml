@@ -17,7 +17,7 @@ alerts = { workspace = true }
 approvals = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
-chrono-tz = { workspace = true }
+jiff = { workspace = true }
 db = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }

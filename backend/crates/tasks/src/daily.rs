@@ -101,8 +101,8 @@ pub fn overdue_notice_day(days: i64, repeat: i64) -> bool {
 pub async fn run(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Ran, AppError> {
     let settings = tenancy::settings::current_settings(tx).await?;
     let zone = company_zone(&settings.timezone);
-    let today = local_today(now, zone);
-    let hour = local_hour(now, zone);
+    let today = local_today(now, &zone);
+    let hour = local_hour(now, &zone);
     let mut ran = Ran {
         occurrences: crate::series::create_due(tx, today).await?,
         ..Ran::default()

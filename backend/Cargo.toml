@@ -89,8 +89,9 @@ serde_json = "1"
 serde_path_to_error = "0.1.20"
 uuid = { version = "1.29.3", features = ["v7", "serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
-# IANA time zones for the company timezone setting (T-0148 tasks: due / overdue days). MIT OR Apache-2.0.
-chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+# IANA time zones for the company timezone setting (T-0148 tasks: due / overdue days), bundled tz
+# database (no OS lookup). Unlicense OR MIT, maintained (chrono-tz is flagged unmaintained by cargo-deny).
+jiff = { version = "0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"] }
 thiserror = "2.0.21"
 # Cron expressions of recurring jobs (T-0110). MIT; POSIX/Vixie 5-field semantics (Sunday = 0 or 7).
 croner = { version = "5.0.2", default-features = false, features = ["std", "chrono"] }

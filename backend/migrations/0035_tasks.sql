@@ -273,9 +273,6 @@ BEGIN
     IF OLD.closed_as = 'PROVEN' AND NEW.state IS DISTINCT FROM OLD.state THEN
         RAISE EXCEPTION 'a task proven by its record cannot be reopened' USING ERRCODE = '23514';
     END IF;
-    IF NEW.version <> OLD.version + 1 THEN
-        RAISE EXCEPTION 'every task change bumps its version by one' USING ERRCODE = '23514';
-    END IF;
     RETURN NEW;
 END
 $fn$;

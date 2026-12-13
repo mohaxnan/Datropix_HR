@@ -30,7 +30,7 @@ state (Rule P), never only by a tick; the employee concerned is shown apart from
 - A1–A3: backend/migrations/<next numbers, reserved by orch>, backend/crates/tasks/** (new), backend/bins/api/** (tasks routes),
   backend/bins/worker/** (subscriptions), contracts/openapi.yaml, packages/api-client/src/** (generated), tests/isolation
   registry rows; A3 also the `publish` call sites in backend/crates/{letters,custody,discipline,payroll,people,eos}/** (one line each)
-- A1+A2 additions (claude-backend 2026-12-13, small touches outside the crate): backend/Cargo.toml (member + `chrono-tz`),
+- A1+A2 additions (claude-backend 2026-12-13, small touches outside the crate): backend/Cargo.toml (member + `jiff`),
   backend/crates/alerts/src/kinds.rs (TASK_* kinds, entity TASK, param `task_number`), backend/crates/access/src/pools.rs (new:
   role pool members) + one `pub mod` line, backend/crates/approvals/src/requests.rs (one read fn for the rule engine),
   backend/crates/tenancy/src/settings.rs (4 `tasks.*` keys, group ALERTS), backend/crates/db/tests/common/mod.rs,
@@ -58,8 +58,9 @@ D10 violation-statement task closes as «انتهت المهلة». Details in s
   payroll / loans / eos / letters / custody / discipline (so no task action can change them). Linked-record facts
   come through the port `records::RecordReader`, implemented in the api (`routes/tasks.rs::ApiRecords`) by calling
   each module's own `get` with the caller's rights (403/404 → `access: false`, D3).
-- B2 New crate dependency `chrono-tz 0.10` (MIT OR Apache-2.0, maintained) to resolve the company timezone
-  (`general.timezone`); unknown id → Asia/Riyadh.
+- B2 Crate dependency `jiff 0.2.46` (Unlicense OR MIT, maintained; already in the lock via another crate) with the
+  bundled tz database (`tzdb-bundle-always`) to resolve the company timezone (`general.timezone`); unknown id →
+  Asia/Riyadh. (`chrono-tz` was tried first: cargo-deny flags it unmaintained.)
 - B3 Settings `tasks.remind_before_days` 1 (0–7), `tasks.overdue_repeat_days` 3 (1–14), `tasks.escalate_after_days`
   3 (0–30, 0 = off), `tasks.repeat_lead_days` 3 (0–30) in group ALERTS (no new `SettingGroup` value → no contract
   enum change, no clash with T-0158; the hub may move them later).

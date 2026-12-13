@@ -34,6 +34,7 @@
     "reports": "التقارير",
     "today": "لوحة اليوم والتنبيهات",
     "selfservice": "الخدمة الذاتية",
+    "tasks": "المهام",
     "platform": "إعدادات الشركة والأمان",
     "other": "صلاحيات أخرى"
   },
@@ -108,7 +109,14 @@
     "platform_role_assign": "تعيين الأدوار للمستخدمين",
     "platform_role_manage": "إنشاء الأدوار وتعديل صلاحياتها وحذفها",
     "platform_user_read": "عرض المستخدمين وأدوارهم",
-    "platform_audit_read": "عرض سجل التدقيق"
+    "platform_audit_read": "عرض سجل التدقيق",
+    "tasks_task_read": "عرض المهام",
+    "tasks_task_create": "إنشاء مهام",
+    "tasks_task_create_any": "إسناد مهام لأي شخص في النطاق",
+    "tasks_task_manage": "إدارة المهام (إعادة إسناد، إلغاء)",
+    "tasks_task_close_unproven": "إغلاق المهام دون إثبات",
+    "tasks_template_manage": "إدارة قوالب المهام",
+    "tasks_rule_manage": "إدارة المهام التلقائية"
   },
   "type": {
     "label": "النوع",
