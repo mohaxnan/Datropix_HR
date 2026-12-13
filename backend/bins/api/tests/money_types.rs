@@ -9,6 +9,8 @@ fn all_builtin_types() -> Vec<BuiltinType> {
     vec![
         leave::approval_type(),
         loans::approval_type(),
+        // T-0154: postpone / reschedule / early settlement of a loan.
+        loans::change_approval_type(),
         payroll::approval_type(),
         eos::approval_type(),
         letters::approval_type(),
@@ -35,7 +37,7 @@ fn every_builtin_type_is_classified_and_money_types_never_auto_approve() {
         assert!(checked.is_ok(), "{} default path", builtin.code);
     }
     money.sort_unstable();
-    assert_eq!(money, ["eos_settlement", "loan", "payroll_run"]);
+    assert_eq!(money, ["eos_settlement", "loan", "loan_change", "payroll_run"]);
     // Every classified code is a real built-in type (no stale entry).
     let codes: Vec<&str> = types.iter().map(|t| t.code).collect();
     for code in approvals::money::MONEY_TYPES
