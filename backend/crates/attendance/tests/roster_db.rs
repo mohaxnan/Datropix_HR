@@ -500,7 +500,11 @@ async fn backfill_keeps_every_existing_result() {
     .await
     .unwrap();
     assert_eq!(graces, 4, "every shift keeps the T-0120 rule");
-    assert_eq!(periods, 5 + 6 + 7 + 1, "one period per work day of each shift");
+    assert_eq!(
+        periods,
+        5 + 6 + 7 + 1,
+        "one period per work day of each shift"
+    );
     tx.commit().await.unwrap();
     // … and FORCE row level security is on again.
     let forced: Vec<(String, bool, bool)> = sqlx::query_as(

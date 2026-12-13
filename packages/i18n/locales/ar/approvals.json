@@ -245,6 +245,7 @@
     "member": "اختر مستخدماً",
     "memberRoles": "المستخدم {{ref}} ({{roles}})",
     "memberNoRoles": "المستخدم {{ref}}",
+    "personRoles": "{{name}} (الأدوار: {{roles}})",
     "memberManual": "مرجع المستخدم",
     "memberManualHint": "تعذّر تحميل قائمة المستخدمين. الصق مرجع المستخدم (UUID).",
     "role": "اختر دوراً",

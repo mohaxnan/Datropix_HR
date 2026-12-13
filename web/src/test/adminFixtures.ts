@@ -42,7 +42,18 @@ export function setting(
   value: unknown,
   default_value: unknown = value,
 ): Schemas['SettingView'] {
-  return { key, group, value_type, value, default_value, is_default: JSON.stringify(value) === JSON.stringify(default_value) };
+  return {
+    key,
+    group,
+    value_type,
+    value,
+    default_value,
+    is_default: JSON.stringify(value) === JSON.stringify(default_value),
+    // T-0146 meta (contract 5cac5adf): an admin fixture may change every key; never changed yet.
+    can_change: true,
+    changed_at: null,
+    changed_by: null,
+  };
 }
 
 /** Every key of contract `updateCompanySettings` with its documented default. */

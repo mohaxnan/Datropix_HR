@@ -73,9 +73,10 @@ export function AccountMenu() {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" disabled={signingOut} aria-busy={signingOut || undefined}>
+          <Button variant="ghost" className="max-sm:w-(--control-height) max-sm:px-0" disabled={signingOut} aria-busy={signingOut || undefined}>
             <UserRoundIcon aria-hidden="true" />
-            <span className="max-w-40 truncate">
+            {/* Below `sm` the icon only (T-0141: the top bar must fit 360 px); the company name is in the menu. */}
+            <span className="max-w-40 truncate max-sm:sr-only">
               <span className="sr-only">{t('account.menuLabel')}:</span> {name}
             </span>
           </Button>

@@ -14,6 +14,7 @@
 
 mod access_log;
 pub mod denial_limit;
+pub mod latest;
 pub mod pii;
 mod query;
 pub mod redact;

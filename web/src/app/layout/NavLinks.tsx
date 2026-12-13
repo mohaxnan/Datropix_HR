@@ -42,8 +42,9 @@ import {
   UserCogIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { usePermissions } from '@/lib/permissions';
 import { useSelfServiceOnly } from '@/lib/selfService';
+import { mayListRoute } from '../routePermissions';
 import { Link, isCurrentPath } from '../router';
 
 /** One style for every navigation item: hover, current page and a visible keyboard focus ring. */
@@ -61,8 +62,7 @@ export const navItemVariants = cva(
 );
 
 /** `exact`: current only on that very path (a parent path like `/me` would also match `/me/payslips`). */
-/** `requires`: permission codes the page needs; the item is hidden when one is KNOWN to be missing. */
-type NavItem = { href: string; labelKey: string; icon: LucideIcon; exact?: boolean; requires?: readonly string[] };
+type NavItem = { href: string; labelKey: string; icon: LucideIcon; exact?: boolean };
 type NavGroup = { labelKey?: string; items: NavItem[] };
 
 /** The employee's own screens (T-0126): in everyone's menu, and the whole menu of a self-service-only user. */
@@ -102,8 +102,9 @@ const SELF_SERVICE_NAV: NavGroup[] = [
 
 /**
  * Navigation entries, in groups. Modules add theirs here as screens arrive (one list for side nav +
- * mobile drawer). Items the user may not open will be hidden once permissions are known (T-0096
- * part B); hiding is convenience only — a deep link shows the denied state (ux/README §2).
+ * mobile drawer). An item is listed only when the user holds what its route needs (`routePermissions.ts`,
+ * T-0141); a group left empty disappears. Hiding is convenience only — a deep link shows the denied state
+ * (ux/README §2).
  */
 const NAV_GROUPS: NavGroup[] = [
   { items: [{ href: '/', labelKey: 'nav.home', icon: HomeIcon }] },
@@ -160,9 +161,9 @@ const NAV_GROUPS: NavGroup[] = [
   {
     labelKey: 'nav.admin.group',
     items: [
-      { href: '/admin/company', labelKey: 'nav.admin.company', icon: Building2Icon, requires: [PERMISSION.companyRead] },
-      { href: '/admin/settings', labelKey: 'nav.admin.settings', icon: SettingsIcon, requires: [PERMISSION.settingsRead] },
-      { href: '/admin/roles', labelKey: 'nav.admin.roles', icon: ShieldCheckIcon, requires: [PERMISSION.roleRead] },
+      { href: '/admin/company', labelKey: 'nav.admin.company', icon: Building2Icon },
+      { href: '/admin/settings', labelKey: 'nav.admin.settings', icon: SettingsIcon },
+      { href: '/admin/roles', labelKey: 'nav.admin.roles', icon: ShieldCheckIcon },
       { href: '/admin/request-types', labelKey: 'nav.approvals.types', icon: ListChecksIcon },
       { href: '/admin/leave', labelKey: 'nav.leave.admin', icon: CalendarCogIcon },
       { href: '/admin/time', labelKey: 'nav.time.shifts', icon: TimerIcon },
@@ -170,7 +171,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/discipline/table', labelKey: 'nav.admin.violations', icon: ScaleIcon },
       { href: '/admin/letter-templates', labelKey: 'nav.admin.letterTemplates', icon: FileCogIcon },
       { href: '/admin/alerts', labelKey: 'nav.admin.alerts', icon: BellRingIcon },
-      { href: '/admin/audit', labelKey: 'nav.admin.audit', icon: ScrollTextIcon, requires: [PERMISSION.auditRead] },
+      { href: '/admin/audit', labelKey: 'nav.admin.audit', icon: ScrollTextIcon },
     ],
   },
 ];
@@ -185,7 +186,7 @@ type NavLinksProps = {
 export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
   const { t } = useTranslation();
   const permissions = usePermissions();
-  const allowed = (item: NavItem) => (item.requires ?? []).every((code) => permissions.can(code));
+  const allowed = (item: NavItem) => mayListRoute(item.href, permissions.can);
   const groups = (useSelfServiceOnly() ? SELF_SERVICE_NAV : NAV_GROUPS)
     .map((group) => ({ ...group, items: group.items.filter(allowed) }))
     .filter((group) => group.items.length > 0);

@@ -1,8 +1,6 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 
 export type TodaySummary = Schemas['TodaySummary'];
-export type TodayAlert = Schemas['Alert'];
-export type TodayAlertPage = Schemas['AlertPage'];
 export type TodayAbsence = Schemas['AbsenceItem'];
 export type TodayEmployeeRef = Schemas['EmployeeRef'];
 export type TodayDocument = Schemas['ExpiringDocument'];
@@ -15,15 +13,10 @@ export type ExpiryWindow = (typeof EXPIRY_WINDOWS)[number];
 export const CONTRACT_WINDOW_DAYS = 90;
 /** How many rows a board card lists; the rest is "and N more" + the card's "View all" link. */
 export const TODAY_CARD_LIMIT = 8;
-export const ALERTS_PAGE_SIZE = 20;
+/** How many of the latest notifications the alerts card lists (the rest: "All notifications"). */
+export const TODAY_ALERTS_LIMIT = 6;
 
 type Result<T> = { data?: T; error?: unknown; response: Response };
-
-/** A 204 has no body: success is the status alone (reported as `data: true` for `callApi`). */
-async function noContent(call: Promise<{ error?: unknown; response: Response }>): Promise<Result<true>> {
-  const result = await call;
-  return result.response.ok ? { data: true, response: result.response } : { error: result.error, response: result.response };
-}
 
 /**
  * Each card is its own call: a 2xx body without the fields the card reads (a proxy page, an older API)
@@ -51,18 +44,9 @@ export const todayApi = {
   peopleEvents: (client: ApiClient) =>
     checked(client.GET('/v1/today/people-events'), 'new_hires', 'birthdays', 'birthdays_enabled'),
   headcount: (client: ApiClient) => checked(client.GET('/v1/today/headcount'), 'total', 'by_legal_entity', 'by_org_unit'),
-  alerts: (client: ApiClient, cursor?: string) =>
-    checked(
-      client.GET('/v1/today/alerts', {
-        params: { query: cursor ? { limit: ALERTS_PAGE_SIZE, cursor } : { limit: ALERTS_PAGE_SIZE } },
-      }),
-      'items',
-      'page',
-    ),
-  markAlertRead: (client: ApiClient, alertId: string) =>
-    noContent(client.POST('/v1/today/alerts/{alert_id}/read', { params: { path: { alert_id: alertId } } })),
-  dismissAlert: (client: ApiClient, alertId: string) =>
-    noContent(client.POST('/v1/today/alerts/{alert_id}/dismiss', { params: { path: { alert_id: alertId } } })),
+  /** The alerts card = the bell (T-0140 D4): the latest notifications, shape-checked like every card. */
+  notifications: (client: ApiClient) =>
+    checked(client.GET('/v1/me/notifications', { params: { query: { limit: TODAY_ALERTS_LIMIT } } }), 'items', 'page'),
 };
 
 /** An `ExpiringDocument` carries its employee flat; the board's rows take an `EmployeeRef`. */

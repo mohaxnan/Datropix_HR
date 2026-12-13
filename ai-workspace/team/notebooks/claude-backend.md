@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-13 (T-0146 settings hub)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -24,6 +24,16 @@
   `>` redirection into the scratchpad and `cat` from it → write helper files inside the worktree and delete them;
   long heredocs abort the tool parser → Write a part file then `cat >>`; `sqlx 0.9 Migrator::run_to(n, pool)` gives a
   partially migrated DB for upgrade tests; SQL-text scan forbids unaudited `format!` SQL even in tests → bind values.
+- 2026-12-13 IN REVIEW: T-0146 part A settings hub (branch task/T-0146-settings-hub from main 71381a29, worktree
+  `.claude/worktrees/be-t0146`). Contract first (5cac5adf). No migration. tenancy: groups ATTENDANCE (late keys moved)
+  + SETUP (`setup.checklist_hidden`), `SettingRights` (read/change per group = platform code OR module code),
+  `list_visible_settings` (meta from audit), PATCH per key → 403 `changes[i].key` NOT_ALLOWED. `list_settings` kept
+  for alerts. audit: `latest::latest_per_field`. New layer-4 crate `settingshub` (hub / setup / settings with
+  changer names). api: `/v1/settings/{hub,setup}`; GET/PATCH tenancy settings go through settingshub. T-0144 owns
+  `work.ramadan_ranges` + `time.notify_on_publish` (second merger moves notify to ATTENDANCE). Card A1–A10.
+  LESSON: default roles — HR_ADMIN does NOT hold `platform.settings.update` (owner only) but holds the module
+  manage codes; check `PermissionDef.roles` before choosing a gate. Matrix = exactly one row per operation (a
+  second case for the same route goes into its own test).
 - 2026-12-13 IN REVIEW: T-0140 UAT findings L5–L15 backend (branch task/T-0140-uat-live-findings-backend from #369
   head, worktree `.claude/worktrees/be-t0140`). Contract pushed first (1c4a035f). `kernel::EmployeeRef` (moved from
   people::insights, re-exported) = THE person shape on screens; approvals gets names via new port

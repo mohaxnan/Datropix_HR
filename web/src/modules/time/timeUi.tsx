@@ -20,8 +20,7 @@ import { useApiLoad } from '@/lib/apiResult';
 import { Badge, Ltr, usePick } from '@/modules/approvals/approvalsUi';
 import { leaveApi } from '@/modules/leave/leaveApi';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
-import { peopleApi } from '@/modules/people/peopleApi';
-import type { EmployeeSummary } from '@/modules/people/peopleTypes';
+import { type DirectoryEmployee, useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import { type BoardBucket, saudiTimeOf } from './timeModel';
 import { timeApi } from './timeApi';
 import type { AttendanceDay, CorrectionStatus, DayStatus, Shift } from './timeTypes';
@@ -125,23 +124,20 @@ export function useMyEmployee() {
   return useApiLoad(() => leaveApi.me(client), [client]);
 }
 
-/** Up to 200 employees for pickers and name lookups (a lookup-by-ids endpoint is a backlog item, w118-2). */
-export const EMPLOYEE_PICKER_LIMIT = 200;
-
+/**
+ * Employees for pickers and name lookups: the company list, or the caller's own team when he may not read
+ * the company list (T-0141, UAT L7/L16; see people/employeeDirectory).
+ */
 export function useEmployeeDirectory({ activeOnly = false }: { activeOnly?: boolean } = {}) {
-  const client = useApiClient();
   const pick = usePick();
-  const people = useApiLoad(
-    () => peopleApi.listEmployees(client, { limit: EMPLOYEE_PICKER_LIMIT, status: activeOnly ? 'ACTIVE' : undefined }),
-    [client, activeOnly],
-  );
-  const list: EmployeeSummary[] = people.state.status === 'ready' ? people.state.data.items : [];
+  const people = useVisibleEmployees({ activeOnly });
+  const list: DirectoryEmployee[] = people.state.status === 'ready' ? people.state.data.items : [];
   const byId = new Map(list.map((employee) => [employee.id, employee]));
   const name = (id: string): string => {
     const employee = byId.get(id);
     return employee ? pick(employee.full_name_ar, employee.full_name_en) : '';
   };
-  return { people, list, byId, name, truncated: people.state.status === 'ready' && people.state.data.page.has_more };
+  return { people, list, byId, name, truncated: people.state.status === 'ready' && people.state.data.truncated };
 }
 
 /** An employee `<select>` (name · code). */
@@ -154,7 +150,7 @@ export function EmployeeSelect({
   name = 'employee_id',
 }: {
   control: FieldControlProps;
-  employees: readonly EmployeeSummary[];
+  employees: readonly DirectoryEmployee[];
   value: string;
   onChange: (id: string) => void;
   placeholder: string;

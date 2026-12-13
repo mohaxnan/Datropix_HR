@@ -92,7 +92,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         actions={<StatusBadge status={request.status} />}
       />
       <Notice text={notice} />
-      {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} /> : null}
+      {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} employee={request.subject} /> : null}
       {isCorrectionApproval(request) && request.entity_ref ? <CorrectionApprovalDetails correctionId={request.entity_ref} /> : null}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <DetailsSection request={request} typeName={typeName} />
@@ -126,9 +126,9 @@ function DetailsSection({ request, typeName }: { request: ApprovalRequest; typeN
   const facts = Object.entries((request.facts ?? {}) as Record<string, unknown>);
   const items = [
     { label: t('detail.type'), value: typeName },
-    { label: t('detail.requester'), value: member(request.requester_membership_id) },
+    { label: t('detail.requester'), value: member(request.requester_membership_id, request.requester) },
     ...(request.subject_ref !== request.requester_membership_id
-      ? [{ label: t('detail.subject'), value: member(request.subject_ref) }]
+      ? [{ label: t('detail.subject'), value: member(request.subject_ref, request.subject) }]
       : []),
     { label: t('detail.submittedAt'), value: dates.instant(request.submitted_at) },
     { label: t('detail.decidedAt'), value: request.decided_at ? dates.instant(request.decided_at) : null },
@@ -185,7 +185,7 @@ function PathSection({ detail }: { detail: RequestDetail }) {
           const assignee =
             s === 'current'
               ? request.assignee_membership_id
-                ? member(request.assignee_membership_id)
+                ? member(request.assignee_membership_id, request.assignee)
                 : request.assignee_role_code
               : null;
           return (
@@ -241,13 +241,13 @@ function HistorySection({ history, className }: { history: readonly HistoryEntry
               <p>
                 <span className="font-medium">{t(`history.${entry.event}`)}</span>
                 {entry.actor_membership_id || entry.event === 'SKIP' || entry.event === 'ESCALATE' ? (
-                  <> — {t('history.by', { actor: member(entry.actor_membership_id) })}</>
+                  <> — {t('history.by', { actor: member(entry.actor_membership_id, entry.actor) })}</>
                 ) : null}
                 {entry.on_behalf_of_membership_id ? (
-                  <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id) })})</>
+                  <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of) })})</>
                 ) : null}
                 {entry.to_membership_id || entry.to_role_code ? (
-                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id) : entry.to_role_code })}</>
+                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to) : entry.to_role_code })}</>
                 ) : null}
               </p>
               <p className="text-xs text-muted-foreground">

@@ -200,7 +200,7 @@ export function LookupPage() {
               </thead>
               <tbody>
                 {result.items.map((holder) => {
-                  const user = memberLabel(holder.membership_id);
+                  const user = memberLabel(holder.membership_id, holder.employee);
                   return (
                     <tr key={holder.membership_id} className="border-t border-border">
                       <td className={tdClasses}>{user}</td>

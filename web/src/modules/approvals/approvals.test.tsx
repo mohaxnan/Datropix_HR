@@ -161,7 +161,8 @@ describe('Approvals inbox', () => {
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(2);
     expect(within(rows[0]!).getByText('Past the time limit')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText(`User ${shortRef(MOCK_COLLEAGUE)}`)).toBeInTheDocument();
+    // T-0141 (UAT L5): the requester by name and employee number, not a short reference.
+    expect(within(rows[0]!).getByText('Khalid Ali · EMP-0002')).toBeInTheDocument();
 
     const [late, onTime] = db.requests.filter((r) => r.requester_membership_id === MOCK_COLLEAGUE);
     await user.click(screen.getByRole('button', { name: `Approve request ${shortRef(late!.id)}` }));
@@ -209,7 +210,8 @@ describe('Approvals inbox', () => {
     const to = within(dialog).getByLabelText(/^Delegate to/);
     await waitFor(() => expect(within(to).getAllByRole('option').length).toBeGreaterThan(1));
     // Myself is not offered.
-    expect(within(to).queryByRole('option', { name: new RegExp(shortRef(MOCK_ME)) })).not.toBeInTheDocument();
+    expect(within(to).queryByRole('option', { name: /Sara Ahmed/ })).not.toBeInTheDocument();
+    expect(within(to).getByRole('option', { name: /^Khalid Ali · EMP-0002/ })).toBeInTheDocument();
     await user.selectOptions(to, MOCK_COLLEAGUE);
     // Starts today by default; end before the start is refused, a week later is fine.
     const start = (within(dialog).getByLabelText(/^From/) as HTMLInputElement).value;
@@ -225,7 +227,7 @@ describe('Approvals inbox', () => {
     expect(db.delegations[0]).toMatchObject({ from_membership_id: MOCK_ME, to_membership_id: MOCK_COLLEAGUE, starts_on: start, ends_on: end });
 
     const table = screen.getByRole('table', { name: 'Delegations from or to me' });
-    await user.click(within(table).getByRole('button', { name: `Revoke delegation to User ${shortRef(MOCK_COLLEAGUE)}` }));
+    await user.click(within(table).getByRole('button', { name: 'Revoke delegation to Khalid Ali · EMP-0002' }));
     const confirm = await screen.findByRole('dialog', { name: 'Revoke this delegation?' });
     await user.click(within(confirm).getByRole('button', { name: 'Revoke' }));
     expect(await screen.findByText('The delegation was revoked.')).toBeInTheDocument();

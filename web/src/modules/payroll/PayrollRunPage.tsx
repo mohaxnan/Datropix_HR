@@ -125,6 +125,8 @@ function RunActions({
   const [confirmLock, setConfirmLock] = useState(false);
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
   const [wps, setWps] = useState<WpsFile | null>(null);
+  /** T-0140: the lock was refused because an objection changed after the calculation (employee codes). */
+  const [penaltiesChanged, setPenaltiesChanged] = useState<string[] | null>(null);
 
   async function act(name: 'calculate' | 'review') {
     setBusy(name);
@@ -132,6 +134,7 @@ function RunActions({
     const outcome = await callApi(() => (name === 'calculate' ? payrollApi.calculate(client, run.id) : payrollApi.review(client, run.id)));
     setBusy(null);
     if (!outcome.ok) return setFailure(outcome.failure);
+    if (name === 'calculate') setPenaltiesChanged(null);
     onChanged(outcome.data, t(name === 'calculate' ? 'run.done.calculated' : 'run.done.reviewed'), name === 'calculate');
   }
 
@@ -141,6 +144,13 @@ function RunActions({
     const outcome = await callApi(() => payrollApi.lock(client, run.id));
     setBusy(null);
     if (!outcome.ok) {
+      const changed = penaltiesChangedOf(outcome.failure);
+      if (changed) {
+        // The server put the run back to CALCULATED: close the dialog and say what to do next.
+        setConfirmLock(false);
+        setPenaltiesChanged(changed);
+        return false;
+      }
       setLockFailure(outcome.failure);
       return false;
     }
@@ -206,6 +216,17 @@ function RunActions({
       ) : null}
       {run.status === 'CALCULATED' ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {failure ? <SaveFailureMessage failure={failure} /> : null}
+      {penaltiesChanged ? (
+        <InlineMessage tone="warning" role="alert">
+          <p>{t('lock.penaltiesChanged', { employees: penaltiesChanged.join('، ') || '—' })}</p>
+          {mayManage ? (
+            <Button type="button" size="sm" className="mt-2" disabled={!!busy} onClick={() => void act('calculate')}>
+              <CalculatorIcon aria-hidden="true" />
+              {busy === 'calculate' ? t('run.calculating') : t('lock.recalculateNow')}
+            </Button>
+          ) : null}
+        </InlineMessage>
+      ) : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
       {wps ? <WpsResult file={wps} /> : null}
       {confirmLock ? (
@@ -228,6 +249,17 @@ function RunActions({
       ) : null}
     </section>
   );
+}
+
+/**
+ * A lock refused with PENALTIES_CHANGED (T-0140): the employee codes from the employee:CODE /
+ * OBJECTION_CHANGED details; null for any other failure.
+ */
+export function penaltiesChangedOf(failure: ApiFailure): string[] | null {
+  if (!failure.details.some((detail) => detail.field === 'run' && detail.code === 'PENALTIES_CHANGED')) return null;
+  return failure.details
+    .filter((detail) => detail.code === 'OBJECTION_CHANGED' && detail.field.startsWith('employee:'))
+    .map((detail) => detail.field.slice('employee:'.length));
 }
 
 /** What went into the downloaded bank file, and who was left out and why (by employee number only). */

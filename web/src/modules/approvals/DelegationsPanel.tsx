@@ -108,10 +108,10 @@ export function DelegationsPanel({ types }: { types: readonly RequestType[] }) {
               {list.items.map((delegation) => {
                 const state = delegationState(delegation, today);
                 const look = STATE_LOOK[state];
-                const to = member(delegation.to_membership_id);
+                const to = member(delegation.to_membership_id, delegation.to_employee);
                 return (
                   <tr key={delegation.id} className="border-t border-border">
-                    <th scope="row" className={thClasses}>{member(delegation.from_membership_id)}</th>
+                    <th scope="row" className={thClasses}>{member(delegation.from_membership_id, delegation.from_employee)}</th>
                     <td className={tdClasses}>{to}</td>
                     <td className={tdClasses}>{typeName(delegation.request_type_id)}</td>
                     <td className={tdClasses}>
