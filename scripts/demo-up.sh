@@ -17,9 +17,34 @@
 #      custody + discipline. Every seed binary refuses unless APP_ENV=local.
 #   8. starts the api and the web dev server in the background (logs + pids in infra/docker/demo/.state/)
 #
+# Speed (T-0155). Default = debug binaries + the Vite dev server (good for changing code, slow to use).
+#   --release           optimised binaries (cargo build --release) + the BUILT web app on `vite preview`
+#                       (brotli/gzip, hashed assets cached for a year). Compiles locally: needs a strong machine.
+#   --prebuilt <dir>    no compiling at all: the unzipped artifact `demo-bundle-windows-x64` of the GitHub workflow
+#                       "release build + perf" (<dir>/bin/*.exe + <dir>/web/). cargo is not needed. Warns when the
+#                       bundle was built from another commit than this checkout (migrations must match).
+#
 # Knobs (environment or infra/docker/demo/.env): DEMO_DB_PORT (55440), DEMO_KC_PORT (58280), DEMO_MAIL_PORT (58225),
 # DEMO_API_PORT (58300), DEMO_WEB_PORT (5180), DEMO_PROJECT (datropix-demo). Memory budget: README in infra/docker/demo.
 set -euo pipefail
+
+mode=debug
+prebuilt=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --release) mode=release ;;
+    --prebuilt)
+      [ $# -ge 2 ] || { echo "demo-up: --prebuilt needs a folder" >&2; exit 2; }
+      mode=prebuilt
+      prebuilt="$2"
+      shift
+      ;;
+    --prebuilt=*) mode=prebuilt; prebuilt="${1#--prebuilt=}" ;;
+    -h | --help) sed -n '2,30p' "$0"; exit 0 ;;
+    *) echo "demo-up: unknown option $1 (see --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 demo="$root/infra/docker/demo"
@@ -29,22 +54,8 @@ tenant_id=d3000000-0000-4000-a000-000000000001
 
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'demo-up: %s\n' "$*" >&2; exit 1; }
-stop_pid() { # pid file → stop that process tree (Windows: taskkill /T; else kill)
-  local file="$1" pid winpid
-  [ -f "$file" ] || return 0
-  read -r pid winpid <"$file" || true
-  if [ -n "${winpid:-}" ] && command -v taskkill >/dev/null 2>&1; then
-    taskkill //PID "$winpid" //T //F >/dev/null 2>&1 || true
-  elif [ -n "${pid:-}" ]; then
-    kill "$pid" 2>/dev/null || true
-  fi
-  rm -f "$file"
-}
-remember_pid() { # $1 pid file, $2 pid
-  local winpid=""
-  [ -r "/proc/$2/winpid" ] && winpid="$(cat "/proc/$2/winpid")"
-  printf '%s %s\n' "$2" "$winpid" >"$1"
-}
+# shellcheck source=scripts/demo-proc.sh
+. "$root/scripts/demo-proc.sh"
 wait_http() { # $1 url, $2 what, $3 log
   for _ in $(seq 1 180); do
     curl -fsS -o /dev/null "$1" 2>/dev/null && return 0
@@ -54,10 +65,18 @@ wait_http() { # $1 url, $2 what, $3 log
   die "$2 did not answer at $1"
 }
 
-for tool in docker node npm cargo curl; do
+tools=(docker node npm curl)
+[ "$mode" = prebuilt ] || tools+=(cargo)
+for tool in "${tools[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || die "missing tool: $tool (see infra/docker/demo/README.md)"
 done
-docker info >/dev/null 2>&1 || die "Docker is not running"
+if [ "$mode" = prebuilt ]; then
+  [ -d "$prebuilt" ] || die "--prebuilt: folder not found: $prebuilt"
+  prebuilt="$(cd "$prebuilt" && pwd)"
+  [ -f "$prebuilt/BUILD-INFO.txt" ] || die "--prebuilt: $prebuilt/BUILD-INFO.txt missing (unzip the whole artifact)"
+fi
+# `docker ps`, not `docker info`: the latter exits 0 on some versions when the engine is off.
+docker ps >/dev/null 2>&1 || die "Docker is not running"
 
 # --- 1. local passwords (once) -------------------------------------------------------------------------------------
 if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -95,9 +114,11 @@ export DEMO_DB_PORT DEMO_KC_PORT DEMO_MAIL_PORT DEMO_API_PORT DEMO_WEB_PORT
 web_origin="http://localhost:$DEMO_WEB_PORT"
 app_url="postgres://app_user:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix"
 
-compose=(docker compose --env-file "$env_file" -f "$demo/compose.yml")
+# Docker on Windows needs C:/... paths; Git Bash converts them by itself, but not where MSYS_NO_PATHCONV is set (seed).
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+compose=(docker compose --env-file "$(native "$env_file")" -f "$(native "$demo/compose.yml")")
 if [ -f "$root/web/keycloak-theme/datropix/login/theme.properties" ]; then
-  compose+=(-f "$demo/compose.theme.yml")
+  compose+=(-f "$(native "$demo/compose.theme.yml")")
   theme="datropix theme (T-0095)"
 else
   theme="Keycloak default theme (web/keycloak-theme/datropix not found)"
@@ -106,17 +127,31 @@ fi
 # --- 2. binaries -----------------------------------------------------------------------------------------------------
 seed_bins=(demo-seed-access demo-seed-people demo-seed-leave demo-seed-time demo-seed-payroll demo-seed-eos-loans
            demo-seed-custody-discipline demo-seed-payroll-lock)
-say "building api + worker + migrate (first run: several minutes)"
-bin_args=()
-for name in "${seed_bins[@]}"; do bin_args+=(--bin "$name"); done
-cargo build --quiet --manifest-path "$root/backend/Cargo.toml" -p api --bin api "${bin_args[@]}" \
-  -p worker --bin worker -p db --bin migrate
-target="${CARGO_TARGET_DIR:-$root/backend/target}"
 exe=""
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
-bin() { printf '%s/debug/%s%s' "$target" "$1" "$exe"; }
+if [ "$mode" = prebuilt ]; then
+  say "using prebuilt binaries from $prebuilt (no compiling)"
+  bin_dir="$prebuilt/bin"
+  built_from="$(sed -n 's/^commit=//p' "$prebuilt/BUILD-INFO.txt")"
+  here="$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)"
+  if [ "$built_from" != "$here" ]; then
+    printf 'demo-up: WARNING: the bundle was built from %s, this checkout is %s.\n' "$built_from" "$here" >&2
+    printf '         Migrations and seeds come from the bundle; check out that commit if anything fails.\n' >&2
+  fi
+else
+  profile_args=()
+  profile_dir=debug
+  if [ "$mode" = release ]; then profile_args=(--release); profile_dir=release; fi
+  say "building api + worker + migrate ($profile_dir; first run: several minutes, release longer)"
+  bin_args=()
+  for name in "${seed_bins[@]}"; do bin_args+=(--bin "$name"); done
+  cargo build --quiet ${profile_args[@]+"${profile_args[@]}"} --manifest-path "$root/backend/Cargo.toml" -p api --bin api "${bin_args[@]}" \
+    -p worker --bin worker -p db --bin migrate
+  bin_dir="${CARGO_TARGET_DIR:-$root/backend/target}/$profile_dir"
+fi
+bin() { printf '%s/%s%s' "$bin_dir" "$1" "$exe"; }
 for name in api worker migrate "${seed_bins[@]}"; do
-  [ -x "$(bin "$name")" ] || die "built binary $name not found under $target/debug"
+  [ -x "$(bin "$name")" ] || die "binary $name not found under $bin_dir"
 done
 
 # Local dev key-encryption key (T-0117: identity numbers are field-encrypted, ADR-0013). Generated once into
@@ -138,13 +173,13 @@ DATABASE_MIGRATOR_URL="postgres://app_migrator:$DEMO_APP_ROLE_PASSWORD@127.0.0.1
 # decisions (leave, corrections, payroll runs, loans, EOS, letters + their PDF, violations), step timeouts and the
 # daily alert run; the payroll seed below waits for it.
 say "starting the worker"
-stop_pid "$state/worker.pid"
+stop_proc "$state/worker.pid"
 APP_ENV=local LOG_LEVEL=info WEB_ORIGIN="$web_origin" \
   DATABASE_URL="postgres://app_worker:$DEMO_APP_ROLE_PASSWORD@127.0.0.1:$DEMO_DB_PORT/datropix" \
   nohup "$(bin worker)" >"$state/worker.log" 2>&1 &
-remember_pid "$state/worker.pid" $!
+remember_proc "$state/worker.pid" $! "$(bin worker)"
 sleep 2
-kill -0 "$(cut -d' ' -f1 "$state/worker.pid")" 2>/dev/null || { tail -20 "$state/worker.log" >&2; die "the worker stopped"; }
+kill -0 "$(head -n 1 "$state/worker.pid")" 2>/dev/null || { tail -20 "$state/worker.log" >&2; die "the worker stopped"; }
 
 # --- 6. Keycloak users + client secrets ------------------------------------------------------------------------------
 say "Keycloak: six demo users + client secrets"
@@ -188,7 +223,11 @@ seed "payroll: last month approved by the owner + LOCKED, this month a DRAFT (T-
 
 # --- 8. api + web (background) ---------------------------------------------------------------------------------------
 say "starting the api on 127.0.0.1:$DEMO_API_PORT"
-stop_pid "$state/api.pid"
+stop_proc "$state/api.pid"
+sleep 1
+if curl -sS -m 3 -o /dev/null "http://127.0.0.1:$DEMO_API_PORT/health" 2>/dev/null; then
+  die "port $DEMO_API_PORT is already in use: another (older) api still answers there; stop it first"
+fi
 APP_ENV=local LOG_LEVEL=info API_BIND_ADDR="127.0.0.1:$DEMO_API_PORT" \
   DATABASE_URL="$app_url" \
   OIDC_ISSUER="$issuer" OIDC_CLIENT_ID=datropix-api OIDC_CLIENT_SECRET="$DEMO_OIDC_CLIENT_SECRET" \
@@ -198,25 +237,44 @@ APP_ENV=local LOG_LEVEL=info API_BIND_ADDR="127.0.0.1:$DEMO_API_PORT" \
   WEB_ORIGIN="$web_origin" \
   SECRETS_KEK=local SECRETS_LOCAL_KEK_FILE="$kek_file" \
   nohup "$(bin api)" >"$state/api.log" 2>&1 &
-remember_pid "$state/api.pid" $!
+remember_proc "$state/api.pid" $! "$(bin api)"
 wait_http "http://127.0.0.1:$DEMO_API_PORT/health" "the api" "$state/api.log"
 
 if [ ! -d "$root/node_modules/vite" ] && [ ! -d "$root/web/node_modules/vite" ]; then
   say "installing web dependencies (npm ci, once)"
   npm ci --prefix "$root" --no-audit --no-fund >"$state/npm-ci.log" 2>&1 || { tail -20 "$state/npm-ci.log" >&2; die "npm ci failed"; }
 fi
-say "starting the web dev server on $web_origin"
-stop_pid "$state/web.pid"
-WEB_API_PROXY_TARGET="http://127.0.0.1:$DEMO_API_PORT" \
-  nohup npm --prefix "$root/web" run dev -- --host localhost --port "$DEMO_WEB_PORT" --strictPort \
-  >"$state/web.log" 2>&1 &
-remember_pid "$state/web.pid" $!
-wait_http "$web_origin/" "the web dev server" "$state/web.log"
+stop_proc "$state/web.pid"
+if [ "$mode" = debug ]; then
+  say "starting the web dev server on $web_origin"
+  web_kind="Vite dev server (debug)"
+  WEB_API_PROXY_TARGET="http://127.0.0.1:$DEMO_API_PORT" \
+    nohup npm --prefix "$root/web" run dev -- --host localhost --port "$DEMO_WEB_PORT" --strictPort \
+    >"$state/web.log" 2>&1 &
+else
+  # T-0155: the built app on `vite preview` (compression + cache headers: infra/docker/demo/vite-preview.config.mjs).
+  if [ "$mode" = prebuilt ]; then
+    web_dist="$prebuilt/web"
+    [ -f "$web_dist/index.html" ] || die "--prebuilt: $web_dist/index.html missing"
+  else
+    say "building the web app (vite build)"
+    web_dist="$root/web/dist"
+    npm run build --prefix "$root" --workspaces --if-present >"$state/web-build.log" 2>&1 \
+      || { tail -20 "$state/web-build.log" >&2; die "web build failed"; }
+  fi
+  say "starting the built web app on $web_origin (vite preview)"
+  web_kind="built web app, vite preview ($mode)"
+  DEMO_WEB_DIST="$(native "$web_dist")" WEB_API_PROXY_TARGET="http://127.0.0.1:$DEMO_API_PORT" \
+    nohup npm --prefix "$root/web" run preview -- --config "$(native "$demo/vite-preview.config.mjs")" \
+    --host localhost --port "$DEMO_WEB_PORT" --strictPort >"$state/web.log" 2>&1 &
+fi
+remember_proc "$state/web.pid" $! "web:$DEMO_WEB_PORT:$root"
+wait_http "$web_origin/" "the web server" "$state/web.log"
 
 cat <<EOF
 
 Datropix HR demo is up (synthetic data only).
-  Web app        : $web_origin
+  Web app        : $web_origin  ($web_kind; binaries: $mode)
   Sign-in        : Keycloak realm datropix, Arabic first — $theme
   Users          : tenant.admin   company OWNER (approves payroll + settlements; TOTP at first sign-in)
                    hr.demo        HR administrator (2nd approval step; TOTP at first sign-in)

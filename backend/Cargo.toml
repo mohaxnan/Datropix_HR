@@ -110,6 +110,28 @@ utoipa-axum = { version = "0.3.0", default-features = false }
 # Test-only: checks the published Hijri pattern against the parser (T-0031).
 regex = "1"
 
+# Release builds (T-0155): what the demo bundle, the perf job and the container images run.
+# - lto = "thin" + codegen-units = 1: cross-crate inlining (sqlx, serde, typst) at a fraction of the
+#   memory and link time of fat LTO. Fat LTO links every binary single-threaded with several GB each;
+#   eleven binaries (api, worker, migrate, eight demo seeds) would not fit a 16 GB CI runner in parallel,
+#   and the api is database-bound, so the extra few percent are not worth it.
+# - strip = "symbols": smaller binaries, faster start. The Dockerfile's `--config profile.release.strip=true`
+#   is the same setting (kept there: backend/Dockerfile is pinned by the repo-guards canonical copy).
+# - panic = "unwind" (explicit, = the default): tower-http's CatchPanic layer turns a handler panic into a 500
+#   and the request's transaction is rolled back; with "abort" one bad request would kill the whole process.
+# - overflow-checks = true: money is integer halalas (CONSTRAINTS §6). A wrapped i64 would be a silently wrong
+#   salary; with the check it is a panic → 500 → rollback. Costs well under 1 % on this code.
+# - debug-assertions stay off (release default); debug = false (no debug info to ship or strip).
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+debug = false
+panic = "unwind"
+overflow-checks = true
+incremental = false
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

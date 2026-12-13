@@ -102,8 +102,9 @@ test('six distinct users, same usernames + ids in Keycloak set-up, seed.sql and 
 test('the worker runs with the demo (app_worker, WEB_ORIGIN) and demo-down stops it', () => {
   assert.match(up, /-p worker --bin worker/);
   assert.match(up, /WEB_ORIGIN="\$web_origin" \\\n\s+DATABASE_URL="postgres:\/\/app_worker:/);
-  assert.match(up, /remember_pid "\$state\/worker\.pid"/);
-  assert.match(down, /stop_pid "\$state\/worker\.pid"/);
+  // T-0138 renamed the helpers (scripts/demo-proc.sh): a process is stopped only after its identity is checked.
+  assert.match(up, /remember_proc "\$state\/worker\.pid"/);
+  assert.match(down, /stop_proc "\$state\/worker\.pid"/);
   // Started before the seeds: the payroll seed waits for it to apply the owner's approval.
   assert.ok(up.indexOf('nohup "$(bin worker)"') < up.indexOf('seed "roles'));
 });
@@ -122,4 +123,61 @@ test('every seed binary is built and refuses unless APP_ENV=local', () => {
 test('demo-down removes the volumes of its own project only', () => {
   assert.match(down, /down -v --remove-orphans/);
   assert.doesNotMatch(down, /docker (rm|volume rm|system prune)/);
+});
+
+// T-0155 -------------------------------------------------------------------------------------------------------------
+const perf = read('.github/workflows/perf.yml');
+const perfCode = code(perf);
+
+test('demo-up --release / --prebuilt: optimised binaries, no cargo with a bundle, commit mismatch is reported', () => {
+  assert.match(up, /--release\) mode=release ;;/);
+  assert.match(up, /--prebuilt\)/);
+  assert.match(up, /\[ "\$mode" = prebuilt \] \|\| tools\+=\(cargo\)/);
+  assert.match(up, /BUILD-INFO\.txt missing/);
+  assert.match(up, /WARNING: the bundle was built from/);
+  assert.match(up, /if \[ "\$mode" = release \]; then profile_args=\(--release\); profile_dir=release; fi/);
+  // The debug default is unchanged (dev server), the fast modes serve the built app through vite preview.
+  assert.match(up, /run dev -- --host localhost --port "\$DEMO_WEB_PORT" --strictPort/);
+  assert.match(up, /run preview -- --config "\$\(native "\$demo\/vite-preview\.config\.mjs"\)" \\\n\s+--host localhost --port "\$DEMO_WEB_PORT" --strictPort/);
+  // Both web servers keep the marker demo-proc.sh identifies them by (… --port N --strictPort at the end).
+  assert.equal([...up.matchAll(/remember_proc "\$state\/web\.pid" \$! "web:\$DEMO_WEB_PORT:\$root"/g)].length, 1);
+});
+
+test('vite preview config: hashed assets cached for a year, html revalidated, api untouched, api proxied', async () => {
+  const config = await import('../vite-preview.config.mjs');
+  assert.equal(config.cacheControlFor('/assets/index-AbC123.js'), 'public, max-age=31536000, immutable');
+  assert.equal(config.cacheControlFor('/'), 'no-cache');
+  assert.equal(config.cacheControlFor('/employees/42?tab=pay'), 'no-cache');
+  assert.equal(config.cacheControlFor('/v1/people/employees'), null);
+  assert.equal(config.cacheControlFor('/health'), null);
+  assert.deepEqual(Object.keys(config.default.preview.proxy).sort(), ['/health', '/v1']);
+  assert.equal(config.default.plugins.length, 1);
+});
+
+test('release profile keeps unwind (catch-panic) and overflow checks (money) on', () => {
+  const cargo = read('backend/Cargo.toml');
+  const profile = cargo.slice(cargo.indexOf('[profile.release]'), cargo.indexOf('[workspace.lints.rust]'));
+  assert.match(profile, /^panic = "unwind"$/m);
+  assert.match(profile, /^overflow-checks = true$/m);
+  assert.match(profile, /^lto = "thin"$/m);
+  assert.match(profile, /^codegen-units = 1$/m);
+  assert.match(profile, /^strip = "symbols"$/m);
+  assert.doesNotMatch(profile, /debug-assertions/);
+});
+
+test('perf workflow: pinned actions, read-only token, no secrets, short-lived artifacts, seeds from demo-up', () => {
+  for (const [, ref] of perfCode.matchAll(/uses:\s*(\S+)/g)) assert.match(ref, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, ref);
+  assert.match(perfCode, /^permissions:\n  contents: read$/m);
+  assert.doesNotMatch(perfCode, /secrets\./);
+  assert.doesNotMatch(perfCode, /pull_request_target/);
+  const retention = [...perfCode.matchAll(/retention-days: (\d+)/g)].map((m) => Number(m[1]));
+  assert.ok(retention.length >= 2);
+  for (const days of retention) assert.ok(days <= 7, `retention ${days}`);
+  assert.match(perfCode, /persist-credentials: false/);
+  // One seed list: the perf job runs exactly demo-up.sh's `seed "…" <binary> [args]` lines.
+  assert.match(perfCode, /grep -E '\^seed "' scripts\/demo-up\.sh/);
+  // Bundle contents the --prebuilt mode reads.
+  assert.match(perfCode, /BUILD-INFO\.txt/);
+  assert.match(perfCode, /-p api --bin api "\$\{args\[@\]\}" -p worker --bin worker -p db --bin migrate/);
+  assert.match(perfCode, /for name in api worker migrate \$seeds; do cp/);
 });
