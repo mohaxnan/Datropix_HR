@@ -74,7 +74,7 @@ objection changed says who and what to do.
 - [x] L5 names in inbox / detail / history / delegations / pickers; roles + audit names
 - [x] L8 Today card = bell; L12 not-counted line; EOS missing wage; PENALTIES_CHANGED sentence (tests)
 - [x] No new library; size budgets not raised
-- [ ] CI ci-gate green
+- [x] CI ci-gate green (78eaeee0: node, e2e 55/55, rust, contract all pass)
 
 ## Evidence
 Machine: < 1 GB free RAM → no Docker, no demo, no full build; typecheck + lint + single test files
@@ -86,6 +86,9 @@ Machine: < 1 GB free RAM → no Docker, no demo, no full build; typecheck + lint
   +me+components+lib 205/205; packages/i18n 28/28.
 - `src/lib/myPermissions.test.tsx` "hides roles…" timed out locally on the COMMITTED code too (control run with
   my changes stashed) and passed later in a full lib run → machine load, not this change.
+- CI e2e on 47579d31: 55 passed incl. all 45 narrow-screens tests (390 px routes, 360 px ar+en, 44 px targets).
+  CI node on 47579d31 failed in App.test (Today card read `items` of a non-list body → shell crash); fixed in
+  78eaeee0 (card goes through `todayApi.notifications`, shape-checked) — App + today 29/29 locally.
 - NOT run locally: the Playwright spec (no browser/RAM here — CI e2e runs it), `vite build` + bundle budget (CI).
 
 ## Log
