@@ -1,0 +1,47 @@
+//! T-0160: every built-in request type the api wires is classified in `approvals::money`, the money
+//! ones are exactly payroll, loans and end of service, and no default path lets the clock approve
+//! money. A new module's type that is not classified fails here (and in `ensure_builtin_type`).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use approvals::config::BuiltinType;
+
+fn all_builtin_types() -> Vec<BuiltinType> {
+    vec![
+        leave::approval_type(),
+        loans::approval_type(),
+        payroll::approval_type(),
+        eos::approval_type(),
+        letters::approval_type(),
+        attendance::approval_type(),
+        discipline::approval_type(),
+    ]
+}
+
+#[test]
+fn every_builtin_type_is_classified_and_money_types_never_auto_approve() {
+    let types = all_builtin_types();
+    let mut money = Vec::new();
+    for builtin in &types {
+        assert!(
+            approvals::money::is_classified_builtin(builtin.code),
+            "{} is not classified in approvals::money",
+            builtin.code
+        );
+        if approvals::money::is_money_type(builtin.code, Some(builtin.module)) {
+            money.push(builtin.code);
+        }
+        let path = &builtin.default_steps;
+        let checked = approvals::money::check_steps(builtin.code, Some(builtin.module), path);
+        assert!(checked.is_ok(), "{} default path", builtin.code);
+    }
+    money.sort_unstable();
+    assert_eq!(money, ["eos_settlement", "loan", "payroll_run"]);
+    // Every classified code is a real built-in type (no stale entry).
+    let codes: Vec<&str> = types.iter().map(|t| t.code).collect();
+    for code in approvals::money::MONEY_TYPES
+        .iter()
+        .chain(approvals::money::OTHER_BUILTIN_TYPES)
+    {
+        assert!(codes.contains(code), "{code} listed but not wired");
+    }
+}

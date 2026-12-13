@@ -852,6 +852,13 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         return HttpResponse.json(withCounts(db, type), { status: 201 });
       }),
     ),
+    http.get('*/v1/approvals/request-types/:id', ({ params }) =>
+      guard(() => {
+        const type = db.types.find((candidate) => candidate.id === params.id);
+        if (!type) throw new MockError(404, 'NOT_FOUND');
+        return HttpResponse.json(withCounts(db, type));
+      }),
+    ),
     http.put('*/v1/approvals/request-types/:id', async ({ request, params }) =>
       guard(async () => {
         const type = db.types.find((candidate) => candidate.id === params.id);
@@ -957,7 +964,18 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
       guard(async () => {
         const target = find(params.id);
         if (target.status !== 'RETURNED') throw new MockError(409, 'CONFLICT');
-        const body = (await request.json()) as { comment?: string | null; facts?: Record<string, unknown> | null };
+        const body = (await request.json()) as {
+          comment?: string | null;
+          facts?: Record<string, unknown> | null;
+          answers?: Record<string, unknown> | null;
+        };
+        if (body.answers && target.form_fields) {
+          const day = at().slice(0, 10);
+          const errors = answerErrors(target.form_fields, body.answers, day);
+          if (errors.length > 0) throw new MockError(422, 'VALIDATION_FAILED', errors);
+          target.answers = body.answers;
+          target.facts = asApiObject(factsFromAnswers(target.form_fields, body.answers, day));
+        }
         target.round += 1;
         target.status = 'IN_APPROVAL';
         if (body.facts) target.facts = asApiObject(body.facts);

@@ -503,11 +503,16 @@ describe('Special cases', () => {
     await user.click(within(dialog).getByRole('checkbox', { name: 'معفى من البصمة' }));
     await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     expect(await within(dialog).findByText('اختر «معفى من البصمة» أو «تخفيض ساعات رمضان» أو كليهما.')).toBeInTheDocument();
+    // A refused save moves the focus in the next frame: wait for it, so it never lands in the middle of the
+    // next step (it used to jump to the first checkbox while the reason was being typed: random failures).
+    await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: 'معفى من البصمة' })).toHaveFocus());
     await user.click(within(dialog).getByRole('checkbox', { name: 'تخفيض ساعات رمضان' }));
     await user.selectOptions(within(dialog).getByLabelText(/^السبب/), 'أخرى');
     await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     expect(await within(dialog).findByText('اكتب التفاصيل (حتى 200 حرف).')).toBeInTheDocument();
-    await user.type(within(dialog).getByLabelText(/^تفاصيل السبب/), 'ترتيب مع الإدارة (مثال)');
+    const details = within(dialog).getByLabelText(/^تفاصيل السبب/);
+    await waitFor(() => expect(details).toHaveFocus());
+    await user.type(details, 'ترتيب مع الإدارة (مثال)');
     await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     expect(await screen.findByText('حُفظت الحالة.')).toBeInTheDocument();
     expect(requests.find((request) => request.method === 'POST')!.body).toMatchObject({

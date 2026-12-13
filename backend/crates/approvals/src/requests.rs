@@ -386,11 +386,14 @@ async fn submit_core(
         .is_some_and(|subject| Some(subject) != own_subject);
     let subject_ref = if on_behalf {
         let subject_ref = input.subject_ref.ok_or_else(AppError::internal)?;
-        let subject = engine.org.subject(tx, subject_ref).await?;
-        // Permission first; an unknown subject is then a field error (no hint before the check).
+        // The right first, then the lookup; an unknown person answers like one out of reach (403),
+        // so the answer never tells whether an id exists (s383-4).
         caller.grants(tx, REQUEST_SUBMIT_ON_BEHALF).await?;
-        let subject = subject
-            .ok_or_else(|| AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")]))?;
+        let subject = engine
+            .org
+            .subject(tx, subject_ref)
+            .await?
+            .ok_or(access::AccessDenied)?;
         caller
             .require_for(tx, REQUEST_SUBMIT_ON_BEHALF, &Target::Subject(subject))
             .await?;

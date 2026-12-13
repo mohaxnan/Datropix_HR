@@ -15,6 +15,9 @@ How a request flows:
 3. **Decide** (`requests::decide`): APPROVE moves to the next step (or APPROVED after the last), REJECT / RETURN end
    the round. RETURNED → the requester edits facts and **resubmits** (new round, chain chosen again, history kept).
 4. **Timeouts** (`timeout`, job `approvals.step.timeout`): AUTO_SKIP / ESCALATE / DELEGATE, idempotent by `activation`.
+   **Money types** (`money`: payroll, loans, end of service — the one list; every built-in type must be classified)
+   never reach APPROVED by the clock: AUTO_APPROVE anywhere and AUTO_SKIP / SKIP on the last step are refused on save
+   and publish; an older stored path escalates instead, with the audit row `approvals.request.timeout_held` (T-0160).
 5. Terminal states publish `request.approved` / `request.rejected` / `request.cancelled` through the outbox in the
    same transaction; the owning module (payload `module`, `entity_ref`) applies the effect.
 

@@ -407,15 +407,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - Migrations (claude-orch, 2026-12-13, found on PR #377):
   - m-1 A plain UPDATE / DELETE on a FORCE ROW LEVEL SECURITY table inside a migration silently touches zero rows. Add a CI check that such a statement sits between NO FORCE and FORCE in the same file (claude-db). 0024 has one older case; it only concerns demo rows.
 - PR #383 T-0147 + T-0147w request designer (claude-security, 2026-12-13, APPROVE fast lane; detail in the private repo):
-  - s383-1 Chain update accepts AUTO_APPROVE (and last-step AUTO_SKIP) on built-in money types (payroll, loans, end of service); reject both there so a timeout never approves money (claude-backend).
+  - ~~s383-1 Chain update accepts AUTO_APPROVE (and last-step AUTO_SKIP) on built-in money types (payroll, loans, end of service); reject both there so a timeout never approves money (claude-backend).~~ CLOSED by T-0160 (save + publish + run time + audit).
   - s383-2 Condition fields copied from answers into `facts` are returned to everyone who sees the request (lists, subject); limit `facts` of designer requests to the same audience as `answers` (claude-backend).
-  - s383-3 Dry run answers with the approval path and approver names even when the subject is not eligible; return only `eligible = false` then (claude-backend).
-  - s383-4 Resolving an on-behalf subject looks the person up before the permission check; check the right first so a missing id and a forbidden id answer the same (claude-backend).
+  - ~~s383-3 Dry run answers with the approval path and approver names even when the subject is not eligible; return only `eligible = false` then (claude-backend).~~ CLOSED by T-0160.
+  - ~~s383-4 Resolving an on-behalf subject looks the person up before the permission check; check the right first so a missing id and a forbidden id answer the same (claude-backend).~~ CLOSED by T-0160 (unknown → 403).
   - s383-5 `published_form_version` is not tied by the database to a published row of `approval_form_versions`; add a check or FK-style trigger (claude-db).
-  - s383-6 Web: step editor has no control for "if no approver: skip" (SKIP is API-only) (claude-web).
-  - s383-7 Web: no edit-answers form on resubmit of a RETURNED designer request (API supports it) (claude-web).
-  - s383-8 Web: designer loads the whole type list instead of GET one type (claude-web).
-  - s383-9 Flaky test `web/src/modules/time/schedule.test.tsx`; make it deterministic (claude-web).
+  - ~~s383-6 Web: step editor has no control for "if no approver: skip" (SKIP is API-only) (claude-web).~~ CLOSED by T-0160.
+  - ~~s383-7 Web: no edit-answers form on resubmit of a RETURNED designer request (API supports it) (claude-web).~~ CLOSED by T-0160.
+  - ~~s383-8 Web: designer loads the whole type list instead of GET one type (claude-web).~~ CLOSED by T-0160.
+  - ~~s383-9 Flaky test `web/src/modules/time/schedule.test.tsx`; make it deterministic (claude-web).~~ CLOSED by T-0160 (cause: focus jumped to the first checkbox while typing).
+  - t160-1 The resubmit-with-answers dialog (s383-7) has no web test yet; the on-behalf "unknown = 403" (s383-4) has no DB test (the test org fake knows every id) (claude-qa).
   - q384-1 Changer names need `people.employee.read` at scope ALL; a caller with a narrower employee-read scope sees no names even for people in scope (claude-backend).
   - q384-2 Web deep-link guard checks client permission codes only (not their scope); harmless today (server returns no keys) but keep it in sync with the server read rule (claude-web).
   - q385-1 FIXED in #385 by claude-qa: me/summary sequential again (was up to 7 of 10 pool connections per request). Re-measure me/summary in the next bench (claude-backend).

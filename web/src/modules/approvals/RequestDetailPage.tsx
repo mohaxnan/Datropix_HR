@@ -119,7 +119,14 @@ export function RequestDetailPage({ id }: { id: string }) {
         <CancelDialog request={request} onClose={() => setDialog(null)} onCancelled={() => done(t('detail.cancelled'))} />
       ) : null}
       {dialog?.kind === 'resubmit' ? (
-        <ResubmitDialog request={request} withFacts={state.data.form_fields.length === 0} onClose={() => setDialog(null)} onResubmitted={() => done(t('detail.resubmitted'))} />
+        <ResubmitDialog
+          request={request}
+          withFacts={state.data.form_fields.length === 0}
+          formFields={state.data.form_fields}
+          answers={state.data.answers as Record<string, unknown> | null}
+          onClose={() => setDialog(null)}
+          onResubmitted={() => done(t('detail.resubmitted'))}
+        />
       ) : null}
     </>
   );

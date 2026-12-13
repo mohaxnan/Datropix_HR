@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Field, Input, InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { useTodayCivilDate } from '@/lib/date';
 import {
   COMMENT_MAX,
   type FactRow,
@@ -14,8 +15,10 @@ import {
   rowsToFacts,
 } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
-import { type ApprovalRequest, type Decision, asApiObject } from './approvalsTypes';
+import { type ApprovalRequest, type Decision, type FormField, asApiObject } from './approvalsTypes';
 import { FormDialog } from './approvalsUi';
+import { type AnswerErrors, type FormValues, serverAnswerErrors, toAnswers, valuesFromAnswers } from './designer/formModel';
+import { RequestFormFields } from './designer/RequestFormFields';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 function CommentField({
@@ -249,22 +252,36 @@ export function CancelDialog({
   );
 }
 
-/** A RETURNED request back into approval: new facts (prefilled) and a note. */
+/**
+ * A RETURNED request back into approval: a note, plus new facts (a request without a form) or the
+ * corrected answers of its own form version (T-0147, prefilled; s383-7).
+ */
 export function ResubmitDialog({
   request,
   withFacts = true,
+  formFields = [],
+  answers = null,
   onClose,
   onResubmitted,
 }: {
   request: ApprovalRequest;
-  /** False for a request with a form (T-0147): its facts come from the answers, which a resubmit can't change yet. */
+  /** False for a request with a form (T-0147): its facts come from the answers. */
   withFacts?: boolean;
+  /** The fields of the request's own form version; empty = no form. */
+  formFields?: readonly FormField[];
+  /** The current answers (prefilled). */
+  answers?: Record<string, unknown> | null;
   onClose: () => void;
   onResubmitted: (request: ApprovalRequest) => void;
 }) {
   const { t } = useApprovalsTranslation();
   const client = useApiClient();
+  const today = useTodayCivilDate();
+  const fields = formFields.filter((field) => field.key);
+  const withForm = fields.length > 0;
   const [rows, setRows] = useState<FactRow[]>(() => factsToRows(request.facts as Record<string, unknown>));
+  const [values, setValues] = useState<FormValues>(() => valuesFromAnswers(fields, answers));
+  const [answerErrors, setAnswerErrors] = useState<AnswerErrors>({});
   const [comment, setComment] = useState('');
   const [errors, setErrors] = useState<{ comment?: string; facts: FactRowErrors }>({ facts: [] });
   const [saving, setSaving] = useState(false);
@@ -273,14 +290,17 @@ export function ResubmitDialog({
   async function submit(): Promise<boolean> {
     setFailure(null);
     const facts = rowsToFacts(rows);
-    const found = { comment: commentError(comment, false), facts: facts.errors };
+    const found = { comment: commentError(comment, false), facts: withFacts ? facts.errors : [] };
+    const corrected = withForm ? toAnswers(fields, values, today) : null;
     setErrors(found);
-    if (found.comment || facts.hasErrors) return true;
+    setAnswerErrors(corrected?.errors ?? {});
+    if (found.comment || (withFacts && facts.hasErrors) || (corrected && Object.keys(corrected.errors).length > 0)) return true;
     setSaving(true);
     const outcome = await callApi(() =>
       approvalsApi.resubmitRequest(client, request.id, {
         comment: comment.trim() || null,
         ...(withFacts ? { facts: asApiObject(facts.facts) } : {}),
+        ...(corrected ? { answers: asApiObject(corrected.answers) } : {}),
       }),
     );
     setSaving(false);
@@ -288,21 +308,39 @@ export function ResubmitDialog({
       onResubmitted(outcome.data);
       return false;
     }
+    const fromServer = serverAnswerErrors(outcome.failure.details);
+    if (Object.keys(fromServer).length > 0) {
+      setAnswerErrors(fromServer);
+      return true;
+    }
     setFailure(outcome.failure);
     return false;
   }
 
   return (
     <FormDialog
+      wide={withForm}
       title={t('detail.resubmitTitle')}
       description={t('detail.resubmitDescription')}
       saving={saving}
       failure={failure}
-      hasErrors={!!errors.comment || errors.facts.some((e) => e.name || e.value)}
+      hasErrors={!!errors.comment || errors.facts.some((e) => e.name || e.value) || Object.keys(answerErrors).length > 0}
       onClose={onClose}
       onSubmit={submit}
       submitLabel={t('submit.submit')}
     >
+      {withForm ? (
+        <RequestFormFields
+          fields={fields}
+          values={values}
+          errors={answerErrors}
+          today={today}
+          onChange={(key, value) => {
+            setValues((prev) => ({ ...prev, [key]: value }));
+            if (answerErrors[key]) setAnswerErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== key)));
+          }}
+        />
+      ) : null}
       {withFacts ? <FactsEditor rows={rows} errors={errors.facts} onChange={setRows} /> : null}
       <CommentField
         label={t('decide.commentOptional')}

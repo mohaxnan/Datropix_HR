@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { conditionModel } from '../approvalsForms';
-import type { Chain, FormField, StepSpec } from '../approvalsTypes';
+import { type Chain, type FormField, type StepSpec, isMoneyType } from '../approvalsTypes';
 import { Badge, TableRegion, tdClasses, thClasses, usePick, useStepActorLabel } from '../approvalsUi';
 import { ChainDialog } from '../ChainDialog';
 import { useDirectory } from '../pickers';
@@ -84,6 +84,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
           {t('chains.add')}
         </Button>
       </div>
+      {isMoneyType(type) ? <InlineMessage tone="info">{t('chains.moneyNote')}</InlineMessage> : null}
       {fields.length > 0 ? <p className="text-xs text-muted-foreground">{t('rd.paths.fields_hint')}</p> : null}
       <TableRegion label={t('chains.caption')}>
         <table className="w-full text-sm">
@@ -155,6 +156,7 @@ export function PathsTab({ context }: { context: DesignerContext }) {
           chain={editing === 'new' ? null : editing}
           existing={chains}
           formFields={fields}
+          money={isMoneyType(type)}
           onClose={() => setEditing(null)}
           onSaved={(chain) => saved(chain, editing === 'new')}
         />
