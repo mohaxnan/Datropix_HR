@@ -38,6 +38,11 @@ export const PERMISSION = {
   settingsRead: 'platform.settings.read',
   settingsUpdate: 'platform.settings.update',
   auditRead: 'platform.audit.read',
+  // Roles and permissions (T-0145 contract).
+  roleRead: 'platform.role.read',
+  roleAssign: 'platform.role.assign',
+  roleManage: 'platform.role.manage',
+  userRead: 'platform.user.read',
   // People (T-0117 contract).
   employeeRead: 'people.employee.read',
   employeeWrite: 'people.employee.write',
@@ -58,6 +63,12 @@ export const PERMISSION = {
   timeShiftManage: 'time.shift.manage',
   timeCorrectionSubmit: 'time.correction.submit',
   timeCorrectionSubmitOnBehalf: 'time.correction.submit_on_behalf',
+  // Shifts & roster (T-0144 contract).
+  timeRosterRead: 'time.roster.read',
+  timeRosterAssign: 'time.roster.assign',
+  timeRosterPublish: 'time.roster.publish',
+  timeRosterChangePast: 'time.roster.change_past',
+  timeExemptionManage: 'time.exemption.manage',
   // Payroll (T-0121 contract).
   payrollRunRead: 'payroll.run.read',
   payrollRunManage: 'payroll.run.manage',
@@ -79,6 +90,8 @@ export const PERMISSION = {
   disciplineRead: 'discipline.violation.read',
   disciplineRecord: 'discipline.violation.record',
   disciplineRuleManage: 'discipline.rule.manage',
+  /** Answer employees' objections to penalties (T-0142, Labour Law Art. 72). */
+  disciplineObjectionDecide: 'discipline.objection.decide',
   // HR letters (T-0123 contract, migration 0023 catalog).
   lettersRead: 'letters.letter.read',
   lettersRequest: 'letters.letter.request',

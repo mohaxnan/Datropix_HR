@@ -30,6 +30,7 @@ pub mod payslip_pdf;
 pub mod payslips;
 pub mod reporting;
 pub mod runs;
+pub mod time_locks;
 pub mod wps;
 
 use std::sync::Arc;
@@ -117,6 +118,7 @@ pub fn approval_type() -> BuiltinType {
             manager_level: None,
             sla_days: 3,
             on_timeout: OnTimeout::Escalate,
+            if_no_actor: None,
         }],
     }
 }

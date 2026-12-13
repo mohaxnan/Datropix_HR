@@ -84,6 +84,7 @@ pub fn approval_type() -> BuiltinType {
             manager_level: None,
             sla_days: 3,
             on_timeout: OnTimeout::Escalate,
+            if_no_actor: None,
         }],
     }
 }

@@ -1,0 +1,189 @@
+import type { Schemas } from '@datropix/api-client';
+import { useEffect } from 'react';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
+import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { useAdminTranslation } from '@/lib/useAdminTranslation';
+import { formatSar } from '@/modules/payroll/payrollModel';
+import { type SectionDef, rememberRecent } from './settingsSections';
+import { SectionHeader, SectionLinks } from './settingsUi';
+
+type GosiRate = Schemas['GosiRate'];
+type EosRulesVersion = Schemas['EosRulesVersion'];
+
+/** Basis points → "9.75 %" (Western digits, like every amount). */
+export function percentOf(basisPoints: number): string {
+  return `${Number((basisPoints / 100).toFixed(2))} %`;
+}
+
+/** "2/3" for a resignation tier share. */
+function share(numerator: number, denominator: number): string {
+  return `${numerator}/${denominator}`;
+}
+
+function VerifyBadge({ label }: { label: string }) {
+  return (
+    <span className="rounded-badge border border-warning-border bg-warning-bg px-2 py-0.5 text-xs font-medium text-warning-fg">
+      {label}
+    </span>
+  );
+}
+
+/**
+ * `/admin/settings/pay-components` — GOSI rates per regime (versioned data, `GET /v1/payroll/gosi-rates`).
+ * View only in this card: the contract has `POST` but the add-version form is a follow-up (card T-0146w).
+ */
+export function GosiRatesPage({ def }: { def: SectionDef }) {
+  const { t } = useAdminTranslation();
+  const client = useApiClient();
+  const dates = useDateFormatters();
+  const { state, reload } = useApiLoad(() => client.GET('/v1/payroll/gosi-rates'), [client]);
+  useEffect(() => rememberRecent(def.section), [def.section]);
+
+  return (
+    <>
+      <SectionHeader def={def} />
+      <h2 className="mb-2 text-lg font-semibold">{t('hub.gosi.title')}</h2>
+      <p className="mb-4 text-sm text-muted-foreground">{t('hub.gosi.intro')}</p>
+      {state.status === 'loading' ? <LoadingState lines={4} /> : null}
+      {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} /> : null}
+      {state.status === 'ready' && state.data.items.length === 0 ? (
+        <EmptyState headingLevel={3} title={t('hub.gosi.empty')} />
+      ) : null}
+      {state.status === 'ready' && state.data.items.length > 0 ? (
+        <ul className="flex flex-col gap-3">
+          {state.data.items.map((rate: GosiRate) => (
+            <li key={rate.id} className="flex flex-col gap-2 rounded-card border border-border bg-card p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{t(`hub.gosi.regime.${rate.regime}`)}</span>
+                {rate.needs_verification ? <VerifyBadge label={t('hub.gosi.verify')} /> : null}
+              </div>
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                <div className="flex flex-wrap gap-2">
+                  <dt className="text-muted-foreground">{t('hub.gosi.col.from')}</dt>
+                  <dd>{dates.civil(rate.effective_from)}</dd>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <dt className="text-muted-foreground">{t('hub.gosi.col.employee')}</dt>
+                  <dd dir="ltr">{percentOf(rate.employee_rate_bp)}</dd>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <dt className="text-muted-foreground">{t('hub.gosi.col.employer')}</dt>
+                  <dd dir="ltr">{percentOf(rate.employer_rate_bp)}</dd>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <dt className="text-muted-foreground">{t('hub.gosi.col.wage')}</dt>
+                  <dd>{t('hub.gosi.wage_range', { min: formatSar(rate.min_wage), max: formatSar(rate.max_wage) })}</dd>
+                </div>
+                {rate.note ? (
+                  <div className="flex flex-wrap gap-2 sm:col-span-2">
+                    <dt className="text-muted-foreground">{t('hub.gosi.col.note')}</dt>
+                    <dd className="min-w-0 break-words">{rate.note}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <InlineMessage className="mt-4">{t('hub.gosi.edit_later')}</InlineMessage>
+      <SectionLinks def={def} />
+    </>
+  );
+}
+
+/**
+ * `/admin/settings/eos` — end-of-service rules by version (`GET /v1/eos/rules`), newest first; the version
+ * in force today is marked. View only in this card (adding a version is a follow-up, card T-0146w).
+ */
+export function EosRulesPage({ def }: { def: SectionDef }) {
+  const { t } = useAdminTranslation();
+  const client = useApiClient();
+  const dates = useDateFormatters();
+  const { state, reload } = useApiLoad(() => client.GET('/v1/eos/rules'), [client]);
+  useEffect(() => rememberRecent(def.section), [def.section]);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const versions: EosRulesVersion[] = state.status === 'ready' ? [...state.data.items].reverse() : [];
+  const inForce = versions.find((version) => version.effective_from <= today)?.id;
+  const components = (list: readonly string[]) =>
+    list.map((c) => t(`hub.eos.component.${c}`)).join(t('settings.list_separator'));
+
+  return (
+    <>
+      <SectionHeader def={def} />
+      <h2 className="mb-2 text-lg font-semibold">{t('hub.eos.title')}</h2>
+      <p className="mb-4 text-sm text-muted-foreground">{t('hub.eos.intro')}</p>
+      {state.status === 'loading' ? <LoadingState lines={6} /> : null}
+      {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} /> : null}
+      {state.status === 'ready' && versions.length === 0 ? <EmptyState headingLevel={3} title={t('hub.eos.empty')} /> : null}
+      <ul className="flex flex-col gap-4">
+        {versions.map(({ id, effective_from, rules, needs_verification }) => (
+          <li key={id} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-semibold">{t('hub.eos.version', { date: dates.civil(effective_from) })}</h3>
+              {id === inForce ? (
+                <span className="rounded-badge border border-success-border bg-success-bg px-2 py-0.5 text-xs font-medium text-success-fg">
+                  {t('hub.eos.current')}
+                </span>
+              ) : null}
+              {needs_verification ? <VerifyBadge label={t('hub.eos.verify')} /> : null}
+            </div>
+            <dl className="flex flex-col gap-1 text-sm">
+              <div className="flex flex-wrap gap-2">
+                <dt className="text-muted-foreground">{t('hub.eos.first_period', { years: rules.first_years })}</dt>
+                <dd>{t('hub.eos.rate', { percent: percentOf(rules.first_rate_bp) })}</dd>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <dt className="text-muted-foreground">{t('hub.eos.after')}</dt>
+                <dd>{t('hub.eos.rate', { percent: percentOf(rules.after_rate_bp) })}</dd>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <dt className="text-muted-foreground">{t('hub.eos.days_per_year')}</dt>
+                <dd>{rules.days_per_year}</dd>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <dt className="text-muted-foreground">{t('hub.eos.wage')}</dt>
+                <dd>{components(rules.wage_components)}</dd>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <dt className="text-muted-foreground">{t('hub.eos.leave_wage')}</dt>
+                <dd>
+                  {components(rules.leave_wage_components)} · {t('hub.eos.leave_days', { days: rules.leave_days_per_month })}
+                </dd>
+              </div>
+            </dl>
+            <div className="flex flex-col gap-1 text-sm">
+              <h4 className="font-medium">{t('hub.eos.tiers')}</h4>
+              <ul className="list-inside list-disc">
+                {rules.resignation_tiers.map((tier) => (
+                  <li key={`${tier.min_years}-${tier.exceeding ? 'x' : 'i'}`}>
+                    {t(tier.exceeding ? 'hub.eos.tier_exceeding' : 'hub.eos.tier', {
+                      years: tier.min_years,
+                      share: share(tier.numerator, tier.denominator),
+                    })}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="flex flex-col gap-1 text-sm">
+              <h4 className="font-medium">{t('hub.eos.awards')}</h4>
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
+                {Object.entries(rules.awards).map(([reason, policy]) => (
+                  <div key={reason} className="flex flex-wrap gap-2">
+                    <dt className="text-muted-foreground">{t(`hub.eos.reason.${reason}`, { defaultValue: reason })}</dt>
+                    <dd>{t(`hub.eos.policy.${String(policy)}`, { defaultValue: String(policy) })}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <InlineMessage className="mt-4">{t('hub.eos.edit_later')}</InlineMessage>
+      <SectionLinks def={def} />
+    </>
+  );
+}

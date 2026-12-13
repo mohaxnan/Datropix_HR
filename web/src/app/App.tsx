@@ -1,20 +1,24 @@
-import { type ComponentType, Suspense, lazy } from 'react';
+import { type ComponentType, Suspense, lazy, useEffect } from 'react';
 import { LoadingState } from '@/components/states';
 import { useSelfServiceOnly } from '@/lib/selfService';
 import { RequireSession } from '@/modules/auth/RequireSession';
 import { AUTH_PATHS, isAuthPath } from '@/modules/auth/returnTo';
 import { SessionProvider } from '@/modules/auth/session';
+import { MyPermissionsProvider } from '@/lib/myPermissions';
 import { isPublicPath } from '@/modules/letters/paths';
 import { AppShell } from './layout/AppShell';
-import { usePathname } from './router';
+import { navigate, usePathname } from './router';
 
 // Each module page is its own chunk (with its heavy deps, e.g. Motion), keeping the shell bundle small.
 const TodayPage = lazy(() => import('@/modules/today/TodayPage').then((module) => ({ default: module.TodayPage })));
 const CompanyPage = lazy(() =>
   import('@/modules/company/CompanyPage').then((module) => ({ default: module.CompanyPage })),
 );
-const SettingsPage = lazy(() =>
-  import('@/modules/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })),
+const SettingsHubPage = lazy(() =>
+  import('@/modules/settings/SettingsHubPage').then((module) => ({ default: module.SettingsHubPage })),
+);
+const SettingsRoutePage = lazy(() =>
+  import('@/modules/settings/SettingsRoutePage').then((module) => ({ default: module.SettingsRoutePage })),
 );
 const AuditPage = lazy(() => import('@/modules/audit/AuditPage').then((module) => ({ default: module.AuditPage })));
 const NotFoundPage = lazy(() =>
@@ -71,7 +75,15 @@ const PunchesPage = lazy(() => import('@/modules/time/PunchesPage').then((module
 const MonthlySummaryPage = lazy(() =>
   import('@/modules/time/MonthlySummaryPage').then((module) => ({ default: module.MonthlySummaryPage })),
 );
-const ShiftsPage = lazy(() => import('@/modules/time/ShiftsPage').then((module) => ({ default: module.ShiftsPage })));
+const PatternsPage = lazy(() => import('@/modules/time/PatternsPage').then((module) => ({ default: module.PatternsPage })));
+const PatternEditorRoutePage = lazy(() =>
+  import('@/modules/time/PatternEditorPage').then((module) => ({ default: module.PatternEditorRoutePage })),
+);
+const RosterPage = lazy(() => import('@/modules/time/RosterPage').then((module) => ({ default: module.RosterPage })));
+const SpecialCasesPage = lazy(() =>
+  import('@/modules/time/SpecialCasesPage').then((module) => ({ default: module.SpecialCasesPage })),
+);
+const MySchedulePage = lazy(() => import('@/modules/me/MySchedulePage').then((module) => ({ default: module.MySchedulePage })));
 const PayrollRunsPage = lazy(() =>
   import('@/modules/payroll/PayrollRunsPage').then((module) => ({ default: module.PayrollRunsPage })),
 );
@@ -101,6 +113,12 @@ const ViolationsPage = lazy(() =>
 const ViolationRoutePage = lazy(() =>
   import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.ViolationRoutePage })),
 );
+const ObjectionsPage = lazy(() =>
+  import('@/modules/discipline/ObjectionsPage').then((module) => ({ default: module.ObjectionsPage })),
+);
+const MyViolationRoutePage = lazy(() =>
+  import('@/modules/me/MyViolationPage').then((module) => ({ default: module.MyViolationRoutePage })),
+);
 const ViolationTypesPage = lazy(() =>
   import('@/modules/discipline/ViolationTypesPage').then((module) => ({ default: module.ViolationTypesPage })),
 );
@@ -127,6 +145,18 @@ const MyPayslipsPage = lazy(() =>
 const MyViolationsPage = lazy(() =>
   import('@/modules/me/MyViolationsPage').then((module) => ({ default: module.MyViolationsPage })),
 );
+const RolesPage = lazy(() => import('@/modules/roles/RolesPage').then((module) => ({ default: module.RolesPage })));
+const RolesRoutePage = lazy(() =>
+  import('@/modules/roles/RolesRoutePage').then((module) => ({ default: module.RolesRoutePage })),
+);
+const UserAccessRoutePage = lazy(() =>
+  import('@/modules/roles/RolesRoutePage').then((module) => ({ default: module.UserAccessRoutePage })),
+);
+const MyAccessPage = lazy(() => import('@/modules/roles/UserAccessPage').then((module) => ({ default: module.MyAccessPage })));
+const TasksPage = lazy(() => import('@/modules/tasks/TasksPage').then((module) => ({ default: module.TasksPage })));
+const TaskRoutePage = lazy(() =>
+  import('@/modules/tasks/TaskRoutePage').then((module) => ({ default: module.TaskRoutePage })),
+);
 const LoginPage = lazy(() => import('@/modules/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 const CallbackPage = lazy(() =>
   import('@/modules/auth/CallbackPage').then((module) => ({ default: module.CallbackPage })),
@@ -147,13 +177,21 @@ function HomePage() {
   return useSelfServiceOnly() ? <MyHomePage /> : <TodayPage />;
 }
 
+/** `/settings` (a guessable short address) → the settings hub. */
+function SettingsAlias() {
+  useEffect(() => navigate('/admin/settings', { replace: true }), []);
+  return <LoadingState />;
+}
+
 export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/': HomePage,
   '/me': MyHomePage,
   '/me/payslips': MyPayslipsPage,
   '/me/violations': MyViolationsPage,
+  '/me/schedule': MySchedulePage,
   '/admin/company': CompanyPage,
-  '/admin/settings': SettingsPage,
+  '/admin/settings': SettingsHubPage,
+  '/settings': SettingsAlias,
   '/admin/audit': AuditPage,
   '/people/employees': EmployeesPage,
   '/people/org': OrgChartPage,
@@ -173,7 +211,10 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/time/board': DailyBoardPage,
   '/time/punches': PunchesPage,
   '/time/summary': MonthlySummaryPage,
-  '/admin/time': ShiftsPage,
+  '/time/roster': RosterPage,
+  '/admin/time': PatternsPage,
+  '/admin/time/patterns': PatternsPage,
+  '/admin/time/special-cases': SpecialCasesPage,
   '/payroll': PayrollRunsPage,
   '/payroll/runs': PayrollRunsPage,
   '/eos': EosSettlementsPage,
@@ -189,12 +230,16 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/discipline': ViolationsPage,
   '/discipline/violations': ViolationsPage,
   '/discipline/table': ViolationTypesPage,
+  '/discipline/objections': ObjectionsPage,
   '/letters': MyLettersPage,
   '/letters/mine': MyLettersPage,
   '/letters/manage': LettersPage,
   '/admin/letter-templates': LetterTemplatesPage,
   '/notifications': NotificationsPage,
   '/admin/alerts': AlertSettingsPage,
+  '/admin/roles': RolesPage,
+  '/me/access': MyAccessPage,
+  '/tasks': TasksPage,
 };
 
 /** Pages with an id in the path: the page reads it from the path itself. */
@@ -207,6 +252,12 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/reports/', page: ReportsRoutePage },
   { prefix: '/loans/', page: LoanRoutePage },
   { prefix: '/discipline/violations/', page: ViolationRoutePage },
+  { prefix: '/admin/settings/', page: SettingsRoutePage },
+  { prefix: '/admin/roles/', page: RolesRoutePage },
+  { prefix: '/admin/users/', page: UserAccessRoutePage },
+  { prefix: '/me/violations/', page: MyViolationRoutePage },
+  { prefix: '/admin/time/patterns/', page: PatternEditorRoutePage },
+  { prefix: '/tasks/', page: TaskRoutePage },
 ];
 
 /** Sign-in pages (T-0095): no app shell. `guarded` pages still need a session. */
@@ -243,12 +294,14 @@ function Routes() {
   const Page = routeFor(pathname);
   return (
     <RequireSession>
-      <AppShell currentPath={pathname}>
-        <Suspense fallback={<LoadingState />}>
-          {/* key: a new page starts with fresh state */}
-          <Page key={pathname} />
-        </Suspense>
-      </AppShell>
+      <MyPermissionsProvider>
+        <AppShell currentPath={pathname}>
+          <Suspense fallback={<LoadingState />}>
+            {/* key: a new page starts with fresh state */}
+            <Page key={pathname} />
+          </Suspense>
+        </AppShell>
+      </MyPermissionsProvider>
     </RequireSession>
   );
 }

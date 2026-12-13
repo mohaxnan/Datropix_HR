@@ -37,7 +37,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
 }
 
 /// The module with the leave calendar and the tenant keyring (bank file).
-fn module(state: &AppState) -> Payroll {
+pub(crate) fn module(state: &AppState) -> Payroll {
     Payroll::new(
         state.database.clone(),
         Arc::new(SystemClock),

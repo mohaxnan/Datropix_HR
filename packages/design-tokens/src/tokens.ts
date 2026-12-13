@@ -38,6 +38,11 @@ export const palette = {
   amber: { 50: '#FFFBEB', 200: '#FDE68A', 300: '#FCD34D', 800: '#92400E', 950: '#451A03' },
   red: { 50: '#FEF2F2', 200: '#FECACA', 300: '#FCA5A5', 700: '#B91C1C', 800: '#991B1B', 950: '#450A0A' },
   blue: { 50: '#EFF6FF', 200: '#BFDBFE', 300: '#93C5FD', 800: '#1E40AF', 950: '#172554' },
+  /** Work-pattern swatches: 8 distinct hues, light = deep (on white), dark = soft (on slate-900). */
+  shift: {
+    light: ['#0F766E', '#1D4ED8', '#6D28D9', '#BE185D', '#C2410C', '#15803D', '#A16207', '#475569'],
+    dark: ['#5EEAD4', '#93C5FD', '#C4B5FD', '#F9A8D4', '#FDBA74', '#86EFAC', '#FCD34D', '#CBD5E1'],
+  },
 } as const;
 
 /** Names of the semantic color tokens every theme must define (shadcn/ui naming + our status colors). */
@@ -78,13 +83,28 @@ export const colorTokenNames = [
   'info-bg',
   'info-fg',
   'info-border',
+  // Work-pattern colours (T-0144w): a square next to the pattern name, never the only cue.
+  'shift-1',
+  'shift-2',
+  'shift-3',
+  'shift-4',
+  'shift-5',
+  'shift-6',
+  'shift-7',
+  'shift-8',
 ] as const;
 
 export type ColorTokenName = (typeof colorTokenNames)[number];
 export type ThemeColors = Record<ColorTokenName, string>;
 export type ThemeName = 'light' | 'dark';
 
-const { teal, slate, green, amber, red, blue, white } = palette;
+const { teal, slate, green, amber, red, blue, white, shift } = palette;
+
+/** `shift-1` … `shift-8` of one theme. */
+function shiftTokens(colors: readonly string[]): Record<`shift-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`, string> {
+  const [s1, s2, s3, s4, s5, s6, s7, s8] = colors as [string, string, string, string, string, string, string, string];
+  return { 'shift-1': s1, 'shift-2': s2, 'shift-3': s3, 'shift-4': s4, 'shift-5': s5, 'shift-6': s6, 'shift-7': s7, 'shift-8': s8 };
+}
 
 export const themes: Record<ThemeName, ThemeColors> = {
   light: {
@@ -124,6 +144,7 @@ export const themes: Record<ThemeName, ThemeColors> = {
     'info-bg': blue[50],
     'info-fg': blue[800],
     'info-border': blue[200],
+    ...shiftTokens(shift.light),
   },
   dark: {
     background: slate[950],
@@ -162,6 +183,7 @@ export const themes: Record<ThemeName, ThemeColors> = {
     'info-bg': blue[950],
     'info-fg': blue[300],
     'info-border': blue[800],
+    ...shiftTokens(shift.dark),
   },
 };
 

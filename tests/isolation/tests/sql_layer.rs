@@ -356,6 +356,11 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::LetterTemplate => tenant.letter_template.to_string(),
         FkTarget::TodayAlert => tenant.today_alert.to_string(),
         FkTarget::CustodyAsset => tenant.custody_asset.to_string(),
+        FkTarget::Violation => tenant.violation.to_string(),
+        FkTarget::TaskTemplate => tenant.task_template.to_string(),
+        FkTarget::TaskRule => tenant.task_rule.to_string(),
+        FkTarget::TaskSeries => tenant.task_series.to_string(),
+        FkTarget::Task => tenant.task.to_string(),
     }
 }
 

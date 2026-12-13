@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-13 (T-0155 speed)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-13 (demo fast lane on main)
 
 - 2026-12-13: T-0155 (speed). Branch `task/T-0155-release-speed` stacked on #361 (9517ef45), worktree
   `.claude/worktrees/do-t0155`, PR #372, card `tasks/review/T-0155_release-speed.md`. `[profile.release]` thin LTO,
@@ -11,6 +11,25 @@
   proxies; sirv dev mode sets no Cache-Control, so a configurePreviewServer pre-middleware header survives. The demo
   static test still had `remember_pid` after #361 (iac does not run on scripts/-only PRs) — fixed here.
   NOTE: this branch's notebook is the #361-era copy; entries from main (T-0139) merge in when #361/#372 rebase.
+
+- 2026-12-13: T-0139 fix round 1 (QA BLOCK on live KC 26.8.2: B1 realm import, B2 HTTP 400 with SSO session).
+  B1: flow description > 255 chars → boot fails; static test now checks every fixed-width column (+ probe, mutation
+  run on old head). B2: SSO session with level 1 + `loa2` → all levels skipped → forms flow with no successful step →
+  KC fails it (400). Fix: `allow-access` REQUIRED as the LAST step of `datropix browser forms` (sets no level).
+  New CI job `keycloak-live` (run.sh, KCT_KEEP=1, KCT_START_PERIOD=300s, logs on failure, down -v always), path-
+  triggered, in ci-gate. Live suite has R1–R8 (QA L1–L8, neutral names). Lessons: a static suite that only checks
+  shapes misses DB limits — check column sizes; Keycloak cookie step only "attempts" when requested level > stored,
+  so every flow under it must be able to finish with a success. QA private report: private repo
+  `reports/security/2026-12-13_0300_claude-qa_pr362-live-checks.md` (read via `git -C … show HEAD:<path>`).
+
+- 2026-12-12: T-0139 (UAT L3, double OTP). Branch `task/T-0139-one-otp-prompt`, worktree `.claude/worktrees/do-t0139`,
+  card `tasks/review/T-0139_one-otp-prompt-per-sign-in.md` (case-by-case proof there). Realm levels now
+  `loa1`=1, `loa2`=2 (= `datropix user otp` EXECUTED in this auth, max age 0, no enrol), `loa2-required`=3 (old loa2).
+  API asks `loa2` at sign-in, `loa2-required` for MFA step-up/re-auth. CI `iac` now runs `tests/keycloak-config/static.test.mjs`.
+  Lessons: Keycloak LoA facts from source (tag 26.8.2 via `gh api repos/keycloak/keycloak/contents/<path>?ref=26.8.2`
+  `-H "Accept: application/vnd.github.raw"`): level only recorded by a level-condition sub-flow that SUCCEEDS;
+  several acr_values → LOWEST level requested; token acr capped by the requested value; unmapped acr → level 0;
+  max-age 0 → level never stored in the SSO map. The live keycloak-config suite is NOT in CI (manual, Docker).
 
 - 2026-12-12: PR #306 (letters) infra APPROVE @1e43d29. ECS `common_env` now carries `WEB_ORIGIN = https://<web_domain>`
   (api + worker; PR devops/T-0123-web-origin-ecs). Demo-up starts NO worker (backlog o306-2). `rust-widgets-font` =

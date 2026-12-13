@@ -7,7 +7,7 @@ use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, EmployeeRef, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -52,6 +52,12 @@ pub struct Delegation {
     pub revoked_at: Option<Timestamp>,
     pub created_by_membership_id: Uuid,
     pub created_at: Timestamp,
+    /// The delegating person's employee record (T-0140); null when none.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub from_employee: Option<EmployeeRef>,
+    /// The delegate's employee record (T-0140); null when none.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub to_employee: Option<EmployeeRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -123,8 +129,9 @@ pub async fn create(
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert delegation"))?;
-    let delegation = to_delegation(&row)?;
+    let mut delegation = to_delegation(&row)?;
     record(&mut tx, caller, meta, DELEGATION_CREATE, &delegation).await?;
+    crate::names::fill_delegations(engine, &mut tx, std::slice::from_mut(&mut delegation)).await?;
     tx.commit().await?;
     Ok(delegation)
 }
@@ -157,14 +164,15 @@ pub async fn list_mine(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list delegations"))?;
-    tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let has_more = rows.len() > limit;
-    let items = rows
+    let mut items = rows
         .iter()
         .take(limit)
         .map(to_delegation)
         .collect::<Result<Vec<_>, _>>()?;
+    crate::names::fill_delegations(engine, &mut tx, &mut items).await?;
+    tx.commit().await?;
     let last = items
         .last()
         .map(|item| (item.created_at.as_datetime(), item.id));
@@ -219,8 +227,9 @@ pub async fn revoke(
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("revoke delegation"))?;
-    let revoked = to_delegation(&row)?;
+    let mut revoked = to_delegation(&row)?;
     record(&mut tx, caller, meta, DELEGATION_REVOKE, &revoked).await?;
+    crate::names::fill_delegations(engine, &mut tx, std::slice::from_mut(&mut revoked)).await?;
     tx.commit().await?;
     Ok(revoked)
 }
@@ -271,6 +280,8 @@ fn to_delegation(row: &sqlx::postgres::PgRow) -> Result<Delegation, AppError> {
             revoked_at: revoked_at.map(Timestamp::from),
             created_by_membership_id: row.try_get("created_by_membership_id")?,
             created_at: Timestamp::from(created_at),
+            from_employee: None,
+            to_employee: None,
         })
     };
     read().map_err(query_failed("read delegation"))

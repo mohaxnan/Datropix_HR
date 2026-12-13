@@ -630,4 +630,26 @@ mod tests {
         // A big cap loses nothing.
         assert_eq!(forfeited_x100(hire, until, annual, 36_600, 0, &[]), 0);
     }
+
+    /// T-0140 (UAT L12): the live card showed accrued 195.13 + 10 adjustment − 2 used = 28
+    /// available. Reproduced: 8 years of service (21 days, 30 after 5 years) end on the as-of day,
+    /// the default cap of 30 days keeps 30 at that anniversary, the 2 days start in the new service
+    /// year — so 175.13 days are not counted (carry-over cap) and 28 remain. EOS encashment reads
+    /// the same `available` (leave::payroll::annual_available_x100), so it pays 28 days too.
+    #[test]
+    fn the_uat_balance_is_the_carry_over_cap() {
+        let annual = Accrual {
+            per_year: 21,
+            per_year_after: 30,
+            threshold_years: 5,
+        };
+        let hire = date(2018, 12, 13);
+        let until = date(2026, 12, 13);
+        let accrued = accrued_x100(hire, until, 21, 30, 5);
+        assert_eq!(accrued, 19_513);
+        let used = [(date(2026, 12, 13), 2)];
+        let forfeited = forfeited_x100(hire, until, annual, 3000, 1000, &used);
+        assert_eq!(forfeited, 17_513);
+        assert_eq!(accrued + 1000 - 200 - forfeited, 2800);
+    }
 }

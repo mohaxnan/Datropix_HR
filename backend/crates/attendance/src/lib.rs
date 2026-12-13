@@ -18,13 +18,24 @@
 //! permission FIRST (scoped on the employee through the people directory), and audits every write in
 //! the same transaction. People data comes only through `people::directory`.
 
+//!
+//! Card T-0144 (spec ux/07): [`patterns`] (work patterns: multi-period FIXED / OPEN hours-only,
+//! tolerances, overtime counting, Ramadan times, dated versions), [`book`] (resolution: temporary ›
+//! standing › org unit › default, drafts never count), [`roster`] (draft → publish, my schedule)
+//! and [`rules`] (special cases: punch exemption, Ramadan reduced hours). A locked payroll month
+//! comes in through the [`PayrollLocks`] port that `payroll` implements.
+
+pub mod book;
 pub mod compute;
 pub mod corrections;
 pub mod csv_import;
 pub mod decision;
 pub mod demo;
+pub mod patterns;
 pub mod punches;
 pub mod report;
+pub mod roster;
+pub mod rules;
 pub mod shifts;
 
 use std::collections::BTreeSet;
@@ -53,6 +64,16 @@ pub const CORRECTION_SUBMIT: Permission = Permission::new("time.correction.submi
 /// Request a correction for another employee in scope.
 pub const CORRECTION_SUBMIT_ON_BEHALF: Permission =
     Permission::new("time.correction.submit_on_behalf");
+/// View the roster of people in scope (T-0144).
+pub const ROSTER_READ: Permission = Permission::new("time.roster.read");
+/// Change the roster of people in scope as a draft.
+pub const ROSTER_ASSIGN: Permission = Permission::new("time.roster.assign");
+/// Publish and unpublish the roster of people in scope.
+pub const ROSTER_PUBLISH: Permission = Permission::new("time.roster.publish");
+/// Change the schedule of past days of people in scope.
+pub const ROSTER_CHANGE_PAST: Permission = Permission::new("time.roster.change_past");
+/// Manage punch exemptions and Ramadan reduced hours of people in scope.
+pub const EXEMPTION_MANAGE: Permission = Permission::new("time.exemption.manage");
 
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
@@ -89,6 +110,35 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         description: "Request an attendance correction for another employee in scope",
         roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
     },
+    PermissionDef {
+        permission: ROSTER_READ,
+        description: "View the roster of people in scope",
+        roles: &[
+            DefaultRole::HrAdmin,
+            DefaultRole::HrOfficer,
+            DefaultRole::Manager,
+        ],
+    },
+    PermissionDef {
+        permission: ROSTER_ASSIGN,
+        description: "Change the roster of people in scope as a draft",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: ROSTER_PUBLISH,
+        description: "Publish and unpublish the roster of people in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: ROSTER_CHANGE_PAST,
+        description: "Change the schedule of past days of people in scope",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: EXEMPTION_MANAGE,
+        description: "Manage punch exemptions and Ramadan reduced hours of people in scope",
+        roles: &[DefaultRole::HrAdmin],
+    },
 ];
 
 /// The approvals request type of attendance corrections.
@@ -112,6 +162,7 @@ pub fn approval_type() -> BuiltinType {
                 manager_level: Some(1),
                 sla_days: 2,
                 on_timeout: OnTimeout::Escalate,
+                if_no_actor: None,
             },
             StepSpec {
                 actor: StepActor::Role,
@@ -120,6 +171,7 @@ pub fn approval_type() -> BuiltinType {
                 manager_level: None,
                 sla_days: 0,
                 on_timeout: OnTimeout::Escalate,
+                if_no_actor: None,
             },
         ],
     }
@@ -183,13 +235,43 @@ impl AbsenceCalendar for NoAbsences {
     }
 }
 
-/// The module: database, the approvals engine (with the people directory), the clock and the
-/// leave calendar.
+/// Locked payroll months as attendance sees them (T-0144 D4: a day inside a locked payroll month
+/// never changes its schedule). Implemented by the `payroll` module (which depends on `time`).
+pub trait PayrollLocks: Send + Sync {
+    /// A LOCKED payroll run of one of `legal_entities` covers a day of `from..=to`.
+    fn locked<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        legal_entities: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, bool>;
+}
+
+/// No payroll (tests, and a deployment without the payroll module).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoPayrollLocks;
+
+impl PayrollLocks for NoPayrollLocks {
+    fn locked<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _legal_entities: &'a [Uuid],
+        _from: NaiveDate,
+        _to: NaiveDate,
+    ) -> CalendarFuture<'a, bool> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
+/// The module: database, the approvals engine (with the people directory), the clock, the leave
+/// calendar and the payroll locks.
 #[derive(Clone)]
 pub struct Attendance {
     pub database: Database,
     pub approvals: Approvals,
     pub calendar: Arc<dyn AbsenceCalendar>,
+    pub payroll_locks: Arc<dyn PayrollLocks>,
 }
 
 impl Attendance {
@@ -202,7 +284,14 @@ impl Attendance {
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock),
             database,
             calendar,
+            payroll_locks: Arc::new(NoPayrollLocks),
         }
+    }
+
+    /// The payroll module's locked months (the binaries wire `payroll`'s implementation).
+    pub fn with_payroll_locks(mut self, locks: Arc<dyn PayrollLocks>) -> Self {
+        self.payroll_locks = locks;
+        self
     }
 
     /// Today in Saudi Arabia.
@@ -233,10 +322,14 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
             .filter(|day| !weekend.contains(day))
             .map(i16::from)
             .collect();
+        // The T-0120 rule (one grace for both sides, 4 h / 8 h window, no cut-off): the results of
+        // a company seeded before and after T-0144 are the same.
         sqlx::query(
             "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, grace_minutes, \
-             work_days, is_default) VALUES ($1, 'DEFAULT', 'الدوام الرسمي', 'Standard shift', TIME '08:00', \
-             TIME '17:00', 15, $2, true) ON CONFLICT DO NOTHING",
+             work_days, is_default, late_grace_minutes, early_leave_grace_minutes, check_in_opens_before, \
+             check_in_closes_after, check_out_closes_after) VALUES ($1, 'DEFAULT', 'الدوام الرسمي', \
+             'Standard shift', TIME '08:00', TIME '17:00', 15, $2, true, 15, 15, 240, NULL, 480) \
+             ON CONFLICT DO NOTHING",
         )
         .bind(tenant)
         .bind(work_days)

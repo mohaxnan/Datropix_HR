@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 54] = [
+pub const TENANT_TABLES: [TenantTable; 67] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -40,6 +40,14 @@ pub const TENANT_TABLES: [TenantTable; 54] = [
         name: "approval_delegations",
         insert: "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, ends_on, \
                  created_by_membership_id) VALUES ($1, $3, $3, '2026-12-01', '2026-12-31', $3)",
+    },
+    // T-0147: a form version of a type created in the same statement.
+    TenantTable {
+        name: "approval_form_versions",
+        insert: "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                 VALUES ($1, 'fixture_form_' || replace($2::text, '-', '_'), 'نوع', 'type') RETURNING tenant_id, id) \
+                 INSERT INTO approval_form_versions (tenant_id, request_type_id, version, created_by_membership_id) \
+                 SELECT tenant_id, id, 1, $3 FROM t",
     },
     TenantTable {
         name: "approval_history",
@@ -245,6 +253,20 @@ pub const TENANT_TABLES: [TenantTable; 54] = [
                  INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
                  SELECT s.tenant_id, s.id, e.id, DATE '2026-01-01' FROM s, employees e LIMIT 1",
     },
+    // T-0144: a pattern period (its shift in the same statement) and a special case.
+    TenantTable {
+        name: "time_shift_periods",
+        insert: "WITH s AS (INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+                 VALUES ($1, 'FXP_' || upper(left(md5($2::text), 12)), 'وردية', 'Fixture shift', TIME '08:00', \
+                 TIME '17:00', '{1}') RETURNING tenant_id, id) \
+                 INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
+                 SELECT s.tenant_id, s.id, 1, 1, TIME '08:00', TIME '17:00', false FROM s",
+    },
+    TenantTable {
+        name: "time_employee_rules",
+        insert: "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, effective_from, \
+                 reason_code) SELECT $1, id, true, false, DATE '2030-01-01', 'SENIOR' FROM employees LIMIT 1",
+    },
     TenantTable {
         name: "time_shifts",
         insert: "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
@@ -355,6 +377,81 @@ pub const TENANT_TABLES: [TenantTable; 54] = [
                  prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
                  SELECT $1, id, 'fx_' || left(md5($2::text), 12), DATE '2026-03-01', DATE '2026-03-01', 0, 1, \
                  'WRITTEN_WARNING', 0, 0, 'Fixture' FROM employees LIMIT 1",
+    },
+    // T-0142: the employee's statement and his objection, each on a violation created in the same
+    // statement (one per runtime role: the code derives from the user id).
+    TenantTable {
+        name: "discipline_violation_responses",
+        insert: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, \
+                 discovered_on, prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                 SELECT $1, id, 'fr_' || left(md5($2::text), 12), DATE '2026-03-01', DATE '2026-03-01', 0, 1, \
+                 'WRITTEN_WARNING', 0, 0, 'Fixture' FROM employees LIMIT 1 RETURNING tenant_id, id, employee_id) \
+                 INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, statement, statement_at) \
+                 SELECT tenant_id, id, employee_id, 'Fixture statement', now() FROM v",
+    },
+    TenantTable {
+        name: "discipline_objections",
+        insert: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, \
+                 discovered_on, prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                 SELECT $1, id, 'fo_' || left(md5($2::text), 12), DATE '2026-03-01', DATE '2026-03-01', 0, 1, \
+                 'WRITTEN_WARNING', 0, 0, 'Fixture' FROM employees LIMIT 1 RETURNING tenant_id, id, employee_id) \
+                 INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+                 objection_deadline, answer_due_on) \
+                 SELECT tenant_id, id, employee_id, $3, 'Fixture objection', DATE '2026-12-31', DATE '2027-01-15' FROM v",
+    },
+    // T-0148 tasks: task numbers / counter years derive from the user id (one per runtime role); a
+    // child's task is created in the same statement.
+    TenantTable {
+        name: "task_checklist_items",
+        insert: "WITH t AS (INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, \
+                 assignee_membership_id, proof_mode) \
+                 VALUES ($1, 'TSK-2001-' || lpad((('x' || left(md5($2::text), 5))::bit(20)::int % 1000000)::text, 6, '0'), \
+                 'Fixture', 'MANUAL', $3, $3, 'SELF') RETURNING tenant_id, id) \
+                 INSERT INTO task_checklist_items (tenant_id, task_id, position, text) SELECT tenant_id, id, 0, 'Fixture' FROM t",
+    },
+    TenantTable {
+        name: "task_comments",
+        insert: "WITH t AS (INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, \
+                 assignee_membership_id, proof_mode) \
+                 VALUES ($1, 'TSK-2002-' || lpad((('x' || left(md5($2::text), 5))::bit(20)::int % 1000000)::text, 6, '0'), \
+                 'Fixture', 'MANUAL', $3, $3, 'SELF') RETURNING tenant_id, id) \
+                 INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body) \
+                 SELECT tenant_id, id, $3, 'Fixture' FROM t",
+    },
+    TenantTable {
+        name: "task_counters",
+        insert: "INSERT INTO task_counters (tenant_id, year, last_value) \
+                 VALUES ($1, 2000 + (('x' || left(md5($2::text), 3))::bit(12)::int % 7999), 1)",
+    },
+    TenantTable {
+        name: "task_events",
+        insert: "WITH t AS (INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, \
+                 assignee_membership_id, proof_mode) \
+                 VALUES ($1, 'TSK-2003-' || lpad((('x' || left(md5($2::text), 5))::bit(20)::int % 1000000)::text, 6, '0'), \
+                 'Fixture', 'MANUAL', $3, $3, 'SELF') RETURNING tenant_id, id) \
+                 INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) SELECT tenant_id, id, 'CREATED', $3 FROM t",
+    },
+    TenantTable {
+        name: "task_rules",
+        insert: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                 VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', 'Fixture', '[{\"title\": \"Fixture\"}]', false)",
+    },
+    TenantTable {
+        name: "task_series",
+        insert: "INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days) \
+                 VALUES ($1, $3, 'DAILY', DATE '2026-12-31', 3)",
+    },
+    TenantTable {
+        name: "task_templates",
+        insert: "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern) \
+                 VALUES ($1, 'قالب', 'Fixture', 'Fixture')",
+    },
+    TenantTable {
+        name: "tasks",
+        insert: "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, \
+                 proof_mode) \
+                 VALUES ($1, 'TSK-2004-' || lpad((('x' || left(md5($2::text), 5))::bit(20)::int % 1000000)::text, 6, '0'), \
+                 'Fixture', 'MANUAL', $3, $3, 'SELF')",
     },
     // T-0119 today tables: the subject derives from the user id (one alert per runtime role); the
     // receipt's alert is created in the same statement.
@@ -565,6 +662,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 1, 1, 'SUBMIT', $3 FROM approval_requests WHERE tenant_id = $1",
         "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, ends_on, \
          created_by_membership_id) VALUES ($1, $3, $3, '2026-12-01', '2026-12-31', $3)",
+        // T-0147: the seed type's first (draft) form version.
+        "INSERT INTO approval_form_versions (tenant_id, request_type_id, version, created_by_membership_id) \
+         SELECT $1, id, 1, $3 FROM approval_request_types WHERE tenant_id = $1",
         // T-0117 people tables (synthetic, no identity numbers).
         "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة تجريبية', 'Synthetic unit')",
         "INSERT INTO positions (tenant_id, title_ar, title_en) VALUES ($1, 'وظيفة تجريبية', 'Synthetic position')",
@@ -600,6 +700,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, TIMESTAMPTZ '2026-03-03 05:00Z', 'IN', 'MANUAL', $3 FROM employees WHERE tenant_id = $1",
         "INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_out_at, reason, requested_by_membership_id) \
          SELECT $1, id, DATE '2026-03-03', TIMESTAMPTZ '2026-03-03 14:00Z', 'Seed', $3 FROM employees WHERE tenant_id = $1",
+        // T-0144: one period of the seed shift and one special case.
+        "INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
+         SELECT $1, id, 7, 1, TIME '08:00', TIME '17:00', false FROM time_shifts WHERE tenant_id = $1",
+        "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, effective_from, \
+         reason_code) SELECT $1, id, true, false, DATE '2026-03-01', 'SENIOR' FROM employees WHERE tenant_id = $1",
         // T-0121 payroll tables: a GOSI rate, a component, a run with an entry and a payslip.
         "INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, max_wage) \
          VALUES ($1, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 4500000)",
@@ -653,6 +758,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          'APPROVED' FROM employees WHERE tenant_id = $1",
         "UPDATE discipline_violations SET deduct_month = DATE '2026-03-01', \
          payroll_run_id = (SELECT id FROM payroll_runs WHERE tenant_id = $1 LIMIT 1) WHERE tenant_id = $1",
+        // T-0142: the employee's statement on it and his objection to it.
+        "INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, statement, statement_at) \
+         SELECT tenant_id, id, employee_id, 'Seed statement', now() FROM discipline_violations WHERE tenant_id = $1",
+        "INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+         objection_deadline, answer_due_on) \
+         SELECT tenant_id, id, employee_id, $3, 'Seed objection', DATE '2026-12-31', DATE '2027-01-15' \
+         FROM discipline_violations WHERE tenant_id = $1",
         // T-0119 today tables: one alert about the employee and the owner's receipt of it.
         "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date) \
          SELECT $1, 'DOCUMENT_EXPIRING', 30, e.id, d.id, d.document_type, d.expiry_date \
@@ -663,6 +775,24 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0130: one notification for the owner.
         "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, dedupe_key) \
          VALUES ($1, $3, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'seed')",
+        // T-0148: a template, a rule, a series with its first task, the counter, and the task's
+        // checklist item, comment and timeline event.
+        "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern) VALUES ($1, 'قالب', 'Seed', 'Seed')",
+        "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+         VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', 'Seed', '[{\"title\": \"Seed\"}]', false)",
+        "INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days) \
+         VALUES ($1, $3, 'DAILY', DATE '2026-12-31', 3)",
+        "INSERT INTO task_counters (tenant_id, year, last_value) VALUES ($1, 2026, 1)",
+        "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, proof_mode, \
+         series_id, due_on) \
+         SELECT $1, 'TSK-2026-000001', 'Seed task', 'MANUAL', $3, $3, 'SELF', id, DATE '2026-12-30' \
+         FROM task_series WHERE tenant_id = $1",
+        "INSERT INTO task_checklist_items (tenant_id, task_id, position, text) \
+         SELECT $1, id, 0, 'Seed item' FROM tasks WHERE tenant_id = $1",
+        "INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body) \
+         SELECT $1, id, $3, 'Seed comment' FROM tasks WHERE tenant_id = $1",
+        "INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) \
+         SELECT $1, id, 'CREATED', $3 FROM tasks WHERE tenant_id = $1",
     ] {
         sqlx::query(statement)
             .bind(tenant)

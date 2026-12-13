@@ -31,6 +31,55 @@ macro_rules! employee_cte {
     };
 }
 
+/// T-0148: a random task number `TSK-2026-NNNNNN` (an SQL expression).
+macro_rules! task_number {
+    () => {
+        "'TSK-2026-' || lpad((100000 + floor(random() * 899999))::int::text, 6, '0')"
+    };
+}
+
+/// T-0148: a top-level CTE (after `p`) `t` = a new SELF manual task of `p.tenant_id` (`tenant_id, id`).
+macro_rules! task_cte {
+    () => {
+        concat!(
+            ", t AS (INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, \
+                     assignee_membership_id, proof_mode) \
+                     SELECT tenant_id, ",
+            task_number!(),
+            ", marker, 'MANUAL', membership_id, membership_id, 'SELF' FROM p RETURNING tenant_id, id)"
+        )
+    };
+}
+
+/// T-0148: the start of a probe INSERT of a SELF manual task of tenant `$2` by membership `$3`; the
+/// probe appends `, <probed column>) VALUES (…, $2, <number>, 'probe', 'MANUAL', $3, $3, 'SELF', <value>)`.
+macro_rules! task_probe {
+    ($column:literal, $value:literal) => {
+        concat!(
+            "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, \
+             proof_mode, ",
+            $column,
+            ") VALUES ($2, ",
+            task_number!(),
+            ", 'probe', 'MANUAL', $3, $3, 'SELF', ",
+            $value,
+            ")"
+        )
+    };
+}
+
+/// T-0148: a probe CTE `t` = a new task of tenant `$2` (the parent next to the attacked FK).
+macro_rules! task_probe_cte {
+    () => {
+        concat!(
+            "WITH t AS (INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, \
+             assignee_membership_id, proof_mode) VALUES ($2, ",
+            task_number!(),
+            ", 'probe', 'MANUAL', $3, $3, 'SELF') RETURNING id) "
+        )
+    };
+}
+
 /// A tenant-owned table (RLS on `tenant_id`) and one valid INSERT of a new row as a runtime role
 /// writes it (only granted columns, never `id`). The suite runs it:
 /// - as the owner, to seed tenants A and B (so every registered table has rows in both);
@@ -61,6 +110,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, ends_on, \
              created_by_membership_id) SELECT tenant_id, membership_id, membership_id, '2026-12-01', '2026-12-31', \
              membership_id FROM p"
+        ),
+    },
+    // T-0147: a form version of a type created in the same statement.
+    TenantTable {
+        name: "public.approval_form_versions",
+        insert: with_params!(
+            ", t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    SELECT tenant_id, 'qa_form_' || tag, 'نوع', marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO approval_form_versions (tenant_id, request_type_id, version, fields, created_by_membership_id) \
+             SELECT t.tenant_id, t.id, 1, jsonb_build_array(jsonb_build_object('label_en', p.marker)), p.membership_id \
+             FROM t, p"
         ),
     },
     TenantTable {
@@ -336,6 +396,25 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT s.tenant_id, s.id, e.id, DATE '2026-01-01' FROM s, e"
         ),
     },
+    // T-0144: a pattern period (its pattern created in the same statement) and a special case.
+    TenantTable {
+        name: "public.time_shift_periods",
+        insert: with_params!(
+            ", s AS (INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, work_days) \
+                    SELECT tenant_id, 'QP_' || upper(left(md5(tag), 20)), 'وردية', marker, TIME '08:00', TIME '17:00', \
+                    '{1}' FROM p RETURNING tenant_id, id) \
+             INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day) \
+             SELECT s.tenant_id, s.id, 1, 1, TIME '08:00', TIME '17:00', false FROM s"
+        ),
+    },
+    TenantTable {
+        name: "public.time_employee_rules",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, \
+             effective_from, reason_code) SELECT tenant_id, id, true, false, DATE '2026-01-01', 'SENIOR' FROM e"
+        ),
+    },
     TenantTable {
         name: "public.time_shifts",
         insert: with_params!(
@@ -483,6 +562,96 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
              SELECT e.tenant_id, e.id, 'qa_' || p.tag, DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', \
              0, 0, p.marker FROM e, p"
+        ),
+    },
+    // T-0142: the employee's statement and his objection, each on a violation of the same statement.
+    TenantTable {
+        name: "public.discipline_violation_responses",
+        insert: with_params!(
+            employee_cte!(),
+            ", v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT e.tenant_id, e.id, 'qa_' || p.tag, DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', \
+                    0, 0, p.marker FROM e, p RETURNING tenant_id, id, employee_id) \
+             INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, statement, statement_at) \
+             SELECT v.tenant_id, v.id, v.employee_id, p.marker, now() FROM v, p"
+        ),
+    },
+    TenantTable {
+        name: "public.discipline_objections",
+        insert: with_params!(
+            employee_cte!(),
+            ", v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT e.tenant_id, e.id, 'qa_' || p.tag, DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', \
+                    0, 0, p.marker FROM e, p RETURNING tenant_id, id, employee_id) \
+             INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+             objection_deadline, answer_due_on) \
+             SELECT v.tenant_id, v.id, v.employee_id, p.membership_id, p.marker, DATE '2026-12-31', DATE '2027-01-15' FROM v, p"
+        ),
+    },
+    // T-0148 tasks tables. Task numbers / counter years are random so repeated inserts never clash.
+    TenantTable {
+        name: "public.task_templates",
+        insert: with_params!(
+            " INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern, details) \
+             SELECT tenant_id, 'قالب', marker, marker, marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_rules",
+        insert: with_params!(
+            " INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+             SELECT tenant_id, 'REQUEST_APPROVED', 'قاعدة', marker, \
+             jsonb_build_array(jsonb_build_object('title', marker)), false FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_series",
+        insert: with_params!(
+            " INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days) \
+             SELECT tenant_id, membership_id, 'DAILY', DATE '2026-12-31', 3 FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_counters",
+        insert: with_params!(
+            " INSERT INTO task_counters (tenant_id, year, last_value) \
+             SELECT tenant_id, 2000 + floor(random() * 7999)::int, 1 FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.tasks",
+        insert: with_params!(
+            " INSERT INTO tasks (tenant_id, number, title, details, source, creator_membership_id, \
+             assignee_membership_id, proof_mode) \
+             SELECT tenant_id, ",
+            task_number!(),
+            ", marker, marker, 'MANUAL', membership_id, membership_id, 'SELF' FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_checklist_items",
+        insert: with_params!(
+            task_cte!(),
+            " INSERT INTO task_checklist_items (tenant_id, task_id, position, text) \
+             SELECT t.tenant_id, t.id, 0, p.marker FROM t, p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_comments",
+        insert: with_params!(
+            task_cte!(),
+            " INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body) \
+             SELECT t.tenant_id, t.id, p.membership_id, p.marker FROM t, p"
+        ),
+    },
+    TenantTable {
+        name: "public.task_events",
+        insert: with_params!(
+            task_cte!(),
+            " INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id, reason) \
+             SELECT t.tenant_id, t.id, 'CREATED', p.membership_id, p.marker FROM t, p"
         ),
     },
     // T-0119 today tables: the receipt's alert is created in the same statement.
@@ -650,6 +819,13 @@ pub enum FkTarget {
     TodayAlert,
     /// A custody asset of B (T-0124).
     CustodyAsset,
+    /// A violation of B (T-0142).
+    Violation,
+    /// T-0148 tasks targets: a template, a rule, a series and a task of B.
+    TaskTemplate,
+    TaskRule,
+    TaskSeries,
+    Task,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -680,6 +856,27 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, \
                     dedupe_key) VALUES ($2, $1::uuid, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'probe')",
+    },
+    // T-0147 form versions: another tenant's type, creator or publisher.
+    FkProbe {
+        constraint: "public.approval_form_versions.approval_form_versions_request_type_fk",
+        target: FkTarget::ApprovalRequestType,
+        statement: "INSERT INTO approval_form_versions (tenant_id, request_type_id, version, created_by_membership_id) \
+                    VALUES ($2, $1::uuid, 1, $3)",
+    },
+    FkProbe {
+        constraint: "public.approval_form_versions.approval_form_versions_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    VALUES ($2, 'probe_fc_' || md5($1), 'x', 'x') RETURNING id) \
+                    INSERT INTO approval_form_versions (tenant_id, request_type_id, version, created_by_membership_id) \
+                    SELECT $2, t.id, 1, $1::uuid FROM t",
+    },
+    FkProbe {
+        constraint: "public.approval_form_versions.approval_form_versions_published_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE approval_form_versions SET published_at = now(), published_by_membership_id = $1::uuid \
+                    WHERE tenant_id = $2 AND published_at IS NULL",
     },
     FkProbe {
         constraint: "public.approval_delegations.approval_delegations_from_fk",
@@ -872,6 +1069,19 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) \
                     SELECT $2, $1::uuid, e.id, DATE '2026-01-01' FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
+    // T-0144: a period of B's pattern, a special case of B's employee.
+    FkProbe {
+        constraint: "public.time_shift_periods.time_shift_periods_shift_fk",
+        target: FkTarget::Shift,
+        statement: "INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, \
+                    ends_next_day) VALUES ($2, $1::uuid, 1, 3, TIME '08:00', TIME '17:00', false)",
+    },
+    FkProbe {
+        constraint: "public.time_employee_rules.time_employee_rules_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, \
+                    effective_from, reason_code) VALUES ($2, $1::uuid, true, false, DATE '2026-01-01', 'SENIOR')",
+    },
     // T-0121 payroll FKs (A's own seeded employee / legal entity / DRAFT run for the other FKs of the
     // row; the run columns that are only UPDATE-able are probed with an UPDATE of A's runs).
     FkProbe {
@@ -996,6 +1206,19 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::LegalEntity,
         statement: "INSERT INTO membership_roles (tenant_id, membership_id, role_code, scope, scope_legal_entity_id) \
                     VALUES ($2, $3, 'owner', 'LEGAL_ENTITY', $1::uuid)",
+    },
+    // T-0145: ORG_UNIT assignment scope and the creator of a custom role.
+    FkProbe {
+        constraint: "public.membership_roles.membership_roles_scope_org_unit_fk",
+        target: FkTarget::OrgUnit,
+        statement: "INSERT INTO membership_roles (tenant_id, membership_id, role_code, scope, scope_org_unit_id) \
+                    VALUES ($2, $3, 'owner', 'ORG_UNIT', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.roles.roles_created_by_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO roles (tenant_id, code, name_ar, name_en, created_by_membership_id) \
+                    VALUES ($2, 'qa_probe_role', 'دور', 'probe', $1::uuid)",
     },
     FkProbe {
         constraint: "public.role_permissions.role_permissions_tenant_id_role_id_fkey",
@@ -1138,6 +1361,78 @@ pub const FK_PROBES: &[FkProbe] = &[
                     AND id = (SELECT id FROM discipline_violations WHERE tenant_id = $2 \
                     AND status = 'PENDING_APPROVAL' ORDER BY id LIMIT 1)",
     },
+    // T-0142: the recorder, the employee's statement and his objection.
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_recorded_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes, \
+                    recorded_by_membership_id) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe', \
+                    $1::uuid FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_violation_responses.discipline_violation_responses_violation_fk",
+        target: FkTarget::Violation,
+        statement: "INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, acknowledged_at) \
+                    SELECT $2, $1::uuid, e.id, now() FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_violation_responses.discipline_violation_responses_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe' \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1 RETURNING id, employee_id) \
+                    INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, acknowledged_at) \
+                    SELECT $2, v.id, $1::uuid, now() FROM v",
+    },
+    FkProbe {
+        constraint: "public.discipline_objections.discipline_objections_violation_fk",
+        target: FkTarget::Violation,
+        statement: "INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+                    objection_deadline, answer_due_on) \
+                    SELECT $2, $1::uuid, e.id, m.id, 'probe', DATE '2026-12-31', DATE '2027-01-15' \
+                    FROM employees e, user_memberships m WHERE e.tenant_id = $2 AND m.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_objections.discipline_objections_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe' \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1 RETURNING id, employee_id) \
+                    INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+                    objection_deadline, answer_due_on) \
+                    SELECT $2, v.id, $1::uuid, m.id, 'probe', DATE '2026-12-31', DATE '2027-01-15' \
+                    FROM v, user_memberships m WHERE m.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_objections.discipline_objections_filed_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+                    prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                    SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe' \
+                    FROM employees e WHERE e.tenant_id = $2 LIMIT 1 RETURNING id, employee_id) \
+                    INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \
+                    objection_deadline, answer_due_on) \
+                    SELECT $2, v.id, v.employee_id, $1::uuid, 'probe', DATE '2026-12-31', DATE '2027-01-15' FROM v",
+    },
+    FkProbe {
+        constraint: "public.discipline_objections.discipline_objections_decided_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE discipline_objections SET status = 'REJECTED', decided_at = now(), decision_reason = 'probe', \
+                    decided_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_objections WHERE tenant_id = $2 \
+                    AND status = 'SUBMITTED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.discipline_objections.discipline_objections_refund_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE discipline_objections SET refund_run_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM discipline_objections WHERE tenant_id = $2 \
+                    AND status = 'SUBMITTED' ORDER BY id LIMIT 1)",
+    },
     // T-0119 today tables (A's own alert next to the attacked membership FK).
     FkProbe {
         constraint: "public.today_alerts.today_alerts_employee_fk",
@@ -1158,6 +1453,161 @@ pub const FK_PROBES: &[FkProbe] = &[
                     VALUES ($2, 'APPROVAL_OVERDUE', 0, gen_random_uuid(), DATE '2026-12-01') RETURNING id) \
                     INSERT INTO today_alert_receipts (tenant_id, alert_id, membership_id, read_at) \
                     SELECT $2, a.id, $1::uuid, now() FROM a",
+    },
+    // T-0148 tasks.
+    FkProbe {
+        constraint: "public.task_templates.task_templates_assignee_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern, assignee_kind, \
+                    assignee_membership_id) VALUES ($2, 'x', 'x', 'probe', 'PERSON', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.task_templates.task_templates_assignee_role_fk",
+        target: FkTarget::RoleId,
+        statement: "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern, assignee_kind, \
+                    assignee_role_id) VALUES ($2, 'x', 'x', 'probe', 'ROLE', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.task_templates.task_templates_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern, created_by_membership_id) \
+                    VALUES ($2, 'x', 'x', 'probe', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.task_rules.task_rules_escalation_role_fk",
+        target: FkTarget::RoleId,
+        statement: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, escalation_role_id, \
+                    escalation_days) VALUES ($2, 'REQUEST_APPROVED', 'x', 'x', '[{}]', $1::uuid, 3)",
+    },
+    FkProbe {
+        constraint: "public.task_rules.task_rules_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, created_by_membership_id) \
+                    VALUES ($2, 'REQUEST_APPROVED', 'x', 'x', '[{}]', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.task_series.task_series_creator_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days) \
+                    VALUES ($2, $1::uuid, 'DAILY', DATE '2026-12-31', 3)",
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_subject_fk",
+        target: FkTarget::Employee,
+        statement: task_probe!("subject_employee_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_requester_fk",
+        target: FkTarget::Membership,
+        statement: task_probe!("requester_membership_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_creator_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, \
+             proof_mode) VALUES ($2, ",
+            task_number!(),
+            ", 'probe', 'MANUAL', $1::uuid, $3, 'SELF')"
+        ),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_assignee_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, \
+             proof_mode) VALUES ($2, ",
+            task_number!(),
+            ", 'probe', 'MANUAL', $3, $1::uuid, 'SELF')"
+        ),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_rule_fk",
+        target: FkTarget::TaskRule,
+        statement: concat!(
+            "INSERT INTO tasks (tenant_id, number, title, source, rule_id, rule_line, source_ref, \
+             assignee_membership_id, proof_mode) VALUES ($2, ",
+            task_number!(),
+            ", 'probe', 'REQUEST', $1::uuid, 0, gen_random_uuid(), $3, 'SELF')"
+        ),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_template_fk",
+        target: FkTarget::TaskTemplate,
+        statement: task_probe!("template_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_series_fk",
+        target: FkTarget::TaskSeries,
+        statement: task_probe!("series_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_pool_role_fk",
+        target: FkTarget::RoleId,
+        statement: task_probe!("pool_role_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_escalation_role_fk",
+        target: FkTarget::RoleId,
+        statement: task_probe!("escalation_role_id", "$1::uuid"),
+    },
+    FkProbe {
+        constraint: "public.tasks.tasks_closed_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE tasks SET closed_by_membership_id = $1::uuid, version = version + 1 \
+                    WHERE tenant_id = $2 AND $3::uuid IS NOT NULL",
+    },
+    FkProbe {
+        constraint: "public.task_checklist_items.task_checklist_items_task_fk",
+        target: FkTarget::Task,
+        statement: "INSERT INTO task_checklist_items (tenant_id, task_id, position, text) \
+                    VALUES ($2, $1::uuid, 0, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.task_checklist_items.task_checklist_items_done_by_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            task_probe_cte!(),
+            "INSERT INTO task_checklist_items (tenant_id, task_id, position, text, done_at, done_by_membership_id) \
+             SELECT $2, t.id, 0, 'probe', now(), $1::uuid FROM t"
+        ),
+    },
+    FkProbe {
+        constraint: "public.task_comments.task_comments_task_fk",
+        target: FkTarget::Task,
+        statement: "INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body) \
+                    VALUES ($2, $1::uuid, $3, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.task_comments.task_comments_author_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            task_probe_cte!(),
+            "INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body) \
+             SELECT $2, t.id, $1::uuid, 'probe' FROM t"
+        ),
+    },
+    FkProbe {
+        constraint: "public.task_events.task_events_task_fk",
+        target: FkTarget::Task,
+        statement: "INSERT INTO task_events (tenant_id, task_id, kind) VALUES ($2, $1::uuid, 'CREATED')",
+    },
+    FkProbe {
+        constraint: "public.task_events.task_events_actor_fk",
+        target: FkTarget::Membership,
+        statement: concat!(
+            task_probe_cte!(),
+            "INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) \
+             SELECT $2, t.id, 'CREATED', $1::uuid FROM t"
+        ),
+    },
+    FkProbe {
+        constraint: "public.task_events.task_events_rule_fk",
+        target: FkTarget::TaskRule,
+        statement: concat!(
+            task_probe_cte!(),
+            "INSERT INTO task_events (tenant_id, task_id, kind, rule_id) SELECT $2, t.id, 'CREATED', $1::uuid FROM t"
+        ),
     },
 ];
 

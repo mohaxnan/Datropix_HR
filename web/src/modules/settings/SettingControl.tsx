@@ -1,10 +1,20 @@
 import type { TFunction } from 'i18next';
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { toLatinDigits } from '@/lib/digits';
-import { CHOICES, type SettingView, i18nKeyOf, timeZoneKey, timeZones, weekdaysFrom } from './settingsModel';
+import { RamadanRanges, ramadanHijriYear } from './RamadanRanges';
+import {
+  CHOICES,
+  RAMADAN_KEY,
+  type SettingView,
+  i18nKeyOf,
+  ramadanRows,
+  timeZoneKey,
+  timeZones,
+  weekdaysFrom,
+} from './settingsModel';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 
 /** Integer field text → number when it is a whole number (Arabic-Indic digits converted), else the text. */
@@ -26,6 +36,21 @@ export function formatSettingValue(t: Translate, key: string, value: unknown): s
     return value.map((day) => t(`settings.weekday.${String(day)}`)).join(t('settings.list_separator', { defaultValue: ', ' }));
   }
   if (typeof value === 'boolean') return t(`settings.value.${String(value)}`);
+  if (key === RAMADAN_KEY && Array.isArray(value)) {
+    const rows = ramadanRows(value);
+    if (rows.length === 0) return t('settings.value.none');
+    return rows
+      .map((row) => {
+        const year = ramadanHijriYear(row.from);
+        return t('settings.ramadan.range', {
+          year: year === null ? t('settings.ramadan.unknown_year') : t('settings.ramadan.hijri_year', { year }),
+          from: row.from,
+          to: row.to,
+          interpolation: { escapeValue: false },
+        });
+      })
+      .join(t('settings.list_separator', { defaultValue: ', ' }));
+  }
   if (Array.isArray(value)) return value.join(', ');
   return String(value);
 }
@@ -36,11 +61,18 @@ interface SettingControlProps {
   isDefault: boolean;
   /** Week start currently shown (orders the weekend chips). */
   weekStart: number;
+  /** The caller may not change this key: the value is shown as text, not as a disabled control (spec 08 §2.2). */
   readOnly: boolean;
+  /** A save is running: controls stay but are disabled. */
+  busy?: boolean;
   /** Error code from the server (`INVALID_VALUE`, `OUT_OF_RANGE`…). */
   errorCode?: string;
   onChange: (value: unknown) => void;
   onRestoreDefault: () => void;
+  /** Extra lines under the default ("affects", last change — spec 08 §2.2); part of the description. */
+  details?: ReactNode;
+  /** Brief highlight after arriving from search (a ring, no motion). */
+  highlighted?: boolean;
 }
 
 /** One setting: label, description, control, default, "changed" marker and restore (ux/02 §4). */
@@ -50,23 +82,34 @@ export function SettingControl({
   isDefault,
   weekStart,
   readOnly,
+  busy = false,
   errorCode,
   onChange,
   onRestoreDefault,
+  details,
+  highlighted = false,
 }: SettingControlProps) {
   const { t, i18n } = useAdminTranslation();
   const id = useId();
+  const labelId = `${id}-label`;
   const descId = `${id}-desc`;
   const metaId = `${id}-meta`;
   const errorId = `${id}-error`;
+  const detailsId = `${id}-details`;
   const known = i18nKeyOf(setting.key);
   const label = t(`settings.key.${known}.label`, { defaultValue: setting.key });
   const description = t(`settings.key.${known}.desc`, { defaultValue: '' });
-  const describedBy = [description ? descId : null, metaId, errorCode ? errorId : null].filter(Boolean).join(' ');
+  const describedBy = [description ? descId : null, metaId, details ? detailsId : null, errorCode ? errorId : null]
+    .filter(Boolean)
+    .join(' ');
+  const boxClasses = cn(
+    'flex flex-col gap-2 rounded-input border-b border-border pb-6 last:border-b-0',
+    highlighted && 'ring-2 ring-ring ring-offset-4 ring-offset-background',
+  );
   const invalid = errorCode ? true : undefined;
-  const common = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid, disabled: readOnly };
+  const common = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid, disabled: busy };
   const radioLike = (CHOICES[setting.key]?.values.length ?? 0) > 1;
-  const groupLike = radioLike || setting.key === 'work.weekend_days';
+  const groupLike = radioLike || setting.key === 'work.weekend_days' || setting.key === RAMADAN_KEY;
 
   const control = renderControl();
 
@@ -92,12 +135,24 @@ export function SettingControl({
       <div className="flex flex-wrap items-center gap-3">
         {meta}
         {!isDefault && !readOnly ? (
-          <Button type="button" variant="link" size="sm" className="h-auto px-0" onClick={onRestoreDefault}>
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto px-0"
+            onClick={onRestoreDefault}
+            disabled={busy}
+          >
             {t('settings.reset_default')}
             <span className="sr-only">: {label}</span>
           </Button>
         ) : null}
       </div>
+      {details ? (
+        <div id={detailsId} className="flex flex-col gap-1 text-xs text-muted-foreground">
+          {details}
+        </div>
+      ) : null}
       {errorCode ? (
         <p id={errorId} className="text-xs font-medium text-danger-fg">
           {t(`settings.error.${errorCode}`, { defaultValue: t('settings.error.generic') })}
@@ -106,10 +161,29 @@ export function SettingControl({
     </>
   );
 
+  if (readOnly) {
+    // Text, not a disabled control: stays readable and in reading order. Focusable (-1) so arriving
+    // from search can move focus here (spec 08 §1).
+    return (
+      <div
+        className={cn(boxClasses, 'outline-none focus-visible:ring-2 focus-visible:ring-ring')}
+        role="group"
+        aria-labelledby={labelId}
+        aria-describedby={describedBy}
+        tabIndex={-1}
+        data-setting={setting.key}
+      >
+        <p id={labelId} className="font-medium">
+          {label}
+        </p>
+        {body}
+      </div>
+    );
+  }
   if (groupLike) {
     return (
       <fieldset
-        className="flex flex-col gap-2 border-b border-border pb-6 last:border-b-0"
+        className={boxClasses}
         aria-describedby={describedBy}
         aria-invalid={invalid}
         data-setting={setting.key}
@@ -120,7 +194,7 @@ export function SettingControl({
     );
   }
   return (
-    <div className="flex flex-col gap-2 border-b border-border pb-6 last:border-b-0" data-setting={setting.key}>
+    <div className={boxClasses} data-setting={setting.key}>
       <label htmlFor={id} className="font-medium">
         {label}
       </label>
@@ -129,6 +203,25 @@ export function SettingControl({
   );
 
   function renderControl() {
+    if (setting.key === RAMADAN_KEY) {
+      return (
+        <RamadanRanges
+          id={id}
+          value={value}
+          readOnly={readOnly}
+          busy={busy}
+          describedBy={describedBy}
+          onChange={onChange}
+        />
+      );
+    }
+    if (readOnly) {
+      return (
+        <p id={id} className="text-sm">
+          {formatSettingValue(t, setting.key, value)}
+        </p>
+      );
+    }
     const choice = CHOICES[setting.key];
     if (choice && choice.values.length > 1) {
       return (
@@ -140,7 +233,7 @@ export function SettingControl({
                 name={id}
                 value={option}
                 checked={value === option}
-                disabled={readOnly}
+                disabled={busy}
                 onChange={() => onChange(option)}
                 className="size-4 accent-primary"
               />
@@ -208,7 +301,7 @@ export function SettingControl({
                 key={day}
                 type="button"
                 aria-pressed={on}
-                disabled={readOnly}
+                disabled={busy}
                 onClick={() => {
                   const next = new Set(selected);
                   if (on) next.delete(day);

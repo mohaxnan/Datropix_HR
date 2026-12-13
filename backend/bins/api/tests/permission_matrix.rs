@@ -38,10 +38,130 @@ const PUBLIC: [(&str, &str); 8] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 2] = [
+const SELF_LINKED: [(&str, &str); 9] = [
+    // T-0144: the caller's own schedule (404 when not linked); tested with a linked employee in
+    // crates/attendance tests/roster_db.rs.
+    ("GET", "/v1/me/schedule"),
     ("GET", "/v1/me/payslips/{run_id}"),
     ("GET", "/v1/me/payslips/{run_id}/pdf"),
+    // T-0142: one's OWN violation case (404 for anyone else's); tested with linked employees in
+    // crates/discipline tests/employee_side_db.rs.
+    ("GET", "/v1/me/violations/{violation_id}"),
+    ("POST", "/v1/me/violations/{violation_id}/statement"),
+    ("POST", "/v1/me/violations/{violation_id}/acknowledge"),
+    ("POST", "/v1/me/violations/{violation_id}/objection"),
+    (
+        "POST",
+        "/v1/me/violations/{violation_id}/objection/withdraw",
+    ),
+    ("GET", "/v1/me/violations/{violation_id}/timeline"),
 ];
+
+/// T-0142: operations on an objection, which needs an APPROVED violation of a LINKED employee who
+/// objected (the matrix fixture has none). Permission, scope, self-decision and recorder refusals
+/// are tested in crates/discipline tests/employee_side_db.rs.
+const OBJECTION_OWNED: [(&str, &str); 2] = [
+    ("GET", "/v1/discipline/objections/{objection_id}"),
+    ("POST", "/v1/discipline/objections/{objection_id}/decision"),
+];
+
+/// T-0148: operations on ONE task / series / template / rule. Who may act depends on the caller's
+/// relation to that task (assignee, creator, pool member, reach on its subject — D3, D5, D6), so
+/// they are tested per relation in crates/tasks tests/tasks_db.rs (every role gets 403 / 404 there
+/// as expected). A new task's assignee must be in the caller's reach, so createTask is there too.
+const TASK_OWNED: [(&str, &str); 23] = [
+    ("POST", "/v1/tasks"),
+    ("GET", "/v1/tasks/{task_id}"),
+    ("PATCH", "/v1/tasks/{task_id}"),
+    ("POST", "/v1/tasks/{task_id}/take"),
+    ("POST", "/v1/tasks/{task_id}/start"),
+    ("POST", "/v1/tasks/{task_id}/wait"),
+    ("POST", "/v1/tasks/{task_id}/done"),
+    ("POST", "/v1/tasks/{task_id}/reopen"),
+    ("POST", "/v1/tasks/{task_id}/cancel"),
+    ("POST", "/v1/tasks/{task_id}/close-unproven"),
+    ("POST", "/v1/tasks/{task_id}/remind"),
+    ("POST", "/v1/tasks/{task_id}/reassign"),
+    ("PUT", "/v1/tasks/{task_id}/checklist"),
+    ("PATCH", "/v1/tasks/{task_id}/checklist/{item_id}"),
+    ("GET", "/v1/tasks/{task_id}/comments"),
+    ("POST", "/v1/tasks/{task_id}/comments"),
+    ("PATCH", "/v1/tasks/{task_id}/comments/{comment_id}"),
+    ("DELETE", "/v1/tasks/{task_id}/comments/{comment_id}"),
+    ("GET", "/v1/tasks/{task_id}/events"),
+    ("POST", "/v1/task-series/{series_id}/stop"),
+    ("PUT", "/v1/task-templates/{template_id}"),
+    ("POST", "/v1/task-templates/{template_id}/archive"),
+    ("PUT", "/v1/task-rules/{rule_id}"),
+];
+
+/// T-0148: the task lists, counts and report, the bulk bar (a task of nobody answers 200 with a
+/// per-id NOT_FOUND), templates and rules. Every tasks endpoint first needs `tasks.task.create`
+/// (every default role), so a member without a role is refused everywhere.
+fn tasks_cases() -> Vec<Case> {
+    let case = |method, template, uri: &str, body, allowed| Case {
+        method,
+        template,
+        uri: uri.to_owned(),
+        body,
+        allowed,
+    };
+    vec![
+        case("GET", "/v1/tasks", "/v1/tasks?view=MINE", None, EVERYONE),
+        case(
+            "GET",
+            "/v1/tasks/assignees",
+            "/v1/tasks/assignees",
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/tasks/summary",
+            "/v1/tasks/summary",
+            None,
+            EVERYONE,
+        ),
+        case("GET", "/v1/tasks/report", "/v1/tasks/report", None, HR),
+        case(
+            "POST",
+            "/v1/tasks/bulk",
+            "/v1/tasks/bulk",
+            Some(
+                json!({"ids": [Uuid::now_v7()], "action": "CANCEL", "reason": "Synthetic matrix cancel"}),
+            ),
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/task-templates",
+            "/v1/task-templates",
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/task-templates",
+            "/v1/task-templates",
+            Some(
+                json!({"name_ar": "قالب تجريبي", "name_en": "Synthetic template", "title_pattern": "Synthetic {employee}"}),
+            ),
+            ADMINS,
+        ),
+        case("GET", "/v1/task-rules", "/v1/task-rules", None, ADMINS),
+        case(
+            "POST",
+            "/v1/task-rules",
+            "/v1/task-rules",
+            Some(json!({
+                "event_code": "REQUEST_APPROVED", "name_ar": "قاعدة تجريبية", "name_en": "Synthetic rule",
+                "lines": [{"title": "Synthetic follow-up", "assignee": {"kind": "SUBJECT"},
+                           "due": {"kind": "AFTER_EVENT", "days": 3}}]
+            })),
+            ADMINS,
+        ),
+    ]
+}
 
 /// T-0126: `/v1/me/*` that answer for any member holding the self-service permissions, linked or
 /// not (an unlinked member gets empty answers): every default role (`selfservice.summary.read`,
@@ -62,6 +182,8 @@ fn me_cases() -> Vec<Case> {
             "/v1/me/violations",
             "/v1/me/violations?status=PENDING_APPROVAL",
         ),
+        // T-0140: the own reporting line (empty for an unlinked member).
+        case("/v1/people/team", "/v1/people/team"),
     ]
 }
 
@@ -261,6 +383,12 @@ struct TimeIds {
     shift: Uuid,
     assignment: Uuid,
     correction: Uuid,
+    /// T-0144: an unused pattern (deactivate / activate), a DRAFT change, a future PUBLISHED
+    /// assignment (unpublish) and a special case.
+    spare_pattern: Uuid,
+    draft: Uuid,
+    future: Uuid,
+    rule: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -279,6 +407,9 @@ struct ApprovalIds {
     /// RETURNED: only its requester (`target`) may resubmit.
     returned: Uuid,
     delegation: Uuid,
+    /// T-0147: a designer draft (general HR template) to publish, and one to delete.
+    designer: Uuid,
+    draft_type: Uuid,
 }
 
 fn cases(fixture: &Fixture) -> Vec<Case> {
@@ -353,6 +484,22 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"changes": [{"key": "general.timezone", "value": "Asia/Riyadh"}]})),
             OWNER,
         ),
+        // T-0146: hub cards need a read or change permission with scope ALL (HR roles); the setup
+        // checklist needs `platform.company.update`.
+        case(
+            "GET",
+            "/v1/settings/hub",
+            "/v1/settings/hub".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/settings/setup",
+            "/v1/settings/setup".into(),
+            None,
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/tenancy/feature-flags",
@@ -403,6 +550,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             OWNER,
         ),
     ];
+    cases.extend(role_editor_cases(fixture));
     // Leave first: the people cases deactivate the fixture employee.
     cases.extend(leave_cases(fixture));
     cases.extend(time_cases(fixture));
@@ -416,8 +564,109 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     cases.extend(reports_cases(fixture));
     cases.extend(people_cases(fixture));
     cases.extend(approval_cases(fixture));
+    cases.extend(tasks_cases());
     cases
 }
+
+/// T-0145: the role editor. Writing roles needs `platform.role.manage` (OWNER only by default);
+/// changing / previewing an assignment `platform.role.assign` (OWNER); reading a role, a user's
+/// effective permissions and the holders of a code `platform.role.read` + `platform.user.read`
+/// (owner, hr_admin). Runs after the assignment cases: the target then holds `employee` (SELF).
+/// The rules themselves (NOT_HELD, SELF_ESCALATION, STALE_VERSION, reach) are tested in
+/// `crates/access/tests/role_editor_db.rs`; reach limiting real rows in
+/// `crates/attendance/tests/reach_db.rs`.
+fn role_editor_cases(fixture: &Fixture) -> Vec<Case> {
+    let target = fixture.target.membership_id;
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    vec![
+        case(
+            "POST",
+            "/v1/access/roles",
+            "/v1/access/roles".into(),
+            Some(json!({"name_ar": "دور تجريبي", "name_en": "Synthetic role"})),
+            OWNER,
+        ),
+        case(
+            "GET",
+            "/v1/access/roles/{role_code}",
+            "/v1/access/roles/manager".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/access/roles/{role_code}",
+            "/v1/access/roles/manager".into(),
+            Some(json!({"description_en": "Synthetic description"})),
+            OWNER,
+        ),
+        case(
+            "PUT",
+            "/v1/access/roles/{role_code}/grants",
+            "/v1/access/roles/employee/grants".into(),
+            Some(json!({"grants": [], "expected_version": 1})),
+            OWNER,
+        ),
+        case(
+            "POST",
+            "/v1/access/roles/{role_code}/restore-defaults",
+            "/v1/access/roles/employee/restore-defaults".into(),
+            Some(json!({"expected_version": 2})),
+            OWNER,
+        ),
+        case(
+            "DELETE",
+            "/v1/access/roles/{role_code}",
+            format!("/v1/access/roles/{MATRIX_ROLE}"),
+            None,
+            OWNER,
+        ),
+        case(
+            "PUT",
+            "/v1/access/users/{membership_id}/roles/{role_code}",
+            format!("/v1/access/users/{target}/roles/employee"),
+            Some(json!({"scope": "ALL"})),
+            OWNER,
+        ),
+        case(
+            "POST",
+            "/v1/access/users/{membership_id}/roles/preview",
+            format!("/v1/access/users/{target}/roles/preview"),
+            Some(json!({"role_code": "manager", "scope": "TEAM"})),
+            OWNER,
+        ),
+        case(
+            "GET",
+            "/v1/access/users/{membership_id}/effective-permissions",
+            format!("/v1/access/users/{target}/effective-permissions"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/access/permissions/{code}/holders",
+            "/v1/access/permissions/platform.role.read/holders".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/access/permissions/{code}/holders/export",
+            "/v1/access/permissions/platform.role.read/holders/export".into(),
+            None,
+            ADMINS,
+        ),
+    ]
+}
+
+/// A custom role without users, created by [`make_fixture`] (deleted by the matrix).
+const MATRIX_ROLE: &str = "c_matrix0";
 
 /// T-0120: `/v1/time/*`. Shifts, assignments, the summary and the own corrections list: everyone
 /// (`time.attendance.read`, filtered by scope); the fixture employee's punches, days and correction:
@@ -429,6 +678,7 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         shift,
         assignment,
         correction,
+        ..
     } = fixture.time;
     let case = |method, template, uri: String, body, allowed| Case {
         method,
@@ -447,7 +697,7 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         }
         body
     };
-    vec![
+    let mut cases = vec![
         case(
             "GET",
             "/v1/time/shifts",
@@ -552,6 +802,175 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/time/corrections/{correction}"),
             None,
             HR,
+        ),
+    ];
+    cases.extend(roster_cases(fixture));
+    cases
+}
+
+/// T-0144: patterns (read: everyone; manage: `time.shift.manage`), roster (read: HR + manager at
+/// TEAM; draft / publish: HR), special cases (read: everyone filtered; manage: hr_admin). Future
+/// dates (2030) so no past-day rule applies.
+fn roster_cases(fixture: &Fixture) -> Vec<Case> {
+    let employee = fixture.employee_id;
+    let TimeIds {
+        spare_pattern,
+        draft,
+        future,
+        rule,
+        ..
+    } = fixture.time;
+    const ROSTER_READERS: &[&str] = &["owner", "hr_admin", "hr_officer", "manager"];
+    let case = |method, template, uri: String, body, allowed| Case {
+        method,
+        template,
+        uri,
+        body,
+        allowed,
+    };
+    let pattern = json!({
+        "name_ar": "نمط", "name_en": "Pattern", "kind": "FIXED",
+        "periods": [
+            {"weekday": 7, "start_time": "09:00", "end_time": "13:00"},
+            {"weekday": 7, "start_time": "17:00", "end_time": "22:00"}
+        ]
+    });
+    let scope = json!({"from": "2030-03-01", "to": "2030-03-07"});
+    vec![
+        case(
+            "GET",
+            "/v1/time/patterns",
+            "/v1/time/patterns".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/time/patterns",
+            "/v1/time/patterns".into(),
+            Some(pattern.clone()),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/time/patterns/{pattern_id}",
+            format!("/v1/time/patterns/{spare_pattern}"),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "PUT",
+            "/v1/time/patterns/{pattern_id}",
+            format!("/v1/time/patterns/{spare_pattern}"),
+            Some(pattern),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/time/patterns/{pattern_id}/deactivate",
+            format!("/v1/time/patterns/{spare_pattern}/deactivate"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/time/patterns/{pattern_id}/activate",
+            format!("/v1/time/patterns/{spare_pattern}/activate"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/time/roster",
+            "/v1/time/roster?from=2030-03-01&to=2030-03-07".into(),
+            None,
+            ROSTER_READERS,
+        ),
+        case(
+            "GET",
+            "/v1/time/roster/export",
+            "/v1/time/roster/export?from=2030-03-01&to=2030-03-07".into(),
+            None,
+            ROSTER_READERS,
+        ),
+        case(
+            "POST",
+            "/v1/time/roster/changes",
+            "/v1/time/roster/changes".into(),
+            Some(json!({
+                "employee_ids": [employee], "kind": "TEMPORARY", "rest_day": true,
+                "from": "2030-01-05", "to": "2030-01-06"
+            })),
+            HR,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/roster/changes/{assignment_id}",
+            format!("/v1/time/roster/changes/{draft}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/roster/discard",
+            "/v1/time/roster/discard".into(),
+            Some(scope.clone()),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/roster/publish/preview",
+            "/v1/time/roster/publish/preview".into(),
+            Some(scope.clone()),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/roster/publish",
+            "/v1/time/roster/publish".into(),
+            Some(scope),
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/roster/unpublish",
+            "/v1/time/roster/unpublish".into(),
+            Some(json!({"assignment_ids": [future]})),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/employee-rules",
+            "/v1/time/employee-rules".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/time/employee-rules",
+            "/v1/time/employee-rules".into(),
+            Some(json!({
+                "employee_id": employee, "punch_exempt": false, "ramadan_reduced": true,
+                "effective_from": "2030-07-01", "reason_code": "ARRANGEMENT"
+            })),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/time/employee-rules/{rule_id}",
+            format!("/v1/time/employee-rules/{rule}"),
+            Some(json!({
+                "punch_exempt": true, "ramadan_reduced": false, "effective_from": "2030-06-02",
+                "reason_code": "FIELD"
+            })),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/employee-rules/{rule_id}",
+            format!("/v1/time/employee-rules/{rule}"),
+            None,
+            ADMINS,
         ),
     ]
 }
@@ -1269,6 +1688,20 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        case(
+            "GET",
+            "/v1/discipline/violations/{violation_id}/timeline",
+            format!("/v1/discipline/violations/{violation}/timeline"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/discipline/objections",
+            "/v1/discipline/objections?overdue=true".into(),
+            None,
+            HR,
+        ),
     ]
 }
 
@@ -1748,6 +2181,92 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0147 request designer: configuration = approvals.type.manage; picker / dry-run = the
+        // submit permissions (everyone submits for himself); one type = approvals.type.read.
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}",
+            format!("/v1/approvals/request-types/{type_id}"),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}/form",
+            format!("/v1/approvals/request-types/{type_id}/form"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/request-types/{request_type_id}/audience/preview",
+            format!("/v1/approvals/request-types/{type_id}/audience/preview"),
+            Some(json!({})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/request-types/{request_type_id}/publish/check",
+            format!("/v1/approvals/request-types/{type_id}/publish/check"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/request-types/available",
+            "/v1/approvals/request-types/available".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/requests/dry-run",
+            "/v1/approvals/requests/dry-run".into(),
+            Some(json!({"request_type_id": type_id})),
+            EVERYONE,
+        ),
+        case(
+            "PUT",
+            "/v1/approvals/request-types/{request_type_id}/form",
+            format!("/v1/approvals/request-types/{type_id}/form"),
+            Some(json!({"fields": [{"field_type": "YES_NO", "label_ar": "س", "label_en": "Q"}]})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/approvals/request-types/{request_type_id}/form",
+            format!("/v1/approvals/request-types/{type_id}/form"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/approvals/request-types/{request_type_id}/audience",
+            format!("/v1/approvals/request-types/{type_id}/audience"),
+            Some(json!({})),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/approvals/request-types/{request_type_id}/after-approval",
+            format!("/v1/approvals/request-types/{type_id}/after-approval"),
+            Some(json!({})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/request-types/{request_type_id}/publish",
+            format!("/v1/approvals/request-types/{}/publish", ids.designer),
+            Some(json!({"expected_draft_version": 1})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/approvals/request-types/{request_type_id}",
+            format!("/v1/approvals/request-types/{}", ids.draft_type),
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/approvals/request-types/{request_type_id}/chains",
@@ -1906,6 +2425,14 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, $2, 'دور للحذف', 'Role to delete')",
+    )
+    .bind(tenant_uuid)
+    .bind(MATRIX_ROLE)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let target = member(
         db.migrator(),
@@ -2009,10 +2536,84 @@ async fn time_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Time
     )
     .await
     .unwrap();
+    let date = |y, m, d| kernel::CivilDate::from_ymd(y, m, d).unwrap();
+    let spare = attendance::shifts::create(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::shifts::ShiftInput {
+            code: "MATRIX_SPARE".into(),
+            name_ar: "وردية".into(),
+            name_en: "Spare shift".into(),
+            start_time: "09:00".into(),
+            end_time: "18:00".into(),
+            grace_minutes: 10,
+            work_days: vec![7, 1, 2, 3, 4],
+            is_default: false,
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    let draft = attendance::roster::create_changes(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::roster::RosterChangeInput {
+            employee_ids: Some(vec![employee_id]),
+            org_unit_id: None,
+            kind: attendance::book::AssignmentKind::Temporary,
+            shift_id: Some(shift.id),
+            custom_periods: None,
+            rest_day: None,
+            from: date(2030, 2, 1),
+            to: Some(date(2030, 2, 2)),
+            weekdays: None,
+            note: None,
+            replace_overlaps: None,
+            change_reason: None,
+        },
+    )
+    .await
+    .unwrap();
+    let future = attendance::shifts::create_assignment(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::shifts::ShiftAssignmentInput {
+            shift_id: shift.id,
+            employee_id: Some(employee_id),
+            org_unit_id: None,
+            effective_from: date(2030, 5, 1),
+            effective_to: None,
+        },
+    )
+    .await
+    .unwrap();
+    let rule = attendance::rules::create(
+        &module,
+        &as_owner,
+        &meta,
+        &attendance::rules::EmployeeRuleInput {
+            employee_id,
+            punch_exempt: true,
+            ramadan_reduced: false,
+            effective_from: date(2030, 6, 1),
+            effective_to: None,
+            reason_code: attendance::rules::RuleReason::Senior,
+            reason_text: None,
+        },
+    )
+    .await
+    .unwrap();
     TimeIds {
         shift: shift.id,
         assignment: assignment.id,
         correction: correction.id,
+        spare_pattern: spare.id,
+        draft: draft.items[0].id,
+        future: future.id,
+        rule: rule.id,
     }
 }
 
@@ -2090,12 +2691,13 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
         &as_admin,
         &meta,
         &approvals::config::RequestTypeInput {
-            code: "matrix".into(),
+            code: Some("matrix".into()),
             name_ar: "نوع".into(),
             name_en: "Matrix".into(),
             module: None,
-            enabled: true,
-            submit_mode: approvals::config::SubmitMode::Both,
+            enabled: Some(true),
+            submit_mode: Some(approvals::config::SubmitMode::Both),
+            ..approvals::config::RequestTypeInput::default()
         },
     )
     .await
@@ -2116,6 +2718,7 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
                 manager_level: None,
                 sla_days: 0,
                 on_timeout: OnTimeout::Escalate,
+                if_no_actor: None,
             }],
             active: true,
         },
@@ -2157,6 +2760,23 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
     )
     .await
     .unwrap();
+    let mut designer_types = Vec::new();
+    for name in ["Matrix designer", "Matrix draft"] {
+        let created = approvals::config::create_type(
+            &engine,
+            &as_admin,
+            &meta,
+            &approvals::config::RequestTypeInput {
+                name_ar: format!("{name} ع"),
+                name_en: name.into(),
+                template: Some(approvals::config::RequestTemplate::GeneralHr),
+                ..approvals::config::RequestTypeInput::default()
+            },
+        )
+        .await
+        .unwrap();
+        designer_types.push(created.id);
+    }
     ApprovalIds {
         request_type: request_type.id,
         chain: chain.id,
@@ -2164,6 +2784,8 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
         to_cancel: requests[1],
         returned: requests[2],
         delegation: delegation.id,
+        designer: designer_types[0],
+        draft_type: designer_types[1],
     }
 }
 
@@ -2183,6 +2805,8 @@ fn the_matrix_lists_every_documented_operation() {
             to_cancel: Uuid::nil(),
             returned: Uuid::nil(),
             delegation: Uuid::nil(),
+            designer: Uuid::nil(),
+            draft_type: Uuid::nil(),
         },
         today_alert: Uuid::nil(),
         leave: LeaveIds {
@@ -2193,6 +2817,10 @@ fn the_matrix_lists_every_documented_operation() {
             shift: Uuid::nil(),
             assignment: Uuid::nil(),
             correction: Uuid::nil(),
+            spare_pattern: Uuid::nil(),
+            draft: Uuid::nil(),
+            future: Uuid::nil(),
+            rule: Uuid::nil(),
         },
         payroll: PayrollIds {
             draft: Uuid::nil(),
@@ -2226,6 +2854,8 @@ fn the_matrix_lists_every_documented_operation() {
         .iter()
         .chain(SELF_LINKED.iter())
         .chain(SELF_OWNED.iter())
+        .chain(OBJECTION_OWNED.iter())
+        .chain(TASK_OWNED.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);
@@ -2234,6 +2864,45 @@ fn the_matrix_lists_every_documented_operation() {
 #[test]
 fn the_registry_is_valid() {
     assert_eq!(PERMISSION_REGISTRY.problems(), Vec::<String>::new());
+}
+
+/// T-0146 D2: an attendance-rule key follows `time.shift.manage` too, so HR_ADMIN (who holds it but
+/// not `platform.settings.update`) may change it; the matrix has one row per operation, so the
+/// second PATCH row lives here.
+#[tokio::test]
+async fn attendance_rule_keys_follow_the_shift_permission() {
+    let db = TestDb::create().await;
+    let case = Case {
+        method: "PATCH",
+        template: "/v1/tenancy/settings",
+        uri: "/v1/tenancy/settings".to_owned(),
+        body: Some(json!({"changes": [{"key": "payroll.late_allowance_minutes", "value": 15}]})),
+        allowed: ADMINS,
+    };
+    for role in DefaultRole::ALL {
+        let (tenant, _) = make_fixture(&db).await;
+        let principal = member_with_role(db.migrator(), db.app_user(), tenant, role).await;
+        let allowed = case.allowed.contains(&role.code());
+        check(db.app_user(), role.code(), principal, &case, allowed).await;
+    }
+    db.drop_database().await;
+}
+
+/// T-0146: the settings hub and the per-group setting rights only look up existing codes (spec 08
+/// D2: no new codes).
+#[test]
+fn settings_hub_codes_exist() {
+    let mut codes: Vec<String> = settingshub::SECTIONS
+        .iter()
+        .flat_map(|d| std::iter::once(d.read).chain(d.change))
+        .map(|p| p.to_string())
+        .collect();
+    for def in tenancy::settings::SETTINGS {
+        codes.push(tenancy::settings::change_permission(def.group).to_string());
+    }
+    for code in codes {
+        assert!(PERMISSION_REGISTRY.get(&code).is_some(), "{code}");
+    }
 }
 
 #[tokio::test]

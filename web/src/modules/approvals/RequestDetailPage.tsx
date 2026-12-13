@@ -26,6 +26,7 @@ import {
   useStepActorLabel,
 } from './approvalsUi';
 import { APPROVALS_PATHS } from './paths';
+import { AnswersSection } from './designer/AnswersSection';
 import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -92,14 +93,19 @@ export function RequestDetailPage({ id }: { id: string }) {
         actions={<StatusBadge status={request.status} />}
       />
       <Notice text={notice} />
-      {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} /> : null}
+      {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} employee={request.subject} /> : null}
       {isCorrectionApproval(request) && request.entity_ref ? <CorrectionApprovalDetails correctionId={request.entity_ref} /> : null}
+      <AnswersSection
+        fields={state.data.form_fields}
+        answers={state.data.answers as Record<string, unknown> | null}
+        version={state.data.form_version}
+      />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <DetailsSection request={request} typeName={typeName} />
+        <DetailsSection request={request} typeName={typeName} showFacts={state.data.form_fields.length === 0} />
         <PathSection detail={state.data} />
       </div>
       <HistorySection history={state.data.history} className="mt-6" />
-      <Actions request={request} mine={mine} onDialog={setDialog} />
+      <Actions request={request} mine={mine} canCancel={type?.requester_can_cancel !== false} onDialog={setDialog} />
       {dialog?.kind === 'decide' ? (
         <DecisionDialog
           request={request}
@@ -113,22 +119,29 @@ export function RequestDetailPage({ id }: { id: string }) {
         <CancelDialog request={request} onClose={() => setDialog(null)} onCancelled={() => done(t('detail.cancelled'))} />
       ) : null}
       {dialog?.kind === 'resubmit' ? (
-        <ResubmitDialog request={request} onClose={() => setDialog(null)} onResubmitted={() => done(t('detail.resubmitted'))} />
+        <ResubmitDialog
+          request={request}
+          withFacts={state.data.form_fields.length === 0}
+          formFields={state.data.form_fields}
+          answers={state.data.answers as Record<string, unknown> | null}
+          onClose={() => setDialog(null)}
+          onResubmitted={() => done(t('detail.resubmitted'))}
+        />
       ) : null}
     </>
   );
 }
 
-function DetailsSection({ request, typeName }: { request: ApprovalRequest; typeName: string }) {
+function DetailsSection({ request, typeName, showFacts }: { request: ApprovalRequest; typeName: string; showFacts: boolean }) {
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
   const member = useMemberLabel();
   const facts = Object.entries((request.facts ?? {}) as Record<string, unknown>);
   const items = [
     { label: t('detail.type'), value: typeName },
-    { label: t('detail.requester'), value: member(request.requester_membership_id) },
+    { label: t('detail.requester'), value: member(request.requester_membership_id, request.requester) },
     ...(request.subject_ref !== request.requester_membership_id
-      ? [{ label: t('detail.subject'), value: member(request.subject_ref) }]
+      ? [{ label: t('detail.subject'), value: member(request.subject_ref, request.subject) }]
       : []),
     { label: t('detail.submittedAt'), value: dates.instant(request.submitted_at) },
     { label: t('detail.decidedAt'), value: request.decided_at ? dates.instant(request.decided_at) : null },
@@ -144,8 +157,9 @@ function DetailsSection({ request, typeName }: { request: ApprovalRequest; typeN
           </div>
         ))}
       </dl>
-      <h3 className="mt-6 mb-2 text-sm font-semibold">{t('submit.facts')}</h3>
-      {facts.length === 0 ? (
+      {/* A request with a form shows its answers above; its facts are copies of them. */}
+      {!showFacts ? null : <h3 className="mt-6 mb-2 text-sm font-semibold">{t('submit.facts')}</h3>}
+      {!showFacts ? null : facts.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('detail.noFacts')}</p>
       ) : (
         <dl className="grid grid-cols-1 gap-x-8 gap-y-2 sm:grid-cols-2">
@@ -185,7 +199,7 @@ function PathSection({ detail }: { detail: RequestDetail }) {
           const assignee =
             s === 'current'
               ? request.assignee_membership_id
-                ? member(request.assignee_membership_id)
+                ? member(request.assignee_membership_id, request.assignee)
                 : request.assignee_role_code
               : null;
           return (
@@ -241,13 +255,13 @@ function HistorySection({ history, className }: { history: readonly HistoryEntry
               <p>
                 <span className="font-medium">{t(`history.${entry.event}`)}</span>
                 {entry.actor_membership_id || entry.event === 'SKIP' || entry.event === 'ESCALATE' ? (
-                  <> — {t('history.by', { actor: member(entry.actor_membership_id) })}</>
+                  <> — {t('history.by', { actor: member(entry.actor_membership_id, entry.actor) })}</>
                 ) : null}
                 {entry.on_behalf_of_membership_id ? (
-                  <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id) })})</>
+                  <> ({t('history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of) })})</>
                 ) : null}
                 {entry.to_membership_id || entry.to_role_code ? (
-                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id) : entry.to_role_code })}</>
+                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to) : entry.to_role_code })}</>
                 ) : null}
               </p>
               <p className="text-xs text-muted-foreground">
@@ -266,10 +280,13 @@ function HistorySection({ history, className }: { history: readonly HistoryEntry
 function Actions({
   request,
   mine,
+  canCancel,
   onDialog,
 }: {
   request: ApprovalRequest;
   mine: boolean;
+  /** The type lets the requester cancel (T-0147 `requester_can_cancel`). */
+  canCancel: boolean;
   onDialog: (dialog: Dialog) => void;
 }) {
   const { t } = useApprovalsTranslation();
@@ -297,7 +314,7 @@ function Actions({
           {t('requests.resubmit')}
         </Button>
       ) : null}
-      {mine ? (
+      {mine && canCancel ? (
         <Button type="button" variant="outline" onClick={() => onDialog({ kind: 'cancel' })}>
           {t('detail.cancel')}
         </Button>

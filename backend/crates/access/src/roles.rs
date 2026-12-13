@@ -28,7 +28,7 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use db::{Database, DbError, TenantTx};
-use kernel::{AppError, ErrorCode, Timestamp};
+use kernel::{AppError, EmployeeRef, ErrorCode, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -37,8 +37,8 @@ use uuid::Uuid;
 use crate::check::{held_scopes, holds_role_company_wide, read_scope};
 use crate::{
     AccessAction, AccessChange, AccessDenial, AccessDenied, Caller, ChangeLog, DataScope,
-    DefaultRole, DenialReason, Principal, ROLE_ASSIGN, ROLE_READ, Registry, ScopeKind, field_error,
-    query_failed,
+    DefaultRole, DenialReason, GrantReach, Principal, ROLE_ASSIGN, ROLE_READ, Registry, ScopeKind,
+    catalog, field_error, query_failed,
 };
 
 /// One entry of the permission catalog.
@@ -50,6 +50,26 @@ pub struct PermissionView {
     pub module: String,
     /// English description; the UI shows a translated label by code.
     pub description: String,
+    /// Tree group of the roles screen.
+    pub group: String,
+    /// A grant of it takes a reach (SELF / TEAM / ASSIGNED).
+    pub scoped: bool,
+    pub sensitive: bool,
+    /// Codes it needs to be useful (shown, not enforced).
+    pub requires: Vec<String>,
+}
+
+/// One grant of a role.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RoleGrant {
+    #[cfg_attr(
+        feature = "openapi",
+        schema(pattern = r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
+    )]
+    pub code: String,
+    pub reach: GrantReach,
 }
 
 /// A role of the company with the permission codes it grants.
@@ -61,10 +81,31 @@ pub struct RoleView {
     pub code: String,
     pub name_ar: String,
     pub name_en: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub description_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub description_en: Option<String>,
     /// A default role (cannot be deleted or renamed).
     pub is_system: bool,
+    /// A default role whose grants the company changed.
+    pub customized: bool,
+    /// Grows by one on every grants change; sent back as `expected_version`.
+    pub version: i32,
+    /// Users (memberships, any status) holding the role.
+    pub user_count: i64,
     /// Sorted permission codes.
     pub permissions: Vec<String>,
+    /// Sorted by code.
+    pub grants: Vec<RoleGrant>,
+    /// Codes added to the system after the grants were last saved, and not granted.
+    pub new_codes: Vec<String>,
+    pub created_at: Timestamp,
+    /// Who created the role; null for the default roles and roles made before T-0145.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub created_by_membership_id: Option<Uuid>,
+    /// The creator's employee record (T-0140; filled by the api from the people module).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub created_by: Option<EmployeeRef>,
 }
 
 /// Assign a role to a membership.
@@ -75,8 +116,7 @@ pub struct RoleAssignmentInput {
     /// Code of one of the company's roles.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[a-z][a-z0-9_.]{0,62}$"))]
     pub role_code: String,
-    /// The data the role applies to. ORG_UNIT is not available yet (org units come with the people
-    /// module).
+    /// The data the role applies to (ORG_UNIT = the unit and every unit below it).
     pub scope: ScopeKind,
     /// Required when `scope` is LEGAL_ENTITY, otherwise omitted or null.
     pub legal_entity_id: Option<Uuid>,
@@ -128,10 +168,17 @@ pub async fn list_permissions(
     let mut permissions: Vec<PermissionView> = registry
         .catalog_rows()
         .into_iter()
-        .map(|(code, module, description)| PermissionView {
-            code: code.to_owned(),
-            module: module.to_owned(),
-            description: description.to_owned(),
+        .map(|(code, module, description)| {
+            let meta = catalog::meta(code);
+            PermissionView {
+                code: code.to_owned(),
+                module: module.to_owned(),
+                description: description.to_owned(),
+                group: catalog::group(code).to_owned(),
+                scoped: meta.scoped,
+                sensitive: meta.sensitive,
+                requires: meta.requires.iter().map(|c| (*c).to_owned()).collect(),
+            }
         })
         .collect();
     permissions.sort_by(|a, b| a.code.cmp(&b.code));
@@ -143,32 +190,108 @@ pub async fn list_permissions(
 pub async fn list_roles(
     database: &Database,
     caller: &Caller<'_>,
+    registry: &Registry,
 ) -> Result<Vec<RoleView>, AppError> {
     let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
     caller.require(&mut tx, ROLE_READ).await?;
+    let roles = load_roles(&mut tx, registry, None).await?;
+    tx.commit().await?;
+    Ok(roles)
+}
+
+/// One role by code. Needs `platform.role.read`; 404 unknown.
+pub async fn get_role(
+    database: &Database,
+    caller: &Caller<'_>,
+    registry: &Registry,
+    code: &str,
+) -> Result<RoleView, AppError> {
+    let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
+    caller.require(&mut tx, ROLE_READ).await?;
+    if !is_role_code(code) {
+        return Err(AppError::not_found());
+    }
+    let role = load_roles(&mut tx, registry, Some(code))
+        .await?
+        .pop()
+        .ok_or_else(AppError::not_found)?;
+    tx.commit().await?;
+    Ok(role)
+}
+
+/// The roles of the transaction's tenant (or one), sorted: default roles in spec order, then by code.
+pub(crate) async fn load_roles(
+    tx: &mut TenantTx,
+    registry: &Registry,
+    only: Option<&str>,
+) -> Result<Vec<RoleView>, AppError> {
     let rows = sqlx::query(
-        "SELECT r.id, r.code, r.name_ar, r.name_en, r.is_system, \
-         COALESCE(array_agg(rp.permission_code ORDER BY rp.permission_code) \
-                  FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions \
+        "SELECT r.id, r.code, r.name_ar, r.name_en, r.description_ar, r.description_en, r.is_system, \
+           r.customized, r.version, r.reviewed_codes, r.created_at, r.created_by_membership_id, \
+           (SELECT count(*) FROM membership_roles mr WHERE mr.tenant_id = r.tenant_id AND mr.role_code = r.code) \
+             AS user_count, \
+           COALESCE(array_agg(rp.permission_code ORDER BY rp.permission_code) \
+                    FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions, \
+           COALESCE(array_agg(rp.reach ORDER BY rp.permission_code) \
+                    FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS reaches \
          FROM roles r \
          LEFT JOIN role_permissions rp ON rp.tenant_id = r.tenant_id AND rp.role_id = r.id \
-         WHERE r.tenant_id = $1 GROUP BY r.id ORDER BY r.code",
+         WHERE r.tenant_id = $1 AND ($2::text IS NULL OR r.code = $2) GROUP BY r.id ORDER BY r.code",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .fetch_all(&mut *tx)
+    .bind(only)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list roles"))?;
-    tx.commit().await?;
     let mut roles = rows
         .iter()
         .map(|row| {
+            let permissions: Vec<String> = row.try_get("permissions")?;
+            let reaches: Vec<String> = row.try_get("reaches")?;
+            let grants = permissions
+                .iter()
+                .zip(&reaches)
+                .map(|(code, reach)| {
+                    Ok(RoleGrant {
+                        code: code.clone(),
+                        reach: GrantReach::from_db(reach)
+                            .ok_or_else(|| sqlx::Error::Decode("unknown grant reach".into()))?,
+                    })
+                })
+                .collect::<Result<Vec<_>, sqlx::Error>>()?;
+            let reviewed: Option<Vec<String>> = row.try_get("reviewed_codes")?;
+            let new_codes = match reviewed {
+                Some(reviewed) => registry
+                    .catalog_rows()
+                    .into_iter()
+                    .map(|(code, _, _)| code)
+                    .filter(|code| {
+                        !reviewed.iter().any(|r| r.as_str() == *code)
+                            && !permissions.iter().any(|p| p.as_str() == *code)
+                    })
+                    .map(str::to_owned)
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect(),
+                None => Vec::new(),
+            };
             Ok(RoleView {
                 id: row.try_get("id")?,
                 code: row.try_get("code")?,
                 name_ar: row.try_get("name_ar")?,
                 name_en: row.try_get("name_en")?,
+                description_ar: row.try_get("description_ar")?,
+                description_en: row.try_get("description_en")?,
                 is_system: row.try_get("is_system")?,
-                permissions: row.try_get("permissions")?,
+                customized: row.try_get("customized")?,
+                version: row.try_get("version")?,
+                user_count: row.try_get("user_count")?,
+                permissions,
+                grants,
+                new_codes,
+                created_at: Timestamp::from(row.try_get::<DateTime<Utc>, _>("created_at")?),
+                created_by_membership_id: row.try_get("created_by_membership_id")?,
+                created_by: None,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
@@ -233,7 +356,8 @@ pub async fn assign_role(
     .bind(scope.org_unit_id())
     .fetch_one(&mut *tx)
     .await
-    .map_err(assignment_write_failed)?;
+    .map_err(|error| assignment_write_failed(error, scope))?;
+    crate::request_cache::clear();
     let assignment = to_assignment(&row).map_err(query_failed("read role assignment"))?;
     log.record(
         &mut tx,
@@ -326,6 +450,7 @@ pub async fn unassign_role(
         .execute(&mut *tx)
         .await
         .map_err(query_failed("delete role assignment"))?;
+    crate::request_cache::clear();
     if deleted.rows_affected() == 0 {
         // Removed concurrently by another request.
         return Err(AppError::not_found());
@@ -342,6 +467,111 @@ pub async fn unassign_role(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// The new scope of an assignment (T-0145 `PUT /v1/access/users/{id}/roles/{code}`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AssignmentScopeInput {
+    pub scope: ScopeKind,
+    /// Required when `scope` is LEGAL_ENTITY, otherwise omitted or null.
+    pub legal_entity_id: Option<Uuid>,
+    /// Required when `scope` is ORG_UNIT, otherwise omitted or null.
+    pub org_unit_id: Option<Uuid>,
+}
+
+/// Changes the scope of a role a membership holds, in place (one UPDATE: the assignment keeps its
+/// id and there is no moment without the role). Same rules as [`assign_role`] and
+/// [`unassign_role`] together: the caller may grant the role at BOTH the old and the new scope; an
+/// owner stays at ALL. Audited (`access.role_assignment.update`, before/after) with a security alert.
+pub async fn change_scope(
+    database: &Database,
+    caller: &Caller<'_>,
+    log: &dyn ChangeLog,
+    membership_id: Uuid,
+    role_code: &str,
+    input: &AssignmentScopeInput,
+) -> Result<RoleAssignment, AppError> {
+    let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
+    let denial = |reason, scope| AccessDenial {
+        attempted: AccessAction::AssignmentUpdate,
+        reason,
+        membership_id,
+        target: denial_target(role_code, scope),
+    };
+    if let Err(error) = caller.require(&mut tx, ROLE_ASSIGN).await {
+        if error.code != ErrorCode::Forbidden {
+            return Err(error);
+        }
+        drop(tx);
+        let denial = denial(DenialReason::MissingPermission, None);
+        return Err(refuse(database, caller, log, denial, error).await);
+    }
+    if !is_role_code(role_code) {
+        return Err(AppError::not_found());
+    }
+    let new_scope = validate_assignment(&RoleAssignmentInput {
+        role_code: role_code.to_owned(),
+        scope: input.scope,
+        legal_entity_id: input.legal_entity_id,
+        org_unit_id: input.org_unit_id,
+    })?;
+    let row = sqlx::query(
+        "SELECT id, membership_id, role_code, scope, scope_legal_entity_id, scope_org_unit_id, created_at \
+         FROM membership_roles WHERE tenant_id = $1 AND membership_id = $2 AND role_code = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(membership_id)
+    .bind(role_code)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("find role assignment"))?
+    .ok_or_else(AppError::not_found)?;
+    let before = to_assignment(&row).map_err(query_failed("read role assignment"))?;
+    let old_scope = before.data_scope().ok_or_else(|| {
+        tracing::error!("stored role assignment scope does not fit");
+        AppError::internal()
+    })?;
+    let role = find_role(&mut tx, role_code).await?.ok_or_else(|| {
+        tracing::error!("role assignment names a missing role");
+        AppError::internal()
+    })?;
+    for scope in [old_scope, new_scope] {
+        if let Some(reason) = grant_denial(&mut tx, &caller.principal, &role, scope).await? {
+            drop(tx);
+            let denial = denial(reason, Some(new_scope));
+            return Err(refuse(database, caller, log, denial, AccessDenied.into()).await);
+        }
+    }
+    let row = sqlx::query(
+        "UPDATE membership_roles SET scope = $3, scope_legal_entity_id = $4, scope_org_unit_id = $5 \
+         WHERE tenant_id = $1 AND id = $2 \
+         RETURNING id, membership_id, role_code, scope, scope_legal_entity_id, scope_org_unit_id, created_at",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(before.id)
+    .bind(new_scope.kind().db_value())
+    .bind(new_scope.legal_entity_id())
+    .bind(new_scope.org_unit_id())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| assignment_write_failed(error, new_scope))?
+    .ok_or_else(AppError::not_found)?;
+    crate::request_cache::clear();
+    let after = to_assignment(&row).map_err(query_failed("read role assignment"))?;
+    log.record(
+        &mut tx,
+        AccessChange {
+            action: AccessAction::AssignmentUpdate,
+            entity_id: Some(after.id),
+            before: Some(before.snapshot()),
+            after: Some(after.snapshot()),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(after)
 }
 
 /// Serializes every change that can reduce the tenant's set of active owners (removing the owner
@@ -435,7 +665,7 @@ async fn grant_denial(
 /// Records a refused role assignment change in a fresh transaction (the request's transaction is
 /// already rolled back) and returns `error`, the answer of the request. A failed alert write is
 /// logged and does not change the answer: the change stays refused.
-async fn refuse(
+pub(crate) async fn refuse(
     database: &Database,
     caller: &Caller<'_>,
     log: &dyn ChangeLog,
@@ -467,6 +697,19 @@ fn denial_target(role_code: &str, scope: Option<DataScope>) -> serde_json::Value
         target.insert("scope".to_owned(), json!(scope.kind().db_value()));
         target.insert("legal_entity_id".to_owned(), json!(scope.legal_entity_id()));
         target.insert("org_unit_id".to_owned(), json!(scope.org_unit_id()));
+    }
+    serde_json::Value::Object(target)
+}
+
+/// The audited target of a refused role edit: the role code (when well-formed) and the permission
+/// codes involved (registered codes only: the editor validates them first).
+pub(crate) fn denial_target_role(role_code: &str, codes: &[String]) -> serde_json::Value {
+    let mut target = serde_json::Map::new();
+    if is_role_code(role_code) {
+        target.insert("role_code".to_owned(), json!(role_code));
+    }
+    if !codes.is_empty() {
+        target.insert("permission_codes".to_owned(), json!(codes));
     }
     serde_json::Value::Object(target)
 }
@@ -514,15 +757,20 @@ pub async fn sync_system_roles(
         .fetch_optional(&mut **tx)
         .await
         .map_err(query_failed("create default role"))?;
-        let row = sqlx::query("SELECT id, is_system FROM roles WHERE tenant_id = $1 AND code = $2")
-            .bind(tenant_id)
-            .bind(role.code())
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(query_failed("find default role"))?;
+        let row = sqlx::query(
+            "SELECT id, is_system, customized FROM roles WHERE tenant_id = $1 AND code = $2",
+        )
+        .bind(tenant_id)
+        .bind(role.code())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("find default role"))?;
         let role_id: Uuid = row.try_get("id").map_err(query_failed("read role"))?;
         let is_system: bool = row
             .try_get("is_system")
+            .map_err(query_failed("read role"))?;
+        let customized: bool = row
+            .try_get("customized")
             .map_err(query_failed("read role"))?;
         if !is_system {
             tracing::error!(
@@ -530,6 +778,11 @@ pub async fn sync_system_roles(
                 "a custom role uses the code of a default role"
             );
             return Err(AppError::internal());
+        }
+        // T-0145 D6: a default role the company tuned is never changed by a release; new codes
+        // show up as "new" in the editor instead. The owner role is never customized.
+        if customized && role != DefaultRole::Owner {
+            continue;
         }
         let current: BTreeSet<String> = sqlx::query_scalar::<_, String>(
             "SELECT permission_code FROM role_permissions WHERE tenant_id = $1 AND role_id = $2",
@@ -559,6 +812,7 @@ pub async fn sync_system_roles(
             .execute(&mut **tx)
             .await
             .map_err(query_failed("grant default permissions"))?;
+            crate::request_cache::clear();
         }
         if !remove.is_empty() {
             sqlx::query(
@@ -571,6 +825,7 @@ pub async fn sync_system_roles(
             .execute(&mut **tx)
             .await
             .map_err(query_failed("revoke default permissions"))?;
+            crate::request_cache::clear();
         }
         if created.is_some() || !add.is_empty() || !remove.is_empty() {
             log.record(
@@ -601,13 +856,15 @@ async fn membership_exists(tx: &mut TenantTx, membership_id: Uuid) -> Result<boo
     .map_err(query_failed("find membership"))
 }
 
-fn validate_assignment(input: &RoleAssignmentInput) -> Result<DataScope, AppError> {
+pub(crate) fn validate_assignment(input: &RoleAssignmentInput) -> Result<DataScope, AppError> {
     let mut errors = Vec::new();
     if !is_role_code(&input.role_code) {
         errors.push(field_error("role_code", "INVALID_VALUE"));
     }
     match input.scope {
-        ScopeKind::OrgUnit => errors.push(field_error("scope", "NOT_AVAILABLE")),
+        ScopeKind::OrgUnit if input.org_unit_id.is_none() => {
+            errors.push(field_error("org_unit_id", "REQUIRED"));
+        }
         ScopeKind::LegalEntity if input.legal_entity_id.is_none() => {
             errors.push(field_error("legal_entity_id", "REQUIRED"));
         }
@@ -639,9 +896,9 @@ pub(crate) fn is_role_code(value: &str) -> bool {
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
 }
 
-/// 23505: the membership already holds the role → 409. 23503 (legal entity of another tenant or
-/// unknown) → 400 on `legal_entity_id`. Anything else → logged by SQLSTATE, 500.
-fn assignment_write_failed(error: sqlx::Error) -> AppError {
+/// 23505: the membership already holds the role → 409. 23503 (legal entity / org unit of another
+/// tenant or unknown) → 400 on the field of `scope`. Anything else → logged by SQLSTATE, 500.
+fn assignment_write_failed(error: sqlx::Error, scope: DataScope) -> AppError {
     let error = DbError::from(error);
     match error.sqlstate().as_deref() {
         Some("23505") => AppError {
@@ -649,6 +906,9 @@ fn assignment_write_failed(error: sqlx::Error) -> AppError {
             message: "The user already has this role.".to_owned(),
             details: vec![field_error("role_code", "ALREADY_ASSIGNED")],
         },
+        Some("23503") if scope.kind() == ScopeKind::OrgUnit => {
+            AppError::validation(vec![field_error("org_unit_id", "UNKNOWN")])
+        }
         Some("23503") => AppError::validation(vec![field_error("legal_entity_id", "UNKNOWN")]),
         sqlstate => {
             tracing::error!(
@@ -716,8 +976,13 @@ mod tests {
         );
         assert_eq!(
             codes(input(ScopeKind::OrgUnit, None)),
-            ["scope:NOT_AVAILABLE"]
+            ["org_unit_id:REQUIRED"]
         );
+        let unit = RoleAssignmentInput {
+            org_unit_id: Some(id),
+            ..input(ScopeKind::OrgUnit, None)
+        };
+        assert_eq!(validate_assignment(&unit).unwrap(), DataScope::OrgUnit(id));
         let mut bad = input(ScopeKind::All, None);
         bad.role_code = "Owner".to_owned();
         assert_eq!(codes(bad), ["role_code:INVALID_VALUE"]);

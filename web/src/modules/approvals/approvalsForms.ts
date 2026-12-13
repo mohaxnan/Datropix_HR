@@ -270,11 +270,21 @@ export interface StepValues {
   manager_level: string;
   sla_days: string;
   on_timeout: OnTimeout;
+  /** No approver found: to the HR admin (default) or skip the step (never the last one). */
+  if_no_actor: 'ESCALATE' | 'SKIP';
 }
-export type StepErrors = Errors<'membership_id' | 'role_code' | 'manager_level' | 'sla_days'>;
+export type StepErrors = Errors<'membership_id' | 'role_code' | 'manager_level' | 'sla_days' | 'on_timeout' | 'if_no_actor'>;
 
 export function newStep(): StepValues {
-  return { actor: 'DIRECT_MANAGER', membership_id: '', role_code: '', manager_level: '1', sla_days: '2', on_timeout: 'ESCALATE' };
+  return {
+    actor: 'DIRECT_MANAGER',
+    membership_id: '',
+    role_code: '',
+    manager_level: '1',
+    sla_days: '2',
+    on_timeout: 'ESCALATE',
+    if_no_actor: 'ESCALATE',
+  };
 }
 
 export function stepValues(step: StepSpec): StepValues {
@@ -285,6 +295,7 @@ export function stepValues(step: StepSpec): StepValues {
     manager_level: String(step.manager_level ?? 1),
     sla_days: String(step.sla_days),
     on_timeout: step.on_timeout,
+    if_no_actor: step.if_no_actor === 'SKIP' ? 'SKIP' : 'ESCALATE',
   };
 }
 
@@ -322,6 +333,8 @@ export function toStepSpec(step: StepValues): StepSpec {
   if (step.actor === 'PERSON') spec.membership_id = step.membership_id.trim().toLowerCase();
   if (step.actor === 'ROLE') spec.role_code = step.role_code.trim();
   if (step.actor === 'DIRECT_MANAGER') spec.manager_level = intIn(step.manager_level, 1, 3) ?? 1;
+  // ESCALATE is the default: sent only when the step says SKIP.
+  if (step.if_no_actor === 'SKIP') spec.if_no_actor = 'SKIP';
   return spec;
 }
 

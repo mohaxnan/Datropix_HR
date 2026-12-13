@@ -26,7 +26,8 @@
     "NOT_EMPLOYED": "Not employed",
     "late": "Late",
     "corrected": "Corrected",
-    "missingPunch": "Missing punch"
+    "missingPunch": "Missing punch",
+    "exempt": "Exempt from punching"
   },
   "direction": {
     "IN": "In",
@@ -53,10 +54,6 @@
   "form": {
     "required": "This field is required.",
     "invalid": "This value is not valid.",
-    "codeFormat": "Starts with a capital letter, then capitals, digits or _ (up to 31).",
-    "graceRange": "0 to 240 minutes.",
-    "sameTimes": "The end time equals the start time.",
-    "noWorkDays": "Choose at least one work day.",
     "oneTime": "Enter at least the check-in or the check-out time."
   },
   "error": {
@@ -90,50 +87,8 @@
     "OUT_OF_SCOPE": "Employee outside your access"
   },
   "shifts": {
-    "title": "Shifts",
-    "subtitle": "Working hours, grace time and work days, and who works which shift.",
-    "tab": {
-      "shifts": "Shifts",
-      "assignments": "Shift assignments"
-    },
-    "hint": "Employees without an assignment follow the default shift.",
-    "add": "Add shift",
-    "addTitle": "New shift",
-    "addDescription": "Times are Saudi time. An end before the start means the shift ends the next day.",
-    "edit": "Edit",
-    "editRow": "Edit shift {{name}}",
-    "editTitle": "Edit shift",
-    "editDescription": "Changes also apply when past days are computed.",
-    "saved": "Shift saved.",
-    "caption": "Company shifts",
-    "emptyTitle": "No shifts yet",
-    "empty": "Add a shift, or a default shift (08:00–17:00) is created on the first attendance computation.",
-    "overnight": "Ends next day",
-    "overnightHint": "The shift ends the next day.",
-    "default": "Default",
-    "active": "Active",
-    "inactive": "Inactive",
     "col": {
-      "name": "Shift",
-      "hours": "Hours",
-      "grace": "Grace time",
-      "days": "Work days",
-      "state": "State",
       "actions": "Actions"
-    },
-    "field": {
-      "code": "Code",
-      "codeHint": "In English, e.g. MORNING. Cannot change after saving.",
-      "name_ar": "Name in Arabic",
-      "name_en": "Name in English",
-      "start_time": "Start",
-      "end_time": "End",
-      "grace_minutes": "Grace time (minutes)",
-      "graceHint": "Late arrival or early leave within it is not counted. 0 to {{max}}.",
-      "work_days": "Work days",
-      "is_default": "Default shift",
-      "defaultHint": "For every employee without an assignment. One default per company; choosing it moves it here.",
-      "active": "Active"
     }
   },
   "assign": {

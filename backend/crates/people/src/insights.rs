@@ -5,7 +5,9 @@
 //!
 //! Names are returned for display; identity numbers never are.
 
-use access::{DataScope, Grants, Principal};
+use std::collections::HashMap;
+
+use access::{Area, DataScope, Grants, Principal};
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
@@ -52,15 +54,9 @@ impl EmployeeScope {
     }
 }
 
-/// An employee as a board row shows him.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-pub struct EmployeeRef {
-    pub id: Uuid,
-    pub employee_code: String,
-    pub full_name_ar: String,
-    pub full_name_en: String,
-}
+/// An employee as a board row shows him (moved to the kernel in T-0140: approvals, access and
+/// audit return it too).
+pub use kernel::EmployeeRef;
 
 /// Which contract date a [`ContractDate`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -126,20 +122,45 @@ pub async fn scope_of(
     let units: Vec<Uuid> = scopes.iter().filter_map(|s| s.org_unit_id()).collect();
     let team = scopes.contains(&DataScope::Team);
     let own = scopes.contains(&DataScope::OwnSelf);
+    // T-0145: a TEAM / SELF grant reach on a LEGAL_ENTITY / ORG_UNIT assignment = the overlap.
+    let (mut team_entities, mut team_units, mut own_entities, mut own_units) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for scope in scopes {
+        match *scope {
+            DataScope::TeamIn(Area::LegalEntity(id)) => team_entities.push(id),
+            DataScope::TeamIn(Area::OrgUnit(id)) => team_units.push(id),
+            DataScope::OwnSelfIn(Area::LegalEntity(id)) => own_entities.push(id),
+            DataScope::OwnSelfIn(Area::OrgUnit(id)) => own_units.push(id),
+            _ => {}
+        }
+    }
+    let any_team = team || !team_entities.is_empty() || !team_units.is_empty();
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "WITH RECURSIVE units (id) AS ( \
            SELECT id FROM org_units WHERE tenant_id = $1 AND id = ANY($3) \
            UNION \
            SELECT o.id FROM org_units o JOIN units u ON o.parent_id = u.id WHERE o.tenant_id = $1), \
+         team_units (id) AS ( \
+           SELECT id FROM org_units WHERE tenant_id = $1 AND id = ANY($9) \
+           UNION \
+           SELECT o.id FROM org_units o JOIN team_units u ON o.parent_id = u.id WHERE o.tenant_id = $1), \
+         own_units (id) AS ( \
+           SELECT id FROM org_units WHERE tenant_id = $1 AND id = ANY($11) \
+           UNION \
+           SELECT o.id FROM org_units o JOIN own_units u ON o.parent_id = u.id WHERE o.tenant_id = $1), \
          me AS (SELECT id FROM employees WHERE tenant_id = $1 AND membership_id = $4), \
          team (id, depth) AS ( \
-           SELECT e.id, 1 FROM employees e JOIN me ON e.manager_id = me.id WHERE e.tenant_id = $1 AND $5 \
+           SELECT e.id, 1 FROM employees e JOIN me ON e.manager_id = me.id WHERE e.tenant_id = $1 AND $12 \
            UNION ALL \
            SELECT e.id, t.depth + 1 FROM employees e JOIN team t ON e.manager_id = t.id \
            WHERE e.tenant_id = $1 AND t.depth < $7) \
          SELECT id FROM employees WHERE tenant_id = $1 \
            AND (legal_entity_id = ANY($2) OR org_unit_id IN (SELECT id FROM units) \
-                OR id IN (SELECT id FROM team) OR ($6 AND membership_id = $4)) \
+                OR ($5 AND id IN (SELECT id FROM team)) OR ($6 AND membership_id = $4) \
+                OR (id IN (SELECT id FROM team) \
+                    AND (legal_entity_id = ANY($8) OR org_unit_id IN (SELECT id FROM team_units))) \
+                OR (membership_id = $4 \
+                    AND (legal_entity_id = ANY($10) OR org_unit_id IN (SELECT id FROM own_units)))) \
          ORDER BY id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -149,6 +170,11 @@ pub async fn scope_of(
     .bind(team)
     .bind(own)
     .bind(MAX_TEAM_DEPTH)
+    .bind(&team_entities)
+    .bind(&team_units)
+    .bind(&own_entities)
+    .bind(&own_units)
+    .bind(any_team)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("resolve board scope"))?;
@@ -366,6 +392,127 @@ pub async fn employee_refs(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<Employ
         .map(to_ref)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("read employee ref"))
+}
+
+/// The ids of employees (any status) whose code or any Arabic / English name part contains `text`
+/// (case-insensitive), at most `limit` (card T-0148: the tasks search by the employee concerned).
+/// No permission check: the caller only uses the ids to filter rows the reader may already see.
+pub async fn ids_matching_name(
+    tx: &mut TenantTx,
+    text: &str,
+    limit: i64,
+) -> Result<Vec<Uuid>, AppError> {
+    let escaped: String = text
+        .chars()
+        .flat_map(|c| match c {
+            '%' | '_' | '\\' => vec!['\\', c],
+            other => vec![other],
+        })
+        .collect();
+    sqlx::query_scalar(
+        "SELECT id FROM employees WHERE tenant_id = $1 AND ( \
+           employee_code ILIKE $2 \
+           OR concat_ws(' ', first_name_ar, second_name_ar, third_name_ar, family_name_ar) ILIKE $2 \
+           OR concat_ws(' ', first_name_en, second_name_en, third_name_en, family_name_en) ILIKE $2) \
+         ORDER BY employee_code LIMIT $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(format!("%{escaped}%"))
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("search employee names"))
+}
+
+/// The display refs of the people behind `refs` (card T-0140): each reference is an employee id
+/// or a membership id of this company (approvals subjects are either); keyed by the reference
+/// given. References without an employee record are left out. No permission check: the caller
+/// shows them only next to a record the reader may already see.
+pub async fn refs_by_employee_or_membership(
+    tx: &mut TenantTx,
+    refs: &[Uuid],
+) -> Result<HashMap<Uuid, EmployeeRef>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT e.membership_id, ",
+        name_columns!(),
+        " FROM employees e WHERE e.tenant_id = $1 AND (e.id = ANY($2) OR e.membership_id = ANY($2))"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(refs)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read employee refs by reference"))?;
+    let mut out = HashMap::new();
+    for row in &rows {
+        let employee = to_ref(row).map_err(query_failed("read employee ref"))?;
+        let membership: Option<Uuid> = row
+            .try_get("membership_id")
+            .map_err(query_failed("read employee ref"))?;
+        if let Some(membership) = membership.filter(|m| refs.contains(m)) {
+            out.insert(membership, employee.clone());
+        }
+        if refs.contains(&employee.id) {
+            out.insert(employee.id, employee);
+        }
+    }
+    Ok(out)
+}
+
+/// The display refs of the employees linked to `user_ids` in this company (audit actors, T-0140),
+/// keyed by user id. Users without an employee record are left out. No permission check.
+pub async fn refs_by_user(
+    tx: &mut TenantTx,
+    user_ids: &[Uuid],
+) -> Result<HashMap<Uuid, EmployeeRef>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT m.user_id, ",
+        name_columns!(),
+        " FROM employees e JOIN user_memberships m ON m.tenant_id = e.tenant_id AND m.id = e.membership_id \
+         WHERE e.tenant_id = $1 AND m.user_id = ANY($2)"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(user_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read employee refs by user"))?;
+    let mut out = HashMap::new();
+    for row in &rows {
+        let employee = to_ref(row).map_err(query_failed("read employee ref"))?;
+        let user: Uuid = row
+            .try_get("user_id")
+            .map_err(query_failed("read employee ref"))?;
+        out.insert(user, employee);
+    }
+    Ok(out)
+}
+
+/// The caller's own reporting line (card T-0140, UAT finding L7): the ACTIVE employees under his
+/// employee record in the manager chain (10 levels), by employee code. Nobody else is ever
+/// returned, so no permission is needed; empty without an employee record or reports.
+pub async fn my_team(
+    tx: &mut TenantTx,
+    principal: &Principal,
+) -> Result<Vec<EmployeeRef>, AppError> {
+    let scope = scope_of(tx, principal, &Grants::new(vec![DataScope::Team])).await?;
+    let ids = scope.ids().unwrap_or_default();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        name_columns!(),
+        " FROM employees e WHERE e.tenant_id = $1 AND e.id = ANY($2) AND e.status = 'ACTIVE' \
+         ORDER BY e.employee_code"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read my team"))?;
+    rows.iter()
+        .map(to_ref)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("read team member"))
 }
 
 /// The day of the birthday between `from` and `to` (inclusive), if any.

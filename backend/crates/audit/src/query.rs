@@ -60,6 +60,13 @@ pub struct AuditEventView {
     /// Client IP address of the request, if known.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub ip: Option<String>,
+    /// The acting user's employee record (T-0140): filled by the api for callers who also hold
+    /// `platform.role.read`; null otherwise.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub actor_employee: Option<kernel::EmployeeRef>,
+    /// For a `membership_role` change: the employee whose roles changed (same rule).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub subject_employee: Option<kernel::EmployeeRef>,
 }
 
 /// A page of audit events.
@@ -167,6 +174,8 @@ fn to_view(row: &sqlx::postgres::PgRow) -> Result<(AuditEventView, CursorKey), s
         has_encrypted_values: row.try_get("has_encrypted_values")?,
         request_id: row.try_get("request_id")?,
         ip: row.try_get("ip")?,
+        actor_employee: None,
+        subject_employee: None,
     };
     Ok((view, (occurred_at, id)))
 }

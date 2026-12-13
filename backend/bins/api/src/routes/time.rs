@@ -12,10 +12,17 @@ use attendance::corrections::{
     AttendanceCorrection, AttendanceCorrectionPage, CorrectionFilter, CorrectionInput,
     CorrectionStatus,
 };
+use attendance::patterns::{WorkPattern, WorkPatternInput, WorkPatternList};
 use attendance::punches::{
     PunchImportInput, PunchImportResult, PunchInput, PunchPage, PunchRecord,
 };
 use attendance::report::{AttendanceSummary, EmployeeAttendance};
+use attendance::roster::{
+    Roster, RosterChangeInput, RosterChangeResult, RosterDiscardResult, RosterExport, RosterFilter,
+    RosterPublishInput, RosterPublishPreview, RosterPublishResult, RosterScopeInput,
+    RosterUnpublishInput, RosterUnpublishResult,
+};
+use attendance::rules::{EmployeeRule, EmployeeRuleDetails, EmployeeRuleInput, EmployeeRuleList};
 use attendance::shifts::{
     AssignmentFilter, Shift, ShiftAssignment, ShiftAssignmentInput, ShiftAssignmentList,
     ShiftDetails, ShiftInput, ShiftList,
@@ -492,4 +499,545 @@ pub async fn get_attendance_correction(
     Ok(ApiJson(
         attendance::corrections::get(&module(&state), &caller, path.correction_id).await?,
     ))
+}
+
+// --- T-0144: work patterns ------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct PatternPath {
+    pub pattern_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct RosterChangePath {
+    pub assignment_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct EmployeeRulePath {
+    pub rule_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PatternQuery {
+    /// Also list deactivated patterns (default false).
+    pub include_inactive: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct RosterQuery {
+    #[param(value_type = String, format = Date)]
+    pub from: CivilDate,
+    /// Inclusive; at most 62 days after `from`.
+    #[param(value_type = String, format = Date)]
+    pub to: CivilDate,
+    pub legal_entity_id: Option<Uuid>,
+    /// This unit and its sub-units.
+    pub org_unit_id: Option<Uuid>,
+    /// Employees with this pattern on at least one date of the range.
+    pub shift_id: Option<Uuid>,
+    /// Part of the employee code or name.
+    pub q: Option<String>,
+    pub include_drafts: Option<bool>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct RosterExportQuery {
+    #[param(value_type = String, format = Date)]
+    pub from: CivilDate,
+    /// Inclusive; at most 62 days after `from`.
+    #[param(value_type = String, format = Date)]
+    pub to: CivilDate,
+    pub legal_entity_id: Option<Uuid>,
+    pub org_unit_id: Option<Uuid>,
+    pub shift_id: Option<Uuid>,
+    pub q: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct EmployeeRuleQuery {
+    pub employee_id: Option<Uuid>,
+}
+
+/// The module with the payroll module's locked months (T-0144 D4).
+fn time_module(state: &AppState) -> Attendance {
+    module(state).with_payroll_locks(Arc::new(payroll::time_locks::LockedMonths))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/patterns",
+    tag = "time",
+    operation_id = "listWorkPatterns",
+    params(PatternQuery),
+    responses(
+        (status = 200, description = "The patterns with today's people count and their labour-law warnings.", body = WorkPatternList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_work_patterns(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<PatternQuery>,
+) -> Result<ApiJson<WorkPatternList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::patterns::list(
+            &time_module(&state),
+            &caller,
+            query.include_inactive.unwrap_or(false),
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/patterns",
+    tag = "time",
+    operation_id = "createWorkPattern",
+    request_body = WorkPatternInput,
+    responses(
+        (status = 201, description = "The created pattern.", body = WorkPattern),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_work_pattern(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<WorkPatternInput>,
+) -> Result<(StatusCode, ApiJson<WorkPattern>), ApiError> {
+    let caller = caller(&state, principal);
+    let created =
+        attendance::patterns::create(&time_module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/patterns/{pattern_id}",
+    tag = "time",
+    operation_id = "getWorkPattern",
+    params(PatternPath),
+    responses(
+        (status = 200, description = "The full pattern with today's people count.", body = WorkPattern),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_work_pattern(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PatternPath>,
+) -> Result<ApiJson<WorkPattern>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::patterns::get(&time_module(&state), &caller, path.pattern_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/time/patterns/{pattern_id}",
+    tag = "time",
+    operation_id = "updateWorkPattern",
+    params(PatternPath),
+    request_body = WorkPatternInput,
+    responses(
+        (status = 200, description = "The pattern as it applies from `apply_from`.", body = WorkPattern),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_work_pattern(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PatternPath>,
+    ApiJson(input): ApiJson<WorkPatternInput>,
+) -> Result<ApiJson<WorkPattern>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::patterns::update(
+            &time_module(&state),
+            &caller,
+            &meta,
+            path.pattern_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/patterns/{pattern_id}/deactivate",
+    tag = "time",
+    operation_id = "deactivateWorkPattern",
+    params(PatternPath),
+    responses(
+        (status = 200, description = "The deactivated pattern.", body = WorkPattern),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn deactivate_work_pattern(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PatternPath>,
+) -> Result<ApiJson<WorkPattern>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::patterns::deactivate(&time_module(&state), &caller, &meta, path.pattern_id)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/patterns/{pattern_id}/activate",
+    tag = "time",
+    operation_id = "activateWorkPattern",
+    params(PatternPath),
+    responses(
+        (status = 200, description = "The active pattern.", body = WorkPattern),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn activate_work_pattern(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PatternPath>,
+) -> Result<ApiJson<WorkPattern>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::patterns::activate(&time_module(&state), &caller, &meta, path.pattern_id)
+            .await?,
+    ))
+}
+
+// --- T-0144: roster -------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/roster",
+    tag = "time",
+    operation_id = "getRoster",
+    params(RosterQuery),
+    responses(
+        (status = 200, description = "One row per employee, one day per date.", body = Roster),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_roster(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<RosterQuery>,
+) -> Result<ApiJson<Roster>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor.clone())?;
+    let caller = caller(&state, principal);
+    let filter = RosterFilter {
+        legal_entity_id: query.legal_entity_id,
+        org_unit_id: query.org_unit_id,
+        shift_id: query.shift_id,
+        q: query.q.clone(),
+        employee_ids: None,
+    };
+    Ok(ApiJson(
+        attendance::roster::get(
+            &time_module(&state),
+            &caller,
+            query.from,
+            query.to,
+            &filter,
+            query.include_drafts.unwrap_or(false),
+            &page,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/roster/export",
+    tag = "time",
+    operation_id = "exportRoster",
+    params(RosterExportQuery),
+    responses(
+        (status = 200, description = "The CSV file.", body = RosterExport),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn export_roster(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiQuery(query): ApiQuery<RosterExportQuery>,
+) -> Result<ApiJson<RosterExport>, ApiError> {
+    let caller = caller(&state, principal);
+    let filter = RosterFilter {
+        legal_entity_id: query.legal_entity_id,
+        org_unit_id: query.org_unit_id,
+        shift_id: query.shift_id,
+        q: query.q.clone(),
+        employee_ids: None,
+    };
+    Ok(ApiJson(
+        attendance::roster::export(
+            &time_module(&state),
+            &caller,
+            &meta,
+            query.from,
+            query.to,
+            &filter,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/roster/changes",
+    tag = "time",
+    operation_id = "createRosterChanges",
+    request_body = RosterChangeInput,
+    responses(
+        (status = 201, description = "The created draft assignments.", body = RosterChangeResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_roster_changes(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<RosterChangeInput>,
+) -> Result<(StatusCode, ApiJson<RosterChangeResult>), ApiError> {
+    let caller = caller(&state, principal);
+    let created =
+        attendance::roster::create_changes(&time_module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/time/roster/changes/{assignment_id}",
+    tag = "time",
+    operation_id = "deleteRosterChange",
+    params(RosterChangePath),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_roster_change(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RosterChangePath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    attendance::roster::delete_change(&time_module(&state), &caller, &meta, path.assignment_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/roster/discard",
+    tag = "time",
+    operation_id = "discardRosterDrafts",
+    request_body = RosterScopeInput,
+    responses(
+        (status = 200, description = "How many drafts were deleted.", body = RosterDiscardResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn discard_roster_drafts(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<RosterScopeInput>,
+) -> Result<ApiJson<RosterDiscardResult>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::roster::discard(&time_module(&state), &caller, &meta, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/roster/publish/preview",
+    tag = "time",
+    operation_id = "previewRosterPublish",
+    request_body = RosterScopeInput,
+    responses(
+        (status = 200, description = "The changes and warnings.", body = RosterPublishPreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_roster_publish(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiJson(input): ApiJson<RosterScopeInput>,
+) -> Result<ApiJson<RosterPublishPreview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::roster::preview(&time_module(&state), &caller, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/roster/publish",
+    tag = "time",
+    operation_id = "publishRoster",
+    request_body = RosterPublishInput,
+    responses(
+        (status = 200, description = "The batch.", body = RosterPublishResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn publish_roster(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<RosterPublishInput>,
+) -> Result<ApiJson<RosterPublishResult>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::roster::publish(&time_module(&state), &caller, &meta, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/roster/unpublish",
+    tag = "time",
+    operation_id = "unpublishRoster",
+    request_body = RosterUnpublishInput,
+    responses(
+        (status = 200, description = "How many were returned to draft.", body = RosterUnpublishResult),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn unpublish_roster(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<RosterUnpublishInput>,
+) -> Result<ApiJson<RosterUnpublishResult>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::roster::unpublish(&time_module(&state), &caller, &meta, &input).await?,
+    ))
+}
+
+// --- T-0144: special cases ------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/time/employee-rules",
+    tag = "time",
+    operation_id = "listEmployeeRules",
+    params(EmployeeRuleQuery),
+    responses(
+        (status = 200, description = "The rules, newest start first.", body = EmployeeRuleList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_employee_rules(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<EmployeeRuleQuery>,
+) -> Result<ApiJson<EmployeeRuleList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::rules::list(&time_module(&state), &caller, query.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/employee-rules",
+    tag = "time",
+    operation_id = "createEmployeeRule",
+    request_body = EmployeeRuleInput,
+    responses(
+        (status = 201, description = "The created rule.", body = EmployeeRule),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_employee_rule(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<EmployeeRuleInput>,
+) -> Result<(StatusCode, ApiJson<EmployeeRule>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = attendance::rules::create(&time_module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/time/employee-rules/{rule_id}",
+    tag = "time",
+    operation_id = "updateEmployeeRule",
+    params(EmployeeRulePath),
+    request_body = EmployeeRuleDetails,
+    responses(
+        (status = 200, description = "The updated rule.", body = EmployeeRule),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_employee_rule(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeeRulePath>,
+    ApiJson(input): ApiJson<EmployeeRuleDetails>,
+) -> Result<ApiJson<EmployeeRule>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        attendance::rules::update(&time_module(&state), &caller, &meta, path.rule_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/time/employee-rules/{rule_id}",
+    tag = "time",
+    operation_id = "deleteEmployeeRule",
+    params(EmployeeRulePath),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_employee_rule(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeeRulePath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    attendance::rules::delete(&time_module(&state), &caller, &meta, path.rule_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -23,6 +23,49 @@ export type SubmitInput = Schemas['SubmitInput'];
 export type ResubmitInput = Schemas['ResubmitInput'];
 export type Member = Schemas['Member'];
 export type RoleView = Schemas['RoleView'];
+/** A person as a screen names him: display names + employee code (T-0140). */
+export type EmployeeRef = Schemas['EmployeeRef'];
+
+// Request designer (T-0147, spec 10).
+export type FormField = Schemas['FormField'];
+export type FieldType = Schemas['FieldType'];
+export type FieldOption = Schemas['FieldOption'];
+export type ShowIf = Schemas['ShowIf'];
+export type RequestForm = Schemas['RequestForm'];
+export type RequestFormInput = Schemas['RequestFormInput'];
+export type RequestCategory = Schemas['RequestCategory'];
+export type RequestTemplate = Schemas['RequestTemplate'];
+export type TypeLifecycle = Schemas['TypeLifecycle'];
+export type Audience = Schemas['Audience'];
+export type AudiencePreview = Schemas['AudiencePreview'];
+export type AfterApproval = Schemas['AfterApproval'];
+export type SubmitLimit = Schemas['SubmitLimit'];
+export type SubmitLimitKind = Schemas['SubmitLimitKind'];
+export type PublishCheck = Schemas['PublishCheck'];
+export type PublishIssue = Schemas['PublishIssue'];
+export type FormChange = Schemas['FormChange'];
+export type AvailableType = Schemas['AvailableType'];
+export type DryRun = Schemas['DryRun'];
+export type DryRunInput = Schemas['DryRunInput'];
+export type DryRunStep = Schemas['DryRunStep'];
+export type EmployeeScope = Schemas['EmployeeScope'];
+
+export const FIELD_TYPES: readonly FieldType[] = [
+  'SHORT_TEXT',
+  'LONG_TEXT',
+  'NUMBER',
+  'AMOUNT',
+  'DATE',
+  'DATE_RANGE',
+  'SINGLE_CHOICE',
+  'MULTI_CHOICE',
+  'YES_NO',
+  'EMPLOYEE',
+];
+export const CATEGORIES: readonly RequestCategory[] = ['PEOPLE', 'TIME', 'FINANCE', 'SERVICES', 'OTHER'];
+export const TEMPLATES: readonly RequestTemplate[] = ['GENERAL_HR', 'EXPENSE_CLAIM', 'SHIFT_CHANGE', 'TRAINING'];
+export const LIMIT_KINDS: readonly SubmitLimitKind[] = ['NONE', 'ONE_OPEN', 'EVERY_N_DAYS'];
+export const EMPLOYEE_SCOPES: readonly EmployeeScope[] = ['ANYONE', 'TEAM', 'SAME_UNIT'];
 
 /** Flat condition facts: text, integers (money in halalas), booleans. */
 export type Facts = Record<string, string | number | boolean>;
@@ -38,5 +81,22 @@ export function asApiObject(value: Record<string, unknown>): ApiObject {
 
 export const SUBMIT_MODES: readonly SubmitMode[] = ['SELF', 'ON_BEHALF', 'BOTH'];
 export const STEP_ACTORS: readonly StepActor[] = ['DIRECT_MANAGER', 'DEPARTMENT_HEAD', 'ROLE', 'PERSON'];
-export const ON_TIMEOUTS: readonly OnTimeout[] = ['ESCALATE', 'AUTO_SKIP', 'DELEGATE'];
+export const ON_TIMEOUTS: readonly OnTimeout[] = ['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'AUTO_APPROVE'];
+
+/**
+ * Money request types (T-0160): payroll, loans, end of service / final settlement are confirmed by a
+ * person, never by the clock. Mirrors `approvals::money` on the server (which enforces it); the
+ * screen only hides the choices the server would refuse.
+ */
+const MONEY_TYPE_CODES: readonly string[] = ['payroll_run', 'loan', 'eos_settlement'];
+const MONEY_MODULES: readonly string[] = ['payroll', 'loans', 'eos'];
+export function isMoneyType(type: { code: string; module?: string | null }): boolean {
+  return MONEY_TYPE_CODES.includes(type.code) || (!!type.module && MONEY_MODULES.includes(type.module));
+}
+
+/** The timeout choices a step may offer: a money type never approves by timeout (none on any step, no skip on the last). */
+export function timeoutChoices(money: boolean, last: boolean): readonly OnTimeout[] {
+  if (!money) return ON_TIMEOUTS;
+  return ON_TIMEOUTS.filter((choice) => choice !== 'AUTO_APPROVE' && !(last && choice === 'AUTO_SKIP'));
+}
 export const OPEN_STATUSES: readonly RequestStatus[] = ['IN_APPROVAL', 'RETURNED'];

@@ -1,0 +1,30 @@
+# crates/tasks — المهام (T-0148 A1 + A2, UX spec 11, migration 0035)
+
+Layer 4 (composes people, access, approvals, alerts, tenancy, jobs). What lives here:
+
+| File | What |
+|------|------|
+| `model.rs` | API shapes (contract tag `tasks`) |
+| `tasks.rs` | list (MINE / GIVEN / ALL), summary counts, one task + the caller's actions, create (incl. repeat), edit, timeline |
+| `actions.rs` | take / start / wait / done / reopen / cancel / close-unproven / remind / reassign / bulk — every action locks the row (`FOR UPDATE`) first |
+| `checklist.rs`, `comments.rs` | checklist (last tick closes a CHECKLIST task), comments + mentions |
+| `series.rs` | repeating tasks (D7) |
+| `templates.rs`, `rules.rs` | templates and rules; seeded per company on first use; the event catalog is data (`rules::CATALOG`) |
+| `engine.rs` | job `tasks.rule.apply` on `request.*` and `record.state_changed`: idempotent rule tasks, Rule P proof, source cancel |
+| `daily.rs` | job `tasks.daily.run` (schedule `tasks.daily`, hourly): occurrences, due soon / today / overdue / escalation in the company's timezone |
+| `report.rs` | the tasks report |
+| `records.rs` | port `RecordReader`: the api reads a linked record through its module with the CALLER's rights (D3) |
+| `reach.rs` | who may read / act / assign (D5, D6) |
+
+Rules that must hold:
+- **Rule P**: a RECORD task closes only by `record.state_changed` (or `request.approved` for a linked request)
+  or by `close-unproven` (permission + reason 10–500, audited, mark forever). `done` → 409 NEEDS_PROOF.
+- **Rule S**: subject / requester / creator / assignee are separate columns.
+- Details, comments and reasons never in logs, audit values, notifications (TASK_* carry `task_number` only) or job payloads.
+- No task action changes a payroll run, a loan or an end-of-service case: this crate does not depend on them.
+
+For card part A3: a module announces a record state by publishing, in its own transaction,
+`record.state_changed` `{record_type, record_id, state, cancelled?}` (codes of `TaskRecordType` /
+`rules::CATALOG` proof states). Then enable the matching seeded rule.
+
+Must NOT live here: another module's SQL (use its public services), UI text, settings definitions (tenancy).

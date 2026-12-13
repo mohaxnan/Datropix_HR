@@ -9,12 +9,16 @@
     "openMenu": "القائمة",
     "close": "إغلاق",
     "home": "اليوم",
+    "tasks": "المهام",
+    "tasksBadge": "({{n}} متأخرة أو تستحق اليوم)",
     "reports": "التقارير",
     "me": {
       "group": "خدماتي",
       "home": "صفحتي",
+      "schedule": "دوامي",
       "payslips": "قسائم راتبي",
-      "violations": "مخالفاتي"
+      "violations": "مخالفاتي",
+      "access": "صلاحياتي"
     },
     "people": {
       "group": "الموظفون",
@@ -48,7 +52,9 @@
       "board": "الحضور اليومي",
       "punches": "البصمات",
       "summary": "ملخص الشهر",
-      "shifts": "الورديات"
+      "shifts": "أنماط الدوام",
+      "roster": "جدول الدوام",
+      "special": "حالات خاصة"
     },
     "payroll": {
       "group": "الرواتب",
@@ -63,7 +69,8 @@
       "audit": "سجل التدقيق",
       "violations": "لائحة الجزاءات",
       "letterTemplates": "نماذج الخطابات",
-      "alerts": "إعدادات التنبيهات"
+      "alerts": "إعدادات التنبيهات",
+      "roles": "الأدوار والصلاحيات"
     }
   },
   "notifications": {

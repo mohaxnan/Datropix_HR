@@ -8,9 +8,11 @@
 //!   [`employees_by_code`], [`employee_codes`], [`employees_employed_between`] for attendance;
 //! - [`link_user`]: links an employee to his own user in this company (self-service, approvals).
 
+use std::collections::HashMap;
+
 use access::Subject;
 use approvals::condition::Facts;
-use approvals::org::{MembershipDirectory, OrgDirectory, OrgFuture};
+use approvals::org::{AudienceCandidate, MembershipDirectory, OrgDirectory, OrgFuture};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -59,6 +61,26 @@ pub async fn employee_facts(
     row.as_ref()
         .map(to_facts)
         .transpose()
+        .map_err(query_failed("decode employee facts"))
+}
+
+/// [`employee_facts`] of many employees in one statement (T-0156); unknown ids are missing.
+pub async fn employee_facts_of(
+    tx: &mut TenantTx,
+    employee_ids: &[Uuid],
+) -> Result<Vec<EmployeeFacts>, AppError> {
+    let rows = sqlx::query(
+        "SELECT id, membership_id, legal_entity_id, org_unit_id, manager_id, status, hire_date, end_date, gender \
+         FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read employee facts"))?;
+    rows.iter()
+        .map(to_facts)
+        .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode employee facts"))
 }
 
@@ -246,6 +268,89 @@ pub async fn subject_of_employee(
     }))
 }
 
+/// [`subject_of_employee`] of many employees in three statements (card T-0156: attendance called
+/// it once per employee, three statements each). Same rules: the unit chain from the employee's
+/// unit up (50 levels), the manager chain as users up to the first manager without one
+/// ([`MAX_MANAGER_DEPTH`] levels). Unknown ids are missing from the map.
+/// `directory_db.rs::batched_subjects_equal_the_per_employee_subject` compares both.
+pub async fn subjects_of(
+    tx: &mut TenantTx,
+    employee_ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, Subject>, AppError> {
+    use std::collections::HashMap;
+
+    let facts = employee_facts_of(tx, employee_ids).await?;
+    if facts.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let units: Vec<Uuid> = facts.iter().filter_map(|f| f.org_unit_id).collect();
+    let mut unit_chain: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    if !units.is_empty() {
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "WITH RECURSIVE up AS ( \
+               SELECT id AS start, id, parent_id, 1 AS depth FROM org_units WHERE tenant_id = $1 AND id = ANY($2) \
+               UNION ALL \
+               SELECT up.start, o.id, o.parent_id, up.depth + 1 FROM org_units o JOIN up ON o.tenant_id = $1 AND o.id = up.parent_id \
+               WHERE up.depth < 50) \
+             SELECT start, id FROM up ORDER BY start, depth",
+        )
+        .bind(tenant)
+        .bind(&units)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("read org unit chains"))?;
+        for (start, id) in rows {
+            unit_chain.entry(start).or_default().push(id);
+        }
+    }
+    let ids: Vec<Uuid> = facts.iter().map(|f| f.id).collect();
+    let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "WITH RECURSIVE chain AS ( \
+           SELECT id AS start, manager_id AS id, 1 AS depth FROM employees \
+           WHERE tenant_id = $1 AND id = ANY($2) AND manager_id IS NOT NULL \
+           UNION ALL \
+           SELECT chain.start, e.manager_id, chain.depth + 1 FROM chain JOIN employees e ON e.tenant_id = $1 AND e.id = chain.id \
+           WHERE chain.depth < $3 AND e.manager_id IS NOT NULL) \
+         SELECT chain.start, e.membership_id FROM chain JOIN employees e ON e.tenant_id = $1 AND e.id = chain.id \
+         ORDER BY chain.start, chain.depth",
+    )
+    .bind(tenant)
+    .bind(&ids)
+    .bind(MAX_MANAGER_DEPTH)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read manager chains"))?;
+    let mut chains: HashMap<Uuid, Vec<Option<Uuid>>> = HashMap::new();
+    for (start, membership) in rows {
+        chains.entry(start).or_default().push(membership);
+    }
+    Ok(facts
+        .into_iter()
+        .map(|f| {
+            let org_units = f
+                .org_unit_id
+                .and_then(|unit| unit_chain.get(&unit).cloned())
+                .unwrap_or_default();
+            let managers = chains
+                .remove(&f.id)
+                .unwrap_or_default()
+                .into_iter()
+                .map_while(|membership| membership)
+                .collect();
+            (
+                f.id,
+                Subject {
+                    membership_id: f.membership_id,
+                    legal_entity_id: Some(f.legal_entity_id),
+                    org_units,
+                    managers,
+                },
+            )
+        })
+        .collect())
+}
+
 fn to_facts(row: &sqlx::postgres::PgRow) -> Result<EmployeeFacts, sqlx::Error> {
     let status: String = row.try_get("status")?;
     Ok(EmployeeFacts {
@@ -339,6 +444,75 @@ impl OrgDirectory for PeopleDirectory {
             Ok(facts)
         })
     }
+
+    fn names<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        refs: &'a [Uuid],
+    ) -> OrgFuture<'a, HashMap<Uuid, kernel::EmployeeRef>> {
+        Box::pin(crate::insights::refs_by_employee_or_membership(tx, refs))
+    }
+
+    fn audience_candidates<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        only: Option<Uuid>,
+    ) -> OrgFuture<'a, Vec<AudienceCandidate>> {
+        Box::pin(audience_candidates(tx, only))
+    }
+}
+
+/// (employee id, own user, legal entity, org unit, hire date).
+type AudienceRow = (Uuid, Option<Uuid>, Uuid, Option<Uuid>, NaiveDate);
+
+/// Every ACTIVE employee (or just `only`) with the ids a request-type audience looks at (T-0147):
+/// legal entity, org unit + the units above it, hire date, own user. No names.
+async fn audience_candidates(
+    tx: &mut TenantTx,
+    only: Option<Uuid>,
+) -> Result<Vec<AudienceCandidate>, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let employees: Vec<AudienceRow> = sqlx::query_as(
+        "SELECT id, membership_id, legal_entity_id, org_unit_id, hire_date FROM employees \
+         WHERE tenant_id = $1 AND status = 'ACTIVE' AND ($2::uuid IS NULL OR id = $2) \
+         ORDER BY hire_date, employee_code LIMIT 20000",
+    )
+    .bind(tenant)
+    .bind(only)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list audience employees"))?;
+    let units: HashMap<Uuid, Option<Uuid>> = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+        "SELECT id, parent_id FROM org_units WHERE tenant_id = $1",
+    )
+    .bind(tenant)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list org units"))?
+    .into_iter()
+    .collect();
+    Ok(employees
+        .into_iter()
+        .map(|(id, membership_id, legal_entity_id, unit, hire_date)| {
+            let mut org_units = Vec::new();
+            let mut at = unit;
+            // Bounded walk up the tree (a cycle cannot loop forever).
+            while let Some(current) = at {
+                if org_units.len() >= 50 || org_units.contains(&current) {
+                    break;
+                }
+                org_units.push(current);
+                at = units.get(&current).copied().flatten();
+            }
+            AudienceCandidate {
+                subject_ref: id,
+                membership_id,
+                legal_entity_id: Some(legal_entity_id),
+                org_units,
+                hire_date: Some(hire_date),
+            }
+        })
+        .collect())
 }
 
 // --- the user link --------------------------------------------------------------------------------

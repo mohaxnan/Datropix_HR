@@ -6,7 +6,9 @@
 //! - [`requests`] — submit (chain selected, steps snapshotted), decide (APPROVE / REJECT / RETURN),
 //!   cancel, resubmit after RETURN, the inbox and the append-only history per request / per actor;
 //! - [`delegations`] — "Y may decide for X between two civil dates";
-//! - [`timeout`] — the `approvals.step.timeout` job (ESCALATE / AUTO_SKIP / DELEGATE).
+//! - [`timeout`] — the `approvals.step.timeout` job (ESCALATE / AUTO_SKIP / DELEGATE / AUTO_APPROVE);
+//! - [`designer`], [`form`], [`audience`] — the request designer (T-0147): form versions with
+//!   server-validated answers, who may submit, publish, the picker and the dry-run.
 //!
 //! Effects leave through the outbox in the deciding transaction (`request.approved`,
 //! `request.rejected`, `request.cancelled`), so the owning module applies them exactly when the
@@ -15,22 +17,30 @@
 //! Every API service opens the caller's tenant transaction, checks permission / authority FIRST,
 //! writes history and its audit event in the same transaction.
 
+pub mod audience;
 pub mod chain;
 pub mod condition;
 pub mod config;
 mod cursor;
 pub mod delegations;
+pub mod designer;
 mod engine;
+pub mod form;
+pub mod money;
+mod names;
 mod notices;
 pub mod org;
 pub mod requests;
+mod templates;
 pub mod timeout;
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use access::{DefaultRole, Permission, PermissionDef};
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
-use db::{Database, DbError};
+use db::{Database, DbError, TenantTx};
 use jobs::{EventType, JobKind};
 use kernel::{AppError, Clock, FieldError};
 use uuid::Uuid;
@@ -134,14 +144,38 @@ pub trait CancelGuard: Send + Sync {
     fn check(&self, attempt: &CancelAttempt<'_>) -> Result<(), AppError>;
 }
 
-/// The engine: database, org directory, clock and the owning modules' cancel guards. Cheap to
-/// clone.
+/// What a [`DecideGuard`] sees of a decision: codes and ids only (never personal data).
+#[derive(Debug, Clone, Copy)]
+pub struct DecideAttempt<'a> {
+    pub request_type_code: &'a str,
+    /// The owning module (`request_types.module`).
+    pub module: Option<&'a str>,
+    /// The record the request is about (e.g. the violation).
+    pub entity_ref: Option<Uuid>,
+    pub decision: requests::Decision,
+}
+
+/// The future a [`DecideGuard`] returns.
+pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
+
+/// A rule of the module that owns a request type, checked on EVERY decision of a request through
+/// the API (after the decider's authority, before any write), in the deciding transaction. The
+/// engine stays generic: a guard looks at the type code and refuses only its own module's requests
+/// (e.g. discipline: no approval while the employee's statement window is open, T-0142). `Err`
+/// refuses the decision with that error.
+pub trait DecideGuard: Send + Sync {
+    fn check<'a>(&'a self, tx: &'a mut TenantTx, attempt: DecideAttempt<'a>) -> GuardFuture<'a>;
+}
+
+/// The engine: database, org directory, clock and the owning modules' cancel and decide guards.
+/// Cheap to clone.
 #[derive(Clone)]
 pub struct Approvals {
     pub database: Database,
     pub org: Arc<dyn OrgDirectory>,
     pub clock: Arc<dyn Clock>,
     pub cancel_guards: Vec<Arc<dyn CancelGuard>>,
+    pub decide_guards: Vec<Arc<dyn DecideGuard>>,
 }
 
 impl Approvals {
@@ -151,6 +185,7 @@ impl Approvals {
             org,
             clock,
             cancel_guards: Vec::new(),
+            decide_guards: Vec::new(),
         }
     }
 
@@ -159,6 +194,24 @@ impl Approvals {
     pub fn with_cancel_guard(mut self, guard: Arc<dyn CancelGuard>) -> Self {
         self.cancel_guards.push(guard);
         self
+    }
+
+    /// Adds a module's decide guard (wired by the composition root, like the cancel guards).
+    pub fn with_decide_guard(mut self, guard: Arc<dyn DecideGuard>) -> Self {
+        self.decide_guards.push(guard);
+        self
+    }
+
+    /// Runs every decide guard in the deciding transaction; the first refusal wins.
+    pub(crate) async fn check_decide(
+        &self,
+        tx: &mut TenantTx,
+        attempt: DecideAttempt<'_>,
+    ) -> Result<(), AppError> {
+        for guard in &self.decide_guards {
+            guard.check(tx, attempt).await?;
+        }
+        Ok(())
     }
 
     /// Runs every cancel guard; the first refusal wins.

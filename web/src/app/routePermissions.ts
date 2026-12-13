@@ -1,0 +1,79 @@
+import { PERMISSION } from '@/lib/permissions';
+
+/**
+ * What each menu route needs (T-0141, UAT L6): the page is listed in the menu when the user holds AT LEAST
+ * ONE of these codes (a team scope counts — the server narrows the rows). A route missing here needs
+ * nothing (the employee's own screens, the inbox). Read from the permission checks of each page's main
+ * read call (contracts/openapi.yaml operation descriptions, backend `access::catalog`).
+ *
+ * MENU ONLY: hiding is convenience. A deep link still opens the page, and the server's 403 shows the
+ * denied state. While the codes are unknown (older server, no session list), every route is listed.
+ */
+export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
+  // People
+  '/people/employees': [PERMISSION.employeeRead],
+  '/people/org': [PERMISSION.employeeRead],
+  '/people/positions': [PERMISSION.employeeRead],
+  '/people/expiring-documents': [PERMISSION.employeeRead],
+  '/custody/assets': [PERMISSION.custodyAssetRead],
+  '/discipline/violations': [PERMISSION.disciplineRead],
+  '/discipline/objections': [PERMISSION.disciplineObjectionDecide],
+  '/letters/manage': [PERMISSION.lettersRevoke, PERMISSION.lettersRequestOnBehalf],
+  // Leave
+  '/leave/calendar': [PERMISSION.leaveRead],
+  '/leave/balances': [PERMISSION.leaveRead],
+  // Time
+  '/time/board': [PERMISSION.timeAttendanceRead],
+  '/time/punches': [PERMISSION.timePunchManage],
+  '/time/summary': [PERMISSION.timeAttendanceRead],
+  // Payroll
+  '/payroll/runs': [PERMISSION.payrollRunRead],
+  '/loans/manage': [PERMISSION.loansManage],
+  '/eos/settlements': [PERMISSION.eosRead],
+  // Reports: any one report
+  '/reports': [
+    'reports.headcount.read',
+    'reports.attendance.read',
+    'reports.leave.read',
+    'reports.payroll.read',
+    'reports.documents.read',
+    'reports.eos.read',
+    'reports.loans.read',
+    'reports.discipline.read',
+  ],
+  // Company admin
+  '/admin/company': [PERMISSION.companyRead],
+  // The settings hub (T-0146): listed for holders of an admin code (a section's change code or a platform
+  // read). Plain codes here (shell bundle); a test checks it equals `HUB_MENU_CODES` of settingsSections.
+  '/admin/settings': [
+    'platform.company.update',
+    'people.employee.write',
+    'platform.settings.update',
+    'time.shift.manage',
+    'leave.type.manage',
+    'payroll.component.manage',
+    'eos.rule.manage',
+    'approvals.type.manage',
+    'discipline.rule.manage',
+    'letters.template.manage',
+    'custody.asset.manage',
+    'platform.role.manage',
+    'platform.company.read',
+    'platform.settings.read',
+    'platform.role.read',
+    'platform.audit.read',
+  ],
+  '/admin/roles': [PERMISSION.roleRead],
+  '/admin/request-types': [PERMISSION.approvalsTypeManage],
+  '/admin/leave': [PERMISSION.leaveManage],
+  '/admin/time': [PERMISSION.timeShiftManage],
+  '/discipline/table': [PERMISSION.disciplineRuleManage],
+  '/admin/letter-templates': [PERMISSION.lettersTemplateManage],
+  '/admin/alerts': [PERMISSION.settingsRead],
+  '/admin/audit': [PERMISSION.auditRead],
+};
+
+/** True when the menu may list `route` for someone whose `can` answers per code. */
+export function mayListRoute(route: string, can: (code: string) => boolean): boolean {
+  const needs = ROUTE_PERMISSIONS[route];  return !needs || needs.length === 0 || needs.some((code) => can(code));
+}

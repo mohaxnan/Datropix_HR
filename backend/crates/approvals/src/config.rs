@@ -13,8 +13,10 @@ use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::audience::Audience;
 use crate::chain::{ChainCandidate, StepActor, StepSpec, validate_steps};
 use crate::condition::{Condition, is_fact_key};
+use crate::form::FormField;
 use crate::{Approvals, TYPE_MANAGE, TYPE_READ, field_error, org, query_failed};
 
 pub const TYPE_CREATE: Action = Action::new("approvals.type.create");
@@ -61,24 +63,157 @@ impl SubmitMode {
     }
 }
 
-/// A new request type.
-#[derive(Debug, Clone, Deserialize)]
+/// Groups the employee's picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RequestCategory {
+    #[default]
+    People,
+    Time,
+    Finance,
+    Services,
+    Other,
+}
+
+impl RequestCategory {
+    pub(crate) fn db_value(self) -> &'static str {
+        match self {
+            RequestCategory::People => "PEOPLE",
+            RequestCategory::Time => "TIME",
+            RequestCategory::Finance => "FINANCE",
+            RequestCategory::Services => "SERVICES",
+            RequestCategory::Other => "OTHER",
+        }
+    }
+
+    fn from_db(value: &str) -> Self {
+        match value {
+            "TIME" => RequestCategory::Time,
+            "FINANCE" => RequestCategory::Finance,
+            "SERVICES" => RequestCategory::Services,
+            "OTHER" => RequestCategory::Other,
+            _ => RequestCategory::People,
+        }
+    }
+}
+
+/// DRAFT (admins only) → PUBLISHED. A stopped type is `enabled = false`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TypeLifecycle {
+    Draft,
+    Published,
+}
+
+/// Starter templates (spec 10 §8.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RequestTemplate {
+    GeneralHr,
+    ExpenseClaim,
+    ShiftChange,
+    Training,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SubmitLimitKind {
+    #[default]
+    None,
+    OneOpen,
+    EveryNDays,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SubmitLimit {
+    pub kind: SubmitLimitKind,
+    /// EVERY_N_DAYS only, 1–365.
+    #[serde(default)]
+    pub days: Option<u16>,
+}
+
+impl SubmitLimit {
+    fn normalized(self) -> Result<SubmitLimit, AppError> {
+        match (self.kind, self.days) {
+            (SubmitLimitKind::EveryNDays, Some(days)) if (1..=365).contains(&days) => Ok(self),
+            (SubmitLimitKind::EveryNDays, _) => Err(AppError::validation(vec![field_error(
+                "submit_limit.days",
+                "OUT_OF_RANGE",
+            )])),
+            (kind, _) => Ok(SubmitLimit { kind, days: None }),
+        }
+    }
+}
+
+/// Who is told after the final decision (the requester always is). In-app notices carry the type
+/// and the request only, never answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AfterApproval {
+    #[serde(default)]
+    pub notify_subject_on_approve: bool,
+    /// The subject's direct manager.
+    #[serde(default)]
+    pub notify_manager_on_approve: bool,
+    /// Up to 10 role codes; their members company-wide are told on approval.
+    #[serde(default)]
+    pub notify_role_codes: Vec<String>,
+    /// Up to 20 specific people (memberships), told on approval.
+    #[serde(default)]
+    pub notify_membership_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub notify_subject_on_reject: bool,
+}
+
+/// A new request type. Without `code` (the designer): the server generates `c_` + 8 characters
+/// and the type starts as a DRAFT with a fallback chain (HR admin); `template` or `copy_from_id`
+/// fill it. With `code` (integrations): created PUBLISHED without a form, as before.
+#[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RequestTypeInput {
-    /// `^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes.
-    pub code: String,
-    /// 1–200 characters.
+    /// `^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes. Omit in the designer.
+    #[serde(default)]
+    pub code: Option<String>,
+    /// 1–200 characters, unique in the company.
     pub name_ar: String,
-    /// 1–200 characters.
+    /// 1–200 characters, unique in the company.
     pub name_en: String,
     /// Owning module of a built-in type (`leave`, `loans` …); omit for a company-defined type.
+    #[serde(default)]
     pub module: Option<String>,
-    pub enabled: bool,
-    pub submit_mode: SubmitMode,
+    /// Default true.
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    /// Default BOTH.
+    #[serde(default)]
+    pub submit_mode: Option<SubmitMode>,
+    /// Default PEOPLE (or the template's).
+    #[serde(default)]
+    pub category: Option<RequestCategory>,
+    /// Shown above the form; up to 300 characters.
+    #[serde(default)]
+    pub description_ar: Option<String>,
+    /// Shown above the form; up to 300 characters.
+    #[serde(default)]
+    pub description_en: Option<String>,
+    /// Copy settings, chains and the latest form of this type (designer only).
+    #[serde(default)]
+    pub copy_from_id: Option<Uuid>,
+    /// Start from a starter template (designer only).
+    #[serde(default)]
+    pub template: Option<RequestTemplate>,
 }
 
-/// The editable fields of a request type (full replace).
+/// The editable fields of a request type. The four first are required; the designer fields are
+/// optional (omit to keep).
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -87,6 +222,24 @@ pub struct RequestTypeUpdate {
     pub name_en: String,
     pub enabled: bool,
     pub submit_mode: SubmitMode,
+    /// Omit to keep.
+    #[serde(default)]
+    pub category: Option<RequestCategory>,
+    /// Omit to keep; empty clears it.
+    #[serde(default)]
+    pub description_ar: Option<String>,
+    /// Omit to keep; empty clears it.
+    #[serde(default)]
+    pub description_en: Option<String>,
+    /// Omit to keep.
+    #[serde(default)]
+    pub submit_limit: Option<SubmitLimit>,
+    /// Omit to keep.
+    #[serde(default)]
+    pub requester_can_cancel: Option<bool>,
+    /// 2–6 Latin capitals; omit to keep, empty clears it.
+    #[serde(default)]
+    pub reference_prefix: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -98,10 +251,35 @@ pub struct RequestType {
     pub name_en: String,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub module: Option<String>,
+    /// false = stopped: no new submissions; open requests continue.
     pub enabled: bool,
     pub submit_mode: SubmitMode,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    pub category: RequestCategory,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub description_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub description_en: Option<String>,
+    pub lifecycle: TypeLifecycle,
+    /// The form version employees fill; null = never published (or a type without a form).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub published_form_version: Option<i32>,
+    /// An unpublished form draft exists (the designer's "unpublished changes" bar).
+    pub has_draft_form: bool,
+    pub audience: Audience,
+    pub submit_limit: SubmitLimit,
+    pub requester_can_cancel: bool,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reference_prefix: Option<String>,
+    pub after_approval: AfterApproval,
+    /// Fields of the published form (0 without one).
+    pub fields_count: i32,
+    /// Active chains.
+    pub chains_count: i32,
+    /// No blocking publish-check error (spec 10 §1: the ⚠ of the list when false). A published type
+    /// without pending changes is publishable when its current state passes the checks.
+    pub publishable: bool,
 }
 
 /// Every request type of the company (a bounded configuration list: always one page).
@@ -154,11 +332,23 @@ pub struct ChainPage {
     pub page: PageInfo,
 }
 
+/// The type's columns plus the designer counters; the subqueries name the table, so the same list
+/// works in a SELECT and in a RETURNING.
 macro_rules! type_columns {
     () => {
-        "id, code, name_ar, name_en, module, enabled, submit_mode, created_at, updated_at"
+        "id, code, name_ar, name_en, module, enabled, submit_mode, created_at, updated_at, category, \
+         description_ar, description_en, lifecycle, published_form_version, audience, submit_limit, \
+         requester_can_cancel, reference_prefix, after_approval, \
+         EXISTS (SELECT 1 FROM approval_form_versions fv WHERE fv.tenant_id = approval_request_types.tenant_id \
+           AND fv.request_type_id = approval_request_types.id AND fv.published_at IS NULL) AS has_draft_form, \
+         COALESCE((SELECT jsonb_array_length(fv.fields) FROM approval_form_versions fv \
+           WHERE fv.tenant_id = approval_request_types.tenant_id AND fv.request_type_id = approval_request_types.id \
+             AND fv.version = approval_request_types.published_form_version), 0) AS fields_count, \
+         (SELECT count(*)::int FROM approval_chains ch WHERE ch.tenant_id = approval_request_types.tenant_id \
+           AND ch.request_type_id = approval_request_types.id AND ch.active) AS chains_count"
     };
 }
+pub(crate) use type_columns;
 
 macro_rules! chain_columns {
     () => {
@@ -187,12 +377,13 @@ pub async fn list_types(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list request types"))?;
-    tx.commit().await?;
-    let items = rows
+    let mut items = rows
         .iter()
         .map(to_type)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("read request type"))?;
+    crate::designer::fill_publishable(engine, &mut tx, &mut items).await?;
+    tx.commit().await?;
     Ok(RequestTypePage {
         items,
         page: PageInfo::last(),
@@ -211,8 +402,13 @@ pub async fn create_type(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
+    let designer = input.code.is_none();
     let mut problems = names_problems(&input.name_ar, &input.name_en);
-    if !crate::chain::is_role_code(&input.code) {
+    if input
+        .code
+        .as_deref()
+        .is_some_and(|code| !crate::chain::is_role_code(code))
+    {
         problems.push(field_error("code", "INVALID_VALUE"));
     }
     if input
@@ -222,22 +418,139 @@ pub async fn create_type(
     {
         problems.push(field_error("module", "INVALID_VALUE"));
     }
+    if !designer && input.template.is_some() {
+        problems.push(field_error("template", "NOT_ALLOWED"));
+    }
+    if !designer && input.copy_from_id.is_some() {
+        problems.push(field_error("copy_from_id", "NOT_ALLOWED"));
+    }
+    if input.template.is_some() && input.copy_from_id.is_some() {
+        problems.push(field_error("template", "NOT_ALLOWED"));
+    }
+    let description_ar = description(
+        input.description_ar.as_deref(),
+        "description_ar",
+        &mut problems,
+    );
+    let description_en = description(
+        input.description_en.as_deref(),
+        "description_en",
+        &mut problems,
+    );
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
-    let row = sqlx::query(concat!("INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module, enabled, submit_mode) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ", type_columns!()))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(&input.code)
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    if designer {
+        // Names are unique per company in the designer (spec 10 §2), case-insensitively.
+        let clash: Option<(bool, bool)> = sqlx::query_as(
+            "SELECT bool_or(lower(name_ar) = lower($2)), bool_or(lower(name_en) = lower($3)) \
+             FROM approval_request_types WHERE tenant_id = $1 \
+             HAVING bool_or(lower(name_ar) = lower($2) OR lower(name_en) = lower($3))",
+        )
+        .bind(tenant)
+        .bind(input.name_ar.trim())
+        .bind(input.name_en.trim())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_failed("check request type names"))?;
+        if let Some((ar, en)) = clash {
+            let mut details = Vec::new();
+            if ar {
+                details.push(field_error("name_ar", "DUPLICATE"));
+            }
+            if en {
+                details.push(field_error("name_en", "DUPLICATE"));
+            }
+            return Err(AppError {
+                code: ErrorCode::Conflict,
+                message: "A request type with this name already exists.".to_owned(),
+                details,
+            });
+        }
+    }
+    // What the new type starts from: a template, a copy of another type, or nothing.
+    let source = match (input.template, input.copy_from_id) {
+        (Some(template), _) => Some(crate::templates::starter(template)),
+        (None, Some(id)) => Some(copy_source(&mut tx, id).await?),
+        (None, None) => None,
+    };
+    let code = match &input.code {
+        Some(code) => code.clone(),
+        None => generated_code(&mut tx).await?,
+    };
+    let category = input
+        .category
+        .or(source.as_ref().map(|source| source.category))
+        .unwrap_or_default();
+    let fallback_description = |pick: fn(&Source) -> Option<String>| source.as_ref().and_then(pick);
+    let description_ar =
+        description_ar.or_else(|| fallback_description(|s| s.description_ar.clone()));
+    let description_en =
+        description_en.or_else(|| fallback_description(|s| s.description_en.clone()));
+    let settings = source.as_ref().map(|source| &source.settings);
+    let row = sqlx::query(concat!(
+        "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module, enabled, submit_mode, \
+           category, description_ar, description_en, lifecycle, audience, submit_limit, requester_can_cancel, \
+           reference_prefix, after_approval) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING ",
+        type_columns!()
+    ))
+    .bind(tenant)
+    .bind(&code)
     .bind(input.name_ar.trim())
     .bind(input.name_en.trim())
     .bind(&input.module)
-    .bind(input.enabled)
-    .bind(input.submit_mode.db_value())
+    .bind(input.enabled.unwrap_or(true))
+    .bind(
+        input
+            .submit_mode
+            .or(settings.map(|s| s.submit_mode))
+            .unwrap_or(SubmitMode::Both)
+            .db_value(),
+    )
+    .bind(category.db_value())
+    .bind(description_ar)
+    .bind(description_en)
+    .bind(if designer { "DRAFT" } else { "PUBLISHED" })
+    .bind(settings.and_then(|s| audience_json(&s.audience)))
+    .bind(json_of(&settings.map(|s| s.submit_limit).unwrap_or_default())?)
+    .bind(settings.is_none_or(|s| s.requester_can_cancel))
+    .bind(settings.and_then(|s| s.reference_prefix.clone()))
+    .bind(
+        settings
+            .map(|s| json_of(&s.after_approval))
+            .transpose()?,
+    )
     .fetch_one(&mut *tx)
     .await
     .map_err(unique_conflict("code", "A request type with this code already exists."))?;
-    let created = to_type(&row).map_err(query_failed("read request type"))?;
+    let mut created = to_type(&row).map_err(query_failed("read request type"))?;
+    if designer {
+        let (fields, chains) = source
+            .map(|source| (source.fields, source.chains))
+            .unwrap_or_default();
+        if !fields.is_empty() {
+            let book = crate::form::KeyBook::from_versions([fields.as_slice()]);
+            let fields = crate::form::normalize_fields(&fields, &book)?;
+            crate::designer::insert_draft(
+                &mut tx,
+                created.id,
+                1,
+                &fields,
+                caller.principal.membership_id,
+            )
+            .await?;
+        }
+        // A copied path keeps no automatic approval on a money type (T-0160).
+        for chain in &chains {
+            crate::money::check_steps(&created.code, created.module.as_deref(), &chain.steps)?;
+        }
+        insert_chains_with_fallback(&mut tx, created.id, &chains).await?;
+        created = find_type(&mut tx, created.id)
+            .await?
+            .ok_or_else(AppError::internal)?;
+    }
     record(
         &mut tx,
         caller,
@@ -249,6 +562,7 @@ pub async fn create_type(
         Some(type_snapshot(&created)),
     )
     .await?;
+    crate::designer::fill_publishable(engine, &mut tx, std::slice::from_mut(&mut created)).await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -266,25 +580,74 @@ pub async fn update_type(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
-    let problems = names_problems(&input.name_ar, &input.name_en);
+    let mut problems = names_problems(&input.name_ar, &input.name_en);
+    let description_ar = input
+        .description_ar
+        .as_deref()
+        .map(|text| description(Some(text), "description_ar", &mut problems));
+    let description_en = input
+        .description_en
+        .as_deref()
+        .map(|text| description(Some(text), "description_en", &mut problems));
+    let prefix = input
+        .reference_prefix
+        .as_deref()
+        .map(str::trim)
+        .map(|prefix| {
+            let valid = prefix.is_empty()
+                || ((2..=6).contains(&prefix.len())
+                    && prefix.bytes().all(|b| b.is_ascii_uppercase()));
+            if !valid {
+                problems.push(field_error("reference_prefix", "INVALID_VALUE"));
+            }
+            (!prefix.is_empty()).then(|| prefix.to_owned())
+        });
+    let submit_limit = match input.submit_limit {
+        Some(limit) => match limit.normalized() {
+            Ok(limit) => Some(limit),
+            Err(error) => {
+                problems.extend(error.details);
+                None
+            }
+        },
+        None => None,
+    };
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
     let before = find_type(&mut tx, id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    let row = sqlx::query(concat!("UPDATE approval_request_types SET name_ar = $3, name_en = $4, enabled = $5, submit_mode = $6 \
-         WHERE tenant_id = $1 AND id = $2 RETURNING ", type_columns!()))
+    let row = sqlx::query(concat!(
+        "UPDATE approval_request_types SET name_ar = $3, name_en = $4, enabled = $5, submit_mode = $6, \
+           category = COALESCE($7, category), \
+           description_ar = CASE WHEN $8 THEN $9 ELSE description_ar END, \
+           description_en = CASE WHEN $10 THEN $11 ELSE description_en END, \
+           submit_limit = COALESCE($12, submit_limit), \
+           requester_can_cancel = COALESCE($13, requester_can_cancel), \
+           reference_prefix = CASE WHEN $14 THEN $15 ELSE reference_prefix END \
+         WHERE tenant_id = $1 AND id = $2 RETURNING ",
+        type_columns!()
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
     .bind(input.name_ar.trim())
     .bind(input.name_en.trim())
     .bind(input.enabled)
     .bind(input.submit_mode.db_value())
+    .bind(input.category.map(RequestCategory::db_value))
+    .bind(description_ar.is_some())
+    .bind(description_ar.flatten())
+    .bind(description_en.is_some())
+    .bind(description_en.flatten())
+    .bind(submit_limit.map(|limit| json_of(&limit)).transpose()?)
+    .bind(input.requester_can_cancel)
+    .bind(prefix.is_some())
+    .bind(prefix.flatten())
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("update request type"))?;
-    let after = to_type(&row).map_err(query_failed("read request type"))?;
+    let mut after = to_type(&row).map_err(query_failed("read request type"))?;
     record(
         &mut tx,
         caller,
@@ -296,7 +659,368 @@ pub async fn update_type(
         Some(type_snapshot(&after)),
     )
     .await?;
+    crate::designer::fill_publishable(engine, &mut tx, std::slice::from_mut(&mut after)).await?;
     tx.commit().await?;
+    Ok(after)
+}
+
+pub const TYPE_DELETE: Action = Action::new("approvals.type.delete");
+
+/// Who may submit (applies at once, also to a published type). Needs `approvals.type.manage`.
+/// Audited.
+pub async fn set_audience(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    audience: &Audience,
+) -> Result<RequestType, AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, TYPE_MANAGE).await?;
+    audience.validate()?;
+    let mut problems = Vec::new();
+    for (i, code) in audience.role_codes.iter().enumerate() {
+        if !role_exists(&mut tx, code).await? {
+            problems.push(field_error(format!("role_codes[{i}]"), "NOT_FOUND"));
+        }
+    }
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+    let value = audience_json(audience);
+    let mut after = update_settings(&mut tx, caller, meta, id, "audience", value).await?;
+    crate::designer::fill_publishable(engine, &mut tx, std::slice::from_mut(&mut after)).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// Notify targets after the final decision. Needs `approvals.type.manage`. Audited.
+pub async fn set_after_approval(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &AfterApproval,
+) -> Result<RequestType, AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, TYPE_MANAGE).await?;
+    let mut problems = Vec::new();
+    if input.notify_role_codes.len() > 10 {
+        problems.push(field_error("notify_role_codes", "TOO_MANY"));
+    }
+    if input.notify_membership_ids.len() > 20 {
+        problems.push(field_error("notify_membership_ids", "TOO_MANY"));
+    }
+    if problems.is_empty() {
+        for (i, code) in input.notify_role_codes.iter().enumerate() {
+            if !crate::chain::is_role_code(code) || !role_exists(&mut tx, code).await? {
+                problems.push(field_error(format!("notify_role_codes[{i}]"), "NOT_FOUND"));
+            }
+        }
+        for (i, membership) in input.notify_membership_ids.iter().enumerate() {
+            if !org::is_active_member(&mut tx, *membership).await? {
+                problems.push(field_error(
+                    format!("notify_membership_ids[{i}]"),
+                    "NOT_FOUND",
+                ));
+            }
+        }
+    }
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+    let value = Some(json_of(input)?);
+    let mut after = update_settings(&mut tx, caller, meta, id, "after_approval", value).await?;
+    crate::designer::fill_publishable(engine, &mut tx, std::slice::from_mut(&mut after)).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// Deletes a company-defined type that was never published, with its draft form and chains.
+/// Needs `approvals.type.manage`. Audited. 409 for a published or built-in type (or one a
+/// delegation names).
+pub async fn delete_type(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, TYPE_MANAGE).await?;
+    let before = find_type(&mut tx, id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if before.lifecycle != TypeLifecycle::Draft
+        || before.published_form_version.is_some()
+        || before.module.is_some()
+    {
+        return Err(crate::conflict(
+            "Only a company-defined type that was never published can be deleted.",
+        ));
+    }
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let delete_failed = |error: sqlx::Error| {
+        let error = DbError::from(error);
+        if error.sqlstate().as_deref() == Some("23503") {
+            return crate::conflict("This type is still referenced (e.g. by a delegation).");
+        }
+        tracing::error!(
+            sqlstate = error.sqlstate().as_deref().unwrap_or("none"),
+            "delete draft request type failed"
+        );
+        AppError::from(error)
+    };
+    sqlx::query("DELETE FROM approval_chains WHERE tenant_id = $1 AND request_type_id = $2")
+        .bind(tenant)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(delete_failed)?;
+    sqlx::query("DELETE FROM approval_form_versions WHERE tenant_id = $1 AND request_type_id = $2")
+        .bind(tenant)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(delete_failed)?;
+    sqlx::query("DELETE FROM approval_request_types WHERE tenant_id = $1 AND id = $2")
+        .bind(tenant)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(delete_failed)?;
+    record(
+        &mut tx,
+        caller,
+        meta,
+        TYPE_DELETE,
+        "approval_request_type",
+        id,
+        Some(type_snapshot(&before)),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The new-type settings a template or a copied type brings.
+#[derive(Debug, Clone)]
+pub(crate) struct Settings {
+    pub submit_mode: SubmitMode,
+    pub audience: Audience,
+    pub submit_limit: SubmitLimit,
+    pub requester_can_cancel: bool,
+    pub reference_prefix: Option<String>,
+    pub after_approval: AfterApproval,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            submit_mode: SubmitMode::Both,
+            audience: Audience::default(),
+            submit_limit: SubmitLimit::default(),
+            requester_can_cancel: true,
+            reference_prefix: None,
+            after_approval: AfterApproval::default(),
+        }
+    }
+}
+
+/// What a new designer type starts from (a template or a copy).
+#[derive(Debug, Clone)]
+pub(crate) struct Source {
+    pub category: RequestCategory,
+    pub description_ar: Option<String>,
+    pub description_en: Option<String>,
+    pub settings: Settings,
+    pub fields: Vec<FormField>,
+    pub chains: Vec<ChainInput>,
+}
+
+/// Another type of the company as a starting point: settings, its latest form (draft or published,
+/// keys kept so the copied conditions still point at them) and its active chains.
+async fn copy_source(tx: &mut TenantTx, id: Uuid) -> Result<Source, AppError> {
+    let from = find_type(tx, id)
+        .await?
+        .ok_or_else(|| AppError::validation(vec![field_error("copy_from_id", "NOT_FOUND")]))?;
+    let fields = crate::designer::latest_fields(tx, id).await?;
+    let chains = chains_of(tx, id)
+        .await?
+        .into_iter()
+        .filter(|chain| chain.active)
+        .map(|chain| ChainInput {
+            name: chain.name,
+            priority: chain.priority,
+            condition: chain.condition,
+            steps: chain.steps,
+            active: true,
+        })
+        .collect();
+    Ok(Source {
+        category: from.category,
+        description_ar: from.description_ar,
+        description_en: from.description_en,
+        settings: Settings {
+            submit_mode: from.submit_mode,
+            audience: from.audience,
+            submit_limit: from.submit_limit,
+            requester_can_cancel: from.requester_can_cancel,
+            reference_prefix: from.reference_prefix,
+            after_approval: from.after_approval,
+        },
+        fields,
+        chains,
+    })
+}
+
+/// `c_` + 8 random lowercase hex characters, unused in the company (D2).
+async fn generated_code(tx: &mut TenantTx) -> Result<String, AppError> {
+    for _ in 0..5 {
+        let random = Uuid::now_v7().simple().to_string();
+        let code = format!("c_{}", &random[random.len() - 8..]);
+        if find_type_by_code(tx, &code).await?.is_none() {
+            return Ok(code);
+        }
+    }
+    Err(AppError::internal())
+}
+
+/// The chains of a new designer type, plus the non-removable fallback (no condition → HR admin)
+/// when none of them is one (spec 10 §3.4).
+async fn insert_chains_with_fallback(
+    tx: &mut TenantTx,
+    request_type_id: Uuid,
+    chains: &[ChainInput],
+) -> Result<(), AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let mut all: Vec<ChainInput> = chains.to_vec();
+    if !all
+        .iter()
+        .any(|chain| chain.active && chain.condition.is_none())
+    {
+        let priority = (0..=10_000)
+            .find(|p| !all.iter().any(|chain| chain.active && chain.priority == *p))
+            .unwrap_or(0);
+        all.push(fallback_chain(priority));
+    }
+    for chain in &all {
+        validate_steps(&chain.steps)?;
+        sqlx::query(
+            "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(tenant)
+        .bind(request_type_id)
+        .bind(&chain.name)
+        .bind(chain.priority)
+        .bind(&chain.condition)
+        .bind(steps_json(&chain.steps)?)
+        .bind(chain.active)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("insert designer chain"))?;
+    }
+    Ok(())
+}
+
+/// "If no path matches: the request goes to the HR admin".
+pub(crate) fn fallback_chain(priority: i32) -> ChainInput {
+    ChainInput {
+        name: "Fallback".to_owned(),
+        priority,
+        condition: None,
+        steps: vec![StepSpec {
+            actor: StepActor::Role,
+            membership_id: None,
+            role_code: Some(crate::engine::HR_ADMIN.to_owned()),
+            manager_level: None,
+            sla_days: 0,
+            on_timeout: crate::chain::OnTimeout::Escalate,
+            if_no_actor: None,
+        }],
+        active: true,
+    }
+}
+
+/// A trimmed description: empty → None; over 300 characters or with control characters → error.
+fn description(
+    value: Option<&str>,
+    field: &'static str,
+    problems: &mut Vec<kernel::FieldError>,
+) -> Option<String> {
+    let value = value.map(str::trim).filter(|value| !value.is_empty())?;
+    if value.chars().count() > 300 || value.chars().any(|c| c.is_control() && c != '\n') {
+        problems.push(field_error(field, "INVALID_VALUE"));
+        return None;
+    }
+    Some(value.to_owned())
+}
+
+/// The stored audience: NULL when it admits every active employee (the old meaning).
+fn audience_json(audience: &Audience) -> Option<Value> {
+    if audience.is_everyone() {
+        None
+    } else {
+        serde_json::to_value(audience).ok()
+    }
+}
+
+fn json_of<T: Serialize>(value: &T) -> Result<Value, AppError> {
+    serde_json::to_value(value).map_err(|_| AppError::internal())
+}
+
+/// One jsonb settings column of a type, audited with before / after (ids and codes only).
+async fn update_settings(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    column: &'static str,
+    value: Option<Value>,
+) -> Result<RequestType, AppError> {
+    let before = find_type(tx, id).await?.ok_or_else(AppError::not_found)?;
+    const SET_AUDIENCE: &str = concat!(
+        "UPDATE approval_request_types SET audience = $3 WHERE tenant_id = $1 AND id = $2 RETURNING ",
+        type_columns!()
+    );
+    const SET_AFTER_APPROVAL: &str = concat!(
+        "UPDATE approval_request_types SET after_approval = $3 WHERE tenant_id = $1 AND id = $2 RETURNING ",
+        type_columns!()
+    );
+    let query = if column == "audience" {
+        sqlx::query(SET_AUDIENCE)
+    } else {
+        sqlx::query(SET_AFTER_APPROVAL)
+    };
+    let row = query
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .bind(value)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("update request type settings"))?;
+    let after = to_type(&row).map_err(query_failed("read request type"))?;
+    record(
+        tx,
+        caller,
+        meta,
+        TYPE_UPDATE,
+        "approval_request_type",
+        id,
+        Some(type_snapshot(&before)),
+        Some(type_snapshot(&after)),
+    )
+    .await?;
     Ok(after)
 }
 
@@ -315,7 +1039,17 @@ pub struct BuiltinType {
 /// the owning module needs it (idempotent, safe under concurrency: the unique code decides). An
 /// existing type is never touched — the company edits it like any other (`approvals.type.manage`).
 pub async fn ensure_builtin_type(tx: &mut TenantTx, builtin: &BuiltinType) -> Result<(), AppError> {
+    // Every built-in type is classified money / not money in `crate::money` (T-0160).
+    if !crate::money::is_classified_builtin(builtin.code) {
+        tracing::error!(
+            code = builtin.code,
+            "built-in request type missing from approvals::money (money or not?)"
+        );
+        return Err(AppError::internal());
+    }
     validate_steps(&builtin.default_steps)?;
+    let path = &builtin.default_steps;
+    crate::money::check_steps(builtin.code, Some(builtin.module), path)?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let created: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module) \
@@ -422,10 +1156,10 @@ pub async fn create_chain(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
-    find_type(&mut tx, request_type_id)
+    let request_type = find_type(&mut tx, request_type_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    validate_chain(&mut tx, input).await?;
+    validate_chain(&mut tx, &request_type, input).await?;
     let row = sqlx::query(concat!("INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -467,7 +1201,6 @@ pub async fn update_chain(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
-    validate_chain(&mut tx, input).await?;
     let before = sqlx::query(concat!(
         "SELECT ",
         chain_columns!(),
@@ -482,6 +1215,10 @@ pub async fn update_chain(
     .map(to_chain)
     .transpose()?
     .ok_or_else(AppError::not_found)?;
+    let request_type = find_type(&mut tx, before.request_type_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    validate_chain(&mut tx, &request_type, input).await?;
     let row = sqlx::query(concat!("UPDATE approval_chains SET name = $3, priority = $4, condition = $5, steps = $6, active = $7, \
          version = version + 1 WHERE tenant_id = $1 AND id = $2 RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -547,7 +1284,11 @@ pub(crate) fn candidate(chain: &Chain) -> ChainCandidate {
     }
 }
 
-async fn validate_chain(tx: &mut TenantTx, input: &ChainInput) -> Result<(), AppError> {
+async fn validate_chain(
+    tx: &mut TenantTx,
+    request_type: &RequestType,
+    input: &ChainInput,
+) -> Result<(), AppError> {
     let mut problems = Vec::new();
     let name = input.name.trim();
     if name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control) {
@@ -563,6 +1304,10 @@ async fn validate_chain(tx: &mut TenantTx, input: &ChainInput) -> Result<(), App
     }
     if let Err(error) = validate_steps(&input.steps) {
         problems.extend(error.details);
+    }
+    // Payroll, loans, end of service: a timeout never approves (T-0160).
+    if crate::money::is_money_type(&request_type.code, request_type.module.as_deref()) {
+        problems.extend(crate::money::step_problems(&input.steps));
     }
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
@@ -646,7 +1391,11 @@ async fn record(
 fn type_snapshot(value: &RequestType) -> Value {
     serde_json::json!({
         "code": value.code, "name_ar": value.name_ar, "name_en": value.name_en, "module": value.module,
-        "enabled": value.enabled, "submit_mode": value.submit_mode,
+        "enabled": value.enabled, "submit_mode": value.submit_mode, "category": value.category,
+        "lifecycle": value.lifecycle, "published_form_version": value.published_form_version,
+        "audience": value.audience, "submit_limit": value.submit_limit,
+        "requester_can_cancel": value.requester_can_cancel, "reference_prefix": value.reference_prefix,
+        "after_approval": value.after_approval,
     })
 }
 
@@ -679,10 +1428,17 @@ fn unique_conflict(
     }
 }
 
-fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::Error> {
+pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::Error> {
     let submit_mode: String = row.try_get("submit_mode")?;
     let created_at: DateTime<Utc> = row.try_get("created_at")?;
     let updated_at: DateTime<Utc> = row.try_get("updated_at")?;
+    let category: String = row.try_get("category")?;
+    let lifecycle: String = row.try_get("lifecycle")?;
+    let decode = |error: serde_json::Error| sqlx::Error::Decode(Box::new(error));
+    let audience: Option<Value> = row.try_get("audience")?;
+    let submit_limit: Value = row.try_get("submit_limit")?;
+    let after_approval: Option<Value> = row.try_get("after_approval")?;
+    let fields_count: i32 = row.try_get("fields_count")?;
     Ok(RequestType {
         id: row.try_get("id")?,
         code: row.try_get("code")?,
@@ -693,6 +1449,33 @@ fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::Error> {
         submit_mode: SubmitMode::from_db(&submit_mode),
         created_at: Timestamp::from(created_at),
         updated_at: Timestamp::from(updated_at),
+        category: RequestCategory::from_db(&category),
+        description_ar: row.try_get("description_ar")?,
+        description_en: row.try_get("description_en")?,
+        lifecycle: if lifecycle == "DRAFT" {
+            TypeLifecycle::Draft
+        } else {
+            TypeLifecycle::Published
+        },
+        published_form_version: row.try_get("published_form_version")?,
+        has_draft_form: row.try_get("has_draft_form")?,
+        audience: audience
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(decode)?
+            .unwrap_or_default(),
+        submit_limit: serde_json::from_value(submit_limit).map_err(decode)?,
+        requester_can_cancel: row.try_get("requester_can_cancel")?,
+        reference_prefix: row.try_get("reference_prefix")?,
+        after_approval: after_approval
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(decode)?
+            .unwrap_or_default(),
+        fields_count,
+        chains_count: row.try_get("chains_count")?,
+        // Filled by `designer::fill_publishable` before a type leaves the crate.
+        publishable: false,
     })
 }
 

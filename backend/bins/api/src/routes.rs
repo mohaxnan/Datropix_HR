@@ -24,6 +24,8 @@ pub mod payroll;
 pub mod people;
 pub mod reports;
 pub mod roles;
+pub mod settings;
+pub mod tasks;
 pub mod tenancy;
 pub mod time;
 pub mod today;
@@ -89,6 +91,7 @@ pub const PERMISSION_REGISTRY: Registry = Registry::new(&[
     ::alerts::PERMISSIONS,
     ::selfservice::PERMISSIONS,
     ::reports::PERMISSIONS,
+    ::tasks::PERMISSIONS,
 ]);
 
 /// Every route of the API, each registered together with its OpenAPI operation.
@@ -110,12 +113,25 @@ pub fn documented() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(tenancy::get_settings, tenancy::update_settings))
         .routes(routes!(tenancy::list_feature_flags))
+        .routes(routes!(settings::get_settings_hub))
+        .routes(routes!(settings::get_settings_setup))
         .routes(routes!(audit::list_audit_events))
         .routes(routes!(roles::list_permissions))
-        .routes(routes!(roles::list_roles))
+        .routes(routes!(roles::list_roles, roles::create_role))
         .routes(routes!(roles::list_users))
         .routes(routes!(roles::assign_role))
-        .routes(routes!(roles::unassign_role))
+        .routes(routes!(roles::unassign_role, roles::change_role_scope))
+        .routes(routes!(
+            roles::get_role,
+            roles::update_role,
+            roles::delete_role
+        ))
+        .routes(routes!(roles::replace_role_grants))
+        .routes(routes!(roles::restore_role_defaults))
+        .routes(routes!(roles::preview_role_assignment))
+        .routes(routes!(roles::get_effective_permissions))
+        .routes(routes!(roles::list_permission_holders))
+        .routes(routes!(roles::export_permission_holders))
         .routes(routes!(auth::start_login))
         .routes(routes!(auth::complete_login))
         .routes(routes!(auth::get_session))
@@ -125,7 +141,23 @@ pub fn documented() -> OpenApiRouter<AppState> {
             approvals::list_request_types,
             approvals::create_request_type
         ))
-        .routes(routes!(approvals::update_request_type))
+        .routes(routes!(
+            approvals::get_request_type,
+            approvals::update_request_type,
+            approvals::delete_request_type
+        ))
+        .routes(routes!(approvals::list_available_request_types))
+        .routes(routes!(
+            approvals::get_request_form,
+            approvals::update_request_form,
+            approvals::discard_request_form_draft
+        ))
+        .routes(routes!(approvals::update_request_audience))
+        .routes(routes!(approvals::preview_request_audience))
+        .routes(routes!(approvals::update_request_after_approval))
+        .routes(routes!(approvals::check_request_type_publish))
+        .routes(routes!(approvals::publish_request_type))
+        .routes(routes!(approvals::dry_run_request))
         .routes(routes!(approvals::list_chains, approvals::create_chain))
         .routes(routes!(approvals::update_chain))
         .routes(routes!(
@@ -153,6 +185,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(people::list_expiring_documents))
         .routes(routes!(people::list_contracts, people::create_contract))
         .routes(routes!(people::update_contract))
+        .routes(routes!(people::list_my_team))
         .routes(routes!(people::list_org_units, people::create_org_unit))
         .routes(routes!(
             people::get_org_unit,
@@ -194,6 +227,26 @@ pub fn documented() -> OpenApiRouter<AppState> {
             time::submit_attendance_correction
         ))
         .routes(routes!(time::get_attendance_correction))
+        .routes(routes!(time::list_work_patterns, time::create_work_pattern))
+        .routes(routes!(time::get_work_pattern, time::update_work_pattern))
+        .routes(routes!(time::deactivate_work_pattern))
+        .routes(routes!(time::activate_work_pattern))
+        .routes(routes!(time::get_roster))
+        .routes(routes!(time::export_roster))
+        .routes(routes!(time::create_roster_changes))
+        .routes(routes!(time::delete_roster_change))
+        .routes(routes!(time::discard_roster_drafts))
+        .routes(routes!(time::preview_roster_publish))
+        .routes(routes!(time::publish_roster))
+        .routes(routes!(time::unpublish_roster))
+        .routes(routes!(
+            time::list_employee_rules,
+            time::create_employee_rule
+        ))
+        .routes(routes!(
+            time::update_employee_rule,
+            time::delete_employee_rule
+        ))
         .routes(routes!(
             payroll::get_employee_pay,
             payroll::create_pay_component
@@ -267,6 +320,10 @@ pub fn documented() -> OpenApiRouter<AppState> {
             discipline::record_violation
         ))
         .routes(routes!(discipline::get_violation))
+        .routes(routes!(discipline::get_violation_timeline))
+        .routes(routes!(discipline::list_objections))
+        .routes(routes!(discipline::get_objection))
+        .routes(routes!(discipline::decide_objection))
         .routes(routes!(today::get_today_summary))
         .routes(routes!(today::list_today_documents))
         .routes(routes!(today::list_today_contracts))
@@ -284,11 +341,18 @@ pub fn documented() -> OpenApiRouter<AppState> {
             alerts::get_alert_settings,
             alerts::update_alert_settings
         ))
+        .routes(routes!(me::get_my_schedule))
         .routes(routes!(me::get_my_summary))
         .routes(routes!(me::list_my_payslips))
         .routes(routes!(me::get_my_payslip))
         .routes(routes!(me::download_my_payslip_pdf))
         .routes(routes!(me::list_my_violations))
+        .routes(routes!(me::get_my_violation))
+        .routes(routes!(me::submit_my_violation_statement))
+        .routes(routes!(me::acknowledge_my_violation))
+        .routes(routes!(me::file_my_objection))
+        .routes(routes!(me::withdraw_my_objection))
+        .routes(routes!(me::get_my_violation_timeline))
         .routes(routes!(reports::list_reports))
         .routes(routes!(reports::get_headcount_report))
         .routes(routes!(reports::export_headcount_report))
@@ -306,6 +370,38 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(reports::export_loans_report))
         .routes(routes!(reports::get_discipline_report))
         .routes(routes!(reports::export_discipline_report))
+        .routes(routes!(tasks::list_tasks, tasks::create_task))
+        .routes(routes!(tasks::get_task_summary))
+        .routes(routes!(tasks::list_task_assignees))
+        .routes(routes!(tasks::get_task_report))
+        .routes(routes!(tasks::bulk_update_tasks))
+        .routes(routes!(tasks::get_task, tasks::update_task))
+        .routes(routes!(tasks::take_task))
+        .routes(routes!(tasks::start_task))
+        .routes(routes!(tasks::wait_task))
+        .routes(routes!(tasks::complete_task))
+        .routes(routes!(tasks::reopen_task))
+        .routes(routes!(tasks::cancel_task))
+        .routes(routes!(tasks::close_task_unproven))
+        .routes(routes!(tasks::remind_task))
+        .routes(routes!(tasks::reassign_task))
+        .routes(routes!(tasks::replace_task_checklist))
+        .routes(routes!(tasks::tick_task_checklist_item))
+        .routes(routes!(tasks::list_task_comments, tasks::add_task_comment))
+        .routes(routes!(
+            tasks::edit_task_comment,
+            tasks::delete_task_comment
+        ))
+        .routes(routes!(tasks::list_task_events))
+        .routes(routes!(tasks::stop_task_series))
+        .routes(routes!(
+            tasks::list_task_templates,
+            tasks::create_task_template
+        ))
+        .routes(routes!(tasks::update_task_template))
+        .routes(routes!(tasks::archive_task_template))
+        .routes(routes!(tasks::list_task_rules, tasks::create_task_rule))
+        .routes(routes!(tasks::update_task_rule))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the
@@ -387,6 +483,9 @@ pub fn finish_full(
         keyring,
     };
     router
+        // Innermost (T-0156): every handler runs with its own, empty grant cache that ends with
+        // the request (access::request_cache: never shared between requests, users or tenants).
+        .route_layer(axum::middleware::from_fn(request_grant_cache))
         // Inner: runs after the documented-route guard, with the matched route known.
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -399,6 +498,14 @@ pub fn finish_full(
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)
         .with_state(state)
+}
+
+/// Runs the request with a fresh per-request grant cache ([`access::request_cache`]).
+async fn request_grant_cache(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    access::request_cache::scope(next.run(request)).await
 }
 
 /// The (method, path template) pairs listed in the OpenAPI document.

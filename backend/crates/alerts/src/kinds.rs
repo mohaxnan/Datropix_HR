@@ -39,10 +39,40 @@ pub enum NotificationKind {
     CustodyUnacknowledged,
     /// An approval request waits too long (daily scan).
     ApprovalPendingLong,
+    /// A violation was recorded about you: submit your statement by `due_date` (T-0142).
+    ViolationRecorded,
+    /// An employee objected to a penalty: answer by `due_date` (T-0142).
+    ObjectionSubmitted,
+    /// Your objection was decided (`decision` = ACCEPTED / AMENDED / REJECTED, T-0142).
+    ObjectionDecided,
+    /// An objection passed its answer deadline `due_date` unanswered (daily scan, T-0142).
+    ObjectionUnanswered,
+    /// Your schedule changed: a roster was published (T-0144; `due_date` = the first changed date).
+    SchedulePublished,
+    /// A task was assigned to you (or to a pool of a role you hold; T-0148).
+    TaskAssigned,
+    /// A task of yours is due soon.
+    TaskDueSoon,
+    /// A task of yours is due today.
+    TaskDueToday,
+    /// A task of yours is overdue (`pending_days` = days overdue).
+    TaskOverdue,
+    /// A task you follow is overdue past the escalation threshold.
+    TaskEscalated,
+    /// Someone reminded you of a task.
+    TaskReminder,
+    /// You were mentioned in a task comment (never the text).
+    TaskMention,
+    /// A task you assigned is done.
+    TaskDone,
+    /// A task of yours was given to someone else.
+    TaskReassigned,
+    /// A task of yours was cancelled.
+    TaskCancelled,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 13] = [
+    pub const ALL: [NotificationKind; 28] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -56,6 +86,21 @@ impl NotificationKind {
         NotificationKind::ProbationEnding,
         NotificationKind::CustodyUnacknowledged,
         NotificationKind::ApprovalPendingLong,
+        NotificationKind::ViolationRecorded,
+        NotificationKind::ObjectionSubmitted,
+        NotificationKind::ObjectionDecided,
+        NotificationKind::ObjectionUnanswered,
+        NotificationKind::SchedulePublished,
+        NotificationKind::TaskAssigned,
+        NotificationKind::TaskDueSoon,
+        NotificationKind::TaskDueToday,
+        NotificationKind::TaskOverdue,
+        NotificationKind::TaskEscalated,
+        NotificationKind::TaskReminder,
+        NotificationKind::TaskMention,
+        NotificationKind::TaskDone,
+        NotificationKind::TaskReassigned,
+        NotificationKind::TaskCancelled,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -73,6 +118,21 @@ impl NotificationKind {
             NotificationKind::ProbationEnding => "PROBATION_ENDING",
             NotificationKind::CustodyUnacknowledged => "CUSTODY_UNACKNOWLEDGED",
             NotificationKind::ApprovalPendingLong => "APPROVAL_PENDING_LONG",
+            NotificationKind::ViolationRecorded => "VIOLATION_RECORDED",
+            NotificationKind::ObjectionSubmitted => "OBJECTION_SUBMITTED",
+            NotificationKind::ObjectionDecided => "OBJECTION_DECIDED",
+            NotificationKind::ObjectionUnanswered => "OBJECTION_UNANSWERED",
+            NotificationKind::SchedulePublished => "SCHEDULE_PUBLISHED",
+            NotificationKind::TaskAssigned => "TASK_ASSIGNED",
+            NotificationKind::TaskDueSoon => "TASK_DUE_SOON",
+            NotificationKind::TaskDueToday => "TASK_DUE_TODAY",
+            NotificationKind::TaskOverdue => "TASK_OVERDUE",
+            NotificationKind::TaskEscalated => "TASK_ESCALATED",
+            NotificationKind::TaskReminder => "TASK_REMINDER",
+            NotificationKind::TaskMention => "TASK_MENTION",
+            NotificationKind::TaskDone => "TASK_DONE",
+            NotificationKind::TaskReassigned => "TASK_REASSIGNED",
+            NotificationKind::TaskCancelled => "TASK_CANCELLED",
         }
     }
 
@@ -95,10 +155,14 @@ pub enum EntityType {
     Employee,
     IdentityDocument,
     Contract,
+    /// A roster publish batch (T-0144).
+    Schedule,
+    /// A task (T-0148).
+    Task,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 8] = [
+    pub const ALL: [EntityType; 10] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -107,6 +171,8 @@ impl EntityType {
         EntityType::Employee,
         EntityType::IdentityDocument,
         EntityType::Contract,
+        EntityType::Schedule,
+        EntityType::Task,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -119,6 +185,8 @@ impl EntityType {
             EntityType::Employee => "EMPLOYEE",
             EntityType::IdentityDocument => "IDENTITY_DOCUMENT",
             EntityType::Contract => "CONTRACT",
+            EntityType::Schedule => "SCHEDULE",
+            EntityType::Task => "TASK",
         }
     }
 
@@ -134,7 +202,8 @@ pub struct NotificationParams {
     /// APPROVAL_WAITING / REQUEST_* / APPROVAL_PENDING_LONG: the request type code.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub request_type_code: Option<String>,
-    /// VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED.
+    /// VIOLATION_DECIDED: APPROVED (the penalty stands) or REJECTED; OBJECTION_DECIDED: ACCEPTED /
+    /// AMENDED / REJECTED.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decision: Option<String>,
     /// DOCUMENT_EXPIRING: the document type code (`IQAMA`, `PASSPORT`, …).
@@ -143,7 +212,8 @@ pub struct NotificationParams {
     /// LETTER_READY: the letter type code.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub letter_type: Option<String>,
-    /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over.
+    /// Expiry / contract end / probation end date; CUSTODY_*: the date the asset was handed over;
+    /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).
@@ -155,9 +225,13 @@ pub struct NotificationParams {
     /// PAYSLIP_AVAILABLE: the payroll run of the payslip.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
-    /// APPROVAL_PENDING_LONG / CUSTODY_UNACKNOWLEDGED: the days-waiting threshold reached.
+    /// APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
+    /// days since the handover when the notification was written (T-0140).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub pending_days: Option<i32>,
+    /// TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_number: Option<String>,
 }
 
 impl NotificationParams {
@@ -199,19 +273,31 @@ impl NotificationParams {
             }
         }
         if self
+            .task_number
+            .as_deref()
+            .is_some_and(|number| !is_task_number(number))
+        {
+            return Err("task_number");
+        }
+        if self
             .period
             .as_deref()
             .is_some_and(|period| !is_period(period))
         {
             return Err("period");
         }
-        for (field, days) in [
-            ("threshold_days", self.threshold_days),
-            ("pending_days", self.pending_days),
-        ] {
-            if days.is_some_and(|days| !(0..=366).contains(&days)) {
-                return Err(field);
-            }
+        if self
+            .threshold_days
+            .is_some_and(|days| !(0..=366).contains(&days))
+        {
+            return Err("threshold_days");
+        }
+        // T-0140: CUSTODY_UNACKNOWLEDGED carries the real days since the handover (may exceed a year).
+        if self
+            .pending_days
+            .is_some_and(|days| !(0..=36_600).contains(&days))
+        {
+            return Err("pending_days");
         }
         Ok(())
     }
@@ -229,6 +315,18 @@ pub fn is_code(value: &str) -> bool {
 /// IBAN, an identity number or a phone number never passes.
 pub fn is_enum_code(value: &str) -> bool {
     is_code(value) && value.bytes().filter(u8::is_ascii_digit).count() <= 4
+}
+
+/// `TSK-YYYY-NNNNNN` (T-0148).
+fn is_task_number(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 15
+        && value.starts_with("TSK-")
+        && bytes[8] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, b)| index < 4 || index == 8 || b.is_ascii_digit())
 }
 
 /// `YYYY-MM` with a month 01–12.

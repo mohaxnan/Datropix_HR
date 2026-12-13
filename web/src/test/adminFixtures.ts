@@ -42,7 +42,18 @@ export function setting(
   value: unknown,
   default_value: unknown = value,
 ): Schemas['SettingView'] {
-  return { key, group, value_type, value, default_value, is_default: JSON.stringify(value) === JSON.stringify(default_value) };
+  return {
+    key,
+    group,
+    value_type,
+    value,
+    default_value,
+    is_default: JSON.stringify(value) === JSON.stringify(default_value),
+    // T-0146 meta (contract 5cac5adf): an admin fixture may change every key; never changed yet.
+    can_change: true,
+    changed_at: null,
+    changed_by: null,
+  };
 }
 
 /** Every key of contract `updateCompanySettings` with its documented default. */
@@ -60,6 +71,20 @@ export function allSettings(): Schemas['SettingView'][] {
     setting('security.session_absolute_minutes', 'SECURITY', 'INTEGER', 720),
     setting('security.mfa_policy', 'SECURITY', 'STRING', 'ADMINS'),
     setting('security.password_min_length', 'SECURITY', 'INTEGER', 12),
+    // The other groups (backend tenancy SETTINGS, T-0146): every key the server can return.
+    setting('leave.annual_carry_over_max_days', 'LEAVE', 'INTEGER', 30),
+    setting('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
+    setting('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'NONE'),
+    setting('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),
+    setting('alerts.lead_days', 'ALERTS', 'INTEGER_LIST', [60, 30, 7]),
+    setting('alerts.custody_ack_days', 'ALERTS', 'INTEGER', 3),
+    setting('alerts.approval_pending_days', 'ALERTS', 'INTEGER', 3),
+    setting('alerts.disabled_kinds', 'ALERTS', 'STRING_LIST', []),
+    setting('discipline.statement_window_days', 'DISCIPLINE', 'INTEGER', 5),
+    // T-0144 keys (T-0158: notify moved to ATTENDANCE).
+    setting('work.ramadan_ranges', 'WORK_DAYS', 'STRING_LIST', []),
+    setting('time.notify_on_publish', 'ATTENDANCE', 'BOOLEAN', true),
+    setting('setup.checklist_hidden', 'SETUP', 'BOOLEAN', false),
   ];
 }
 
@@ -85,6 +110,8 @@ export function auditEvent(overrides: Partial<Schemas['AuditEventView']> = {}): 
     has_encrypted_values: false,
     request_id: '44444444-4444-4444-8444-444444444444',
     ip: null,
+    actor_employee: null,
+    subject_employee: null,
     ...overrides,
   };
 }

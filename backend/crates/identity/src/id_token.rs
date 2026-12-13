@@ -22,8 +22,10 @@ use crate::keycloak::{Keycloak, KeycloakError, KeycloakIdToken};
 /// Clock skew allowed on `exp` / `iat` / `nbf` / `auth_time` (D2.3: at most 5 min).
 pub const MAX_SKEW: TimeDelta = TimeDelta::minutes(5);
 
-/// The realm's levels of authentication (`acr.loa.map` = `{"loa1":1,"loa2":2}`, realm baseline
-/// T-0104; KC-2 asserts the strings). LoA 1 = password, LoA 2 = password + OTP.
+/// What a login reached (realm `acr.loa.map` = `{"loa1":1,"loa2":2,"loa2-required":3}`, realm
+/// baseline T-0104 + T-0139; KC-2 asserts the strings). `loa1` = password only; `loa2` = the
+/// user's own second factor ran in this authentication; `loa2-required` = second factor
+/// mandatory (Keycloak enrols a user who has none). Both `loa2` values are MFA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Loa {
     Password,
@@ -31,17 +33,24 @@ pub enum Loa {
 }
 
 impl Loa {
-    pub fn acr_value(self) -> &'static str {
+    /// The `acr_values` a round trip asks for when the company needs `self` (T-0139).
+    ///
+    /// A company without MFA still asks for `loa2`: Keycloak reaches it only when the user's own
+    /// OTP / recovery code ran in this authentication and never enrols for it, so a password-only
+    /// user comes back with `loa1` and a user with OTP is asked once and comes back with `loa2`
+    /// (no second round trip). A company with MFA asks for `loa2-required`, the only level at
+    /// which Keycloak makes a user without OTP enrol.
+    pub fn requested_acr(self) -> &'static str {
         match self {
-            Loa::Password => "loa1",
-            Loa::PasswordAndOtp => "loa2",
+            Loa::Password => "loa2",
+            Loa::PasswordAndOtp => "loa2-required",
         }
     }
 
     fn parse(acr: &str) -> Option<Self> {
         match acr {
             "loa1" => Some(Loa::Password),
-            "loa2" => Some(Loa::PasswordAndOtp),
+            "loa2" | "loa2-required" => Some(Loa::PasswordAndOtp),
             _ => None,
         }
     }
@@ -434,7 +443,18 @@ mod tests {
             TokenError::AuthTime
         );
         assert_eq!(check(&without("acr")).unwrap_err(), TokenError::Acr);
-        for acr in ["0", "1", "2", "loa3", "LOA2", "gold"] {
+        for acr in [
+            "0",
+            "1",
+            "2",
+            "3",
+            "loa3",
+            "LOA2",
+            "gold",
+            "loa2-REQUIRED",
+            "loa2 loa2-required",
+            "loa1-required",
+        ] {
             assert_eq!(
                 check(&with("acr", json!(acr))).unwrap_err(),
                 TokenError::Acr,
@@ -445,6 +465,14 @@ mod tests {
             check(&with("acr", json!("loa1"))).unwrap().acr,
             Loa::Password
         );
+        // T-0139: both second-factor levels of the realm are MFA.
+        for acr in ["loa2", "loa2-required"] {
+            assert_eq!(
+                check(&with("acr", json!(acr))).unwrap().acr,
+                Loa::PasswordAndOtp,
+                "{acr}"
+            );
+        }
         assert_eq!(check(&without("sid")).unwrap_err(), TokenError::Subject);
         assert_eq!(
             check(&with("sub", json!(""))).unwrap_err(),
@@ -454,6 +482,17 @@ mod tests {
             check(&with("sid", json!("x".repeat(256)))).unwrap_err(),
             TokenError::Subject
         );
+    }
+
+    #[test]
+    fn requested_acr_never_asks_loa1_alone() {
+        // T-0139: a login always asks at least for `loa2`, so a user with OTP reaches it in the
+        // same authentication that asked the code; only an MFA company asks the enrolling level.
+        assert_eq!(Loa::Password.requested_acr(), "loa2");
+        assert_eq!(Loa::PasswordAndOtp.requested_acr(), "loa2-required");
+        for loa in [Loa::Password, Loa::PasswordAndOtp] {
+            assert!(Loa::parse(loa.requested_acr()).is_some_and(Loa::is_mfa));
+        }
     }
 
     #[test]

@@ -1,0 +1,360 @@
+import type { Schemas } from '@datropix/api-client';
+import { TIME_PATHS } from '@/modules/time/paths';
+import type { SettingGroup } from './settingsModel';
+
+/** A hub card (contract `SettingsSection`, spec 08 §2.1). */
+export type SettingsSection = Schemas['SettingsSection'];
+export type HubSection = Schemas['HubSection'];
+export type SetupStepStatus = Schemas['SetupStepStatus'];
+
+export type Cluster = 'company' | 'time' | 'pay' | 'processes' | 'security';
+export const CLUSTER_ORDER: readonly Cluster[] = ['company', 'time', 'pay', 'processes', 'security'];
+
+/** A managed list or editor that lives inside a section ("أنواع الإجازات ›"). Searchable on its own. */
+export interface SectionLink {
+  /** i18n id under `hub.link.*` (label) and `hub.syn.*` (search words). */
+  readonly id: string;
+  readonly href: string;
+}
+
+export interface SectionDef {
+  readonly section: SettingsSection;
+  /** URL slug under `/admin/settings/<slug>` (an alias that opens `href`). */
+  readonly slug: string;
+  readonly cluster: Cluster;
+  /** Where the card opens. Key sections open their own page under `/admin/settings/`. */
+  readonly href: string;
+  /** Key groups shown on the key page (empty: the card opens a list page elsewhere). */
+  readonly groups: readonly SettingGroup[];
+  /** The permission that changes this section (shown as "controlled by", spec 08 §2.2). */
+  readonly changeCode: string | null;
+  /** The permissions that open it (menu entry of the hub, routePermissions). */
+  readonly readCodes: readonly string[];
+  readonly links: readonly SectionLink[];
+}
+
+const S = '/admin/settings';
+
+/**
+ * Every section the hub can show, in display order (spec 08 §2.1). The server says WHICH of them the
+ * caller may open (`GET /v1/settings/hub`); a section whose page is not built is left out here (D1).
+ * `USERS` has no list page yet (only `/admin/users/<id>/access`) → not shown (card T-0146w).
+ */
+export const SECTIONS: readonly SectionDef[] = [
+  {
+    section: 'COMPANY',
+    slug: 'company',
+    cluster: 'company',
+    href: '/admin/company',
+    groups: [],
+    changeCode: 'platform.company.update',
+    readCodes: ['platform.company.read'],
+    links: [{ id: 'legal_entities', href: '/admin/company' }],
+  },
+  {
+    section: 'ORG',
+    slug: 'org',
+    cluster: 'company',
+    href: '/people/org',
+    groups: [],
+    changeCode: 'people.employee.write',
+    readCodes: ['people.employee.read'],
+    links: [],
+  },
+  {
+    section: 'POSITIONS',
+    slug: 'positions',
+    cluster: 'company',
+    href: '/people/positions',
+    groups: [],
+    changeCode: 'people.employee.write',
+    readCodes: ['people.employee.read'],
+    links: [],
+  },
+  {
+    section: 'GENERAL',
+    slug: 'general',
+    cluster: 'time',
+    href: `${S}/general`,
+    groups: ['GENERAL', 'DATES'],
+    changeCode: 'platform.settings.update',
+    readCodes: ['platform.settings.read', 'platform.settings.update'],
+    links: [],
+  },
+  {
+    section: 'CALENDAR',
+    slug: 'calendar',
+    cluster: 'time',
+    href: `${S}/calendar`,
+    groups: ['WORK_DAYS'],
+    changeCode: 'platform.settings.update',
+    readCodes: ['platform.settings.read', 'platform.settings.update'],
+    links: [{ id: 'holidays', href: '/admin/leave?tab=holidays' }],
+  },
+  {
+    section: 'PATTERNS',
+    slug: 'patterns',
+    cluster: 'time',
+    href: '/admin/time',
+    groups: [],
+    changeCode: 'time.shift.manage',
+    readCodes: ['time.attendance.read', 'time.shift.manage'],
+    links: [{ id: 'shift_assignments', href: '/admin/time' }],
+  },
+  {
+    section: 'ATTENDANCE',
+    slug: 'attendance',
+    cluster: 'time',
+    href: `${S}/attendance`,
+    groups: ['ATTENDANCE'],
+    changeCode: 'time.shift.manage',
+    readCodes: ['platform.settings.read', 'time.shift.manage'],
+    // Special cases (punch exempt, Ramadan reduced hours) live with the attendance rules (spec 08 §2.3).
+    links: [
+      { id: 'special_cases', href: TIME_PATHS.specialCases },
+      { id: 'shifts', href: '/admin/time' },
+    ],
+  },
+  {
+    section: 'LEAVE',
+    slug: 'leave',
+    cluster: 'time',
+    href: `${S}/leave`,
+    groups: ['LEAVE'],
+    changeCode: 'leave.type.manage',
+    readCodes: ['platform.settings.read', 'leave.type.manage', 'leave.request.read'],
+    links: [
+      { id: 'leave_types', href: '/admin/leave' },
+      { id: 'holidays', href: '/admin/leave?tab=holidays' },
+    ],
+  },
+  {
+    section: 'PAYROLL',
+    slug: 'payroll',
+    cluster: 'pay',
+    href: `${S}/payroll`,
+    groups: ['PAYROLL'],
+    changeCode: 'payroll.component.manage',
+    readCodes: ['platform.settings.read', 'payroll.component.manage', 'payroll.run.read'],
+    links: [
+      { id: 'gosi_rates', href: `${S}/pay-components` },
+      { id: 'eos_rules', href: `${S}/eos` },
+    ],
+  },
+  {
+    section: 'PAY_COMPONENTS',
+    slug: 'pay-components',
+    cluster: 'pay',
+    href: `${S}/pay-components`,
+    groups: [],
+    changeCode: 'payroll.component.manage',
+    readCodes: ['payroll.run.read', 'payroll.component.manage'],
+    links: [{ id: 'gosi_rates', href: `${S}/pay-components` }],
+  },
+  {
+    section: 'EOS',
+    slug: 'eos',
+    cluster: 'pay',
+    href: `${S}/eos`,
+    groups: [],
+    changeCode: 'eos.rule.manage',
+    readCodes: ['eos.settlement.read', 'eos.rule.manage'],
+    links: [{ id: 'eos_rules', href: `${S}/eos` }],
+  },
+  {
+    section: 'REQUEST_TYPES',
+    slug: 'request-types',
+    cluster: 'processes',
+    href: '/admin/request-types',
+    groups: [],
+    changeCode: 'approvals.type.manage',
+    readCodes: ['approvals.type.read', 'approvals.type.manage'],
+    links: [{ id: 'approval_chains', href: '/admin/request-types' }],
+  },
+  {
+    section: 'DISCIPLINE',
+    slug: 'discipline',
+    cluster: 'processes',
+    href: `${S}/discipline`,
+    groups: ['DISCIPLINE'],
+    changeCode: 'discipline.rule.manage',
+    readCodes: ['platform.settings.read', 'discipline.rule.manage', 'discipline.violation.read'],
+    links: [{ id: 'violation_types', href: '/discipline/table' }],
+  },
+  {
+    section: 'LETTERS',
+    slug: 'letters',
+    cluster: 'processes',
+    href: '/admin/letter-templates',
+    groups: [],
+    changeCode: 'letters.template.manage',
+    readCodes: ['letters.template.read', 'letters.template.manage'],
+    links: [],
+  },
+  {
+    section: 'CUSTODY',
+    slug: 'custody',
+    cluster: 'processes',
+    href: '/custody/assets',
+    groups: [],
+    changeCode: 'custody.asset.manage',
+    readCodes: ['custody.asset.read', 'custody.asset.manage'],
+    links: [],
+  },
+  {
+    section: 'ROLES',
+    slug: 'roles',
+    cluster: 'security',
+    href: '/admin/roles',
+    groups: [],
+    changeCode: 'platform.role.manage',
+    readCodes: ['platform.role.read', 'platform.role.manage'],
+    links: [
+      { id: 'role_lookup', href: '/admin/roles/lookup' },
+      { id: 'role_compare', href: '/admin/roles/compare' },
+    ],
+  },
+  {
+    section: 'SECURITY',
+    slug: 'security',
+    cluster: 'security',
+    href: `${S}/security`,
+    groups: ['SECURITY'],
+    changeCode: 'platform.settings.update',
+    readCodes: ['platform.settings.read', 'platform.settings.update'],
+    links: [],
+  },
+  {
+    section: 'ALERTS',
+    slug: 'alerts',
+    cluster: 'security',
+    href: `${S}/alerts`,
+    groups: ['ALERTS', 'TODAY'],
+    changeCode: 'platform.settings.update',
+    readCodes: ['platform.settings.read', 'platform.settings.update'],
+    links: [{ id: 'alert_schedule', href: '/admin/alerts' }],
+  },
+  {
+    section: 'AUDIT',
+    slug: 'audit',
+    cluster: 'security',
+    href: '/admin/audit',
+    groups: [],
+    changeCode: null,
+    readCodes: ['platform.audit.read'],
+    links: [],
+  },
+];
+
+/**
+ * The sections people open most (spec 08 §1 "3 popular sections" for a search without result), most
+ * popular first. A fixed product choice — there is no usage tracking.
+ */
+export const POPULAR_SECTIONS: readonly SettingsSection[] = [
+  'CALENDAR',
+  'ATTENDANCE',
+  'LEAVE',
+  'PAYROLL',
+  'ROLES',
+  'SECURITY',
+  'GENERAL',
+];
+
+/** Up to `count` of the caller's visible sections, popular ones first, then the rest in display order. */
+export function popularSections(visible: readonly SectionDef[], count: number): SectionDef[] {
+  const rank = (def: SectionDef) => {
+    const index = POPULAR_SECTIONS.indexOf(def.section);
+    return index === -1 ? POPULAR_SECTIONS.length : index;
+  };
+  return [...visible].sort((a, b) => rank(a) - rank(b)).slice(0, count);
+}
+
+const BY_SECTION = new Map(SECTIONS.map((def) => [def.section, def]));
+const BY_SLUG = new Map(SECTIONS.map((def) => [def.slug, def]));
+
+export function sectionDef(section: SettingsSection): SectionDef | undefined {
+  return BY_SECTION.get(section);
+}
+
+export function sectionBySlug(slug: string): SectionDef | undefined {
+  return BY_SLUG.get(slug);
+}
+
+/** The section whose key page shows `group` (ATTENDANCE keys live in «قواعد الحضور», spec 08 §2.3). */
+export function sectionOfGroup(group: SettingGroup): SectionDef | undefined {
+  return SECTIONS.find((def) => def.groups.includes(group));
+}
+
+/** True when the card opens a key page of this module (not a list page elsewhere). */
+export function isKeySection(def: SectionDef): boolean {
+  return def.groups.length > 0;
+}
+
+/** Pages of this module that are not key pages (read-only views of versioned rules). */
+export const VIEW_SLUGS = ['pay-components', 'eos'] as const;
+
+/**
+ * The side-nav entry «الإعدادات» is listed for holders of an ADMIN code: a section's change code, or a
+ * platform read. Plain module reads (`approvals.type.read`, `leave.request.read`…) are held by managers and
+ * employees with a team scope, and the server shows no section for those — they would land on "denied".
+ * A deep link still works for anyone; the server decides (`GET /v1/settings/hub`).
+ */
+export const HUB_MENU_CODES: readonly string[] = [
+  ...new Set([
+    ...SECTIONS.flatMap((def) => (def.changeCode ? [def.changeCode] : [])),
+    ...SECTIONS.flatMap((def) => def.readCodes.filter((code) => code.startsWith('platform.'))),
+  ]),
+];
+
+/** i18n key part of a permission code (i18next keys cannot contain dots). */
+export function permissionKey(code: string): string {
+  return code.replaceAll('.', '_');
+}
+
+/** Static "affects" map (spec 08 §6.3): setting key → i18n id under `hub.affects.*`. */
+export const AFFECTS: Readonly<Record<string, string>> = {
+  'work.weekend_days': 'weekend_days',
+  'work.week_start': 'week_start',
+  'work.weekly_hours': 'weekly_hours',
+  'payroll.late_deduction': 'late',
+  'payroll.late_allowance_minutes': 'late',
+  'time.notify_on_publish': 'roster_notify',
+  'work.ramadan_ranges': 'ramadan',
+  'leave.annual_carry_over_max_days': 'carry_over',
+  'security.session_idle_minutes': 'session',
+  'security.session_absolute_minutes': 'session',
+  'security.mfa_policy': 'mfa',
+  'security.password_min_length': 'password',
+  'alerts.lead_days': 'alerts',
+  'alerts.custody_ack_days': 'alerts',
+  'alerts.approval_pending_days': 'alerts',
+  'alerts.disabled_kinds': 'alerts',
+  'today.show_birthdays': 'today',
+  'discipline.statement_window_days': 'statement_window',
+  'general.timezone': 'timezone',
+  'display.calendar': 'display',
+  'display.digits': 'display',
+};
+
+/** Recently opened sections (spec 08 §1): this browser only, a convenience — never required. */
+const RECENT_KEY = 'datropix.settings.recent';
+const RECENT_MAX = 5;
+
+export function readRecent(): SettingsSection[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is SettingsSection => BY_SECTION.has(item)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberRecent(section: SettingsSection): void {
+  try {
+    const next = [section, ...readRecent().filter((item) => item !== section)].slice(0, RECENT_MAX);
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    // Private mode / blocked storage: the list simply stays empty.
+  }
+}

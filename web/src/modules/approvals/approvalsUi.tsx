@@ -18,7 +18,7 @@ import type { ApiFailure } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
 import { useOptionalSession } from '@/modules/auth/session';
 import { shortRef } from './approvalsForms';
-import type { RequestStatus, RoleView, StepSpec } from './approvalsTypes';
+import type { EmployeeRef, RequestStatus, RoleView, StepSpec } from './approvalsTypes';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 export const thClasses = 'px-4 py-3 text-start font-medium';
@@ -30,16 +30,25 @@ export function useMyMembershipId(): string | null {
   return session?.state.status === 'signed-in' ? session.state.session.membership_id : null;
 }
 
+/** "Name · EMP-0001" in the active language (T-0141, UAT L5). */
+export function usePersonLabel() {
+  const pick = usePick();
+  return (person: EmployeeRef): string => `${pick(person.full_name_ar, person.full_name_en)} · ${person.employee_code}`;
+}
+
 /**
- * How a membership is shown. The approvals API carries membership ids only (names come with the
- * identity directory, T-0096) → "You" for the signed-in user, else a short reference.
+ * How a membership is shown: "You" for the signed-in user; else the person's name and employee number
+ * when the API sent his employee record (T-0140/T-0141, UAT L5); a short reference only as the fallback
+ * (no employee record, e.g. an external approver).
  */
 export function useMemberLabel() {
   const { t } = useApprovalsTranslation();
   const me = useMyMembershipId();
-  return (id: string | null | undefined): string => {
-    if (!id) return t('common.system');
+  const person = usePersonLabel();
+  return (id: string | null | undefined, employee?: EmployeeRef | null): string => {
+    if (!id) return employee ? person(employee) : t('common.system');
     if (me && id === me) return t('common.you');
+    if (employee) return person(employee);
     return t('common.member', { ref: shortRef(id) });
   };
 }

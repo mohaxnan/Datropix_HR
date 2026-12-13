@@ -90,7 +90,9 @@
     "description": "Locking is final and can't be undone.",
     "point1": "No number or payslip in this run can be changed any more.",
     "point2": "Any later correction goes into next month's run.",
-    "confirm": "Yes, lock the run"
+    "confirm": "Yes, lock the run",
+    "penaltiesChanged": "Not locked: an objection to a penalty changed after this run was calculated, so the run went back to Calculated. Employees affected: {{employees}}. Recalculate the run, send it for approval again, then lock it.",
+    "recalculateNow": "Recalculate now"
   },
   "totals": {
     "label": "Run totals",

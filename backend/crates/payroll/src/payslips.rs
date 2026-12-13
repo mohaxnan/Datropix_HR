@@ -58,7 +58,8 @@ pub struct CarriedLine {
     /// Halalas, > 0.
     pub amount: i64,
     /// Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
-    /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due).
+    /// ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
+    /// OBJECTION_PENDING: a penalty held back while the employee's objection is open (T-0142).
     pub reason: CarryReason,
 }
 
@@ -76,6 +77,11 @@ pub enum CarryReason {
     Art70MonthlyPenaltyCap,
     #[serde(rename = "ART_93_HALF_WAGE_CAP", alias = "ART_92_HALF_WAGE_CAP")]
     Art93HalfWageCap,
+    /// Not a cap: the employee's objection to the penalty is still open (T-0142).
+    ObjectionPending,
+    /// Not a cap: a refund owed to an employee without a contract in this run; it stays owed and
+    /// the next run that covers him pays it (T-0140).
+    NoContract,
 }
 
 /// One employee's payslip in a run.
@@ -451,7 +457,16 @@ async fn finish_pdf(
     run: &PayrollRun,
     language: PayslipLanguage,
 ) -> Result<PayslipPdf, AppError> {
-    let rendered = payslip_pdf::render(&mut tx, payslip, run, language, module.today()).await?;
+    // T-0156: read everything, close the read transaction, render without holding a connection,
+    // then audit in a short second transaction. As before, the download is audited only when the
+    // PDF was produced (a failed render writes no audit row).
+    let prepared = payslip_pdf::prepare(&mut tx, payslip, run, language, module.today()).await?;
+    tx.commit().await?;
+    let rendered = prepared.render().await?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),

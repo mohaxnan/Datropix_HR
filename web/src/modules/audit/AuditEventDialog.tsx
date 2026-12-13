@@ -15,9 +15,21 @@ export function actionLabel(t: Translate, action: string): string {
   return t(`audit.action.${i18nKeyOf(action)}`, { defaultValue: action });
 }
 
-export function actorLabel(t: Translate, event: Pick<AuditEvent, 'actor_kind' | 'actor_user_id'>) {
+export function actorLabel(
+  t: Translate,
+  event: Pick<AuditEvent, 'actor_kind' | 'actor_user_id'> & Partial<Pick<AuditEvent, 'actor_employee'>>,
+  pick?: (ar: string, en: string) => string,
+) {
   if (event.actor_kind !== 'USER') return t(`audit.actor.${event.actor_kind}`);
-  // Names come with the Users screens (T-0096 part B); until then the user's ID, shortened.
+  // T-0140: the actor's employee record (name + number) when the server sends it; else the user's ID, shortened.
+  const employee = event.actor_employee;
+  if (employee && pick) {
+    return (
+      <span>
+        {pick(employee.full_name_ar, employee.full_name_en)} · <bdi dir="ltr">{employee.employee_code}</bdi>
+      </span>
+    );
+  }
   return (
     <span>
       {t('audit.actor.USER')}{' '}

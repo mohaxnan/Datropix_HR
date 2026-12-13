@@ -11,7 +11,7 @@ import { shortRef } from './approvalsForms';
 import { InboxPage } from './InboxPage';
 import { MyRequestsPage } from './MyRequestsPage';
 import { RequestDetailPage } from './RequestDetailPage';
-import { RequestTypeChainsPage } from './RequestTypeChainsPage';
+import { RequestTypeDesigner } from './designer/RequestTypeDesigner';
 import { RequestTypesPage } from './RequestTypesPage';
 
 const SESSION = http.get('*/v1/auth/session', () =>
@@ -50,8 +50,8 @@ beforeEach(() => {
 });
 
 describe('My requests', () => {
-  it('lists my requests by status and submits a new one with details', async () => {
-    const { client, db } = mockApi();
+  it('lists my requests by status and opens the request picker', async () => {
+    const { client } = mockApi();
     const { user } = renderScreen(withSession(<MyRequestsPage />), { client, locale: 'en' });
     expect(await screen.findByRole('heading', { level: 1, name: 'My requests' })).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'My requests' });
@@ -64,35 +64,9 @@ describe('My requests', () => {
     expect(await screen.findByText('No closed requests yet.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open' }));
 
+    // T-0147: a new request starts from the picker (`/requests/new`), not a dialog.
     await user.click(screen.getByRole('button', { name: 'New request' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New request' });
-    await user.click(within(dialog).getByRole('button', { name: 'Submit request' }));
-    expect(await within(dialog).findByText('Check the marked fields before saving.')).toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).getByLabelText(/^Request type/)).toHaveFocus());
-
-    await user.selectOptions(within(dialog).getByLabelText(/^Request type/), 'leave.annual');
-    await user.click(within(dialog).getByRole('button', { name: 'Add detail' }));
-    await user.type(within(dialog).getByLabelText('Name'), 'days');
-    await user.type(within(dialog).getByLabelText('Value'), '7');
-    await user.click(within(dialog).getByRole('button', { name: 'Submit request' }));
-    expect(await screen.findByText('Your request was submitted.')).toBeInTheDocument();
-    const created = db.requests.at(-1)!;
-    expect(created).toMatchObject({ request_type_code: 'leave.annual', facts: { days: 7 }, requester_membership_id: MOCK_ME });
-    // days > 5 → the two-step "long leave" path.
-    expect(created.steps).toHaveLength(2);
-    const after = screen.getByRole('table', { name: 'My requests' });
-    expect(within(after).getAllByRole('link', { name: 'Annual leave request' })).toHaveLength(2);
-  });
-
-  it('shows the no-path error from the server on the type field', async () => {
-    const { client, db } = mockApi();
-    db.chains = db.chains.filter((chain) => chain.request_type_id !== db.types[1]!.id);
-    const { user } = renderScreen(withSession(<MyRequestsPage />), { client, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'New request' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New request' });
-    await user.selectOptions(within(dialog).getByLabelText(/^Request type/), 'letters.salary');
-    await user.click(within(dialog).getByRole('button', { name: 'Submit request' }));
-    expect(await within(dialog).findByText('No approval path fits this request. Ask your HR admin to add one.')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/requests/new');
   });
 
   it('is in Arabic and shows the empty state', async () => {
@@ -161,7 +135,8 @@ describe('Approvals inbox', () => {
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(2);
     expect(within(rows[0]!).getByText('Past the time limit')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText(`User ${shortRef(MOCK_COLLEAGUE)}`)).toBeInTheDocument();
+    // T-0141 (UAT L5): the requester by name and employee number, not a short reference.
+    expect(within(rows[0]!).getByText('Khalid Ali · EMP-0002')).toBeInTheDocument();
 
     const [late, onTime] = db.requests.filter((r) => r.requester_membership_id === MOCK_COLLEAGUE);
     await user.click(screen.getByRole('button', { name: `Approve request ${shortRef(late!.id)}` }));
@@ -209,7 +184,8 @@ describe('Approvals inbox', () => {
     const to = within(dialog).getByLabelText(/^Delegate to/);
     await waitFor(() => expect(within(to).getAllByRole('option').length).toBeGreaterThan(1));
     // Myself is not offered.
-    expect(within(to).queryByRole('option', { name: new RegExp(shortRef(MOCK_ME)) })).not.toBeInTheDocument();
+    expect(within(to).queryByRole('option', { name: /Sara Ahmed/ })).not.toBeInTheDocument();
+    expect(within(to).getByRole('option', { name: /^Khalid Ali · EMP-0002/ })).toBeInTheDocument();
     await user.selectOptions(to, MOCK_COLLEAGUE);
     // Starts today by default; end before the start is refused, a week later is fine.
     const start = (within(dialog).getByLabelText(/^From/) as HTMLInputElement).value;
@@ -225,7 +201,7 @@ describe('Approvals inbox', () => {
     expect(db.delegations[0]).toMatchObject({ from_membership_id: MOCK_ME, to_membership_id: MOCK_COLLEAGUE, starts_on: start, ends_on: end });
 
     const table = screen.getByRole('table', { name: 'Delegations from or to me' });
-    await user.click(within(table).getByRole('button', { name: `Revoke delegation to User ${shortRef(MOCK_COLLEAGUE)}` }));
+    await user.click(within(table).getByRole('button', { name: 'Revoke delegation to Khalid Ali · EMP-0002' }));
     const confirm = await screen.findByRole('dialog', { name: 'Revoke this delegation?' });
     await user.click(within(confirm).getByRole('button', { name: 'Revoke' }));
     expect(await screen.findByText('The delegation was revoked.')).toBeInTheDocument();
@@ -234,31 +210,23 @@ describe('Approvals inbox', () => {
 });
 
 describe('Admin: request types and approval paths', () => {
-  it('adds a request type and refuses a duplicate code', async () => {
+  it('creates a draft type from the list and refuses a duplicate name', async () => {
     const { client, db } = mockApi();
     const { user } = renderScreen(<RequestTypesPage />, { client, locale: 'en' });
-    await user.click(await screen.findByRole('button', { name: 'Add request type' }));
-    let dialog = await screen.findByRole('dialog', { name: 'Add request type' });
-    await user.type(within(dialog).getByLabelText(/^Code/), 'leave.annual');
-    await user.type(within(dialog).getByLabelText(/^Name \(Arabic\)/), 'طلب');
+    await user.click(await screen.findByRole('button', { name: 'New request type' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New request type' });
+    await user.type(within(dialog).getByLabelText(/^Name \(Arabic\)/), 'طلب عام للموارد البشرية');
     await user.type(within(dialog).getByLabelText(/^Name \(English\)/), 'Request');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await within(dialog).findByText('Another request type already uses this code.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Create and open the designer' }));
+    expect(await within(dialog).findByText('A request type with this name already exists.')).toBeInTheDocument();
 
-    await user.clear(within(dialog).getByLabelText(/^Code/));
-    await user.type(within(dialog).getByLabelText(/^Code/), 'loans.advance');
-    await user.selectOptions(within(dialog).getByLabelText(/^Who submits/), 'BOTH');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Request type added.')).toBeInTheDocument();
-    expect(db.types.at(-1)).toMatchObject({ code: 'loans.advance', submit_mode: 'BOTH', enabled: true, module: null });
-
-    await user.click(screen.getByRole('button', { name: 'Edit Request' }));
-    dialog = await screen.findByRole('dialog', { name: 'Edit Request' });
-    expect(within(dialog).queryByLabelText(/^Code/)).not.toBeInTheDocument();
-    await user.click(within(dialog).getByLabelText('Enabled'));
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Request type saved.')).toBeInTheDocument();
-    expect(db.types.at(-1)!.enabled).toBe(false);
+    await user.clear(within(dialog).getByLabelText(/^Name \(Arabic\)/));
+    await user.type(within(dialog).getByLabelText(/^Name \(Arabic\)/), 'طلب سيارة');
+    await user.click(within(dialog).getByRole('button', { name: 'Create and open the designer' }));
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/admin\/request-types\//));
+    expect(db.types.at(-1)).toMatchObject({ name_ar: 'طلب سيارة', lifecycle: 'DRAFT', module: null });
+    expect(db.types.at(-1)!.code).toMatch(/^c_/);
+    expect(window.location.search).toBe('?tab=form');
   });
 
   it('hides the admin pages from users who cannot manage types', () => {
@@ -270,9 +238,10 @@ describe('Admin: request types and approval paths', () => {
   it('builds an approval path with a condition and ordered steps', async () => {
     const { client, db } = mockApi();
     const typeId = db.types[1]!.id;
-    const { user } = renderScreen(<RequestTypeChainsPage id={typeId} />, { client, locale: 'en' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Approval paths · Salary letter request' })).toBeInTheDocument();
-    const table = screen.getByRole('table', { name: 'Approval paths' });
+    window.history.replaceState(null, '', `/admin/request-types/${typeId}?tab=paths`);
+    const { user } = renderScreen(<RequestTypeDesigner id={typeId} />, { client, locale: 'en' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Salary letter request' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Approval paths' });
     expect(within(table).getByText('No condition (applies to all requests)')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Add approval path' }));
@@ -311,9 +280,35 @@ describe('Admin: request types and approval paths', () => {
     expect(within(table).getByText('Applies when all of: request.amount at least 500000')).toBeInTheDocument();
   });
 
+  it('never offers automatic approval on a money type and offers "no approver: skip" on earlier steps', async () => {
+    const { client, db } = mockApi();
+    // The built-in type becomes the loans type (T-0160: payroll, loans, end of service).
+    Object.assign(db.types[0]!, { code: 'loan', module: 'loans' });
+    const { user } = renderScreen(<RequestTypeDesigner id={db.types[0]!.id} />, { client, locale: 'en' });
+    expect(await screen.findAllByText(/This is a money request/)).not.toHaveLength(0);
+    await user.click(await screen.findByRole('button', { name: 'Edit المسار العام' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit المسار العام' });
+    const options = (select: HTMLElement) => within(select).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
+    // One step = the last: no automatic approval, no skip, and no "no approver: skip".
+    expect(options(within(dialog).getByLabelText('If overdue'))).toEqual(['ESCALATE', 'DELEGATE']);
+    expect(within(dialog).queryByLabelText('If no approver is found')).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
+    const step1 = within(dialog).getByRole('group', { name: 'Step 1' });
+    // An earlier step may skip on timeout but never approve; it may skip when nobody can decide it.
+    expect(options(within(step1).getByLabelText('If overdue'))).toEqual(['ESCALATE', 'AUTO_SKIP', 'DELEGATE']);
+    await user.selectOptions(within(step1).getByLabelText('If no approver is found'), 'SKIP');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const saved = db.chains.find((chain) => chain.name === 'المسار العام')!;
+    expect(saved.steps[0]).toMatchObject({ actor: 'DIRECT_MANAGER', if_no_actor: 'SKIP' });
+    expect(saved.steps[1]).not.toHaveProperty('if_no_actor');
+  });
+
   it('shows the server priority clash on the field', async () => {
     const { client, db } = mockApi();
-    const { user } = renderScreen(<RequestTypeChainsPage id={db.types[0]!.id} />, { client, locale: 'en' });
+    // A built-in type opens on its approval paths (the old link of this page keeps working).
+    const { user } = renderScreen(<RequestTypeDesigner id={db.types[0]!.id} />, { client, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Edit المسار العام' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit المسار العام' });
     await user.clear(within(dialog).getByLabelText(/^Priority/));

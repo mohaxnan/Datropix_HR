@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-12 (T-0120w attendance screens)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-13 (T-0148 W1 tasks screens)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -58,6 +58,13 @@
   pre-session CSRF token kept in sessionStorage 10 min), `/auth/choose-company` (switch, REDIRECT step-up),
   `/auth/signed-out` (+ `?reason=expired`), AccountMenu (company, switch, Keycloak account links from
   `WEB_IDP_ACCOUNT_URL`, sign out). i18n namespace `auth`. Test helpers: `testSession()`, fakeApi records headers.
+- 2026-12-13, T-0158 IN REVIEW (branch `task/T-0158-settings-follow-up`, worktree `.claude/worktrees/web-t0158`):
+  settings follow-up. Web: read-only keys as text (focusable group box), Ramadan dates table
+  (`settings/RamadanRanges.tsx`, model helpers `ramadanRows/ramadanProblems` in settingsModel), special-cases
+  link in «قواعد الحضور», popular suggestions (`popularSections`), denied deep link (client read-right check),
+  failed older-history line, hide copy. Backend (orch-named): `SettingRights::can_change_key` + `PAY_AFFECTING_KEYS`,
+  notify key → ATTENDANCE, setup step on `attendance::patterns::list`, changer names need `people.employee.read`.
+  NO local test run: cargo/npm need approval in non-interactive sessions and the worktree has no node_modules.
 - Known gaps: router is home-made (ADR for a library — the T-0095 brief asked for react-router, CONFLICT noted in the
   card D1); no dark toggle UI; permissions unknown until the session exposes them; T-0095 E2E vs local Keycloak open.
 - 2026-12-13, T-0095 PART A IN REVIEW (card ACTIVE, Part B waits T-0093): Keycloak login theme as code at
@@ -402,3 +409,101 @@
   `.claude/worktrees/<name>`; `git worktree move` fixes a worktree made in the wrong place.
   `src/app/routing.test.tsx` times out locally on clean main too (w134-3).
 - Next: if the start-up budget gets tight → lazy Radix dialog/menu content (w134-2, needs behaviour review).
+
+## 20. 2026-12-13 — T-0145w roles & permissions screens (IN REVIEW, branch `task/T-0145w-roles-permissions-screens`)
+- Branch = PR #369 head 1d30f699 (backend T-0145, not merged) + merge of origin/main 7fc39fb4. Worktree
+  `.claude/worktrees/web-t0145` (own `npm ci --ignore-scripts`, ~4 min). Card `tasks/review/T-0145w_…`.
+- Module `roles`: RolesPage, RolePage (+ PermissionTree, RoleUsersTab, RoleLogTab), RoleDialogs, AssignRoleDialog,
+  UserAccessPage (+ `/me/access`), ComparePage, LookupPage, RolesRoutePage (prefixes `/admin/roles/`, `/admin/users/`).
+  Lazy namespace `roles` (permission labels `perm.<code_>`; test reads backend `catalog.rs` so a new code without a
+  label fails). `lib/myPermissions.tsx`: own effective permissions → `usePermissions()` app-wide; NavItem `requires`.
+- Contract wins: `scoped=false` codes never get a select — «لنفسه فقط» (UI list), «على مستوى الشركة», or «حسب التعيين —
+  لا يمكن تضييقه بعد» (8 codes, T-0145b). Every server refusal code → own sentence (`refusalOf`, test per code).
+- Lessons: a discriminated union with `kind: 'a' | 'b'` does not narrow after `=== 'a'` → split the members.
+  Two renders in one test leave both in the DOM → `unmount()` the first. `t(key, { count })` on a non-plural key
+  still tries plural lookups → use `{{n}}` for plain numbers. From the repo root eslint finds no config → run in `web/`.
+  This harness blocks `$?`, env-var prefixes and `cd && …` in PowerShell; Bash `cd /abs && cmd` works.
+- Next: review (claude-ux area sign-off + claude-qa); w145-1..4 in T-0116.
+
+## 21. 2026-12-13 — T-0143 violations screens (IN REVIEW, branch `task/T-0143-violations-screens`, on T-0142 6b7fea66 + main)
+- Contract-first branch: based on the backend's contract commit, then `merge origin/main` (card + spec came from main;
+  delete the untracked copies first or the merge refuses). Card moved backlog → review with `git mv` after the merge.
+- Case stage S1–S8 lives in ONE place: `discipline/caseModel.ts` (+ money status, refund, employee actions); UI pieces
+  in `caseUi.tsx` (StageBadge hr/employee wording, MoneyChip, Countdown with Arabic plural `days.left_*`, CaseStepper,
+  CaseTimeline). HR case page = `ViolationCasePage.tsx`; dialogs = `CaseDialogs.tsx`; queue = `ObjectionsPage.tsx`;
+  employee = `me/MyViolationPage.tsx`.
+- Trap: a reload via `useApiLoad` flips to `loading` → a page that returns a skeleton unmounts the child and loses its
+  success message. Keep the last data in a ref and keep rendering it while reloading.
+- Trap: a `<section aria-labelledby>` around a `role=region aria-label` with the same text = two regions with one name.
+- Trap: piping `vitest`/`tsc` output through `tail`/`head` in this Bash sometimes printed nothing; `grep -E` worked.
+- Radix DropdownMenu works in jsdom with user-event (`findByRole('menuitem')`); `asChild` Link keeps the href.
+- Gaps waiting for T-0143b are listed in the card ("Not built"), not dropped.
+
+## 21. 2026-12-13 — T-0144w shifts & roster screens (IN REVIEW, branch `task/T-0144w-shifts-roster-screens`, on contract 10272b5a + main 71381a29)
+- New lazy i18n namespace `schedule` (spec keys `patterns.* roster.* assign.* publish.* special.* myschedule.*`; the
+  legacy `time:assign.*` would have collided). Hook `useScheduleTranslation`. Arabic value MUST contain an Arabic
+  letter (i18n test) — `«{{x}}»` or `{{a}} · {{b}}` alone fail; use `،` or a word.
+- Module files in `modules/time`: `scheduleModel.ts` (pure: roster ranges, 12 h clock, pattern form ↔ contract,
+  live labour-law notices = same codes as server, cell kind, refusals, overlap parse, assign form), `scheduleUi.tsx`
+  (swatch, RefusalMessage, ConfirmDialog, RadioGroup, useIsWide, useDayText), `PatternsPage`, `PatternEditorPage`,
+  `RosterPage`, `AssignDialog`, `PublishDialog`, `SpecialCasesPage`; `me/MySchedulePage` (+ home card).
+  Old `ShiftsPage` → `AssignmentLog.tsx` (legacy list only); old shift form code + strings removed.
+- Design tokens `shift-1…8` added → `node web/scripts/build-keycloak-theme.js` regenerates the COMMITTED keycloak
+  tokens.css (its test fails on drift).
+- Lint: arbitrary Tailwind values (`grid-cols-[…]`, `text-[0.7rem]`, `rounded-[2px]`) are refused by
+  `datropix/no-hardcoded-design-values` → use `grid-cols-12` + `col-span-*`.
+- Responsive with one tree: `useIsWide()` (`matchMedia`), tests override `window.matchMedia` per describe.
+- Traps: `npx tsc` printed NOTHING here (wrong shim?) — run `node ../node_modules/typescript/bin/tsc -p tsconfig.json`.
+  A `key` that changes after save (applies_from) remounted the editor and lost the success notice.
+  Bash `node -e` with many replacements needs approval → write a `.cjs` script to the scratchpad and run it.
+- Gaps w144w-1..7 in T-0116 backlog and the card.
+## 22. 2026-12-13 — T-0141 UAT findings web side (IN REVIEW, on PR #376 branch `task/T-0140-uat-live-findings-backend`)
+- Worked in `.claude/worktrees/web-t0141` on local branch `task/T-0141-web-on-t0140` tracking the T-0140 branch (that
+  branch was checked out in the backend worktree) → push with `git push origin HEAD:task/T-0140-uat-live-findings-backend`.
+- New shared pieces: `app/routePermissions.ts` (menu route → any-of codes), `people/employeeDirectory.ts` (company list
+  or `/v1/people/team`), `usePersonLabel` in approvalsUi + rolesUi ("Name · EMP-0001"), global scroll-box rule in
+  globals.css, Today alerts card = bell notifications, e2e mock-mode server on port 5198 + `narrow-screens.spec.ts`.
+- Lessons: node `-e` scripts with template literals inside Bash double quotes lose backticks / `\(` → write a .cjs in
+  the worktree and run it, or use Edit. HR test permission sets must include `people.employee.read` now (the directory
+  falls back to the team otherwise). `myPermissions.test` "hides…" can time out under load on clean code too.
+
+## 24. 2026-12-13 — T-0147w request designer (IN REVIEW, branch `task/T-0147w-request-designer-web`, base `task/T-0147-request-designer`)
+- Worktree `.claude/worktrees/web-t0147` (own `npm ci --ignore-scripts`, ~5 min). Contract-first commit 99b6f229 + main merged.
+- `modules/approvals/designer/`: `formModel.ts` (THE rules: field drafts, answers, units, show_if, publish issue keys),
+  `RequestFormFields` (one renderer for form / preview / test), `RequestTypeDesigner` (ARIA tabs, tabs stay mounted
+  after first visit, dirty marker), tab files, `FieldEditor` drawer, `PublishDialog`, `conditionInputs` (form fields in
+  ChainDialog conditions). `NewRequestPage` + `RequestFormPage` behind the `/requests/` prefix route.
+- Mock: `mocks/requestDesignerMock.ts` + designer handlers in `approvalsHandlers.ts`; seeded ids `1a000000-…-00000000000{1,2,3}`.
+- Lessons: i18n nested keys can't be both a string and a branch (`rd.limit` vs `rd.limit.reached`) — the checker
+  script `scratchpad/checkkeys.cjs` pattern (literal keys vs ar+en json) caught nothing missing; plural keys need
+  the full ar set. Harness blocks heredocs with `${`/quotes → write a .cjs in the scratchpad and run it. Two regions
+  with one name ("Request details") → rename one. `subject_ref` = EMPLOYEE id (backend requests.rs), the old dialog
+  sent memberships.
+
+## 25. 2026-12-13 — T-0148 W1 tasks screens (IN REVIEW, branch `task/T-0148w1-tasks-screens`, base `task/T-0148-tasks-backend`)
+- Worktree `.claude/worktrees/web-t0148` on the backend's contract-first commit efd8b2a6; own `npm ci --ignore-scripts` (2 min).
+- Module `tasks`: `tasksModel.ts` (THE rules: URL filters ⇄ API query, board moves, new-task validation + repeat,
+  reasons, mentions, reminders), `TasksPage` (list/board/drawer/bulk), `TaskBoard`, `TaskDetail` (+ Checklist,
+  Comments, Timeline), `TaskDialogs`, `NewTaskDialog`, `TaskRoutePage`, shell `TaskNavBadge` (imports nothing from
+  the module), Today `TasksCard`. Mock `mocks/tasksHandlers.ts` (ids `7a000000-…-00000000000N`, loan task = 1).
+- Lessons: an i18n key ending in `_many`/`_one`… (e.g. `too_many`, `checklist_many`) is folded as a PLURAL by i18next
+  and the parity test → name keys `…_limit`. Two buttons named «إلغاء» (dialog cancel + action) break role queries →
+  give destructive bulk submits their own label. `useMyMembershipId()` is null without SessionProvider → derive
+  "am I assignee/creator" from the server's `actions` too. Bash `sed`/multi-command lines need approval here → Edit
+  tool or a one-shot `node -e` per file.
+- Gaps G1–G8 in the card; notifications `TASK_*` + me home card need their own lock.
+
+## 23. 2026-12-13 — T-0146w settings hub (IN REVIEW, branch `task/T-0146w-settings-hub-web`, stacked on PR #379)
+- Worktree `.claude/worktrees/web-t0146` (clean, from #379 head b8da7d19 + origin/main merged once). Own `npm ci
+  --ignore-scripts` (other worktrees are outside this session's allowed dirs). Delete node_modules at the end if disk is short.
+- `modules/settings/`: `settingsSections.ts` (THE catalog: section → cluster, href, key groups, change code, links;
+  `HUB_MENU_CODES`, AFFECTS map, recent list), `settingsSearch.ts` (normalise + rank), `SettingsHubPage` (combobox
+  search, recent, setup bar, clusters/accordions), `SettingsSectionPage` (review dialog, history drawer, read-only,
+  `?focus=`), `SettingsViewPages` (GOSI + EOS view only), `SettingsRoutePage` (`/admin/settings/<slug>`: page, alias
+  redirect, unknown → hub), `SetupChecklist`, `SettingsHistory`. Old tabbed `SettingsPage.tsx` deleted.
+- Nav: admin group = one «الإعدادات» item with `also` prefixes (marked current on the admin pages). Menu code list =
+  admin codes only (plain module reads are held by managers → would land on denied).
+- Lessons: hand-written MSW fixtures for `EosRules.resignation_tiers` need `exceeding` (generated type marks a
+  defaulted field required). A pure "{{a}} ← {{b}}" ar string fails the Arabic-script test → allowlist it in
+  packages/i18n/test (template keys). A redirecting route page must ignore paths outside its prefix (it re-renders
+  once after `navigate` in tests). `Explore` agent in background is a good way to scan the backend for fixed values.

@@ -26,9 +26,10 @@ export function LanguageSwitcher() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost">
+        {/* Below `sm` the icon only (T-0141: the top bar must fit 360 px); the name keeps the full text. */}
+        <Button variant="ghost" className="max-sm:w-(--control-height) max-sm:px-0">
           <LanguagesIcon aria-hidden="true" />
-          <span>
+          <span className="max-sm:sr-only">
             <span className="sr-only">{t('language.label')}:</span>{' '}
             <span lang={active}>{t(`language.${active}`)}</span>
           </span>

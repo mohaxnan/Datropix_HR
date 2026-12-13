@@ -9,6 +9,7 @@
 //! | PROBATION_ENDING | the end of probation is within a lead day (nothing once it passed) | HR + direct manager |
 //! | CUSTODY_UNACKNOWLEDGED | an OPEN handover is unacknowledged `custody_ack_days` after it | the employee + HR + direct manager |
 //! | APPROVAL_PENDING_LONG | a request waits `approval_pending_days` after it was submitted | its approver(s) + HR |
+//! | OBJECTION_UNANSWERED | an objection to a penalty is still open after its answer deadline (T-0142) | its deciders + the employee |
 //!
 //! "HR" = the holders of `alerts.hr_alert.receive` whose scope covers the employee; "direct
 //! manager" = manager-chain level 1 when his `today.board.read` grants cover the employee (D3).
@@ -170,7 +171,8 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
         .about(Some(open.employee_id))
         .with(NotificationParams {
             due_date: Some(CivilDate::from_naive(open.assigned_on)),
-            pending_days: Some(settings.custody_ack_days),
+            // T-0140 (UAT L14): the real days since the handover, not the setting's threshold.
+            pending_days: Some(days_since(open.assigned_on, today)),
             ..NotificationParams::default()
         });
         let mut recipients = audience.about(tx, open.employee_id).await?;
@@ -217,6 +219,10 @@ pub async fn scan(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Scanned, AppE
         scanned.alerts += 1;
         scanned.created += alerts::notify(tx, &notice, &recipients).await?;
     }
+    // Objections past their answer deadline: marked unanswered once, deciders + employee alerted
+    // (T-0142). Never decided by the scan.
+    let unanswered = discipline::objections::scan_unanswered(tx, now).await?;
+    scanned.alerts += usize::try_from(unanswered).unwrap_or(usize::MAX);
     Ok(scanned)
 }
 
@@ -225,9 +231,25 @@ fn threshold_key(due: CivilDate, threshold: i32) -> String {
     format!("{due}.{threshold}")
 }
 
+/// Whole days from `from` to `to` (0 when `to` is not later), capped at the notification bound.
+fn days_since(from: chrono::NaiveDate, to: chrono::NaiveDate) -> i32 {
+    i32::try_from((to - from).num_days().clamp(0, MAX_PENDING_DAYS)).unwrap_or(0)
+}
+
+/// The largest `pending_days` a notification holds (`alerts::NotificationParams::check`).
+const MAX_PENDING_DAYS: i64 = 36_600;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custody_days_are_the_real_days_since_the_handover() {
+        let day = |m, d| chrono::NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        assert_eq!(days_since(day(6, 1), day(12, 13)), 195);
+        assert_eq!(days_since(day(12, 13), day(12, 13)), 0);
+        assert_eq!(days_since(day(12, 14), day(12, 13)), 0);
+    }
 
     #[test]
     fn lead_day_buckets_with_the_due_day() {

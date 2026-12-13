@@ -4,7 +4,7 @@
 //!
 //! - the default shift (08:00–17:00, 15 minutes grace) plus an EARLY shift (07:00–16:00) assigned
 //!   to one org unit;
-//! - one month of punches (the previous calendar month) for every employee on his work days, skipping
+//! - punches from the first day of the previous calendar month up to yesterday for every employee on his work days, skipping
 //!   holidays and approved leave: mostly on time, some late arrivals, some early leaves, a few
 //!   absences and missing check-outs — deterministic, so every demo run looks the same;
 //! - a PENDING correction by the demo employee for a day he forgot to check out.
@@ -13,12 +13,11 @@ use std::sync::Arc;
 
 use access::{Caller, Principal, RoleAccess};
 use audit::RequestMeta;
-use chrono::{Datelike, Duration, Months, NaiveDate, NaiveTime};
+use chrono::{Datelike, Duration, Months, NaiveDate};
 use db::{Database, TenantTx};
 use kernel::{AppError, CivilDate, SystemClock, TenantContext, Timestamp, UserId};
 use uuid::Uuid;
 
-use crate::compute::local_instant;
 use crate::corrections::CorrectionInput;
 use crate::punches::{PunchSource, insert_many};
 use crate::shifts::load_book;
@@ -45,7 +44,9 @@ pub async fn seed_tenant(
     let from = this_month
         .checked_sub_months(Months::new(1))
         .ok_or_else(AppError::internal)?;
-    let to = this_month.pred_opt().ok_or_else(AppError::internal)?;
+    // T-0140 (UAT L10): up to yesterday, so the current month has punches too (a run of this
+    // month does not see everyone absent).
+    let to = today.pred_opt().ok_or_else(AppError::internal)?;
     let mut summary = DemoSummary::default();
 
     let mut tx = database.begin_tenant(tenant).await?;
@@ -102,7 +103,7 @@ pub async fn seed_tenant(
         .approved_leave(&mut tx, &ids, from, to)
         .await?;
     let (mut who, mut when, mut direction) = (Vec::new(), Vec::new(), Vec::new());
-    let mut forgotten: Option<(NaiveDate, NaiveTime)> = None;
+    let mut forgotten: Option<(NaiveDate, chrono::DateTime<chrono::Utc>)> = None;
     for (index, employee) in employees.iter().enumerate() {
         let units = match employee.org_unit_id {
             Some(_) => people::directory::subject_of_employee(&mut tx, employee.id)
@@ -145,7 +146,7 @@ pub async fn seed_tenant(
             direction.push("IN");
             let demo_forgets = Some(employee.id) == demo_employee && work_day == 8;
             if demo_forgets {
-                forgotten = Some((date, shift.end));
+                forgotten = Some((date, end));
             } else if !roll.is_multiple_of(29) {
                 let leave = if roll.is_multiple_of(13) {
                     end - Duration::minutes(i64::from(20 + roll % 40)) + jitter
@@ -176,7 +177,7 @@ pub async fn seed_tenant(
             employee_id: None,
             work_date: CivilDate::from_naive(date),
             check_in_at: None,
-            check_out_at: Some(Timestamp::from_datetime(local_instant(date, end))),
+            check_out_at: Some(Timestamp::from_datetime(end)),
             reason: "Forgot to check out (synthetic demo)".to_owned(),
         };
         crate::corrections::submit(&module, &caller, &RequestMeta::default(), &input).await?;

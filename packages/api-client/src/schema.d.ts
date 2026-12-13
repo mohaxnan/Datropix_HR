@@ -51,9 +51,51 @@ export interface paths {
         };
         /**
          * Every permission code the API checks (the rows of the roles matrix).
-         * @description Permission: `platform.role.read`.
+         * @description Permission: `platform.role.read`. Each code carries its tree group, whether it takes a reach (`scoped`), whether it is sensitive, and the codes it needs.
          */
         get: operations["listPermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/permissions/{code}/holders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who holds one permission ("who can...?"), optionally only those whose reach covers an employee.
+         * @description Permissions: `platform.role.read` + `platform.user.read` (scope ALL). Active users only, ordered by
+         *     membership id; not paged (one row per user of the company at most). 404 for an unknown code; 404
+         *     when `employee_id` is not an employee of the company. Ids and roles only, no personal data.
+         */
+        get: operations["listPermissionHolders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/permissions/{code}/holders/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The holders list as a CSV file.
+         * @description Same permissions, parameters and rows as listing the holders. Audited (`access.lookup.export`).
+         */
+        get: operations["exportPermissionHolders"];
         put?: never;
         post?: never;
         delete?: never;
@@ -75,7 +117,98 @@ export interface paths {
          */
         get: operations["listRoles"];
         put?: never;
+        /**
+         * Create a custom role - empty, as a copy of a role, or from a starter template.
+         * @description Permission: `platform.role.manage` (scope ALL). The code is generated (`c_` + 8 characters). 400
+         *     `name_ar` / `name_en` TAKEN (case-insensitive, per company), `copy_from_role_code` UNKNOWN_ROLE,
+         *     `copy_from_role_code` NOT_ALLOWED together with `template`; copying `owner` is refused (400
+         *     `copy_from_role_code` READ_ONLY). The copied grants follow the NOT_HELD rule of replacing grants
+         *     (403 with one detail per code). Audited (`access.role.create`, after) with
+         *     `security_alert.role.sensitive_grant` when it starts with a sensitive permission.
+         */
+        post: operations["createRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/roles/{role_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One role with its grants, version and user count.
+         * @description Permission: `platform.role.read`. 404 when the company has no such role.
+         */
+        get: operations["getRole"];
+        put?: never;
         post?: never;
+        /**
+         * Delete a custom role that no user holds.
+         * @description Permission: `platform.role.manage` (scope ALL). 400 `role_code` SYSTEM_ROLE for a default role; 409
+         *     CONFLICT `role_code` ROLE_IN_USE while any user holds it. Audited (`access.role.delete`, before).
+         */
+        delete: operations["deleteRole"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a custom role or change a role's descriptions.
+         * @description Permission: `platform.role.manage` (scope ALL). Names of a default role are read-only (400 `name_ar`
+         *     / `name_en` SYSTEM_ROLE); 400 `name_ar` / `name_en` TAKEN when another role of the company has the
+         *     name (case-insensitive). Audited (`access.role.update`, before/after).
+         */
+        patch: operations["updateRole"];
+        trace?: never;
+    };
+    "/v1/access/roles/{role_code}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the grants of a role (the whole set, each with a reach).
+         * @description Permission: `platform.role.manage` (scope ALL). Rules (spec 06 §2.1, D2), checked on the server:
+         *     403 FORBIDDEN with one detail per offending code (`field` = the code, `code` NOT_HELD) when the
+         *     caller adds a code, or widens a reach, of a permission he does not hold over the whole company;
+         *     403 FORBIDDEN `grants` SELF_ESCALATION when the caller adds anything to a role he holds himself
+         *     (removing is allowed); 409 CONFLICT `expected_version` STALE_VERSION when the role changed since it
+         *     was read; 400 `role_code` READ_ONLY for `owner`; 400 per code UNKNOWN_PERMISSION, DUPLICATE, or
+         *     NOT_SCOPED (SELF / TEAM on a permission that is not about people). A refusal for NOT_HELD or
+         *     SELF_ESCALATION writes `security_alert.role.denied`. Audited (`access.role.grants_update`,
+         *     before/after + reason); adding a sensitive permission also writes
+         *     `security_alert.role.sensitive_grant`. Takes effect on every holder's next request.
+         */
+        put: operations["replaceRoleGrants"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/roles/{role_code}/restore-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a default role back to its shipped grants (all at reach ASSIGNED).
+         * @description Permission: `platform.role.manage` (scope ALL). Default roles except `owner` (400 `role_code`
+         *     READ_ONLY / NOT_SYSTEM_ROLE). Same NOT_HELD / SELF_ESCALATION / STALE_VERSION rules as replacing
+         *     grants. Audited (`access.role.restore_defaults`, before/after).
+         */
+        post: operations["restoreRoleDefaults"];
         delete?: never;
         options?: never;
         head?: never;
@@ -103,6 +236,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/access/users/{membership_id}/effective-permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What one user can really do - every permission held, its effective reach and why.
+         * @description Permissions: `platform.user.read` + `platform.role.read` (scope ALL), or none for the caller's own
+         *     membership (spec 06 D4). Effective reach = grant reach x assignment scope, union over roles (T-0145).
+         *     404 when the membership is not one of the company's.
+         */
+        get: operations["getEffectivePermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/access/users/{membership_id}/roles": {
         parameters: {
             query?: never;
@@ -117,9 +272,9 @@ export interface paths {
          * @description Permission: `platform.role.assign` (scope ALL). The caller must hold every permission of the
          *     role under a scope covering the requested one, and only an owner (scope ALL) assigns `owner`;
          *     otherwise 403. 404 when the membership is not one of the company's; 400 names invalid fields
-         *     (`role_code` UNKNOWN_ROLE, `legal_entity_id` REQUIRED / NOT_ALLOWED / UNKNOWN, `scope`
-         *     NOT_AVAILABLE for ORG_UNIT, `scope` OWNER_REQUIRES_ALL when `owner` is given any scope but
-         *     ALL); 409 CONFLICT `role_code` ALREADY_ASSIGNED. Audited
+         *     (`role_code` UNKNOWN_ROLE, `legal_entity_id` / `org_unit_id` REQUIRED / NOT_ALLOWED / UNKNOWN,
+         *     `scope` OWNER_REQUIRES_ALL when `owner` is given any scope but ALL); ORG_UNIT covers the unit
+         *     and every unit below it (T-0145); 409 CONFLICT `role_code` ALREADY_ASSIGNED. Audited
          *     (`access.role_assignment.create`) with a security alert (`security_alert.role_assignment.create`).
          */
         post: operations["assignRole"];
@@ -137,7 +292,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Change the data scope of a role a user already holds (one atomic change).
+         * @description Same permission and rules as assigning (T-0145): `platform.role.assign` (scope ALL), the caller
+         *     holds every permission of the role under a scope covering both the old and the new scope, `owner`
+         *     only at ALL (400 `scope` OWNER_REQUIRES_ALL). 404 when the user does not hold the role; 400 names
+         *     invalid fields (`legal_entity_id` / `org_unit_id` REQUIRED / NOT_ALLOWED / UNKNOWN). The
+         *     assignment keeps its id. Audited (`access.role_assignment.update`, before/after) with a security
+         *     alert (`security_alert.role_assignment.update`).
+         */
+        put: operations["changeRoleScope"];
         post?: never;
         /**
          * Remove a role from a user.
@@ -146,6 +310,28 @@ export interface paths {
          *     (`access.role_assignment.delete`) with a security alert (`security_alert.role_assignment.delete`).
          */
         delete: operations["unassignRole"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/users/{membership_id}/roles/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dry run of an assignment - how many employees each permission of the role would reach.
+         * @description Permission: `platform.role.assign` (scope ALL). Same body and validation as assigning; writes
+         *     nothing and checks no escalation rule. `people` is null for a permission that is not about people
+         *     (company-wide codes).
+         */
+        post: operations["previewRoleAssignment"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -272,9 +458,58 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["getRequestType"];
         put: operations["updateRequestType"];
         post?: never;
+        /** @description Deletes a company-defined type that was never published, with its draft form and chains (T-0147). Audited. */
+        delete: operations["deleteRequestType"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/after-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateRequestAfterApproval"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/audience": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateRequestAudience"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/audience/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewRequestAudience"];
         delete?: never;
         options?: never;
         head?: never;
@@ -291,6 +526,70 @@ export interface paths {
         get: operations["listApprovalChains"];
         put?: never;
         post: operations["createApprovalChain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRequestForm"];
+        put: operations["updateRequestForm"];
+        post?: never;
+        delete: operations["discardRequestFormDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["publishRequestType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/publish/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["checkRequestTypePublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/available": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAvailableRequestTypes"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -371,6 +670,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["resubmitRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dryRunRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -647,6 +962,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/discipline/objections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listObjections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/objections/{objection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getObjection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/objections/{objection_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideObjection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discipline/violation-types": {
         parameters: {
             query?: never;
@@ -703,6 +1066,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getViolation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violations/{violation_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getViolationTimeline"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1291,6 +1670,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The caller's own PUBLISHED schedule (never drafts), with holidays, approved leave and special cases. Needs `time.attendance.read` covering oneself (SELF is enough). 404 when the caller is not linked to an employee. */
+        get: operations["getMySchedule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/summary": {
         parameters: {
             query?: never;
@@ -1315,6 +1711,102 @@ export interface paths {
             cookie?: never;
         };
         get: operations["listMyViolations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMyViolation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["acknowledgeMyViolation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}/objection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fileMyObjection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}/objection/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdrawMyObjection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}/statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["submitMyViolationStatement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/violations/{violation_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMyViolationTimeline"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1787,6 +2279,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The caller's own reporting line (T-0140): the ACTIVE employees under his employee record in the
+         *     manager chain (direct reports and theirs, 10 levels), by employee code — display names and employee
+         *     code only. Nobody outside the line is ever returned (empty for a user without an employee record or
+         *     without reports); the only check is `selfservice.summary.read` (every default role). For the
+         *     manager's team views (calendar, balances, daily board, monthly summary, punches) without
+         *     `people.employee.read`.
+         */
+        get: operations["listMyTeam"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reports": {
         parameters: {
             query?: never;
@@ -2059,6 +2575,494 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/settings/hub": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The settings hub cards the caller may open (spec 08 §1, §2.1).
+         * @description A section is listed only when the caller holds its read or change permission with scope ALL
+         *     (spec 08 §2.1); hidden sections are not counted anywhere. The hub never grants anything.
+         */
+        get: operations["getSettingsHub"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/settings/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The company setup checklist, computed from data (spec 08 §3).
+         * @description Permission: `platform.company.update` (owner and HR admin by default). Steps whose section the
+         *     caller may not read are left out.
+         *     Hide the checklist with `updateCompanySettings` key `setup.checklist_hidden`.
+         */
+        get: operations["getSettingsSetup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. The seeded rules are created on first use; `events` is the event catalog. */
+        get: operations["listTaskRules"];
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. Applies to new events only. Audited. */
+        post: operations["createTaskRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `tasks.rule.manage`; the event code of a rule never changes and the proof of an event with a record state cannot be turned off (D1). 409 STATE_CHANGED when `version` is stale. Applies to new events only. Audited. */
+        put: operations["updateTaskRule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-series/{series_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The creator stops future occurrences; existing ones stay. */
+        post: operations["stopTaskSeries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.task.create` (read) or `tasks.template.manage`. The seeded templates are created on first use. */
+        get: operations["listTaskTemplates"];
+        put?: never;
+        /** @description Needs `tasks.template.manage`. Audited. */
+        post: operations["createTaskTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `tasks.template.manage`; 409 STATE_CHANGED when `version` is stale. Audited. */
+        put: operations["updateTaskTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-templates/{template_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.template.manage`. Existing tasks keep it. Audited. */
+        post: operations["archiveTaskTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created; ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). */
+        get: operations["listTasks"];
+        put?: never;
+        /** @description A manual task (needs `tasks.task.create`). Assignment limits (D6) are checked on the server: anyone may assign to himself; without `tasks.task.create_any` only to his own team and his direct manager (422 `assignee_membership_id` OUT_OF_REACH); role pools need `tasks.task.create_any`. `close_on_record` makes it record-proven (Rule P). With `repeat` the task is the first occurrence of a series. */
+        post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject; 404 otherwise. The linked record's facts only when the caller may read that record (D3). */
+        get: operations["getTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description The creator edits an open manual task (all fields replaced). 409 STATE_CHANGED when `version` is stale. */
+        patch: operations["updateTask"];
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The creator cancels his manual task, `tasks.task.manage` any task in reach; `reason` required. */
+        post: operations["cancelTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description The creator or the assignee replaces the checklist of an open task (add, edit, reorder, remove); items keep their tick when their `id` is sent. */
+        put: operations["replaceTaskChecklist"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/checklist/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description The assignee or the creator ticks / unticks one item. In CHECKLIST proof mode the last tick closes the task (closed_as CHECKLIST). */
+        patch: operations["tickTaskChecklistItem"];
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/close-unproven": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.task.close_unproven` covering the subject. Closes a record-proven task without its proof; `reason` 10–500 characters required. The task keeps the UNPROVEN mark forever; the act is audited. */
+        post: operations["closeTaskUnproven"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTaskComments"];
+        put?: never;
+        /** @description Any reader of the task. Mentioned people who can read the task get TASK_MENTION (never the text). */
+        post: operations["addTaskComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/comments/{comment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description The author deletes his own comment; its text is erased and a placeholder stays. */
+        delete: operations["deleteTaskComment"];
+        options?: never;
+        head?: never;
+        /** @description The author edits his own comment within 15 minutes (409 EDIT_WINDOW_PASSED). */
+        patch: operations["editTaskComment"];
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The assignee marks a SELF-proof task done. 409 NEEDS_PROOF for a record-proven task (it closes by its record), 409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick). */
+        post: operations["completeTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTaskEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description To a person (`assignee_membership_id`) or back to / into a role pool (`pool_role_id`), exactly one. The creator and `tasks.task.manage` may; the assignee may hand it back to its pool or pass it on when the task allows it (D5). */
+        post: operations["reassignTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The creator or `tasks.task.manage` reminds the assignee; once per 24 hours (409 REMINDED_RECENTLY). */
+        post: operations["remindTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The creator or `tasks.task.manage` reopens a task closed by hand (SELF, CHECKLIST, UNPROVEN, MANUAL cancel) within 30 days; `reason` required. A task proven by its record never reopens (409 NOT_REOPENABLE). */
+        post: operations["reopenTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The assignee starts (or resumes from WAITING) the task. */
+        post: operations["startTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A member of the pool role takes the task; 409 STATE_CHANGED when someone took it first. */
+        post: operations["takeTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The assignee waits for someone else; `reason` 1–300 characters required. */
+        post: operations["waitTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/assignees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Whom the caller may give a task to (D6), by name: himself, his direct manager, his own team and — with `tasks.task.create_any` — every active employee with a user that grant covers (at most 50, himself first); `roles` only when he may use role pools (`tasks.task.create_any` or `tasks.task.manage`). For the new-task and reassign pickers and the @mention candidates. */
+        get: operations["listTaskAssignees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description One action on up to 100 tasks; each task is checked on its own (the same rules as the single action). */
+        post: operations["bulkUpdateTasks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.task.read` with scope ALL. Default period = this month; at most 366 days. */
+        get: operations["getTaskReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTaskSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenancy/company-profile": {
         parameters: {
             query?: never;
@@ -2165,8 +3169,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every company setting (spec §7) with its default.
-         * @description Permission: `platform.settings.read`.
+         * The company settings the caller may read, with default, change rights and last change.
+         * @description Per key group (T-0146, spec 08 §5.2): a group is listed when the caller holds
+         *     `platform.settings.read`, `platform.settings.update` or the group's change permission —
+         *     LEAVE `leave.type.manage`, PAYROLL `payroll.component.manage`, ATTENDANCE `time.shift.manage`,
+         *     DISCIPLINE `discipline.rule.manage`; every other group only the platform permissions.
+         *     403 when no group is readable. `changed_at` / `changed_by` come from the latest audit event of the key.
          */
         get: operations["getCompanySettings"];
         put?: never;
@@ -2176,7 +3184,11 @@ export interface paths {
         head?: never;
         /**
          * Change some settings, all or none.
-         * @description Permission: `platform.settings.update`. Each change names a `key` from `getCompanySettings`;
+         * @description Permission per key (T-0146): `platform.settings.update`, or the key group's change permission
+         *     (see `getCompanySettings`; SECURITY, GENERAL, DATES, WORK_DAYS, TODAY, ALERTS, SETUP need
+         *     `platform.settings.update`). A key the caller may not change → 403 with field error
+         *     `changes[i].key` NOT_ALLOWED; nothing is changed. The response lists the groups the caller may read.
+         *     Each change names a `key` from `getCompanySettings`;
          *     `value: null` (or no `value`) restores the default. Field errors point at `changes[i].key`
          *     (UNKNOWN_SETTING, DUPLICATE) or `changes[i].value` (INVALID_VALUE, OUT_OF_RANGE, DUPLICATE,
          *     INCONSISTENT for rules across keys: idle timeout ≤ absolute session length; the week start is
@@ -2242,6 +3254,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/employee-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Special cases (exempt from punching, Ramadan reduced hours). Needs `time.attendance.read`; only employees inside the caller's reach. */
+        get: operations["listEmployeeRules"];
+        put?: never;
+        /** @description Needs `time.exemption.manage` on the employee. Audited. */
+        post: operations["createEmployeeRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/employee-rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `time.exemption.manage` on the employee. Audited. */
+        put: operations["updateEmployeeRule"];
+        post?: never;
+        /** @description Needs `time.exemption.manage` on the employee. Audited. */
+        delete: operations["deleteEmployeeRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/employees/{employee_id}/attendance": {
         parameters: {
             query?: never;
@@ -2252,6 +3300,75 @@ export interface paths {
         get: operations["getEmployeeAttendance"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/patterns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Work patterns of the company (T-0144), by code. Needs `time.attendance.read`. Ad-hoc patterns (custom times of one temporary assignment) and frozen versions are never listed. */
+        get: operations["listWorkPatterns"];
+        put?: never;
+        /** @description Needs `time.shift.manage`. The code is generated by the server. Labour-law hour limits are returned as `warnings`, never refused. Audited. */
+        post: operations["createWorkPattern"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/patterns/{pattern_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWorkPattern"];
+        /** @description Needs `time.shift.manage`. Replaces the pattern from `apply_from` (default tomorrow, never earlier); days before it keep the old version. The kind never changes (400 KIND_FIXED). 409 EARLIER_THAN_PENDING_CHANGE when a later change is already scheduled. Audited. */
+        put: operations["updateWorkPattern"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/patterns/{pattern_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `time.shift.manage`. Audited. */
+        post: operations["activateWorkPattern"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/patterns/{pattern_id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `time.shift.manage`. From tomorrow on; past days keep it. 409 IN_USE (details field `people_count`) while a published schedule from tomorrow on uses it, 409 DEFAULT_PATTERN for the default. Audited. */
+        post: operations["deactivateWorkPattern"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2285,6 +3402,142 @@ export interface paths {
         put?: never;
         /** @description Imports the common biometric export file: one punch per line, `employee code, timestamp, direction` (or `employee code, date, time, direction`), separated by `,` `;` or TAB; an optional header line. Timestamps in local Saudi time (`YYYY-MM-DD HH:MM[:SS]`, `YYYY/MM/DD`, `DD/MM/YYYY`) or RFC 3339; direction IN/OUT, I/O, 0/1, CHECK IN/CHECK OUT, C/IN/C/OUT. Valid lines are stored (a punch already stored is skipped), bad lines are reported by line number and code only. */
         post: operations["importPunches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `time.roster.read`; only employees inside the caller's reach (SELF / TEAM / scope) are listed. The resolved published schedule of each date, plus the draft change of each date when `include_drafts` is set (needs `time.roster.assign`). Paged by employee (code order). */
+        get: operations["getRoster"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/roster/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `time.roster.assign` on every employee (company-wide for an org unit). Creates DRAFT assignments only; nothing changes until published. 409 CONFLICT with one detail per overlapping temporary schedule (field = employee id, code `OVERLAP_<from yyyymmdd>_<to yyyymmdd>`) unless `replace_overlaps`; a date before today needs `time.roster.change_past` (403, detail `from` PAST_DATE) and a `change_reason`, and is refused inside a locked payroll month (409, detail `from` PAYROLL_LOCKED). Custom times need `time.shift.manage`. Audited. */
+        post: operations["createRosterChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/roster/changes/{assignment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Needs `time.roster.assign`. Drafts only (a published one → 409 PUBLISHED; use unpublish). Audited. */
+        delete: operations["deleteRosterChange"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/roster/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `time.roster.assign`. Deletes every draft change in the range and filter that the caller reaches. The published roster stays as it is. Audited. */
+        post: operations["discardRosterDrafts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/roster/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `time.roster.read`. The published roster as CSV (UTF-8), same filters as the roster, every employee of the filter (no paging). Audited. */
+        get: operations["exportRoster"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/roster/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month. */
+        post: operations["publishRoster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/roster/publish/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `time.roster.publish`. The drafts a publish of this range and filter would make effective, and the labour-law warnings of the resulting schedule (never blocking). */
+        post: operations["previewRosterPublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/roster/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `time.roster.publish`. Returns published changes that start after today to draft (409 PAST_DATE for one that already started). Audited. */
+        post: operations["unpublishRoster"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2538,6 +3791,17 @@ export interface components {
          * @enum {string}
          */
         ActorKind: "USER" | "SYSTEM" | "PLATFORM";
+        /** @description Who is told after the final decision (the requester always is). In-app notices carry the type and the request only, never answers. */
+        AfterApproval: {
+            /** @description The subject's direct manager. */
+            notify_manager_on_approve?: boolean;
+            /** @description Up to 20 specific people (memberships), told on approval. */
+            notify_membership_ids?: string[];
+            /** @description Up to 10 role codes; their members company-wide are told on approval. */
+            notify_role_codes?: string[];
+            notify_subject_on_approve?: boolean;
+            notify_subject_on_reject?: boolean;
+        };
         Alert: {
             created_at: components["schemas"]["Timestamp"];
             /**
@@ -2606,6 +3870,8 @@ export interface components {
              * @description Send it back with a decision (stale-decision guard).
              */
             activation: number;
+            /** @description The assigned person's employee record; null when a role is assigned or he has none. */
+            assignee: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
@@ -2622,17 +3888,29 @@ export interface components {
             /** Format: uuid */
             entity_ref: string | null;
             facts: Record<string, never>;
+            /**
+             * Format: int32
+             * @description The form version the request was submitted with (T-0147); null when the type has no form.
+             */
+            form_version: number | null;
             /** Format: uuid */
             id: string;
             request_type_code: string;
             /** Format: uuid */
             request_type_id: string;
+            /**
+             * @description The requester's employee record (T-0140): display names and employee code only, returned to
+             *     whoever may see the request. Null when the user has no employee record.
+             */
+            requester: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             requester_membership_id: string;
             /** Format: int32 */
             round: number;
             status: components["schemas"]["RequestStatus"];
             step_due_at: components["schemas"]["Timestamp"] | null;
+            /** @description The employee the request is about; null when the subject is not an employee. */
+            subject: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             subject_ref: string;
             submitted_at: components["schemas"]["Timestamp"];
@@ -2734,6 +4012,23 @@ export interface components {
             items: components["schemas"]["Assignment"][];
             page: components["schemas"]["PageInfo"];
         };
+        AssignmentPreview: {
+            /** @description One entry per permission of the role, sorted by code. */
+            counts: components["schemas"]["PreviewCount"][];
+        };
+        AssignmentScopeInput: {
+            /**
+             * Format: uuid
+             * @description Required when `scope` is LEGAL_ENTITY, otherwise omitted or null.
+             */
+            legal_entity_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Required when `scope` is ORG_UNIT, otherwise omitted or null.
+             */
+            org_unit_id?: string | null;
+            scope: components["schemas"]["ScopeKind"];
+        };
         /** @enum {string} */
         AssignmentStatus: "OPEN" | "RETURNED";
         AttendanceCorrection: {
@@ -2772,6 +4067,8 @@ export interface components {
              * @description Minutes before the shift end, counted in full once beyond the grace.
              */
             early_leave_minutes: number;
+            /** @description T-0144: exempt from punching on this day (status NOT_SCHEDULED, never judged). */
+            exempt?: boolean | null;
             /**
              * Format: int64
              * @description Minutes after the shift start, counted in full once beyond the grace.
@@ -2782,11 +4079,31 @@ export interface components {
             /** @description PRESENT with only one of check-in / check-out. */
             missing_punch: boolean;
             /**
+             * Format: int64
+             * @description T-0144: work above the pattern's daily cap (flag).
+             */
+            over_cap_minutes?: number | null;
+            /**
+             * Format: int64
+             * @description T-0144: approved-mode overtime minutes (pattern does not need a prior assignment).
+             */
+            overtime_minutes?: number | null;
+            /**
              * Format: uuid
              * @description The shift that applied (null: none).
              */
             shift_id: string | null;
+            /**
+             * Format: int64
+             * @description T-0144: scheduled minutes not worked - an OPEN day's missing hours, or a FIXED period missed on a present day. Always sent.
+             */
+            short_minutes?: number | null;
             status: components["schemas"]["DayStatus"];
+            /**
+             * Format: int64
+             * @description T-0144: overtime minutes waiting for HR review (never paid automatically).
+             */
+            unapproved_overtime_minutes?: number | null;
             /** Format: int64 */
             worked_minutes: number;
         };
@@ -2858,6 +4175,33 @@ export interface components {
             /** Format: int64 */
             worked_minutes: number;
         };
+        /**
+         * @description Who may submit (D5): every non-empty rule must hold (AND), then `include` adds and `exclude` removes people.
+         *     All empty = every active employee. Ids and codes only.
+         */
+        Audience: {
+            /** @description Employees never allowed (≤ 200). */
+            exclude?: string[];
+            /** @description Employees always allowed, even when the rules exclude them (≤ 200). */
+            include?: string[];
+            /** @description The employee's legal entity is one of these (≤ 50). */
+            legal_entity_ids?: string[];
+            /**
+             * Format: int32
+             * @description At least this many full months since the hire date (1–600).
+             */
+            min_service_months?: number | null;
+            /** @description The employee's org unit is one of these or below them (≤ 50). */
+            org_unit_ids?: string[];
+            /** @description The employee's user holds one of these roles (≤ 20). */
+            role_codes?: string[];
+        };
+        AudiencePreview: {
+            /** Format: int64 */
+            count: number;
+            /** @description Up to 20 employee ids. */
+            sample: string[];
+        };
         AuditEventPage: {
             items: components["schemas"]["AuditEventView"][];
             page: components["schemas"]["PageInfo"];
@@ -2869,6 +4213,11 @@ export interface components {
         AuditEventView: {
             /** @description `module.resource.verb`, e.g. `tenancy.setting.update`. */
             action: string;
+            /**
+             * @description The employee record of the acting user in this company (T-0140). Filled only for callers who
+             *     also hold `platform.role.read`; null otherwise, for non-user actors and users without one.
+             */
+            actor_employee: null | components["schemas"]["EmployeeRef"];
             actor_kind: components["schemas"]["ActorKind"];
             /**
              * Format: uuid
@@ -2892,6 +4241,11 @@ export interface components {
             occurred_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             request_id: string | null;
+            /**
+             * @description For a role assignment change (`entity_type` = `membership_role`): the employee record of the
+             *     user whose roles changed. Same visibility rule as `actor_employee`; null otherwise.
+             */
+            subject_employee: null | components["schemas"]["EmployeeRef"];
         };
         AuthResult: {
             authorize_url: string | null;
@@ -2901,6 +4255,32 @@ export interface components {
         };
         /** @enum {string} */
         AuthResultKind: "SIGNED_IN" | "REDIRECT";
+        /** @description A request type the caller (or the subject) may submit now, with its published form. */
+        AvailableType: {
+            category: components["schemas"]["RequestCategory"];
+            code: string;
+            description_ar: string | null;
+            description_en: string | null;
+            /** @description The published fields (for a built-in type: its extra fields only). */
+            fields: components["schemas"]["FormField"][];
+            /** Format: int32 */
+            form_version: number | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The submit limit refuses a new request now. */
+            limit_reached: boolean;
+            /** @description Built-in types are submitted through their module's screen. */
+            module: string | null;
+            name_ar: string;
+            name_en: string;
+            /** @description When the limit is "once every N days": the first day a new request is allowed. */
+            next_allowed_on: components["schemas"]["CivilDate"] | null;
+            submit_mode: components["schemas"]["SubmitMode"];
+        };
+        AvailableTypePage: {
+            items: components["schemas"]["AvailableType"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /**
          * @description How the award applies to a termination type.
          * @enum {string}
@@ -2958,20 +4338,23 @@ export interface components {
             amount: number;
             /**
              * @description The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
-             *     DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID.
+             *     DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, or DISCIPLINARY_REFUND (an addition owed to the
+             *     employee, carried when he has no contract in the run).
              */
             code: string;
             /**
              * @description Which cap: ART_70_MONTHLY_PENALTY_CAP (penalties ≤ 5 days' wage a month) or
-             *     ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due).
+             *     ART_93_HALF_WAGE_CAP (deductions, the GOSI employee share included, ≤ half the wage due);
+             *     OBJECTION_PENDING; NO_CONTRACT (T-0140: a refund owed to an employee without a contract in
+             *     this run stays owed and is paid by the next run that covers him).
              */
             reason: components["schemas"]["CarryReason"];
         };
         /**
-         * @description The legal cap that carried an amount forward.
+         * @description Why an amount was carried forward (a legal cap, an open objection, or no contract in the run).
          * @enum {string}
          */
-        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP";
+        CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "OBJECTION_PENDING" | "NO_CONTRACT";
         Chain: {
             active: boolean;
             condition: Record<string, never> | null;
@@ -3011,6 +4394,8 @@ export interface components {
             items: components["schemas"]["Chain"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @enum {string} */
+        ChoiceDisplay: "LIST" | "RADIO";
         /**
          * Format: date
          * @description Gregorian calendar date, YYYY-MM-DD, no time or zone.
@@ -3207,6 +4592,12 @@ export interface components {
             category: string;
             charge: components["schemas"]["Money"] | null;
         };
+        CustomPeriodInput: {
+            end_time: string;
+            start_time: string;
+            /** Format: int32 */
+            unpaid_break_minutes?: number | null;
+        };
         /**
          * @description Which days of a leave count.
          * @enum {string}
@@ -3254,12 +4645,14 @@ export interface components {
          * @description Where the money of the penalty stands.
          * @enum {string}
          */
-        DeductionStatus: "NONE" | "PENDING" | "SCHEDULED" | "IN_PAYROLL" | "DEDUCTED" | "CANCELLED";
+        DeductionStatus: "NONE" | "PENDING" | "SCHEDULED" | "IN_PAYROLL" | "DEDUCTED" | "CANCELLED" | "ON_HOLD";
         Delegation: {
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             created_by_membership_id: string;
             ends_on: components["schemas"]["CivilDate"];
+            /** @description The delegating person's employee record (T-0140); null when none. */
+            from_employee: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             from_membership_id: string;
             /** Format: uuid */
@@ -3268,6 +4661,8 @@ export interface components {
             request_type_id: string | null;
             revoked_at: components["schemas"]["Timestamp"] | null;
             starts_on: components["schemas"]["CivilDate"];
+            /** @description The delegate's employee record (T-0140); null when none. */
+            to_employee: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             to_membership_id: string;
         };
@@ -3362,6 +4757,43 @@ export interface components {
             count: number;
             document_type: components["schemas"]["DocumentType"];
         };
+        DryRun: {
+            /** @description What a submit with these answers would refuse (`answers.{key}`). */
+            answer_errors: components["schemas"]["FieldError"][];
+            /** Format: uuid */
+            chain_id: string | null;
+            chain_name: string | null;
+            /** @description The audience allows the subject. */
+            eligible: boolean;
+            limit_reached: boolean;
+            next_allowed_on: components["schemas"]["CivilDate"] | null;
+            /** @description Who would decide each step if every step became active now. */
+            steps: components["schemas"]["DryRunStep"][];
+        };
+        DryRunInput: {
+            answers?: Record<string, never> | null;
+            /** Format: uuid */
+            request_type_id: string;
+            /**
+             * Format: uuid
+             * @description Omit for yourself; anyone else needs `approvals.request.submit_on_behalf` (or `approvals.type.manage`).
+             */
+            subject_employee_id?: string | null;
+            /** @description Test the unpublished draft form (designer test tab; needs `approvals.type.manage`). */
+            use_draft?: boolean;
+        };
+        DryRunStep: {
+            actor: components["schemas"]["StepActor"];
+            assignee: null | components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            assignee_membership_id: string | null;
+            assignee_role_code: string | null;
+            /** @description `no_actor` (missing manager, inactive person …) or `self_actor`: the step goes to HR admin. */
+            fallback_reason: string | null;
+            /** Format: int32 */
+            manager_level: number | null;
+            role_code: string | null;
+        };
         /** @description The outcome of an early settlement. */
         EarlySettlement: {
             /** @description Installments a calculated payroll run already holds: they are deducted by that run. */
@@ -3370,6 +4802,33 @@ export interface components {
             /** @description The amount settled now (to be paid by the employee outside payroll). */
             settled_amount: components["schemas"]["Money"];
         };
+        EffectivePermission: {
+            code: string;
+            scoped: boolean;
+            /** @description The union of the non-empty overlaps. */
+            scopes: components["schemas"]["EffectiveScope"][];
+            via: components["schemas"]["GrantSource"][];
+        };
+        EffectivePermissionList: {
+            /** @description Sorted by code; codes whose every overlap is empty are left out. */
+            items: components["schemas"]["EffectivePermission"][];
+            /** Format: uuid */
+            membership_id: string;
+        };
+        EffectiveScope: {
+            kind: components["schemas"]["EffectiveScopeKind"];
+            /** Format: uuid */
+            legal_entity_id: string | null;
+            /** Format: uuid */
+            org_unit_id: string | null;
+        };
+        /**
+         * @description ALL / LEGAL_ENTITY / ORG_UNIT / TEAM / SELF as for assignments; TEAM_IN_* = the holder's reports
+         *     who are also in that legal entity / org unit (and its sub-units); SELF_IN_* = the holder himself
+         *     while he is in that legal entity / org unit.
+         * @enum {string}
+         */
+        EffectiveScopeKind: "ALL" | "LEGAL_ENTITY" | "ORG_UNIT" | "TEAM" | "SELF" | "TEAM_IN_LEGAL_ENTITY" | "TEAM_IN_ORG_UNIT" | "SELF_IN_LEGAL_ENTITY" | "SELF_IN_ORG_UNIT";
         /** @description An employee with every field (identity numbers and IBAN decrypted for the reader). */
         Employee: {
             birth_date: components["schemas"]["RecordedDate"] | null;
@@ -3489,6 +4948,51 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /** @description A special case of one employee over a date range. */
+        EmployeeRule: {
+            effective_from: components["schemas"]["CivilDate"];
+            effective_to: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description Days are not judged (no late / absent / overtime). */
+            punch_exempt: boolean;
+            /** @description The pattern's Ramadan times apply inside the company's Ramadan dates. */
+            ramadan_reduced: boolean;
+            reason_code: components["schemas"]["EmployeeRuleReason"];
+            reason_text: string | null;
+        };
+        EmployeeRuleDetails: {
+            effective_from: components["schemas"]["CivilDate"];
+            effective_to?: null | components["schemas"]["CivilDate"];
+            punch_exempt: boolean;
+            ramadan_reduced: boolean;
+            reason_code: components["schemas"]["EmployeeRuleReason"];
+            reason_text?: string | null;
+        };
+        EmployeeRuleInput: {
+            effective_from: components["schemas"]["CivilDate"];
+            effective_to?: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            punch_exempt: boolean;
+            /** @description At least one of the two is true. */
+            ramadan_reduced: boolean;
+            reason_code: components["schemas"]["EmployeeRuleReason"];
+            /** @description 0–200 characters; no health or religious reasons. */
+            reason_text?: string | null;
+        };
+        EmployeeRuleList: {
+            items: components["schemas"]["EmployeeRule"][];
+        };
+        /** @enum {string} */
+        EmployeeRuleReason: "SENIOR" | "FIELD" | "ARRANGEMENT" | "OTHER";
+        /**
+         * @description Which employees an EMPLOYEE field accepts.
+         * @enum {string}
+         */
+        EmployeeScope: "ANYONE" | "TEAM" | "SAME_UNIT";
         /** @enum {string} */
         EmployeeStatus: "ACTIVE" | "INACTIVE";
         /** @description An employee as listed (no identity numbers, no IBAN), with display names of unit and position. */
@@ -3541,6 +5045,11 @@ export interface components {
             /** @description By employee code. */
             items: components["schemas"]["EosLiabilityRow"][];
             leave_encashment_total: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Rows whose wage is missing (NO_CONTRACT); the totals leave them out.
+             */
+            missing_wage_count: number;
             /** @description The EOS rules version used. */
             rules_effective_from: components["schemas"]["CivilDate"];
             /** @description The rules are seeded values not yet verified against the law. */
@@ -3548,24 +5057,21 @@ export interface components {
             total: components["schemas"]["Money"];
         };
         EosLiabilityRow: {
-            /** @description The Art. 84 award. */
-            award: components["schemas"]["Money"];
+            award: components["schemas"]["Money"] | null;
             employee: components["schemas"]["ReportEmployee"];
             hire_date: components["schemas"]["CivilDate"];
             /**
              * Format: int64
-             * @description Unused annual leave, hundredths of a day.
+             * @description Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied).
              */
             leave_days_x100: number;
-            leave_encashment: components["schemas"]["Money"];
+            leave_encashment: components["schemas"]["Money"] | null;
             service: components["schemas"]["ServicePeriod"];
             /** Format: int64 */
             service_days: number;
-            /** @description award + leave encashment. */
-            total: components["schemas"]["Money"];
-            /** @description The monthly wage the award is based on. */
-            wage_base: components["schemas"]["Money"];
-            /** @description NO_CONTRACT (wage 0), NO_ANNUAL_LEAVE_TYPE. */
+            total: components["schemas"]["Money"] | null;
+            wage_base: components["schemas"]["Money"] | null;
+            /** @description NO_CONTRACT (wage missing — the amounts are null and left out of the totals), NO_ANNUAL_LEAVE_TYPE. */
             warnings: string[];
         };
         /** @description One self-describing settlement line (ADR-0005). */
@@ -3722,11 +5228,105 @@ export interface components {
             code: string;
             field: string;
         };
+        FieldOption: {
+            /** @description Stable code (`o1`, `o2` …) generated by the server for a new option; never reused. */
+            code?: string | null;
+            /** @description 1–100 characters. */
+            label_ar: string;
+            /** @description 1–100 characters. */
+            label_en: string;
+        };
+        /**
+         * @description NUMBER, AMOUNT, DATE (day count from submit), DATE_RANGE (days), SINGLE_CHOICE and YES_NO are usable in chain conditions as `request.{key}`.
+         * @enum {string}
+         */
+        FieldType: "SHORT_TEXT" | "LONG_TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "DATE_RANGE" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "YES_NO" | "EMPLOYEE";
         /**
          * @description DEFAULT = no stored value (the default in code) · PLAN = from the subscription plan · TENANT = company override.
          * @enum {string}
          */
         FlagSource: "DEFAULT" | "PLAN" | "TENANT";
+        FormChange: {
+            field_key: string;
+            kind: components["schemas"]["FormChangeKind"];
+        };
+        /** @enum {string} */
+        FormChangeKind: "ADDED" | "CHANGED" | "REMOVED";
+        /**
+         * @description One form field. Answers: SHORT_TEXT / LONG_TEXT a string; NUMBER an integer in units of 10^-decimals;
+         *     AMOUNT an integer in halalas; DATE `YYYY-MM-DD`; DATE_RANGE `{from, to}`; SINGLE_CHOICE an option code;
+         *     MULTI_CHOICE a list of option codes; YES_NO a boolean; EMPLOYEE an employee id.
+         */
+        FormField: {
+            /**
+             * Format: int32
+             * @description NUMBER only, 0–2.
+             */
+            decimals?: number | null;
+            /** @description YES_NO only: the preset value. */
+            default_yes?: boolean | null;
+            /** @description SINGLE_CHOICE only (default LIST). */
+            display?: null | components["schemas"]["ChoiceDisplay"];
+            /** @description EMPLOYEE only (default ANYONE). */
+            employee_scope?: null | components["schemas"]["EmployeeScope"];
+            field_type: components["schemas"]["FieldType"];
+            /** @description Up to 200 characters. */
+            help_ar?: string | null;
+            /** @description Up to 200 characters. */
+            help_en?: string | null;
+            /** @description `f1`, `f2` … generated by the server for a new field (send null); never reused. */
+            key?: string | null;
+            /** @description 1–100 characters. */
+            label_ar: string;
+            /** @description 1–100 characters. */
+            label_en: string;
+            /**
+             * Format: int64
+             * @description NUMBER / AMOUNT upper bound.
+             */
+            max?: number | null;
+            /**
+             * Format: int32
+             * @description DATE_RANGE only: longest period in days (1–366).
+             */
+            max_days?: number | null;
+            /**
+             * Format: int32
+             * @description DATE only: latest allowed date relative to the submit day.
+             */
+            max_days_from_today?: number | null;
+            /**
+             * Format: int32
+             * @description SHORT_TEXT 1–200 (default 100), LONG_TEXT 1–2000 (default 1000).
+             */
+            max_length?: number | null;
+            /**
+             * Format: int32
+             * @description MULTI_CHOICE only.
+             */
+            max_picks?: number | null;
+            /**
+             * Format: int64
+             * @description NUMBER / AMOUNT lower bound (same units as the answer).
+             */
+            min?: number | null;
+            /**
+             * Format: int32
+             * @description DATE only: earliest allowed date relative to the submit day (0 = not before today).
+             */
+            min_days_from_today?: number | null;
+            /**
+             * Format: int32
+             * @description MULTI_CHOICE only.
+             */
+            min_picks?: number | null;
+            /** @description SINGLE_CHOICE / MULTI_CHOICE: 2–30 options. */
+            options?: components["schemas"]["FieldOption"][];
+            required?: boolean;
+            show_if?: null | components["schemas"]["ShowIf"];
+        };
+        /** @enum {string} */
+        FormStatus: "DRAFT" | "PUBLISHED";
         /** @enum {string} */
         Gender: "MALE" | "FEMALE";
         /** @description One rate version. */
@@ -3778,6 +5378,25 @@ export interface components {
         };
         /** @enum {string} */
         GosiRegime: "SAUDI_LEGACY" | "SAUDI_NEW" | "NON_SAUDI";
+        /**
+         * @description Reach of one grant: SELF = only the holder himself · TEAM = the holder's reports (manager chain) ·
+         *     ASSIGNED = whatever scope the role was assigned with. The effective reach is the overlap of the
+         *     grant reach and the assignment scope.
+         * @enum {string}
+         */
+        GrantReach: "SELF" | "TEAM" | "ASSIGNED";
+        /** @description One role that gives the permission ("why?"). */
+        GrantSource: {
+            assignment_scope: components["schemas"]["ScopeKind"];
+            /** @description The overlap; null when it is empty (e.g. TEAM grant on a SELF assignment). */
+            effective: null | components["schemas"]["EffectiveScope"];
+            grant_reach: components["schemas"]["GrantReach"];
+            /** Format: uuid */
+            legal_entity_id: string | null;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            role_code: string;
+        };
         /**
          * @description A count per group (department, position, gender, …). `key` is the group's id or code; null =
          *     employees without one (e.g. no department).
@@ -3845,6 +5464,8 @@ export interface components {
         HijriDate: string;
         /** @description One history row. */
         HistoryEntry: {
+            /** @description The acting person's employee record (T-0140); null for the system or a user without one. */
+            actor: null | components["schemas"]["EmployeeRef"];
             /**
              * Format: uuid
              * @description Null = the system (a timeout).
@@ -3855,6 +5476,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             occurred_at: components["schemas"]["Timestamp"];
+            /** @description Whose delegate acted (T-0140); null when nobody. */
+            on_behalf_of: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             on_behalf_of_membership_id: string | null;
             reason: string | null;
@@ -3864,6 +5487,8 @@ export interface components {
             round: number;
             /** Format: int32 */
             step: number | null;
+            /** @description The person the step moved to (T-0140); null when none or a role. */
+            to: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             to_membership_id: string | null;
             to_role_code: string | null;
@@ -3873,6 +5498,15 @@ export interface components {
         HistoryPage: {
             items: components["schemas"]["HistoryEntry"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description CSV (header row; columns membership_id, user_id, role_code, grant_reach, assignment_scope, legal_entity_id, org_unit_id, effective_scope). */
+        HoldersExport: {
+            /** @description The file text (CRLF line ends). */
+            content: string;
+            /** @description `text/csv`. */
+            content_type: string;
+            /** @description e.g. `holders_payroll.run.lock.csv`. */
+            file_name: string;
         };
         Holiday: {
             /** @description e.g. `EID_AL_FITR`, `NATIONAL_DAY`. */
@@ -3892,6 +5526,24 @@ export interface components {
         };
         HolidayList: {
             items: components["schemas"]["Holiday"][];
+        };
+        /** @description One section card the caller may open. */
+        HubSection: {
+            /** @description True when the caller holds the section's change permission. */
+            can_change: boolean;
+            /**
+             * Format: int32
+             * @description Keys of this section that differ from the default; null for a list section or when the caller may not read its keys.
+             */
+            changed_count: number | null;
+            last_changed_at: null | components["schemas"]["Timestamp"];
+            last_changed_by: null | components["schemas"]["SettingChanger"];
+            /**
+             * Format: int32
+             * @description Number of items of a list section (ORG = org units, POSITIONS = positions); null otherwise.
+             */
+            list_count: number | null;
+            section: components["schemas"]["SettingsSection"];
         };
         /** @description An identity document (number decrypted for the reader). */
         IdentityDocument: {
@@ -3921,6 +5573,11 @@ export interface components {
         IdentityDocumentList: {
             items: components["schemas"]["IdentityDocument"][];
         };
+        /**
+         * @description What happens when a step has no approver (T-0147).
+         * @enum {string}
+         */
+        IfNoActor: "ESCALATE" | "SKIP";
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
         /**
@@ -3928,6 +5585,11 @@ export interface components {
          * @enum {string}
          */
         Language: "AR" | "EN";
+        /**
+         * @description Beyond the grace, PERIOD_START counts every minute from the period start (the old rule); AFTER_GRACE counts only the minutes beyond the grace.
+         * @enum {string}
+         */
+        LateCountsFrom: "PERIOD_START" | "AFTER_GRACE";
         LeaveBalance: {
             /**
              * Format: int64
@@ -3952,6 +5614,11 @@ export interface components {
             forfeited_x100: number;
             leave_type_code: string;
             /**
+             * @description Why `available` is lower than entitled + adjustment − used − pending: the days not counted and
+             *     the reason (T-0140). Null when every day counts.
+             */
+            not_counted: null | components["schemas"]["LeaveNotCounted"];
+            /**
              * Format: int64
              * @description Days of PENDING requests.
              */
@@ -3962,6 +5629,26 @@ export interface components {
              */
             used_x100: number;
         };
+        /** @description Days of a balance that are not counted, and why. */
+        LeaveNotCounted: {
+            /**
+             * Format: int32
+             * @description The company's carry-over cap (setting `leave.annual_carry_over_max_days`): at the end of every
+             *     service year whatever is held above it is lost.
+             */
+            carry_over_max_days: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day (= `forfeited_x100`), > 0.
+             */
+            days_x100: number;
+            reason: components["schemas"]["LeaveNotCountedReason"];
+        };
+        /**
+         * @description CARRY_OVER_CAP = lost at past service-year ends above the company's carry-over cap.
+         * @enum {string}
+         */
+        LeaveNotCountedReason: "CARRY_OVER_CAP";
         LeaveReport: {
             /** @description The balances are on this day. */
             as_of: components["schemas"]["CivilDate"];
@@ -4444,6 +6131,8 @@ export interface components {
         /** @description One user of the company. */
         Member: {
             created_at: components["schemas"]["Timestamp"];
+            /** @description The employee record linked to this user in the company (T-0140); null when none. */
+            employee: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             membership_id: string;
             /** @description Roles held, sorted by role code. */
@@ -4472,6 +6161,11 @@ export interface components {
             tenant_name_ar: string;
             tenant_name_en: string;
         };
+        /**
+         * @description A day without a check-out is INCOMPLETE (needs a correction, no silent pay) or counted UNTIL_END of the period.
+         * @enum {string}
+         */
+        MissingOutRule: "INCOMPLETE" | "UNTIL_END";
         /**
          * Format: int64
          * @description Amount in halalas (1 SAR = 100 halalas), signed 64-bit integer. Never a decimal.
@@ -4523,6 +6217,13 @@ export interface components {
             items: components["schemas"]["MyPayslipItem"][];
             page: components["schemas"]["PageInfo"];
         };
+        MySchedule: {
+            days: components["schemas"]["ScheduleDay"][];
+            /** Format: uuid */
+            employee_id: string;
+            from: components["schemas"]["CivilDate"];
+            to: components["schemas"]["CivilDate"];
+        };
         /**
          * @description The employee home. Every section is `null` when the caller may not read it (or is not linked
          *     to an employee).
@@ -4571,6 +6272,8 @@ export interface components {
          *     separate type on purpose, so a field added to `Violation` never reaches the employee by default.
          */
         MyViolation: {
+            /** @description When he confirmed he read the decision (`POST …/acknowledge`). */
+            acknowledged_at: components["schemas"]["Timestamp"] | null;
             created_at: components["schemas"]["Timestamp"];
             daily_wage: components["schemas"]["Money"];
             decided_at: components["schemas"]["Timestamp"] | null;
@@ -4581,18 +6284,36 @@ export interface components {
             deduction_amount: components["schemas"]["Money"];
             deduction_status: components["schemas"]["DeductionStatus"];
             discovered_on: components["schemas"]["CivilDate"];
+            /** @description The money the penalty takes after his objection was decided (else `deduction_amount`). */
+            effective_amount: components["schemas"]["Money"];
             /** Format: uuid */
             employee_id: string;
             /** Format: uuid */
             id: string;
             /** @description When he was notified of the approved penalty. */
             notified_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description APPROVED: the last day he may object (30 days from `notified_at`, official holidays not
+             *     counted). `null` otherwise.
+             */
+            objection_deadline: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            objection_id: string | null;
+            objection_status: components["schemas"]["ObjectionStatus"] | null;
             occurred_on: components["schemas"]["CivilDate"];
             /** Format: int32 */
             occurrence: number;
             penalty: components["schemas"]["Penalty"];
             /** Format: int32 */
             prior_count: number;
+            /** @description His written statement, `null` until he submits one. */
+            statement: string | null;
+            /**
+             * @description The last day of his statement window; after it the penalty may be decided without his
+             *     statement. `null` for violations recorded before T-0142.
+             */
+            statement_due_on: components["schemas"]["CivilDate"] | null;
+            statement_submitted_at: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["ViolationStatus"];
             violation_code: string;
             violation_name_ar: string | null;
@@ -4601,6 +6322,31 @@ export interface components {
         MyViolationPage: {
             items: components["schemas"]["MyViolation"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description Exactly one of `assignee_membership_id` / `pool_role_id`. `close_on_record` (needs `record` of a type with a target state) = RECORD proof; else `checklist_closes` (needs at least one item) = CHECKLIST; else SELF. `repeat` needs `due_on`. */
+        NewTaskInput: {
+            /** Format: uuid */
+            assignee_membership_id?: string | null;
+            /** @description 0–50 items, each 1–200 characters. */
+            checklist?: string[];
+            checklist_closes?: boolean;
+            close_on_record?: boolean;
+            /** @description Up to 4000 characters. */
+            details?: string | null;
+            due_at?: components["schemas"]["Timestamp"] | null;
+            /** @description Not in the past (company timezone). */
+            due_on?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            pool_role_id?: string | null;
+            priority?: components["schemas"]["TaskPriority"] | null;
+            record?: components["schemas"]["TaskRecordLink"] | null;
+            repeat?: components["schemas"]["TaskRepeatInput"] | null;
+            /** Format: uuid */
+            subject_employee_id?: string | null;
+            /** Format: uuid */
+            template_id?: string | null;
+            /** @description 3–200 characters. */
+            title: string;
         };
         Notification: {
             created_at: components["schemas"]["Timestamp"];
@@ -4627,15 +6373,15 @@ export interface components {
             id: string;
         };
         /**
-         * @description The kind of record `entity_id` points to (the screen the UI opens).
+         * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`).
          * @enum {string}
          */
-        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT";
+        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG.
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED";
         NotificationPage: {
             items: components["schemas"]["Notification"][];
             page: components["schemas"]["PageInfo"];
@@ -4652,7 +6398,8 @@ export interface components {
             letter_type: string | null;
             /**
              * Format: int32
-             * @description APPROVAL_PENDING_LONG / CUSTODY_UNACKNOWLEDGED: the days-waiting threshold reached.
+             * @description APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real days
+             *     since the handover when the notification was written (T-0140), 0–36600.
              */
             pending_days: number | null;
             /** @description PAYSLIP_AVAILABLE: the payroll month `YYYY-MM`. */
@@ -4664,6 +6411,8 @@ export interface components {
              * @description PAYSLIP_AVAILABLE: the payroll run of the payslip.
              */
             run_id: string | null;
+            /** @description TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here). */
+            task_number?: string | null;
             /**
              * Format: int32
              * @description Scan alerts: the lead-days threshold reached (0 = the date has come).
@@ -4675,10 +6424,83 @@ export interface components {
             unread: number;
         };
         /**
+         * @description An employee's written objection (grievance) to an approved penalty (Labour Law Art. 72, card
+         *     T-0142). One per violation.
+         */
+        Objection: {
+            /** @description AMENDED: the reduced penalty amount (below `penalty_amount`). */
+            amended_amount: components["schemas"]["Money"] | null;
+            /** @description The company's answer deadline (15 days after submission, Labour Law Art. 72). */
+            answer_due_on: components["schemas"]["CivilDate"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** @description The written answer of the company. */
+            decision_reason: string | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The deadline the objection was filed against. */
+            objection_deadline: components["schemas"]["CivilDate"];
+            /** @description Still SUBMITTED after `answer_due_on`. Never decided automatically. */
+            overdue: boolean;
+            /** @description The money the approved penalty takes (`deduction_amount` of the violation). */
+            penalty_amount: components["schemas"]["Money"];
+            /**
+             * @description Money already deducted above the new amount and not yet refunded: the next payroll run pays
+             *     it back (line DISCIPLINARY_REFUND).
+             */
+            refund_due: components["schemas"]["Money"];
+            /** @description Refunded by locked payroll runs. */
+            refunded_amount: components["schemas"]["Money"];
+            status: components["schemas"]["ObjectionStatus"];
+            submitted_at: components["schemas"]["Timestamp"];
+            /** @description The employee's objection. */
+            text: string;
+            /** @description When the daily scan marked it unanswered (deadline passed) and alerted HR. */
+            unanswered_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            violation_id: string;
+            withdrawn_at: components["schemas"]["Timestamp"] | null;
+        };
+        /** @description Answer an objection. */
+        ObjectionDecisionInput: {
+            /**
+             * @description AMENDED only (else 422 NOT_ALLOWED): the reduced amount, 1 halala up to below the penalty
+             *     amount (never higher, 422 NOT_REDUCED). AMENDED needs a money penalty (422
+             *     outcome: AMEND_NEEDS_MONEY_PENALTY).
+             */
+            amended_amount?: components["schemas"]["Money"] | null;
+            outcome: components["schemas"]["ObjectionOutcome"];
+            /** @description The written answer, 1–2000 characters. */
+            reason: string;
+        };
+        /** @description File an objection. */
+        ObjectionInput: {
+            /** @description The written objection, 1–4000 characters. */
+            text: string;
+        };
+        /**
+         * @description The company's answer to an objection.
+         * @enum {string}
+         */
+        ObjectionOutcome: "ACCEPTED" | "AMENDED" | "REJECTED";
+        ObjectionPage: {
+            items: components["schemas"]["Objection"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description SUBMITTED (open), ACCEPTED (penalty voided), AMENDED (penalty reduced), REJECTED (penalty
+         *     stands), WITHDRAWN (by the employee while open).
+         * @enum {string}
+         */
+        ObjectionStatus: "SUBMITTED" | "ACCEPTED" | "AMENDED" | "REJECTED" | "WITHDRAWN";
+        /**
          * @description What happens when a step stays undecided for `sla_days`.
          * @enum {string}
          */
-        OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE";
+        OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE" | "AUTO_APPROVE";
+        /** @enum {string} */
+        OpenMode: "DAILY" | "WEEKLY";
         /** @description An org unit. */
         OrgUnit: {
             /**
@@ -4725,6 +6547,8 @@ export interface components {
         OrgUnitList: {
             items: components["schemas"]["OrgUnit"][];
         };
+        /** @enum {string} */
+        OvertimeMode: "NONE" | "AFTER_END" | "AFTER_TARGET";
         /** @description The `page` object of every list response. */
         PageInfo: {
             /** @description True if another page exists after this one. */
@@ -4732,6 +6556,63 @@ export interface components {
             /** @description Pass as `cursor` to get the next page. Null exactly when has_more is false. */
             next_cursor: string | null;
         };
+        /**
+         * @description FIXED = clock-time periods; OPEN = hours only (no lateness, only missing hours).
+         * @enum {string}
+         */
+        PatternKind: "FIXED" | "OPEN";
+        /** @description One work period of one weekday (local Saudi time). */
+        PatternPeriod: {
+            /** @description `HH:MM`; at or before `start_time` = the next day. */
+            end_time: string;
+            ends_next_day: boolean;
+            /**
+             * Format: int32
+             * @description 1–3, in start order.
+             */
+            seq: number;
+            /** @description `HH:MM`. */
+            start_time: string;
+            /**
+             * Format: int32
+             * @description 0–180; not work time (R-WH-06).
+             */
+            unpaid_break_minutes: number;
+            /**
+             * Format: int32
+             * @description ISO weekday (1 = Monday … 7 = Sunday).
+             */
+            weekday: number;
+        };
+        PatternPeriodInput: {
+            /** @description `HH:MM`; at or before `start_time` = ends the next day. */
+            end_time: string;
+            /** @description `HH:MM`, 5-minute steps. */
+            start_time: string;
+            /**
+             * Format: int32
+             * @description 0–180, default 0.
+             */
+            unpaid_break_minutes?: number | null;
+            /**
+             * Format: int32
+             * @description ISO weekday (1 = Monday … 7 = Sunday).
+             */
+            weekday: number;
+        };
+        PatternWarning: {
+            code: components["schemas"]["PatternWarningCode"];
+            /**
+             * Format: int32
+             * @description ISO weekday the warning is about; null = the whole week.
+             */
+            weekday: number | null;
+        };
+        /**
+         * @description Saudi labour-law hour limits (knowledge/saudi-labor-rules.md R-WH-01/02/05/07). Warnings only.
+         * @enum {string}
+         */
+        PatternWarningCode: "DAILY_OVER_8" | "WEEKLY_OVER_48" | "NO_BREAK_5H" | "SPAN_OVER_12" | "NO_REST_DAY" | "RAMADAN_OVER_6" | "RAMADAN_WEEKLY_OVER_36";
         /** @description One recurring component. */
         PayComponent: {
             /** @description Monthly amount (halalas). */
@@ -5017,6 +6898,20 @@ export interface components {
             week_end: components["schemas"]["CivilDate"];
             week_start: components["schemas"]["CivilDate"];
         };
+        PermissionHolder: {
+            /** @description The holder's employee record in the company (T-0140); null when none. */
+            employee: null | components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            membership_id: string;
+            scopes: components["schemas"]["EffectiveScope"][];
+            /** Format: uuid */
+            user_id: string;
+            via: components["schemas"]["GrantSource"][];
+        };
+        PermissionHolderList: {
+            code: string;
+            items: components["schemas"]["PermissionHolder"][];
+        };
         PermissionListResponse: {
             /** @description Sorted by code. */
             permissions: components["schemas"]["PermissionView"][];
@@ -5027,7 +6922,21 @@ export interface components {
             code: string;
             /** @description English description; the UI shows a translated label by code. */
             description: string;
+            /**
+             * @description Tree group of the roles screen (spec 06 §8.3): the module, except `alerts.*` which joins
+             *     `today`.
+             */
+            group: string;
             module: string;
+            /** @description Codes this permission needs to be useful (shown in the info panel; not enforced on save). */
+            requires: string[];
+            /**
+             * @description The permission is about people, so a grant takes a reach (SELF / TEAM / ASSIGNED). false =
+             *     company-wide or about the holder himself: only ASSIGNED is accepted.
+             */
+            scoped: boolean;
+            /** @description Reaches pay data or changes settings that affect everyone (marked in the UI; adding it raises a security alert). */
+            sensitive: boolean;
         };
         /** @description An employee with a date (hire date, this year's birthday). */
         PersonDate: {
@@ -5067,6 +6976,38 @@ export interface components {
         /** @description Every position of the company, by English title. */
         PositionList: {
             items: components["schemas"]["Position"][];
+        };
+        PreviewCount: {
+            code: string;
+            /**
+             * Format: int64
+             * @description Employees the permission would reach; null for a permission not about people.
+             */
+            people: number | null;
+        };
+        PublishCheck: {
+            changes: components["schemas"]["FormChange"][];
+            /** @description Blocking: NO_FIELDS, NO_FALLBACK, CONDITION_FIELD_MISSING, AUDIENCE_EMPTY, NOTHING_TO_PUBLISH. */
+            errors: components["schemas"]["PublishIssue"][];
+            /**
+             * Format: int32
+             * @description The version a publish would create; send it as `expected_draft_version`.
+             */
+            next_version: number;
+            /** @description FALLBACK_ONLY, INACTIVE_PERSON, FIELD_REMOVED. */
+            warnings: components["schemas"]["PublishIssue"][];
+        };
+        PublishInput: {
+            /**
+             * Format: int32
+             * @description `next_version` of the check the admin reviewed; another value → 409.
+             */
+            expected_draft_version: number;
+        };
+        PublishIssue: {
+            code: string;
+            /** @description e.g. `fields[2].options`, `chains[<id>].condition`, `audience`. */
+            path: string;
         };
         /** @enum {string} */
         PunchDirection: "IN" | "OUT";
@@ -5124,6 +7065,11 @@ export interface components {
          * @enum {string}
          */
         QuantityUnit: "DAYS" | "DAYS_X100";
+        ReachChange: {
+            code: string;
+            from: components["schemas"]["GrantReach"];
+            to: components["schemas"]["GrantReach"];
+        };
         /** @description Recalculate a draft, optionally with new terms. */
         RecalculateInput: {
             last_working_day?: components["schemas"]["CivilDate"] | null;
@@ -5156,11 +7102,43 @@ export interface components {
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
         };
+        /**
+         * @description Groups the employee's picker.
+         * @enum {string}
+         */
+        RequestCategory: "PEOPLE" | "TIME" | "FINANCE" | "SERVICES" | "OTHER";
         /** @description A request with its steps snapshot and full history (oldest first). */
         RequestDetail: {
+            /**
+             * @description The form answers by field key (T-0147). Only for the requester, the deciders of this request and holders
+             *     of `approvals.request.read` covering the subject; null for anyone else and when there are none.
+             */
+            answers: Record<string, never> | null;
+            /** @description The field definitions of `form_version` (labels in both languages); empty without a form. */
+            form_fields: components["schemas"]["FormField"][];
+            /**
+             * Format: int32
+             * @description The form version the request was submitted with; null when the type has no form.
+             */
+            form_version: number | null;
             history: components["schemas"]["HistoryEntry"][];
             request: components["schemas"]["ApprovalRequest"];
             steps: components["schemas"]["StepSpec"][];
+        };
+        RequestForm: {
+            fields: components["schemas"]["FormField"][];
+            published_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            request_type_id: string;
+            status: components["schemas"]["FormStatus"];
+            /** @description Null for a draft that is not stored yet. */
+            updated_at: components["schemas"]["Timestamp"] | null;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description The draft fields (full replace), at most 30. */
+        RequestFormInput: {
+            fields: components["schemas"]["FormField"][];
         };
         RequestPage: {
             items: components["schemas"]["ApprovalRequest"][];
@@ -5168,30 +7146,83 @@ export interface components {
         };
         /** @enum {string} */
         RequestStatus: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+        /**
+         * @description Starter templates (spec 10 §8.4).
+         * @enum {string}
+         */
+        RequestTemplate: "GENERAL_HR" | "EXPENSE_CLAIM" | "SHIFT_CHANGE" | "TRAINING";
         RequestType: {
+            after_approval: components["schemas"]["AfterApproval"];
+            audience: components["schemas"]["Audience"];
+            category: components["schemas"]["RequestCategory"];
+            /**
+             * Format: int32
+             * @description Active chains.
+             */
+            chains_count: number;
             code: string;
             created_at: components["schemas"]["Timestamp"];
+            description_ar: string | null;
+            description_en: string | null;
+            /** @description false = stopped: no new submissions; open requests continue. */
             enabled: boolean;
+            /**
+             * Format: int32
+             * @description Fields of the published form (0 without one).
+             */
+            fields_count: number;
+            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). */
+            has_draft_form: boolean;
             /** Format: uuid */
             id: string;
+            lifecycle: components["schemas"]["TypeLifecycle"];
             module: string | null;
             name_ar: string;
             name_en: string;
+            /** @description No blocking publish-check error (the list's ⚠ when false). */
+            publishable: boolean;
+            /**
+             * Format: int32
+             * @description The form version employees fill; null = never published (or a type without a form).
+             */
+            published_form_version: number | null;
+            reference_prefix: string | null;
+            requester_can_cancel: boolean;
+            submit_limit: components["schemas"]["SubmitLimit"];
             submit_mode: components["schemas"]["SubmitMode"];
             updated_at: components["schemas"]["Timestamp"];
         };
-        /** @description A new request type. */
+        /**
+         * @description A new request type. Without `code` (the designer): the server generates `c_` + 8 characters and the type
+         *     starts as a DRAFT with a fallback chain (HR admin); `template` or `copy_from_id` fill it.
+         *     With `code` (integrations): created PUBLISHED without a form, as before.
+         */
         RequestTypeInput: {
-            /** @description `^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes. */
-            code: string;
-            enabled: boolean;
+            /** @description Default PEOPLE (or the template's). */
+            category?: null | components["schemas"]["RequestCategory"];
+            /** @description `^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes. Omit in the designer. */
+            code?: string | null;
+            /**
+             * Format: uuid
+             * @description Copy settings, chains and the latest form of this type (designer only).
+             */
+            copy_from_id?: string | null;
+            /** @description Shown above the form; up to 300 characters. */
+            description_ar?: string | null;
+            /** @description Shown above the form; up to 300 characters. */
+            description_en?: string | null;
+            /** @description Default true. */
+            enabled?: boolean | null;
             /** @description Owning module of a built-in type (`leave`, `loans` …); omit for a company-defined type. */
             module?: string | null;
-            /** @description 1–200 characters. */
+            /** @description 1–200 characters, unique in the company. */
             name_ar: string;
-            /** @description 1–200 characters. */
+            /** @description 1–200 characters, unique in the company. */
             name_en: string;
-            submit_mode: components["schemas"]["SubmitMode"];
+            /** @description Default BOTH. */
+            submit_mode?: null | components["schemas"]["SubmitMode"];
+            /** @description Start from a starter template (designer only). */
+            template?: null | components["schemas"]["RequestTemplate"];
         };
         /** @description Every request type of the company (a bounded configuration list: always one page). */
         RequestTypePage: {
@@ -5200,9 +7231,21 @@ export interface components {
         };
         /** @description The editable fields of a request type (full replace). */
         RequestTypeUpdate: {
+            /** @description Omit to keep. */
+            category?: null | components["schemas"]["RequestCategory"];
+            /** @description Omit to keep; empty clears it. */
+            description_ar?: string | null;
+            /** @description Omit to keep; empty clears it. */
+            description_en?: string | null;
             enabled: boolean;
             name_ar: string;
             name_en: string;
+            /** @description 2–6 Latin capitals; omit to keep, empty clears it. */
+            reference_prefix?: string | null;
+            /** @description Omit to keep. */
+            requester_can_cancel?: boolean | null;
+            /** @description Omit to keep. */
+            submit_limit?: null | components["schemas"]["SubmitLimit"];
             submit_mode: components["schemas"]["SubmitMode"];
         };
         /**
@@ -5223,7 +7266,13 @@ export interface components {
             /** Format: int64 */
             numerator: number;
         };
+        RestoreDefaultsInput: {
+            /** Format: int32 */
+            expected_version: number;
+        };
         ResubmitInput: {
+            /** @description Corrected form answers (T-0147), validated against the request's own form version; omit to keep. */
+            answers?: Record<string, never> | null;
             /** @description Up to 2000 characters. */
             comment?: string | null;
             /** @description New facts; omit to keep the current ones. */
@@ -5267,22 +7316,253 @@ export interface components {
             role_code: string;
             scope: components["schemas"]["ScopeKind"];
         };
+        RoleCreateInput: {
+            /** @description Start with the grants of this role (not `owner`). */
+            copy_from_role_code?: string | null;
+            /** @description 0-300 characters. */
+            description_ar?: string | null;
+            /** @description 0-300 characters. */
+            description_en?: string | null;
+            /** @description 1-100 characters after trimming. */
+            name_ar: string;
+            /** @description 1-100 characters after trimming. */
+            name_en: string;
+            template?: null | components["schemas"]["RoleTemplate"];
+        };
+        RoleGrant: {
+            code: string;
+            reach: components["schemas"]["GrantReach"];
+        };
+        RoleGrantsChange: {
+            added: components["schemas"]["RoleGrant"][];
+            reach_changed: components["schemas"]["ReachChange"][];
+            removed: string[];
+            role: components["schemas"]["RoleView"];
+        };
+        RoleGrantsInput: {
+            /**
+             * Format: int32
+             * @description The `version` the editor read.
+             */
+            expected_version: number;
+            /** @description The complete new set (at most one entry per code). */
+            grants: components["schemas"]["RoleGrant"][];
+            /** @description Optional, 0-300 characters; stored in the audit row. */
+            reason?: string | null;
+        };
         RoleListResponse: {
             /** @description Default roles first (owner, hr_admin, hr_officer, manager, employee), then others by code. */
             roles: components["schemas"]["RoleView"][];
+        };
+        /**
+         * @description Starter template of a new role (spec 06 §8.3): READ_ONLY = every read code + every report ·
+         *     BRANCH_SUPERVISOR · ATTENDANCE_OFFICER · PAYROLL_MAKER (no lock, no bank file). All at ASSIGNED.
+         * @enum {string}
+         */
+        RoleTemplate: "READ_ONLY" | "BRANCH_SUPERVISOR" | "ATTENDANCE_OFFICER" | "PAYROLL_MAKER";
+        /** @description Only the fields sent change; a description sent as null is cleared. */
+        RoleUpdateInput: {
+            description_ar?: string | null;
+            description_en?: string | null;
+            name_ar?: string | null;
+            name_en?: string | null;
         };
         /** @description A role of the company with the permission codes it grants. */
         RoleView: {
             /** @description Stable code, e.g. `owner`, `hr_admin`. */
             code: string;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description The creator's employee record (T-0140); null when unknown or not an employee. */
+            created_by: null | components["schemas"]["EmployeeRef"];
+            /**
+             * Format: uuid
+             * @description Who created the role; null for the default roles and roles made before T-0145.
+             */
+            created_by_membership_id: string | null;
+            /** @description A default role whose grants the company changed (badge "changed"; restore-defaults is offered). */
+            customized: boolean;
+            description_ar: string | null;
+            description_en: string | null;
+            /** @description Sorted by code. */
+            grants: components["schemas"]["RoleGrant"][];
             /** Format: uuid */
             id: string;
             /** @description A default role (cannot be deleted or renamed). */
             is_system: boolean;
             name_ar: string;
             name_en: string;
+            /**
+             * @description Permission codes added to the system after the role's grants were last saved, and not granted
+             *     (custom and changed default roles only; empty otherwise). Saving the grants marks them reviewed.
+             */
+            new_codes: string[];
             /** @description Sorted permission codes. */
             permissions: string[];
+            /**
+             * Format: int64
+             * @description Users (memberships, any status) holding the role.
+             */
+            user_count: number;
+            /**
+             * Format: int32
+             * @description Grows by one on every grants change; send it back as `expected_version`.
+             */
+            version: number;
+        };
+        Roster: {
+            /**
+             * Format: int64
+             * @description Draft changes in the range and filter (all pages; 0 without include_drafts).
+             */
+            draft_changes: number;
+            /** Format: int64 */
+            draft_employees: number;
+            from: components["schemas"]["CivilDate"];
+            items: components["schemas"]["RosterRow"][];
+            page: components["schemas"]["PageInfo"];
+            to: components["schemas"]["CivilDate"];
+        };
+        RosterAssignment: {
+            change_reason: string | null;
+            /** Format: uuid */
+            drafted_by_membership_id: string | null;
+            effective_from: components["schemas"]["CivilDate"];
+            effective_to: null | components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ShiftAssignmentKind"];
+            note: string | null;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            /** Format: uuid */
+            publish_batch_id: string | null;
+            published_at: null | components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            published_by_membership_id: string | null;
+            rest_day: boolean;
+            /** Format: uuid */
+            shift_id: string | null;
+            status: components["schemas"]["ShiftAssignmentStatus"];
+            weekdays: number[] | null;
+        };
+        /** @description A schedule change for some employees or one org unit (with sub-units), as a DRAFT. */
+        RosterChangeInput: {
+            /** @description Required when `from` is before today (1–300 characters). */
+            change_reason?: string | null;
+            /** @description 1–3 periods on every applicable day (an ad-hoc pattern). */
+            custom_periods?: components["schemas"]["CustomPeriodInput"][] | null;
+            /** @description 1–500 employees; or `org_unit_id` (STANDING only). */
+            employee_ids?: string[] | null;
+            from: components["schemas"]["CivilDate"];
+            kind: components["schemas"]["ShiftAssignmentKind"];
+            /** @description 0–200 characters, shown to the employee. No personal data. */
+            note?: string | null;
+            /** Format: uuid */
+            org_unit_id?: string | null;
+            /** @description Overlapping draft temporaries are deleted; a newer published temporary wins over an older one. */
+            replace_overlaps?: boolean | null;
+            /** @description TEMPORARY only - the dates become rest days. */
+            rest_day?: boolean | null;
+            /**
+             * Format: uuid
+             * @description An active pattern; or `custom_periods` / `rest_day` (TEMPORARY only).
+             */
+            shift_id?: string | null;
+            /** @description Required for TEMPORARY (at most 366 days); STANDING - omit for open-ended. */
+            to?: null | components["schemas"]["CivilDate"];
+            /** @description TEMPORARY only - ISO weekdays the change applies on (default all). */
+            weekdays?: number[] | null;
+        };
+        RosterChangeResult: {
+            items: components["schemas"]["RosterAssignment"][];
+        };
+        RosterDiscardResult: {
+            /** Format: int64 */
+            discarded: number;
+        };
+        /** @description The draft change of one date. */
+        RosterDraft: {
+            /** Format: uuid */
+            assignment_id: string;
+            kind: components["schemas"]["ShiftAssignmentKind"];
+            rest_day: boolean;
+            /** Format: uuid */
+            shift_id: string | null;
+        };
+        RosterExport: {
+            /** @description The file text (UTF-8 with BOM, CRLF line ends). */
+            content: string;
+            /** @description `text/csv`. */
+            content_type: string;
+            file_name: string;
+            /** Format: int64 */
+            row_count: number;
+        };
+        RosterPublishInput: {
+            employee_ids?: string[] | null;
+            from: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            legal_entity_id?: string | null;
+            /** @description Default true (and only when the setting `time.notify_on_publish` is on). */
+            notify?: boolean | null;
+            /** Format: uuid */
+            org_unit_id?: string | null;
+            /** Format: uuid */
+            shift_id?: string | null;
+            to: components["schemas"]["CivilDate"];
+        };
+        RosterPublishPreview: {
+            changes: components["schemas"]["RosterAssignment"][];
+            /**
+             * Format: int64
+             * @description Distinct employees affected (an org-unit change counts its unit's employees in reach).
+             */
+            employees: number;
+            warnings: components["schemas"]["RosterPublishWarning"][];
+        };
+        RosterPublishResult: {
+            /** Format: uuid */
+            batch_id: string;
+            /** Format: int64 */
+            notified: number;
+            /** Format: int64 */
+            published: number;
+        };
+        RosterPublishWarning: {
+            code: components["schemas"]["PatternWarningCode"];
+            /** @description The day (weekly codes - the first day of the week). */
+            date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+        };
+        RosterRow: {
+            days: components["schemas"]["ScheduleDay"][];
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            full_name_ar: string;
+            full_name_en: string;
+        };
+        /** @description The draft changes that overlap `from..=to` (at most 62 days) of the employees in the filter and the caller's reach. */
+        RosterScopeInput: {
+            employee_ids?: string[] | null;
+            from: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            legal_entity_id?: string | null;
+            /** Format: uuid */
+            org_unit_id?: string | null;
+            /** Format: uuid */
+            shift_id?: string | null;
+            to: components["schemas"]["CivilDate"];
+        };
+        RosterUnpublishInput: {
+            assignment_ids: string[];
+        };
+        RosterUnpublishResult: {
+            /** Format: int64 */
+            unpublished: number;
         };
         /** @description This run against the same legal entity's run of the previous month. */
         RunComparison: {
@@ -5345,6 +7625,50 @@ export interface components {
         };
         /** @enum {string} */
         RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+        /** @description One person's resolved schedule of one date. */
+        ScheduleDay: {
+            /**
+             * Format: uuid
+             * @description The person's own assignment that applies (null for org unit / default).
+             */
+            assignment_id: string | null;
+            /** Format: int32 */
+            check_in_opens_before: number | null;
+            /** Format: int32 */
+            color: number | null;
+            date: components["schemas"]["CivilDate"];
+            draft: null | components["schemas"]["RosterDraft"];
+            /** @description Exempt from punching (not judged). */
+            exempt: boolean;
+            holiday: boolean;
+            /** Format: int32 */
+            late_grace_minutes: number | null;
+            /** @description Approved leave. */
+            leave: boolean;
+            leave_type_code: string | null;
+            /** @description The assignment's note for the employee. */
+            note: string | null;
+            /** Format: int32 */
+            open_required_minutes: number | null;
+            pattern_kind: null | components["schemas"]["PatternKind"];
+            /** @description Null for an ad-hoc pattern (custom times) or no schedule. */
+            pattern_name_ar: string | null;
+            pattern_name_en: string | null;
+            periods: components["schemas"]["PatternPeriod"][];
+            /** @description Ramadan reduced hours apply. */
+            ramadan: boolean;
+            /** @description Weekly rest of the pattern, or a temporary rest day. */
+            rest_day: boolean;
+            /** Format: uuid */
+            shift_id: string | null;
+            source: components["schemas"]["ScheduleSource"];
+            temporary: boolean;
+        };
+        /**
+         * @description Where the day's schedule comes from (precedence order).
+         * @enum {string}
+         */
+        ScheduleSource: "TEMPORARY" | "STANDING" | "ORG_UNIT" | "COMPANY_DEFAULT" | "NONE";
         /**
          * @description The data a role assignment applies to: ALL = the whole company · LEGAL_ENTITY = one legal
          *     entity and its people · ORG_UNIT = one org unit and the units below · TEAM = the holder's
@@ -5374,6 +7698,12 @@ export interface components {
             /** @description Every company the user may switch to (this one included). */
             memberships: components["schemas"]["MembershipView"][];
             /**
+             * @description The caller's effective permission codes in the current company, sorted (T-0140; the same source
+             *     as `getEffectivePermissions` for the own membership). A convenience for the menu only: the
+             *     server still checks every call.
+             */
+            permissions: string[];
+            /**
              * Format: uuid
              * @description The ONE company this session acts for.
              */
@@ -5386,13 +7716,42 @@ export interface components {
             /** @description The new value; null or absent restores the default. */
             value?: unknown;
         };
+        /** @description The user who made a change (from the audit log). Names come from his employee record. */
+        SettingChanger: {
+            /** @description Null when the user is not linked to an employee. */
+            display_name_ar: string | null;
+            display_name_en: string | null;
+            /** Format: uuid */
+            membership_id: string;
+        };
         /**
          * @description Screen group of a setting.
          * @enum {string}
          */
-        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL" | "ALERTS";
+        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL" | "ALERTS" | "DISCIPLINE" | "ATTENDANCE" | "SETUP";
+        SettingsHub: {
+            /** @description Only the sections the caller may read, in display order. */
+            sections: components["schemas"]["HubSection"][];
+        };
+        /**
+         * @description A card of the settings hub (spec 08 §2.1).
+         * @enum {string}
+         */
+        SettingsSection: "COMPANY" | "ORG" | "POSITIONS" | "GENERAL" | "CALENDAR" | "PATTERNS" | "ATTENDANCE" | "LEAVE" | "PAYROLL" | "PAY_COMPONENTS" | "EOS" | "REQUEST_TYPES" | "DISCIPLINE" | "LETTERS" | "CUSTODY" | "USERS" | "ROLES" | "SECURITY" | "ALERTS" | "AUDIT";
+        SettingsSetup: {
+            /** @description The setting `setup.checklist_hidden`. */
+            hidden: boolean;
+            /** @description Only the steps whose section the caller may read, in order. */
+            steps: components["schemas"]["SetupStepStatus"][];
+        };
         /** @description One company setting. `value` and `default_value` have the JSON shape named by `value_type`. */
         SettingView: {
+            /** @description True when the caller may change this key (its group's change permission, T-0146). */
+            can_change: boolean;
+            /** @description Time of the latest audited change of this key; null when never changed. */
+            changed_at: null | components["schemas"]["Timestamp"];
+            /** @description Who made the latest change; null when never changed or changed by the system. */
+            changed_by: null | components["schemas"]["SettingChanger"];
             default_value: unknown;
             group: components["schemas"]["SettingGroup"];
             /** @description True when no value is stored (the default applies). */
@@ -5500,6 +7859,17 @@ export interface components {
         };
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+        /**
+         * @description A step of the company setup checklist (spec 08 §3), in order.
+         * @enum {string}
+         */
+        SetupStep: "COMPANY_PROFILE" | "WORK_WEEK" | "HOLIDAYS" | "ORG_STRUCTURE" | "DEFAULT_PATTERN" | "LEAVE_TYPES" | "PAY_COMPONENTS" | "USERS_AND_ROLES" | "ADMIN_MFA";
+        SetupStepStatus: {
+            /** @description Computed from the company's data, never ticked by hand. */
+            done: boolean;
+            section: components["schemas"]["SettingsSection"];
+            step: components["schemas"]["SetupStep"];
+        };
         Shift: {
             active: boolean;
             code: string;
@@ -5542,9 +7912,16 @@ export interface components {
             /** Format: uuid */
             shift_id: string;
         };
+        /**
+         * @description STANDING = from a date, no end needed; TEMPORARY = a dated range that wins over the standing one.
+         * @enum {string}
+         */
+        ShiftAssignmentKind: "STANDING" | "TEMPORARY";
         ShiftAssignmentList: {
             items: components["schemas"]["ShiftAssignment"][];
         };
+        /** @enum {string} */
+        ShiftAssignmentStatus: "DRAFT" | "PUBLISHED";
         /** @description The editable part of a shift (also the body of an update: the whole shift). */
         ShiftDetails: {
             active: boolean;
@@ -5588,11 +7965,22 @@ export interface components {
         ShiftList: {
             items: components["schemas"]["Shift"][];
         };
+        /** @description Show the field only when an earlier SINGLE_CHOICE field has this option, or an earlier YES_NO field this value. */
+        ShowIf: {
+            field_key: string;
+            option_code?: string | null;
+            yes?: boolean | null;
+        };
         /**
          * @description Why an employee is left out of the file.
          * @enum {string}
          */
         SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER";
+        /** @description The employee's written statement on a recorded violation. */
+        StatementInput: {
+            /** @description 1–4000 characters. */
+            text: string;
+        };
         /**
          * @description Who decides a step.
          * @enum {string}
@@ -5601,6 +7989,8 @@ export interface components {
         /** @description One step of a chain (stored as JSON in the chain and copied into each request at submit). */
         StepSpec: {
             actor: components["schemas"]["StepActor"];
+            /** @description No approver: ESCALATE to HR admin (default) or SKIP the step (never the last step). */
+            if_no_actor?: null | components["schemas"]["IfNoActor"];
             /**
              * Format: int32
              * @description DIRECT_MANAGER only, 1–3.
@@ -5623,6 +8013,12 @@ export interface components {
         /** @description A new request. */
         SubmitInput: {
             /**
+             * @description Form answers by field key (T-0147), validated against the published form version: 400 `answers.{key}`
+             *     REQUIRED / INVALID_VALUE / TOO_LONG / OUT_OF_RANGE; 403 NOT_ELIGIBLE (audience); 409 LIMIT_REACHED.
+             *     A company-defined type with a form takes no `facts`: its condition facts come from the answers.
+             */
+            answers?: Record<string, never> | null;
+            /**
              * Format: uuid
              * @description The owning module's record (e.g. a leave request).
              */
@@ -5636,6 +8032,16 @@ export interface components {
              */
             subject_ref?: string | null;
         };
+        SubmitLimit: {
+            /**
+             * Format: int32
+             * @description EVERY_N_DAYS only, 1–365.
+             */
+            days?: number | null;
+            kind: components["schemas"]["SubmitLimitKind"];
+        };
+        /** @enum {string} */
+        SubmitLimitKind: "NONE" | "ONE_OPEN" | "EVERY_N_DAYS";
         /**
          * @description Who may submit requests of a type.
          * @enum {string}
@@ -5647,6 +8053,553 @@ export interface components {
              * @description The company to switch to (one of the user's memberships).
              */
             tenant_id: string;
+        };
+        /** @description One task. Four people are kept apart (Rule S): `subject` (the employee it is about), `requester`, `creator` (null = the system, then `rule` names the rule) and `assignee` (null while in the pool `pool_role`). */
+        Task: {
+            actions: components["schemas"]["TaskActions"];
+            assignee: components["schemas"]["TaskMember"] | null;
+            checklist: components["schemas"]["TaskChecklistItem"][];
+            /** Format: int32 */
+            checklist_done: number;
+            /** Format: int32 */
+            checklist_total: number;
+            /** @description The reason of a cancel / a close without proof. */
+            close_reason: string | null;
+            closed_as: components["schemas"]["TaskClosure"] | null;
+            closed_at: components["schemas"]["Timestamp"] | null;
+            closed_by: components["schemas"]["TaskMember"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            creator: components["schemas"]["TaskMember"] | null;
+            details: string | null;
+            due_at: components["schemas"]["Timestamp"] | null;
+            due_on: components["schemas"]["CivilDate"] | null;
+            due_soon: boolean;
+            /** Format: uuid */
+            id: string;
+            in_pool: boolean;
+            last_reminded_at: components["schemas"]["Timestamp"] | null;
+            number: string;
+            /** Format: int32 */
+            overdue_days: number | null;
+            pool_role: components["schemas"]["TaskRoleRef"] | null;
+            priority: components["schemas"]["TaskPriority"];
+            proof_mode: components["schemas"]["TaskProofMode"];
+            proof_state: string | null;
+            reassign_allowed: boolean;
+            record: components["schemas"]["TaskRecordLink"] | null;
+            record_summary: components["schemas"]["TaskRecordSummary"] | null;
+            requester: components["schemas"]["TaskMember"] | null;
+            rule: components["schemas"]["TaskRuleRef"] | null;
+            /** @description The repeat rule of the task's series; absent for a single task. */
+            series?: components["schemas"]["TaskSeries"] | null;
+            /** Format: uuid */
+            series_id: string | null;
+            source: components["schemas"]["TaskSource"];
+            state: components["schemas"]["TaskState"];
+            subject: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            template_id: string | null;
+            title: string;
+            title_key: string | null;
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            version: number;
+            waiting_reason: string | null;
+        };
+        /** @description `reason` where the action needs one; `version` (optional) refuses with 409 STATE_CHANGED when stale. */
+        TaskActionInput: {
+            reason?: string | null;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        /** @description What the caller may do with the task now (the server checks again on every action). */
+        TaskActions: {
+            cancel: boolean;
+            close_unproven: boolean;
+            comment: boolean;
+            done: boolean;
+            edit: boolean;
+            reassign: boolean;
+            remind: boolean;
+            reopen: boolean;
+            start: boolean;
+            stop_repeat: boolean;
+            take: boolean;
+            wait: boolean;
+        };
+        /**
+         * @description PERSON / ROLE (a pool) / SUBJECT_MANAGER (the subject's direct manager) / SUBJECT (the subject himself) / LAST_APPROVER (who approved the request last; rules only).
+         * @enum {string}
+         */
+        TaskAssigneeKind: "PERSON" | "ROLE" | "SUBJECT_MANAGER" | "SUBJECT" | "LAST_APPROVER";
+        /** @description Whom the caller may give a task to (D6). */
+        TaskAssigneeOptions: {
+            people: components["schemas"]["TaskMember"][];
+            roles: components["schemas"]["TaskRoleRef"][];
+        };
+        /** @description PERSON needs `membership_id`, ROLE needs `role_id`; the other kinds need neither. */
+        TaskAssigneeSpec: {
+            kind: components["schemas"]["TaskAssigneeKind"];
+            /** Format: uuid */
+            membership_id?: string | null;
+            /** Format: uuid */
+            role_id?: string | null;
+        };
+        /** @enum {string} */
+        TaskBulkAction: "REASSIGN" | "CHANGE_DUE" | "CANCEL";
+        /** @description REASSIGN needs exactly one of `assignee_membership_id` / `pool_role_id`; CHANGE_DUE `due_on`; CANCEL `reason`. */
+        TaskBulkInput: {
+            action: components["schemas"]["TaskBulkAction"];
+            /** Format: uuid */
+            assignee_membership_id?: string | null;
+            due_on?: components["schemas"]["CivilDate"] | null;
+            /** @description 1–100 task ids. */
+            ids: string[];
+            /** Format: uuid */
+            pool_role_id?: string | null;
+            reason?: string | null;
+        };
+        TaskBulkItem: {
+            /** @description Why it failed (NOT_FOUND, FORBIDDEN, STATE_CHANGED, NOT_ALLOWED, VALIDATION). */
+            code: string | null;
+            /** Format: uuid */
+            id: string;
+            ok: boolean;
+        };
+        TaskBulkResult: {
+            /** Format: int32 */
+            failed_count: number;
+            items: components["schemas"]["TaskBulkItem"][];
+            /** Format: int32 */
+            ok_count: number;
+        };
+        TaskChecklistInput: {
+            /** @description The whole list in order, 0–50 items. */
+            items: components["schemas"]["TaskChecklistItemInput"][];
+        };
+        TaskChecklistItem: {
+            done: boolean;
+            done_at: components["schemas"]["Timestamp"] | null;
+            done_by: components["schemas"]["TaskMember"] | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            position: number;
+            text: string;
+        };
+        TaskChecklistItemInput: {
+            /**
+             * Format: uuid
+             * @description An existing item (keeps its tick); omit for a new one.
+             */
+            id?: string | null;
+            text: string;
+        };
+        TaskChecklistTickInput: {
+            done: boolean;
+        };
+        /**
+         * @description How a closed task closed. DONE: PROVEN (its record reached the target state), CHECKLIST, SELF (the assignee's word), UNPROVEN (override with a reason). CANCELLED: MANUAL, SOURCE_CANCELLED, WINDOW_ENDED.
+         * @enum {string}
+         */
+        TaskClosure: "PROVEN" | "CHECKLIST" | "SELF" | "UNPROVEN" | "MANUAL" | "SOURCE_CANCELLED" | "WINDOW_ENDED";
+        /** @description A comment; `body` is null once deleted (`deleted`). */
+        TaskComment: {
+            author: components["schemas"]["TaskMember"];
+            body: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            deleted: boolean;
+            edited_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            id: string;
+            mentions: string[];
+            own: boolean;
+        };
+        TaskCommentInput: {
+            /** @description 1–2000 characters. */
+            body: string;
+            /** @description Up to 20 memberships of this company. */
+            mentions?: string[];
+        };
+        TaskCommentPage: {
+            items: components["schemas"]["TaskComment"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        TaskCommentUpdateInput: {
+            body: string;
+        };
+        /**
+         * @description AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date (leave start …) ± N days.
+         * @enum {string}
+         */
+        TaskDueKind: "AFTER_EVENT" | "EVENT_DATE";
+        /** @description AFTER_EVENT days 0–365; EVENT_DATE days -365..365 (negative = before the record's date). */
+        TaskDueSpec: {
+            /** Format: int32 */
+            days: number;
+            kind: components["schemas"]["TaskDueKind"];
+        };
+        /** @description One timeline entry. `from_value` / `to_value` hold codes, dates or ids only. */
+        TaskEvent: {
+            actor: components["schemas"]["TaskMember"] | null;
+            at: components["schemas"]["Timestamp"];
+            /** @description The person behind `from_value` (taken, reassigned, returned to the pool); absent otherwise. */
+            from_person?: components["schemas"]["TaskMember"] | null;
+            /** @description The role pool behind `from_value`; absent otherwise. */
+            from_role?: components["schemas"]["TaskRoleRef"] | null;
+            from_value: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["TaskEventKind"];
+            reason: string | null;
+            rule: components["schemas"]["TaskRuleRef"] | null;
+            to_person?: components["schemas"]["TaskMember"] | null;
+            to_role?: components["schemas"]["TaskRoleRef"] | null;
+            to_value: string | null;
+        };
+        /** @description A catalog event. `available` false = no module publishes it yet (a later card); its seeded rule stays off. */
+        TaskEventDef: {
+            available: boolean;
+            code: string;
+            /** Format: int32 */
+            default_due_days: number;
+            proof_mode: components["schemas"]["TaskProofMode"];
+            proof_state: string | null;
+            record_type: components["schemas"]["TaskRecordType"] | null;
+            source: components["schemas"]["TaskSource"];
+            title_key: string;
+        };
+        /** @enum {string} */
+        TaskEventKind: "CREATED" | "ASSIGNED" | "TAKEN" | "REASSIGNED" | "RETURNED_TO_POOL" | "STARTED" | "WAITING" | "DONE" | "REOPENED" | "CANCELLED" | "CLOSED_UNPROVEN" | "PROOF_RECEIVED" | "DUE_CHANGED" | "EDITED" | "CHECKLIST_TICKED" | "CHECKLIST_UNTICKED" | "CHECKLIST_CHANGED" | "REMINDER_SENT" | "ESCALATED" | "SERIES_STOPPED";
+        TaskEventPage: {
+            items: components["schemas"]["TaskEvent"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description A task row. `in_pool` = waiting in the role pool `pool_role` (nobody took it). */
+        TaskListItem: {
+            assignee: components["schemas"]["TaskMember"] | null;
+            /** Format: int32 */
+            checklist_done: number;
+            /** Format: int32 */
+            checklist_total: number;
+            closed_as: components["schemas"]["TaskClosure"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            due_at: components["schemas"]["Timestamp"] | null;
+            due_on: components["schemas"]["CivilDate"] | null;
+            due_soon: boolean;
+            /** Format: uuid */
+            id: string;
+            in_pool: boolean;
+            /** @description `TSK-YYYY-NNNNNN` (shown left-to-right). */
+            number: string;
+            /**
+             * Format: int32
+             * @description Calendar days past the due date in the company's timezone (0 = due today); null when not due or closed.
+             */
+            overdue_days: number | null;
+            pool_role: components["schemas"]["TaskRoleRef"] | null;
+            priority: components["schemas"]["TaskPriority"];
+            proof_mode: components["schemas"]["TaskProofMode"];
+            proof_state: string | null;
+            record: components["schemas"]["TaskRecordLink"] | null;
+            /** Format: uuid */
+            series_id: string | null;
+            source: components["schemas"]["TaskSource"];
+            state: components["schemas"]["TaskState"];
+            subject: components["schemas"]["EmployeeRef"] | null;
+            title: string;
+            /** @description Copy key of a seeded automatic title (`tasks.auto.loan_disburse`); the UI renders it when set. */
+            title_key: string | null;
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            version: number;
+            waiting_reason: string | null;
+        };
+        /** @description A person of this company (a membership) and, when linked, his employee record. */
+        TaskMember: {
+            employee: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            membership_id: string;
+        };
+        TaskPage: {
+            items: components["schemas"]["TaskListItem"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        TaskPriority: "LOW" | "NORMAL" | "HIGH" | "URGENT";
+        /**
+         * @description RECORD = closes only when the linked record reaches `proof_state` (Rule P, never by hand); CHECKLIST = closes on the last checklist tick; SELF = the assignee marks it done.
+         * @enum {string}
+         */
+        TaskProofMode: "RECORD" | "CHECKLIST" | "SELF";
+        /** @description Exactly one of `assignee_membership_id` / `pool_role_id`; `reason` 0–300 characters. */
+        TaskReassignInput: {
+            /** Format: uuid */
+            assignee_membership_id?: string | null;
+            /** Format: uuid */
+            pool_role_id?: string | null;
+            reason?: string | null;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        /** @description One key fact of the linked record (`code` names it for the UI); exactly one value is set. */
+        TaskRecordFact: {
+            code: string;
+            date: components["schemas"]["CivilDate"] | null;
+            money: components["schemas"]["Money"] | null;
+            text: string | null;
+        };
+        TaskRecordLink: {
+            /** Format: uuid */
+            id: string;
+            type: components["schemas"]["TaskRecordType"];
+        };
+        /** @description The linked record as the caller may see it. `access` false = outside the caller's permissions: state, number and facts are null / empty (D3). */
+        TaskRecordSummary: {
+            access: boolean;
+            facts: components["schemas"]["TaskRecordFact"][];
+            /** Format: uuid */
+            id: string;
+            number: string | null;
+            state: string | null;
+            type: components["schemas"]["TaskRecordType"];
+        };
+        /**
+         * @description The kind of record a task is linked to.
+         * @enum {string}
+         */
+        TaskRecordType: "REQUEST" | "LEAVE_REQUEST" | "LOAN" | "CUSTODY_ASSIGNMENT" | "LETTER" | "VIOLATION" | "PAYROLL_RUN" | "EOS_SETTLEMENT" | "IDENTITY_DOCUMENT" | "EMPLOYEE";
+        /** @enum {string} */
+        TaskRepeatEnd: "NEVER" | "AFTER_COUNT" | "ON_DATE";
+        /** @enum {string} */
+        TaskRepeatFrequency: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY" | "EVERY_N_DAYS";
+        /** @description WEEKLY needs `weekdays` (1 = Monday … 7 = Sunday), MONTHLY `month_day` (1–31; short months use their last day), EVERY_N_DAYS `interval_days` (1–365). Ends NEVER (default), AFTER_COUNT (`ends_after` 1–500) or ON_DATE. */
+        TaskRepeatInput: {
+            ends?: components["schemas"]["TaskRepeatEnd"] | null;
+            /** Format: int32 */
+            ends_after?: number | null;
+            ends_on?: components["schemas"]["CivilDate"] | null;
+            frequency: components["schemas"]["TaskRepeatFrequency"];
+            /** Format: int32 */
+            interval_days?: number | null;
+            /** Format: int32 */
+            month_day?: number | null;
+            weekdays?: number[];
+        };
+        TaskReport: {
+            by_source: components["schemas"]["TaskSourceAverage"][];
+            /** Format: int64 */
+            closed_unproven: number;
+            /** Format: int64 */
+            created: number;
+            /** Format: int64 */
+            done_late: number;
+            /** Format: int64 */
+            done_on_time: number;
+            from: components["schemas"]["CivilDate"];
+            /** Format: int64 */
+            open_overdue: number;
+            to: components["schemas"]["CivilDate"];
+            unproven: components["schemas"]["TaskUnprovenRow"][];
+        };
+        TaskRoleRef: {
+            code: string;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description An automatic task rule. `proof_mode` / `proof_state` are fixed by the event (read-only). */
+        TaskRule: {
+            condition: components["schemas"]["TaskRuleCondition"] | null;
+            enabled: boolean;
+            /** Format: int32 */
+            escalation_days: number | null;
+            /** Format: uuid */
+            escalation_role_id: string | null;
+            event_code: string;
+            /** Format: uuid */
+            id: string;
+            lines: components["schemas"]["TaskRuleLine"][];
+            name_ar: string;
+            name_en: string;
+            proof_mode: components["schemas"]["TaskProofMode"];
+            proof_state: string | null;
+            reassign_allowed: boolean;
+            seeded: boolean;
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description Every non-empty part must match (empty = any). `min_amount` applies to events with an amount. */
+        TaskRuleCondition: {
+            legal_entity_ids?: string[];
+            min_amount?: components["schemas"]["Money"] | null;
+            org_unit_ids?: string[];
+            request_type_codes?: string[];
+        };
+        /** @description `event_code` from the catalog (fixed on update); 1–20 lines; escalation days 1–60; `version` on update. */
+        TaskRuleInput: {
+            condition?: components["schemas"]["TaskRuleCondition"] | null;
+            enabled?: boolean | null;
+            /** Format: int32 */
+            escalation_days?: number | null;
+            /** Format: uuid */
+            escalation_role_id?: string | null;
+            event_code: string;
+            lines: components["schemas"]["TaskRuleLine"][];
+            name_ar: string;
+            name_en: string;
+            reassign_allowed?: boolean | null;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        /** @description One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200). */
+        TaskRuleLine: {
+            assignee: components["schemas"]["TaskAssigneeSpec"];
+            /** @description Plans (exit clearance) — an open task of this line blocks sending the settlement (gate in part A3). */
+            blocks_settlement?: boolean;
+            checklist?: string[];
+            /** @description Plans — create this line only for these contract type codes (empty = any). */
+            contract_types?: string[];
+            details?: string | null;
+            due: components["schemas"]["TaskDueSpec"];
+            priority?: components["schemas"]["TaskPriority"] | null;
+            /** Format: uuid */
+            template_id?: string | null;
+            /** @description Plans — create this line only for these termination reason codes (empty = any). */
+            termination_reasons?: string[];
+            title?: string | null;
+        };
+        TaskRuleList: {
+            events: components["schemas"]["TaskEventDef"][];
+            items: components["schemas"]["TaskRule"][];
+        };
+        TaskRuleRef: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        TaskSeries: {
+            ends: components["schemas"]["TaskRepeatEnd"];
+            /** Format: int32 */
+            ends_after: number | null;
+            ends_on: components["schemas"]["CivilDate"] | null;
+            frequency: components["schemas"]["TaskRepeatFrequency"];
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            interval_days: number | null;
+            /** Format: int32 */
+            month_day: number | null;
+            next_due_on: components["schemas"]["CivilDate"] | null;
+            /** Format: int32 */
+            occurrences: number;
+            stopped_at: components["schemas"]["Timestamp"] | null;
+            weekdays: number[];
+        };
+        /**
+         * @description What opened the task (MANUAL = a person; the others = an automatic rule).
+         * @enum {string}
+         */
+        TaskSource: "MANUAL" | "REQUEST" | "LEAVE" | "LOAN" | "CUSTODY" | "LETTER" | "VIOLATION" | "PAYROLL" | "ONBOARDING" | "OFFBOARDING" | "DOCUMENT";
+        TaskSourceAverage: {
+            /** Format: int64 */
+            average_hours: number;
+            /** Format: int64 */
+            closed: number;
+            source: components["schemas"]["TaskSource"];
+        };
+        /**
+         * @description OPEN (new), IN_PROGRESS, WAITING (reason shown), DONE, CANCELLED.
+         * @enum {string}
+         */
+        TaskState: "OPEN" | "IN_PROGRESS" | "WAITING" | "DONE" | "CANCELLED";
+        /** @description Open-task counts. `all_*` are null without `tasks.task.read`. `nav_badge` = my overdue + due today. */
+        TaskSummary: {
+            /** Format: int64 */
+            all_open: number | null;
+            /** Format: int64 */
+            all_overdue: number | null;
+            /** Format: int64 */
+            all_pool: number | null;
+            /** Format: int64 */
+            given_open: number;
+            /** Format: int64 */
+            mine_due_today: number;
+            /** Format: int64 */
+            mine_open: number;
+            /** Format: int64 */
+            mine_overdue: number;
+            /** Format: int64 */
+            mine_pool: number;
+            /** Format: int64 */
+            nav_badge: number;
+        };
+        TaskTemplate: {
+            archived_at: components["schemas"]["Timestamp"] | null;
+            assignee: components["schemas"]["TaskAssigneeSpec"] | null;
+            checklist: string[];
+            details: string | null;
+            /** Format: int32 */
+            due_offset_days: number | null;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            priority: components["schemas"]["TaskPriority"];
+            seeded: boolean;
+            /** @description Placeholders: {employee}, {record_number}, {date}. */
+            title_pattern: string;
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int64 */
+            used_by_rules: number;
+            /** Format: int64 */
+            used_by_tasks: number;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description Names 1–200, title pattern 3–200, details up to 4000, due offset 0–365, checklist 0–50 items. `version` on update. */
+        TaskTemplateInput: {
+            assignee?: components["schemas"]["TaskAssigneeSpec"] | null;
+            checklist?: string[];
+            details?: string | null;
+            /** Format: int32 */
+            due_offset_days?: number | null;
+            name_ar: string;
+            name_en: string;
+            priority?: components["schemas"]["TaskPriority"] | null;
+            title_pattern: string;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        TaskTemplateList: {
+            items: components["schemas"]["TaskTemplate"][];
+        };
+        TaskUnprovenRow: {
+            closed_at: components["schemas"]["Timestamp"];
+            closed_by: components["schemas"]["TaskMember"] | null;
+            number: string;
+            reason: string | null;
+            /** Format: uuid */
+            task_id: string;
+            title: string;
+        };
+        /** @description The whole editable part of a manual task (absent = null); `version` of the task read. */
+        TaskUpdateInput: {
+            details?: string | null;
+            due_at?: components["schemas"]["Timestamp"] | null;
+            due_on?: components["schemas"]["CivilDate"] | null;
+            priority: components["schemas"]["TaskPriority"];
+            title: string;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description The caller's reporting line. */
+        TeamList: {
+            /** @description By employee code. */
+            items: components["schemas"]["EmployeeRef"][];
         };
         /**
          * @description Why the employment ends.
@@ -5697,12 +8650,18 @@ export interface components {
             probation_ending_30_days: number;
             /**
              * Format: int64
-             * @description Alerts in scope you have neither read nor dismissed.
+             * @description Your unread notifications — the same number as the bell (`GET /v1/me/notifications/unread-count`).
+             *     T-0140: the bell is the one source of alerts; the board no longer counts its own alert rows.
              */
             unread_alerts: number;
             week_end: components["schemas"]["CivilDate"];
             week_start: components["schemas"]["CivilDate"];
         };
+        /**
+         * @description DRAFT (admins only) → PUBLISHED. A stopped type is `enabled = false`.
+         * @enum {string}
+         */
+        TypeLifecycle: "DRAFT" | "PUBLISHED";
         UserLink: {
             /** Format: uuid */
             employee_id: string;
@@ -5724,6 +8683,8 @@ export interface components {
         ValueType: "STRING" | "INTEGER" | "BOOLEAN" | "STRING_LIST" | "INTEGER_LIST";
         /** @description A recorded violation. */
         Violation: {
+            /** @description When the employee confirmed he read the decision. */
+            acknowledged_at: components["schemas"]["Timestamp"] | null;
             /**
              * Format: uuid
              * @description `/v1/approvals/requests/{id}`.
@@ -5732,6 +8693,13 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             daily_wage: components["schemas"]["Money"];
             decided_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description PENDING_APPROVAL: the last day the penalty may be imposed (Labour Law Art. 69, R-DP-04: 30 days
+             *     after the investigation ends = the later of the statement day and `statement_due_on`). Approving
+             *     later is refused (409 DECISION_TOO_LATE); rejecting stays possible. `null` otherwise and for
+             *     violations recorded before T-0142.
+             */
+            decision_due_on: components["schemas"]["CivilDate"] | null;
             /** @description `YYYY-MM`: the first payroll month the approved money penalty may be deducted in. */
             deduct_month: string | null;
             /**
@@ -5743,6 +8711,11 @@ export interface components {
             deduction_amount: components["schemas"]["Money"];
             deduction_status: components["schemas"]["DeductionStatus"];
             discovered_on: components["schemas"]["CivilDate"];
+            /**
+             * @description The money the penalty takes after an objection decision: 0 when ACCEPTED, the reduced amount
+             *     when AMENDED, else `deduction_amount`.
+             */
+            effective_amount: components["schemas"]["Money"];
             /** Format: uuid */
             employee_id: string;
             /** Format: uuid */
@@ -5758,6 +8731,17 @@ export interface components {
              *     is published to the employee's self-service). Starts the Art. 68 180-day repeat window.
              */
             notified_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description APPROVED: the last day the employee may object (Labour Law Art. 72: 30 days from `notified_at`,
+             *     official holidays not counted). `null` otherwise.
+             */
+            objection_deadline: components["schemas"]["CivilDate"] | null;
+            /**
+             * Format: uuid
+             * @description `/v1/discipline/objections/{id}` when the employee objected.
+             */
+            objection_id: string | null;
+            objection_status: components["schemas"]["ObjectionStatus"] | null;
             occurred_on: components["schemas"]["CivilDate"];
             /** Format: int32 */
             occurrence: number;
@@ -5767,12 +8751,41 @@ export interface components {
             penalty: components["schemas"]["Penalty"];
             /** Format: int32 */
             prior_count: number;
+            /** @description The employee's written statement (his defence, Labour Law Art. 71); `null` until he submits one. */
+            statement: string | null;
+            /**
+             * @description The last day of the employee's statement window (company setting
+             *     `discipline.statement_window_days`). While it is open and no statement came, the penalty
+             *     cannot be approved (409 STATEMENT_WINDOW_OPEN); rejecting stays possible. `null` for
+             *     violations recorded before T-0142.
+             */
+            statement_due_on: components["schemas"]["CivilDate"] | null;
+            statement_submitted_at: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["ViolationStatus"];
             violation_code: string;
             violation_name_ar: string | null;
             violation_name_en: string | null;
             warnings: string[];
         };
+        ViolationEvent: {
+            /**
+             * Format: uuid
+             * @description Who did it (a membership of this company); `null` for the system (notices, the daily scan) and
+             *     for DECIDED (the deciders are in the approvals request history).
+             */
+            actor_membership_id: string | null;
+            at: components["schemas"]["Timestamp"];
+            kind: components["schemas"]["ViolationEventKind"];
+            /** @description DECIDED: APPROVED / REJECTED / CANCELLED; OBJECTION_ANSWERED: ACCEPTED / AMENDED / REJECTED. */
+            outcome: string | null;
+            /** @description STATEMENT_SUBMITTED / OBJECTION_SUBMITTED: the employee's text; OBJECTION_ANSWERED: the company's answer. */
+            text: string | null;
+        };
+        /**
+         * @description One step of a violation case.
+         * @enum {string}
+         */
+        ViolationEventKind: "RECORDED" | "CHARGE_NOTIFIED" | "STATEMENT_SUBMITTED" | "DECIDED" | "DECISION_NOTIFIED" | "ACKNOWLEDGED" | "OBJECTION_SUBMITTED" | "OBJECTION_WITHDRAWN" | "OBJECTION_UNANSWERED" | "OBJECTION_ANSWERED";
         /** @description Record a violation. */
         ViolationInput: {
             discovered_on?: components["schemas"]["CivilDate"] | null;
@@ -5791,6 +8804,19 @@ export interface components {
         };
         /** @enum {string} */
         ViolationStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /** @description The case of one violation, oldest event first. */
+        ViolationTimeline: {
+            /** @description The company's answer deadline of the objection, if any. */
+            answer_due_on: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            events: components["schemas"]["ViolationEvent"][];
+            objection_deadline: components["schemas"]["CivilDate"] | null;
+            statement_due_on: components["schemas"]["CivilDate"] | null;
+            status: components["schemas"]["ViolationStatus"];
+            /** Format: uuid */
+            violation_id: string;
+        };
         /** @description One violation type of the table. */
         ViolationType: {
             active: boolean;
@@ -5850,6 +8876,154 @@ export interface components {
          * @enum {string}
          */
         WageComponent: "BASIC" | "HOUSING" | "OTHER";
+        /** @description A work pattern (stored as a shift; T-0144). */
+        WorkPattern: {
+            active: boolean;
+            /** @description The first day of this version; null = since the start. */
+            applies_from: null | components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description Minutes after a period start after which a first punch is not a check-in (the period is missed unless corrected); null = no limit (patterns from before T-0144).
+             */
+            check_in_closes_after: number | null;
+            /**
+             * Format: int32
+             * @description Minutes before a period start from which a check-in belongs to it.
+             */
+            check_in_opens_before: number;
+            /**
+             * Format: int32
+             * @description Minutes after the last period end until which a check-out belongs to the day.
+             */
+            check_out_closes_after: number;
+            /** @description Generated by the server. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Colour token 1–8 (`shift-1` … `shift-8`).
+             */
+            color: number;
+            /**
+             * Format: int32
+             * @description Total work above it is flagged (R-WH-09).
+             */
+            daily_cap_minutes: number;
+            /** Format: int32 */
+            early_leave_grace_minutes: number;
+            has_ramadan_times: boolean;
+            /** Format: uuid */
+            id: string;
+            is_default: boolean;
+            kind: components["schemas"]["PatternKind"];
+            late_counts_from: components["schemas"]["LateCountsFrom"];
+            /** Format: int32 */
+            late_grace_minutes: number;
+            missing_out_rule: components["schemas"]["MissingOutRule"];
+            name_ar: string;
+            name_en: string;
+            /** @description Internal note. */
+            note: string | null;
+            /** @description OPEN only, `HH:MM`; the day's punches count from this time (default 00:00). */
+            open_earliest: string | null;
+            /** @description OPEN only, `HH:MM`. */
+            open_latest: string | null;
+            open_mode: null | components["schemas"]["OpenMode"];
+            /**
+             * Format: int32
+             * @description OPEN only; per working day (DAILY) or per week (WEEKLY).
+             */
+            open_required_minutes: number | null;
+            /** Format: int32 */
+            ot_min_minutes: number;
+            ot_mode: components["schemas"]["OvertimeMode"];
+            /** @description Overtime without an approved assignment is counted as unapproved (never paid automatically). */
+            ot_needs_assignment: boolean;
+            /**
+             * Format: int64
+             * @description Employees whose published schedule today is this pattern.
+             */
+            people_count: number;
+            /** @description FIXED only (OPEN = empty). */
+            periods: components["schemas"]["PatternPeriod"][];
+            ramadan_periods: components["schemas"]["PatternPeriod"][];
+            warnings: components["schemas"]["PatternWarning"][];
+            /** @description ISO weekdays with work, ascending. */
+            work_days: number[];
+        };
+        /** @description A pattern, whole (create, and replace from `apply_from`). Omitted settings take the defaults. */
+        WorkPatternInput: {
+            /** @description Update only; at least tomorrow (default tomorrow). */
+            apply_from?: null | components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description 0–720, default 240.
+             */
+            check_in_closes_after?: number | null;
+            /**
+             * Format: int32
+             * @description 0–720, default 60.
+             */
+            check_in_opens_before?: number | null;
+            /**
+             * Format: int32
+             * @description 0–720, default 240.
+             */
+            check_out_closes_after?: number | null;
+            /**
+             * Format: int32
+             * @description 1–8; default the next unused.
+             */
+            color?: number | null;
+            /**
+             * Format: int32
+             * @description 60–600, default 600 (editable down only).
+             */
+            daily_cap_minutes?: number | null;
+            /**
+             * Format: int32
+             * @description 0–240, default 0.
+             */
+            early_leave_grace_minutes?: number | null;
+            /** @description Make it the company default from `apply_from` (create - from tomorrow). */
+            is_default?: boolean | null;
+            kind: components["schemas"]["PatternKind"];
+            late_counts_from?: null | components["schemas"]["LateCountsFrom"];
+            /**
+             * Format: int32
+             * @description 0–240, default 15.
+             */
+            late_grace_minutes?: number | null;
+            missing_out_rule?: null | components["schemas"]["MissingOutRule"];
+            name_ar: string;
+            name_en: string;
+            /** @description 0–300 characters. */
+            note?: string | null;
+            open_earliest?: string | null;
+            open_latest?: string | null;
+            open_mode?: null | components["schemas"]["OpenMode"];
+            /**
+             * Format: int32
+             * @description OPEN, required. DAILY 60–720, WEEKLY 60–3600.
+             */
+            open_required_minutes?: number | null;
+            /**
+             * Format: int32
+             * @description 0–240, default 30.
+             */
+            ot_min_minutes?: number | null;
+            ot_mode?: null | components["schemas"]["OvertimeMode"];
+            /** @description Default true (R-OT-06). */
+            ot_needs_assignment?: boolean | null;
+            /** @description FIXED, required; up to 3 per weekday, not overlapping. */
+            periods?: components["schemas"]["PatternPeriodInput"][] | null;
+            /** @description FIXED with Ramadan times; omit or empty = none. */
+            ramadan_periods?: components["schemas"]["PatternPeriodInput"][] | null;
+            /** @description OPEN only (FIXED derives them from `periods`). ISO weekdays. */
+            work_days?: number[] | null;
+        };
+        WorkPatternList: {
+            items: components["schemas"]["WorkPattern"][];
+        };
         /** @description The generated file (personal data: IBANs + identity numbers). */
         WpsFile: {
             /** @description The file text (CRLF line ends). */
@@ -5984,6 +9158,74 @@ export interface operations {
             };
         };
     };
+    listPermissionHolders: {
+        parameters: {
+            query?: {
+                /** @description Keep only users whose effective reach covers this employee. */
+                employee_id?: string;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The holders. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionHolderList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportPermissionHolders: {
+        parameters: {
+            query?: {
+                /** @description Keep only users whose effective reach covers this employee. */
+                employee_id?: string;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The CSV file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldersExport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listRoles: {
         parameters: {
             query?: never;
@@ -6000,6 +9242,204 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoleListResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleCreateInput"];
+            };
+        };
+        responses: {
+            /** @description The new role. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The role. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The role was deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description The changed role. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceRoleGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleGrantsInput"];
+            };
+        };
+        responses: {
+            /** @description The role after the change and the difference. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleGrantsChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreRoleDefaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreDefaultsInput"];
+            };
+        };
+        responses: {
+            /** @description The role after the change and the difference. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleGrantsChange"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -6034,6 +9474,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEffectivePermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's effective permissions, sorted by code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivePermissionList"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -6082,6 +9553,42 @@ export interface operations {
             };
         };
     };
+    changeRoleScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentScopeInput"];
+            };
+        };
+        responses: {
+            /** @description The changed role assignment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleAssignment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     unassignRole: {
         parameters: {
             query?: never;
@@ -6100,6 +9607,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewRoleAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleAssignmentInput"];
+            };
+        };
+        responses: {
+            /** @description Employees reached per permission of the role. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignmentPreview"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {
@@ -6439,6 +9981,37 @@ export interface operations {
             };
         };
     };
+    getRequestType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One request type with its designer state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     updateRequestType: {
         parameters: {
             query?: never;
@@ -6461,6 +10034,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteRequestType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateRequestAfterApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AfterApproval"];
+            };
+        };
+        responses: {
+            /** @description The request type with its new notify targets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateRequestAudience: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Audience"];
+            };
+        };
+        responses: {
+            /** @description The request type with its new audience (applies at once). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewRequestAudience: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Audience"];
+            };
+        };
+        responses: {
+            /** @description How many employees the audience matches now, and up to 20 of their ids. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiencePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -6527,6 +10234,202 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRequestForm: {
+        parameters: {
+            query?: {
+                /** @description `draft` (default: the draft, else the published version), `published`, or a version number. */
+                version?: string;
+            };
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The form fields of that version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestForm"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateRequestForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestFormInput"];
+            };
+        };
+        responses: {
+            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestForm"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    discardRequestFormDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The unpublished draft is discarded; the published version stays. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    publishRequestType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishInput"];
+            };
+        };
+        responses: {
+            /** @description The published type (new form version). Audited `approvals.type.publish`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkRequestTypePublish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Blocking errors, warnings and the changes since the published version. Writes nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAvailableRequestTypes: {
+        parameters: {
+            query?: {
+                /** @description On behalf of this employee (needs `approvals.request.submit_on_behalf` covering him); omit for yourself. */
+                subject_employee_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The published, enabled types the caller (or the subject) may submit now, with their published form. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableTypePage"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -6730,6 +10633,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dryRunRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DryRunInput"];
+            };
+        };
+        responses: {
+            /** @description Eligibility, limit and the path the request would take now. Writes nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryRun"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -7310,6 +11246,111 @@ export interface operations {
             };
         };
     };
+    listObjections: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's objections (needs read on him); omit for the whole company (scope ALL). */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description `true`: only open objections whose answer deadline has passed. */
+                overdue?: boolean;
+                status?: "SUBMITTED" | "ACCEPTED" | "AMENDED" | "REJECTED" | "WITHDRAWN";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Objections (grievances, Labour Law Art. 72), newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectionPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getObjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                objection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The objection with its deadlines, decision and refund. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Objection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideObjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                objection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectionDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The decided objection. ACCEPTED voids the penalty, AMENDED reduces it (never increases it), REJECTED keeps it; money already deducted above the new amount is refunded by the next payroll run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Objection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listViolationTypes: {
         parameters: {
             query?: never;
@@ -7495,6 +11536,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Violation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getViolationTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ordered events of the case (recorded, charge notified, statement, decided, decision notified, acknowledged, objection, answer) with the computed deadlines. Never the investigation notes (T-0142). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationTimeline"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -8871,6 +12943,39 @@ export interface operations {
             };
         };
     };
+    getMySchedule: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description Inclusive; at most 62 days after `from`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One day per date. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MySchedule"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getMySummary: {
         parameters: {
             query?: never;
@@ -8922,6 +13027,200 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyViolationPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyViolation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One of the caller's own violations (the employee view); 404 for anyone else's. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyViolation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    acknowledgeMyViolation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller confirmed he read the decision (APPROVED only; repeating it changes nothing). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyViolation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    fileMyObjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectionInput"];
+            };
+        };
+        responses: {
+            /** @description The objection, SUBMITTED. One per violation, APPROVED violations only, until `objection_deadline` (inclusive); later = 409 `objection_deadline: OBJECTION_DEADLINE_PASSED`. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Objection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawMyObjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The objection, WITHDRAWN (only while SUBMITTED). The penalty then proceeds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Objection"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitMyViolationStatement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatementInput"];
+            };
+        };
+        responses: {
+            /** @description The caller's written statement (his defence) on a PENDING_APPROVAL violation; once only. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyViolation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyViolationTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ordered events of one of the caller's own violations; 404 for anyone else's. No investigation notes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationTimeline"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -10378,6 +14677,35 @@ export interface operations {
             };
         };
     };
+    listMyTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's team. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listReports: {
         parameters: {
             query?: never;
@@ -10985,6 +15313,1162 @@ export interface operations {
             };
         };
     };
+    getSettingsHub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The visible sections with their status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsHub"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSettingsSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The checklist. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSetup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rules and the event catalog. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRuleList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTaskRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRuleInput"];
+            };
+        };
+        responses: {
+            /** @description The new rule. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRule"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTaskRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRuleInput"];
+            };
+        };
+        responses: {
+            /** @description The edited rule. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRule"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    stopTaskSeries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stopped series. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSeries"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskTemplates: {
+        parameters: {
+            query?: {
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Templates by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTemplateList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTaskTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskTemplateInput"];
+            };
+        };
+        responses: {
+            /** @description The new template. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTemplate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTaskTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskTemplateInput"];
+            };
+        };
+        responses: {
+            /** @description The edited template. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTemplate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    archiveTaskTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The archived template. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTemplate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: {
+                assignee_membership_id?: string;
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description OVERDUE, TODAY, THIS_WEEK (today + 6 days) or NONE (no due date), in the company's timezone. */
+                due?: "OVERDUE" | "TODAY" | "THIS_WEEK" | "NONE";
+                due_from?: string;
+                due_to?: string;
+                /** @description Also DONE and CANCELLED tasks (ignored when `state` is given). */
+                include_closed?: boolean;
+                /** @description Tasks whose subject employee works in this legal entity. */
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only tasks waiting in a role pool (nobody took them). */
+                pool_only?: boolean;
+                priority?: "LOW" | "NORMAL" | "HIGH" | "URGENT";
+                proof_mode?: "RECORD" | "CHECKLIST" | "SELF";
+                /** @description Title, task number (`TSK-…`) or subject name; 1–100 characters. */
+                q?: string;
+                record_id?: string;
+                /** @description With `record_id`, the tasks linked to one record (the «المهام المرتبطة» panel). */
+                record_type?: "REQUEST" | "LEAVE_REQUEST" | "LOAN" | "CUSTODY_ASSIGNMENT" | "LETTER" | "VIOLATION" | "PAYROLL_RUN" | "EOS_SETTLEMENT" | "IDENTITY_DOCUMENT" | "EMPLOYEE";
+                source?: "MANUAL" | "REQUEST" | "LEAVE" | "LOAN" | "CUSTODY" | "LETTER" | "VIOLATION" | "PAYROLL" | "ONBOARDING" | "OFFBOARDING" | "DOCUMENT";
+                state?: "OPEN" | "IN_PROGRESS" | "WAITING" | "DONE" | "CANCELLED";
+                subject_employee_id?: string;
+                view?: "MINE" | "GIVEN" | "ALL";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTaskInput"];
+            };
+        };
+        responses: {
+            /** @description The new task; the assignee (or every pool member) is notified (TASK_ASSIGNED). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task with its checklist, linked record summary and the actions the caller may take. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description The edited task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, CANCELLED; the assignee is notified (TASK_CANCELLED). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceTaskChecklist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskChecklistInput"];
+            };
+        };
+        responses: {
+            /** @description The task with the new checklist. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tickTaskChecklistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskChecklistTickInput"];
+            };
+        };
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    closeTaskUnproven: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, DONE (closed_as UNPROVEN). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskComments: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Comments, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCommentPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    addTaskComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskCommentInput"];
+            };
+        };
+        responses: {
+            /** @description The new comment. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskComment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteTaskComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    editTaskComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskCommentUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description The edited comment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskComment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    completeTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, DONE (closed_as SELF); the creator is notified (TASK_DONE). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskEvents: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The timeline, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskEventPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reassignTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskReassignInput"];
+            };
+        };
+        responses: {
+            /** @description The reassigned task; the new and the old assignee are notified. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remindTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task (`last_reminded_at` set). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reopenTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, OPEN again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    startTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, IN_PROGRESS. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    takeTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, now assigned to the caller. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    waitTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, WAITING. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskAssignees: {
+        parameters: {
+            query?: {
+                /** @description Name or employee code, 1–100 characters. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people (and role pools) the caller may give a task to. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskAssigneeOptions"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bulkUpdateTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskBulkInput"];
+            };
+        };
+        responses: {
+            /** @description One result per id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBulkResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTaskReport: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Figures of the period and the tasks closed without proof. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTaskSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts for the attention chips, the nav badge and the Today tiles. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSummary"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getCompanyProfile: {
         parameters: {
             query?: never;
@@ -11408,6 +16892,134 @@ export interface operations {
             };
         };
     };
+    listEmployeeRules: {
+        parameters: {
+            query?: {
+                employee_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rules, newest start first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeRuleList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createEmployeeRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeRuleInput"];
+            };
+        };
+        responses: {
+            /** @description The created rule. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeRule"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployeeRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeRuleDetails"];
+            };
+        };
+        responses: {
+            /** @description The updated rule. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeRule"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteEmployeeRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEmployeeAttendance: {
         parameters: {
             query: {
@@ -11430,6 +17042,199 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeAttendance"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listWorkPatterns: {
+        parameters: {
+            query?: {
+                /** @description Also list deactivated patterns (default false). */
+                include_inactive?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The patterns with today's people count and their labour-law warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPatternList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createWorkPattern: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkPatternInput"];
+            };
+        };
+        responses: {
+            /** @description The created pattern. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPattern"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getWorkPattern: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pattern_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The full pattern with today's people count. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPattern"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateWorkPattern: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pattern_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkPatternInput"];
+            };
+        };
+        responses: {
+            /** @description The pattern as it applies from `apply_from`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPattern"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    activateWorkPattern: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pattern_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The active pattern. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPattern"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deactivateWorkPattern: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pattern_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deactivated pattern. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkPattern"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -11535,6 +17340,282 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PunchImportResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRoster: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                from: string;
+                include_drafts?: boolean;
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description This unit and its sub-units. */
+                org_unit_id?: string;
+                /** @description Part of the employee code or name. */
+                q?: string;
+                /** @description Employees with this pattern on at least one date of the range. */
+                shift_id?: string;
+                /** @description Inclusive; at most 62 days after `from`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per employee, one day per date. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Roster"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createRosterChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RosterChangeInput"];
+            };
+        };
+        responses: {
+            /** @description The created draft assignments. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterChangeResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteRosterChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    discardRosterDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RosterScopeInput"];
+            };
+        };
+        responses: {
+            /** @description How many drafts were deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterDiscardResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportRoster: {
+        parameters: {
+            query: {
+                from: string;
+                legal_entity_id?: string;
+                org_unit_id?: string;
+                q?: string;
+                shift_id?: string;
+                /** @description Inclusive; at most 62 days after `from`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The CSV file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterExport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    publishRoster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RosterPublishInput"];
+            };
+        };
+        responses: {
+            /** @description The batch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterPublishResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewRosterPublish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RosterScopeInput"];
+            };
+        };
+        responses: {
+            /** @description The changes and warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterPublishPreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unpublishRoster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RosterUnpublishInput"];
+            };
+        };
+        responses: {
+            /** @description How many were returned to draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterUnpublishResult"];
                 };
             };
             /** @description Any error, in the standard error format. */

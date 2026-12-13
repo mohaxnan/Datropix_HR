@@ -19,7 +19,7 @@ import { EOS_PATHS } from './paths';
 // Screen flows with many mocked calls: more than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
 
-const ALL = grantedPermissions([PERMISSION.eosRead, PERMISSION.eosManage]);
+const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead, PERMISSION.eosManage]);
 
 function mockApi(extra: RequestHandler[] = [], { withCustody = false }: { withCustody?: boolean } = {}) {
   const people = createPeopleDb({ count: 8 });
@@ -88,7 +88,7 @@ describe('EOS calculator', () => {
 
   it('is denied without the manage permission', async () => {
     const { client } = mockApi();
-    renderScreen(<EosCalculatorPage />, { client, permissions: grantedPermissions([PERMISSION.eosRead]) });
+    renderScreen(<EosCalculatorPage />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead]) });
     expect(await screen.findByText('لا تملك صلاحية لعرض هذه الصفحة')).toBeInTheDocument();
   });
 });
@@ -156,7 +156,7 @@ describe('EOS settlement', () => {
     unmount();
     await eosApi.submit(client, draft.id);
     decideSettlement(db, draft.id, 'APPROVED');
-    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: grantedPermissions([PERMISSION.eosRead]) });
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead]) });
     expect(await screen.findByText('معتمدة')).toBeInTheDocument();
     expect(screen.queryByText('مخالصة مبدئية: لم تُعتمد بعد.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'أعد الحساب' })).toBeNull();

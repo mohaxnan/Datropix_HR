@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0123 letters)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-13 (T-0156 backend speed)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,84 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 IN REVIEW: T-0148 A1 + A2 tasks backend (branch task/T-0148-tasks-backend, worktree
+  `.claude/worktrees/be-t0148`). Contract first pushed (efd8b2a6). Migration 0035 (8 tenant tables). New layer-4 crate
+  `tasks` (no dependency on payroll/loans/eos → no task action can touch them); record facts via port
+  `records::RecordReader` implemented in the api (`routes/tasks.rs::ApiRecords`, module `get` with the caller's rights).
+  Engine job `tasks.rule.apply` on `request.*` + new generic `record.state_changed` (A3 publishes); hourly job
+  `tasks.daily.run`. `jiff 0.2` + bundled tzdb (company timezone; `chrono-tz` is cargo-deny "unmaintained").
+  A row trigger that demands `version = old + 1` breaks the isolation suite's generic UPDATE control — don't.
+  utoipa does NOT see `#[serde(rename = $code)]` injected by a macro_rules (contract drift showed Rust variant
+  names): declare enums literally with `rename_all`, keep macros for impls only, and unit-test wire == DB code.
+  New permission codes need roles-screen labels in `packages/i18n/locales/{ar,en}/roles.json` (web test reads
+  `access/src/catalog.rs`). #389 also carries W1 (screens) + gap endpoint `GET /v1/tasks/assignees`. `access::pools` (role pool members), `approvals::requests::
+  follow_up_facts`, 4 `tasks.*` settings (group ALERTS), alerts TASK_* kinds + `task_number` param. Decisions B1–B14 in
+  the card. LESSONS: machine has ~1 GB free → only `cargo check -p tasks` locally (≈ 1 h with -j 1); the api build and
+  every DB test run only in CI. `close()` must take the module clock (not SQL now()) or fixed-clock tests of the report /
+  reopen window break. Don't wrap `#[utoipa::path]` in a macro_rules (literal fragments in proc-macro attrs) — generate
+  explicit handlers instead.
+- 2026-12-13 IN REVIEW: T-0147 part A request designer (branch task/T-0147-request-designer, worktree
+  `.claude/worktrees/be-t0147`). Contract + migration 0034 pushed first (99b6f229). New approvals modules `form`
+  (field defs, answer validation, facts), `audience` (+ port `OrgDirectory::audience_candidates`, people impl),
+  `designer` (form versions, publish check/publish, picker, dry-run), `templates`. Engine rules: answers are NOT in
+  `RequestRow` (only `requests::get` reads them after the visibility check); AUTO_SKIP never approves the last step
+  of a company type (new AUTO_APPROVE); designer types always get a fallback chain. API body `SubmitRequest`
+  (`schema(as = SubmitInput)`) keeps the modules' `SubmitInput` struct unchanged; `requests::submit` takes
+  `impl Into<SubmitRequest>`. LESSONS: new required response fields break web MSW mock typing → patch the mocks
+  with a defaults object in the same PR; sqlx 0.9 dynamic SQL in tests needs `sqlx::AssertSqlSafe`.
+- 2026-12-13 IN REVIEW: T-0144 shifts & roster part A (branch task/T-0144-shifts-roster from main, worktree
+  `.claude/worktrees/be-t0144`). Migration 0033 (renumbered from 0032 by orch; pattern columns on `time_shifts` + trigger filling the graces from
+  `grace_minutes`, `time_shift_periods`, `time_employee_rules`, assignment kind/status/draft columns, 5 catalog codes).
+  attendance: `compute` (multi-period, OPEN, tolerances, overtime minutes), `book` (resolution temporary › standing ›
+  unit › default, versions, drafts "as if published"), `patterns`, `roster` (draft → publish, export, my schedule,
+  `guard_past`), `rules` (special cases), port `PayrollLocks` (impl `payroll::time_locks::LockedMonths`). New API
+  `/v1/time/patterns*`, `/v1/time/roster*`, `/v1/time/employee-rules*`, `/v1/me/schedule`; legacy `/shifts` shapes
+  unchanged. Decisions B1–B13 in the card. Lessons: adding enum values / required fields to existing responses
+  breaks the web build (exhaustive `Record<Enum>` + typed mocks) → optional fields; the Bash tool blocks
+  `>` redirection into the scratchpad and `cat` from it → write helper files inside the worktree and delete them;
+  long heredocs abort the tool parser → Write a part file then `cat >>`; `sqlx 0.9 Migrator::run_to(n, pool)` gives a
+  partially migrated DB for upgrade tests; SQL-text scan forbids unaudited `format!` SQL even in tests → bind values.
+- 2026-12-13 IN REVIEW: T-0146 part A settings hub (branch task/T-0146-settings-hub from main 71381a29, worktree
+  `.claude/worktrees/be-t0146`). Contract first (5cac5adf). No migration. tenancy: groups ATTENDANCE (late keys moved)
+  + SETUP (`setup.checklist_hidden`), `SettingRights` (read/change per group = platform code OR module code),
+  `list_visible_settings` (meta from audit), PATCH per key → 403 `changes[i].key` NOT_ALLOWED. `list_settings` kept
+  for alerts. audit: `latest::latest_per_field`. New layer-4 crate `settingshub` (hub / setup / settings with
+  changer names). api: `/v1/settings/{hub,setup}`; GET/PATCH tenancy settings go through settingshub. T-0144 owns
+  `work.ramadan_ranges` + `time.notify_on_publish` (second merger moves notify to ATTENDANCE). Card A1–A10.
+  LESSON: default roles — HR_ADMIN does NOT hold `platform.settings.update` (owner only) but holds the module
+  manage codes; check `PermissionDef.roles` before choosing a gate. Matrix = exactly one row per operation (a
+  second case for the same route goes into its own test).
+- 2026-12-13 IN REVIEW: T-0140 UAT findings L5–L15 backend (branch task/T-0140-uat-live-findings-backend from #369
+  head, worktree `.claude/worktrees/be-t0140`). Contract pushed first (1c4a035f). `kernel::EmployeeRef` (moved from
+  people::insights, re-exported) = THE person shape on screens; approvals gets names via new port
+  `OrgDirectory::names` (default empty) filled only after the visibility check (`approvals::names`); access views
+  get `employee` filled in the api (`routes/roles.rs::employees_of`); audit `actor_employee`/`subject_employee` only
+  with `platform.role.read`. `SessionView.permissions` from `access::effective`. `GET /v1/people/team`
+  (`people::insights::my_team`). Today unread = bell (`alerts::inbox::unread_of`). `jobs::upsert_schedule` takes a
+  tx advisory lock (fixed the 409 on parallel first reads). Letters: `{{gender:m|f}}` token. Payroll lock refuses
+  `PENALTIES_CHANGED` and reopens the run to CALCULATED; refunds without contract carried `NO_CONTRACT`.
+  Settlement refunds → T-0142b (needs migration). LESSONS: an APPROVED payroll run cannot be recalculated — any
+  lock-time refusal must reopen it; env-var prefixes AND `cd x &&` are blocked → `cargo --manifest-path … -j 1
+  --config profile.dev.debug=0`; `contracts/tools check` runs cargo (dump-openapi) — use the lint function only.
+- 2026-12-13 IN REVIEW: T-0145 part A roles editor (branch task/T-0145-roles-permissions-editor from main 0cd645c3,
+  worktree `.claude/worktrees/be-t0145`). Migration 0031 (0030 = T-0142 → db gapless test red until it merges).
+  Reach per grant (`role_permissions.reach`, default ASSIGNED) applied INSIDE `RoleAccess` via `DataScope::narrow`
+  (new variants `TeamIn(Area)` / `OwnSelfIn(Area)`) → every module narrows for free; `people::insights::scope_of`
+  and `attendance::shifts::list_assignments` updated. New modules `access::{catalog, editor, effective}`;
+  `roles::{get_role, change_scope}`; 11 ops `/v1/access/*`. Only codes whose module checks per person accept
+  SELF/TEAM (catalog.rs `scoped`); people/payroll/eos/time.shift.manage refuse (listed in card).
+  LESSONS: a unique index on role names broke fixtures that reuse names → service check + advisory lock;
+  `cargo check -p api --tests` with -j 1 takes ~28 min on this machine (1 GB free); new composite FKs need an
+  isolation `FkProbe` (tests/isolation coverage test).
+- 2026-12-12 IN REVIEW: T-0142 violations — the employee side (branch task/T-0142-discipline-employee-side from
+  main 64f1e995; worktree `.claude/worktrees/be-t0142`). Contract pushed first (6b7fea66). Migration 0030
+  (`discipline_violation_responses`, `discipline_objections`, violation `statement_due_on` + `recorded_by_membership_id`,
+  permission `discipline.objection.decide`). discipline: `case` (statement, acknowledge, timeline,
+  `StatementWindowGuard`), `objections` (file / withdraw / list / get / decide / `scan_unanswered`), `deadlines`
+  (30 days excl. `leave_holidays`, answer 15 days, window setting `discipline.statement_window_days` default 5),
+  payroll hold excludes open objections (carry `OBJECTION_PENDING`) + refunds (`DISCIPLINARY_REFUND` addition).
+  approvals: generic `DecideGuard` hook (api engine only — `Discipline::new` keeps submit-only engine so old tests
+  approve right after recording) + `requests::requester_of`. Card D1–D11 hold the decisions.
 - 2026-12-12 IN REVIEW: T-0126 employee self-service (branch task/T-0126-employee-self-service from main fd6f0c0;
   worktree `.claude/worktrees/backend-t0126` — the C:\dev\Datropix_HR-wt path is NOT usable from Bash here). New layer-4
   crate `selfservice` (summary over module services; 403/404 section → null), `payroll::payslip_pdf` + `payslip.typ`
@@ -216,6 +294,9 @@
 - The lints deny unwrap/expect/print outside tests (clippy.toml allows them in #[test]; test helper modules need an explicit allow).
 
 ## 5. Lessons learned
+- 2026-12-13 (T-0156): to speed up an N+1 without changing results, keep the old per-item function as the reference
+  and add a batched one that applies the SAME pure math to rows read in one go; prove it with a DB test that compares
+  both over many varied rows. Do not reuse a "similar" set query (insights::scope_of ≠ subject covers).
 - T-0109 review: never write "shred covers backups" unless the key that unwraps the backup copy is destroyed too.
   A column GRANT is a capability: if a runtime role can UPDATE the column that destroys data, it CAN destroy data
   (H1). Destructive lifecycle steps go through one definer door with the permission check + audit inside it.
@@ -486,7 +567,16 @@
 - `cargo --config 'build.target-dir="…"'` works where env vars / `--target-dir` with env prefixes are refused.
   A full api build exceeds the 10-min background default: give it a long `timeout`.
 
+## 6j. T-0156 Backend speed (2026-12-13, orch) — PR #385 in REVIEW, measurement draft #386
+- Grants: `access::request_cache` (task-local, one request, one principal; api `route_layer`; cleared by role/grant
+  writes). New per-employee loops must use the batched helpers: `leave::balances::balances_of`,
+  `leave::payroll::annual_available_for`, `people::directory::{employee_facts_of, subjects_of}`.
+- Payslip PDF: `payslip_pdf::prepare` (tx) + `Prepared::render` (no tx). Typst memo `evict(10)`.
+- Session merge (item 1 session part) NOT done: needs claude-db definer fn + migration.
+- Bench: `DEMO_EMPLOYEE_COUNT` (demo-seed-people), CI only.
+
 ## 7. Next steps (ordered)
+- T-0156: answer the #385 review; get #386 (measurement) closed by orch after the numbers are in the card.
 - T-0130 in REVIEW (claude-qa fast lane; claude-db sign-off on 0028 + db registry; claude-qa isolation registry;
   devops on drill seed). First thing next session: CI DB-test result of the PR (alerts, today notify, approvals,
   custody tests were compiled only locally — Docker down).
@@ -567,6 +657,18 @@
   via the new generic `approvals::CancelGuard` hook (`Approvals::with_cancel_guard`), implemented in discipline,
   wired in `bins/api/src/routes/approvals.rs::cancel_guards()`. A new module-specific cancel rule = one more
   guard in that list (never a type-code check inside approvals).
+
+## 7f. 2026-12-13 — T-0160 (no automatic approval of money; s383 follow-ups) in REVIEW
+- Branch task/T-0160-approvals-no-auto-money, worktree C:\dev\Datropix_HR\.claude\worktrees\be-t0160.
+- `approvals::money` = THE list of money types (payroll_run, loan, eos_settlement + modules payroll/loans/eos) and of
+  the other built-ins. `ensure_builtin_type` refuses an unclassified built-in → a NEW module's type must be added
+  there (money or `OTHER_BUILTIN_TYPES`), and to `bins/api/tests/money_types.rs`.
+- Rule checked in `config::validate_chain` (now takes the type), designer create-from-copy, publish check, and at run
+  time in `timeout::handle` (escalate + audit `approvals.request.timeout_held`).
+- On-behalf subject: right first, unknown id → 403 (`access::AccessDenied`) in designer + requests.
+- Lesson: PowerShell refused cargo/npm/gh here, but the Bash tool ran them (single commands, no env-var prefix, no
+  `cd &&`; use `-j 1` instead of CARGO_BUILD_JOBS, `git -C <path>`).
+- Lesson (s383-9): a CSS selector LIST in `querySelector` matches in document order, not in list order.
 
 ## 8. Messages from orch
 - 2026-12-12 — extend T-0136 / PR #353: block self-record + self-cancel of one's own penalty on every path

@@ -13,11 +13,12 @@ use people::directory::EmployeeFacts;
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::book::{load_book, unit_chains};
 use crate::compute::{
-    AttendanceTotals, Correction, DayFacts, DayStatus, compute_day, day_window, local_instant,
+    AttendanceTotals, Correction, DayFacts, DayStatus, OpenMode, PlanKind, compute_day, day_window,
+    local_instant,
 };
 use crate::punches::{check_range, punches_between};
-use crate::shifts::load_book;
 use crate::{
     ATTENDANCE_READ, Attendance, ensure_setup, invalid, query_failed, require_on_employee,
 };
@@ -47,6 +48,17 @@ pub struct AttendanceDay {
     /// ON_LEAVE: the leave type.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub leave_type_code: Option<String>,
+    /// T-0144: scheduled minutes not worked - an OPEN day's missing hours, or a FIXED period
+    /// missed on a present day. Always sent.
+    pub short_minutes: Option<i64>,
+    /// T-0144: approved-mode overtime minutes (pattern does not need a prior assignment).
+    pub overtime_minutes: Option<i64>,
+    /// T-0144: overtime minutes waiting for HR review (never paid automatically).
+    pub unapproved_overtime_minutes: Option<i64>,
+    /// T-0144: work above the pattern's daily cap (flag).
+    pub over_cap_minutes: Option<i64>,
+    /// T-0144: exempt from punching on this day (status NOT_SCHEDULED, never judged).
+    pub exempt: Option<bool>,
 }
 
 /// An employee's days and their totals.
@@ -144,11 +156,18 @@ pub async fn monthly_summary(
     employees.sort_by_key(|e| e.id);
     employees.retain(|e| after.is_none_or(|after| e.id > after));
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    // T-0156: the subjects in one batched read (same rules as subject_of_employee per employee).
+    let mut subjects = if grants.has_all() {
+        HashMap::new()
+    } else {
+        let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
+        people::directory::subjects_of(&mut tx, &ids).await?
+    };
     let mut selected = Vec::new();
     let mut more = false;
     for employee in employees {
         let covered = grants.has_all()
-            || match people::directory::subject_of_employee(&mut tx, employee.id).await? {
+            || match subjects.remove(&employee.id) {
                 Some(subject) => grants.covers(&caller.principal, &Target::Subject(subject)),
                 None => false,
             };
@@ -237,6 +256,11 @@ impl ComputedDay {
             missing_punch: self.result.missing_punch,
             corrected: self.result.corrected,
             leave_type_code: leave,
+            short_minutes: Some(self.result.short_minutes),
+            overtime_minutes: Some(self.result.overtime_minutes),
+            unapproved_overtime_minutes: Some(self.result.unapproved_overtime_minutes),
+            over_cap_minutes: Some(self.result.over_cap_minutes),
+            exempt: Some(self.result.exempt),
         }
     }
 }
@@ -258,13 +282,8 @@ pub async fn compute(
     let book = load_book(tx).await?;
     let holidays: BTreeSet<NaiveDate> = module.calendar.holidays(tx, from, to).await?;
     let leaves = module.calendar.approved_leave(tx, &ids, from, to).await?;
-    let mut units: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-    for employee in employees.iter().filter(|e| e.org_unit_id.is_some()) {
-        if let Some(subject) = people::directory::subject_of_employee(tx, employee.id).await? {
-            units.insert(employee.id, subject.org_units);
-        }
-    }
-    // Windows reach from 4 hours before the first day to 20 hours after the last day's start.
+    let units = unit_chains(tx, employees).await?;
+    // Windows reach from 12 hours before the first day to 20 hours after the last day's start.
     let start = local_instant(from, chrono::NaiveTime::MIN) - Duration::days(1);
     let end = local_instant(to, chrono::NaiveTime::MIN) + Duration::days(2);
     let punches = punches_between(tx, &ids, start, end).await?;
@@ -274,12 +293,15 @@ pub async fn compute(
         let chain = units.get(&employee.id).unwrap_or(&no_units);
         let own = punches.get(&employee.id).map_or(&[][..], Vec::as_slice);
         let mut days = Vec::new();
+        // OPEN weekly patterns: (week start, required, worked, index of the last day seen).
+        let mut weeks: Vec<(NaiveDate, i64, i64, usize)> = Vec::new();
         let mut date = from;
         while date <= to {
             let employed =
                 employee.hire_date <= date && employee.end_date.is_none_or(|end| date <= end);
-            let shift = book.shift_for(employee.id, chain, date);
-            let (w0, w1) = day_window(shift.map(|(_, rule)| rule), date);
+            let resolved = book.resolve(employee.id, chain, date, false);
+            let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
+            let (w0, w1) = day_window(plan.as_ref(), date);
             let first = own.partition_point(|p| p.at < w0);
             let last = own.partition_point(|p| p.at < w1);
             let leave = leaves
@@ -290,22 +312,57 @@ pub async fn compute(
                 employed,
                 holiday: holidays.contains(&date),
                 leave: leave.is_some(),
-                shift: shift.map(|(_, rule)| rule),
+                exempt: book.exempt(employee.id, date),
+                plan: plan.as_ref(),
                 punches: &own[first..last.max(first)],
                 correction: corrections.get(&(employee.id, date)).copied(),
             };
+            let result = compute_day(&facts);
+            if let Some(PlanKind::Open(open)) = plan.as_ref().map(|p| &p.kind)
+                && open.mode == OpenMode::Weekly
+                && matches!(result.status, DayStatus::Present | DayStatus::NotScheduled)
+                && !result.exempt
+            {
+                let week = week_start(date);
+                match weeks.last_mut() {
+                    Some(entry) if entry.0 == week => {
+                        entry.2 += result.worked_minutes;
+                        entry.3 = days.len();
+                    }
+                    _ => weeks.push((
+                        week,
+                        open.required_minutes,
+                        result.worked_minutes,
+                        days.len(),
+                    )),
+                }
+            }
             days.push(ComputedDay {
                 date,
-                shift_id: shift.map(|(id, _)| id),
+                shift_id: resolved.shift_id,
                 leave_type_code: leave.map(|l| l.leave_type_code.clone()),
-                result: compute_day(&facts),
+                result,
             });
             let Some(next) = date.succ_opt() else { break };
             date = next;
         }
+        // A whole week inside the range is judged on its total (spec 07 §2.2 OPEN weekly); a week
+        // cut by the range is not judged.
+        for (week, required, worked, index) in weeks {
+            let complete = week >= from && week + Duration::days(6) <= to;
+            if complete && let Some(day) = days.get_mut(index) {
+                day.result.short_minutes = (required - worked).max(0);
+            }
+        }
         out.insert(employee.id, days);
     }
     Ok(out)
+}
+
+/// The Saudi week (Sunday first) that holds `date`.
+fn week_start(date: NaiveDate) -> NaiveDate {
+    let back = i64::from(date.weekday().num_days_from_sunday());
+    date - Duration::days(back)
 }
 
 async fn approved_corrections(

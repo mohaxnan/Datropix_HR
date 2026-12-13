@@ -12,6 +12,11 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-13 PR #388 T-0160 @ 85e8d2af: APPROVED + merged** (local, noreply). No path brings payroll/loan/eos to
+  APPROVED without a person. T-0156 request_cache: SAFE. Backlog s388-1..4. Report
+  `reports/security/2026-12-13_2359_pr388-t0160-and-t0156-cache.md`. Lesson: for "never auto-X" rules, list EVERY
+  caller of the final transition (`advance` → `finish(Approved)`) and every writer of the stored config, then check
+  each; for task-local caches check spawn, worker, body streams and the tenant of the tx.
 - **2026-12-12 #247 T-0109 secrets crate @ 2667388: CHANGES REQUESTED.** H1 runtime roles can shred a tenant by one
   UPDATE (probe confirmed; detail in private repo) → door only; H2 "shred covers every backup" false (one KMS key/env,
   wrapped DEKs in backups) → fix wording + ADR-0013 amendment (issue 2026-12-12_2350); M1 card ACs cut 10→5 (guard
@@ -645,3 +650,24 @@
   payroll approval via real services (officer review → owner decide via RoleAccess → worker → lock). T-0116 s339-1..3.
 - Checklist for demo/seed PRs: env gate before connect, Dockerfile bin list, grep `demo::` outside bins, pid-file-only
   stop, compose project name, nothing printed but names/counts, approval by a different person through the engine.
+
+## 7z8. 2026-12-13 — PR #383 T-0147 + T-0147w request designer (fast lane, single reviewer + merger)
+- APPROVE @ 679dc2e9 (ci-gate green). Static only (low memory). Answers read only in request detail
+  (requester / decider / `approvals.request.read` in reach); never in audit, outbox, notices, logs. Audience checked
+  at submit for self and on behalf. Self → fallback, not SKIP; last step never skipped; delegate excludes parties.
+  AUTO_APPROVE only on custom types; on built-in types it equals the old AUTO_SKIP. Dry run rolls back.
+  `approval_form_versions`: RLS + FORCE, column grants, published rows immutable. No regex field type; plain text
+  without control chars; React renders text only. T-0116 s383-1..9.
+- Checklist for designer-style features: every read path of free-text columns, facts derived from them, timeout
+  actions per money module, dry run eligibility leak, lookup-before-permission oracle.
+
+## 7z9. 2026-12-14 — PR #389 T-0148 A1 + A2 + W1 tasks module (fast lane, single reviewer + merger)
+- APPROVE @ 3f4fbfa4 (ci-gate green); merged locally with builder commit dd05bb11 (ai-workspace only). Static only.
+  0035: 8 tables RLS + FORCE + column grants, origin frozen by trigger. Read = assignee / creator / pool holder /
+  read|manage covering subject, else 404. Record facts via each module's `get` with the caller's rights. Rule P
+  holds in API + DB CHECK; tasks crate writes only task_* tables. Mentions grant nothing. Report = require (company).
+  T-0116 s389-1..12. Detail: private `2026-12-14_0030_PR389-T0148-detail.md`.
+- Lesson: `Caller::require` = Target::Tenant (company-wide); `grants` = any scope. Check which one a "reach ALL"
+  endpoint uses before flagging it.
+- Checklist for task/workflow modules: who can shrink a proof checklist, who escalations notify, D6 on templates /
+  rules / repeats, existence oracle in assignee / mention checks.

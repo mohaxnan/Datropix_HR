@@ -6,19 +6,14 @@ import {
   ClipboardListIcon,
   ClockIcon,
   FingerprintIcon,
-  TimerIcon,
-  Building2Icon,
   CalendarClockIcon,
-  CalendarCogIcon,
   CalendarDaysIcon,
   FileTextIcon,
   HomeIcon,
   InboxIcon,
-  ListChecksIcon,
   type LucideIcon,
   NetworkIcon,
   TreePalmIcon,
-  ScrollTextIcon,
   SettingsIcon,
   UsersIcon,
   WalletCardsIcon,
@@ -29,16 +24,19 @@ import {
   PackageIcon,
   PackageCheckIcon,
   GavelIcon,
-  ScaleIcon,
   FileBadgeIcon,
-  FileCogIcon,
   FilesIcon,
-  BellRingIcon,
   ReceiptTextIcon,
+  KeyRoundIcon,
   UserRoundIcon,
+  CalendarRangeIcon,
+  ListTodoIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
 import { useSelfServiceOnly } from '@/lib/selfService';
+import { TaskNavBadge } from '@/modules/tasks/TaskNavBadge';
+import { mayListRoute } from '../routePermissions';
 import { Link, isCurrentPath } from '../router';
 
 /** One style for every navigation item: hover, current page and a visible keyboard focus ring. */
@@ -56,7 +54,32 @@ export const navItemVariants = cva(
 );
 
 /** `exact`: current only on that very path (a parent path like `/me` would also match `/me/payslips`). */
-type NavItem = { href: string; labelKey: string; icon: LucideIcon; exact?: boolean };
+type NavItem = {
+  href: string;
+  labelKey: string;
+  icon: LucideIcon;
+  exact?: boolean;
+  also?: readonly string[];
+  /** A live count after the label (the tasks badge, T-0148). */
+  badge?: 'tasks';
+};
+
+/** «المهام» (T-0148 W1): everyone has tasks (assigned to him or given by him); badge = overdue + due today. */
+const TASKS_ITEM: NavItem = { href: '/tasks', labelKey: 'nav.tasks', icon: ListTodoIcon, badge: 'tasks' };
+
+/** Pages opened from the settings hub that live outside `/admin/settings` (the menu marks «الإعدادات»). */
+const SETTINGS_AREA = [
+  '/admin/company',
+  '/admin/roles',
+  '/admin/users',
+  '/admin/request-types',
+  '/admin/leave',
+  '/admin/time',
+  '/discipline/table',
+  '/admin/letter-templates',
+  '/admin/alerts',
+  '/admin/audit',
+] as const;
 type NavGroup = { labelKey?: string; items: NavItem[] };
 
 /** The employee's own screens (T-0126): in everyone's menu, and the whole menu of a self-service-only user. */
@@ -64,8 +87,10 @@ const SELF_SERVICE_GROUP: NavGroup = {
   labelKey: 'nav.me.group',
   items: [
     { href: '/me', labelKey: 'nav.me.home', icon: UserRoundIcon, exact: true },
+    { href: '/me/schedule', labelKey: 'nav.me.schedule', icon: CalendarClockIcon },
     { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
     { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
+    { href: '/me/access', labelKey: 'nav.me.access', icon: KeyRoundIcon },
   ],
 };
 
@@ -74,29 +99,32 @@ const SELF_SERVICE_GROUP: NavGroup = {
  * screens only — no company lists or admin pages he could only open to a "denied" state.
  */
 const SELF_SERVICE_NAV: NavGroup[] = [
-  { items: [{ href: '/', labelKey: 'nav.me.home', icon: HomeIcon }] },
+  { items: [{ href: '/', labelKey: 'nav.me.home', icon: HomeIcon }, TASKS_ITEM] },
   {
     labelKey: 'nav.me.group',
     items: [
       { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
       { href: '/leave/mine', labelKey: 'nav.leave.mine', icon: TreePalmIcon },
+      { href: '/me/schedule', labelKey: 'nav.me.schedule', icon: CalendarClockIcon },
       { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
       { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
       { href: '/letters/mine', labelKey: 'nav.approvals.letters', icon: FileBadgeIcon },
       { href: '/custody/mine', labelKey: 'nav.approvals.custody', icon: PackageCheckIcon },
       { href: '/loans/mine', labelKey: 'nav.approvals.loans', icon: WalletIcon },
       { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
+      { href: '/me/access', labelKey: 'nav.me.access', icon: KeyRoundIcon },
     ],
   },
 ];
 
 /**
  * Navigation entries, in groups. Modules add theirs here as screens arrive (one list for side nav +
- * mobile drawer). Items the user may not open will be hidden once permissions are known (T-0096
- * part B); hiding is convenience only — a deep link shows the denied state (ux/README §2).
+ * mobile drawer). An item is listed only when the user holds what its route needs (`routePermissions.ts`,
+ * T-0141); a group left empty disappears. Hiding is convenience only — a deep link shows the denied state
+ * (ux/README §2).
  */
 const NAV_GROUPS: NavGroup[] = [
-  { items: [{ href: '/', labelKey: 'nav.home', icon: HomeIcon }] },
+  { items: [{ href: '/', labelKey: 'nav.home', icon: HomeIcon }, TASKS_ITEM] },
   SELF_SERVICE_GROUP,
   {
     labelKey: 'nav.people.group',
@@ -133,6 +161,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
       { href: '/time/board', labelKey: 'nav.time.board', icon: ClockIcon },
+      { href: '/time/roster', labelKey: 'nav.time.roster', icon: CalendarRangeIcon },
       { href: '/time/punches', labelKey: 'nav.time.punches', icon: FingerprintIcon },
       { href: '/time/summary', labelKey: 'nav.time.summary', icon: ClipboardListIcon },
     ],
@@ -149,15 +178,9 @@ const NAV_GROUPS: NavGroup[] = [
   {
     labelKey: 'nav.admin.group',
     items: [
-      { href: '/admin/company', labelKey: 'nav.admin.company', icon: Building2Icon },
-      { href: '/admin/settings', labelKey: 'nav.admin.settings', icon: SettingsIcon },
-      { href: '/admin/request-types', labelKey: 'nav.approvals.types', icon: ListChecksIcon },
-      { href: '/admin/leave', labelKey: 'nav.leave.admin', icon: CalendarCogIcon },
-      { href: '/admin/time', labelKey: 'nav.time.shifts', icon: TimerIcon },
-      { href: '/discipline/table', labelKey: 'nav.admin.violations', icon: ScaleIcon },
-      { href: '/admin/letter-templates', labelKey: 'nav.admin.letterTemplates', icon: FileCogIcon },
-      { href: '/admin/alerts', labelKey: 'nav.admin.alerts', icon: BellRingIcon },
-      { href: '/admin/audit', labelKey: 'nav.admin.audit', icon: ScrollTextIcon },
+      // One entry for every company setting (T-0146, spec 08 §4 D3): the admin pages are reached from the
+      // hub; their own addresses stay the same, and the entry is marked current on any of them.
+      { href: '/admin/settings', labelKey: 'nav.admin.settings', icon: SettingsIcon, also: SETTINGS_AREA },
     ],
   },
 ];
@@ -171,7 +194,11 @@ type NavLinksProps = {
 
 export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
   const { t } = useTranslation();
-  const groups = useSelfServiceOnly() ? SELF_SERVICE_NAV : NAV_GROUPS;
+  const permissions = usePermissions();
+  const allowed = (item: NavItem) => mayListRoute(item.href, permissions.can);
+  const groups = (useSelfServiceOnly() ? SELF_SERVICE_NAV : NAV_GROUPS)
+    .map((group) => ({ ...group, items: group.items.filter(allowed) }))
+    .filter((group) => group.items.length > 0);
   return (
     <nav aria-label={t('nav.label')} className="flex flex-col gap-4 p-2">
       {groups.map((group, index) => {
@@ -185,8 +212,10 @@ export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
               </p>
             ) : null}
             <ul aria-labelledby={headingId} className="flex flex-col gap-1">
-              {group.items.map(({ href, labelKey, icon: Icon, exact }) => {
-                const current = exact ? currentPath.replace(/\/+$/, '') === href : isCurrentPath(href, currentPath);
+              {group.items.map(({ href, labelKey, icon: Icon, exact, also, badge }) => {
+                const current = exact
+                  ? currentPath.replace(/\/+$/, '') === href
+                  : isCurrentPath(href, currentPath) || (also ?? []).some((path) => isCurrentPath(path, currentPath));
                 return (
                   <li key={href}>
                     <Link
@@ -197,6 +226,12 @@ export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
                     >
                       <Icon className="size-4" aria-hidden="true" />
                       {t(labelKey)}
+                      {badge === 'tasks' ? (
+                        <>
+                          {' '}
+                          <TaskNavBadge />
+                        </>
+                      ) : null}
                     </Link>
                   </li>
                 );

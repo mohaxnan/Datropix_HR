@@ -178,6 +178,11 @@ INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_i
                                   created_by_membership_id)
 SELECT :'tenant'::uuid, m.id, m.id, DATE '2026-12-01', DATE '2026-12-31', m.id
 FROM (SELECT id FROM user_memberships ORDER BY user_id LIMIT 1) AS m;
+-- T-0147 request designer (migration 0034): the seed type's first form version (draft, synthetic labels).
+INSERT INTO approval_form_versions (tenant_id, request_type_id, version, fields, created_by_membership_id)
+SELECT t.tenant_id, t.id, 1,
+       '[{"key": "f1", "field_type": "YES_NO", "label_ar": "سؤال", "label_en": "Question"}]', m.id
+FROM approval_request_types AS t, (SELECT id FROM user_memberships ORDER BY user_id LIMIT 1) AS m;
 -- T-0117 people: one unit, one position, 5 employees (no identity numbers), their documents,
 -- contracts and HIRE events. Invented names only.
 INSERT INTO org_units (tenant_id, code, name_ar, name_en)
@@ -218,6 +223,12 @@ VALUES (:'tenant'::uuid, 'DEFAULT', 'الدوام الرسمي', 'Standard shift
 INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from)
 SELECT e.tenant_id, s.id, e.id, DATE '2026-01-01'
 FROM employees AS e JOIN time_shifts AS s ON s.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0144 (migration 0033): the default shift's periods and one special case per employee.
+INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day)
+SELECT s.tenant_id, s.id, d.day, 1, s.start_time, s.end_time, false
+FROM time_shifts AS s CROSS JOIN LATERAL unnest(s.work_days) AS d(day) WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, effective_from, reason_code)
+SELECT tenant_id, id, false, true, DATE '2026-02-18', 'ARRANGEMENT' FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source)
 SELECT tenant_id, id, TIMESTAMPTZ '2026-03-03 05:02Z', 'IN', 'IMPORT' FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source)
@@ -293,6 +304,16 @@ SELECT tenant_id, id, 'late_15_no_impact', DATE '2026-03-02', DATE '2026-03-02',
 FROM employees WHERE tenant_id = :'tenant'::uuid;
 UPDATE discipline_violations SET status = 'APPROVED', decided_at = now(), deduct_month = DATE '2026-03-01'
 WHERE tenant_id = :'tenant'::uuid;
+-- T-0142 (migration 0030): the employee's statement on each violation and an open objection to it.
+INSERT INTO discipline_violation_responses (tenant_id, violation_id, employee_id, statement, statement_at)
+SELECT tenant_id, id, employee_id, 'Synthetic statement', now()
+FROM discipline_violations WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text,
+                                   objection_deadline, answer_due_on)
+SELECT v.tenant_id, v.id, v.employee_id,
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = v.tenant_id ORDER BY m.id LIMIT 1),
+       'Synthetic objection', DATE '2026-04-30', DATE '2026-05-15'
+FROM discipline_violations AS v WHERE v.tenant_id = :'tenant'::uuid;
 -- T-0119 today (migration 0018): one alert per identity document and a read receipt of each.
 INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date)
 SELECT tenant_id, 'DOCUMENT_EXPIRING', 90, employee_id, id, document_type, coalesce(expiry_date, DATE '2027-01-01')
@@ -308,4 +329,25 @@ SELECT d.tenant_id, m.id, 'DOCUMENT_EXPIRING', 'IDENTITY_DOCUMENT', d.id, d.empl
        'DOCUMENT_EXPIRING:' || replace(d.id::text, '-', '') || ':drill'
 FROM identity_documents AS d JOIN user_memberships AS m ON m.tenant_id = d.tenant_id
 WHERE d.tenant_id = :'tenant'::uuid;
+-- T-0148 tasks (migration 0035): a template, a rule, a series with its first task, the counter, and the task's
+-- checklist item, comment and timeline event.
+INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern)
+VALUES (:'tenant'::uuid, 'قالب تجريبي', 'Synthetic template', 'Synthetic task');
+INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled)
+VALUES (:'tenant'::uuid, 'REQUEST_APPROVED', 'قاعدة تجريبية', 'Synthetic rule', '[{"title": "Synthetic task"}]', false);
+INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days)
+SELECT tenant_id, id, 'DAILY', DATE '2026-12-31', 3
+FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+INSERT INTO task_counters (tenant_id, year, last_value) VALUES (:'tenant'::uuid, 2026, 1);
+INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, proof_mode,
+                   series_id, due_on)
+SELECT s.tenant_id, 'TSK-2026-000001', 'Synthetic task', 'MANUAL', s.creator_membership_id, s.creator_membership_id,
+       'SELF', s.id, DATE '2026-12-30'
+FROM task_series AS s WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO task_checklist_items (tenant_id, task_id, position, text)
+SELECT tenant_id, id, 0, 'Synthetic item' FROM tasks WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body)
+SELECT tenant_id, id, creator_membership_id, 'Synthetic comment' FROM tasks WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id)
+SELECT tenant_id, id, 'CREATED', creator_membership_id FROM tasks WHERE tenant_id = :'tenant'::uuid;
 COMMIT;

@@ -33,7 +33,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     }
 }
 
-fn module(state: &AppState) -> Leave {
+pub(crate) fn module(state: &AppState) -> Leave {
     Leave::new(state.database.clone(), Arc::new(SystemClock))
 }
 

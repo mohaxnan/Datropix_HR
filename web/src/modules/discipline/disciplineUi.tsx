@@ -57,6 +57,7 @@ const DEDUCTION_LOOK: Record<DeductionStatus, { tone: Tone; icon: LucideIcon }> 
   IN_PAYROLL: { tone: 'info', icon: BanknoteIcon },
   DEDUCTED: { tone: 'success', icon: BadgeCheckIcon },
   CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
+  ON_HOLD: { tone: 'warning', icon: ClockIcon },
 };
 
 export function DeductionStatusBadge({ status }: { status: DeductionStatus }) {

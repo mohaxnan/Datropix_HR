@@ -5,7 +5,6 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import {
-  CONDITION_OPS,
   type ChainErrors,
   type ChainValues,
   type ConditionOp,
@@ -23,7 +22,8 @@ import {
   validateChain,
 } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
-import { type Chain, ON_TIMEOUTS, STEP_ACTORS, type StepActor, type OnTimeout } from './approvalsTypes';
+import { type Chain, type FormField, STEP_ACTORS, type StepActor, type OnTimeout, timeoutChoices } from './approvalsTypes';
+import { ConditionFieldPicker, ConditionValueInput, allowedOps } from './designer/conditionInputs';
 import { CheckboxField, FormDialog } from './approvalsUi';
 import { MemberField, RoleField, useDirectory } from './pickers';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
@@ -35,12 +35,18 @@ export function ChainDialog({
   typeId,
   chain,
   existing,
+  formFields = [],
+  money = false,
   onClose,
   onSaved,
 }: {
   typeId: string;
   chain: Chain | null;
   existing: readonly Chain[];
+  /** Saved form fields usable in conditions (the designer): picked by name instead of typing `request.f2`. */
+  formFields?: readonly FormField[];
+  /** Payroll, loans, end of service (T-0160): no step choice that lets the clock approve. */
+  money?: boolean;
   onClose: () => void;
   onSaved: (chain: Chain) => void;
 }) {
@@ -82,11 +88,17 @@ export function ChainDialog({
       const at = stepErrorPath(detail.field);
       if (!at || !stepErrors[at.index]) continue;
       const field = at.field === 'actor' || at.field === 'membership_id' ? 'membership_id' : at.field;
-      const key = (['membership_id', 'role_code', 'manager_level', 'sla_days'] as const).find((f) => f === field);
+      const key = (['membership_id', 'role_code', 'manager_level', 'sla_days', 'on_timeout', 'if_no_actor'] as const).find((f) => f === field);
       const step = values.steps[at.index]!;
       const target = key ?? (step.actor === 'ROLE' ? 'role_code' : step.actor === 'DIRECT_MANAGER' ? 'manager_level' : 'membership_id');
       stepErrors[at.index]![target] =
-        detail.code === 'NOT_FOUND' ? 'approvals:form.notFound' : detail.code === 'FIELDS_DO_NOT_MATCH_ACTOR' ? 'approvals:chains.actorMismatch' : 'approvals:form.invalid';
+        detail.code === 'NOT_FOUND'
+          ? 'approvals:form.notFound'
+          : detail.code === 'FIELDS_DO_NOT_MATCH_ACTOR'
+            ? 'approvals:chains.actorMismatch'
+            : detail.code === 'NOT_ALLOWED_FOR_MONEY'
+              ? 'approvals:chains.moneyNotAllowed'
+              : 'approvals:form.invalid';
     }
     // A conflict on priority comes back as 409 with the field.
     const next: ChainErrors = { ...top, conditionRows: [], stepErrors };
@@ -158,6 +170,7 @@ export function ChainDialog({
                 key={index}
                 n={index + 1}
                 row={row}
+                formFields={formFields}
                 errors={errors.conditionRows[index]}
                 onChange={(patch) => setRows(condition.rows.map((r, i) => (i === index ? { ...r, ...patch } : r)))}
                 onRemove={() => setRows(condition.rows.filter((_, i) => i !== index))}
@@ -179,6 +192,7 @@ export function ChainDialog({
 
       <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
         <legend className="px-1 text-sm font-semibold">{t('chains.steps')}</legend>
+        {money ? <InlineMessage tone="info">{t('chains.moneyNote')}</InlineMessage> : null}
         {errors.steps ? (
           <p className="text-xs font-medium text-danger-fg" role="alert">
             {t(errors.steps)}
@@ -194,6 +208,7 @@ export function ChainDialog({
                 n={index + 1}
                 step={step}
                 total={values.steps.length}
+                money={money}
                 errors={errors.stepErrors[index]}
                 members={members}
                 roles={roles}
@@ -225,28 +240,46 @@ export function ChainDialog({
 function ConditionRowEditor({
   n,
   row,
+  formFields,
   errors,
   onChange,
   onRemove,
 }: {
   n: number;
   row: ConditionRow;
+  formFields: readonly FormField[];
   errors?: { field?: string; value?: string };
   onChange: (patch: Partial<ConditionRow>) => void;
   onRemove: () => void;
 }) {
   const { t } = useApprovalsTranslation();
+  const known = formFields.find((field) => `request.${field.key}` === row.field) ?? null;
+  const ops = allowedOps(known);
   return (
     <fieldset className="flex flex-col gap-2 rounded-input border border-border p-3">
       <legend className="px-1 text-xs font-medium text-muted-foreground">{t('chains.conditionRow', { n })}</legend>
       <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-3">
-      <Field label={t('chains.conditionField')} hint={n === 1 ? t('chains.conditionFieldHint') : undefined} error={errors?.field ? t(errors.field) : undefined}>
-        {(control) => <Input {...control} name={`condition-field-${n}`} dir="ltr" autoComplete="off" value={row.field} onChange={(e) => onChange({ field: e.target.value })} />}
-      </Field>
+      {formFields.length > 0 ? (
+        <ConditionFieldPicker
+          n={n}
+          value={row.field}
+          formFields={formFields}
+          error={errors?.field ? t(errors.field) : undefined}
+          onChange={(field) => {
+            const next = formFields.find((candidate) => `request.${candidate.key}` === field) ?? null;
+            const nextOps = allowedOps(next);
+            onChange({ field, value: '', op: nextOps.includes(row.op) ? row.op : nextOps[0]! });
+          }}
+        />
+      ) : (
+        <Field label={t('chains.conditionField')} hint={n === 1 ? t('chains.conditionFieldHint') : undefined} error={errors?.field ? t(errors.field) : undefined}>
+          {(control) => <Input {...control} name={`condition-field-${n}`} dir="ltr" autoComplete="off" value={row.field} onChange={(e) => onChange({ field: e.target.value })} />}
+        </Field>
+      )}
       <Field label={t('chains.conditionOp')}>
         {(control) => (
           <Select {...control} name={`condition-op-${n}`} value={row.op} onChange={(e) => onChange({ op: e.target.value as ConditionOp })}>
-            {CONDITION_OPS.map((op) => (
+            {(ops.includes(row.op) ? ops : [row.op, ...ops]).map((op) => (
               <option key={op} value={op}>
                 {t(`chains.op.${op}`)}
               </option>
@@ -255,9 +288,13 @@ function ConditionRowEditor({
         )}
       </Field>
       {opTakesValue(row.op) ? (
-        <Field label={t('chains.conditionValue')} hint={n === 1 ? t('chains.conditionValueHint') : undefined} error={errors?.value ? t(errors.value) : undefined}>
-          {(control) => <Input {...control} name={`condition-value-${n}`} autoComplete="off" value={row.value} onChange={(e) => onChange({ value: e.target.value })} />}
-        </Field>
+        known ? (
+          <ConditionValueInput n={n} field={known} op={row.op} value={row.value} error={errors?.value ? t(errors.value) : undefined} onChange={(value) => onChange({ value })} />
+        ) : (
+          <Field label={t('chains.conditionValue')} hint={n === 1 ? t('chains.conditionValueHint') : undefined} error={errors?.value ? t(errors.value) : undefined}>
+            {(control) => <Input {...control} name={`condition-value-${n}`} autoComplete="off" value={row.value} onChange={(e) => onChange({ value: e.target.value })} />}
+          </Field>
+        )
       ) : null}
       </div>
       <Button type="button" variant="ghost" size="sm" className="self-end" aria-label={t('chains.removeCondition', { n })} onClick={onRemove}>
@@ -271,6 +308,7 @@ function StepEditor({
   n,
   step,
   total,
+  money,
   errors,
   members,
   roles,
@@ -281,6 +319,7 @@ function StepEditor({
   n: number;
   step: StepValues;
   total: number;
+  money: boolean;
   errors?: ChainErrors['stepErrors'][number];
   members: Parameters<typeof MemberField>[0]['members'];
   roles: Parameters<typeof RoleField>[0]['roles'];
@@ -290,6 +329,10 @@ function StepEditor({
 }) {
   const { t } = useApprovalsTranslation();
   const error = (field: keyof NonNullable<typeof errors>) => (errors?.[field] ? t(errors[field]!) : undefined);
+  const last = n === total;
+  // A stored choice that is no longer offered stays visible (the server then names it), never silently changed.
+  const allowed = timeoutChoices(money, last);
+  const timeouts = allowed.includes(step.on_timeout) ? allowed : [...allowed, step.on_timeout];
   return (
     <fieldset className="flex flex-col gap-3 rounded-input border border-border p-3">
       <legend className="px-1 text-sm font-medium">{t('chains.step', { n })}</legend>
@@ -349,10 +392,10 @@ function StepEditor({
             <Input {...control} name={`step-sla-${n}`} inputMode="numeric" dir="ltr" value={step.sla_days} onChange={(e) => onChange({ sla_days: e.target.value })} />
           )}
         </Field>
-        <Field label={t('chains.onTimeout')}>
+        <Field label={t('chains.onTimeout')} error={error('on_timeout')}>
           {(control) => (
             <Select {...control} name={`step-timeout-${n}`} value={step.on_timeout} onChange={(e) => onChange({ on_timeout: e.target.value as OnTimeout })}>
-              {ON_TIMEOUTS.map((timeout) => (
+              {timeouts.map((timeout) => (
                 <option key={timeout} value={timeout}>
                   {t(`timeout.${timeout}`)}
                 </option>
@@ -360,6 +403,22 @@ function StepEditor({
             </Select>
           )}
         </Field>
+        {/* The last step is never skipped (the server escalates it), so the choice is offered on the others only. */}
+        {!last || step.if_no_actor === 'SKIP' ? (
+          <Field label={t('chains.ifNoActor')} hint={last ? t('chains.ifNoActorLast') : undefined} error={error('if_no_actor')}>
+            {(control) => (
+              <Select
+                {...control}
+                name={`step-no-actor-${n}`}
+                value={step.if_no_actor}
+                onChange={(e) => onChange({ if_no_actor: e.target.value as StepValues['if_no_actor'] })}
+              >
+                <option value="ESCALATE">{t('chains.ifNoActorOption.ESCALATE')}</option>
+                <option value="SKIP">{t('chains.ifNoActorOption.SKIP')}</option>
+              </Select>
+            )}
+          </Field>
+        ) : null}
       </div>
     </fieldset>
   );

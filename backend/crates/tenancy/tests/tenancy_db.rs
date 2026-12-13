@@ -909,3 +909,202 @@ async fn feature_flags_are_read_with_their_source() {
     );
     db.drop_database().await;
 }
+
+/// T-0146 (spec 08 §5.2 D2, §9 checks 2 and 4): change rights per key group, read through the
+/// group's change permission, NOT_ALLOWED per key with nothing written, and the last change from audit.
+#[tokio::test]
+async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
+    let db = TestDb::create().await;
+    let owner = tenant(&db, "Synthetic A").await;
+    // A shift manager alone: reads the attendance rules, changes the roster notice, but not the keys
+    // that change pay (T-0158, s379-1) — refused per key, nothing written.
+    let shift_only = Only(&[settings::ATTENDANCE_SETTINGS_CHANGE]);
+    let shift_manager = Principal {
+        membership_id: Uuid::now_v7(),
+        ..owner
+    };
+    let shift_caller = caller(shift_manager, &shift_only);
+    let visible = settings::list_visible_settings(db.app_user(), &shift_caller)
+        .await
+        .unwrap();
+    let rights: Vec<(&str, bool)> = visible
+        .iter()
+        .map(|v| (v.key.as_str(), v.can_change))
+        .collect();
+    assert_eq!(
+        rights,
+        [
+            (settings::LATE_DEDUCTION, false),
+            (settings::LATE_ALLOWANCE_MINUTES, false),
+            (settings::NOTIFY_ON_PUBLISH, true),
+        ]
+    );
+    let error = settings::update_settings(
+        db.app_user(),
+        &shift_caller,
+        &meta(),
+        &[change(settings::LATE_ALLOWANCE_MINUTES, Some(json!(15)))],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    assert_eq!(error.details[0].field, "changes[0].key");
+    assert_eq!(stored_setting_count(&db, &owner).await, 0);
+
+    // An attendance officer with the payroll-component right as well changes every attendance key.
+    let shift_and_pay = Only(&[
+        settings::ATTENDANCE_SETTINGS_CHANGE,
+        settings::PAYROLL_SETTINGS_CHANGE,
+    ]);
+    let officer = Principal {
+        membership_id: Uuid::now_v7(),
+        ..owner
+    };
+    let officer_caller = caller(officer, &shift_and_pay);
+
+    let visible = settings::list_visible_settings(db.app_user(), &officer_caller)
+        .await
+        .unwrap();
+    let keys: Vec<&str> = visible.iter().map(|v| v.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            settings::LATE_DEDUCTION,
+            settings::LATE_ALLOWANCE_MINUTES,
+            settings::NOTIFY_ON_PUBLISH,
+        ]
+    );
+    assert!(
+        visible
+            .iter()
+            .all(|v| v.can_change && v.changed_at.is_none())
+    );
+
+    // His own keys change; a work-week key in the same request is refused per key, nothing written.
+    let error = settings::update_settings(
+        db.app_user(),
+        &officer_caller,
+        &meta(),
+        &[
+            change(settings::LATE_ALLOWANCE_MINUTES, Some(json!(15))),
+            change(settings::WEEKEND_DAYS, Some(json!([5]))),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let fields: Vec<(String, String)> = error
+        .details
+        .into_iter()
+        .map(|d| (d.field, d.code))
+        .collect();
+    assert_eq!(
+        fields,
+        [("changes[1].key".to_owned(), "NOT_ALLOWED".to_owned())]
+    );
+    assert_eq!(stored_setting_count(&db, &owner).await, 0);
+    assert!(audit_rows(&db, &owner).await.is_empty());
+
+    settings::update_settings(
+        db.app_user(),
+        &officer_caller,
+        &meta(),
+        &[change(settings::LATE_ALLOWANCE_MINUTES, Some(json!(15)))],
+    )
+    .await
+    .unwrap();
+    let visible = settings::list_visible_settings(db.app_user(), &officer_caller)
+        .await
+        .unwrap();
+    let allowance = visible
+        .iter()
+        .find(|v| v.key == settings::LATE_ALLOWANCE_MINUTES)
+        .unwrap();
+    assert!(!allowance.is_default);
+    assert!(allowance.changed_at.is_some());
+    assert_eq!(
+        allowance.changed_by.as_ref().map(|by| by.membership_id),
+        Some(officer.membership_id)
+    );
+    // Same audit as before T-0146: one `tenancy.setting.update` with before/after.
+    let rows = audit_rows(&db, &owner).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, "tenancy.setting.update");
+    assert_eq!(
+        rows[0].3,
+        Some(json!({"payroll.late_allowance_minutes": 0}))
+    );
+    assert_eq!(
+        rows[0].4,
+        Some(json!({"payroll.late_allowance_minutes": 15}))
+    );
+
+    // The owner (every permission) sees every group; a security change keeps its security alert.
+    let allow = AllowAll;
+    let owner_caller = caller(owner, &allow);
+    settings::update_settings(
+        db.app_user(),
+        &owner_caller,
+        &meta(),
+        &[
+            change(settings::MFA_POLICY, Some(json!("ALL_USERS"))),
+            change(settings::SETUP_CHECKLIST_HIDDEN, Some(json!(true))),
+        ],
+    )
+    .await
+    .unwrap();
+    let all = settings::list_visible_settings(db.app_user(), &owner_caller)
+        .await
+        .unwrap();
+    assert_eq!(
+        all.len(),
+        settings::SETTINGS
+            .iter()
+            .filter(|d| d.group != settings::SettingGroup::Company)
+            .count()
+    );
+    assert!(all.iter().all(|v| v.can_change));
+    let mfa = all.iter().find(|v| v.key == settings::MFA_POLICY).unwrap();
+    assert_eq!(
+        mfa.changed_by.as_ref().map(|by| by.membership_id),
+        Some(owner.membership_id)
+    );
+    let actions: Vec<String> = audit_rows(&db, &owner)
+        .await
+        .into_iter()
+        .map(|r| r.0)
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "tenancy.setting.update",
+            "security_alert.setting.update",
+            "tenancy.setting.update"
+        ]
+    );
+    let mut tx = db.app_user().begin_tenant(&owner.tenant).await.unwrap();
+    assert!(
+        tenancy::current_settings(&mut tx)
+            .await
+            .unwrap()
+            .setup_checklist_hidden
+    );
+    tx.commit().await.unwrap();
+
+    // Read alone: every group visible, nothing changeable; no right at all: 403.
+    let read_only = Only(&[tenancy::SETTINGS_READ]);
+    let reader = caller(owner, &read_only);
+    let seen = settings::list_visible_settings(db.app_user(), &reader)
+        .await
+        .unwrap();
+    assert!(seen.iter().all(|v| !v.can_change));
+    let deny = DenyAll;
+    assert_eq!(
+        settings::list_visible_settings(db.app_user(), &caller(owner, &deny))
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::Forbidden
+    );
+    db.drop_database().await;
+}

@@ -18,6 +18,8 @@ use crate::employees::{self, Gender, Validated};
 
 /// How many employees the demo seed creates.
 pub const DEMO_EMPLOYEES: usize = 40;
+/// The most employees [`seed_tenant_with`] creates (T-0156: the CI bench runs with 400).
+pub const MAX_DEMO_EMPLOYEES: usize = 2_000;
 
 const MALE: [(&str, &str); 10] = [
     ("أحمد", "Ahmed"),
@@ -84,6 +86,17 @@ pub async fn seed_tenant(
     keyring: &Keyring,
     tenant: &kernel::TenantContext,
 ) -> Result<usize, AppError> {
+    seed_tenant_with(database, keyring, tenant, DEMO_EMPLOYEES).await
+}
+
+/// [`seed_tenant`] with `count` employees (1..=[`MAX_DEMO_EMPLOYEES`]; T-0156: the CI bench seeds
+/// 400 to show how the reads grow with headcount). The first 40 are exactly those of the demo.
+pub async fn seed_tenant_with(
+    database: &db::Database,
+    keyring: &Keyring,
+    tenant: &kernel::TenantContext,
+    count: usize,
+) -> Result<usize, AppError> {
     let mut tx = database.begin_tenant(tenant).await?;
     let legal_entities: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM legal_entities WHERE tenant_id = $1 ORDER BY created_at, id",
@@ -93,7 +106,7 @@ pub async fn seed_tenant(
     .await
     .map_err(query_failed("read legal entities"))?;
     let today = crate::common::today(&mut tx).await?;
-    let created = seed_synthetic(&mut tx, keyring, &legal_entities, today).await?;
+    let created = seed_count(&mut tx, keyring, &legal_entities, today, count).await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -106,6 +119,19 @@ pub async fn seed_synthetic(
     legal_entities: &[Uuid],
     today: NaiveDate,
 ) -> Result<usize, AppError> {
+    seed_count(tx, keyring, legal_entities, today, DEMO_EMPLOYEES).await
+}
+
+async fn seed_count(
+    tx: &mut TenantTx,
+    keyring: &Keyring,
+    legal_entities: &[Uuid],
+    today: NaiveDate,
+    count: usize,
+) -> Result<usize, AppError> {
+    if count == 0 || count > MAX_DEMO_EMPLOYEES {
+        return Err(AppError::internal());
+    }
     let existing: i64 = sqlx::query_scalar("SELECT count(*) FROM employees WHERE tenant_id = $1")
         .bind(tx.tenant().tenant_id.as_uuid())
         .fetch_one(&mut **tx)
@@ -148,7 +174,7 @@ pub async fn seed_synthetic(
     }
 
     let mut managers: Vec<Uuid> = Vec::new();
-    for index in 0..DEMO_EMPLOYEES {
+    for index in 0..count {
         let number = u32::try_from(index + 1).unwrap_or(1);
         let female = index % 3 == 2;
         let (first_ar, first_en) = if female {
@@ -188,10 +214,10 @@ pub async fn seed_synthetic(
             second_name_en: Some(second_en.to_owned()),
             third_name_en: None,
             family_name_en: family_en.to_owned(),
-            national_id: saudi.then(|| format!("10000000{number:02}")),
-            iqama_number: (!saudi).then(|| format!("20000000{number:02}")),
+            national_id: saudi.then(|| format!("1{number:09}")),
+            iqama_number: (!saudi).then(|| format!("2{number:09}")),
             passport_number: (!saudi).then(|| format!("X{number:07}")),
-            iban: Some(format!("SA00000000000000000000{number:02}")),
+            iban: Some(format!("SA{number:022}")),
             nationality: if saudi {
                 "SAU".to_owned()
             } else {
@@ -200,7 +226,7 @@ pub async fn seed_synthetic(
             gender: if female { Gender::Female } else { Gender::Male },
             birth_date: Some(birth),
             birth_date_hijri: None,
-            mobile: Some(format!("+9665000000{number:02}")),
+            mobile: Some(format!("+9665{number:08}")),
             hire_date,
             legal_entity_id: legal_entities[index % legal_entities.len()],
             org_unit_id: units.get(unit_index).copied(),
@@ -233,13 +259,9 @@ pub async fn seed_synthetic(
                 ContractType::Indefinite
             },
             start_date: CivilDate::from_naive(hire_date),
-            end_date: fixed.then(|| {
-                CivilDate::from_naive(
-                    hire_date
-                        .checked_add_months(Months::new(24))
-                        .unwrap_or(hire_date),
-                )
-            }),
+            // T-0140 (UAT L15): a fixed term long enough (whole 2-year terms) to still cover
+            // today — a demo employee who is still employed always has a contract in force.
+            end_date: fixed.then(|| CivilDate::from_naive(fixed_term_end(hire_date, today))),
             probation_end_date: Some(CivilDate::from_naive(
                 hire_date
                     .checked_add_days(Days::new(90))
@@ -265,9 +287,9 @@ pub async fn seed_synthetic(
         };
         let issue = expiry.checked_sub_months(Months::new(60)).unwrap_or(expiry);
         let (document_type, document_number) = if saudi {
-            (DocumentType::NationalId, format!("10000000{number:02}"))
+            (DocumentType::NationalId, format!("1{number:09}"))
         } else {
-            (DocumentType::Iqama, format!("20000000{number:02}"))
+            (DocumentType::Iqama, format!("2{number:09}"))
         };
         let document = documents::IdentityDocumentInput {
             document_type,
@@ -279,5 +301,39 @@ pub async fn seed_synthetic(
         let document = documents::validate(&document)?;
         documents::insert(tx, Some(keyring), employee.id, &document).await?;
     }
-    Ok(DEMO_EMPLOYEES)
+    Ok(count)
+}
+
+/// The end of a demo fixed-term contract: whole 2-year terms from the hire date, the first end
+/// that is not before `today`.
+fn fixed_term_end(hire_date: NaiveDate, today: NaiveDate) -> NaiveDate {
+    let mut months = 24u32;
+    loop {
+        match hire_date.checked_add_months(Months::new(months)) {
+            Some(end) if end >= today => return end,
+            Some(_) => months += 24,
+            None => return hire_date,
+        }
+    }
+}
+
+#[cfg(test)]
+mod fixed_term_tests {
+    use super::*;
+
+    #[test]
+    fn a_demo_fixed_term_still_covers_today() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+        // EMP-0004 of the UAT: hired 31 months ago; the old 24-month term ended 7 months ago.
+        let hire = NaiveDate::from_ymd_opt(2024, 5, 13).unwrap();
+        assert_eq!(
+            fixed_term_end(hire, today),
+            NaiveDate::from_ymd_opt(2028, 5, 13).unwrap()
+        );
+        let recent = NaiveDate::from_ymd_opt(2026, 9, 13).unwrap();
+        assert_eq!(
+            fixed_term_end(recent, today),
+            NaiveDate::from_ymd_opt(2028, 9, 13).unwrap()
+        );
+    }
 }

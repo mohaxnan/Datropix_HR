@@ -13,7 +13,7 @@ import type {
 } from '@/modules/leave/leaveTypes';
 import { LEAVE_APPROVAL_TYPE_CODE } from '@/modules/leave/leaveTypes';
 import type { Employee } from '@/modules/people/peopleTypes';
-import { type ApprovalsDb, MOCK_COLLEAGUE, MOCK_ME, submitMockRequest } from './approvalsHandlers';
+import { type ApprovalsDb, MOCK_COLLEAGUE, MOCK_ME, MOCK_TYPE_DEFAULTS, assignMock, submitMockRequest } from './approvalsHandlers';
 import { createPeopleDb, employeeId } from './peopleData';
 
 /**
@@ -128,6 +128,7 @@ export function createLeaveDb({
       submit_mode: 'BOTH',
       created_at: T0,
       updated_at: T0,
+      ...MOCK_TYPE_DEFAULTS,
     });
     approvals.chains.push({
       id: uuid('20000000', 99),
@@ -164,11 +165,11 @@ function seed(db: LeaveDb, employee: string, code: string, start: string, end: s
     const approval = db.approvals.requests.find((r) => r.id === request.approval_request_id);
     if (approval && status === 'PENDING') {
       // Waiting for me (I am the direct manager in the demo).
-      approval.assignee_membership_id = MOCK_ME;
+      assignMock(approval, MOCK_ME);
     } else if (approval) {
       approval.status = status === 'APPROVED' ? 'APPROVED' : 'REJECTED';
       approval.current_step = null;
-      approval.assignee_membership_id = null;
+      assignMock(approval, null);
       approval.decided_at = T0;
     }
   }
@@ -253,6 +254,7 @@ export function balancesOf(db: LeaveDb, employee: Employee, asOf = db.today): Le
       balance_rule: leaveType.balance_rule,
       // T-0118b carry-over: the mock never forfeits (no carry-over cap configured in the demo data).
       forfeited_x100: 0,
+      not_counted: null,
       entitled_x100: entitled,
       adjustment_x100: adjustment,
       used_x100: used,

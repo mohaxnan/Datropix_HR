@@ -20,6 +20,8 @@ kernel = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
+# T-0156: the per-request grant cache is a task-local (request_cache.rs).
+tokio = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
@@ -27,7 +29,6 @@ uuid = { workspace = true }
 [dev-dependencies]
 access = { path = ".", features = ["test-util"] }
 db = { workspace = true, features = ["test-util"] }
-tokio = { workspace = true }
 
 [lints]
 workspace = true

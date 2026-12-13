@@ -5,7 +5,19 @@ export type SettingGroup = Schemas['SettingGroup'];
 export type SettingChange = Schemas['SettingChange'];
 
 /** Screen order of the groups (contract `SettingGroup`). */
-export const GROUP_ORDER: readonly SettingGroup[] = ['GENERAL', 'DATES', 'WORK_DAYS', 'SECURITY'];
+export const GROUP_ORDER: readonly SettingGroup[] = [
+  'GENERAL',
+  'DATES',
+  'WORK_DAYS',
+  'ATTENDANCE',
+  'LEAVE',
+  'PAYROLL',
+  'DISCIPLINE',
+  'SECURITY',
+  'ALERTS',
+  'TODAY',
+  'SETUP',
+];
 
 /** A draft change: a new value, or `null` = restore the default. */
 export type Draft = { readonly value: unknown };
@@ -66,6 +78,55 @@ export function errorsByKey(
   return out;
 }
 
+// --- Ramadan dates (`work.ramadan_ranges`: `YYYY-MM-DD/YYYY-MM-DD` strings, T-0144 B7) ----------
+
+export const RAMADAN_KEY = 'work.ramadan_ranges';
+/** Server limits (tenancy `check_ramadan_ranges`); the client only hints, the server decides. */
+export const RAMADAN_MAX_COUNT = 20;
+export const RAMADAN_MAX_DAYS = 40;
+
+export interface RamadanRow {
+  readonly from: string;
+  readonly to: string;
+}
+
+export type RamadanProblem = 'MISSING' | 'ORDER' | 'TOO_LONG' | 'OVERLAP';
+
+const CIVIL = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The stored list → editable rows (a malformed entry keeps what it has, so nothing is lost silently). */
+export function ramadanRows(value: unknown): RamadanRow[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((entry) => {
+    const [from = '', to = ''] = typeof entry === 'string' ? entry.split('/') : [];
+    return { from, to };
+  });
+}
+
+/** Rows → the stored list. */
+export function ramadanValue(rows: readonly RamadanRow[]): string[] {
+  return rows.map((row) => `${row.from}/${row.to}`);
+}
+
+/** Days from `from` to `to`, both counted (UTC dates, no time zone shift). */
+function inclusiveDays(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+}
+
+/** Client hint per row (same rules as the server): missing date, end before start, too long, overlap. */
+export function ramadanProblems(rows: readonly RamadanRow[]): Array<RamadanProblem | null> {
+  return rows.map((row, index) => {
+    if (!CIVIL.test(row.from) || !CIVIL.test(row.to)) return 'MISSING';
+    if (row.to < row.from) return 'ORDER';
+    if (inclusiveDays(row.from, row.to) > RAMADAN_MAX_DAYS) return 'TOO_LONG';
+    const overlaps = rows.some(
+      (other, j) =>
+        j !== index && CIVIL.test(other.from) && CIVIL.test(other.to) && other.from <= row.to && row.from <= other.to,
+    );
+    return overlaps ? 'OVERLAP' : null;
+  });
+}
+
 /** ISO weekdays (1 = Monday … 7 = Sunday) starting from `weekStart`. */
 export function weekdaysFrom(weekStart: number): number[] {
   const start = weekStart >= 1 && weekStart <= 7 ? weekStart : 7;
@@ -79,6 +140,7 @@ export const CHOICES: Readonly<Record<string, { i18n: string; values: readonly s
   'display.calendar': { i18n: 'calendar', values: ['HIJRI_FIRST', 'GREGORIAN_FIRST', 'BOTH'] },
   'display.digits': { i18n: 'digits', values: ['WESTERN', 'ARABIC_INDIC'] },
   'security.mfa_policy': { i18n: 'mfa', values: ['ADMINS', 'ALL_USERS'] },
+  'payroll.late_deduction': { i18n: 'late', values: ['NONE', 'MINUTE_RATE'] },
 };
 
 /** Number limits per integer key (client hint only; the server is the authority). */
@@ -88,6 +150,11 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   'security.session_idle_minutes': { min: 5, max: 60 },
   'security.session_absolute_minutes': { min: 60, max: 1440 },
   'security.password_min_length': { min: 12, max: 128 },
+  'leave.annual_carry_over_max_days': { min: 0, max: 366 },
+  'payroll.late_allowance_minutes': { min: 0, max: 600 },
+  'alerts.custody_ack_days': { min: 1, max: 90 },
+  'alerts.approval_pending_days': { min: 1, max: 90 },
+  'discipline.statement_window_days': { min: 1, max: 30 },
 };
 
 /**

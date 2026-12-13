@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Field, Input, Select } from '@/components/ui/field';
+import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type CallOutcome, callApi, useApiLoad } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
@@ -29,6 +29,13 @@ const SERVER_FIELD: Record<string, keyof ViolationFormValues> = {
   discovered_on: 'discovered_on',
   investigation_notes: 'investigation_notes',
 };
+
+/**
+ * The company's statement window (T-0142 D3, setting `discipline.statement_window_days`, default 5). The
+ * setting is not readable from this screen yet (spec 09 §6.4 → T-0146), so the notice names the default and
+ * the case page shows the real `statement_due_on` right after saving.
+ */
+const STATEMENT_WINDOW_DEFAULT_DAYS = 5;
 
 /** The later of two `YYYY-MM-DD` dates (an empty one is ignored). */
 const laterOf = (a: string, b: string) => (a && a > b ? a : b);
@@ -64,7 +71,11 @@ export function RecordViolationDialog({
   const [errors, setErrors] = useState<Errors<keyof ViolationFormValues>>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const set = (key: keyof ViolationFormValues, value: string) => setValues((current) => ({ ...current, [key]: value }));
+  const [confirming, setConfirming] = useState(false);
+  const set = (key: keyof ViolationFormValues, value: string) => {
+    setConfirming(false);
+    setValues((current) => ({ ...current, [key]: value }));
+  };
   const err = (key: keyof ViolationFormValues) => (errors[key] ? t(errors[key]!, { days: DISCOVERY_WINDOW_DAYS }) : undefined);
 
   /**
@@ -87,7 +98,15 @@ export function RecordViolationDialog({
   async function submit() {
     const { errors: next, body } = validateViolation(values, today);
     setErrors(next);
-    if (!body) return true;
+    if (!body) {
+      setConfirming(false);
+      return true;
+    }
+    // Spec 09 §2: the facts are frozen once saved and the employee is notified at once → a second, explicit press.
+    if (!confirming) {
+      setConfirming(true);
+      return false;
+    }
     setSaving(true);
     setFailure(null);
     const outcome = await callApi(() => disciplineApi.record(client, body));
@@ -118,9 +137,10 @@ export function RecordViolationDialog({
       hasErrors={Object.keys(errors).length > 0}
       onClose={onClose}
       onSubmit={submit}
-      submitLabel={t('record.submit')}
+      submitLabel={confirming ? t('record.confirmSubmit') : t('record.submit')}
       wide
     >
+      <InlineMessage tone="info">{t('record.notice', { days: STATEMENT_WINDOW_DEFAULT_DAYS })}</InlineMessage>
       <div className="grid gap-4 sm:grid-cols-2">
         {employeeId ? null : (
           <Field label={t('record.employee')} required error={err('employee_id')}>
@@ -186,6 +206,11 @@ export function RecordViolationDialog({
         )}
       </Field>
       <ProposalPreview values={values} today={today} />
+      {confirming ? (
+        <InlineMessage tone="warning" role="alert">
+          {t('record.confirm')}
+        </InlineMessage>
+      ) : null}
     </FormDialog>
   );
 }
