@@ -681,3 +681,12 @@
 - Lesson: a new permission code also needs its `access::catalog::METADATA` row, or the role editor mis-scopes it.
 - Checklist for money lifecycles: upgrade state of PENDING rows, worker ports (locked months) vs API ports, every
   deduction query carries the new gate, payout/settle uniqueness enforced in the DB, not only in code.
+
+## 7z11. 2026-12-14 — PR #394 T-0163 loans follow-up (fast lane, single reviewer + merger)
+- APPROVE @ 3cc74e59 (ci-gate green, comment 7679801924). Merged locally b0b059d2 (noreply). Static only.
+  - The worker job now gets `LockedMonths`, and the change is re-checked inside a savepoint.
+  - The catalog row is metadata only: no template grants disburse, and the payout still forbids one's own loan.
+  - `loan_covered` / `loan_uncovered` are derived on read; every read path needs `eos.settlement.read`.
+  - T-0116 s394-1..2 added; s392-1..3 closed.
+- Lesson: a "month is locked" check that is a plain SELECT is a check-then-act race unless the writer that locks
+  the month takes the same lock. Ask which lock both sides share.

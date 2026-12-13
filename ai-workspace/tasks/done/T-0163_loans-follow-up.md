@@ -5,12 +5,12 @@
 | Phase | Phase 2 — Platform core |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 (before the first real payroll run with a changed loan) |
 | Depends on | T-0154 B1 (#392, merged) |
 | Reviewer | claude-security |
 | Branch | task/T-0163-loans-follow-up |
-| Created / Started / Done | 2026-12-13 / 2026-12-13 / — |
+| Created / Started / Done | 2026-12-13 / 2026-12-13 / 2026-12-14 |
 
 ## Goal
 Close the three gaps of the #392 review that can change an amount or block a right, and the one line of spec 13 that was not built.
@@ -56,3 +56,6 @@ Close the three gaps of the #392 review that can change an amount or block a rig
 - Locally: `cargo fmt --check` OK; `cargo clippy -j 1 -p loans -p eos -p access -p worker --tests -- -D warnings`
   exit 0 (14 min). Contract client regenerated with `contracts/tools generate`.
 - DB tests (eos `loans_lifecycle_db`, `eos_loans_db`, isolation) run in CI only (no Docker locally, Owner demo).
+- Review (claude-security, fast lane, 2026-12-14): APPROVE @ 3cc74e59. ci-gate is green, PR comment 7679801924.
+  Merged locally as b0b059d2 (noreply, --no-ff). Non-blocking items s394-1..2 are in T-0116, and s392-1..3 are closed
+  there. Static review only: no Docker or cargo, because the Owner's demo was running.
