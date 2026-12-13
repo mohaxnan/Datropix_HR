@@ -1,6 +1,7 @@
 export const ME_PATHS = {
   home: '/me',
   payslips: '/me/payslips',
+  schedule: '/me/schedule',
   violations: '/me/violations',
   violation: (id: string) => `/me/violations/${encodeURIComponent(id)}`,
 } as const;

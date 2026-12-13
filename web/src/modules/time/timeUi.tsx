@@ -42,8 +42,16 @@ const DAY_LOOK: Record<DayStatus, { tone: Tone; icon: LucideIcon }> = {
 };
 
 /** A day status = icon shape + text (never colour alone). A late day reads "Late" with its own icon. */
-export function DayStatusBadge({ day }: { day: Pick<AttendanceDay, 'status' | 'late_minutes'> }) {
+export function DayStatusBadge({ day }: { day: Pick<AttendanceDay, 'status' | 'late_minutes'> & { exempt?: boolean | null } }) {
   const { t } = useTimeTranslation();
+  // T-0144: a day exempt from punching is not judged (no late / absent / overtime).
+  if (day.exempt) {
+    return (
+      <Badge tone="muted" icon={CircleMinusIcon}>
+        {t('day.exempt')}
+      </Badge>
+    );
+  }
   if (day.status === 'PRESENT' && day.late_minutes > 0) {
     return (
       <Badge tone="warning" icon={TimerIcon}>

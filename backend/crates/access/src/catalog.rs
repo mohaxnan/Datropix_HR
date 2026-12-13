@@ -60,6 +60,23 @@ pub const METADATA: &[PermissionMeta] = &[
         false,
         &["time.attendance.read"],
     ),
+    // T-0144: checked per person (`Grants::covers` / `require_on_employee`; an org-unit change
+    // needs a company-wide grant).
+    m("time.roster.read", true, false, &[]),
+    m("time.roster.assign", true, false, &["time.roster.read"]),
+    m("time.roster.publish", true, true, &["time.roster.read"]),
+    m(
+        "time.roster.change_past",
+        true,
+        true,
+        &["time.roster.assign"],
+    ),
+    m(
+        "time.exemption.manage",
+        true,
+        true,
+        &["time.attendance.read"],
+    ),
     m("leave.request.read", true, false, &[]),
     m("leave.request.submit", false, false, &[]),
     m(

@@ -1,0 +1,618 @@
+{
+  "common": {
+    "am": "AM",
+    "pm": "PM",
+    "minutes": "{{n}} min",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "employees_one": "{{count}} employee",
+    "employees_other": "{{count}} employees",
+    "unknownEmployee": "Employee",
+    "openEnded": "Ongoing",
+    "cancel": "Cancel",
+    "close": "Close",
+    "back": "Back",
+    "saving": "Saving…",
+    "working": "Working…",
+    "retry": "Try again",
+    "range": "{{from}} – {{to}}",
+    "list": ", ",
+    "yes": "Yes",
+    "no": "No"
+  },
+  "weekday": {
+    "1": "Monday",
+    "2": "Tuesday",
+    "3": "Wednesday",
+    "4": "Thursday",
+    "5": "Friday",
+    "6": "Saturday",
+    "7": "Sunday"
+  },
+  "weekdayShort": {
+    "1": "Mon",
+    "2": "Tue",
+    "3": "Wed",
+    "4": "Thu",
+    "5": "Fri",
+    "6": "Sat",
+    "7": "Sun"
+  },
+  "error": {
+    "IN_USE": "This pattern can't be turned off while future published schedules use it. Move those employees to another pattern first.",
+    "DEFAULT_PATTERN": "This is the company's default pattern, so it can't be turned off. Make another pattern the default first.",
+    "KIND_FIXED": "A pattern's kind can't change after it is saved. Copy the pattern to make one of the other kind.",
+    "EARLIER_THAN_PENDING_CHANGE": "A later change to this pattern is already scheduled, so this one can't start before it. Pick a date after it.",
+    "PAST_DATE": "A past day's schedule can only change with a special permission and a written reason.",
+    "PAYROLL_LOCKED": "This day's payroll month is locked, so its schedule can't change.",
+    "PUBLISHED": "This change is published, so it can't be deleted from the draft. Use \"Return to draft\" first.",
+    "OVERLAP": "Overlaps an existing temporary schedule.",
+    "NOT_LINKED": "Your account isn't linked to an employee record. Contact HR.",
+    "NOT_FOUND": "Not found; it may have been deleted.",
+    "DUPLICATE": "Another pattern already uses this name.",
+    "OUT_OF_RANGE": "The value is outside the allowed range.",
+    "INVALID_FORMAT": "The format isn't valid.",
+    "OVERLAPPING": "The periods overlap.",
+    "BEFORE_FROM": "The end date is before the start date.",
+    "INACTIVE_SHIFT": "The pattern is turned off. Choose an active one.",
+    "INACTIVE_PATTERN": "The pattern is turned off. Choose an active one.",
+    "RANGE_TOO_LONG": "The period is longer than allowed.",
+    "TOO_MANY": "More than allowed.",
+    "REQUIRED": "This field is required.",
+    "NOT_TEMPORARY": "This option is for temporary schedules only.",
+    "STANDING_ONLY": "An org unit can only get a standing schedule.",
+    "ONE_FLAG": "Choose \"Exempt from punching\", \"Ramadan reduced hours\" or both.",
+    "CONFLICT": "This conflicts with saved data. Refresh the page and try again."
+  },
+  "patterns": {
+    "title": "Work patterns",
+    "subtitle": "Working hours, grace and overtime for each pattern; the roster is built from them.",
+    "tab": {
+      "patterns": "Work patterns",
+      "assignments": "Assignment log"
+    },
+    "links": {
+      "roster": "Roster",
+      "special": "Special cases"
+    },
+    "new": {
+      "menu": "New pattern",
+      "fixed": "Fixed (set times)",
+      "open": "Open (hours only)",
+      "copy": "Copy an existing pattern"
+    },
+    "copy": {
+      "title": "Copy an existing pattern",
+      "description": "A new copy opens with all the pattern's settings; you can change its kind before saving.",
+      "pattern": "Pattern",
+      "choose": "Choose a pattern",
+      "go": "Copy",
+      "kind": "Kind of the copy"
+    },
+    "search": "Search by name",
+    "filter": {
+      "kind": "Kind",
+      "status": "Status",
+      "all": "All"
+    },
+    "status": {
+      "active": "Active",
+      "inactive": "Off",
+      "all": "All"
+    },
+    "kind": {
+      "fixed": "Fixed",
+      "open": "Open"
+    },
+    "default": "Default",
+    "people_one": "{{count}} employee",
+    "people_other": "{{count}} employees",
+    "peopleHint": "Employees on this pattern today in the published roster.",
+    "caption": "Company work patterns",
+    "col": {
+      "name": "Pattern",
+      "kind": "Kind",
+      "summary": "Hours",
+      "people": "Employees today",
+      "state": "Status",
+      "actions": "Actions"
+    },
+    "summary": {
+      "openDaily": "{{hours}} a day · {{days}}",
+      "openWeekly": "{{hours}} a week",
+      "nextDay": "(next day)",
+      "varies": "Hours differ by day",
+      "noDays": "No working days"
+    },
+    "warnings_one": "{{count}} warning",
+    "warnings_other": "{{count}} warnings",
+    "menu": {
+      "label": "Actions for {{name}}",
+      "edit": "Edit",
+      "copy": "Copy",
+      "default": "Make default",
+      "deactivate": "Turn off",
+      "activate": "Turn on"
+    },
+    "emptyTitle": "No work patterns",
+    "empty": "No work patterns yet. Create one to set working hours.",
+    "emptyFiltered": "No patterns match this filter.",
+    "defaultConfirm": {
+      "title": "Make this the default pattern?",
+      "text": "\"{{name}}\" will apply to every employee without a schedule, starting tomorrow.",
+      "do": "Make default",
+      "done": "\"{{name}}\" is the default pattern from tomorrow."
+    },
+    "deactivate": {
+      "title": "Turn the pattern off?",
+      "text": "\"{{name}}\" stops from tomorrow; past days don't change.",
+      "do": "Turn off",
+      "done": "\"{{name}}\" is off from tomorrow.",
+      "blocked": "This pattern can't be turned off while {{people}} have it in future schedules. Move them first.",
+      "blockedLink": "Open the roster for this pattern"
+    },
+    "activate": {
+      "done": "\"{{name}}\" is on."
+    },
+    "editor": {
+      "newFixed": "New fixed pattern",
+      "newOpen": "New open pattern",
+      "edit": "Edit \"{{name}}\"",
+      "copyOf": "Copy of {{name}}",
+      "code": "Code",
+      "appliesFrom": "This version applies from {{date}}.",
+      "appliesSinceStart": "This version applies since the start.",
+      "back": "Back to work patterns",
+      "sections": "Pattern sections",
+      "notFoundTitle": "Pattern not found",
+      "notFound": "It may have been deleted, or it is the custom times of one temporary schedule."
+    },
+    "section": {
+      "basics": "Basics",
+      "days": "Days and hours",
+      "tolerance": "Grace and punch windows",
+      "overtime": "Overtime",
+      "ramadan": "Ramadan hours"
+    },
+    "field": {
+      "name_ar": "Name in Arabic",
+      "name_en": "Name in English",
+      "color": "Colour",
+      "colorN": "Colour {{n}}",
+      "colorHint": "A square next to the name in the roster; the name is always written.",
+      "kind": "Kind",
+      "kindHint": "The kind can't change after saving; copy the pattern to change it.",
+      "note": "Internal note",
+      "noteHint": "Not shown to employees. Up to 300 characters.",
+      "is_default": "Make it the default pattern from tomorrow",
+      "is_defaultHint": "For every employee with no schedule of their own or of their unit."
+    },
+    "day": {
+      "col": {
+        "day": "Day",
+        "working": "Working day",
+        "periods": "Periods"
+      },
+      "caption": "Days and hours"
+    },
+    "workday": "Working day",
+    "workdayOf": "{{day}} is a working day",
+    "rest": "Rest day",
+    "weekRest": "Weekly rest",
+    "period": {
+      "add": "Add period",
+      "addTo": "Add a period to {{day}}",
+      "remove": "Remove period {{n}}",
+      "removeOf": "Remove period {{n}} of {{day}}",
+      "label": "Period {{n}}",
+      "start": "Start",
+      "end": "End",
+      "startOf": "Start of period {{n}} on {{day}}",
+      "endOf": "End of period {{n}} on {{day}}",
+      "breakOf": "Break of period {{n}} on {{day}} (minutes)",
+      "max": "At most three periods a day."
+    },
+    "next_day": "Ends next day",
+    "break": "Unpaid break (minutes)",
+    "breakSuggest": "60 minutes is suggested for a period over 5 hours.",
+    "day_total": "Work total: {{hours}}",
+    "week_total": "Week total: {{hours}}",
+    "sameAs": "Same hours as {{day}}",
+    "customize": "Customize",
+    "customizeOf": "Customize {{day}}'s hours",
+    "followFirst": "Follow {{day}}'s hours",
+    "copy_first": "Copy {{day}}'s hours to all working days",
+    "warn": {
+      "title": "Labour law notices",
+      "note": "Notices only: the pattern saves with them, because the law has approved exceptions.",
+      "serverTitle": "Saved with these notices:",
+      "daily": "Actual work on {{day}} is over 8 hours. The law allows this only in specific cases (Art. 98).",
+      "weekly": "Weekly work is over 48 hours (Art. 98).",
+      "no_break": "{{day}}'s period runs over 5 hours without a break of at least 30 minutes (Art. 101).",
+      "12h": "{{day}} spans more than 12 hours from first start to last end (Art. 101).",
+      "no_rest": "This pattern has no weekly rest day (Art. 104).",
+      "ramadan_daily": "Ramadan hours on {{day}} are over 6 (Art. 98).",
+      "ramadan_weekly": "Ramadan hours in the week are over 36 (Art. 98).",
+      "weekDay": "The week"
+    },
+    "open": {
+      "mode": {
+        "label": "How hours are counted",
+        "daily": "Daily hours",
+        "weekly": "Weekly hours"
+      },
+      "required": "Required hours",
+      "requiredHintDaily": "1 to 12 hours each working day. Lateness isn't counted, only missing hours.",
+      "requiredHintWeekly": "1 to 60 hours a week. Lateness isn't counted, only missing hours.",
+      "days": "Working days",
+      "earliest": "Earliest punch (optional)",
+      "latest": "Latest check-out (optional)",
+      "windowHint": "Punches outside these times are flagged, not dropped."
+    },
+    "late_grace": "Late grace (minutes)",
+    "late_grace_help": "Lateness within this time is not counted.",
+    "early_grace": "Early-leave grace (minutes)",
+    "early_grace_help": "Leaving before the period end within this time is not counted. Separate from the late grace.",
+    "late_from": {
+      "label": "Lateness after the grace counts",
+      "start": "All minutes from the period start",
+      "after_grace": "Only minutes beyond the grace"
+    },
+    "window": {
+      "in_before": "Check-in accepted from … before start (minutes)",
+      "in_before_help": "An earlier punch is flagged \"outside the window\".",
+      "in_after": "…until … after start (minutes)",
+      "in_after_help": "After it the period counts as missed unless corrected.",
+      "out_after": "Check-out accepted until … after end (minutes)"
+    },
+    "missing_out": {
+      "label": "A day without a check-out",
+      "incomplete": "Day is marked incomplete and needs a correction",
+      "until_end": "Count work until the period end"
+    },
+    "money_note": "Whether lateness is deducted from pay is set in payroll settings; this page only decides how minutes are counted.",
+    "ot": {
+      "mode": {
+        "label": "Overtime counting",
+        "none": "Not counted",
+        "after_end": "After the shift end",
+        "after_target": "After the required hours"
+      },
+      "min": "Minimum counted (minutes)",
+      "min_help": "Less than this isn't overtime.",
+      "needs_assignment": "Needs prior approved assignment",
+      "needs_assignment_off": "Without assignment: minutes are recorded as \"unapproved overtime\" for HR review and never paid automatically.",
+      "rest_days": "All hours on rest days and official holidays are overtime (Art. 107).",
+      "rest_days_label": "Rest days and official holidays",
+      "cap": "Daily cap on total work (hours)",
+      "cap_help": "Up to 10 hours (Art. 98), and it can only go down. Work above it is flagged.",
+      "pay_note": "Overtime pay is calculated in payroll, not on this page."
+    },
+    "ramadan": {
+      "toggle": "This pattern has different Ramadan hours",
+      "help": "Applies only to employees marked under \"Special cases\", during the Ramadan dates in settings.",
+      "prefill": "Filled with 6 hours a day; change as needed.",
+      "caption": "Ramadan hours"
+    },
+    "save": {
+      "do": "Save",
+      "done": "Pattern saved.",
+      "affectsTitle": "Apply the change",
+      "affects": "The change applies to {{people}} from {{date}}. Past days don't change.",
+      "from": "Change starts on",
+      "fromHint": "Tomorrow or later.",
+      "confirm": "Save the change"
+    },
+    "unsaved": {
+      "title": "Unsaved changes",
+      "text": "You have changes that aren't saved. Leave without them?",
+      "leave": "Leave without saving",
+      "stay": "Stay"
+    },
+    "err": {
+      "overlap": "Periods on {{day}} overlap.",
+      "name": "1 to 100 characters.",
+      "noWorkDays": "Choose at least one working day.",
+      "time": "Enter the time in 5-minute steps.",
+      "same": "The end equals the start.",
+      "range": "The value must be between {{min}} and {{max}}.",
+      "required": "This field is required.",
+      "note": "Up to 300 characters.",
+      "summary": "Check the marked fields before saving.",
+      "fromTomorrow": "Choose tomorrow or a later date."
+    }
+  },
+  "roster": {
+    "title": "Roster",
+    "subtitle": "Each employee's published schedule, and the draft before it is published.",
+    "prev": "Previous period",
+    "next": "Next period",
+    "today": "Today",
+    "rangeTitle": "Showing: {{range}}",
+    "view": {
+      "label": "View",
+      "week": "Week",
+      "two_weeks": "Two weeks",
+      "month": "Month",
+      "day": "Day view",
+      "person": "Employee view",
+      "mobileLabel": "View by"
+    },
+    "filter": {
+      "entity": "Entity",
+      "unit": "Unit",
+      "unitHint": "Includes sub-units.",
+      "pattern": "Pattern",
+      "all": "All",
+      "search": "Search for an employee",
+      "label": "Roster filters"
+    },
+    "show_draft": "Show draft",
+    "legend": {
+      "label": "Cell legend",
+      "published": "■ Published schedule",
+      "temp": "◆ Temporary schedule",
+      "draft": "Dashed cell marked \"Draft\" = a change that is not published and does not apply yet"
+    },
+    "caption": "Roster {{range}}",
+    "col": {
+      "employee": "Employee"
+    },
+    "selectRow": "Select {{name}}'s days",
+    "selectDay": "Select every employee on {{day}}",
+    "cell": {
+      "rest": "Rest",
+      "holiday": "Public holiday",
+      "leave": "Leave",
+      "exempt": "Exempt",
+      "temp": "Temporary",
+      "open": "Open {{hours}}",
+      "none": "No schedule",
+      "custom": "Custom times",
+      "ramadan": "Ramadan",
+      "draft": "Draft",
+      "draftValue": "Draft: {{value}}",
+      "name": "{{employee}}, {{date}}: {{value}}",
+      "nameDraft": "{{employee}}, {{date}}: {{value}}, in the draft: {{draft}}",
+      "selected": "selected",
+      "assign": "Set schedule…",
+      "make_rest": "Make it a rest day",
+      "remove": "Remove change",
+      "attendance": "View attendance"
+    },
+    "menu": {
+      "title": "{{employee}} — {{date}}",
+      "current": "Published schedule: {{value}}",
+      "draft": "In the draft (not published): {{value}}",
+      "note": "Note for the employee: {{note}}",
+      "past": "A past day.",
+      "removeTitle": "Remove the change from the draft?",
+      "removeConfirm": "This change will be removed from the draft on every day it covers. The published roster doesn't change.",
+      "removed": "Change removed from the draft.",
+      "restAdded": "Rest day added to the draft. It applies once published.",
+      "unpublishTitle": "Return to draft?",
+      "unpublishConfirm": "This published change goes back to the draft and stops applying until it is published again.",
+      "unpublished": "Change returned to the draft.",
+      "reason": "Reason for changing a past day",
+      "page": "Roster options",
+      "export": "Export roster (CSV)",
+      "print": "Print",
+      "exported": "Downloaded {{name}}."
+    },
+    "bulk": "Set schedule for selected ({{n}})",
+    "bulkClear": "Clear selection",
+    "selection_one": "{{count}} cell selected",
+    "selection_other": "{{count}} cells selected",
+    "selectMode": "Select",
+    "selectDone": "Done selecting",
+    "draftChanges_one": "{{count}} draft change",
+    "draftChanges_other": "{{count}} draft changes",
+    "draft_bar": "{{changes}} for {{people}} ({{range}})",
+    "draftHiddenNote": "The draft is hidden; cells show the published roster only.",
+    "review_publish": "Review and publish",
+    "discard": "Discard draft",
+    "discardTitle": "Discard the draft?",
+    "discardConfirm": "All draft changes in this period will be deleted. The published roster stays as is.",
+    "discarded_one": "{{count}} draft change deleted.",
+    "discarded_other": "{{count}} draft changes deleted.",
+    "added": "Change added to the draft. It applies once published.",
+    "emptyTitle": "No employees",
+    "empty": {
+      "filter": "No employees match this filter.",
+      "no_patterns": "No work patterns yet. Create one first.",
+      "no_patternsLink": "Work patterns"
+    },
+    "past_locked": "A past day's schedule can only change with a special permission and a written reason.",
+    "payroll_locked": "This day's payroll month is locked, so its schedule can't change.",
+    "mobile": {
+      "days": "Days of the week",
+      "prevWeek": "Previous week",
+      "nextWeek": "Next week",
+      "employee": "Employee",
+      "chooseEmployee": "Choose an employee",
+      "list": "Schedule on {{date}}",
+      "personList": "{{name}}'s schedule"
+    },
+    "loadMore": "Show more employees",
+    "loadingMore": "Loading…",
+    "printTitle": "Roster — {{range}}"
+  },
+  "assign": {
+    "title": "Set schedule",
+    "who": {
+      "label": "For",
+      "selected_one": "{{count}} selected employee",
+      "selected_other": "{{count}} selected employees",
+      "unit": "Org unit (with sub-units)",
+      "chooseUnit": "Choose a unit",
+      "unitStanding": "An org unit only gets a standing schedule."
+    },
+    "kind": {
+      "label": "Kind",
+      "standing": "Standing",
+      "temporary": "Temporary",
+      "open": "Open (hours only)",
+      "help": {
+        "standing": "Stays from the start date until changed.",
+        "temporary": "Applies only in the set period, then the standing schedule returns.",
+        "open": "No set times; a number of hours must be completed."
+      }
+    },
+    "pattern": "Pattern",
+    "choosePattern": "Choose a pattern",
+    "noPatterns": "No active patterns of this kind.",
+    "custom": "Custom times…",
+    "customOff": "Pick a pattern from the list",
+    "customHint": "These times apply on every day of the period and don't appear in the pattern list.",
+    "rest": "Make these days rest days",
+    "from": "From",
+    "to": "To",
+    "toHint": {
+      "standing": "Leave empty to keep it ongoing.",
+      "temporary": "Required; up to 366 days.",
+      "open": "Empty = standing. A date = temporary until that day."
+    },
+    "weekdays": "Days",
+    "weekdaysAll": "All days",
+    "note": "Note (shown to the employee)",
+    "noteHint": "Up to 200 characters, no personal data.",
+    "reason": "Reason for changing a past day",
+    "reasonHint": "Required because it starts before today. Up to 300 characters.",
+    "draft_info": "The change stays a draft until published.",
+    "add_draft": "Add to draft",
+    "add_publish": "Add and publish now",
+    "overlapTitle": "Overlaps an existing temporary schedule",
+    "overlap": "Overlaps an existing temporary schedule for {{name}} ({{range}}).",
+    "replace_overlap": "Replace the overlapping one",
+    "err": {
+      "required": "This field is required.",
+      "toRequired": "A temporary schedule needs an end date.",
+      "toBeforeFrom": "The end date is before the start date.",
+      "tooLong": "The period is over 366 days.",
+      "past": "A past day's schedule can only change with a special permission and a written reason.",
+      "weekdays": "Choose at least one day.",
+      "custom": "Enter a start and end for every period.",
+      "note": "Up to 200 characters.",
+      "reason": "Write the reason (up to 300 characters).",
+      "summary": "Check the marked fields."
+    }
+  },
+  "publish": {
+    "title": "Review and publish roster ({{range}})",
+    "loading": "Preparing the review…",
+    "changes_one": "{{count}} change",
+    "changes_other": "{{count}} changes",
+    "summary": "{{changes}} · {{employees}}",
+    "warnings_one": "⚠ {{count}} warning",
+    "warnings_other": "⚠ {{count}} warnings",
+    "warningsNote": "Warnings don't block publishing.",
+    "warningLine": "{{name}} — {{date}}: {{reason}}",
+    "changesCaption": "Changes to publish",
+    "change": {
+      "line": "{{name}}, {{range}}: {{value}}",
+      "standing": "Standing \"{{name}}\"",
+      "temporary": "Temporary \"{{name}}\"",
+      "custom": "Temporary with custom times",
+      "rest": "Rest day",
+      "unit": "Unit: {{name}}",
+      "unknownPattern": "Pattern",
+      "days": "Days: {{days}}",
+      "note": "Note: {{note}}",
+      "past": "Starts before today — reason: {{reason}}"
+    },
+    "notify": "Notify affected employees",
+    "notifyHint": "The notice carries no personal details; the employee opens \"My schedule\".",
+    "back": "Back",
+    "do_one": "Publish {{count}} change",
+    "do_other": "Publish {{count}} changes",
+    "none": "There are no draft changes in this period.",
+    "publishing": "Publishing…",
+    "done_one": "{{count}} change published.",
+    "done_other": "{{count}} changes published.",
+    "notified_one": "{{count}} employee notified.",
+    "notified_other": "{{count}} employees notified.",
+    "unpublish": "Return to draft"
+  },
+  "special": {
+    "title": "Special cases",
+    "subtitle": "Employees exempt from punching, or on reduced Ramadan hours.",
+    "add": "Add case",
+    "addTitle": "New special case",
+    "editTitle": "Edit {{name}}'s case",
+    "caption": "Special cases",
+    "employee": "Employee",
+    "allEmployees": "All employees",
+    "chooseEmployee": "Choose an employee",
+    "col": {
+      "employee": "Employee",
+      "exempt": "Exempt from punching",
+      "ramadan": "Ramadan reduced hours",
+      "from": "From",
+      "to": "To",
+      "reason": "Reason",
+      "actions": "Actions"
+    },
+    "exempt": "Exempt from punching",
+    "exemptHelp": "Days aren't judged (no late, absent or overtime) and show \"Exempt\" on the roster and attendance.",
+    "ramadan": "Ramadan reduced hours",
+    "ramadanHelp": "The pattern's Ramadan hours apply during the Ramadan dates.",
+    "ramadanDates": "Ramadan dates are set in company settings.",
+    "ramadanDatesLink": "Settings",
+    "from": "From",
+    "to": "To",
+    "toHint": "Optional; empty = ongoing.",
+    "reason": {
+      "label": "Reason",
+      "senior": "Senior management",
+      "field": "Field work",
+      "arrangement": "Special arrangement",
+      "other": "Other",
+      "text": "Reason details",
+      "help": "Don't write health, religious or other personal reasons."
+    },
+    "menu": "Actions for {{name}}",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteTitle": "Delete the case?",
+    "deleteConfirm": "{{name}}'s case will be deleted and attendance judged as usual for that period.",
+    "saved": "Case saved.",
+    "deleted": "Case deleted.",
+    "emptyTitle": "No special cases",
+    "empty": "No special cases. Everyone punches in and out.",
+    "err": {
+      "oneFlag": "Choose \"Exempt from punching\", \"Ramadan reduced hours\" or both.",
+      "required": "This field is required.",
+      "toBeforeFrom": "The end date is before the start date.",
+      "text": "Write the details (up to 200 characters).",
+      "summary": "Check the marked fields."
+    }
+  },
+  "myschedule": {
+    "title": "My schedule",
+    "subtitle": "Your published schedule for the coming days.",
+    "today": "Today, {{date}}",
+    "open": "{{hours}} during the day",
+    "openWeekly": "{{hours}} during the week",
+    "grace": "Grace {{minutes}} · Punch from {{time}}",
+    "graceOnly": "Grace {{minutes}}",
+    "none": "You have no schedule yet. Contact HR.",
+    "noneTitle": "No schedule",
+    "notLinkedTitle": "Your account isn't linked to an employee record",
+    "notLinked": "Contact HR to link your account to your record.",
+    "range": {
+      "label": "Period",
+      "two_weeks": "Next two weeks",
+      "month": "This month"
+    },
+    "listCaption": "Coming days",
+    "temp": "Temporary",
+    "ramadan": "Ramadan hours",
+    "exempt": "Exempt from punching",
+    "note": "Note: \"{{note}}\"",
+    "card": {
+      "title": "My schedule",
+      "open": "Open my schedule",
+      "tomorrow": "Tomorrow"
+    }
+  }
+}

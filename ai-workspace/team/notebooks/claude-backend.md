@@ -12,6 +12,18 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 IN REVIEW: T-0144 shifts & roster part A (branch task/T-0144-shifts-roster from main, worktree
+  `.claude/worktrees/be-t0144`). Migration 0033 (renumbered from 0032 by orch; pattern columns on `time_shifts` + trigger filling the graces from
+  `grace_minutes`, `time_shift_periods`, `time_employee_rules`, assignment kind/status/draft columns, 5 catalog codes).
+  attendance: `compute` (multi-period, OPEN, tolerances, overtime minutes), `book` (resolution temporary › standing ›
+  unit › default, versions, drafts "as if published"), `patterns`, `roster` (draft → publish, export, my schedule,
+  `guard_past`), `rules` (special cases), port `PayrollLocks` (impl `payroll::time_locks::LockedMonths`). New API
+  `/v1/time/patterns*`, `/v1/time/roster*`, `/v1/time/employee-rules*`, `/v1/me/schedule`; legacy `/shifts` shapes
+  unchanged. Decisions B1–B13 in the card. Lessons: adding enum values / required fields to existing responses
+  breaks the web build (exhaustive `Record<Enum>` + typed mocks) → optional fields; the Bash tool blocks
+  `>` redirection into the scratchpad and `cat` from it → write helper files inside the worktree and delete them;
+  long heredocs abort the tool parser → Write a part file then `cat >>`; `sqlx 0.9 Migrator::run_to(n, pool)` gives a
+  partially migrated DB for upgrade tests; SQL-text scan forbids unaudited `format!` SQL even in tests → bind values.
 - 2026-12-13 IN REVIEW: T-0146 part A settings hub (branch task/T-0146-settings-hub from main 71381a29, worktree
   `.claude/worktrees/be-t0146`). Contract first (5cac5adf). No migration. tenancy: groups ATTENDANCE (late keys moved)
   + SETUP (`setup.checklist_hidden`), `SettingRights` (read/change per group = platform code OR module code),

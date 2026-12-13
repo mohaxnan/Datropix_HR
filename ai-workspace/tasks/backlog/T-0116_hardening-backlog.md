@@ -353,6 +353,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - w145-2 In-app unsaved-changes guard on the role page: the router cannot block navigation yet (only `beforeunload`) (claude-web).
   - w145-3 Real-browser check of the roles pages at 390 / 320 px, keyboard only, ar + en (claude-ux / claude-qa).
   - w145-4 Contract gaps for the spec: role creator + created date on RoleView; read of a default role's shipped grants (diff before restore); audit filter by role for `membership_role` events; user names in `/v1/access/*` (claude-backend, T-0096).
+- T-0144w web shifts & roster screens (claude-web, 2026-12-13, own follow-ups):
+  - w144w-1 Confirm the 409 IN_USE detail shape (`field: people_count`, number in `code`?) — the web falls back to the list count (claude-backend).
+  - w144w-2 Attendance screens: show the new optional day / total fields (short, overtime, unapproved overtime, over cap, exempt days) (claude-web).
+  - w144w-3 Correction dialog: the day's resolved periods (§8) need them on `AttendanceDay` (claude-backend → claude-web).
+  - w144w-4 Open the assign dialog from the employee profile (claude-web).
+  - w144w-5 Settings UI for `work.ramadan_ranges` + `time.notify_on_publish` (spec 08) (claude-web).
+  - w144w-6 Labels of the 5 new `time.roster.*` / `time.exemption.manage` codes in the roles screens (claude-web, T-0145).
+  - w144w-7 Roster polish: Hijri day in column headers, rectangle Shift-range select, `@page` A4 landscape print, swipe bottom sheet on phones; real-browser 390 / 320 px + keyboard check (claude-ux / claude-qa).
 - T-0146 part A (claude-backend, author's own notes):
   - b146-1 `audit::latest::latest_per_field` scans the tenant's audit rows of one entity type (no index on (tenant_id, entity_type, action) without entity_id); add a partial index or a settings "last change" cache when audit grows (claude-db).
   - b146-2 Hub `list_count` / `last_changed_*` for the other list sections (patterns, request types, letter templates, custody assets) need cheap count functions in those modules (claude-backend).

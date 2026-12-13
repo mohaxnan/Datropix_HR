@@ -60,6 +60,16 @@ describe('themes', () => {
     }
   });
 
+  it.each(['light', 'dark'] as const)('%s theme work-pattern swatches meet the 3:1 non-text contrast on cards', (theme) => {
+    const swatches = colorTokenNames.filter((name) => name.startsWith('shift-'));
+    expect(swatches).toHaveLength(8);
+    expect(new Set(swatches.map((name) => themes[theme][name])).size).toBe(8);
+    for (const name of swatches) {
+      const ratio = contrastRatio(themes[theme][name], themes[theme].card);
+      expect(ratio, `${theme}: ${name} on card = ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it.each(['light', 'dark'] as const)('%s theme text pairs meet WCAG AA (4.5:1)', (theme) => {
     for (const [fg, bg] of textPairs) {
       const ratio = contrastRatio(themes[theme][fg], themes[theme][bg]);

@@ -23,6 +23,7 @@ import { payrollResources } from '../src/payroll.ts';
 import { peopleResources } from '../src/people.ts';
 import { reportsResources } from '../src/reports.ts';
 import { rolesResources } from '../src/roles.ts';
+import { scheduleResources } from '../src/schedule.ts';
 import { timeResources } from '../src/time.ts';
 import { todayResources } from '../src/today.ts';
 
@@ -88,6 +89,7 @@ describe('resources', () => {
     notifications: notificationsResources,
     reports: reportsResources,
     roles: rolesResources,
+    schedule: scheduleResources,
   } as const;
 
   // Product/language names, and pure templates whose words come from other (Arabic) strings.

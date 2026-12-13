@@ -29,6 +29,7 @@ import {
   ReceiptTextIcon,
   KeyRoundIcon,
   UserRoundIcon,
+  CalendarRangeIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
@@ -73,6 +74,7 @@ const SELF_SERVICE_GROUP: NavGroup = {
   labelKey: 'nav.me.group',
   items: [
     { href: '/me', labelKey: 'nav.me.home', icon: UserRoundIcon, exact: true },
+    { href: '/me/schedule', labelKey: 'nav.me.schedule', icon: CalendarClockIcon },
     { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
     { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
     { href: '/me/access', labelKey: 'nav.me.access', icon: KeyRoundIcon },
@@ -90,6 +92,7 @@ const SELF_SERVICE_NAV: NavGroup[] = [
     items: [
       { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
       { href: '/leave/mine', labelKey: 'nav.leave.mine', icon: TreePalmIcon },
+      { href: '/me/schedule', labelKey: 'nav.me.schedule', icon: CalendarClockIcon },
       { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
       { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
       { href: '/letters/mine', labelKey: 'nav.approvals.letters', icon: FileBadgeIcon },
@@ -145,6 +148,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
       { href: '/time/board', labelKey: 'nav.time.board', icon: ClockIcon },
+      { href: '/time/roster', labelKey: 'nav.time.roster', icon: CalendarRangeIcon },
       { href: '/time/punches', labelKey: 'nav.time.punches', icon: FingerprintIcon },
       { href: '/time/summary', labelKey: 'nav.time.summary', icon: ClipboardListIcon },
     ],
