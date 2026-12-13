@@ -8234,13 +8234,24 @@ export interface components {
             leave_days_x100: number;
             leave_encashment: components["schemas"]["Money"];
             lines: components["schemas"]["EosLine"][];
+            /**
+             * @description Information only (spec 13 §7, T-0163): the part of `loan_deduction` the settlement covers
+             *     (award + leave encashment − custody deduction, at least 0). Changes no amount.
+             */
+            loan_covered: components["schemas"]["Money"];
             /** @description Outstanding loans deducted by this settlement. */
             loan_deduction: components["schemas"]["Money"];
+            /**
+             * @description Information only (spec 13 §7, T-0163): the loan balance the settlement does not cover
+             *     (`loan_deduction` − `loan_covered`; > 0 exactly when the net is negative because of loans).
+             *     Recovery is outside the system; confirmation stays manual.
+             */
+            loan_uncovered: components["schemas"]["Money"];
             /** @description Installments a calculated payroll run already holds (deducted by that run, not here). */
             loans_in_payroll: components["schemas"]["Money"];
             /**
              * @description award + leave encashment − loan deduction − custody deduction (may be negative: the employee
-             *     owes the rest).
+             *     owes the rest; see `loan_uncovered`).
              */
             net_amount: components["schemas"]["Money"];
             note: string | null;

@@ -10,12 +10,14 @@
 //! Idempotent: a record that is no longer PENDING with that request is left alone (the row is
 //! locked while the job decides). Events of other modules are ignored.
 
+use std::sync::Arc;
+
 use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
 use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::loans::LoanStatus;
-use crate::{CHANGE_APPROVAL_TYPE_CODE, MODULE, NoPayrollMonths};
+use crate::{CHANGE_APPROVAL_TYPE_CODE, MODULE, PayrollMonths};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("loans.loan.decided");
@@ -45,18 +47,29 @@ pub enum Applied {
     Ignored,
 }
 
-/// The [`DECISION_JOB`] handler (registered and subscribed in `bins/worker`).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DecisionHandler;
+/// The [`DECISION_JOB`] handler (registered and subscribed in `bins/worker`). It carries
+/// payroll's locked months (T-0163): an approved change applies the same rules as HR's direct
+/// change, so it never puts an installment into a month locked after the request was filed.
+#[derive(Clone)]
+pub struct DecisionHandler {
+    months: Arc<dyn PayrollMonths>,
+}
+
+impl DecisionHandler {
+    /// `months` = `payroll::time_locks::LockedMonths` in the worker (composition root).
+    pub fn new(months: Arc<dyn PayrollMonths>) -> Self {
+        DecisionHandler { months }
+    }
+}
 
 impl JobHandler for DecisionHandler {
     fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
-        Box::pin(async move { apply(job).await.map(|_| ()) })
+        Box::pin(async move { apply(job, self.months.as_ref()).await.map(|_| ()) })
     }
 }
 
 /// Applies one decision event (see the module docs).
-pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
+pub async fn apply(job: &JobContext, months: &dyn PayrollMonths) -> Result<Applied, JobFailure> {
     let payload: Payload = job.payload_as()?;
     let approved = match payload.event_type.as_str() {
         "request.approved" => Some(true),
@@ -71,12 +84,12 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     if payload.event.request_type_code.as_deref() == Some(CHANGE_APPROVAL_TYPE_CODE) {
         let mut tx = job.begin().await?;
         let today = approvals::saudi_date(chrono::Utc::now());
-        // Job-applied changes use the same rules as the HR actions. Payroll's locked months are
-        // not known to the worker (no port here): they were checked when the request was filed,
-        // and a held or deducted installment never moves (trigger + row locks).
+        // Job-applied changes use the same rules as the HR actions, payroll's locked months
+        // included (checked again here: a month may have been locked since the request was
+        // filed). A held or deducted installment never moves (trigger + row locks).
         let decided = crate::changes::apply_decision(
             &mut tx,
-            &NoPayrollMonths,
+            months,
             entity,
             payload.event.request_id,
             approved,

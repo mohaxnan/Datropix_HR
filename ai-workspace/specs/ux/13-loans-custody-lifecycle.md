@@ -350,6 +350,8 @@ Notifications carry no amounts or item names beyond the recipient's own view (am
 | Payroll | skip instalments of not-disbursed loans; `LOAN_CARRIED` notice; label fix `ADVANCE_RECOVERY` |
 | Events (for spec 11) | `loan.disbursed`, `loan.completed`, `loan.change.decided` |
 | Permissions | new `loans.loan.disburse` «تسجيل صرف السلف» (HR admin + finance custom role); `loans.loan.manage` label «تعديل السلف وتسجيل السداد المبكر»; menu by `loans.loan.read` company reach |
+| Loans from before the payout step (T-0163, built) | Every loan row written before migration 0036 — ACTIVE **and still PENDING** — counts as paid out (`payout_required = false`): once approved it is REPAYING at once and payroll deducts it as before T-0154; no payment record can be written for it (DB trigger). Only loans requested after 0036 wait at L2. Guard: upgrade test with the amounts to the halala. |
+| End of service (T-0163, built) | Settlement adds `loan_covered` and `loan_uncovered` (information only: covered + uncovered = `loan_deduction`, uncovered = the negative net capped at the loan deduction). No amount changes; confirmation stays manual. |
 ### 20.2 Custody — changes
 | Change | Detail |
 |--------|--------|

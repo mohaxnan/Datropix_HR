@@ -176,6 +176,13 @@ pub struct Settlement {
     pub loan_deduction: Money,
     /// Installments a calculated payroll run already holds (deducted by that run, not here).
     pub loans_in_payroll: Money,
+    /// Information only (spec 13 §7, T-0163): the part of `loan_deduction` the settlement covers
+    /// (award + leave encashment − custody deduction, at least 0). Changes no amount.
+    pub loan_covered: Money,
+    /// Information only (spec 13 §7, T-0163): the loan balance the settlement does not cover
+    /// (`loan_deduction` − `loan_covered`; > 0 exactly when the net is negative because of loans).
+    /// Recovery is outside the system; confirmation stays manual.
+    pub loan_uncovered: Money,
     /// The un-returned custody of the employee (oldest first) and what HR charges for each.
     pub custody: Vec<CustodyItem>,
     /// Sum of the custody charges, deducted by this settlement.
@@ -184,7 +191,7 @@ pub struct Settlement {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub custody_override_reason: Option<String>,
     /// award + leave encashment − loan deduction − custody deduction (may be negative: the employee
-    /// owes the rest).
+    /// owes the rest; see `loan_uncovered`).
     pub net_amount: Money,
     pub lines: Vec<EosLine>,
     /// The rules version used.
@@ -1159,6 +1166,9 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
     };
     let calculated: DateTime<Utc> = row.try_get("calculated_at")?;
     let created: DateTime<Utc> = row.try_get("created_at")?;
+    let loan_deduction = money("loan_deduction")?;
+    let net_amount = money("net_amount")?;
+    let (loan_covered, loan_uncovered) = loan_cover(loan_deduction, net_amount);
     Ok(Settlement {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
@@ -1174,12 +1184,14 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
         award_amount: money("award_amount")?,
         leave_days_x100: calculation.leave_days_x100,
         leave_encashment: money("leave_encashment")?,
-        loan_deduction: money("loan_deduction")?,
+        loan_deduction,
         loans_in_payroll: Money::from_halalas(calculation.loans_in_payroll),
+        loan_covered,
+        loan_uncovered,
         custody: calculation.custody,
         custody_deduction: money("custody_deduction")?,
         custody_override_reason: row.try_get("custody_override_reason")?,
-        net_amount: money("net_amount")?,
+        net_amount,
         lines: calculation.lines,
         rules_effective_from: CivilDate::from_naive(calculation.rules_effective_from),
         warnings: row.try_get("warnings")?,
@@ -1190,6 +1202,19 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
         confirmed_at: at("confirmed_at")?,
         created_at: Timestamp::from_datetime(created),
     })
+}
+
+/// (covered, uncovered) part of the loan deduction (spec 13 §7, T-0163). The net is
+/// `available − loan_deduction`, so the uncovered part is the negative net, capped at the loan
+/// deduction (custody charges that alone exceed the settlement are not a loan balance).
+/// Information only: no amount of the settlement changes.
+fn loan_cover(loan_deduction: Money, net_amount: Money) -> (Money, Money) {
+    let loans = loan_deduction.halalas().max(0);
+    let uncovered = net_amount.halalas().min(0).saturating_neg().min(loans);
+    (
+        Money::from_halalas(loans - uncovered),
+        Money::from_halalas(uncovered),
+    )
 }
 
 // --- rules --------------------------------------------------------------------------------------
@@ -1425,6 +1450,30 @@ mod tests {
             "service": {"years": 1, "months": 0, "days": 0},
         });
         assert_eq!(frozen_custody_ids(old), Some(vec![]));
+    }
+
+    /// T-0163 (spec 13 §7): covered + uncovered = the loan deduction, to the halala.
+    #[test]
+    fn loan_balance_is_split_into_covered_and_uncovered() {
+        let split = |loans: i64, net: i64| {
+            let (covered, uncovered) =
+                loan_cover(Money::from_halalas(loans), Money::from_halalas(net));
+            (covered.halalas(), uncovered.halalas())
+        };
+        // Nothing owed.
+        assert_eq!(split(0, 120_000), (0, 0));
+        assert_eq!(
+            split(0, -50_000),
+            (0, 0),
+            "custody alone is not a loan balance"
+        );
+        // Covered in full (net ≥ 0).
+        assert_eq!(split(300_000, 0), (300_000, 0));
+        assert_eq!(split(300_000, 1), (300_000, 0));
+        // Net −1,000.01: that much of the loan is not covered.
+        assert_eq!(split(300_000, -100_001), (199_999, 100_001));
+        // Net below −loans (custody too): the whole loan is uncovered, never more.
+        assert_eq!(split(300_000, -450_000), (0, 300_000));
     }
 
     #[test]
