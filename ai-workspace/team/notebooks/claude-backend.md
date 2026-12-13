@@ -12,6 +12,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 IN REVIEW: T-0147 part A request designer (branch task/T-0147-request-designer, worktree
+  `.claude/worktrees/be-t0147`). Contract + migration 0034 pushed first (99b6f229). New approvals modules `form`
+  (field defs, answer validation, facts), `audience` (+ port `OrgDirectory::audience_candidates`, people impl),
+  `designer` (form versions, publish check/publish, picker, dry-run), `templates`. Engine rules: answers are NOT in
+  `RequestRow` (only `requests::get` reads them after the visibility check); AUTO_SKIP never approves the last step
+  of a company type (new AUTO_APPROVE); designer types always get a fallback chain. API body `SubmitRequest`
+  (`schema(as = SubmitInput)`) keeps the modules' `SubmitInput` struct unchanged; `requests::submit` takes
+  `impl Into<SubmitRequest>`. LESSONS: new required response fields break web MSW mock typing → patch the mocks
+  with a defaults object in the same PR; sqlx 0.9 dynamic SQL in tests needs `sqlx::AssertSqlSafe`.
 - 2026-12-13 IN REVIEW: T-0140 UAT findings L5–L15 backend (branch task/T-0140-uat-live-findings-backend from #369
   head, worktree `.claude/worktrees/be-t0140`). Contract pushed first (1c4a035f). `kernel::EmployeeRef` (moved from
   people::insights, re-exported) = THE person shape on screens; approvals gets names via new port

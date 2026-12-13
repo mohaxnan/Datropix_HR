@@ -80,6 +80,9 @@ pub(crate) struct RequestRow {
     pub submitted_at: DateTime<Utc>,
     pub decided_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// The form version of a designer request (T-0147). The answers are NOT loaded here: only the
+    /// request detail reads them, so no event, notice or audit row can carry them.
+    pub form_version: Option<i32>,
 }
 
 impl RequestRow {
@@ -94,7 +97,7 @@ macro_rules! request_columns {
         "r.id, r.request_type_id, t.code AS type_code, t.module, r.requester_membership_id, r.subject_ref, \
          r.subject_membership_id, r.entity_ref, r.facts, r.status, r.round, r.chain_id, r.chain_version, r.steps, \
          r.current_step, r.assignee_membership_id, r.assignee_role_code, r.activation, r.step_due_at, \
-         r.submitted_at, r.decided_at, r.created_at"
+         r.submitted_at, r.decided_at, r.created_at, r.form_version"
     };
 }
 pub(crate) use request_columns;
@@ -162,6 +165,7 @@ pub(crate) fn to_row(row: &sqlx::postgres::PgRow) -> Result<RequestRow, AppError
             submitted_at: row.try_get("submitted_at")?,
             decided_at: row.try_get("decided_at")?,
             created_at: row.try_get("created_at")?,
+            form_version: row.try_get("form_version")?,
         })
     };
     read().map_err(query_failed("read request"))
@@ -375,7 +379,8 @@ pub(crate) async fn advance(
         activate(tx, request, next, &resolution, now).await?;
         Ok(())
     } else {
-        finish(tx, request, RequestStatus::Approved, now).await
+        finish(tx, request, RequestStatus::Approved, now).await?;
+        crate::notices::after_approval(engine, tx, request).await
     }
 }
 

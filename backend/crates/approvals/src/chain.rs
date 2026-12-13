@@ -37,10 +37,14 @@ pub enum StepActor {
 pub enum OnTimeout {
     /// Reassign up: the next manager, then HR_ADMIN, then OWNER.
     Escalate,
-    /// Skip the step (system decision); the last step skipped approves the request.
+    /// Skip the step (system decision); the last step skipped approves a built-in module's request.
+    /// On a company-defined type (T-0147) a timeout never approves: the last step escalates instead.
     AutoSkip,
     /// Reassign to the assignee's active delegate; without one, escalate.
     Delegate,
+    /// Skip the step even when it is the last one, which approves the request: the company's explicit
+    /// choice on this step (T-0147).
+    AutoApprove,
 }
 
 /// One step of a chain (stored as JSON in the chain and copied into each request at submit).

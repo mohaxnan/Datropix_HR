@@ -95,3 +95,60 @@ pub(crate) async fn decided(
     alerts::notify(tx, &notice, &recipients).await?;
     Ok(())
 }
+
+/// The type's extra notify targets after the final approval (T-0147 §3.5): the subject's direct
+/// manager, role members (company-wide) and named people. The notice carries the type code and the
+/// request id only — never answers — and names no employee (the recipient may not be in reach of
+/// the subject). The requester and the subject are told by [`decided`].
+pub(crate) async fn after_approval(
+    engine: &crate::Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+) -> Result<(), AppError> {
+    let Some(request_type) = crate::config::find_type(tx, request.request_type_id).await? else {
+        return Ok(());
+    };
+    let targets = request_type.after_approval;
+    let mut recipients: Vec<Uuid> = targets.notify_membership_ids.clone();
+    if targets.notify_manager_on_approve
+        && let Some(manager) = engine
+            .org
+            .subject(tx, request.subject_ref)
+            .await?
+            .and_then(|subject| subject.managers.first().copied())
+    {
+        recipients.push(manager);
+    }
+    if !targets.notify_role_codes.is_empty() {
+        let members: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT mr.membership_id FROM membership_roles mr JOIN user_memberships m \
+               ON m.tenant_id = mr.tenant_id AND m.id = mr.membership_id \
+             WHERE mr.tenant_id = $1 AND mr.role_code = ANY($2) AND mr.scope = 'ALL' AND m.status = 'active'",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&targets.notify_role_codes)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("find role members to notify"))?;
+        recipients.extend(members);
+    }
+    // The requester and the subject already have their own notice.
+    recipients.retain(|member| *member != request.requester && Some(*member) != request.subject_membership);
+    recipients.sort_unstable();
+    recipients.dedup();
+    if recipients.is_empty() {
+        return Ok(());
+    }
+    let notice = Notice::new(
+        NotificationKind::RequestApproved,
+        EntityType::ApprovalRequest,
+        request.id,
+    )
+    .with(NotificationParams {
+        request_type_code: Some(request.type_code.clone()),
+        ..NotificationParams::default()
+    })
+    .once_per(format!("after-{}", request.round));
+    alerts::notify(tx, &notice, &recipients).await?;
+    Ok(())
+}

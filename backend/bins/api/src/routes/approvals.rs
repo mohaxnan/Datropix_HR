@@ -11,9 +11,15 @@ use approvals::config::{
     Chain, ChainInput, ChainPage, RequestType, RequestTypeInput, RequestTypePage, RequestTypeUpdate,
 };
 use approvals::delegations::{Delegation, DelegationInput, DelegationPage};
+use approvals::audience::Audience;
+use approvals::config::AfterApproval;
+use approvals::designer::{
+    AudiencePreview, AvailableTypePage, DryRun, DryRunInput, PublishCheck, PublishInput,
+    RequestForm, RequestFormInput,
+};
 use approvals::requests::{
     ApprovalRequest, CancelInput, DecisionInput, HistoryPage, RequestDetail, RequestPage,
-    ResubmitInput, SubmitInput,
+    ResubmitInput, SubmitRequest,
 };
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -197,6 +203,323 @@ pub async fn update_request_type(
     Ok(ApiJson(updated))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/approvals/request-types/{request_type_id}",
+    tag = "approvals",
+    operation_id = "deleteRequestType",
+    params(RequestTypePath),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_request_type(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RequestTypePath>,
+) -> Result<StatusCode, ApiError> {
+    approvals::config::delete_type(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.request_type_id,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- request designer (T-0147) --------------------------------------------------------------------
+
+/// Which form version to read.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct FormQuery {
+    /// `draft` (default: the draft, else the published version), `published`, or a version number.
+    pub version: Option<String>,
+}
+
+/// The picker: for yourself or on behalf of one employee.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct AvailableQuery {
+    /// On behalf of this employee (needs `approvals.request.submit_on_behalf` covering him); omit
+    /// for yourself.
+    pub subject_employee_id: Option<Uuid>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/request-types/available",
+    tag = "approvals",
+    operation_id = "listAvailableRequestTypes",
+    params(AvailableQuery),
+    responses(
+        (status = 200, description = "The published, enabled types the caller (or the subject) may submit now, with their published form.", body = AvailableTypePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_available_request_types(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<AvailableQuery>,
+) -> Result<ApiJson<AvailableTypePage>, ApiError> {
+    let page = approvals::designer::available(
+        &engine(&state),
+        &caller(&state, principal),
+        query.subject_employee_id,
+    )
+    .await?;
+    Ok(ApiJson(page))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/request-types/{request_type_id}/form",
+    tag = "approvals",
+    operation_id = "getRequestForm",
+    params(RequestTypePath, FormQuery),
+    responses(
+        (status = 200, description = "The form fields of that version.", body = RequestForm),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_request_form(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<RequestTypePath>,
+    ApiQuery(query): ApiQuery<FormQuery>,
+) -> Result<ApiJson<RequestForm>, ApiError> {
+    let form = approvals::designer::get_form(
+        &engine(&state),
+        &caller(&state, principal),
+        path.request_type_id,
+        query.version.as_deref(),
+    )
+    .await?;
+    Ok(ApiJson(form))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/approvals/request-types/{request_type_id}/form",
+    tag = "approvals",
+    operation_id = "updateRequestForm",
+    params(RequestTypePath),
+    request_body = RequestFormInput,
+    responses(
+        (status = 200, description = "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409).", body = RequestForm),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_request_form(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<RequestTypePath>,
+    ApiJson(input): ApiJson<RequestFormInput>,
+) -> Result<ApiJson<RequestForm>, ApiError> {
+    let form = approvals::designer::put_form(
+        &engine(&state),
+        &caller(&state, principal),
+        path.request_type_id,
+        &input,
+    )
+    .await?;
+    Ok(ApiJson(form))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/approvals/request-types/{request_type_id}/form",
+    tag = "approvals",
+    operation_id = "discardRequestFormDraft",
+    params(RequestTypePath),
+    responses(
+        (status = 204, description = "The unpublished draft is discarded; the published version stays."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn discard_request_form_draft(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<RequestTypePath>,
+) -> Result<StatusCode, ApiError> {
+    approvals::designer::discard_draft(
+        &engine(&state),
+        &caller(&state, principal),
+        path.request_type_id,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/approvals/request-types/{request_type_id}/audience",
+    tag = "approvals",
+    operation_id = "updateRequestAudience",
+    params(RequestTypePath),
+    request_body = Audience,
+    responses(
+        (status = 200, description = "The request type with its new audience (applies at once).", body = RequestType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_request_audience(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RequestTypePath>,
+    ApiJson(input): ApiJson<Audience>,
+) -> Result<ApiJson<RequestType>, ApiError> {
+    let updated = approvals::config::set_audience(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.request_type_id,
+        &input,
+    )
+    .await?;
+    Ok(ApiJson(updated))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/request-types/{request_type_id}/audience/preview",
+    tag = "approvals",
+    operation_id = "previewRequestAudience",
+    params(RequestTypePath),
+    request_body = Audience,
+    responses(
+        (status = 200, description = "How many employees the audience matches now, and up to 20 of their ids.", body = AudiencePreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_request_audience(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<RequestTypePath>,
+    ApiJson(input): ApiJson<Audience>,
+) -> Result<ApiJson<AudiencePreview>, ApiError> {
+    let preview = approvals::designer::preview_audience(
+        &engine(&state),
+        &caller(&state, principal),
+        path.request_type_id,
+        &input,
+    )
+    .await?;
+    Ok(ApiJson(preview))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/approvals/request-types/{request_type_id}/after-approval",
+    tag = "approvals",
+    operation_id = "updateRequestAfterApproval",
+    params(RequestTypePath),
+    request_body = AfterApproval,
+    responses(
+        (status = 200, description = "The request type with its new notify targets.", body = RequestType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_request_after_approval(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RequestTypePath>,
+    ApiJson(input): ApiJson<AfterApproval>,
+) -> Result<ApiJson<RequestType>, ApiError> {
+    let updated = approvals::config::set_after_approval(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.request_type_id,
+        &input,
+    )
+    .await?;
+    Ok(ApiJson(updated))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/request-types/{request_type_id}/publish/check",
+    tag = "approvals",
+    operation_id = "checkRequestTypePublish",
+    params(RequestTypePath),
+    responses(
+        (status = 200, description = "Blocking errors, warnings and the changes since the published version. Writes nothing.", body = PublishCheck),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn check_request_type_publish(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<RequestTypePath>,
+) -> Result<ApiJson<PublishCheck>, ApiError> {
+    let check = approvals::designer::publish_check(
+        &engine(&state),
+        &caller(&state, principal),
+        path.request_type_id,
+    )
+    .await?;
+    Ok(ApiJson(check))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/request-types/{request_type_id}/publish",
+    tag = "approvals",
+    operation_id = "publishRequestType",
+    params(RequestTypePath),
+    request_body = PublishInput,
+    responses(
+        (status = 200, description = "The published type (new form version). Audited `approvals.type.publish`.", body = RequestType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn publish_request_type(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<RequestTypePath>,
+    ApiJson(input): ApiJson<PublishInput>,
+) -> Result<ApiJson<RequestType>, ApiError> {
+    let published = approvals::designer::publish(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.request_type_id,
+        &input,
+    )
+    .await?;
+    Ok(ApiJson(published))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/requests/dry-run",
+    tag = "approvals",
+    operation_id = "dryRunRequest",
+    request_body = DryRunInput,
+    responses(
+        (status = 200, description = "Eligibility, limit and the path the request would take now. Writes nothing.", body = DryRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn dry_run_request(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiJson(input): ApiJson<DryRunInput>,
+) -> Result<ApiJson<DryRun>, ApiError> {
+    let result =
+        approvals::designer::dry_run(&engine(&state), &caller(&state, principal), &input).await?;
+    Ok(ApiJson(result))
+}
+
 // --- chains ---------------------------------------------------------------------------------------
 
 #[utoipa::path(
@@ -313,7 +636,7 @@ pub async fn list_my_requests(
     path = "/v1/approvals/requests",
     tag = "approvals",
     operation_id = "submitRequest",
-    request_body = SubmitInput,
+    request_body = SubmitRequest,
     responses(
         (status = 201, description = "The submitted request, waiting at step 1.", body = ApprovalRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -323,10 +646,10 @@ pub async fn submit_request(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
-    ApiJson(input): ApiJson<SubmitInput>,
+    ApiJson(input): ApiJson<SubmitRequest>,
 ) -> Result<(StatusCode, ApiJson<ApprovalRequest>), ApiError> {
     let request =
-        approvals::requests::submit(&engine(&state), &caller(&state, principal), &meta, &input)
+        approvals::requests::submit(&engine(&state), &caller(&state, principal), &meta, input)
             .await?;
     Ok((StatusCode::CREATED, ApiJson(request)))
 }

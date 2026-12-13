@@ -1884,6 +1884,43 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0147 request designer: configuration = approvals.type.manage; picker / dry-run = the
+        // submit permissions (everyone submits for himself).
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}/form",
+            format!("/v1/approvals/request-types/{type_id}/form"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/request-types/{request_type_id}/audience/preview",
+            format!("/v1/approvals/request-types/{type_id}/audience/preview"),
+            Some(json!({})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/request-types/{request_type_id}/publish/check",
+            format!("/v1/approvals/request-types/{type_id}/publish/check"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/request-types/available",
+            "/v1/approvals/request-types/available".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/requests/dry-run",
+            "/v1/approvals/requests/dry-run".into(),
+            Some(json!({"request_type_id": type_id})),
+            EVERYONE,
+        ),
         case(
             "POST",
             "/v1/approvals/request-types/{request_type_id}/chains",
@@ -2234,12 +2271,13 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
         &as_admin,
         &meta,
         &approvals::config::RequestTypeInput {
-            code: "matrix".into(),
+            code: Some("matrix".into()),
             name_ar: "نوع".into(),
             name_en: "Matrix".into(),
             module: None,
-            enabled: true,
-            submit_mode: approvals::config::SubmitMode::Both,
+            enabled: Some(true),
+            submit_mode: Some(approvals::config::SubmitMode::Both),
+            ..approvals::config::RequestTypeInput::default()
         },
     )
     .await

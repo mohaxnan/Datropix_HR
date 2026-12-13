@@ -143,12 +143,13 @@ impl World {
             &hr,
             &RequestMeta::default(),
             &RequestTypeInput {
-                code: code.into(),
+                code: Some(code.into()),
                 name_ar: "طلب تجريبي".into(),
                 name_en: "Synthetic request".into(),
                 module: Some("leave".into()),
-                enabled: true,
-                submit_mode: SubmitMode::Both,
+                enabled: Some(true),
+                submit_mode: Some(SubmitMode::Both),
+                ..RequestTypeInput::default()
             },
         )
         .await
@@ -869,12 +870,13 @@ async fn history_per_actor_cancel_and_permissions() {
         &w.caller(w.employee),
         &RequestMeta::default(),
         &RequestTypeInput {
-            code: "x".into(),
+            code: Some("x".into()),
             name_ar: "س".into(),
             name_en: "x".into(),
             module: None,
-            enabled: true,
-            submit_mode: SubmitMode::OwnSelf,
+            enabled: Some(true),
+            submit_mode: Some(SubmitMode::OwnSelf),
+            ..RequestTypeInput::default()
         },
     )
     .await
