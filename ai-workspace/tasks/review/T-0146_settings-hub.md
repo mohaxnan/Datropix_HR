@@ -67,6 +67,14 @@ has its own read/change permission, shows default / changed / last change, chang
   - Matrix: new cases + `settings_hub_codes_exist` (every hub / group code is in the registry → no new codes).
   - Checks 1, 7, 8 are web (part B).
 - Not tested: setup steps end-to-end against data; changer names (needs an employee linked to a membership).
+- **CI green on 9c738b37** (PR #379, run 49048560014: rust, contract drift, node, e2e, isolation, ci-gate). Ran and
+  passed: `setting_rights_follow_the_key_group_and_meta_comes_from_audit`, `rights_matrix_per_group`,
+  `each_group_has_the_change_permission_of_spec_08`, settingshub 3 unit tests, `settings_hub_codes_exist`,
+  `attendance_rule_keys_follow_the_shift_permission`, `every_default_role_against_every_endpoint` (hub = HR, setup =
+  admins), `company_admin_flow_is_audited_isolated_and_logs_no_values` (now asserts the meta over HTTP).
+- CI fix rounds (own failures): web admin fixture got the 3 new SettingView fields (web/src/test/adminFixtures.ts —
+  one fixture function, outside my zone, same precedent as T-0140); stale client after a description edit; clippy
+  `map_entry`; matrix one-row-per-operation; tenancy API test shape. Merged main (#376) once — notebook conflict only.
 
 ## Log
 - 2026-12-12 claude-ux: card created with spec 08 (screens, controls, copy, API gaps, decisions D1–D5 for orch).
