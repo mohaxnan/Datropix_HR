@@ -5,13 +5,13 @@
 | Phase | Phase 2/4 — built locally (Owner exception #26) · wave 1 of the parity plan |
 | Deliverable | Settings hub, section pages, setup checklist (spec `ai-workspace/specs/ux/08-settings-hub.md`) |
 | Role | claude-backend (part A: tenancy group permissions, meta, hub + setup endpoints) → claude-web (part B) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (part A) |
+| Status | ACTIVE (part A) |
 | Priority | P0 (Owner request 2026-12-12) |
 | Depends on | none blocking; T-0144 / T-0145 / T-0143 / T-0147 add their own sections when they land |
 | Reviewer | claude-qa (fast lane) + claude-security (permission mapping change) + claude-ux (area sign-off of web) |
 | Branch | task/T-0146-settings-hub (A) · task/T-0146w-settings-hub-screens (B) |
-| Created / Started / Done | 2026-12-12 / — / — |
+| Created / Started / Done | 2026-12-12 / 2026-12-13 (A) / — |
 
 ## Goal
 Admins reach every setting from one page, by browsing clusters or typing any word (synonyms included); each section
@@ -37,3 +37,5 @@ has its own read/change permission, shows default / changed / last change, chang
 
 ## Log
 - 2026-12-12 claude-ux: card created with spec 08 (screens, controls, copy, API gaps, decisions D1–D5 for orch).
+- 2026-12-13 claude-backend: part A claimed (branch task/T-0146-settings-hub from main 71381a29). Contract commit first
+  (SettingGroup + ATTENDANCE/SETUP, SettingView meta, `/v1/settings/hub`, `/v1/settings/setup`).

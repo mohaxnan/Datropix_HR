@@ -2405,6 +2405,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/settings/hub": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The settings hub cards the caller may open (spec 08 §1, §2.1).
+         * @description A section is listed only when the caller holds its read or change permission with scope ALL
+         *     (spec 08 §2.1); hidden sections are not counted anywhere. The hub never grants anything.
+         */
+        get: operations["getSettingsHub"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/settings/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The company setup checklist, computed from data (spec 08 §3).
+         * @description Permission: `platform.settings.update`. Steps whose section the caller may not read are left out.
+         *     Hide the checklist with `updateCompanySettings` key `setup.checklist_hidden`.
+         */
+        get: operations["getSettingsSetup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenancy/company-profile": {
         parameters: {
             query?: never;
@@ -2511,8 +2553,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every company setting (spec §7) with its default.
-         * @description Permission: `platform.settings.read`.
+         * The company settings the caller may read, with default, change rights and last change.
+         * @description Per key group (T-0146, spec 08 §5.2): a group is listed when the caller holds
+         *     `platform.settings.read`, `platform.settings.update` or the group's change permission —
+         *     LEAVE `leave.type.manage`, PAYROLL `payroll.component.manage`, ATTENDANCE `time.shift.manage`,
+         *     DISCIPLINE `discipline.rule.manage`; every other group only the platform permissions.
+         *     403 when no group is readable. `changed_at` / `changed_by` come from the latest audit event of the key.
          */
         get: operations["getCompanySettings"];
         put?: never;
@@ -2522,7 +2568,11 @@ export interface paths {
         head?: never;
         /**
          * Change some settings, all or none.
-         * @description Permission: `platform.settings.update`. Each change names a `key` from `getCompanySettings`;
+         * @description Permission per key (T-0146): `platform.settings.update`, or the key group's change permission
+         *     (see `getCompanySettings`; SECURITY, GENERAL, DATES, WORK_DAYS, TODAY, ALERTS, SETUP need
+         *     `platform.settings.update`). A key the caller may not change → 403 with field error
+         *     `changes[i].key` NOT_ALLOWED; nothing is changed. The response lists the groups the caller may read.
+         *     Each change names a `key` from `getCompanySettings`;
          *     `value: null` (or no `value`) restores the default. Field errors point at `changes[i].key`
          *     (UNKNOWN_SETTING, DUPLICATE) or `changes[i].value` (INVALID_VALUE, OUT_OF_RANGE, DUPLICATE,
          *     INCONSISTENT for rules across keys: idle timeout ≤ absolute session length; the week start is
@@ -4311,6 +4361,24 @@ export interface components {
         HolidayList: {
             items: components["schemas"]["Holiday"][];
         };
+        /** @description One section card the caller may open. */
+        HubSection: {
+            /** @description True when the caller holds the section's change permission. */
+            can_change: boolean;
+            /**
+             * Format: int32
+             * @description Keys of this section that differ from the default; null for a list section or when the caller may not read its keys.
+             */
+            changed_count: number | null;
+            last_changed_at: null | components["schemas"]["Timestamp"];
+            last_changed_by: null | components["schemas"]["SettingChanger"];
+            /**
+             * Format: int32
+             * @description Number of items of a list section (ORG = org units, POSITIONS = positions); null otherwise.
+             */
+            list_count: number | null;
+            section: components["schemas"]["SettingsSection"];
+        };
         /** @description An identity document (number decrypted for the reader). */
         IdentityDocument: {
             created_at: components["schemas"]["Timestamp"];
@@ -6006,13 +6074,42 @@ export interface components {
             /** @description The new value; null or absent restores the default. */
             value?: unknown;
         };
+        /** @description The user who made a change (from the audit log). Names come from his employee record. */
+        SettingChanger: {
+            /** @description Null when the user is not linked to an employee. */
+            display_name_ar: string | null;
+            display_name_en: string | null;
+            /** Format: uuid */
+            membership_id: string;
+        };
         /**
          * @description Screen group of a setting.
          * @enum {string}
          */
-        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL" | "ALERTS" | "DISCIPLINE";
+        SettingGroup: "GENERAL" | "DATES" | "WORK_DAYS" | "SECURITY" | "LEAVE" | "TODAY" | "PAYROLL" | "ALERTS" | "DISCIPLINE" | "ATTENDANCE" | "SETUP";
+        SettingsHub: {
+            /** @description Only the sections the caller may read, in display order. */
+            sections: components["schemas"]["HubSection"][];
+        };
+        /**
+         * @description A card of the settings hub (spec 08 §2.1).
+         * @enum {string}
+         */
+        SettingsSection: "COMPANY" | "ORG" | "POSITIONS" | "GENERAL" | "CALENDAR" | "PATTERNS" | "ATTENDANCE" | "LEAVE" | "PAYROLL" | "PAY_COMPONENTS" | "EOS" | "REQUEST_TYPES" | "DISCIPLINE" | "LETTERS" | "CUSTODY" | "USERS" | "ROLES" | "SECURITY" | "ALERTS" | "AUDIT";
+        SettingsSetup: {
+            /** @description The setting `setup.checklist_hidden`. */
+            hidden: boolean;
+            /** @description Only the steps whose section the caller may read, in order. */
+            steps: components["schemas"]["SetupStepStatus"][];
+        };
         /** @description One company setting. `value` and `default_value` have the JSON shape named by `value_type`. */
         SettingView: {
+            /** @description True when the caller may change this key (its group's change permission, T-0146). */
+            can_change: boolean;
+            /** @description Time of the latest audited change of this key; null when never changed. */
+            changed_at: null | components["schemas"]["Timestamp"];
+            /** @description Who made the latest change; null when never changed or changed by the system. */
+            changed_by: null | components["schemas"]["SettingChanger"];
             default_value: unknown;
             group: components["schemas"]["SettingGroup"];
             /** @description True when no value is stored (the default applies). */
@@ -6120,6 +6217,17 @@ export interface components {
         };
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+        /**
+         * @description A step of the company setup checklist (spec 08 §3), in order.
+         * @enum {string}
+         */
+        SetupStep: "COMPANY_PROFILE" | "WORK_WEEK" | "HOLIDAYS" | "ORG_STRUCTURE" | "DEFAULT_PATTERN" | "LEAVE_TYPES" | "PAY_COMPONENTS" | "USERS_AND_ROLES" | "ADMIN_MFA";
+        SetupStepStatus: {
+            /** @description Computed from the company's data, never ticked by hand. */
+            done: boolean;
+            section: components["schemas"]["SettingsSection"];
+            step: components["schemas"]["SetupStep"];
+        };
         Shift: {
             active: boolean;
             code: string;
@@ -12362,6 +12470,64 @@ export interface operations {
                 };
                 content: {
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSettingsHub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The visible sections with their status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsHub"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSettingsSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The checklist. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSetup"];
                 };
             };
             /** @description Any error, in the standard error format. */
