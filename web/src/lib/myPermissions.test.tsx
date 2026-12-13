@@ -32,19 +32,20 @@ function renderNav(answer: () => Response) {
 }
 
 describe('menu shows a page only to those who may open it (own effective permissions, spec 06 D4)', () => {
-  it('hides "roles and permissions" (and other gated admin pages) when the user lacks the read permission', async () => {
+  it('hides gated pages the user may not open; one «الإعدادات» entry for the admin pages (T-0146)', async () => {
     const requests = renderNav(() => jsonResponse(200, effective(['platform.company.read'])));
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'الأدوار والصلاحيات' })).not.toBeInTheDocument());
-    expect(screen.getByRole('link', { name: 'بيانات الشركة' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'سجل التدقيق' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'الموظفون' })).not.toBeInTheDocument());
+    expect(screen.getByRole('link', { name: 'الإعدادات' })).toHaveAttribute('href', '/admin/settings');
+    // The admin pages are reached from the settings hub, not listed one by one.
+    expect(screen.queryByRole('link', { name: 'بيانات الشركة' })).not.toBeInTheDocument();
     // Everyone can see his own permissions.
     expect(screen.getByRole('link', { name: 'صلاحياتي' })).toHaveAttribute('href', '/me/access');
     expect(requests.some((request) => request.path === `/v1/access/users/${ME}/effective-permissions`)).toBe(true);
   });
 
-  it('shows it when the user holds platform.role.read', async () => {
-    renderNav(() => jsonResponse(200, effective(['platform.role.read'])));
-    expect(await screen.findByRole('link', { name: 'الأدوار والصلاحيات' })).toHaveAttribute('href', '/admin/roles');
+  it('lists the settings entry for a module owner (a change code), not for a plain module read', async () => {
+    renderNav(() => jsonResponse(200, effective(['payroll.component.manage'])));
+    expect(await screen.findByRole('link', { name: 'الإعدادات' })).toHaveAttribute('href', '/admin/settings');
   });
 
   it('uses the codes in the session (T-0141, UAT L6): a manager sees his team pages, no admin group, no extra call', async () => {
@@ -73,6 +74,7 @@ describe('menu shows a page only to those who may open it (own effective permiss
     expect(screen.queryByRole('link', { name: 'بيانات الشركة' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'مسيرات الرواتب' })).not.toBeInTheDocument();
     expect(screen.queryByText('إدارة الشركة')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'الإعدادات' })).not.toBeInTheDocument();
     // Own screens and the inbox need nothing.
     expect(screen.getByRole('link', { name: 'صلاحياتي' })).toBeInTheDocument();
     expect(requests.some((request) => request.path.includes('/effective-permissions'))).toBe(false);
@@ -80,7 +82,7 @@ describe('menu shows a page only to those who may open it (own effective permiss
 
   it('keeps every item when the permissions cannot be read (the server still decides)', async () => {
     renderNav(() => errorResponse(500, 'INTERNAL'));
-    expect(await screen.findByRole('link', { name: 'الأدوار والصلاحيات' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'سجل التدقيق' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'الإعدادات' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'الموظفون' })).toBeInTheDocument();
   });
 });
