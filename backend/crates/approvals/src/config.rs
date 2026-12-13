@@ -764,30 +764,35 @@ pub async fn delete_type(
         ));
     }
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    for statement in [
-        "DELETE FROM approval_chains WHERE tenant_id = $1 AND request_type_id = $2",
-        "DELETE FROM approval_form_versions WHERE tenant_id = $1 AND request_type_id = $2",
-        "DELETE FROM approval_request_types WHERE tenant_id = $1 AND id = $2",
-    ] {
-        sqlx::query(statement)
-            .bind(tenant)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|error| {
-                let error = DbError::from(error);
-                if error.sqlstate().as_deref() == Some("23503") {
-                    return crate::conflict(
-                        "This type is still referenced (e.g. by a delegation).",
-                    );
-                }
-                tracing::error!(
-                    sqlstate = error.sqlstate().as_deref().unwrap_or("none"),
-                    "delete draft request type failed"
-                );
-                AppError::from(error)
-            })?;
-    }
+    let delete_failed = |error: sqlx::Error| {
+        let error = DbError::from(error);
+        if error.sqlstate().as_deref() == Some("23503") {
+            return crate::conflict("This type is still referenced (e.g. by a delegation).");
+        }
+        tracing::error!(
+            sqlstate = error.sqlstate().as_deref().unwrap_or("none"),
+            "delete draft request type failed"
+        );
+        AppError::from(error)
+    };
+    sqlx::query("DELETE FROM approval_chains WHERE tenant_id = $1 AND request_type_id = $2")
+        .bind(tenant)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(delete_failed)?;
+    sqlx::query("DELETE FROM approval_form_versions WHERE tenant_id = $1 AND request_type_id = $2")
+        .bind(tenant)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(delete_failed)?;
+    sqlx::query("DELETE FROM approval_request_types WHERE tenant_id = $1 AND id = $2")
+        .bind(tenant)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(delete_failed)?;
     record(
         &mut tx,
         caller,
@@ -980,17 +985,20 @@ async fn update_settings(
     value: Option<Value>,
 ) -> Result<RequestType, AppError> {
     let before = find_type(tx, id).await?.ok_or_else(AppError::not_found)?;
-    let statement = match column {
-        "audience" => concat!(
-            "UPDATE approval_request_types SET audience = $3 WHERE tenant_id = $1 AND id = $2 RETURNING ",
-            type_columns!()
-        ),
-        _ => concat!(
-            "UPDATE approval_request_types SET after_approval = $3 WHERE tenant_id = $1 AND id = $2 RETURNING ",
-            type_columns!()
-        ),
+    const SET_AUDIENCE: &str = concat!(
+        "UPDATE approval_request_types SET audience = $3 WHERE tenant_id = $1 AND id = $2 RETURNING ",
+        type_columns!()
+    );
+    const SET_AFTER_APPROVAL: &str = concat!(
+        "UPDATE approval_request_types SET after_approval = $3 WHERE tenant_id = $1 AND id = $2 RETURNING ",
+        type_columns!()
+    );
+    let query = if column == "audience" {
+        sqlx::query(SET_AUDIENCE)
+    } else {
+        sqlx::query(SET_AFTER_APPROVAL)
     };
-    let row = sqlx::query(statement)
+    let row = query
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
         .bind(value)
