@@ -18,7 +18,7 @@ import {
   shortRef,
   validateScope,
 } from './rolesModel';
-import { type OrgNames, usePermissionLabel, usePick, useRoleName } from './rolesUi';
+import { type OrgNames, usePermissionLabel, usePersonLabel, usePick, useRoleName } from './rolesUi';
 import { useRolesTranslation } from './useRolesTranslation';
 
 const PREVIEW_SHOWN = 5;
@@ -57,6 +57,7 @@ export function AssignRoleDialog({
   onClose: () => void;
   onDone: (assignment: RoleAssignment) => void;
 }) {
+  const person = usePersonLabel();
   const { t } = useRolesTranslation();
   const client = useApiClient();
   const roleName = useRoleName();
@@ -183,7 +184,7 @@ export function AssignRoleDialog({
                 .filter((member) => member.status === 'ACTIVE' && !member.roles.some((held) => held.role_code === roleCode))
                 .map((member) => (
                   <option key={member.membership_id} value={member.membership_id}>
-                    {t('common.member', { ref: shortRef(member.membership_id) })}
+                    {member.employee ? person(member.employee) : t('common.member', { ref: shortRef(member.membership_id) })}
                   </option>
                 ))}
             </Select>

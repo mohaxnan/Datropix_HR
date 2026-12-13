@@ -49,6 +49,8 @@ export function RoleUsersTab({
     );
   }
   const holders = holdersOf(members.data, role.code);
+  const employeeOf = (membershipId: string) =>
+    members.data.find((candidate) => candidate.membership_id === membershipId)?.employee ?? null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -87,7 +89,7 @@ export function RoleUsersTab({
             </thead>
             <tbody>
               {holders.map(({ member, assignment }) => {
-                const user = memberLabel(member.membership_id);
+                const user = memberLabel(member.membership_id, member.employee);
                 return (
                   <tr key={member.membership_id} className="border-t border-border">
                     <td className={tdClasses}>
@@ -171,11 +173,11 @@ export function RoleUsersTab({
       {dialog?.kind === 'remove' ? (
         <UnassignDialog
           membershipId={dialog.membershipId}
-          userLabel={memberLabel(dialog.membershipId)}
+          userLabel={memberLabel(dialog.membershipId, employeeOf(dialog.membershipId))}
           role={role}
           onClose={() => setDialog(null)}
           onDone={() => {
-            const user = memberLabel(dialog.membershipId);
+            const user = memberLabel(dialog.membershipId, employeeOf(dialog.membershipId));
             setDialog(null);
             onChanged(t('users.removed', { user }));
           }}

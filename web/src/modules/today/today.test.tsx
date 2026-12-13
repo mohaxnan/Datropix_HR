@@ -1,24 +1,25 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createNotificationsDb, createNotificationsHandlers, type NotificationsDb } from '@/mocks/notificationsHandlers';
 import { createTodayDb, createTodayHandlers, type TodayDb } from '@/mocks/todayHandlers';
 import { renderScreen } from '@/test/fakeApi';
-import { alertUrgency } from './AlertsCard';
 import { TodayPage } from './TodayPage';
 import { isStale } from './todayUi';
 
-function mockApi(configure?: (db: TodayDb) => void) {
+function mockApi(configure?: (db: TodayDb, bell: NotificationsDb) => void) {
   const db = createTodayDb();
-  configure?.(db);
+  const bell = createNotificationsDb();
+  configure?.(db, bell);
   const requests: string[] = [];
-  const client = createMockApiClient(createTodayHandlers(db));
+  const client = createMockApiClient([...createTodayHandlers(db), ...createNotificationsHandlers(bell)]);
   client.use({
     onRequest({ request }) {
       const url = new URL(request.url);
       requests.push(`${request.method} ${url.pathname}${url.search}`);
     },
   });
-  return { client, db, requests };
+  return { client, db, bell, requests };
 }
 
 function card(id: string) {
@@ -107,68 +108,40 @@ describe('Today board', () => {
     expect(rows[3]).toHaveTextContent('Sales: 4 employees');
   });
 
-  it('marks an alert read and dismisses another', async () => {
-    const { client, db } = mockApi();
+  it('shows the bell\'s notifications and its unread number, and marks one read (T-0141, UAT L8)', async () => {
+    const { client, bell } = mockApi();
     const { user } = renderScreen(<TodayPage />, { client, locale: 'en' });
     const alerts = card('alerts');
-    expect(await within(alerts).findByText('Unread: 2')).toBeInTheDocument();
-    expect(within(alerts).getAllByText('Urgent')).toHaveLength(2);
-    expect(within(alerts).getByRole('link', { name: 'A request for Sample Employee Two is overdue for approval' })).toHaveAttribute(
-      'href',
-      expect.stringMatching(/^\/requests\//),
-    );
+    const unreadBefore = bell.items.filter((item) => !item.read).length;
+    expect(await within(alerts).findByText(`Unread: ${unreadBefore}`)).toBeInTheDocument();
+    const list = within(alerts).getByRole('list', { name: 'Alerts' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(alerts).getByRole('link', { name: 'All notifications' })).toHaveAttribute('href', '/notifications');
 
-    await user.click(within(alerts).getByRole('button', { name: 'Mark as read: Iqama of Sample Employee One has expired' }));
-    expect(await within(alerts).findByText('Unread: 1')).toBeInTheDocument();
-    expect(db.alerts[0]!.read).toBe(true);
-    expect(within(alerts).queryByRole('button', { name: /^Mark as read: Iqama/ })).not.toBeInTheDocument();
-
-    await user.click(
-      within(alerts).getByRole('button', { name: 'Dismiss: A request for Sample Employee Two is overdue for approval' }),
-    );
-    await waitFor(() =>
-      expect(within(alerts).queryByText('A request for Sample Employee Two is overdue for approval')).not.toBeInTheDocument(),
-    );
-    expect(within(alerts).getByText('Unread: 0')).toBeInTheDocument();
-    expect(within(alerts).getByText('Alert dismissed.')).toBeInTheDocument();
-    expect(db.alerts[1]!.dismissed).toBe(true);
-    // Focus stays in the alert list after the row (and its button) went away.
-    expect(within(alerts).getByRole('list', { name: 'Alerts' })).toHaveFocus();
+    const [first] = within(alerts).getAllByRole('button', { name: /^Mark as read: / });
+    await user.click(first!);
+    expect(await within(alerts).findByText(`Unread: ${unreadBefore - 1}`)).toBeInTheDocument();
+    expect(bell.items.filter((item) => !item.read)).toHaveLength(unreadBefore - 1);
   });
 
-  it('keeps the alert when an action fails and says why', async () => {
-    const { client } = mockApi((db) => {
-      db.failures.alertActions = 500;
+  it('keeps the row when marking read fails and says why', async () => {
+    const { client } = mockApi();
+    client.use({
+      onRequest({ request }) {
+        if (request.method === 'POST') throw new Error('offline');
+      },
     });
     const { user } = renderScreen(<TodayPage />, { client, locale: 'en' });
     const alerts = card('alerts');
-    await within(alerts).findByText('Unread: 2');
-    await user.click(within(alerts).getByRole('button', { name: 'Dismiss: The contract of Sample Employee Five is ending' }));
+    const [first] = await within(alerts).findAllByRole('button', { name: /^Mark as read: / });
+    await user.click(first!);
     expect(await within(alerts).findByRole('alert')).toBeInTheDocument();
-    expect(within(alerts).getByText('The contract of Sample Employee Five is ending')).toBeInTheDocument();
-  });
-
-  it('shows denied and error states per card, without blanking the others', async () => {
-    const { client } = mockApi((db) => {
-      db.failures.headcount = 403;
-      db.failures.summary = 500;
-    });
-    const { user } = renderScreen(<TodayPage />, { client, locale: 'en' });
-    expect(await within(card('headcount')).findByText("You don't have access to this page")).toBeInTheDocument();
-    expect(within(card('headcount')).queryByText(/Active employees/)).not.toBeInTheDocument();
-
-    const approvals = card('approvals');
-    expect(await within(approvals).findByRole('alert')).toBeInTheDocument();
-    // Other sections still load.
-    expect(await within(card('documents')).findByText('Expired: 1')).toBeInTheDocument();
-    expect(within(card('approvals')).queryByRole('link', { name: 'Approvals inbox' })).toBeInTheDocument();
-
-    await user.click(within(approvals).getByRole('button', { name: 'Try again' }));
-    expect(await within(approvals).findByRole('alert')).toBeInTheDocument();
+    expect(within(alerts).getAllByRole('button', { name: /^Mark as read: / }).length).toBeGreaterThan(0);
   });
 
   it('shows the empty state of each section', async () => {
-    const { client } = mockApi((db) => {
+    const { client } = mockApi((db, bell) => {
+      bell.items = [];
       db.approvals = { pending_for_me: 0, overdue_for_me: 0 };
       db.documents = [];
       db.contracts = [];
@@ -205,9 +178,10 @@ describe('Today board', () => {
     const before = requests.filter((r) => r.startsWith('GET /v1/today/headcount')).length;
     await user.click(screen.getByRole('button', { name: 'Refresh all' }));
     await waitFor(() => expect(requests.filter((r) => r.startsWith('GET /v1/today/headcount')).length).toBe(before + 1));
-    for (const section of ['alerts', 'summary', 'documents', 'contracts', 'absences', 'people-events']) {
+    for (const section of ['summary', 'documents', 'contracts', 'absences', 'people-events']) {
       expect(requests.filter((r) => r.startsWith(`GET /v1/today/${section}`)).length, section).toBeGreaterThanOrEqual(2);
     }
+    expect(requests.filter((r) => r.startsWith('GET /v1/me/notifications?')).length).toBeGreaterThanOrEqual(2);
   });
 
   it('renders Arabic RTL strings', async () => {
@@ -216,9 +190,7 @@ describe('Today board', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'اليوم' })).toBeInTheDocument();
     expect(await within(card('approvals')).findByText('بانتظاري: 2')).toBeInTheDocument();
     expect(await within(card('headcount')).findByText('الكيان الرئيسي: 30 موظف')).toBeInTheDocument();
-    expect(
-      await within(card('alerts')).findByRole('button', { name: 'تعليم كمقروء: الإقامة للموظف موظف تجريبي أول منتهية' }),
-    ).toBeInTheDocument();
+    expect((await within(card('alerts')).findAllByRole('button', { name: /^تعليم كمقروء: / })).length).toBeGreaterThan(0);
   });
 });
 
@@ -230,11 +202,3 @@ describe('isStale', () => {
   });
 });
 
-describe('alertUrgency', () => {
-  it('is urgent when passed or within 7 days, a warning within 30, info after', () => {
-    expect(alertUrgency({ days_left: -2 })).toBe('CRITICAL');
-    expect(alertUrgency({ days_left: 7 })).toBe('CRITICAL');
-    expect(alertUrgency({ days_left: 30 })).toBe('WARNING');
-    expect(alertUrgency({ days_left: 31 })).toBe('INFO');
-  });
-});

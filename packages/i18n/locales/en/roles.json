@@ -313,6 +313,7 @@
   },
   "log": {
     "caption": "Change history of the role",
+    "subject": "For user: {{user}}",
     "colWhen": "When",
     "colWho": "Who",
     "colWhat": "What",

@@ -14,9 +14,9 @@ import { ViolationTypesPage } from './ViolationTypesPage';
 
 vi.setConfig({ testTimeout: 25_000 });
 
-const HR_ADMIN = grantedPermissions([PERMISSION.disciplineRead, PERMISSION.disciplineRecord, PERMISSION.disciplineRuleManage]);
-const READER = grantedPermissions([PERMISSION.disciplineRead]);
-const DECIDER = grantedPermissions([PERMISSION.disciplineRead, PERMISSION.disciplineObjectionDecide]);
+const HR_ADMIN = grantedPermissions([PERMISSION.employeeRead, PERMISSION.disciplineRead, PERMISSION.disciplineRecord, PERMISSION.disciplineRuleManage]);
+const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.disciplineRead]);
+const DECIDER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.disciplineRead, PERMISSION.disciplineObjectionDecide]);
 
 /** `YYYY-MM-DD` ± days. */
 function shift(civil: string, days: number): string {

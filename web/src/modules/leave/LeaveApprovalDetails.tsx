@@ -4,7 +4,8 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
-import { NotSet, usePick } from '@/modules/approvals/approvalsUi';
+import type { EmployeeRef } from '@/modules/approvals/approvalsTypes';
+import { NotSet, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { leaveFacts, payPercent } from './leaveModel';
 import { leaveApi } from './leaveApi';
@@ -39,8 +40,17 @@ export function LeaveFactsLine({ facts }: { facts: unknown }) {
   );
 }
 
-/** The employee's name when the reader may see the employee record (a manager may not: then "—"). */
-function EmployeeName({ id }: { id: string }) {
+/**
+ * The employee's name: from the approvals request when it carries him (T-0140, every reader of the
+ * request), else from the employee record when the reader may see it (else "—").
+ */
+function EmployeeName({ id, known }: { id: string; known?: EmployeeRef | null }) {
+  const person = usePersonLabel();
+  if (known) return <>{person(known)}</>;
+  return <EmployeeRecordName id={id} />;
+}
+
+function EmployeeRecordName({ id }: { id: string }) {
   const client = useApiClient();
   const pick = usePick();
   const { state } = useApiLoad(() => peopleApi.getEmployee(client, id), [client, id]);
@@ -52,7 +62,7 @@ function EmployeeName({ id }: { id: string }) {
  * Request detail: the leave behind an approvals request — employee, type, dates in both calendars,
  * counted days, pay, note. Shown to the requester, the approvers and HR.
  */
-export function LeaveApprovalDetails({ leaveRequestId }: { leaveRequestId: string }) {
+export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveRequestId: string; employee?: EmployeeRef | null }) {
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
@@ -65,7 +75,7 @@ export function LeaveApprovalDetails({ leaveRequestId }: { leaveRequestId: strin
   else if (state.status === 'failed') body = <InlineMessage tone="warning">{t('approval.unavailable')}</InlineMessage>;
   else {
     const request = state.data;
-    const name = <EmployeeName id={request.employee_id} />;
+    const name = <EmployeeName id={request.employee_id} known={employee} />;
     const pay = request.pay_breakdown
       .map((tier) => t('approval.payTier', { days: tier.days, pay: payPercent(tier.pay_bp) }))
       .join(' · ');

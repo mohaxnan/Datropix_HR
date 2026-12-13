@@ -18,6 +18,7 @@ import { LeaveBalancesPage } from './LeaveBalancesPage';
 import { MyLeavePage } from './MyLeavePage';
 import { DAY_COUNT_DELAY_MS } from './RequestLeaveDialog';
 import { TeamCalendarPage } from './TeamCalendarPage';
+import { BalanceCards } from './leaveUi';
 
 const SESSION = http.get('*/v1/auth/session', () =>
   HttpResponse.json({
@@ -278,5 +279,33 @@ describe('Leave in the approvals screens', () => {
     const dialog = await screen.findByRole('dialog', { name: 'New request' });
     const options = within(within(dialog).getByLabelText(/^Request type/)).getAllByRole('option').map((o) => o.textContent);
     expect(options).not.toContain('Leave request');
+  });
+});
+
+describe('a balance with days not counted (T-0141, UAT L12)', () => {
+  it('shows the lost days as a line and why, so the card adds up', async () => {
+    const { client } = mockApi();
+    renderScreen(
+      <BalanceCards
+        typeName={() => 'Annual leave'}
+        items={[
+          {
+            leave_type_code: 'ANNUAL',
+            balance_rule: 'ACCRUAL',
+            entitled_x100: 19_513,
+            adjustment_x100: 1_000,
+            used_x100: 200,
+            pending_x100: 0,
+            forfeited_x100: 17_513,
+            available_x100: 2_800,
+            not_counted: { days_x100: 17_513, reason: 'CARRY_OVER_CAP', carry_over_max_days: 30 },
+          },
+        ]}
+      />,
+      { client, locale: 'en' },
+    );
+    expect(await screen.findByText('Not counted')).toBeInTheDocument();
+    expect(screen.getByText('-175.13')).toBeInTheDocument();
+    expect(screen.getByText(/above the carry-over limit \(30 days\)/)).toBeInTheDocument();
   });
 });

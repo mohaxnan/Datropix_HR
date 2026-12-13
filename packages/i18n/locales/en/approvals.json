@@ -245,6 +245,7 @@
     "member": "Choose a user",
     "memberRoles": "User {{ref}} ({{roles}})",
     "memberNoRoles": "User {{ref}}",
+    "personRoles": "{{name}} (roles: {{roles}})",
     "memberManual": "User reference",
     "memberManualHint": "The user list could not be loaded. Paste the user's reference (a UUID).",
     "role": "Choose a role",

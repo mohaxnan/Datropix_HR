@@ -17,25 +17,8 @@
     "empty": "لا توجد تنبيهات. ستظهر هنا عند حدوث ما يستحق انتباهك.",
     "emptyTitle": "لا تنبيهات",
     "markRead": "تعليم كمقروء",
-    "dismiss": "إخفاء",
     "readMark": "مقروء",
-    "dismissed": "أُخفي التنبيه.",
-    "open": "فتح",
-    "document": "وثيقة",
-    "due": "الموعد {{date}}",
-    "kind": {
-      "DOCUMENT_EXPIRING": "{{doc}} للموظف {{name}} تنتهي قريباً",
-      "DOCUMENT_EXPIRED": "{{doc}} للموظف {{name}} منتهية",
-      "CONTRACT_ENDING": "عقد {{name}} يقترب من نهايته",
-      "PROBATION_ENDING": "فترة تجربة {{name}} تقترب من نهايتها",
-      "APPROVAL_OVERDUE": "طلب بانتظار الموافقة تأخر",
-      "APPROVAL_OVERDUE_FOR": "طلب يخص {{name}} تأخرت الموافقة عليه"
-    },
-    "severity": {
-      "INFO": "للعلم",
-      "WARNING": "تنبيه",
-      "CRITICAL": "عاجل"
-    }
+    "viewAll": "كل التنبيهات"
   },
   "documents": {
     "title": "وثائق تنتهي قريباً",

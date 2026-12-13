@@ -13,7 +13,7 @@ import { LOANS_PATHS } from './paths';
 
 vi.setConfig({ testTimeout: 20_000 });
 
-const ALL = grantedPermissions([
+const ALL = grantedPermissions([PERMISSION.employeeRead, 
   PERMISSION.loansRead,
   PERMISSION.loansRequest,
   PERMISSION.loansRequestOnBehalf,
@@ -167,7 +167,7 @@ describe('Loan detail', () => {
     unmount();
 
     approveLoan(db, pending.id);
-    renderScreen(<LoanPage id={pending.id} />, { client, permissions: grantedPermissions([PERMISSION.loansRead]), locale: 'en' });
+    renderScreen(<LoanPage id={pending.id} />, { client, permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.loansRead]), locale: 'en' });
     expect(await screen.findByText('Active')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Early settlement' })).toBeNull();
   });
