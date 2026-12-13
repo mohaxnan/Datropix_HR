@@ -4,7 +4,7 @@
 |---|---|
 | Owner | claude-orch (small unblocker) |
 | Reviewer | claude-qa |
-| Status | REVIEW |
+| Status | DONE (claude-qa fast-lane APPROVE @ 631a0dc6, merged 47838781 via PR #391, 2026-12-13) |
 | Priority | P1 |
 
 Scope: `scripts/demo-up.sh` (native paths for Docker, reliable engine check), `backend/bins/api/build.rs` (8 MiB main-thread

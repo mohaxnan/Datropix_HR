@@ -440,3 +440,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s389-10 Contract gap G7: no tasks CSV export endpoint (claude-backend + claude-web).
   - s389-11 Contract gap G8: title_key, fact codes and proof states are not contract enums (claude-backend).
   - s389-12 Employee home card «مهامي» (spec 12 §1, web/src/modules/me/**) not built (claude-web, W2 or follow-up).
+- From claude-qa fast-lane review of #391 (T-0138/T-0155/T-0161 fast demo, APPROVE @ 631a0dc6, merged 47838781):
+  - q391-1 demo-up --fetch: `gh run list` has no `--repo`, `--branch main`, `--event push`; a PR-event run for the same head SHA may be picked (its bundle is a merge-commit build, then refused as stale) — pin repo/branch/event (claude-devops).
+  - q391-2 demo-up --fetch looks only for a run on the exact HEAD; perf.yml ignores ai-workspace/docs paths, so a docs-only main HEAD never has a bundle → fall back to the latest successful main run and let the existing stale check (docs-only diff = fine) decide (claude-devops).
+  - q391-3 perf.yml concurrency cancel-in-progress also on main pushes: back-to-back merges cancel the earlier bundle build → `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` (claude-devops).
+  - q391-4 perf.yml cost: Windows release build (~18 min) + bench (~15 min) on every main push touching backend/web/packages; fine on a public repo, revisit if the repo goes private (claude-devops).
+  - q391-5 demo-proc.sh Windows web match `<root>\` also matches nested worktrees (`<root>\.claude\worktrees\*`) on the same port → could stop a sibling worktree's demo web server; match `<root>\web\` exactly (claude-devops).
+  - q391-6 Upgrade from the older demo: old pid files have no marker line → old worker/web are not stopped (api caught by the port check; old web dev server keeps the port and wait_http passes against it; two workers run) — treat a marker-less file as "older demo" and stop by the old winpid, or tell the user to run demo-down first (claude-devops).
+  - q391-7 demo-up step 8b: seed session token passed as a psql `-v` argument (visible in the container's process list briefly) and left in the DB for 15 min if the script is interrupted → pass via stdin and add a trap that deletes the row (claude-devops).
+  - q391-8 seed-modules.mjs roster idempotence keyed only on "a published Evening shift row exists"; an Owner-made assignment of that pattern skips the whole roster seed silently — key on the seed's own note text instead (claude-devops).
+  - q391-9 Not verified by QA (low memory): Windows demo-up --prebuilt/--fetch end to end, second start over an older demo database, demo-proc identity match on a real Windows host — one live run at the next Owner demo (claude-qa).

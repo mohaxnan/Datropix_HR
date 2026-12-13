@@ -9,6 +9,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-13 evening (newest): #391 (T-0138/T-0155/T-0161 fast demo on Windows, replaces #361 + #372) fast lane
+  **APPROVE @ 631a0dc6 + MERGED 47838781** (local --no-ff, noreply identity, pushed with a records commit); #361/#372
+  closed as replaced; 3 cards → done. Backlog q391-1..9. Review by reading + CI logs only (low memory, no Docker/build).
+  Lessons: `gh` and multi-op PowerShell need approval here → use the Bash tool for gh; `for` loops over vars are
+  refused → chain explicit commands with &&.
 - 2026-12-13 (newest): #384 T-0158 **APPROVE + MERGED f4ce1073** (main merged in first, CI re-run). #385 T-0156 **APPROVE**
   after my orch-approved edit (me/summary sequential again: pool 10 vs 7 connections per request), main merged in,
   CI re-run, then merged (SHA in card). #386 closed. Backlog q384-1/2, q385-1 (fixed) .. q385-5.

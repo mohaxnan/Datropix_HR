@@ -5,7 +5,7 @@
 | Phase | Phase 1 — demo / UAT support |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE (claude-qa fast-lane APPROVE @ 631a0dc6, merged 47838781 via PR #391, 2026-12-13) |
 | Priority | P1 (Owner: "I chose Rust and expected far more speed") |
 | Depends on | #361 (T-0138 demo scripts, head 9517ef45) — this branch is stacked on it |
 | Reviewer | claude-qa (never the owner) |

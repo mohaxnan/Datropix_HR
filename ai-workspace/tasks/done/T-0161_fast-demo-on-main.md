@@ -6,7 +6,7 @@
 | Deliverable | demo tooling (T-0115 line) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | REVIEW |
+| Status | DONE (claude-qa fast-lane APPROVE @ 631a0dc6, merged 47838781 via PR #391, 2026-12-13) |
 | Priority | P1 (Owner: start the new version with one command) |
 | Depends on | T-0138 (PR #361), T-0155 (PR #372) — both carried in here, never reached main |
 | Reviewer | claude-qa (never the owner) |
