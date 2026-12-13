@@ -215,7 +215,10 @@ impl FormRow {
 }
 
 /// Every form version of a type, oldest first.
-pub(crate) async fn versions(tx: &mut TenantTx, request_type_id: Uuid) -> Result<Vec<FormRow>, AppError> {
+pub(crate) async fn versions(
+    tx: &mut TenantTx,
+    request_type_id: Uuid,
+) -> Result<Vec<FormRow>, AppError> {
     let rows = sqlx::query(
         "SELECT version, fields, published_at, updated_at FROM approval_form_versions \
          WHERE tenant_id = $1 AND request_type_id = $2 ORDER BY version",
@@ -231,7 +234,8 @@ pub(crate) async fn versions(tx: &mut TenantTx, request_type_id: Uuid) -> Result
                 let fields: Value = row.try_get("fields")?;
                 Ok(FormRow {
                     version: row.try_get("version")?,
-                    fields: serde_json::from_value(fields).map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+                    fields: serde_json::from_value(fields)
+                        .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
                     published_at: row.try_get("published_at")?,
                     updated_at: row.try_get("updated_at")?,
                 })
@@ -264,7 +268,10 @@ pub(crate) async fn fields_of(
 }
 
 /// The latest version's fields (draft or published), for a copy.
-pub(crate) async fn latest_fields(tx: &mut TenantTx, request_type_id: Uuid) -> Result<Vec<FormField>, AppError> {
+pub(crate) async fn latest_fields(
+    tx: &mut TenantTx,
+    request_type_id: Uuid,
+) -> Result<Vec<FormField>, AppError> {
     Ok(versions(tx, request_type_id)
         .await?
         .pop()
@@ -321,7 +328,10 @@ pub async fn get_form(
     request_type_id: Uuid,
     version: Option<&str>,
 ) -> Result<RequestForm, AppError> {
-    let mut tx = engine.database.begin_tenant(&caller.principal.tenant).await?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
     let request_type = find_type(&mut tx, request_type_id)
         .await?
@@ -367,7 +377,10 @@ pub async fn put_form(
     request_type_id: Uuid,
     input: &RequestFormInput,
 ) -> Result<RequestForm, AppError> {
-    let mut tx = engine.database.begin_tenant(&caller.principal.tenant).await?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
     let request_type = lock_type(&mut tx, request_type_id).await?;
     let rows = versions(&mut tx, request_type_id).await?;
@@ -402,7 +415,10 @@ pub async fn put_form(
                 .and_then(|c| Condition::parse(c).ok())
                 .is_some_and(|c| request_keys(&c).iter().any(|key| removed.contains(*key)));
             if uses {
-                details.push(field_error(format!("chains[{}]", chain.id), "FIELD_USED_IN_CONDITION"));
+                details.push(field_error(
+                    format!("chains[{}]", chain.id),
+                    "FIELD_USED_IN_CONDITION",
+                ));
             }
         }
         if !details.is_empty() {
@@ -428,7 +444,14 @@ pub async fn put_form(
     .rows_affected();
     if updated == 0 {
         let next = request_type.published_form_version.unwrap_or(0) + 1;
-        insert_draft(&mut tx, request_type_id, next, &fields, caller.principal.membership_id).await?;
+        insert_draft(
+            &mut tx,
+            request_type_id,
+            next,
+            &fields,
+            caller.principal.membership_id,
+        )
+        .await?;
     }
     let saved = versions(&mut tx, request_type_id)
         .await?
@@ -445,7 +468,10 @@ pub async fn discard_draft(
     caller: &Caller<'_>,
     request_type_id: Uuid,
 ) -> Result<(), AppError> {
-    let mut tx = engine.database.begin_tenant(&caller.principal.tenant).await?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
     lock_type(&mut tx, request_type_id).await?;
     sqlx::query(
@@ -469,7 +495,10 @@ pub async fn preview_audience(
     request_type_id: Uuid,
     audience: &Audience,
 ) -> Result<AudiencePreview, AppError> {
-    let mut tx = engine.database.begin_tenant(&caller.principal.tenant).await?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
     audience.validate()?;
     find_type(&mut tx, request_type_id)
@@ -492,7 +521,10 @@ pub async fn publish_check(
     caller: &Caller<'_>,
     request_type_id: Uuid,
 ) -> Result<PublishCheck, AppError> {
-    let mut tx = engine.database.begin_tenant(&caller.principal.tenant).await?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
     let request_type = find_type(&mut tx, request_type_id)
         .await?
@@ -512,7 +544,10 @@ pub async fn publish(
     request_type_id: Uuid,
     input: &PublishInput,
 ) -> Result<RequestType, AppError> {
-    let mut tx = engine.database.begin_tenant(&caller.principal.tenant).await?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
     let before = lock_type(&mut tx, request_type_id).await?;
     let check = check(engine, &mut tx, &before).await?;
@@ -526,7 +561,9 @@ pub async fn publish(
         ));
     }
     if input.expected_draft_version != check.next_version {
-        return Err(crate::conflict("This type changed since the review. Check it again."));
+        return Err(crate::conflict(
+            "This type changed since the review. Check it again.",
+        ));
     }
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let me = caller.principal.membership_id;
@@ -624,7 +661,10 @@ async fn check(
         warnings.push(issue("FALLBACK_ONLY", "chains".to_owned()));
     }
     for chain in &chains {
-        if let Some(condition) = chain.condition.as_ref().and_then(|c| Condition::parse(c).ok())
+        if let Some(condition) = chain
+            .condition
+            .as_ref()
+            .and_then(|c| Condition::parse(c).ok())
             && !condition_fits(&condition, &draft, custom)
         {
             errors.push(issue(
@@ -636,18 +676,25 @@ async fn check(
             if let (StepActor::Person, Some(member)) = (step.actor, step.membership_id)
                 && !crate::org::is_active_member(tx, member).await?
             {
-                warnings.push(issue("INACTIVE_PERSON", format!("chains[{}].steps[{i}]", chain.id)));
+                warnings.push(issue(
+                    "INACTIVE_PERSON",
+                    format!("chains[{}].steps[{i}]", chain.id),
+                ));
             }
         }
     }
-    let members = audience::members(engine, tx, &request_type.audience, saudi_date(engine.now())).await?;
+    let members =
+        audience::members(engine, tx, &request_type.audience, saudi_date(engine.now())).await?;
     if members.is_empty() {
         errors.push(issue("AUDIENCE_EMPTY", "audience".to_owned()));
     }
     let changes = form::changes(&published, &draft);
     for change in &changes {
         if change.kind == form::FormChangeKind::Removed {
-            warnings.push(issue("FIELD_REMOVED", format!("fields.{}", change.field_key)));
+            warnings.push(issue(
+                "FIELD_REMOVED",
+                format!("fields.{}", change.field_key),
+            ));
         }
     }
     Ok(PublishCheck {
@@ -661,7 +708,9 @@ async fn check(
 /// The `request.*` keys a condition reads.
 fn request_keys(condition: &Condition) -> Vec<&str> {
     match condition {
-        Condition::All(items) | Condition::Any(items) => items.iter().flat_map(request_keys).collect(),
+        Condition::All(items) | Condition::Any(items) => {
+            items.iter().flat_map(request_keys).collect()
+        }
         Condition::Leaf(leaf) if leaf.source == Source::Request => vec![leaf.key.as_str()],
         Condition::Leaf(_) => Vec::new(),
     }
@@ -672,9 +721,9 @@ fn request_keys(condition: &Condition) -> Vec<&str> {
 /// module's own facts and are left alone.
 fn condition_fits(condition: &Condition, fields: &[FormField], custom: bool) -> bool {
     match condition {
-        Condition::All(items) | Condition::Any(items) => {
-            items.iter().all(|item| condition_fits(item, fields, custom))
-        }
+        Condition::All(items) | Condition::Any(items) => items
+            .iter()
+            .all(|item| condition_fits(item, fields, custom)),
         Condition::Leaf(leaf) if leaf.source == Source::Request => {
             if !form::is_field_key(&leaf.key) {
                 return !custom;
@@ -690,17 +739,19 @@ fn condition_fits(condition: &Condition, fields: &[FormField], custom: bool) -> 
                 Operand::One(value) => vec![value],
                 Operand::List(values) => values.iter().collect(),
             };
-            scalars.into_iter().all(|value| match (field.field_type, value) {
-                (FieldType::SingleChoice, Scalar::Text(code)) => field
-                    .options
-                    .iter()
-                    .any(|option| option.code.as_deref() == Some(code.as_str())),
-                (FieldType::SingleChoice, _) => false,
-                (FieldType::YesNo, Scalar::Bool(_)) => true,
-                (FieldType::YesNo, _) => false,
-                (_, Scalar::Int(_)) => true,
-                _ => false,
-            })
+            scalars
+                .into_iter()
+                .all(|value| match (field.field_type, value) {
+                    (FieldType::SingleChoice, Scalar::Text(code)) => field
+                        .options
+                        .iter()
+                        .any(|option| option.code.as_deref() == Some(code.as_str())),
+                    (FieldType::SingleChoice, _) => false,
+                    (FieldType::YesNo, Scalar::Bool(_)) => true,
+                    (FieldType::YesNo, _) => false,
+                    (_, Scalar::Int(_)) => true,
+                    _ => false,
+                })
         }
         Condition::Leaf(_) => true,
     }
@@ -717,7 +768,10 @@ pub(crate) async fn limit_state(
     now: DateTime<Utc>,
 ) -> Result<(bool, Option<NaiveDate>), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    match (request_type.submit_limit.kind, request_type.submit_limit.days) {
+    match (
+        request_type.submit_limit.kind,
+        request_type.submit_limit.days,
+    ) {
         (SubmitLimitKind::OneOpen, _) => {
             let open: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM approval_requests WHERE tenant_id = $1 AND request_type_id = $2 \
@@ -753,7 +807,11 @@ pub(crate) async fn limit_state(
 }
 
 /// Serializes submits of one type for one subject while the limit is checked (two tabs at once).
-pub(crate) async fn lock_limit(tx: &mut TenantTx, request_type_id: Uuid, subject_ref: Uuid) -> Result<(), AppError> {
+pub(crate) async fn lock_limit(
+    tx: &mut TenantTx,
+    request_type_id: Uuid,
+    subject_ref: Uuid,
+) -> Result<(), AppError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(format!("approvals.limit:{request_type_id}:{subject_ref}"))
         .execute(&mut **tx)
@@ -770,13 +828,17 @@ pub(crate) async fn resolve_subject(
     caller: &Caller<'_>,
     requested: Option<Uuid>,
 ) -> Result<(Uuid, bool), AppError> {
-    let own = engine.org.subject_of_membership(tx, caller.principal.membership_id).await?;
+    let own = engine
+        .org
+        .subject_of_membership(tx, caller.principal.membership_id)
+        .await?;
     match requested {
         Some(subject_ref) if Some(subject_ref) != own => {
             let subject = engine.org.subject(tx, subject_ref).await?;
             caller.grants(tx, REQUEST_SUBMIT_ON_BEHALF).await?;
-            let subject = subject
-                .ok_or_else(|| AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")]))?;
+            let subject = subject.ok_or_else(|| {
+                AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")])
+            })?;
             caller
                 .require_for(tx, REQUEST_SUBMIT_ON_BEHALF, &Target::Subject(subject))
                 .await?;
@@ -784,7 +846,9 @@ pub(crate) async fn resolve_subject(
         }
         _ => {
             caller.grants(tx, REQUEST_SUBMIT).await?;
-            let own = own.ok_or_else(|| AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")]))?;
+            let own = own.ok_or_else(|| {
+                AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")])
+            })?;
             Ok((own, false))
         }
     }
@@ -797,9 +861,13 @@ pub async fn available(
     caller: &Caller<'_>,
     subject_employee_id: Option<Uuid>,
 ) -> Result<AvailableTypePage, AppError> {
-    let mut tx = engine.database.begin_tenant(&caller.principal.tenant).await?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
     crate::require_module_access(&mut tx, caller).await?;
-    let (subject_ref, on_behalf) = resolve_subject(engine, &mut tx, caller, subject_employee_id).await?;
+    let (subject_ref, on_behalf) =
+        resolve_subject(engine, &mut tx, caller, subject_employee_id).await?;
     let now = engine.now();
     let today = saudi_date(now);
     let rows = sqlx::query(concat!(
@@ -816,7 +884,10 @@ pub async fn available(
         .map(to_type)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("read request type"))?;
-    let candidates = engine.org.audience_candidates(&mut tx, Some(subject_ref)).await?;
+    let candidates = engine
+        .org
+        .audience_candidates(&mut tx, Some(subject_ref))
+        .await?;
     let candidate = candidates.iter().find(|c| c.subject_ref == subject_ref);
     let roles = match candidate.and_then(|c| c.membership_id) {
         Some(membership) => audience::roles_of(&mut tx, &[membership])
@@ -832,7 +903,11 @@ pub async fn available(
         } else {
             request_type.submit_mode.allows_self()
         };
-        if !mode_ok || !request_type.audience.admits(subject_ref, candidate, &roles, today) {
+        if !mode_ok
+            || !request_type
+                .audience
+                .admits(subject_ref, candidate, &roles, today)
+        {
             continue;
         }
         let (limit_reached, next) = limit_state(&mut tx, &request_type, subject_ref, now).await?;
@@ -870,26 +945,31 @@ pub async fn dry_run(
     caller: &Caller<'_>,
     input: &DryRunInput,
 ) -> Result<DryRun, AppError> {
-    let mut tx = engine.database.begin_tenant(&caller.principal.tenant).await?;
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
     crate::require_module_access(&mut tx, caller).await?;
     let me = caller.principal.membership_id;
     let (subject_ref, requester) = if input.use_draft {
         caller.require(&mut tx, TYPE_MANAGE).await?;
         let own = engine.org.subject_of_membership(&mut tx, me).await?;
-        let subject_ref = input
-            .subject_employee_id
-            .or(own)
-            .ok_or_else(|| AppError::validation(vec![field_error("subject_employee_id", "NOT_FOUND")]))?;
+        let subject_ref = input.subject_employee_id.or(own).ok_or_else(|| {
+            AppError::validation(vec![field_error("subject_employee_id", "NOT_FOUND")])
+        })?;
         // The test tab plays the employee submitting for himself.
         let membership = engine
             .org
             .subject(&mut tx, subject_ref)
             .await?
-            .ok_or_else(|| AppError::validation(vec![field_error("subject_employee_id", "NOT_FOUND")]))?
+            .ok_or_else(|| {
+                AppError::validation(vec![field_error("subject_employee_id", "NOT_FOUND")])
+            })?
             .membership_id;
         (subject_ref, membership.unwrap_or(me))
     } else {
-        let (subject_ref, _) = resolve_subject(engine, &mut tx, caller, input.subject_employee_id).await?;
+        let (subject_ref, _) =
+            resolve_subject(engine, &mut tx, caller, input.subject_employee_id).await?;
         (subject_ref, me)
     };
     let request_type = find_type(&mut tx, input.request_type_id)
@@ -899,7 +979,8 @@ pub async fn dry_run(
     let now = engine.now();
     let today = saudi_date(now);
     let eligible =
-        audience::subject_admitted(engine, &mut tx, &request_type.audience, subject_ref, today).await?;
+        audience::subject_admitted(engine, &mut tx, &request_type.audience, subject_ref, today)
+            .await?;
     let (limit_reached, next) = limit_state(&mut tx, &request_type, subject_ref, now).await?;
     let fields = if input.use_draft {
         let rows = versions(&mut tx, request_type.id).await?;
@@ -918,10 +999,11 @@ pub async fn dry_run(
             None => Vec::new(),
         }
     };
-    let (facts, answer_errors) = match form::validate_answers(&fields, input.answers.as_ref(), today) {
-        Ok(answers) => (answers.facts, Vec::new()),
-        Err(errors) => (Facts::new(), errors),
-    };
+    let (facts, answer_errors) =
+        match form::validate_answers(&fields, input.answers.as_ref(), today) {
+            Ok(answers) => (answers.facts, Vec::new()),
+            Err(errors) => (Facts::new(), errors),
+        };
     let chains = chains_of(&mut tx, request_type.id).await?;
     let candidates: Vec<_> = chains.iter().map(candidate).collect();
     let employee = engine.org.facts(&mut tx, subject_ref).await?;
@@ -934,7 +1016,8 @@ pub async fn dry_run(
             .subject(&mut tx, subject_ref)
             .await?
             .and_then(|subject| subject.membership_id);
-        let parties: Parties = engine::parties(engine, &mut tx, requester, subject_ref, subject_membership).await?;
+        let parties: Parties =
+            engine::parties(engine, &mut tx, requester, subject_ref, subject_membership).await?;
         for step in &chain.steps {
             let resolution = engine::resolve(engine, &mut tx, &parties, step).await?;
             let (member, role) = engine::split(&resolution.assignee);
@@ -948,11 +1031,16 @@ pub async fn dry_run(
                 assignee: None,
             });
         }
-        let members: Vec<Uuid> = steps.iter().filter_map(|s| s.assignee_membership_id).collect();
+        let members: Vec<Uuid> = steps
+            .iter()
+            .filter_map(|s| s.assignee_membership_id)
+            .collect();
         if !members.is_empty() {
             let names = engine.org.names(&mut tx, &members).await?;
             for step in &mut steps {
-                step.assignee = step.assignee_membership_id.and_then(|m| names.get(&m).cloned());
+                step.assignee = step
+                    .assignee_membership_id
+                    .and_then(|m| names.get(&m).cloned());
             }
         }
     }
@@ -992,15 +1080,36 @@ mod tests {
         let fits = |condition: Value, custom: bool| {
             condition_fits(&Condition::parse(&condition).unwrap(), &fields, custom)
         };
-        assert!(fits(json!({"field": "request.f2", "op": "gt", "value": 100_000}), true));
-        assert!(fits(json!({"field": "request.f1", "op": "in", "value": ["o1", "o2"]}), true));
-        assert!(!fits(json!({"field": "request.f1", "op": "eq", "value": "o9"}), true));
+        assert!(fits(
+            json!({"field": "request.f2", "op": "gt", "value": 100_000}),
+            true
+        ));
+        assert!(fits(
+            json!({"field": "request.f1", "op": "in", "value": ["o1", "o2"]}),
+            true
+        ));
+        assert!(!fits(
+            json!({"field": "request.f1", "op": "eq", "value": "o9"}),
+            true
+        ));
         assert!(!fits(json!({"field": "request.f3", "op": "is_set"}), true));
-        assert!(!fits(json!({"field": "request.f7", "op": "gt", "value": 1}), true));
+        assert!(!fits(
+            json!({"field": "request.f7", "op": "gt", "value": 1}),
+            true
+        ));
         // A module fact on a built-in type is not a form field.
-        assert!(fits(json!({"field": "request.days", "op": "gt", "value": 5}), false));
-        assert!(!fits(json!({"field": "request.days", "op": "gt", "value": 5}), true));
-        assert!(fits(json!({"field": "employee.org_unit_id", "op": "eq", "value": "x"}), true));
+        assert!(fits(
+            json!({"field": "request.days", "op": "gt", "value": 5}),
+            false
+        ));
+        assert!(!fits(
+            json!({"field": "request.days", "op": "gt", "value": 5}),
+            true
+        ));
+        assert!(fits(
+            json!({"field": "employee.org_unit_id", "op": "eq", "value": "x"}),
+            true
+        ));
         let nested = Condition::parse(&json!({"all": [{"field": "request.f1", "op": "is_set"},
             {"any": [{"field": "request.f2", "op": "gt", "value": 1}]}]}))
         .unwrap();

@@ -133,7 +133,9 @@ pub(crate) async fn after_approval(
         recipients.extend(members);
     }
     // The requester and the subject already have their own notice.
-    recipients.retain(|member| *member != request.requester && Some(*member) != request.subject_membership);
+    recipients.retain(|member| {
+        *member != request.requester && Some(*member) != request.subject_membership
+    });
     recipients.sort_unstable();
     recipients.dedup();
     if recipients.is_empty() {

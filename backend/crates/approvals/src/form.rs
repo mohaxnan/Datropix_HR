@@ -205,7 +205,11 @@ impl KeyBook {
                 }
                 book.keys.insert(key.to_owned());
                 for option in &field.options {
-                    if let Some(n) = option.code.as_deref().and_then(|code| number_after(code, 'o')) {
+                    if let Some(n) = option
+                        .code
+                        .as_deref()
+                        .and_then(|code| number_after(code, 'o'))
+                    {
                         let max = book.max_option.entry(key.to_owned()).or_default();
                         *max = (*max).max(n);
                     }
@@ -239,7 +243,9 @@ pub fn is_field_key(key: &str) -> bool {
 pub fn normalize_fields(input: &[FormField], book: &KeyBook) -> Result<Vec<FormField>, AppError> {
     let mut problems = Vec::new();
     if input.len() > MAX_FIELDS {
-        return Err(AppError::validation(vec![field_error("fields", "TOO_MANY")]));
+        return Err(AppError::validation(vec![field_error(
+            "fields", "TOO_MANY",
+        )]));
     }
     let mut next_field = book.max_field;
     let mut seen = HashSet::new();
@@ -339,7 +345,8 @@ pub fn normalize_fields(input: &[FormField], book: &KeyBook) -> Result<Vec<FormF
                         problems.push(field_error(at(name), "OUT_OF_RANGE"));
                     }
                 }
-                if let (Some(min), Some(max)) = (field.min_days_from_today, field.max_days_from_today)
+                if let (Some(min), Some(max)) =
+                    (field.min_days_from_today, field.max_days_from_today)
                     && min > max
                 {
                     problems.push(field_error(at("max_days_from_today"), "OUT_OF_RANGE"));
@@ -361,7 +368,9 @@ pub fn normalize_fields(input: &[FormField], book: &KeyBook) -> Result<Vec<FormF
                 } else {
                     let count = out.options.len();
                     let min = field.min_picks.unwrap_or(0);
-                    let max = field.max_picks.unwrap_or(u8::try_from(count).unwrap_or(u8::MAX));
+                    let max = field
+                        .max_picks
+                        .unwrap_or(u8::try_from(count).unwrap_or(u8::MAX));
                     if usize::from(max) > count || max == 0 {
                         problems.push(field_error(at("max_picks"), "OUT_OF_RANGE"));
                     }
@@ -415,7 +424,10 @@ fn options_of(
     problems: &mut Vec<FieldError>,
 ) -> Vec<FieldOption> {
     if !(MIN_OPTIONS..=MAX_OPTIONS).contains(&field.options.len()) {
-        problems.push(field_error(format!("fields[{i}].options"), "INVALID_LENGTH"));
+        problems.push(field_error(
+            format!("fields[{i}].options"),
+            "INVALID_LENGTH",
+        ));
     }
     let used = book.max_option.get(key).copied().unwrap_or(0);
     let mut next = used;
@@ -445,7 +457,10 @@ fn options_of(
                 label_ar: option.label_ar.trim().to_owned(),
                 label_en: option.label_en.trim().to_owned(),
             };
-            for (name, value) in [("label_ar", &option.label_ar), ("label_en", &option.label_en)] {
+            for (name, value) in [
+                ("label_ar", &option.label_ar),
+                ("label_en", &option.label_en),
+            ] {
                 if !is_plain_text(value, 1, MAX_LABEL) {
                     problems.push(field_error(at(name), "INVALID_VALUE"));
                 }
@@ -513,13 +528,15 @@ pub fn validate_answers(
     let mut out = Answers::default();
     for field in fields {
         let key = field.key();
-        let visible = field.show_if.as_ref().is_none_or(|rule| {
-            match out.values.get(&rule.field_key) {
-                Some(Value::String(code)) => rule.option_code.as_deref() == Some(code.as_str()),
-                Some(Value::Bool(yes)) => rule.yes == Some(*yes),
-                _ => false,
-            }
-        });
+        let visible =
+            field
+                .show_if
+                .as_ref()
+                .is_none_or(|rule| match out.values.get(&rule.field_key) {
+                    Some(Value::String(code)) => rule.option_code.as_deref() == Some(code.as_str()),
+                    Some(Value::Bool(yes)) => rule.yes == Some(*yes),
+                    _ => false,
+                });
         if !visible {
             continue;
         }
@@ -538,9 +555,10 @@ pub fn validate_answers(
         };
         match answer_of(field, value, today) {
             Ok((stored, fact)) => {
-                if let (FieldType::Employee, Some(id)) =
-                    (field.field_type, stored.as_str().and_then(|s| Uuid::parse_str(s).ok()))
-                {
+                if let (FieldType::Employee, Some(id)) = (
+                    field.field_type,
+                    stored.as_str().and_then(|s| Uuid::parse_str(s).ok()),
+                ) {
                     out.employees.push((
                         key.to_owned(),
                         id,
@@ -568,9 +586,8 @@ fn answer_of(
     value: &Value,
     today: NaiveDate,
 ) -> Result<(Value, Option<Value>), &'static str> {
-    let in_range = |n: i64| {
-        field.min.is_none_or(|min| n >= min) && field.max.is_none_or(|max| n <= max)
-    };
+    let in_range =
+        |n: i64| field.min.is_none_or(|min| n >= min) && field.max.is_none_or(|max| n <= max);
     match field.field_type {
         FieldType::ShortText | FieldType::LongText => {
             let text = value.as_str().ok_or("INVALID_VALUE")?.trim();
@@ -633,7 +650,10 @@ fn answer_of(
             if !field.has_option(code) {
                 return Err("INVALID_VALUE");
             }
-            Ok((Value::String(code.to_owned()), Some(Value::String(code.to_owned()))))
+            Ok((
+                Value::String(code.to_owned()),
+                Some(Value::String(code.to_owned())),
+            ))
         }
         FieldType::MultiChoice => {
             let items = value.as_array().ok_or("INVALID_VALUE")?;
@@ -761,7 +781,9 @@ mod tests {
             label_ar: "إقامة".into(),
             label_en: "Lodging".into(),
         });
-        next.push(field(json!({"field_type": "YES_NO", "label_ar": "عاجل", "label_en": "Urgent"})));
+        next.push(field(
+            json!({"field_type": "YES_NO", "label_ar": "عاجل", "label_en": "Urgent"}),
+        ));
         let second = normalize_fields(&next, &book).unwrap();
         assert_eq!(second[3].key(), "f5");
         assert_eq!(second[0].options[2].code.as_deref(), Some("o3"));
@@ -769,7 +791,8 @@ mod tests {
         let mut forged = second.clone();
         forged[1].key = Some("f9".into());
         forged[0].options[0].code = Some("o7".into());
-        let error = normalize_fields(&forged, &KeyBook::from_versions([second.as_slice()])).unwrap_err();
+        let error =
+            normalize_fields(&forged, &KeyBook::from_versions([second.as_slice()])).unwrap_err();
         let fields: Vec<String> = error.details.into_iter().map(|d| d.field).collect();
         assert!(fields.contains(&"fields[1].key".to_owned()));
         assert!(fields.contains(&"fields[0].options[0].code".to_owned()));
@@ -781,14 +804,23 @@ mod tests {
             .map(|_| field(json!({"field_type": "YES_NO", "label_ar": "س", "label_en": "Q"})))
             .collect();
         assert_eq!(
-            normalize_fields(&many, &KeyBook::default()).unwrap_err().details[0].code,
+            normalize_fields(&many, &KeyBook::default())
+                .unwrap_err()
+                .details[0]
+                .code,
             "TOO_MANY"
         );
         let bad = [
-            field(json!({"field_type": "SINGLE_CHOICE", "label_ar": "س", "label_en": "Q",
-                "options": [{"label_ar": "أ", "label_en": "A"}]})),
-            field(json!({"field_type": "SHORT_TEXT", "label_ar": "", "label_en": "Q", "max_length": 500})),
-            field(json!({"field_type": "NUMBER", "label_ar": "س", "label_en": "Q", "decimals": 3, "min": 5, "max": 1})),
+            field(
+                json!({"field_type": "SINGLE_CHOICE", "label_ar": "س", "label_en": "Q",
+                "options": [{"label_ar": "أ", "label_en": "A"}]}),
+            ),
+            field(
+                json!({"field_type": "SHORT_TEXT", "label_ar": "", "label_en": "Q", "max_length": 500}),
+            ),
+            field(
+                json!({"field_type": "NUMBER", "label_ar": "س", "label_en": "Q", "decimals": 3, "min": 5, "max": 1}),
+            ),
         ];
         let fields: Vec<String> = normalize_fields(&bad, &KeyBook::default())
             .unwrap_err()
@@ -818,7 +850,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ok.values["f4"], json!("taxi"));
-        assert_eq!(ok.facts, *json!({"f1": "o1", "f2": 125_000, "f3": -3}).as_object().unwrap());
+        assert_eq!(
+            ok.facts,
+            *json!({"f1": "o1", "f2": 125_000, "f3": -3})
+                .as_object()
+                .unwrap()
+        );
         // Free text never becomes a fact.
         assert!(!ok.facts.contains_key("f4"));
 
@@ -830,7 +867,9 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            codes(json!({"f1": "o9", "f3": "2026-12-14", "f4": "x".repeat(21), "f99": 1, "note": "x"})),
+            codes(
+                json!({"f1": "o9", "f3": "2026-12-14", "f4": "x".repeat(21), "f99": 1, "note": "x"})
+            ),
             [
                 ("answers.f99".to_owned(), "UNKNOWN_FIELD".to_owned()),
                 ("answers".to_owned(), "UNKNOWN_FIELD".to_owned()),
@@ -888,8 +927,10 @@ mod tests {
         assert_eq!(too_long[0].code, "OUT_OF_RANGE");
         // A show-if on a later or unknown field is refused at save.
         let error = normalize_fields(
-            &[field(json!({"field_type": "YES_NO", "label_ar": "س", "label_en": "Q",
-                "show_if": {"field_key": "f1", "yes": true}}))],
+            &[field(
+                json!({"field_type": "YES_NO", "label_ar": "س", "label_en": "Q",
+                "show_if": {"field_key": "f1", "yes": true}}),
+            )],
             &KeyBook::default(),
         )
         .unwrap_err();
@@ -905,8 +946,14 @@ mod tests {
         assert_eq!(
             changes,
             [
-                FormChange { kind: FormChangeKind::Changed, field_key: "f2".into() },
-                FormChange { kind: FormChangeKind::Removed, field_key: "f1".into() },
+                FormChange {
+                    kind: FormChangeKind::Changed,
+                    field_key: "f2".into()
+                },
+                FormChange {
+                    kind: FormChangeKind::Removed,
+                    field_key: "f1".into()
+                },
             ]
         );
     }

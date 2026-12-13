@@ -121,14 +121,16 @@ impl Audience {
                 .hire_date
                 .is_some_and(|hired| full_months(hired, today) >= i64::from(months))
         });
-        let role = self.role_codes.is_empty() || roles.iter().any(|code| self.role_codes.contains(code));
+        let role =
+            self.role_codes.is_empty() || roles.iter().any(|code| self.role_codes.contains(code));
         entity && unit && service && role
     }
 }
 
 /// Full months from `from` to `to` (0 when `to` is earlier).
 pub fn full_months(from: NaiveDate, to: NaiveDate) -> i64 {
-    let months = i64::from(to.year() - from.year()) * 12 + i64::from(to.month()) - i64::from(from.month())
+    let months = i64::from(to.year() - from.year()) * 12 + i64::from(to.month())
+        - i64::from(from.month())
         - i64::from(to.day() < from.day());
     months.max(0)
 }
@@ -169,7 +171,10 @@ pub(crate) async fn subject_admitted(
     if audience.is_everyone() {
         return Ok(true);
     }
-    let candidates = engine.org.audience_candidates(tx, Some(subject_ref)).await?;
+    let candidates = engine
+        .org
+        .audience_candidates(tx, Some(subject_ref))
+        .await?;
     let candidate = candidates.iter().find(|c| c.subject_ref == subject_ref);
     let roles = match candidate.and_then(|c| c.membership_id) {
         Some(membership) => roles_of(tx, &[membership])
@@ -240,7 +245,9 @@ mod tests {
             min_service_months: Some(6),
             ..Audience::default()
         };
-        let admits = |audience: &Audience, c: &AudienceCandidate| audience.admits(c.subject_ref, Some(c), &[], today);
+        let admits = |audience: &Audience, c: &AudienceCandidate| {
+            audience.admits(c.subject_ref, Some(c), &[], today)
+        };
         assert!(admits(&audience, &senior));
         assert!(!admits(&audience, &junior));
         assert!(!admits(&audience, &elsewhere));
@@ -256,8 +263,18 @@ mod tests {
             role_codes: vec!["manager".into()],
             ..Audience::default()
         };
-        assert!(managers.admits(junior.subject_ref, Some(&junior), &["manager".into()], today));
-        assert!(!managers.admits(junior.subject_ref, Some(&junior), &["employee".into()], today));
+        assert!(managers.admits(
+            junior.subject_ref,
+            Some(&junior),
+            &["manager".into()],
+            today
+        ));
+        assert!(!managers.admits(
+            junior.subject_ref,
+            Some(&junior),
+            &["employee".into()],
+            today
+        ));
     }
 
     #[test]

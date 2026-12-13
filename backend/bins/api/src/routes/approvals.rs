@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use access::Caller;
 use approvals::Approvals;
+use approvals::audience::Audience;
+use approvals::config::AfterApproval;
 use approvals::config::{
     Chain, ChainInput, ChainPage, RequestType, RequestTypeInput, RequestTypePage, RequestTypeUpdate,
 };
 use approvals::delegations::{Delegation, DelegationInput, DelegationPage};
-use approvals::audience::Audience;
-use approvals::config::AfterApproval;
 use approvals::designer::{
     AudiencePreview, AvailableTypePage, DryRun, DryRunInput, PublishCheck, PublishInput,
     RequestForm, RequestFormInput,

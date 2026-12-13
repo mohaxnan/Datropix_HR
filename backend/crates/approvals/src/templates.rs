@@ -62,11 +62,18 @@ pub(crate) fn starter(template: RequestTemplate) -> Source {
                 long_text("التفاصيل", "Details", false),
             ],
             vec![
-                chain("Manager, then finance", 0, None, vec![manager(), role("hr_officer")]),
+                chain(
+                    "Manager, then finance",
+                    0,
+                    None,
+                    vec![manager(), role("hr_officer")],
+                ),
                 chain(
                     "Above 1,000.00 SAR",
                     100,
-                    Some(json!({"field": "request.f2", "op": "gt", "value": EXPENSE_HR_THRESHOLD_HALALAS})),
+                    Some(
+                        json!({"field": "request.f2", "op": "gt", "value": EXPENSE_HR_THRESHOLD_HALALAS}),
+                    ),
                     vec![manager(), role("hr_officer"), role("hr_admin")],
                 ),
             ],
@@ -105,7 +112,12 @@ pub(crate) fn starter(template: RequestTemplate) -> Source {
                     ..base(FieldType::ShortText, "اسم البرنامج", "Program name", true)
                 },
                 base(FieldType::DateRange, "الفترة", "Period", true),
-                base(FieldType::Amount, "التكلفة التقديرية", "Estimated cost", false),
+                base(
+                    FieldType::Amount,
+                    "التكلفة التقديرية",
+                    "Estimated cost",
+                    false,
+                ),
                 long_text("مبرر الطلب", "Justification", true),
             ],
             vec![chain(
@@ -170,7 +182,12 @@ fn choice(label_ar: &str, label_en: &str, required: bool, options: &[(&str, &str
     }
 }
 
-fn chain(name: &str, priority: i32, condition: Option<serde_json::Value>, steps: Vec<StepSpec>) -> ChainInput {
+fn chain(
+    name: &str,
+    priority: i32,
+    condition: Option<serde_json::Value>,
+    steps: Vec<StepSpec>,
+) -> ChainInput {
     ChainInput {
         name: name.to_owned(),
         priority,

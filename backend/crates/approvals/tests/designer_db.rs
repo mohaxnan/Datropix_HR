@@ -46,11 +46,19 @@ struct FakeOrg {
 }
 
 impl OrgDirectory for FakeOrg {
-    fn subject_of_membership<'a>(&'a self, _tx: &'a mut TenantTx, id: Uuid) -> OrgFuture<'a, Option<Uuid>> {
+    fn subject_of_membership<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        id: Uuid,
+    ) -> OrgFuture<'a, Option<Uuid>> {
         Box::pin(async move { Ok(Some(id)) })
     }
 
-    fn subject<'a>(&'a self, _tx: &'a mut TenantTx, subject_ref: Uuid) -> OrgFuture<'a, Option<Subject>> {
+    fn subject<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        subject_ref: Uuid,
+    ) -> OrgFuture<'a, Option<Subject>> {
         let managers = self.managers.get(&subject_ref).cloned().unwrap_or_default();
         Box::pin(async move {
             Ok(Some(Subject {
@@ -62,7 +70,11 @@ impl OrgDirectory for FakeOrg {
         })
     }
 
-    fn department_head<'a>(&'a self, _tx: &'a mut TenantTx, _subject_ref: Uuid) -> OrgFuture<'a, Option<Uuid>> {
+    fn department_head<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _subject_ref: Uuid,
+    ) -> OrgFuture<'a, Option<Uuid>> {
         Box::pin(async { Ok(None) })
     }
 
@@ -111,12 +123,16 @@ impl World {
         let employee = make(DefaultRole::Employee).await;
         let other = make(DefaultRole::Employee).await;
         let mut org = FakeOrg::default();
-        org.managers.insert(employee.membership_id, vec![manager.membership_id]);
-        org.managers.insert(other.membership_id, vec![manager.membership_id]);
+        org.managers
+            .insert(employee.membership_id, vec![manager.membership_id]);
+        org.managers
+            .insert(other.membership_id, vec![manager.membership_id]);
         World {
             db,
             tenant,
-            clock: Arc::new(FakeClock::new(Utc.with_ymd_and_hms(2026, 12, 13, 6, 0, 0).unwrap())),
+            clock: Arc::new(FakeClock::new(
+                Utc.with_ymd_and_hms(2026, 12, 13, 6, 0, 0).unwrap(),
+            )),
             owner,
             hr,
             manager,
@@ -127,7 +143,11 @@ impl World {
     }
 
     fn engine(&self) -> Approvals {
-        Approvals::new(self.db.app_user().clone(), Arc::new(self.org.clone()), self.clock.clone())
+        Approvals::new(
+            self.db.app_user().clone(),
+            Arc::new(self.org.clone()),
+            self.clock.clone(),
+        )
     }
 
     fn caller(&self, principal: Principal) -> Caller<'static> {
@@ -157,9 +177,14 @@ impl World {
 
     async fn put_form(&self, id: Uuid, fields: Value) -> Result<Vec<FormField>, AppError> {
         let fields: Vec<FormField> = serde_json::from_value(fields).unwrap();
-        approvals::designer::put_form(&self.engine(), &self.caller(self.hr), id, &RequestFormInput { fields })
-            .await
-            .map(|form| form.fields)
+        approvals::designer::put_form(
+            &self.engine(),
+            &self.caller(self.hr),
+            id,
+            &RequestFormInput { fields },
+        )
+        .await
+        .map(|form| form.fields)
     }
 
     async fn publish(&self, id: Uuid) -> RequestType {
@@ -180,7 +205,13 @@ impl World {
         .unwrap()
     }
 
-    async fn submit(&self, by: Principal, code: &str, subject: Option<Uuid>, answers: Value) -> Result<ApprovalRequest, AppError> {
+    async fn submit(
+        &self,
+        by: Principal,
+        code: &str,
+        subject: Option<Uuid>,
+        answers: Value,
+    ) -> Result<ApprovalRequest, AppError> {
         approvals::requests::submit(
             &self.engine(),
             &self.caller(by),
@@ -196,7 +227,13 @@ impl World {
         .await
     }
 
-    async fn chain(&self, type_id: Uuid, priority: i32, condition: Option<Value>, steps: Vec<StepSpec>) -> Uuid {
+    async fn chain(
+        &self,
+        type_id: Uuid,
+        priority: i32,
+        condition: Option<Value>,
+        steps: Vec<StepSpec>,
+    ) -> Uuid {
         approvals::config::create_chain(
             &self.engine(),
             &self.caller(self.hr),
@@ -249,7 +286,11 @@ fn role_step(code: &str, sla_days: u16, on_timeout: OnTimeout) -> StepSpec {
 }
 
 fn codes(error: &AppError) -> Vec<(String, String)> {
-    error.details.iter().map(|d| (d.field.clone(), d.code.clone())).collect()
+    error
+        .details
+        .iter()
+        .map(|d| (d.field.clone(), d.code.clone()))
+        .collect()
 }
 
 /// §10.1 + §10.3: the expense template routes by the amount; a republished form gives new requests
@@ -257,7 +298,9 @@ fn codes(error: &AppError) -> Vec<(String, String)> {
 #[tokio::test]
 async fn expense_template_routes_by_amount_and_old_requests_keep_their_version() {
     let w = World::new().await;
-    let expense = w.designer_type("Expense claim", Some(RequestTemplate::ExpenseClaim)).await;
+    let expense = w
+        .designer_type("Expense claim", Some(RequestTemplate::ExpenseClaim))
+        .await;
     assert_eq!(expense.lifecycle, TypeLifecycle::Draft);
     assert!(expense.code.starts_with("c_") && expense.code.len() == 10);
     let published = w.publish(expense.id).await;
@@ -265,23 +308,46 @@ async fn expense_template_routes_by_amount_and_old_requests_keep_their_version()
     assert_eq!(published.fields_count, 4);
 
     let answers = |amount: i64| json!({"f1": "o1", "f2": amount, "f3": "2026-12-13", "f4": SECRET});
-    let big = w.submit(w.employee, &expense.code, None, answers(125_000)).await.unwrap();
-    let small = w.submit(w.other, &expense.code, None, answers(50_000)).await.unwrap();
+    let big = w
+        .submit(w.employee, &expense.code, None, answers(125_000))
+        .await
+        .unwrap();
+    let small = w
+        .submit(w.other, &expense.code, None, answers(50_000))
+        .await
+        .unwrap();
     let world = &w;
     let steps = |id| async move {
-        approvals::requests::get(&world.engine(), &world.caller(world.hr), id).await.unwrap()
+        approvals::requests::get(&world.engine(), &world.caller(world.hr), id)
+            .await
+            .unwrap()
     };
     let big_detail = steps(big.id).await;
-    assert_eq!(big_detail.steps.len(), 3, "above 1,000.00: manager → finance → HR");
-    assert_eq!(steps(small.id).await.steps.len(), 2, "up to 1,000.00: manager → finance");
+    assert_eq!(
+        big_detail.steps.len(),
+        3,
+        "above 1,000.00: manager → finance → HR"
+    );
+    assert_eq!(
+        steps(small.id).await.steps.len(),
+        2,
+        "up to 1,000.00: manager → finance"
+    );
     assert_eq!(big.form_version, Some(1));
     // Condition facts are scalars only: the free text never becomes a fact.
     assert_eq!(big.facts, json!({"f1": "o1", "f2": 125_000, "f3": 0}));
 
     // Version 2: a new field. The old request keeps version 1 and its 4 fields and 3 steps.
     let mut fields = big_detail.form_fields.clone();
-    fields.push(serde_json::from_value(json!({"field_type": "YES_NO", "label_ar": "عاجل", "label_en": "Urgent"})).unwrap());
-    w.put_form(expense.id, serde_json::to_value(&fields).unwrap()).await.unwrap();
+    fields.push(
+        serde_json::from_value(
+            json!({"field_type": "YES_NO", "label_ar": "عاجل", "label_en": "Urgent"}),
+        )
+        .unwrap(),
+    );
+    w.put_form(expense.id, serde_json::to_value(&fields).unwrap())
+        .await
+        .unwrap();
     assert!(
         approvals::designer::get_form(&w.engine(), &w.caller(w.hr), expense.id, Some("draft"))
             .await
@@ -291,7 +357,12 @@ async fn expense_template_routes_by_amount_and_old_requests_keep_their_version()
     );
     assert_eq!(w.publish(expense.id).await.published_form_version, Some(2));
     let newer = w
-        .submit(w.employee, &expense.code, None, json!({"f1": "o2", "f2": 100, "f3": "2026-12-12", "f5": true}))
+        .submit(
+            w.employee,
+            &expense.code,
+            None,
+            json!({"f1": "o2", "f2": 100, "f3": "2026-12-12", "f5": true}),
+        )
         .await
         .unwrap();
     assert_eq!(newer.form_version, Some(2));
@@ -302,10 +373,12 @@ async fn expense_template_routes_by_amount_and_old_requests_keep_their_version()
     assert_eq!(old.answers.unwrap()["f4"], json!(SECRET));
     // A published version is immutable in the database.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let changed = sqlx::query("UPDATE approval_form_versions SET fields = '[]' WHERE tenant_id = $1 AND version = 1")
-        .bind(w.tenant.tenant_id.as_uuid())
-        .execute(&mut *tx)
-        .await;
+    let changed = sqlx::query(
+        "UPDATE approval_form_versions SET fields = '[]' WHERE tenant_id = $1 AND version = 1",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await;
     assert!(changed.is_err(), "published form versions never change");
 }
 
@@ -313,11 +386,26 @@ async fn expense_template_routes_by_amount_and_old_requests_keep_their_version()
 #[tokio::test]
 async fn a_draft_type_is_invisible_and_cannot_be_submitted() {
     let w = World::new().await;
-    let draft = w.designer_type("Draft only", Some(RequestTemplate::GeneralHr)).await;
-    let available = approvals::designer::available(&w.engine(), &w.caller(w.employee), None).await.unwrap();
+    let draft = w
+        .designer_type("Draft only", Some(RequestTemplate::GeneralHr))
+        .await;
+    let available = approvals::designer::available(&w.engine(), &w.caller(w.employee), None)
+        .await
+        .unwrap();
     assert!(available.items.iter().all(|t| t.id != draft.id));
-    let error = w.submit(w.employee, &draft.code, None, json!({"f1": "o1", "f2": "x"})).await.unwrap_err();
-    assert_eq!(codes(&error), [("request_type_code".to_owned(), "NOT_FOUND".to_owned())]);
+    let error = w
+        .submit(
+            w.employee,
+            &draft.code,
+            None,
+            json!({"f1": "o1", "f2": "x"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        codes(&error),
+        [("request_type_code".to_owned(), "NOT_FOUND".to_owned())]
+    );
     let error = approvals::designer::dry_run(
         &w.engine(),
         &w.caller(w.employee),
@@ -347,7 +435,10 @@ async fn a_draft_type_is_invisible_and_cannot_be_submitted() {
     assert!(tested.eligible);
     assert_eq!(tested.answer_errors, []);
     assert_eq!(tested.steps.len(), 1);
-    assert_eq!(tested.steps[0].assignee_role_code.as_deref(), Some("hr_admin"));
+    assert_eq!(
+        tested.steps[0].assignee_role_code.as_deref(),
+        Some("hr_admin")
+    );
 }
 
 /// §10.4: "unit Jeddah + at least 6 months of service" with one exclusion — the picker, submit and
@@ -366,23 +457,38 @@ async fn audience_is_enforced_on_submit_on_behalf_and_in_the_picker() {
     let long_ago = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
     w.org.candidates = Some(vec![
         candidate(&w.employee, vec![jeddah], long_ago),
-        candidate(&w.other, vec![jeddah], NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()),
+        candidate(
+            &w.other,
+            vec![jeddah],
+            NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(),
+        ),
         candidate(&w.manager, vec![jeddah], long_ago),
         candidate(&w.hr, vec![Uuid::now_v7()], long_ago),
     ]);
-    let kind = w.designer_type("Jeddah request", Some(RequestTemplate::GeneralHr)).await;
+    let kind = w
+        .designer_type("Jeddah request", Some(RequestTemplate::GeneralHr))
+        .await;
     let audience = Audience {
         org_unit_ids: vec![jeddah],
         min_service_months: Some(6),
         exclude: vec![w.manager.membership_id],
         ..Audience::default()
     };
-    let preview = approvals::designer::preview_audience(&w.engine(), &w.caller(w.hr), kind.id, &audience).await.unwrap();
+    let preview =
+        approvals::designer::preview_audience(&w.engine(), &w.caller(w.hr), kind.id, &audience)
+            .await
+            .unwrap();
     assert_eq!(preview.count, 1);
     assert_eq!(preview.sample, [w.employee.membership_id]);
-    approvals::config::set_audience(&w.engine(), &w.caller(w.hr), &RequestMeta::default(), kind.id, &audience)
-        .await
-        .unwrap();
+    approvals::config::set_audience(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        kind.id,
+        &audience,
+    )
+    .await
+    .unwrap();
     w.publish(kind.id).await;
     let answers = json!({"f1": "o1", "f2": "synthetic"});
     for (who, eligible) in [(w.employee, true), (w.other, false), (w.manager, false)] {
@@ -399,15 +505,27 @@ async fn audience_is_enforced_on_submit_on_behalf_and_in_the_picker() {
         } else {
             let error = submitted.unwrap_err();
             assert_eq!(error.code, ErrorCode::Forbidden);
-            assert_eq!(codes(&error), [("request_type_code".to_owned(), "NOT_ELIGIBLE".to_owned())]);
+            assert_eq!(
+                codes(&error),
+                [("request_type_code".to_owned(), "NOT_ELIGIBLE".to_owned())]
+            );
         }
     }
     // On behalf: HR may submit for people in scope, but never past the audience.
-    let error = w.submit(w.hr, &kind.code, Some(w.other.membership_id), answers.clone()).await.unwrap_err();
-    assert_eq!(error.code, ErrorCode::Forbidden);
-    let for_other = approvals::designer::available(&w.engine(), &w.caller(w.hr), Some(w.other.membership_id))
+    let error = w
+        .submit(
+            w.hr,
+            &kind.code,
+            Some(w.other.membership_id),
+            answers.clone(),
+        )
         .await
-        .unwrap();
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let for_other =
+        approvals::designer::available(&w.engine(), &w.caller(w.hr), Some(w.other.membership_id))
+            .await
+            .unwrap();
     assert!(for_other.items.iter().all(|t| t.id != kind.id));
 }
 
@@ -415,7 +533,9 @@ async fn audience_is_enforced_on_submit_on_behalf_and_in_the_picker() {
 #[tokio::test]
 async fn a_submit_limit_refuses_with_the_next_allowed_date() {
     let w = World::new().await;
-    let kind = w.designer_type("Monthly request", Some(RequestTemplate::GeneralHr)).await;
+    let kind = w
+        .designer_type("Monthly request", Some(RequestTemplate::GeneralHr))
+        .await;
     approvals::config::update_type(
         &w.engine(),
         &w.caller(w.hr),
@@ -441,8 +561,14 @@ async fn a_submit_limit_refuses_with_the_next_allowed_date() {
     .unwrap();
     w.publish(kind.id).await;
     let answers = json!({"f1": "o2", "f2": "synthetic"});
-    let first = w.submit(w.employee, &kind.code, None, answers.clone()).await.unwrap();
-    let error = w.submit(w.employee, &kind.code, None, answers.clone()).await.unwrap_err();
+    let first = w
+        .submit(w.employee, &kind.code, None, answers.clone())
+        .await
+        .unwrap();
+    let error = w
+        .submit(w.employee, &kind.code, None, answers.clone())
+        .await
+        .unwrap_err();
     assert_eq!(error.code, ErrorCode::Conflict);
     assert_eq!(
         codes(&error),
@@ -451,12 +577,19 @@ async fn a_submit_limit_refuses_with_the_next_allowed_date() {
             ("next_allowed_on".to_owned(), "2027-01-12".to_owned())
         ]
     );
-    let listed = approvals::designer::available(&w.engine(), &w.caller(w.employee), None).await.unwrap();
+    let listed = approvals::designer::available(&w.engine(), &w.caller(w.employee), None)
+        .await
+        .unwrap();
     let item = listed.items.iter().find(|t| t.id == kind.id).unwrap();
     assert!(item.limit_reached);
-    assert_eq!(item.next_allowed_on.unwrap().as_naive().to_string(), "2027-01-12");
+    assert_eq!(
+        item.next_allowed_on.unwrap().as_naive().to_string(),
+        "2027-01-12"
+    );
     // Another employee is not limited; 30 days later the employee may submit again.
-    w.submit(w.other, &kind.code, None, answers.clone()).await.unwrap();
+    w.submit(w.other, &kind.code, None, answers.clone())
+        .await
+        .unwrap();
     // The type says the requester may not cancel: only cancel_any (HR admin) may.
     let refused = approvals::requests::cancel(
         &w.engine(),
@@ -469,7 +602,9 @@ async fn a_submit_limit_refuses_with_the_next_allowed_date() {
     .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Forbidden);
     w.clock.advance(TimeDelta::days(30));
-    w.submit(w.employee, &kind.code, None, answers).await.unwrap();
+    w.submit(w.employee, &kind.code, None, answers)
+        .await
+        .unwrap();
 }
 
 /// §10.6 + §10.8: answers are validated on the server; they are visible to the requester, the
@@ -478,17 +613,24 @@ async fn a_submit_limit_refuses_with_the_next_allowed_date() {
 #[tokio::test]
 async fn answers_are_validated_shown_only_to_the_right_people_and_never_leak() {
     let w = World::new().await;
-    let kind = w.designer_type("General", Some(RequestTemplate::GeneralHr)).await;
+    let kind = w
+        .designer_type("General", Some(RequestTemplate::GeneralHr))
+        .await;
     let id = kind.id;
     // The general template's path is HR admin; route it through the manager instead.
-    w.chain(id, 10, Some(json!({"field": "request.f1", "op": "eq", "value": "o3"})), vec![StepSpec {
-        actor: StepActor::DirectManager,
-        membership_id: None,
-        role_code: None,
-        manager_level: Some(1),
-        sla_days: 0,
-        on_timeout: OnTimeout::Escalate,
-    }])
+    w.chain(
+        id,
+        10,
+        Some(json!({"field": "request.f1", "op": "eq", "value": "o3"})),
+        vec![StepSpec {
+            actor: StepActor::DirectManager,
+            membership_id: None,
+            role_code: None,
+            manager_level: Some(1),
+            sla_days: 0,
+            on_timeout: OnTimeout::Escalate,
+        }],
+    )
     .await;
     approvals::config::set_after_approval(
         &w.engine(),
@@ -503,7 +645,10 @@ async fn answers_are_validated_shown_only_to_the_right_people_and_never_leak() {
     .await
     .unwrap();
     w.publish(id).await;
-    let error = w.submit(w.employee, &kind.code, None, json!({"f1": "o9", "f9": 1})).await.unwrap_err();
+    let error = w
+        .submit(w.employee, &kind.code, None, json!({"f1": "o9", "f9": 1}))
+        .await
+        .unwrap_err();
     assert_eq!(error.code, ErrorCode::ValidationFailed);
     assert_eq!(
         codes(&error),
@@ -528,18 +673,44 @@ async fn answers_are_validated_shown_only_to_the_right_people_and_never_leak() {
     )
     .await
     .unwrap_err();
-    assert_eq!(codes(&error), [("facts".to_owned(), "NOT_ALLOWED".to_owned())]);
+    assert_eq!(
+        codes(&error),
+        [("facts".to_owned(), "NOT_ALLOWED".to_owned())]
+    );
 
-    let request = w.submit(w.employee, &kind.code, None, json!({"f1": "o3", "f2": SECRET})).await.unwrap();
-    assert_eq!(request.assignee_membership_id, Some(w.manager.membership_id));
+    let request = w
+        .submit(
+            w.employee,
+            &kind.code,
+            None,
+            json!({"f1": "o3", "f2": SECRET}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        request.assignee_membership_id,
+        Some(w.manager.membership_id)
+    );
     let (world, request_id) = (&w, request.id);
     let detail = |who: Principal| async move {
         approvals::requests::get(&world.engine(), &world.caller(who), request_id).await
     };
-    assert_eq!(detail(w.employee).await.unwrap().answers.unwrap()["f2"], json!(SECRET));
-    assert_eq!(detail(w.manager).await.unwrap().answers.unwrap()["f2"], json!(SECRET));
-    assert_eq!(detail(w.hr).await.unwrap().answers.unwrap()["f2"], json!(SECRET));
-    assert_eq!(detail(w.other).await.unwrap_err().code, ErrorCode::Forbidden);
+    assert_eq!(
+        detail(w.employee).await.unwrap().answers.unwrap()["f2"],
+        json!(SECRET)
+    );
+    assert_eq!(
+        detail(w.manager).await.unwrap().answers.unwrap()["f2"],
+        json!(SECRET)
+    );
+    assert_eq!(
+        detail(w.hr).await.unwrap().answers.unwrap()["f2"],
+        json!(SECRET)
+    );
+    assert_eq!(
+        detail(w.other).await.unwrap_err().code,
+        ErrorCode::Forbidden
+    );
     // The manager approves: notices go out (requester, hr_admin role) without the answers.
     approvals::requests::decide(
         &w.engine(),
@@ -554,40 +725,82 @@ async fn answers_are_validated_shown_only_to_the_right_people_and_never_leak() {
     )
     .await
     .unwrap();
-    assert_eq!(detail(w.employee).await.unwrap().request.status, RequestStatus::Approved);
+    assert_eq!(
+        detail(w.employee).await.unwrap().request.status,
+        RequestStatus::Approved
+    );
 
     // On behalf: HR submits for the employee; the employee (subject, not requester) sees no answers.
     let behalf = w
-        .submit(w.hr, &kind.code, Some(w.employee.membership_id), json!({"f1": "o1", "f2": SECRET}))
+        .submit(
+            w.hr,
+            &kind.code,
+            Some(w.employee.membership_id),
+            json!({"f1": "o1", "f2": SECRET}),
+        )
         .await
         .unwrap();
-    let seen = approvals::requests::get(&w.engine(), &w.caller(w.employee), behalf.id).await.unwrap();
+    let seen = approvals::requests::get(&w.engine(), &w.caller(w.employee), behalf.id)
+        .await
+        .unwrap();
     assert_eq!(seen.answers, None);
     assert_eq!(seen.form_fields.len(), 2);
 
-    for table in ["audit_events", "outbox_events", "jobs", "notifications", "approval_history"] {
-        assert_eq!(w.rows_containing(table, SECRET).await, 0, "answers leaked into {table}");
+    for table in [
+        "audit_events",
+        "outbox_events",
+        "jobs",
+        "notifications",
+        "approval_history",
+    ] {
+        assert_eq!(
+            w.rows_containing(table, SECRET).await,
+            0,
+            "answers leaked into {table}"
+        );
     }
-    assert!(w.rows_containing("notifications", &kind.code).await > 0, "the notices exist");
+    assert!(
+        w.rows_containing("notifications", &kind.code).await > 0,
+        "the notices exist"
+    );
 }
 
 /// §10.7: deleting a field a chain condition uses is blocked, naming the chain.
 #[tokio::test]
 async fn removing_a_field_used_in_a_condition_is_blocked() {
     let w = World::new().await;
-    let kind = w.designer_type("Expense", Some(RequestTemplate::ExpenseClaim)).await;
-    let form = approvals::designer::get_form(&w.engine(), &w.caller(w.hr), kind.id, None).await.unwrap();
+    let kind = w
+        .designer_type("Expense", Some(RequestTemplate::ExpenseClaim))
+        .await;
+    let form = approvals::designer::get_form(&w.engine(), &w.caller(w.hr), kind.id, None)
+        .await
+        .unwrap();
     let without_amount: Vec<&FormField> = form.fields.iter().filter(|f| f.key() != "f2").collect();
-    let error = w.put_form(kind.id, serde_json::to_value(&without_amount).unwrap()).await.unwrap_err();
+    let error = w
+        .put_form(kind.id, serde_json::to_value(&without_amount).unwrap())
+        .await
+        .unwrap_err();
     assert_eq!(error.code, ErrorCode::Conflict);
-    let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind.id).await.unwrap();
+    let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind.id)
+        .await
+        .unwrap();
     let above = chains.items.iter().find(|c| c.condition.is_some()).unwrap();
-    assert_eq!(codes(&error), [(format!("chains[{}]", above.id), "FIELD_USED_IN_CONDITION".to_owned())]);
+    assert_eq!(
+        codes(&error),
+        [(
+            format!("chains[{}]", above.id),
+            "FIELD_USED_IN_CONDITION".to_owned()
+        )]
+    );
     // Removing an unused field works and is reported as a removal at publish.
     let without_details: Vec<&FormField> = form.fields.iter().filter(|f| f.key() != "f4").collect();
-    w.put_form(kind.id, serde_json::to_value(&without_details).unwrap()).await.unwrap();
+    w.put_form(kind.id, serde_json::to_value(&without_details).unwrap())
+        .await
+        .unwrap();
     // The type is still a draft: the change list is against nothing published (all ADDED).
-    let check = approvals::designer::publish_check(&w.engine(), &w.caller(w.hr), kind.id).await.unwrap();
+    let check = approvals::designer::publish_check(&w.engine(), &w.caller(w.hr), kind.id)
+        .await
+        .unwrap();
     assert_eq!(check.changes.len(), 3);
 }
 
@@ -610,7 +823,13 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
     .await
     .unwrap();
     assert_eq!(leave.lifecycle, TypeLifecycle::Published);
-    w.chain(leave.id, 0, None, vec![role_step("owner", 0, OnTimeout::Escalate)]).await;
+    w.chain(
+        leave.id,
+        0,
+        None,
+        vec![role_step("owner", 0, OnTimeout::Escalate)],
+    )
+    .await;
     // Before any form: exactly the old behaviour (facts in, no form version).
     let module_submit = SubmitInput {
         request_type_code: "leave.synthetic".into(),
@@ -618,9 +837,14 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
         entity_ref: Some(Uuid::now_v7()),
         facts: Some(json!({"days": 3})),
     };
-    let before = approvals::requests::submit(&w.engine(), &w.caller(w.employee), &RequestMeta::default(), &module_submit)
-        .await
-        .unwrap();
+    let before = approvals::requests::submit(
+        &w.engine(),
+        &w.caller(w.employee),
+        &RequestMeta::default(),
+        &module_submit,
+    )
+    .await
+    .unwrap();
     assert_eq!(before.form_version, None);
     w.put_form(leave.id, json!([{"field_type": "SHORT_TEXT", "label_ar": "رقم الرحلة", "label_en": "Trip number", "max_length": 20}]))
         .await
@@ -628,9 +852,14 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
     let published = w.publish(leave.id).await;
     assert_eq!(published.published_form_version, Some(1));
     // The module (no answers) still submits exactly as before.
-    let after = approvals::requests::submit(&w.engine(), &w.caller(w.other), &RequestMeta::default(), &module_submit)
-        .await
-        .unwrap();
+    let after = approvals::requests::submit(
+        &w.engine(),
+        &w.caller(w.other),
+        &RequestMeta::default(),
+        &module_submit,
+    )
+    .await
+    .unwrap();
     assert_eq!(after.form_version, None);
     assert_eq!(after.facts, json!({"days": 3}));
     // With answers: validated, stored with the version; module facts stay.
@@ -658,10 +887,17 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
 async fn a_timeout_never_approves_a_custom_request_unless_the_step_says_so() {
     let w = World::new().await;
     let mut ids = Vec::new();
-    for (name, on_timeout) in [("Skip type", OnTimeout::AutoSkip), ("Approve type", OnTimeout::AutoApprove)] {
-        let kind = w.designer_type(name, Some(RequestTemplate::GeneralHr)).await;
+    for (name, on_timeout) in [
+        ("Skip type", OnTimeout::AutoSkip),
+        ("Approve type", OnTimeout::AutoApprove),
+    ] {
+        let kind = w
+            .designer_type(name, Some(RequestTemplate::GeneralHr))
+            .await;
         // Replace the fallback by one step with a 1-day timeout.
-        let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind.id).await.unwrap();
+        let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind.id)
+            .await
+            .unwrap();
         approvals::config::update_chain(
             &w.engine(),
             &w.caller(w.hr),
@@ -678,17 +914,27 @@ async fn a_timeout_never_approves_a_custom_request_unless_the_step_says_so() {
         .await
         .unwrap();
         w.publish(kind.id).await;
-        let request = w.submit(w.employee, &kind.code, None, json!({"f1": "o1", "f2": "x"})).await.unwrap();
+        let request = w
+            .submit(w.employee, &kind.code, None, json!({"f1": "o1", "f2": "x"}))
+            .await
+            .unwrap();
         ids.push((request.id, request.activation));
     }
     w.clock.advance(TimeDelta::days(2));
     let mut outcomes = Vec::new();
     for (id, activation) in &ids {
         let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
-        outcomes.push(approvals::timeout::handle(&w.engine(), &mut tx, *id, *activation).await.unwrap());
+        outcomes.push(
+            approvals::timeout::handle(&w.engine(), &mut tx, *id, *activation)
+                .await
+                .unwrap(),
+        );
         tx.commit().await.unwrap();
     }
-    assert_eq!(outcomes, [TimeoutOutcome::Escalated, TimeoutOutcome::Skipped]);
+    assert_eq!(
+        outcomes,
+        [TimeoutOutcome::Escalated, TimeoutOutcome::Skipped]
+    );
     let world = &w;
     let status = |id| async move {
         approvals::requests::get(&world.engine(), &world.caller(world.hr), id)
@@ -706,9 +952,14 @@ async fn a_timeout_never_approves_a_custom_request_unless_the_step_says_so() {
 #[tokio::test]
 async fn nobody_approves_his_own_custom_request() {
     let w = World::new().await;
-    let kind = w.designer_type("Own", Some(RequestTemplate::GeneralHr)).await;
+    let kind = w
+        .designer_type("Own", Some(RequestTemplate::GeneralHr))
+        .await;
     w.publish(kind.id).await;
-    let own = w.submit(w.hr, &kind.code, None, json!({"f1": "o1", "f2": "x"})).await.unwrap();
+    let own = w
+        .submit(w.hr, &kind.code, None, json!({"f1": "o1", "f2": "x"}))
+        .await
+        .unwrap();
     assert_eq!(own.assignee_role_code.as_deref(), Some("owner"));
     let error = approvals::requests::decide(
         &w.engine(),
@@ -770,9 +1021,18 @@ async fn publish_guards_and_draft_deletion() {
     )
     .await
     .unwrap_err();
-    assert_eq!(codes(&clash), [("name_en".to_owned(), "DUPLICATE".to_owned())]);
-    let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), blank.id).await.unwrap();
-    assert_eq!(chains.items.len(), 1, "a fallback chain comes with every designer type");
+    assert_eq!(
+        codes(&clash),
+        [("name_en".to_owned(), "DUPLICATE".to_owned())]
+    );
+    let chains = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), blank.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        chains.items.len(),
+        1,
+        "a fallback chain comes with every designer type"
+    );
     approvals::config::update_chain(
         &w.engine(),
         &w.caller(w.hr),
@@ -788,40 +1048,72 @@ async fn publish_guards_and_draft_deletion() {
     )
     .await
     .unwrap();
-    let check = approvals::designer::publish_check(&w.engine(), &w.caller(w.hr), blank.id).await.unwrap();
+    let check = approvals::designer::publish_check(&w.engine(), &w.caller(w.hr), blank.id)
+        .await
+        .unwrap();
     let errors: Vec<&str> = check.errors.iter().map(|e| e.code.as_str()).collect();
-    assert_eq!(errors, ["NO_FIELDS", "NO_FALLBACK", "CONDITION_FIELD_MISSING"]);
+    assert_eq!(
+        errors,
+        ["NO_FIELDS", "NO_FALLBACK", "CONDITION_FIELD_MISSING"]
+    );
     let refused = approvals::designer::publish(
         &w.engine(),
         &w.caller(w.hr),
         &RequestMeta::default(),
         blank.id,
-        &PublishInput { expected_draft_version: 1 },
+        &PublishInput {
+            expected_draft_version: 1,
+        },
     )
     .await
     .unwrap_err();
     assert_eq!(refused.code, ErrorCode::ValidationFailed);
     // The never-published draft is deleted with its chain.
-    approvals::config::delete_type(&w.engine(), &w.caller(w.hr), &RequestMeta::default(), blank.id).await.unwrap();
-    assert!(approvals::config::list_types(&w.engine(), &w.caller(w.hr)).await.unwrap().items.iter().all(|t| t.id != blank.id));
+    approvals::config::delete_type(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        blank.id,
+    )
+    .await
+    .unwrap();
+    assert!(
+        approvals::config::list_types(&w.engine(), &w.caller(w.hr))
+            .await
+            .unwrap()
+            .items
+            .iter()
+            .all(|t| t.id != blank.id)
+    );
 
-    let general = w.designer_type("General", Some(RequestTemplate::GeneralHr)).await;
+    let general = w
+        .designer_type("General", Some(RequestTemplate::GeneralHr))
+        .await;
     let stale = approvals::designer::publish(
         &w.engine(),
         &w.caller(w.hr),
         &RequestMeta::default(),
         general.id,
-        &PublishInput { expected_draft_version: 7 },
+        &PublishInput {
+            expected_draft_version: 7,
+        },
     )
     .await
     .unwrap_err();
     assert_eq!(stale.code, ErrorCode::Conflict);
     w.publish(general.id).await;
-    let error = approvals::config::delete_type(&w.engine(), &w.caller(w.hr), &RequestMeta::default(), general.id)
-        .await
-        .unwrap_err();
+    let error = approvals::config::delete_type(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        general.id,
+    )
+    .await
+    .unwrap_err();
     assert_eq!(error.code, ErrorCode::Conflict);
     // Configuration needs approvals.type.manage.
-    let denied = approvals::designer::publish_check(&w.engine(), &w.caller(w.employee), general.id).await.unwrap_err();
+    let denied = approvals::designer::publish_check(&w.engine(), &w.caller(w.employee), general.id)
+        .await
+        .unwrap_err();
     assert_eq!(denied.code, ErrorCode::Forbidden);
 }

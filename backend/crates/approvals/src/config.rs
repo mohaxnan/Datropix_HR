@@ -423,8 +423,16 @@ pub async fn create_type(
     if input.template.is_some() && input.copy_from_id.is_some() {
         problems.push(field_error("template", "NOT_ALLOWED"));
     }
-    let description_ar = description(input.description_ar.as_deref(), "description_ar", &mut problems);
-    let description_en = description(input.description_en.as_deref(), "description_en", &mut problems);
+    let description_ar = description(
+        input.description_ar.as_deref(),
+        "description_ar",
+        &mut problems,
+    );
+    let description_en = description(
+        input.description_en.as_deref(),
+        "description_en",
+        &mut problems,
+    );
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
@@ -472,8 +480,10 @@ pub async fn create_type(
         .or(source.as_ref().map(|source| source.category))
         .unwrap_or_default();
     let fallback_description = |pick: fn(&Source) -> Option<String>| source.as_ref().and_then(pick);
-    let description_ar = description_ar.or_else(|| fallback_description(|s| s.description_ar.clone()));
-    let description_en = description_en.or_else(|| fallback_description(|s| s.description_en.clone()));
+    let description_ar =
+        description_ar.or_else(|| fallback_description(|s| s.description_ar.clone()));
+    let description_en =
+        description_en.or_else(|| fallback_description(|s| s.description_en.clone()));
     let settings = source.as_ref().map(|source| &source.settings);
     let row = sqlx::query(concat!(
         "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module, enabled, submit_mode, \
@@ -519,8 +529,14 @@ pub async fn create_type(
         if !fields.is_empty() {
             let book = crate::form::KeyBook::from_versions([fields.as_slice()]);
             let fields = crate::form::normalize_fields(&fields, &book)?;
-            crate::designer::insert_draft(&mut tx, created.id, 1, &fields, caller.principal.membership_id)
-                .await?;
+            crate::designer::insert_draft(
+                &mut tx,
+                created.id,
+                1,
+                &fields,
+                caller.principal.membership_id,
+            )
+            .await?;
         }
         insert_chains_with_fallback(&mut tx, created.id, &chains).await?;
         created = find_type(&mut tx, created.id)
@@ -564,14 +580,19 @@ pub async fn update_type(
         .description_en
         .as_deref()
         .map(|text| description(Some(text), "description_en", &mut problems));
-    let prefix = input.reference_prefix.as_deref().map(str::trim).map(|prefix| {
-        let valid = prefix.is_empty()
-            || ((2..=6).contains(&prefix.len()) && prefix.bytes().all(|b| b.is_ascii_uppercase()));
-        if !valid {
-            problems.push(field_error("reference_prefix", "INVALID_VALUE"));
-        }
-        (!prefix.is_empty()).then(|| prefix.to_owned())
-    });
+    let prefix = input
+        .reference_prefix
+        .as_deref()
+        .map(str::trim)
+        .map(|prefix| {
+            let valid = prefix.is_empty()
+                || ((2..=6).contains(&prefix.len())
+                    && prefix.bytes().all(|b| b.is_ascii_uppercase()));
+            if !valid {
+                problems.push(field_error("reference_prefix", "INVALID_VALUE"));
+            }
+            (!prefix.is_empty()).then(|| prefix.to_owned())
+        });
     let submit_limit = match input.submit_limit {
         Some(limit) => match limit.normalized() {
             Ok(limit) => Some(limit),
@@ -693,7 +714,10 @@ pub async fn set_after_approval(
         }
         for (i, membership) in input.notify_membership_ids.iter().enumerate() {
             if !org::is_active_member(&mut tx, *membership).await? {
-                problems.push(field_error(format!("notify_membership_ids[{i}]"), "NOT_FOUND"));
+                problems.push(field_error(
+                    format!("notify_membership_ids[{i}]"),
+                    "NOT_FOUND",
+                ));
             }
         }
     }
@@ -745,7 +769,9 @@ pub async fn delete_type(
             .map_err(|error| {
                 let error = DbError::from(error);
                 if error.sqlstate().as_deref() == Some("23503") {
-                    return crate::conflict("This type is still referenced (e.g. by a delegation).");
+                    return crate::conflict(
+                        "This type is still referenced (e.g. by a delegation).",
+                    );
                 }
                 tracing::error!(
                     sqlstate = error.sqlstate().as_deref().unwrap_or("none"),
@@ -861,7 +887,10 @@ async fn insert_chains_with_fallback(
 ) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let mut all: Vec<ChainInput> = chains.to_vec();
-    if !all.iter().any(|chain| chain.active && chain.condition.is_none()) {
+    if !all
+        .iter()
+        .any(|chain| chain.active && chain.condition.is_none())
+    {
         let priority = (0..=10_000)
             .find(|p| !all.iter().any(|chain| chain.active && chain.priority == *p))
             .unwrap_or(0);
@@ -906,7 +935,11 @@ pub(crate) fn fallback_chain(priority: i32) -> ChainInput {
 }
 
 /// A trimmed description: empty → None; over 300 characters or with control characters → error.
-fn description(value: Option<&str>, field: &'static str, problems: &mut Vec<kernel::FieldError>) -> Option<String> {
+fn description(
+    value: Option<&str>,
+    field: &'static str,
+    problems: &mut Vec<kernel::FieldError>,
+) -> Option<String> {
     let value = value.map(str::trim).filter(|value| !value.is_empty())?;
     if value.chars().count() > 300 || value.chars().any(|c| c.is_control() && c != '\n') {
         problems.push(field_error(field, "INVALID_VALUE"));

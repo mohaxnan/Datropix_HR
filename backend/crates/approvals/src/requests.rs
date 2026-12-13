@@ -15,8 +15,8 @@ use uuid::Uuid;
 use crate::chain::StepSpec;
 use crate::condition::{Facts, validate_facts};
 use crate::config::{RequestType, candidate, chains_of, find_type_by_code};
-use crate::form::{EmployeeScope, FormField};
 use crate::engine::{self, Assignee, History, Parties, RequestRow, Resolution, request_columns};
+use crate::form::{EmployeeScope, FormField};
 use crate::{
     Approvals, REQUEST_CANCEL_ANY, REQUEST_READ, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF,
     conflict, cursor, field_error, query_failed, saudi_date,
@@ -401,7 +401,9 @@ async fn submit_core(
     let now = engine.now();
     let today = saudi_date(now);
     // Who may submit (T-0147): enforced here for self and on-behalf submits alike.
-    if !crate::audience::subject_admitted(engine, tx, &request_type.audience, subject_ref, today).await? {
+    if !crate::audience::subject_admitted(engine, tx, &request_type.audience, subject_ref, today)
+        .await?
+    {
         return Err(AppError {
             code: kernel::ErrorCode::Forbidden,
             message: "This request isn't available for this person.".to_owned(),
@@ -410,7 +412,8 @@ async fn submit_core(
     }
     if request_type.submit_limit.kind != crate::config::SubmitLimitKind::None {
         crate::designer::lock_limit(tx, request_type.id, subject_ref).await?;
-        let (reached, next) = crate::designer::limit_state(tx, &request_type, subject_ref, now).await?;
+        let (reached, next) =
+            crate::designer::limit_state(tx, &request_type, subject_ref, now).await?;
         if reached {
             let mut details = vec![field_error("request_type_code", "LIMIT_REACHED")];
             if let Some(next) = next {
@@ -485,7 +488,8 @@ async fn submittable_type(
     let request_type = find_type_by_code(tx, code)
         .await?
         .filter(|request_type| {
-            request_type.enabled && request_type.lifecycle == crate::config::TypeLifecycle::Published
+            request_type.enabled
+                && request_type.lifecycle == crate::config::TypeLifecycle::Published
         })
         .ok_or_else(|| AppError::validation(vec![field_error("request_type_code", "NOT_FOUND")]))?;
     let allowed = if on_behalf {
@@ -733,11 +737,19 @@ pub async fn resubmit(
         .filter(|request_type| request_type.enabled)
         .ok_or_else(|| AppError::validation(vec![field_error("request_type_code", "NOT_FOUND")]))?;
     // A form request's facts come from its answers (kept as submitted): no new facts (T-0147).
-    if request.form_version.is_some() && request_type.module.is_none() && given(input.facts.as_ref()) {
-        return Err(AppError::validation(vec![field_error("facts", "NOT_ALLOWED")]));
+    if request.form_version.is_some()
+        && request_type.module.is_none()
+        && given(input.facts.as_ref())
+    {
+        return Err(AppError::validation(vec![field_error(
+            "facts",
+            "NOT_ALLOWED",
+        )]));
     }
     let facts = match &input.facts {
-        Some(facts) if request.form_version.is_none() || given(Some(facts)) => facts_of(Some(facts))?,
+        Some(facts) if request.form_version.is_none() || given(Some(facts)) => {
+            facts_of(Some(facts))?
+        }
         _ => request.facts.clone(),
     };
     let (chain_id, chain_version, steps) =
@@ -850,7 +862,8 @@ pub async fn get(
     }
     let (answers, form_fields) = match request.form_version {
         Some(version) => {
-            let fields = crate::designer::fields_of(&mut tx, request.request_type_id, version).await?;
+            let fields =
+                crate::designer::fields_of(&mut tx, request.request_type_id, version).await?;
             let answers = if sees_answers {
                 answers_of(&mut tx, id).await?
             } else {
@@ -1250,7 +1263,9 @@ async fn subject_target(
 
 /// Present and not empty (`null` and `{}` count as absent).
 fn given(value: Option<&Value>) -> bool {
-    value.is_some_and(|value| !value.is_null() && value.as_object().is_none_or(|map| !map.is_empty()))
+    value.is_some_and(|value| {
+        !value.is_null() && value.as_object().is_none_or(|map| !map.is_empty())
+    })
 }
 
 /// The facts, the form version and the stored answers of a submit (T-0147). A type without a
@@ -1267,7 +1282,10 @@ async fn facts_and_answers(
 ) -> Result<(Facts, Option<i32>, Option<Value>), AppError> {
     let Some(version) = request_type.published_form_version else {
         if given(input.answers.as_ref()) {
-            return Err(AppError::validation(vec![field_error("answers", "NOT_ALLOWED")]));
+            return Err(AppError::validation(vec![field_error(
+                "answers",
+                "NOT_ALLOWED",
+            )]));
         }
         return Ok((facts_of(input.facts.as_ref())?, None, None));
     };
@@ -1276,7 +1294,10 @@ async fn facts_and_answers(
         return Ok((facts_of(input.facts.as_ref())?, None, None));
     }
     if custom && given(input.facts.as_ref()) {
-        return Err(AppError::validation(vec![field_error("facts", "NOT_ALLOWED")]));
+        return Err(AppError::validation(vec![field_error(
+            "facts",
+            "NOT_ALLOWED",
+        )]));
     }
     let fields = crate::designer::fields_of(tx, request_type.id, version).await?;
     let answers = crate::form::validate_answers(&fields, input.answers.as_ref(), today)

@@ -99,7 +99,8 @@ pub async fn handle(
     .await?;
     // A timeout never approves a company-defined request unless the step says AUTO_APPROVE (T-0147):
     // AUTO_SKIP on its last step escalates instead.
-    let last = usize::try_from(request.current_step.unwrap_or(0)).is_ok_and(|step| step >= request.steps.len());
+    let last = usize::try_from(request.current_step.unwrap_or(0))
+        .is_ok_and(|step| step >= request.steps.len());
     let on_timeout = match spec.on_timeout {
         OnTimeout::AutoSkip if last && request.module.is_none() => OnTimeout::Escalate,
         OnTimeout::AutoApprove => OnTimeout::AutoSkip,
