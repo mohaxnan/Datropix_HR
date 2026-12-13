@@ -560,6 +560,7 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         shift,
         assignment,
         correction,
+        ..
     } = fixture.time;
     let case = |method, template, uri: String, body, allowed| Case {
         method,
