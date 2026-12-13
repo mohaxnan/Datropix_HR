@@ -26,6 +26,47 @@ export type RoleView = Schemas['RoleView'];
 /** A person as a screen names him: display names + employee code (T-0140). */
 export type EmployeeRef = Schemas['EmployeeRef'];
 
+// Request designer (T-0147, spec 10).
+export type FormField = Schemas['FormField'];
+export type FieldType = Schemas['FieldType'];
+export type FieldOption = Schemas['FieldOption'];
+export type ShowIf = Schemas['ShowIf'];
+export type RequestForm = Schemas['RequestForm'];
+export type RequestFormInput = Schemas['RequestFormInput'];
+export type RequestCategory = Schemas['RequestCategory'];
+export type RequestTemplate = Schemas['RequestTemplate'];
+export type TypeLifecycle = Schemas['TypeLifecycle'];
+export type Audience = Schemas['Audience'];
+export type AudiencePreview = Schemas['AudiencePreview'];
+export type AfterApproval = Schemas['AfterApproval'];
+export type SubmitLimit = Schemas['SubmitLimit'];
+export type SubmitLimitKind = Schemas['SubmitLimitKind'];
+export type PublishCheck = Schemas['PublishCheck'];
+export type PublishIssue = Schemas['PublishIssue'];
+export type FormChange = Schemas['FormChange'];
+export type AvailableType = Schemas['AvailableType'];
+export type DryRun = Schemas['DryRun'];
+export type DryRunInput = Schemas['DryRunInput'];
+export type DryRunStep = Schemas['DryRunStep'];
+export type EmployeeScope = Schemas['EmployeeScope'];
+
+export const FIELD_TYPES: readonly FieldType[] = [
+  'SHORT_TEXT',
+  'LONG_TEXT',
+  'NUMBER',
+  'AMOUNT',
+  'DATE',
+  'DATE_RANGE',
+  'SINGLE_CHOICE',
+  'MULTI_CHOICE',
+  'YES_NO',
+  'EMPLOYEE',
+];
+export const CATEGORIES: readonly RequestCategory[] = ['PEOPLE', 'TIME', 'FINANCE', 'SERVICES', 'OTHER'];
+export const TEMPLATES: readonly RequestTemplate[] = ['GENERAL_HR', 'EXPENSE_CLAIM', 'SHIFT_CHANGE', 'TRAINING'];
+export const LIMIT_KINDS: readonly SubmitLimitKind[] = ['NONE', 'ONE_OPEN', 'EVERY_N_DAYS'];
+export const EMPLOYEE_SCOPES: readonly EmployeeScope[] = ['ANYONE', 'TEAM', 'SAME_UNIT'];
+
 /** Flat condition facts: text, integers (money in halalas), booleans. */
 export type Facts = Record<string, string | number | boolean>;
 
@@ -40,5 +81,5 @@ export function asApiObject(value: Record<string, unknown>): ApiObject {
 
 export const SUBMIT_MODES: readonly SubmitMode[] = ['SELF', 'ON_BEHALF', 'BOTH'];
 export const STEP_ACTORS: readonly StepActor[] = ['DIRECT_MANAGER', 'DEPARTMENT_HEAD', 'ROLE', 'PERSON'];
-export const ON_TIMEOUTS: readonly OnTimeout[] = ['ESCALATE', 'AUTO_SKIP', 'DELEGATE'];
+export const ON_TIMEOUTS: readonly OnTimeout[] = ['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'AUTO_APPROVE'];
 export const OPEN_STATUSES: readonly RequestStatus[] = ['IN_APPROVAL', 'RETURNED'];
