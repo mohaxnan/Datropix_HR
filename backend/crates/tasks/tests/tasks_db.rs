@@ -1,0 +1,931 @@
+//! T-0148 tasks against a real PostgreSQL (TestDb), spec 11 §13 acceptance checks: the rule engine
+//! is idempotent under a re-delivered event and keeps the four people apart (Rule S); a record-proven
+//! task refuses a manual done (409 NEEDS_PROOF) and closes only by its record's state (Rule P) or the
+//! audited override; a pool take is first-come under concurrency; D6 assignment limits; checklist
+//! close and reopen window; overdue / escalation with a fixed clock in the company's timezone;
+//! comments never reach notifications; repeating tasks; D3 record facts hidden; a cancelled source
+//! cancels its tasks. Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use access::testing::{member, member_with_role, tenant_with_roles};
+use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
+use audit::RequestMeta;
+use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use db::testing::TestDb;
+use jobs::{DomainEvent, Registry as JobRegistry, Retry, Worker, WorkerConfig};
+use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
+use serde_json::json;
+use tasks::Tasks;
+use tasks::model::{
+    NewTaskInput, TaskActionInput, TaskAssigneeKind, TaskAssigneeSpec, TaskChecklistTickInput,
+    TaskClosure, TaskCommentInput, TaskDueKind, TaskDueSpec, TaskProofMode, TaskRecordLink,
+    TaskRecordSummary, TaskRecordType, TaskRepeatFrequency, TaskRepeatInput, TaskRuleInput,
+    TaskRuleLine, TaskSource, TaskState, TaskView,
+};
+use tasks::records::{RecordFuture, RecordReader};
+use tasks::tasks::TaskFilter;
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+    alerts::PERMISSIONS,
+    tasks::PERMISSIONS,
+]);
+
+/// 2026-12-13 12:00 Riyadh (UTC+3).
+fn noon() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 12, 13, 9, 0, 0).unwrap()
+}
+
+/// Shows the record facts to HR only (D3 tests): everyone else gets "no access".
+struct HrOnly(Uuid);
+
+impl RecordReader for HrOnly {
+    fn summary<'a>(&'a self, caller: Caller<'a>, link: TaskRecordLink) -> RecordFuture<'a> {
+        Box::pin(async move {
+            if caller.principal.membership_id == self.0 {
+                TaskRecordSummary {
+                    record_type: link.record_type,
+                    id: link.id,
+                    access: true,
+                    state: Some("ACTIVE".into()),
+                    number: None,
+                    facts: vec![tasks::model::TaskRecordFact::money(
+                        "principal",
+                        kernel::Money::from_halalas(500_000),
+                    )],
+                }
+            } else {
+                TaskRecordSummary::no_access(link)
+            }
+        })
+    }
+}
+
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    clock: Arc<FakeClock>,
+    module: Tasks,
+    admin: Principal,
+    officer: Principal,
+    officer2: Principal,
+    manager: Principal,
+    staff: Principal,
+    staff_employee: Uuid,
+    officer_role: Uuid,
+}
+
+async fn world() -> World {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let admin = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let officer =
+        member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrOfficer).await;
+    let officer2 =
+        member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrOfficer).await;
+    let manager = member(
+        db.migrator(),
+        db.app_user(),
+        tenant,
+        &[("manager", DataScope::Team)],
+    )
+    .await;
+    let staff = member(
+        db.migrator(),
+        db.app_user(),
+        tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await;
+    let t = *tenant.tenant_id.as_uuid();
+    let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
+        .await
+        .unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let employee = |code: &'static str, membership: Uuid| {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id, membership_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $3, $4) \
+             RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(entity)
+        .bind(membership)
+    };
+    let manager_employee = employee("MGR", manager.membership_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let staff_employee = employee("STAFF", staff.membership_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    employee("ADM", admin.membership_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE employees SET manager_id = $2 WHERE tenant_id = $1 AND id = $3")
+        .bind(t)
+        .bind(manager_employee)
+        .bind(staff_employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let officer_role: Uuid =
+        sqlx::query_scalar("SELECT id FROM roles WHERE tenant_id = $1 AND code = 'hr_officer'")
+            .bind(t)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    let clock = Arc::new(FakeClock::new(noon()));
+    let module = Tasks::new(
+        db.app_user().clone(),
+        clock.clone(),
+        Arc::new(HrOnly(admin.membership_id)),
+    );
+    World {
+        db,
+        tenant,
+        clock,
+        module,
+        admin,
+        officer,
+        officer2,
+        manager,
+        staff,
+        staff_employee,
+        officer_role,
+    }
+}
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta::default()
+}
+
+fn act() -> TaskActionInput {
+    TaskActionInput::default()
+}
+
+fn reason(text: &str) -> TaskActionInput {
+    TaskActionInput {
+        reason: Some(text.into()),
+        version: None,
+    }
+}
+
+fn code_of(error: &AppError) -> String {
+    error
+        .details
+        .first()
+        .map(|d| d.code.clone())
+        .unwrap_or_default()
+}
+
+/// Runs the tasks engine until the queue is empty (outbox dispatch, then the apply jobs).
+async fn drain(w: &World) {
+    let mut registry = JobRegistry::new();
+    registry
+        .register_job(
+            tasks::engine::APPLY_JOB,
+            tasks::engine::ApplyHandler::new(w.clock.clone()),
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    for event in [
+        approvals::REQUEST_APPROVED,
+        approvals::REQUEST_REJECTED,
+        approvals::REQUEST_CANCELLED,
+        tasks::engine::RECORD_STATE_CHANGED,
+    ] {
+        registry
+            .subscribe(event, tasks::engine::APPLY_JOB, Retry::UpTo(3))
+            .unwrap();
+    }
+    let worker = Worker::new(
+        w.db.app_worker().clone(),
+        registry,
+        WorkerConfig::new("tasks-test"),
+    )
+    .unwrap();
+    for _ in 0..30 {
+        if worker.run_once().await.unwrap() == 0 {
+            return;
+        }
+    }
+    panic!("the queue did not drain");
+}
+
+async fn publish(w: &World, event: DomainEvent) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    jobs::publish(&mut tx, event).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A loans approval request of `staff` (requested by the manager on his behalf: Rule S).
+async fn loan_request(w: &World) -> (Uuid, Uuid) {
+    let loan = Uuid::now_v7();
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let request: Uuid = sqlx::query_scalar(
+        "WITH ty AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module) \
+                     VALUES ($1, 'loan', 'سلفة', 'Loan', 'loans') RETURNING tenant_id, id) \
+         INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+           subject_membership_id, chain_id, chain_version, steps, current_step, assignee_role_code, entity_ref, facts) \
+         SELECT tenant_id, id, $2, $3, $4, gen_random_uuid(), 1, '[]', 1, 'hr_admin', $5, '{\"principal\": 500000}' \
+         FROM ty RETURNING id",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(w.manager.membership_id)
+    .bind(w.staff_employee)
+    .bind(w.staff.membership_id)
+    .bind(loan)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    (request, loan)
+}
+
+fn approved(request: Uuid, loan: Uuid) -> DomainEvent {
+    DomainEvent::new(
+        approvals::REQUEST_APPROVED,
+        json!({"request_id": request, "request_type_code": "loan", "module": "loans", "entity_ref": loan, "round": 1}),
+    )
+}
+
+/// An enabled LOAN_APPROVED rule giving the task to the HR officer pool.
+async fn loan_rule(w: &World) -> Uuid {
+    let input = TaskRuleInput {
+        event_code: "LOAN_APPROVED".into(),
+        name_ar: "صرف السلف".into(),
+        name_en: "Disburse loans".into(),
+        condition: None,
+        lines: vec![TaskRuleLine {
+            template_id: None,
+            title: Some("صرف سلفة {employee}".into()),
+            details: None,
+            checklist: Vec::new(),
+            priority: None,
+            assignee: TaskAssigneeSpec {
+                kind: TaskAssigneeKind::Role,
+                membership_id: None,
+                role_id: Some(w.officer_role),
+            },
+            due: TaskDueSpec {
+                kind: TaskDueKind::AfterEvent,
+                days: 3,
+            },
+            blocks_settlement: false,
+            termination_reasons: Vec::new(),
+            contract_types: Vec::new(),
+        }],
+        escalation_role_id: None,
+        escalation_days: None,
+        reassign_allowed: None,
+        enabled: Some(true),
+        version: None,
+    };
+    tasks::rules::create(&w.module, &caller(&w.admin), &meta(), &input)
+        .await
+        .unwrap()
+        .id
+}
+
+async fn tasks_of(w: &World, who: &Principal, view: TaskView) -> Vec<tasks::model::TaskListItem> {
+    let filter = TaskFilter {
+        view: Some(view),
+        include_closed: true,
+        ..TaskFilter::default()
+    };
+    tasks::tasks::list(
+        &w.module,
+        &caller(who),
+        filter,
+        &PageRequest::new(Some(200), None).unwrap(),
+    )
+    .await
+    .unwrap()
+    .items
+}
+
+async fn notifications(w: &World, kind: &str) -> Vec<(Uuid, serde_json::Value)> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
+        "SELECT recipient_membership_id, params FROM notifications WHERE tenant_id = $1 AND kind = $2 ORDER BY created_at",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(kind)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    rows
+}
+
+// --- §13 checks 1–4, 9: the rule engine, Rule P, Rule S, pools, D3 -------------------------------
+
+#[tokio::test]
+async fn an_approved_loan_opens_one_record_proven_pool_task_that_closes_only_by_its_record() {
+    let w = world().await;
+    let rule = loan_rule(&w).await;
+    let (request, loan) = loan_request(&w).await;
+    // Re-delivered event: still one task (unique rule + source + line).
+    publish(&w, approved(request, loan)).await;
+    publish(&w, approved(request, loan)).await;
+    drain(&w).await;
+    let pool = tasks_of(&w, &w.officer, TaskView::Mine).await;
+    assert_eq!(pool.len(), 1, "one task for the officer pool");
+    let task = &pool[0];
+    assert!(task.in_pool);
+    assert_eq!(task.source, TaskSource::Loan);
+    assert_eq!(task.proof_mode, TaskProofMode::Record);
+    assert_eq!(task.proof_state.as_deref(), Some("DISBURSED"));
+    assert!(task.number.starts_with("TSK-2026-"));
+    // Both officers see it; every pool member was told once.
+    assert_eq!(tasks_of(&w, &w.officer2, TaskView::Mine).await.len(), 1);
+    assert_eq!(notifications(&w, "TASK_ASSIGNED").await.len(), 2);
+
+    // Rule S: subject = the borrower, requester = the manager, creator = the system + the rule.
+    let detail = tasks::tasks::get(&w.module, &caller(&w.officer), task.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail.subject.as_ref().map(|s| s.id),
+        Some(w.staff_employee)
+    );
+    assert_eq!(
+        detail.requester.as_ref().map(|r| r.membership_id),
+        Some(w.manager.membership_id)
+    );
+    assert!(detail.creator.is_none());
+    assert_eq!(detail.rule.as_ref().map(|r| r.id), Some(rule));
+    assert!(detail.actions.take && !detail.actions.done);
+    // D3: an officer without the loan's read sees the task but no record facts.
+    let summary = detail.record_summary.unwrap();
+    assert!(!summary.access && summary.facts.is_empty() && summary.state.is_none());
+    let as_admin = tasks::tasks::get(&w.module, &caller(&w.admin), task.id)
+        .await
+        .unwrap();
+    assert!(as_admin.record_summary.unwrap().access);
+
+    // §13.3: a concurrent take: exactly one wins, the other gets 409 STATE_CHANGED.
+    let (one, two, input) = (caller(&w.officer), caller(&w.officer2), act());
+    let (first, second) = tokio::join!(
+        tasks::actions::take(&w.module, &one, task.id, &input),
+        tasks::actions::take(&w.module, &two, task.id, &input),
+    );
+    let (winner, loser) = match (first, second) {
+        (Ok(_), Err(error)) => (w.officer, error),
+        (Err(error), Ok(_)) => (w.officer2, error),
+        other => panic!("exactly one take must win: {other:?}"),
+    };
+    assert_eq!(code_of(&loser), "STATE_CHANGED");
+
+    // Rule P: the assignee cannot tick it done.
+    let refused = tasks::actions::done(&w.module, &caller(&winner), task.id, &act())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(code_of(&refused), "NEEDS_PROOF");
+
+    // The record reaches the target state → closed PROVEN, timeline «وصل الإثبات».
+    publish(
+        &w,
+        DomainEvent::new(
+            tasks::engine::RECORD_STATE_CHANGED,
+            json!({"record_type": "LOAN", "record_id": loan, "state": "DISBURSED"}),
+        ),
+    )
+    .await;
+    drain(&w).await;
+    let done = tasks::tasks::get(&w.module, &caller(&winner), task.id)
+        .await
+        .unwrap();
+    assert_eq!(done.state, TaskState::Done);
+    assert_eq!(done.closed_as, Some(TaskClosure::Proven));
+    let events = tasks::tasks::events(
+        &w.module,
+        &caller(&winner),
+        task.id,
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        events
+            .items
+            .iter()
+            .any(|e| e.kind == tasks::model::TaskEventKind::ProofReceived)
+    );
+    // A record-proven task never reopens.
+    let reopen = tasks::actions::reopen(
+        &w.module,
+        &caller(&w.admin),
+        &meta(),
+        task.id,
+        &reason("again"),
+    )
+    .await;
+    assert_eq!(code_of(&reopen.unwrap_err()), "NOT_REOPENABLE");
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn closing_without_proof_needs_the_permission_and_a_reason_and_is_reported() {
+    let w = world().await;
+    loan_rule(&w).await;
+    let (request, loan) = loan_request(&w).await;
+    publish(&w, approved(request, loan)).await;
+    drain(&w).await;
+    let task = tasks_of(&w, &w.officer, TaskView::Mine).await.remove(0);
+    // HR officer: no `tasks.task.close_unproven` → 403.
+    let refused = tasks::actions::close_unproven(
+        &w.module,
+        &caller(&w.officer),
+        &meta(),
+        task.id,
+        &reason("ten chars and more"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    // HR admin: the reason needs 10–500 characters.
+    let short = tasks::actions::close_unproven(
+        &w.module,
+        &caller(&w.admin),
+        &meta(),
+        task.id,
+        &reason("short"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(short.code, ErrorCode::ValidationFailed);
+    let closed = tasks::actions::close_unproven(
+        &w.module,
+        &caller(&w.admin),
+        &meta(),
+        task.id,
+        &reason("Paid in cash at the branch (synthetic)"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(closed.closed_as, Some(TaskClosure::Unproven));
+    let report = tasks::report::report(&w.module, &caller(&w.admin), None, None)
+        .await
+        .unwrap();
+    assert_eq!(report.closed_unproven, 1);
+    assert_eq!(report.unproven[0].task_id, task.id);
+    // The audit row holds codes only, never the reason.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let after: serde_json::Value = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = 'tasks.task.close_unproven'",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(!after.to_string().contains("cash"));
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_rejected_request_cancels_its_open_automatic_tasks() {
+    let w = world().await;
+    loan_rule(&w).await;
+    let (request, loan) = loan_request(&w).await;
+    publish(&w, approved(request, loan)).await;
+    drain(&w).await;
+    publish(
+        &w,
+        DomainEvent::new(
+            approvals::REQUEST_CANCELLED,
+            json!({"request_id": request, "request_type_code": "loan", "module": "loans", "entity_ref": loan, "round": 1}),
+        ),
+    )
+    .await;
+    drain(&w).await;
+    let task = tasks_of(&w, &w.officer, TaskView::Mine).await.remove(0);
+    assert_eq!(task.state, TaskState::Cancelled);
+    assert_eq!(task.closed_as, Some(TaskClosure::SourceCancelled));
+    w.db.drop_database().await;
+}
+
+// --- D6, checklist, reopen window ---------------------------------------------------------------
+
+fn manual(title: &str, assignee: Uuid) -> NewTaskInput {
+    NewTaskInput {
+        title: title.into(),
+        assignee_membership_id: Some(assignee),
+        ..NewTaskInput::default()
+    }
+}
+
+#[tokio::test]
+async fn an_employee_assigns_only_to_himself_and_his_direct_manager() {
+    let w = world().await;
+    let staff = caller(&w.staff);
+    tasks::tasks::create(
+        &w.module,
+        &staff,
+        &manual("Prepare my report", w.staff.membership_id),
+    )
+    .await
+    .unwrap();
+    let to_manager = tasks::tasks::create(
+        &w.module,
+        &staff,
+        &manual("Review my report", w.manager.membership_id),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        to_manager.creator.unwrap().membership_id,
+        w.staff.membership_id
+    );
+    let refused = tasks::tasks::create(
+        &w.module,
+        &staff,
+        &manual("Do my report", w.admin.membership_id),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(code_of(&refused), "OUT_OF_REACH");
+    let pool = NewTaskInput {
+        title: "Pool task".into(),
+        pool_role_id: Some(w.officer_role),
+        ..NewTaskInput::default()
+    };
+    assert_eq!(
+        code_of(
+            &tasks::tasks::create(&w.module, &staff, &pool)
+                .await
+                .unwrap_err()
+        ),
+        "OUT_OF_REACH"
+    );
+    // The manager assigns to his team; HR (create_any) to anyone and to pools.
+    tasks::tasks::create(
+        &w.module,
+        &caller(&w.manager),
+        &manual("Team task", w.staff.membership_id),
+    )
+    .await
+    .unwrap();
+    tasks::tasks::create(&w.module, &caller(&w.admin), &pool)
+        .await
+        .unwrap();
+    // A past due date is refused.
+    let past = NewTaskInput {
+        due_on: CivilDate::from_ymd(2026, 12, 12),
+        ..manual("Late task", w.staff.membership_id)
+    };
+    assert_eq!(
+        code_of(
+            &tasks::tasks::create(&w.module, &staff, &past)
+                .await
+                .unwrap_err()
+        ),
+        "IN_THE_PAST"
+    );
+    // GIVEN shows the manual tasks I created; someone else's task is a 404 to me.
+    assert_eq!(tasks_of(&w, &w.staff, TaskView::Given).await.len(), 2);
+    let stranger = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await;
+    let hidden = tasks::tasks::get(&w.module, &caller(&stranger), to_manager.id)
+        .await
+        .unwrap_err();
+    assert_eq!(hidden.code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_checklist_task_closes_on_the_last_tick_and_reopens_within_30_days() {
+    let w = world().await;
+    let input = NewTaskInput {
+        checklist: vec!["First".into(), "Second".into()],
+        checklist_closes: true,
+        ..manual("Onboarding desk", w.staff.membership_id)
+    };
+    let task = tasks::tasks::create(&w.module, &caller(&w.manager), &input)
+        .await
+        .unwrap();
+    assert_eq!(task.proof_mode, TaskProofMode::Checklist);
+    let staff = caller(&w.staff);
+    assert_eq!(
+        code_of(
+            &tasks::actions::done(&w.module, &staff, task.id, &act())
+                .await
+                .unwrap_err()
+        ),
+        "NEEDS_CHECKLIST"
+    );
+    let tick = TaskChecklistTickInput { done: true };
+    let after_first =
+        tasks::checklist::tick(&w.module, &staff, task.id, task.checklist[0].id, &tick)
+            .await
+            .unwrap();
+    assert_eq!(after_first.state, TaskState::Open);
+    let after_last =
+        tasks::checklist::tick(&w.module, &staff, task.id, task.checklist[1].id, &tick)
+            .await
+            .unwrap();
+    assert_eq!(after_last.state, TaskState::Done);
+    assert_eq!(after_last.closed_as, Some(TaskClosure::Checklist));
+    // The creator (manager) was told.
+    assert_eq!(
+        notifications(&w, "TASK_DONE").await[0].0,
+        w.manager.membership_id
+    );
+    // Reopen within 30 days works; after 30 days it is refused.
+    tasks::actions::reopen(
+        &w.module,
+        &caller(&w.manager),
+        &meta(),
+        task.id,
+        &reason("One more step"),
+    )
+    .await
+    .unwrap();
+    tasks::checklist::tick(
+        &w.module,
+        &staff,
+        task.id,
+        task.checklist[1].id,
+        &TaskChecklistTickInput { done: false },
+    )
+    .await
+    .unwrap();
+    let closed = tasks::checklist::tick(&w.module, &staff, task.id, task.checklist[1].id, &tick)
+        .await
+        .unwrap();
+    assert_eq!(closed.state, TaskState::Done);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE tasks SET closed_at = closed_at - interval '31 days', version = version + 1 WHERE tenant_id = $1 AND id = $2")
+        .bind(*w.tenant.tenant_id.as_uuid())
+        .bind(task.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let late = tasks::actions::reopen(
+        &w.module,
+        &caller(&w.manager),
+        &meta(),
+        task.id,
+        &reason("Too late"),
+    )
+    .await;
+    assert_eq!(code_of(&late.unwrap_err()), "NOT_REOPENABLE");
+    w.db.drop_database().await;
+}
+
+// --- §13.6 overdue / escalation / reminder limit, fixed clock -----------------------------------
+
+async fn run_daily(w: &World, at: DateTime<Utc>) -> tasks::daily::Ran {
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let ran = tasks::daily::run(&mut tx, at).await.unwrap();
+    tx.commit().await.unwrap();
+    ran
+}
+
+#[tokio::test]
+async fn overdue_notices_on_day_one_and_four_escalate_on_day_three_and_reminders_are_limited() {
+    let w = world().await;
+    let input = NewTaskInput {
+        due_on: CivilDate::from_ymd(2026, 12, 13),
+        ..manual("Due today", w.staff.membership_id)
+    };
+    let task = tasks::tasks::create(&w.module, &caller(&w.manager), &input)
+        .await
+        .unwrap();
+    // 08:00 Riyadh on the due day: not yet "due today" (09:00); 10:00: due today, once.
+    assert_eq!(
+        run_daily(&w, Utc.with_ymd_and_hms(2026, 12, 13, 5, 0, 0).unwrap())
+            .await
+            .due_today,
+        0
+    );
+    assert_eq!(
+        run_daily(&w, Utc.with_ymd_and_hms(2026, 12, 13, 7, 0, 0).unwrap())
+            .await
+            .due_today,
+        1
+    );
+    assert_eq!(
+        run_daily(&w, Utc.with_ymd_and_hms(2026, 12, 13, 8, 0, 0).unwrap())
+            .await
+            .due_today,
+        0
+    );
+    let day = |d: u32| Utc.with_ymd_and_hms(2026, 12, d, 9, 15, 0).unwrap();
+    assert_eq!(run_daily(&w, day(14)).await.overdue, 1, "day 1");
+    assert_eq!(
+        run_daily(&w, day(14)).await.overdue,
+        0,
+        "re-run adds nothing"
+    );
+    assert_eq!(run_daily(&w, day(15)).await.overdue, 0, "day 2");
+    let day3 = run_daily(&w, day(16)).await;
+    assert_eq!(
+        (day3.overdue, day3.escalated),
+        (0, 1),
+        "day 3: escalation to the creator"
+    );
+    assert_eq!(run_daily(&w, day(17)).await.overdue, 1, "day 4");
+    let escalated = notifications(&w, "TASK_ESCALATED").await;
+    assert_eq!(escalated.len(), 1);
+    assert_eq!(escalated[0].0, w.manager.membership_id);
+    // Notices carry the number only.
+    assert_eq!(escalated[0].1["task_number"], json!(task.number));
+    // The list line: overdue days in the company's calendar.
+    w.clock.set(day(14));
+    assert_eq!(
+        tasks_of(&w, &w.staff, TaskView::Mine).await[0].overdue_days,
+        Some(1)
+    );
+    // «تذكير»: once per 24 h.
+    tasks::actions::remind(&w.module, &caller(&w.manager), task.id, &act())
+        .await
+        .unwrap();
+    let again = tasks::actions::remind(&w.module, &caller(&w.manager), task.id, &act())
+        .await
+        .unwrap_err();
+    assert_eq!(code_of(&again), "REMINDED_RECENTLY");
+    w.clock.advance(TimeDelta::hours(25));
+    tasks::actions::remind(&w.module, &caller(&w.manager), task.id, &act())
+        .await
+        .unwrap();
+    w.db.drop_database().await;
+}
+
+// --- comments, series ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn comment_text_never_reaches_a_notification_and_only_readers_hear_of_a_mention() {
+    let w = world().await;
+    let task = tasks::tasks::create(
+        &w.module,
+        &caller(&w.manager),
+        &manual("Talk it over", w.staff.membership_id),
+    )
+    .await
+    .unwrap();
+    let body = "Synthetic private remark 7f3a";
+    let comment = tasks::comments::add(
+        &w.module,
+        &caller(&w.staff),
+        task.id,
+        &TaskCommentInput {
+            body: body.into(),
+            mentions: vec![w.manager.membership_id, w.officer.membership_id],
+        },
+    )
+    .await
+    .unwrap();
+    let mentions = notifications(&w, "TASK_MENTION").await;
+    // The manager (creator) reads the task; the officer's read covers the subject too (HR ALL).
+    assert!(
+        mentions
+            .iter()
+            .any(|(who, _)| *who == w.manager.membership_id)
+    );
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let leaked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND params::text LIKE '%7f3a%'",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(leaked, 0);
+    // The author deletes it: the text is erased.
+    tasks::comments::delete(&w.module, &caller(&w.staff), task.id, comment.id)
+        .await
+        .unwrap();
+    let page = tasks::comments::list(
+        &w.module,
+        &caller(&w.manager),
+        task.id,
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(page.items[0].deleted && page.items[0].body.is_none());
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_monthly_series_creates_the_next_occurrence_lead_days_early_and_stops() {
+    let w = world().await;
+    let input = NewTaskInput {
+        due_on: CivilDate::from_ymd(2027, 1, 1),
+        repeat: Some(TaskRepeatInput {
+            frequency: TaskRepeatFrequency::Monthly,
+            interval_days: None,
+            weekdays: Vec::new(),
+            month_day: Some(1),
+            ends: None,
+            ends_after: None,
+            ends_on: None,
+        }),
+        ..manual("Monthly check", w.staff.membership_id)
+    };
+    let first = tasks::tasks::create(&w.module, &caller(&w.staff), &input)
+        .await
+        .unwrap();
+    let series = first.series_id.unwrap();
+    // 1 Feb is created on 29 Jan (lead 3 days), not before.
+    assert_eq!(
+        run_daily(&w, Utc.with_ymd_and_hms(2027, 1, 28, 9, 0, 0).unwrap())
+            .await
+            .occurrences,
+        0
+    );
+    assert_eq!(
+        run_daily(&w, Utc.with_ymd_and_hms(2027, 1, 29, 9, 0, 0).unwrap())
+            .await
+            .occurrences,
+        1
+    );
+    assert_eq!(
+        run_daily(&w, Utc.with_ymd_and_hms(2027, 1, 29, 10, 0, 0).unwrap())
+            .await
+            .occurrences,
+        0
+    );
+    // The first occurrence stays open (D7); the series stops for the future only.
+    let stopped = tasks::series::stop(&w.module, &caller(&w.staff), series)
+        .await
+        .unwrap();
+    assert!(stopped.stopped_at.is_some());
+    assert_eq!(
+        run_daily(&w, Utc.with_ymd_and_hms(2027, 2, 27, 9, 0, 0).unwrap())
+            .await
+            .occurrences,
+        0
+    );
+    let mine = tasks_of(&w, &w.staff, TaskView::Mine).await;
+    assert_eq!(
+        mine.iter().filter(|t| t.series_id == Some(series)).count(),
+        2
+    );
+    // Someone else cannot stop it (404).
+    let other = tasks::series::stop(&w.module, &caller(&w.manager), series)
+        .await
+        .unwrap_err();
+    assert_eq!(other.code, ErrorCode::NotFound);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_member_without_a_role_is_refused_everywhere() {
+    let w = world().await;
+    let nobody = member(w.db.migrator(), w.db.app_user(), w.tenant, &[]).await;
+    let filter = TaskFilter::default();
+    let page = PageRequest::new(None, None).unwrap();
+    let error = tasks::tasks::list(&w.module, &caller(&nobody), filter, &page)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = tasks::tasks::summary(&w.module, &caller(&nobody))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = tasks::tasks::get(&w.module, &caller(&nobody), Uuid::now_v7())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let _ = TaskRecordType::Loan;
+    w.db.drop_database().await;
+}

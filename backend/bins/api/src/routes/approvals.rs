@@ -46,7 +46,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
 /// is not an employee is still read as a membership (design delta D2). Carries every owning
 /// module's cancel guard, so the generic cancel endpoint enforces their rules (T-0136: discipline),
 /// and every decide guard (T-0142: no penalty approval inside the employee's statement window).
-fn engine(state: &AppState) -> Approvals {
+pub(crate) fn engine(state: &AppState) -> Approvals {
     let engine = cancel_guards().into_iter().fold(
         Approvals::new(
             state.database.clone(),

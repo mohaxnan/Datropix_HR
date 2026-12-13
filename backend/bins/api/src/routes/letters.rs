@@ -34,7 +34,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     }
 }
 
-fn module(state: &AppState) -> Letters {
+pub(crate) fn module(state: &AppState) -> Letters {
     Letters::new(state.database.clone(), Arc::new(SystemClock))
 }
 

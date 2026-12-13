@@ -49,10 +49,30 @@ pub enum NotificationKind {
     ObjectionUnanswered,
     /// Your schedule changed: a roster was published (T-0144; `due_date` = the first changed date).
     SchedulePublished,
+    /// A task was assigned to you (or to a pool of a role you hold; T-0148).
+    TaskAssigned,
+    /// A task of yours is due soon.
+    TaskDueSoon,
+    /// A task of yours is due today.
+    TaskDueToday,
+    /// A task of yours is overdue (`pending_days` = days overdue).
+    TaskOverdue,
+    /// A task you follow is overdue past the escalation threshold.
+    TaskEscalated,
+    /// Someone reminded you of a task.
+    TaskReminder,
+    /// You were mentioned in a task comment (never the text).
+    TaskMention,
+    /// A task you assigned is done.
+    TaskDone,
+    /// A task of yours was given to someone else.
+    TaskReassigned,
+    /// A task of yours was cancelled.
+    TaskCancelled,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 18] = [
+    pub const ALL: [NotificationKind; 28] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -71,6 +91,16 @@ impl NotificationKind {
         NotificationKind::ObjectionDecided,
         NotificationKind::ObjectionUnanswered,
         NotificationKind::SchedulePublished,
+        NotificationKind::TaskAssigned,
+        NotificationKind::TaskDueSoon,
+        NotificationKind::TaskDueToday,
+        NotificationKind::TaskOverdue,
+        NotificationKind::TaskEscalated,
+        NotificationKind::TaskReminder,
+        NotificationKind::TaskMention,
+        NotificationKind::TaskDone,
+        NotificationKind::TaskReassigned,
+        NotificationKind::TaskCancelled,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -93,6 +123,16 @@ impl NotificationKind {
             NotificationKind::ObjectionDecided => "OBJECTION_DECIDED",
             NotificationKind::ObjectionUnanswered => "OBJECTION_UNANSWERED",
             NotificationKind::SchedulePublished => "SCHEDULE_PUBLISHED",
+            NotificationKind::TaskAssigned => "TASK_ASSIGNED",
+            NotificationKind::TaskDueSoon => "TASK_DUE_SOON",
+            NotificationKind::TaskDueToday => "TASK_DUE_TODAY",
+            NotificationKind::TaskOverdue => "TASK_OVERDUE",
+            NotificationKind::TaskEscalated => "TASK_ESCALATED",
+            NotificationKind::TaskReminder => "TASK_REMINDER",
+            NotificationKind::TaskMention => "TASK_MENTION",
+            NotificationKind::TaskDone => "TASK_DONE",
+            NotificationKind::TaskReassigned => "TASK_REASSIGNED",
+            NotificationKind::TaskCancelled => "TASK_CANCELLED",
         }
     }
 
@@ -117,10 +157,12 @@ pub enum EntityType {
     Contract,
     /// A roster publish batch (T-0144).
     Schedule,
+    /// A task (T-0148).
+    Task,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 9] = [
+    pub const ALL: [EntityType; 10] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -130,6 +172,7 @@ impl EntityType {
         EntityType::IdentityDocument,
         EntityType::Contract,
         EntityType::Schedule,
+        EntityType::Task,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -143,6 +186,7 @@ impl EntityType {
             EntityType::IdentityDocument => "IDENTITY_DOCUMENT",
             EntityType::Contract => "CONTRACT",
             EntityType::Schedule => "SCHEDULE",
+            EntityType::Task => "TASK",
         }
     }
 
@@ -185,6 +229,9 @@ pub struct NotificationParams {
     /// days since the handover when the notification was written (T-0140).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub pending_days: Option<i32>,
+    /// TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_number: Option<String>,
 }
 
 impl NotificationParams {
@@ -226,6 +273,13 @@ impl NotificationParams {
             }
         }
         if self
+            .task_number
+            .as_deref()
+            .is_some_and(|number| !is_task_number(number))
+        {
+            return Err("task_number");
+        }
+        if self
             .period
             .as_deref()
             .is_some_and(|period| !is_period(period))
@@ -261,6 +315,18 @@ pub fn is_code(value: &str) -> bool {
 /// IBAN, an identity number or a phone number never passes.
 pub fn is_enum_code(value: &str) -> bool {
     is_code(value) && value.bytes().filter(u8::is_ascii_digit).count() <= 4
+}
+
+/// `TSK-YYYY-NNNNNN` (T-0148).
+fn is_task_number(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 15
+        && value.starts_with("TSK-")
+        && bytes[8] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, b)| index < 4 || index == 8 || b.is_ascii_digit())
 }
 
 /// `YYYY-MM` with a month 01–12.

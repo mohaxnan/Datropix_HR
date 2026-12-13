@@ -18839,6 +18839,19 @@ components:
           $ref: "#/components/schemas/TaskAssigneeSpec"
         due:
           $ref: "#/components/schemas/TaskDueSpec"
+        blocks_settlement:
+          type: boolean
+          description: Plans (exit clearance) — an open task of this line blocks sending the settlement (gate in part A3).
+        termination_reasons:
+          type: array
+          description: Plans — create this line only for these termination reason codes (empty = any).
+          items:
+            type: string
+        contract_types:
+          type: array
+          description: Plans — create this line only for these contract type codes (empty = any).
+          items:
+            type: string
       additionalProperties: false
     TaskRuleCondition:
       type: object

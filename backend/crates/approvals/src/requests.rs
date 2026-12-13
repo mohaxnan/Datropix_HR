@@ -540,6 +540,59 @@ async fn select(
 
 // --- decide / cancel / resubmit -------------------------------------------------------------------
 
+/// What a follow-up task needs to know about a decided request (card T-0148: the tasks rule engine).
+/// Ids and codes only; no permission check (jobs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FollowUpFacts {
+    pub request_type_code: String,
+    pub module: Option<String>,
+    pub entity_ref: Option<Uuid>,
+    /// The person the request is about (an employee id since T-0118).
+    pub subject_ref: Uuid,
+    pub requester_membership_id: Uuid,
+    /// Who approved the last step (none for an AUTO_APPROVE without a person).
+    pub last_approver_membership_id: Option<Uuid>,
+    /// `amount` (or `principal`) from the request facts, in halalas, when the type carries one.
+    pub amount: Option<i64>,
+}
+
+/// [`FollowUpFacts`] of request `id`, in the caller's transaction; `None` for an unknown request.
+pub async fn follow_up_facts(
+    tx: &mut TenantTx,
+    id: Uuid,
+) -> Result<Option<FollowUpFacts>, AppError> {
+    let failed = |error: sqlx::Error| AppError::from(db::DbError::from(error));
+    let row = sqlx::query(
+        "SELECT t.code, t.module, r.entity_ref, r.subject_ref, r.requester_membership_id, r.facts, \
+           (SELECT h.actor_membership_id FROM approval_history h \
+            WHERE h.tenant_id = r.tenant_id AND h.request_id = r.id AND h.event = 'APPROVE' \
+            ORDER BY h.occurred_at DESC, h.id DESC LIMIT 1) AS last_approver \
+         FROM approval_requests r JOIN approval_request_types t ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+         WHERE r.tenant_id = $1 AND r.id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(failed)?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let facts: Value = row.try_get("facts").map_err(failed)?;
+    let amount = ["amount", "principal"]
+        .iter()
+        .find_map(|key| facts.get(*key).and_then(Value::as_i64));
+    Ok(Some(FollowUpFacts {
+        request_type_code: row.try_get("code").map_err(failed)?,
+        module: row.try_get("module").map_err(failed)?,
+        entity_ref: row.try_get("entity_ref").map_err(failed)?,
+        subject_ref: row.try_get("subject_ref").map_err(failed)?,
+        requester_membership_id: row.try_get("requester_membership_id").map_err(failed)?,
+        last_approver_membership_id: row.try_get("last_approver").map_err(failed)?,
+        amount,
+    }))
+}
+
 /// The membership that submitted request `id` (in the caller's transaction, no permission check):
 /// for module rules such as "the person who recorded a violation never decides its objection"
 /// (discipline, T-0142). `None` for an unknown request.

@@ -21,6 +21,7 @@ loans = { workspace = true }
 payroll = { workspace = true }
 people = { workspace = true }
 runtime = { workspace = true }
+tasks = { workspace = true }
 today = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

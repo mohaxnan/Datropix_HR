@@ -32,7 +32,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     }
 }
 
-fn module(state: &AppState) -> Custody {
+pub(crate) fn module(state: &AppState) -> Custody {
     Custody::new(state.database.clone(), Arc::new(SystemClock))
 }
 
