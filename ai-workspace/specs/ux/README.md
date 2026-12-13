@@ -21,6 +21,7 @@
 | [08-settings-hub.md](08-settings-hub.md) | Settings hub with search · Section pages · Setup checklist (T-0146; extends 02 §4) |
 | [09-violations.md](09-violations.md) | Violations list · Record (page) · Case page · Objections queue · Answer objection · Rule table · Fines register · Penalty sheet · My violations · My violation page (T-0143 on T-0142) |
 | [10-request-designer.md](10-request-designer.md) | Request types list · New type · Type designer (general, form, audience, paths, after approval, test) · Publish review · New request picker · Request form (T-0147; extends 05 §1–§3) |
+| [11-tasks.md](11-tasks.md) | Tasks list (mine / assigned by me / all) · Board · Task page with proof · New task · Reminders · Templates · Automatic tasks and plans (onboarding, exit clearance) · Report (T-0148) |
 
 ---
 
