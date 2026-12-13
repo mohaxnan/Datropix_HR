@@ -517,7 +517,8 @@ mod tests {
             assert!(!woman.contains("{{"), "{letter_type:?}: {woman}");
             // Whole words: the feminine form often contains the masculine one.
             let words: Vec<&str> = woman.split(|c: char| !c.is_alphabetic()).collect();
-            for masculine in ["يعمل", "عمله", "طلبه", "راتبه", "منحه", "يزال"] {
+            for masculine in ["يعمل", "عمله", "طلبه", "راتبه", "منحه", "يزال"]
+            {
                 assert!(
                     !words.contains(&masculine),
                     "{letter_type:?} has {masculine}"
