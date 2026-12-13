@@ -32,7 +32,7 @@ beforeAll(async () => {
   await Promise.all([
     import('@/modules/today/TodayPage'),
     import('@/modules/company/CompanyPage'),
-    import('@/modules/settings/SettingsPage'),
+    import('@/modules/settings/SettingsHubPage'),
     import('@/modules/audit/AuditPage'),
     import('@/modules/home/NotFoundPage'),
   ]);
@@ -41,11 +41,11 @@ beforeAll(async () => {
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('routing', () => {
-  it('opens the company page at /admin/company and marks the nav item current', async () => {
+  it('opens the company page at /admin/company and marks «الإعدادات» current (T-0146: admin pages sit under it)', async () => {
     renderAt('/admin/company');
     expect(await screen.findByRole('heading', { level: 1, name: 'بيانات الشركة' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'القائمة الرئيسية' });
-    expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent('بيانات الشركة');
+    expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent('الإعدادات');
   });
 
   it('nav links navigate without a page load', async () => {

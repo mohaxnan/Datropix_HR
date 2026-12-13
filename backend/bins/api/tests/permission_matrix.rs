@@ -374,6 +374,22 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"changes": [{"key": "general.timezone", "value": "Asia/Riyadh"}]})),
             OWNER,
         ),
+        // T-0146: hub cards need a read or change permission with scope ALL (HR roles); the setup
+        // checklist needs `platform.company.update`.
+        case(
+            "GET",
+            "/v1/settings/hub",
+            "/v1/settings/hub".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/settings/setup",
+            "/v1/settings/setup".into(),
+            None,
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/tenancy/feature-flags",
@@ -2379,6 +2395,45 @@ fn the_matrix_lists_every_documented_operation() {
 #[test]
 fn the_registry_is_valid() {
     assert_eq!(PERMISSION_REGISTRY.problems(), Vec::<String>::new());
+}
+
+/// T-0146 D2: an attendance-rule key follows `time.shift.manage` too, so HR_ADMIN (who holds it but
+/// not `platform.settings.update`) may change it; the matrix has one row per operation, so the
+/// second PATCH row lives here.
+#[tokio::test]
+async fn attendance_rule_keys_follow_the_shift_permission() {
+    let db = TestDb::create().await;
+    let case = Case {
+        method: "PATCH",
+        template: "/v1/tenancy/settings",
+        uri: "/v1/tenancy/settings".to_owned(),
+        body: Some(json!({"changes": [{"key": "payroll.late_allowance_minutes", "value": 15}]})),
+        allowed: ADMINS,
+    };
+    for role in DefaultRole::ALL {
+        let (tenant, _) = make_fixture(&db).await;
+        let principal = member_with_role(db.migrator(), db.app_user(), tenant, role).await;
+        let allowed = case.allowed.contains(&role.code());
+        check(db.app_user(), role.code(), principal, &case, allowed).await;
+    }
+    db.drop_database().await;
+}
+
+/// T-0146: the settings hub and the per-group setting rights only look up existing codes (spec 08
+/// D2: no new codes).
+#[test]
+fn settings_hub_codes_exist() {
+    let mut codes: Vec<String> = settingshub::SECTIONS
+        .iter()
+        .flat_map(|d| std::iter::once(d.read).chain(d.change))
+        .map(|p| p.to_string())
+        .collect();
+    for def in tenancy::settings::SETTINGS {
+        codes.push(tenancy::settings::change_permission(def.group).to_string());
+    }
+    for code in codes {
+        assert!(PERMISSION_REGISTRY.get(&code).is_some(), "{code}");
+    }
 }
 
 #[tokio::test]

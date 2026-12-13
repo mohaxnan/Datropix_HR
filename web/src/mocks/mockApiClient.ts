@@ -13,6 +13,7 @@ import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers } from './payrollHandlers';
 import { createPeopleHandlers } from './peopleHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
+import { createSettingsHandlers } from './settingsHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
 
@@ -81,6 +82,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
     ...createNotificationsHandlers(createNotificationsDb()),
     ...createReportsHandlers(createReportsDb({ people })),
+    ...createSettingsHandlers(),
   ];
   return createMockApiClient(handlers, { baseUrl });
 }
