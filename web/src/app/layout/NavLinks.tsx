@@ -38,6 +38,8 @@ import {
   ShieldCheckIcon,
   KeyRoundIcon,
   UserRoundIcon,
+  CalendarRangeIcon,
+  UserCogIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
@@ -68,6 +70,7 @@ const SELF_SERVICE_GROUP: NavGroup = {
   labelKey: 'nav.me.group',
   items: [
     { href: '/me', labelKey: 'nav.me.home', icon: UserRoundIcon, exact: true },
+    { href: '/me/schedule', labelKey: 'nav.me.schedule', icon: CalendarClockIcon },
     { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
     { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
     { href: '/me/access', labelKey: 'nav.me.access', icon: KeyRoundIcon },
@@ -85,6 +88,7 @@ const SELF_SERVICE_NAV: NavGroup[] = [
     items: [
       { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
       { href: '/leave/mine', labelKey: 'nav.leave.mine', icon: TreePalmIcon },
+      { href: '/me/schedule', labelKey: 'nav.me.schedule', icon: CalendarClockIcon },
       { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
       { href: '/requests', labelKey: 'nav.approvals.mine', icon: FileTextIcon },
       { href: '/letters/mine', labelKey: 'nav.approvals.letters', icon: FileBadgeIcon },
@@ -139,6 +143,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/time/attendance', labelKey: 'nav.time.mine', icon: CalendarCheckIcon },
       { href: '/time/board', labelKey: 'nav.time.board', icon: ClockIcon },
+      { href: '/time/roster', labelKey: 'nav.time.roster', icon: CalendarRangeIcon },
       { href: '/time/punches', labelKey: 'nav.time.punches', icon: FingerprintIcon },
       { href: '/time/summary', labelKey: 'nav.time.summary', icon: ClipboardListIcon },
     ],
@@ -161,6 +166,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/request-types', labelKey: 'nav.approvals.types', icon: ListChecksIcon },
       { href: '/admin/leave', labelKey: 'nav.leave.admin', icon: CalendarCogIcon },
       { href: '/admin/time', labelKey: 'nav.time.shifts', icon: TimerIcon },
+      { href: '/admin/time/special-cases', labelKey: 'nav.time.special', icon: UserCogIcon },
       { href: '/discipline/table', labelKey: 'nav.admin.violations', icon: ScaleIcon },
       { href: '/admin/letter-templates', labelKey: 'nav.admin.letterTemplates', icon: FileCogIcon },
       { href: '/admin/alerts', labelKey: 'nav.admin.alerts', icon: BellRingIcon },

@@ -21,7 +21,8 @@
     "./notifications": "./src/notifications.ts",
     "./me": "./src/me.ts",
     "./reports": "./src/reports.ts",
-    "./roles": "./src/roles.ts"
+    "./roles": "./src/roles.ts",
+    "./schedule": "./src/schedule.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

@@ -29,6 +29,7 @@ import { Clock, useMonthLabel } from '@/modules/time/timeUi';
 import { meApi } from './meApi';
 import { CardEmpty, CountChip, MeCard, PayslipDownloadButton, usePayslipDownload } from './meUi';
 import type { AttendanceToday, BalanceList, Letter, MyPayslipItem, MySummary } from './meTypes';
+import { MyScheduleCard } from './MySchedulePage';
 import { ME_PATHS } from './paths';
 import { useMeTranslation } from './useMeTranslation';
 
@@ -90,6 +91,7 @@ export function MyHomePage() {
         </div>
       ) : null}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {data.attendance_today ? <MyScheduleCard /> : null}
         {data.attendance_today ? <AttendanceCard today={data.attendance_today} /> : null}
         {data.leave_balances ? <LeaveCard balances={data.leave_balances} /> : null}
         {data.pending_requests !== null ? <RequestsCard count={data.pending_requests} /> : null}
