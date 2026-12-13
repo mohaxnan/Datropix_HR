@@ -645,3 +645,13 @@
   payroll approval via real services (officer review → owner decide via RoleAccess → worker → lock). T-0116 s339-1..3.
 - Checklist for demo/seed PRs: env gate before connect, Dockerfile bin list, grep `demo::` outside bins, pid-file-only
   stop, compose project name, nothing printed but names/counts, approval by a different person through the engine.
+
+## 7z8. 2026-12-13 — PR #383 T-0147 + T-0147w request designer (fast lane, single reviewer + merger)
+- APPROVE @ 679dc2e9 (ci-gate green). Static only (low memory). Answers read only in request detail
+  (requester / decider / `approvals.request.read` in reach); never in audit, outbox, notices, logs. Audience checked
+  at submit for self and on behalf. Self → fallback, not SKIP; last step never skipped; delegate excludes parties.
+  AUTO_APPROVE only on custom types; on built-in types it equals the old AUTO_SKIP. Dry run rolls back.
+  `approval_form_versions`: RLS + FORCE, column grants, published rows immutable. No regex field type; plain text
+  without control chars; React renders text only. T-0116 s383-1..9.
+- Checklist for designer-style features: every read path of free-text columns, facts derived from them, timeout
+  actions per money module, dry run eligibility leak, lookup-before-permission oracle.

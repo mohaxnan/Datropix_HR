@@ -1,8 +1,12 @@
 import type { ApiClient } from '@datropix/api-client';
 import type {
+  AfterApproval,
+  Audience,
+  DryRunInput,
   ChainInput,
   DecisionInput,
   DelegationInput,
+  RequestFormInput,
   RequestTypeInput,
   RequestTypeUpdate,
   ResubmitInput,
@@ -23,6 +27,46 @@ export const approvalsApi = {
   createRequestType: (client: ApiClient, body: RequestTypeInput) => client.POST('/v1/approvals/request-types', { body }),
   updateRequestType: (client: ApiClient, id: string, body: RequestTypeUpdate) =>
     client.PUT('/v1/approvals/request-types/{request_type_id}', { params: { path: { request_type_id: id } }, body }),
+  deleteRequestType: (client: ApiClient, id: string) =>
+    client.DELETE('/v1/approvals/request-types/{request_type_id}', { params: { path: { request_type_id: id } } }),
+
+  // Request designer (T-0147).
+  getForm: (client: ApiClient, id: string, version: 'draft' | 'published' | number = 'draft') =>
+    client.GET('/v1/approvals/request-types/{request_type_id}/form', {
+      params: { path: { request_type_id: id }, query: { version: String(version) } },
+    }),
+  saveForm: (client: ApiClient, id: string, body: RequestFormInput) =>
+    client.PUT('/v1/approvals/request-types/{request_type_id}/form', { params: { path: { request_type_id: id } }, body }),
+  discardFormDraft: (client: ApiClient, id: string) =>
+    client.DELETE('/v1/approvals/request-types/{request_type_id}/form', { params: { path: { request_type_id: id } } }),
+  saveAudience: (client: ApiClient, id: string, body: Audience) =>
+    client.PUT('/v1/approvals/request-types/{request_type_id}/audience', { params: { path: { request_type_id: id } }, body }),
+  previewAudience: (client: ApiClient, id: string, body: Audience) =>
+    client.POST('/v1/approvals/request-types/{request_type_id}/audience/preview', {
+      params: { path: { request_type_id: id } },
+      body,
+    }),
+  saveAfterApproval: (client: ApiClient, id: string, body: AfterApproval) =>
+    client.PUT('/v1/approvals/request-types/{request_type_id}/after-approval', {
+      params: { path: { request_type_id: id } },
+      body,
+    }),
+  checkPublish: (client: ApiClient, id: string) =>
+    client.POST('/v1/approvals/request-types/{request_type_id}/publish/check', { params: { path: { request_type_id: id } } }),
+  publish: (client: ApiClient, id: string, expected_draft_version: number) =>
+    client.POST('/v1/approvals/request-types/{request_type_id}/publish', {
+      params: { path: { request_type_id: id } },
+      body: { expected_draft_version },
+    }),
+  listAvailableTypes: (client: ApiClient, subjectEmployeeId?: string | null) =>
+    client.GET('/v1/approvals/request-types/available', {
+      params: { query: subjectEmployeeId ? { subject_employee_id: subjectEmployeeId } : {} },
+    }),
+  dryRun: (client: ApiClient, body: DryRunInput) => client.POST('/v1/approvals/requests/dry-run', { body }),
+  /** Legal entities and org units for the audience rules (both may be refused → the rule shows a notice). */
+  listLegalEntities: (client: ApiClient) => client.GET('/v1/tenancy/legal-entities', { params: { query: { limit: 100 } } }),
+  listOrgUnits: (client: ApiClient) => client.GET('/v1/people/org-units'),
+
   listChains: (client: ApiClient, typeId: string) =>
     client.GET('/v1/approvals/request-types/{request_type_id}/chains', { params: { path: { request_type_id: typeId } } }),
   createChain: (client: ApiClient, typeId: string, body: ChainInput) =>

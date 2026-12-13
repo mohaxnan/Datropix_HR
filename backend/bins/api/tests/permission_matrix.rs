@@ -309,6 +309,9 @@ struct ApprovalIds {
     /// RETURNED: only its requester (`target`) may resubmit.
     returned: Uuid,
     delegation: Uuid,
+    /// T-0147: a designer draft (general HR template) to publish, and one to delete.
+    designer: Uuid,
+    draft_type: Uuid,
 }
 
 fn cases(fixture: &Fixture) -> Vec<Case> {
@@ -2079,6 +2082,92 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0147 request designer: configuration = approvals.type.manage; picker / dry-run = the
+        // submit permissions (everyone submits for himself); one type = approvals.type.read.
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}",
+            format!("/v1/approvals/request-types/{type_id}"),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}/form",
+            format!("/v1/approvals/request-types/{type_id}/form"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/request-types/{request_type_id}/audience/preview",
+            format!("/v1/approvals/request-types/{type_id}/audience/preview"),
+            Some(json!({})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/request-types/{request_type_id}/publish/check",
+            format!("/v1/approvals/request-types/{type_id}/publish/check"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/request-types/available",
+            "/v1/approvals/request-types/available".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/requests/dry-run",
+            "/v1/approvals/requests/dry-run".into(),
+            Some(json!({"request_type_id": type_id})),
+            EVERYONE,
+        ),
+        case(
+            "PUT",
+            "/v1/approvals/request-types/{request_type_id}/form",
+            format!("/v1/approvals/request-types/{type_id}/form"),
+            Some(json!({"fields": [{"field_type": "YES_NO", "label_ar": "س", "label_en": "Q"}]})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/approvals/request-types/{request_type_id}/form",
+            format!("/v1/approvals/request-types/{type_id}/form"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/approvals/request-types/{request_type_id}/audience",
+            format!("/v1/approvals/request-types/{type_id}/audience"),
+            Some(json!({})),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/approvals/request-types/{request_type_id}/after-approval",
+            format!("/v1/approvals/request-types/{type_id}/after-approval"),
+            Some(json!({})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/approvals/request-types/{request_type_id}/publish",
+            format!("/v1/approvals/request-types/{}/publish", ids.designer),
+            Some(json!({"expected_draft_version": 1})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/approvals/request-types/{request_type_id}",
+            format!("/v1/approvals/request-types/{}", ids.draft_type),
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/approvals/request-types/{request_type_id}/chains",
@@ -2503,12 +2592,13 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
         &as_admin,
         &meta,
         &approvals::config::RequestTypeInput {
-            code: "matrix".into(),
+            code: Some("matrix".into()),
             name_ar: "نوع".into(),
             name_en: "Matrix".into(),
             module: None,
-            enabled: true,
-            submit_mode: approvals::config::SubmitMode::Both,
+            enabled: Some(true),
+            submit_mode: Some(approvals::config::SubmitMode::Both),
+            ..approvals::config::RequestTypeInput::default()
         },
     )
     .await
@@ -2529,6 +2619,7 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
                 manager_level: None,
                 sla_days: 0,
                 on_timeout: OnTimeout::Escalate,
+                if_no_actor: None,
             }],
             active: true,
         },
@@ -2570,6 +2661,23 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
     )
     .await
     .unwrap();
+    let mut designer_types = Vec::new();
+    for name in ["Matrix designer", "Matrix draft"] {
+        let created = approvals::config::create_type(
+            &engine,
+            &as_admin,
+            &meta,
+            &approvals::config::RequestTypeInput {
+                name_ar: format!("{name} ع"),
+                name_en: name.into(),
+                template: Some(approvals::config::RequestTemplate::GeneralHr),
+                ..approvals::config::RequestTypeInput::default()
+            },
+        )
+        .await
+        .unwrap();
+        designer_types.push(created.id);
+    }
     ApprovalIds {
         request_type: request_type.id,
         chain: chain.id,
@@ -2577,6 +2685,8 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
         to_cancel: requests[1],
         returned: requests[2],
         delegation: delegation.id,
+        designer: designer_types[0],
+        draft_type: designer_types[1],
     }
 }
 
@@ -2596,6 +2706,8 @@ fn the_matrix_lists_every_documented_operation() {
             to_cancel: Uuid::nil(),
             returned: Uuid::nil(),
             delegation: Uuid::nil(),
+            designer: Uuid::nil(),
+            draft_type: Uuid::nil(),
         },
         today_alert: Uuid::nil(),
         leave: LeaveIds {

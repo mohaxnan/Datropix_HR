@@ -63,6 +63,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              membership_id FROM p"
         ),
     },
+    // T-0147: a form version of a type created in the same statement.
+    TenantTable {
+        name: "public.approval_form_versions",
+        insert: with_params!(
+            ", t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    SELECT tenant_id, 'qa_form_' || tag, 'نوع', marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO approval_form_versions (tenant_id, request_type_id, version, fields, created_by_membership_id) \
+             SELECT t.tenant_id, t.id, 1, jsonb_build_array(jsonb_build_object('label_en', p.marker)), p.membership_id \
+             FROM t, p"
+        ),
+    },
     TenantTable {
         name: "public.approval_history",
         insert: with_params!(
@@ -727,6 +738,27 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, \
                     dedupe_key) VALUES ($2, $1::uuid, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'probe')",
+    },
+    // T-0147 form versions: another tenant's type, creator or publisher.
+    FkProbe {
+        constraint: "public.approval_form_versions.approval_form_versions_request_type_fk",
+        target: FkTarget::ApprovalRequestType,
+        statement: "INSERT INTO approval_form_versions (tenant_id, request_type_id, version, created_by_membership_id) \
+                    VALUES ($2, $1::uuid, 1, $3)",
+    },
+    FkProbe {
+        constraint: "public.approval_form_versions.approval_form_versions_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    VALUES ($2, 'probe_fc_' || md5($1), 'x', 'x') RETURNING id) \
+                    INSERT INTO approval_form_versions (tenant_id, request_type_id, version, created_by_membership_id) \
+                    SELECT $2, t.id, 1, $1::uuid FROM t",
+    },
+    FkProbe {
+        constraint: "public.approval_form_versions.approval_form_versions_published_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE approval_form_versions SET published_at = now(), published_by_membership_id = $1::uuid \
+                    WHERE tenant_id = $2 AND published_at IS NULL",
     },
     FkProbe {
         constraint: "public.approval_delegations.approval_delegations_from_fk",

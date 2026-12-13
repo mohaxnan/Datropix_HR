@@ -139,7 +139,23 @@ pub fn documented() -> OpenApiRouter<AppState> {
             approvals::list_request_types,
             approvals::create_request_type
         ))
-        .routes(routes!(approvals::update_request_type))
+        .routes(routes!(
+            approvals::get_request_type,
+            approvals::update_request_type,
+            approvals::delete_request_type
+        ))
+        .routes(routes!(approvals::list_available_request_types))
+        .routes(routes!(
+            approvals::get_request_form,
+            approvals::update_request_form,
+            approvals::discard_request_form_draft
+        ))
+        .routes(routes!(approvals::update_request_audience))
+        .routes(routes!(approvals::preview_request_audience))
+        .routes(routes!(approvals::update_request_after_approval))
+        .routes(routes!(approvals::check_request_type_publish))
+        .routes(routes!(approvals::publish_request_type))
+        .routes(routes!(approvals::dry_run_request))
         .routes(routes!(approvals::list_chains, approvals::create_chain))
         .routes(routes!(approvals::update_chain))
         .routes(routes!(

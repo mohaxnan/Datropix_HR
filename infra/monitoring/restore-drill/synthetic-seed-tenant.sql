@@ -178,6 +178,11 @@ INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_i
                                   created_by_membership_id)
 SELECT :'tenant'::uuid, m.id, m.id, DATE '2026-12-01', DATE '2026-12-31', m.id
 FROM (SELECT id FROM user_memberships ORDER BY user_id LIMIT 1) AS m;
+-- T-0147 request designer (migration 0034): the seed type's first form version (draft, synthetic labels).
+INSERT INTO approval_form_versions (tenant_id, request_type_id, version, fields, created_by_membership_id)
+SELECT t.tenant_id, t.id, 1,
+       '[{"key": "f1", "field_type": "YES_NO", "label_ar": "سؤال", "label_en": "Question"}]', m.id
+FROM approval_request_types AS t, (SELECT id FROM user_memberships ORDER BY user_id LIMIT 1) AS m;
 -- T-0117 people: one unit, one position, 5 employees (no identity numbers), their documents,
 -- contracts and HIRE events. Invented names only.
 INSERT INTO org_units (tenant_id, code, name_ar, name_en)

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-12 (T-0120w attendance screens)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-13 (T-0147w request designer)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -466,6 +466,19 @@
 - Lessons: node `-e` scripts with template literals inside Bash double quotes lose backticks / `\(` → write a .cjs in
   the worktree and run it, or use Edit. HR test permission sets must include `people.employee.read` now (the directory
   falls back to the team otherwise). `myPermissions.test` "hides…" can time out under load on clean code too.
+
+## 24. 2026-12-13 — T-0147w request designer (IN REVIEW, branch `task/T-0147w-request-designer-web`, base `task/T-0147-request-designer`)
+- Worktree `.claude/worktrees/web-t0147` (own `npm ci --ignore-scripts`, ~5 min). Contract-first commit 99b6f229 + main merged.
+- `modules/approvals/designer/`: `formModel.ts` (THE rules: field drafts, answers, units, show_if, publish issue keys),
+  `RequestFormFields` (one renderer for form / preview / test), `RequestTypeDesigner` (ARIA tabs, tabs stay mounted
+  after first visit, dirty marker), tab files, `FieldEditor` drawer, `PublishDialog`, `conditionInputs` (form fields in
+  ChainDialog conditions). `NewRequestPage` + `RequestFormPage` behind the `/requests/` prefix route.
+- Mock: `mocks/requestDesignerMock.ts` + designer handlers in `approvalsHandlers.ts`; seeded ids `1a000000-…-00000000000{1,2,3}`.
+- Lessons: i18n nested keys can't be both a string and a branch (`rd.limit` vs `rd.limit.reached`) — the checker
+  script `scratchpad/checkkeys.cjs` pattern (literal keys vs ar+en json) caught nothing missing; plural keys need
+  the full ar set. Harness blocks heredocs with `${`/quotes → write a .cjs in the scratchpad and run it. Two regions
+  with one name ("Request details") → rename one. `subject_ref` = EMPLOYEE id (backend requests.rs), the old dialog
+  sent memberships.
 
 ## 23. 2026-12-13 — T-0146w settings hub (IN REVIEW, branch `task/T-0146w-settings-hub-web`, stacked on PR #379)
 - Worktree `.claude/worktrees/web-t0146` (clean, from #379 head b8da7d19 + origin/main merged once). Own `npm ci

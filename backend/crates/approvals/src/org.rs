@@ -10,6 +10,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use access::Subject;
+use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef};
 use uuid::Uuid;
@@ -18,6 +19,17 @@ use crate::condition::Facts;
 use crate::query_failed;
 
 pub type OrgFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
+
+/// One ACTIVE person a request-type audience is evaluated on (T-0147): ids and a date only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudienceCandidate {
+    pub subject_ref: Uuid,
+    pub membership_id: Option<Uuid>,
+    pub legal_entity_id: Option<Uuid>,
+    /// The org unit and every unit above it.
+    pub org_units: Vec<Uuid>,
+    pub hire_date: Option<NaiveDate>,
+}
 
 /// The org directory, read inside the caller's tenant transaction.
 pub trait OrgDirectory: Send + Sync {
@@ -56,6 +68,42 @@ pub trait OrgDirectory: Send + Sync {
     ) -> OrgFuture<'a, HashMap<Uuid, EmployeeRef>> {
         Box::pin(async { Ok(HashMap::new()) })
     }
+
+    /// Every ACTIVE person submissions may be about, as audience candidates; `only` = just that
+    /// subject (empty when he is not active). Default: active memberships, without org data.
+    fn audience_candidates<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        only: Option<Uuid>,
+    ) -> OrgFuture<'a, Vec<AudienceCandidate>> {
+        Box::pin(membership_candidates(tx, only))
+    }
+}
+
+/// Active memberships as audience candidates (no legal entity, unit or hire date).
+pub async fn membership_candidates(
+    tx: &mut TenantTx,
+    only: Option<Uuid>,
+) -> Result<Vec<AudienceCandidate>, AppError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM user_memberships WHERE tenant_id = $1 AND status = 'active' \
+           AND ($2::uuid IS NULL OR id = $2) ORDER BY id LIMIT 10000",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(only)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list audience memberships"))?;
+    Ok(ids
+        .into_iter()
+        .map(|id| AudienceCandidate {
+            subject_ref: id,
+            membership_id: Some(id),
+            legal_entity_id: None,
+            org_units: Vec::new(),
+            hire_date: None,
+        })
+        .collect())
 }
 
 /// The default directory until the people module lands: a subject is an ACTIVE membership.

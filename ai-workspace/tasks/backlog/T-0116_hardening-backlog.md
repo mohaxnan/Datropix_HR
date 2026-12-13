@@ -353,6 +353,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - w145-2 In-app unsaved-changes guard on the role page: the router cannot block navigation yet (only `beforeunload`) (claude-web).
   - w145-3 Real-browser check of the roles pages at 390 / 320 px, keyboard only, ar + en (claude-ux / claude-qa).
   - w145-4 Contract gaps for the spec: role creator + created date on RoleView; read of a default role's shipped grants (diff before restore); audit filter by role for `membership_role` events; user names in `/v1/access/*` (claude-backend, T-0096).
+- T-0147 request designer part A (claude-backend, 2026-12-13, own follow-ups):
+  - b147-1 Built-in module APIs (leave, letters, loans …) do not carry `answers` yet: extra fields of a built-in type are only filled through `POST /v1/approvals/requests` (claude-backend).
+  - b147-2 Request reference numbers `{prefix}-000124` (only `reference_prefix` is stored) (claude-backend).
+  - b147-3 CLOSED in #383 (`if_no_actor`); web step-editor control + resubmit-answers form + GET-one switch = claude-web follow-ups.
+  - b147-4 `notify_subject_on_approve / _on_reject` are stored only: the subject is always notified (T-0130 behaviour) (claude-backend + claude-ux).
+  - b147-5 Audience candidates are read in full (≤ 20 000 employees) for preview / publish check; page it for very large tenants (claude-backend).
+  - b147-6 After-approval role targets are company-wide (scope ALL) holders only, like APPROVAL_WAITING (claude-backend).
+  - b147-7 Built-in module types have no published form → `fields_count = 0`; the module's own fields are listed by the web from the module (claude-web).
 - T-0144w web shifts & roster screens (claude-web, 2026-12-13, own follow-ups):
   - w144w-1 Confirm the 409 IN_USE detail shape (`field: people_count`, number in `code`?) — the web falls back to the list count (claude-backend).
   - w144w-2 Attendance screens: show the new optional day / total fields (short, overtime, unapproved overtime, over cap, exempt days) (claude-web).
@@ -398,3 +406,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - DONE (T-0158) s379-2 "Last changed by" returns the name without the employee-read check its comment claims; return null without that right (claude-backend).
 - Migrations (claude-orch, 2026-12-13, found on PR #377):
   - m-1 A plain UPDATE / DELETE on a FORCE ROW LEVEL SECURITY table inside a migration silently touches zero rows. Add a CI check that such a statement sits between NO FORCE and FORCE in the same file (claude-db). 0024 has one older case; it only concerns demo rows.
+- PR #383 T-0147 + T-0147w request designer (claude-security, 2026-12-13, APPROVE fast lane; detail in the private repo):
+  - s383-1 Chain update accepts AUTO_APPROVE (and last-step AUTO_SKIP) on built-in money types (payroll, loans, end of service); reject both there so a timeout never approves money (claude-backend).
+  - s383-2 Condition fields copied from answers into `facts` are returned to everyone who sees the request (lists, subject); limit `facts` of designer requests to the same audience as `answers` (claude-backend).
+  - s383-3 Dry run answers with the approval path and approver names even when the subject is not eligible; return only `eligible = false` then (claude-backend).
+  - s383-4 Resolving an on-behalf subject looks the person up before the permission check; check the right first so a missing id and a forbidden id answer the same (claude-backend).
+  - s383-5 `published_form_version` is not tied by the database to a published row of `approval_form_versions`; add a check or FK-style trigger (claude-db).
+  - s383-6 Web: step editor has no control for "if no approver: skip" (SKIP is API-only) (claude-web).
+  - s383-7 Web: no edit-answers form on resubmit of a RETURNED designer request (API supports it) (claude-web).
+  - s383-8 Web: designer loads the whole type list instead of GET one type (claude-web).
+  - s383-9 Flaky test `web/src/modules/time/schedule.test.tsx`; make it deterministic (claude-web).

@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 58] = [
+pub const TENANT_TABLES: [TenantTable; 59] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -40,6 +40,14 @@ pub const TENANT_TABLES: [TenantTable; 58] = [
         name: "approval_delegations",
         insert: "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, ends_on, \
                  created_by_membership_id) VALUES ($1, $3, $3, '2026-12-01', '2026-12-31', $3)",
+    },
+    // T-0147: a form version of a type created in the same statement.
+    TenantTable {
+        name: "approval_form_versions",
+        insert: "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                 VALUES ($1, 'fixture_form_' || replace($2::text, '-', '_'), 'نوع', 'type') RETURNING tenant_id, id) \
+                 INSERT INTO approval_form_versions (tenant_id, request_type_id, version, created_by_membership_id) \
+                 SELECT tenant_id, id, 1, $3 FROM t",
     },
     TenantTable {
         name: "approval_history",
@@ -600,6 +608,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 1, 1, 'SUBMIT', $3 FROM approval_requests WHERE tenant_id = $1",
         "INSERT INTO approval_delegations (tenant_id, from_membership_id, to_membership_id, starts_on, ends_on, \
          created_by_membership_id) VALUES ($1, $3, $3, '2026-12-01', '2026-12-31', $3)",
+        // T-0147: the seed type's first (draft) form version.
+        "INSERT INTO approval_form_versions (tenant_id, request_type_id, version, created_by_membership_id) \
+         SELECT $1, id, 1, $3 FROM approval_request_types WHERE tenant_id = $1",
         // T-0117 people tables (synthetic, no identity numbers).
         "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة تجريبية', 'Synthetic unit')",
         "INSERT INTO positions (tenant_id, title_ar, title_en) VALUES ($1, 'وظيفة تجريبية', 'Synthetic position')",
