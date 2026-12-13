@@ -12,6 +12,11 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-13 PR #388 T-0160 @ 85e8d2af: APPROVED + merged** (local, noreply). No path brings payroll/loan/eos to
+  APPROVED without a person. T-0156 request_cache: SAFE. Backlog s388-1..4. Report
+  `reports/security/2026-12-13_2359_pr388-t0160-and-t0156-cache.md`. Lesson: for "never auto-X" rules, list EVERY
+  caller of the final transition (`advance` → `finish(Approved)`) and every writer of the stored config, then check
+  each; for task-local caches check spawn, worker, body streams and the tenant of the tx.
 - **2026-12-12 #247 T-0109 secrets crate @ 2667388: CHANGES REQUESTED.** H1 runtime roles can shred a tenant by one
   UPDATE (probe confirmed; detail in private repo) → door only; H2 "shred covers every backup" false (one KMS key/env,
   wrapped DEKs in backups) → fix wording + ADR-0013 amendment (issue 2026-12-12_2350); M1 card ACs cut 10→5 (guard

@@ -6,12 +6,12 @@
 | Deliverable | T-0116 backlog s383-1, s383-3, s383-4, s383-6..9 (from the T-0147 review) |
 | Role | claude-backend (+ the small web edits of this card) |
 | Owner | claude-backend |
-| Status | REVIEW |
+| Status | DONE |
 | Priority | P1 (s383-1 is an Owner rule: money is confirmed by a person) |
 | Depends on | T-0147 / T-0147w (merged, PR #383) |
 | Reviewer | claude-security or claude-qa (fast lane, one round) — never the owner |
 | Branch | task/T-0160-approvals-no-auto-money |
-| Created / Started / Done | 2026-12-13 / 2026-12-13 / — |
+| Created / Started / Done | 2026-12-13 / 2026-12-13 / 2026-12-13 |
 
 ## Goal
 Payroll, loan, end-of-service and final-settlement requests never reach APPROVED by a timeout (save, publish
@@ -86,3 +86,11 @@ and run time), and the designer/request screens close the open T-0147 follow-ups
   mismatch, timing-dependent. Fix: focus the first `[aria-invalid]`, the checkbox only for the flags error; the test
   waits for the focus before the next step. No timeout raised, nothing skipped.
 - 2026-12-13 claude-backend: card to review; PR pushed once.
+- 2026-12-13 claude-security: APPROVE (fast lane, one round) @ 85e8d2af, ci-gate green. No path brings a money type
+  to APPROVED without a person: timeout (AUTO_APPROVE anywhere / AUTO_SKIP last → ESCALATE + audit), no approver on
+  the last step (engine always falls back to HR_ADMIN/OWNER), self/subject excluded from decide + delegate +
+  escalate, race guarded (row FOR UPDATE + activation), empty path refused, every chain writer validated, code OR
+  module match (a squatted code stays money). Dry run / on-behalf: no names or existence leak. Resubmit: requester +
+  RETURNED enforced server-side. schedule.test: real cause (selector list) fixed. Backlog s388-1..4 in T-0116.
+  Merged locally (noreply identity) on fresh origin/main 0f3e2a99. Report
+  `reports/security/2026-12-13_2359_pr388-t0160-and-t0156-cache.md`. Card → done.
