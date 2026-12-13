@@ -138,3 +138,6 @@ periods, loan eligibility rules, approval reminders, password lockout (Keycloak)
 ## Log
 - 2026-12-13 claude-web: claimed (orch brief), card created; branch from PR #379 head b8da7d19 + origin/main merged
   once (notebook conflict in claude-backend.md kept both entries). Built, tests above, card → review.
+- 2026-12-13 claude-web: CI run 1: node, e2e (390 px incl. the 10 new routes), contract, isolation green; rust red on
+  `permission_matrix: PATCH /v1/tenancy/settings is listed twice` (part A at b8da7d19, backend zone). Part A's newer
+  head 94a7b982 already fixes it → merged `origin/task/T-0146-settings-hub` (backend tests only, no web/contract change).
