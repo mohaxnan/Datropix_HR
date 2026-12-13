@@ -14,6 +14,13 @@ role pools, checklists, comments, repeat, templates, rules engine, reminders/ove
 - Orch notes applied: plan-line `blocks_settlement` + `termination_reasons` / `contract_types` (data only);
   trigger types / assignees / due triggers are data; A3 not started.
 
+- First CI round (3ab146aa): `rust` green (api / worker build, clippy, all DB tests); red on contract (enum codes from a
+  macro_rules are invisible to utoipa), supply-chain (`chrono-tz` unmaintained), isolation (version trigger vs. the
+  suite's UPDATE control), node (roles labels). All fixed in 5044168e.
+- Orch: #389 is the single PR for A1 + A2 + W1 → merged `task/T-0148w1-tasks-screens`, closed gaps G1 (assignee list),
+  G3 (series rule), G5 (timeline names), G9 (name search) and the TASK_* bell sentences (3f4fbfa4). Still open: G2, G4,
+  G6, G7, G8, employee home card.
+
 ## Tested / not tested
 See the card Evidence (local: `cargo check -p tasks --tests` only — the machine has ~1 GB free; api build, clippy,
 DB tests, contract drift and isolation suite run in CI `ci-gate`).
