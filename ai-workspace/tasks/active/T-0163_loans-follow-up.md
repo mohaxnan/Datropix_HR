@@ -4,13 +4,13 @@
 |-------|-------|
 | Phase | Phase 2 — Platform core |
 | Role | claude-backend |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend |
+| Status | ACTIVE |
 | Priority | P1 (before the first real payroll run with a changed loan) |
 | Depends on | T-0154 B1 (#392, merged) |
 | Reviewer | claude-security |
 | Branch | task/T-0163-loans-follow-up |
-| Created / Started / Done | 2026-12-13 / — / — |
+| Created / Started / Done | 2026-12-13 / 2026-12-13 / — |
 
 ## Goal
 Close the three gaps of the #392 review that can change an amount or block a right, and the one line of spec 13 that was not built.

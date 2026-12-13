@@ -319,6 +319,11 @@ async fn approved(w: &World, who: &Principal, loan: &LoanInput) -> Loan {
 }
 
 async fn lock_december(w: &World) -> Uuid {
+    lock_month(w, "2026-12").await
+}
+
+/// Creates and calculates the payroll run of `month` ("YYYY-MM") for the legal entity.
+async fn calculated_run(w: &World, month: &str) -> Uuid {
     let hr = caller(&w.hr);
     let run = payroll::runs::create(
         &w.payroll,
@@ -326,7 +331,7 @@ async fn lock_december(w: &World) -> Uuid {
         &meta(),
         &PayrollRunInput {
             legal_entity_id: w.entity,
-            month: "2026-12".to_owned(),
+            month: month.to_owned(),
         },
     )
     .await
@@ -334,7 +339,14 @@ async fn lock_december(w: &World) -> Uuid {
     payroll::runs::calculate_run(&w.payroll, &hr, &meta(), run.id)
         .await
         .unwrap();
-    let reviewed = payroll::runs::review(&w.payroll, &hr, &meta(), run.id)
+    run.id
+}
+
+/// Runs `month` through calculate → review → approval → LOCKED.
+async fn lock_month(w: &World, month: &str) -> Uuid {
+    let hr = caller(&w.hr);
+    let run = calculated_run(w, month).await;
+    let reviewed = payroll::runs::review(&w.payroll, &hr, &meta(), run)
         .await
         .unwrap();
     decide_all(
@@ -345,11 +357,105 @@ async fn lock_december(w: &World) -> Uuid {
     )
     .await;
     drain(w).await;
-    let locked = payroll::runs::lock(&w.payroll, &hr, &meta(), run.id)
+    let locked = payroll::runs::lock(&w.payroll, &hr, &meta(), run)
         .await
         .unwrap();
     assert_eq!(locked.status, RunStatus::Locked);
-    run.id
+    run
+}
+
+/// T-0163 (s392-3): an employee's reschedule filed while February was open and approved after
+/// February was locked must not put an installment into February (the March run would then take
+/// two). The job applies it with payroll's locked months, as HR's direct change does: refused
+/// (`NOT_APPLIED`, `LOCKED_MONTH`), the schedule is untouched, March takes one installment.
+#[tokio::test]
+async fn a_change_approved_after_a_month_locked_never_lands_in_it() {
+    let w = world().await;
+    let (hr, staff) = (caller(&w.hr), caller(&w.staff));
+    // 3,000.00 in 3 from March 2027, paid out on the 11th of December (nothing locked: no shift).
+    let loan = approved(&w, &w.staff, &input(None, 300_000, 3, "2027-03")).await;
+    let loan = loans::lifecycle::disburse(
+        &w.loans,
+        &hr,
+        &meta(),
+        loan.id,
+        &DisburseInput {
+            paid_on: civil(2026, 12, 11),
+            method: PayoutMethod::Cash,
+            reference: None,
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    let months: Vec<&str> = loan
+        .installments
+        .iter()
+        .map(|i| i.due_month.as_str())
+        .collect();
+    assert_eq!(months, vec!["2027-03", "2027-04", "2027-05"]);
+
+    // The employee asks to start from February (open today, so the request is filed).
+    let change = loans::changes::create(
+        &w.loans,
+        &staff,
+        &meta(),
+        loan.id,
+        &LoanChangeInput {
+            kind: LoanChangeKind::Reschedule,
+            installment_seqs: None,
+            installment_count: Some(3),
+            monthly_amount: None,
+            from_month: Some("2027-02".to_owned()),
+            amount: None,
+            effect: None,
+            intended_on: None,
+            reason: Some("سبب تجريبي".to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(change.status, LoanChangeStatus::Pending);
+
+    // February is locked before HR decides (its run holds nothing of this loan).
+    let february = lock_month(&w, "2027-02").await;
+    assert_eq!(
+        payslip_line(&w, february, w.senior, "LOAN_INSTALLMENT").await,
+        None
+    );
+    decide_all(
+        &w.loans.approvals,
+        &w,
+        change.approval_request_id.unwrap(),
+        &[&w.hr, &w.owner],
+    )
+    .await;
+    drain(&w).await;
+
+    let changes = loans::changes::list(&w.loans, &hr, loan.id).await.unwrap();
+    assert_eq!(changes.items[0].status, LoanChangeStatus::NotApplied);
+    assert_eq!(
+        changes.items[0].outcome_code.as_deref(),
+        Some("LOCKED_MONTH")
+    );
+    let after = loans::loans::get(&w.loans, &hr, loan.id).await.unwrap();
+    assert!(
+        after
+            .installments
+            .iter()
+            .filter(|i| i.status != InstallmentStatus::Cancelled)
+            .all(|i| i.due_month.as_str() != "2027-02"),
+        "no installment in the locked month"
+    );
+    assert_eq!(after.schedule_version, loan.schedule_version);
+    assert_balanced(&after);
+    // The next run takes one installment, not two.
+    let march = calculated_run(&w, "2027-03").await;
+    assert_eq!(
+        payslip_line(&w, march, w.senior, "LOAN_INSTALLMENT").await,
+        Some(100_000)
+    );
+    w.db.drop_database().await;
 }
 
 #[tokio::test]
