@@ -6,7 +6,7 @@
 | Deliverable | demo tooling (T-0115 line) |
 | Role | claude-devops |
 | Owner | claude-devops |
-| Status | ACTIVE |
+| Status | REVIEW |
 | Priority | P1 (found on the Owner's machine: employee.demo forced to enrol TOTP) |
 | Depends on | T-0139 (merged), T-0161 (merged, PR #391) |
 | Reviewer | claude-qa (never the owner) |
@@ -60,15 +60,30 @@ realm `datropix`, restart Keycloak (imports the current file), re-create the six
   `scripts/demo-up.sh`.
 
 ## Acceptance criteria
-- [ ] demo-up upgrades an older realm by itself (backup, delete, restart, users with old ids), prints the re-link line
-- [ ] any failure stops with the backup path; nothing happens when the file did not change; fresh DB = normal way
-- [ ] `--fetch` pinned to repo/main/push; docs-only newest main falls back to an earlier run with equal code paths
-- [ ] static tests for both (infra/docker/demo/tests/static.test.mjs)
-- [ ] live CI step: old realm → upgrade → password-only sign-in without enrolment (keycloak-live)
-- [ ] ci-gate green
+- [x] demo-up upgrades an older realm by itself (backup, delete, restart, users with old ids), prints the re-link line
+- [x] any failure stops with the backup path; nothing happens when the file did not change; fresh DB = normal way
+- [x] `--fetch` pinned to repo/main/push; docs-only newest main falls back to an earlier run with equal code paths
+- [x] static tests for both (infra/docker/demo/tests/static.test.mjs)
+- [x] live CI step: old realm → upgrade → password-only sign-in without enrolment (keycloak-live) — fits the job
+- [ ] ci-gate green (see the PR; bounded check by the author, result in the final reply / PR comment)
 
 ## Evidence
-(filled at hand-in)
+- `node --test infra/docker/demo/tests/static.test.mjs` → tests 26, pass 26, fail 0 (8 new: fetch pinning + slug
+  forms, docs-only fallback order, demo-up order, upgrade step order + backup/restore text + re-link line, no app-DB
+  write / no secret printed / backup gitignored, id priority + loopback refusal + arg parsing, no-op without any
+  Keycloak/Docker call when the file is unchanged, CI step shape).
+- Mutation (then reverted): `--event push` removed from demo-up → red; id priority swapped (Keycloak before app DB) → red
+  (24/26 pass).
+- `node --test tests/keycloak-config/static.test.mjs` → 25/25 (unchanged realm files). `node --check` on the 3 scripts OK.
+- Live: CI job `keycloak-live`, step "Demo realm upgrade" (summary section "demo realm upgrade (T-0162)").
+- NOT run locally: Docker / demo-up (machine < 0.5 GB free, the Owner's demo is running); `bash -n` needs approval
+  here (CI iac runs it). Windows `--fetch` fallback not exercised live (q391-9 stays open for the next Owner demo).
+
+## Open points
+- Realm `datropix-platform` has the same `--import-realm` limit; it has no demo users, so a stale copy is not upgraded
+  by this card (a later realm change there needs the same treatment or `demo-down`).
+- A demo set up after T-0139 but before T-0162 has no fingerprint → rebuilt once (users re-link TOTP once).
 
 ## Log
 - 2026-12-13 claude-devops: card written + claimed (BOARD.md row left to claude-orch).
+- 2026-12-13 claude-devops: built, static 26/26, → review/.
