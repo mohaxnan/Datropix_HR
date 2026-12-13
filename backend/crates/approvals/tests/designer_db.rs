@@ -13,11 +13,11 @@ use access::testing::{member_with_role, tenant_with_roles};
 use access::{Caller, DefaultRole, Principal, Registry, RoleAccess, Subject};
 use approvals::Approvals;
 use approvals::audience::Audience;
-use approvals::chain::{OnTimeout, StepActor, StepSpec};
+use approvals::chain::{IfNoActor, OnTimeout, StepActor, StepSpec};
 use approvals::condition::Facts;
 use approvals::config::{
-    AfterApproval, ChainInput, RequestTemplate, RequestType, RequestTypeInput, RequestTypeUpdate,
-    SubmitLimit, SubmitLimitKind, SubmitMode, TypeLifecycle,
+    AfterApproval, BuiltinType, ChainInput, RequestTemplate, RequestType, RequestTypeInput,
+    RequestTypeUpdate, SubmitLimit, SubmitLimitKind, SubmitMode, TypeLifecycle,
 };
 use approvals::designer::{DryRunInput, PublishInput, RequestFormInput};
 use approvals::form::FormField;
@@ -500,6 +500,22 @@ async fn audience_is_enforced_on_submit_on_behalf_and_in_the_picker() {
             .iter()
             .any(|t| t.id == kind.id);
         assert_eq!(listed, eligible);
+        // s383-3: a dry run of someone not eligible says only that (no path, no approver).
+        let dry = approvals::designer::dry_run(
+            &w.engine(),
+            &w.caller(who),
+            &DryRunInput {
+                request_type_id: kind.id,
+                subject_employee_id: None,
+                answers: Some(answers.clone()),
+                use_draft: false,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(dry.eligible, eligible);
+        assert_eq!(dry.chain_id.is_some(), eligible);
+        assert_eq!(dry.steps.is_empty(), !eligible);
         let submitted = w.submit(who, &kind.code, None, answers.clone()).await;
         if eligible {
             submitted.unwrap();
@@ -1253,4 +1269,119 @@ async fn a_step_without_approver_can_be_skipped_and_returned_answers_can_be_corr
         .unwrap();
     assert_eq!(last.status, RequestStatus::InApproval);
     assert_eq!(last.assignee_role_code.as_deref(), Some("hr_admin"));
+}
+
+/// T-0160 (s383-1): on a money type (here the loans type) a path may not let the clock approve:
+/// AUTO_APPROVE anywhere and AUTO_SKIP / SKIP on the last step are refused on save; a path stored
+/// before the rule escalates at its timeout, stays pending and leaves an audit row. A built-in type
+/// missing from `approvals::money` is refused.
+#[tokio::test]
+async fn a_timeout_never_approves_a_money_request() {
+    let w = World::new().await;
+    let builtin = |code: &'static str, module: &'static str| BuiltinType {
+        code,
+        module,
+        name_ar: "نوع مالي تجريبي",
+        name_en: "Synthetic money type",
+        default_steps: vec![role_step("hr_admin", 1, OnTimeout::Escalate)],
+    };
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let unknown = approvals::config::ensure_builtin_type(&mut tx, &builtin("bonus", "bonus"))
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::Internal);
+    approvals::config::ensure_builtin_type(&mut tx, &builtin("loan", "loans"))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let loan = approvals::config::list_types(&w.engine(), &w.caller(w.hr))
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|t| t.code == "loan")
+        .unwrap();
+    let chain_id = approvals::config::list_chains(&w.engine(), &w.caller(w.hr), loan.id)
+        .await
+        .unwrap()
+        .items[0]
+        .id;
+    let mut skip_last = role_step("hr_admin", 1, OnTimeout::Escalate);
+    skip_last.if_no_actor = Some(IfNoActor::Skip);
+    let cases = [
+        (
+            vec![role_step("hr_admin", 1, OnTimeout::AutoApprove)],
+            "steps[0].on_timeout",
+        ),
+        (
+            vec![
+                role_step("manager", 1, OnTimeout::AutoSkip),
+                role_step("hr_admin", 1, OnTimeout::AutoSkip),
+            ],
+            "steps[1].on_timeout",
+        ),
+        (vec![skip_last], "steps[0].if_no_actor"),
+    ];
+    for (steps, field) in cases {
+        let input = ChainInput {
+            name: "Default".into(),
+            priority: 0,
+            condition: None,
+            steps,
+            active: true,
+        };
+        let meta = RequestMeta::default();
+        let error =
+            approvals::config::update_chain(&w.engine(), &w.caller(w.hr), &meta, chain_id, &input)
+                .await
+                .unwrap_err();
+        assert_eq!(
+            codes(&error),
+            [(field.to_owned(), "NOT_ALLOWED_FOR_MONEY".to_owned())]
+        );
+    }
+    // A path stored before the rule: the last step says AUTO_SKIP.
+    let stored = json!([
+        {"actor": "ROLE", "role_code": "hr_admin", "sla_days": 1, "on_timeout": "AUTO_SKIP"}
+    ]);
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE approval_chains SET steps = $2 WHERE id = $1")
+        .bind(chain_id)
+        .bind(&stored)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let submit = SubmitInput {
+        request_type_code: "loan".into(),
+        subject_ref: None,
+        entity_ref: Some(Uuid::now_v7()),
+        facts: Some(json!({"amount_halalas": 500_000})),
+    };
+    let meta = RequestMeta::default();
+    let request = approvals::requests::submit(&w.engine(), &w.caller(w.employee), &meta, &submit)
+        .await
+        .unwrap();
+    w.clock.advance(TimeDelta::days(2));
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let outcome = approvals::timeout::handle(&w.engine(), &mut tx, request.id, request.activation)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(outcome, TimeoutOutcome::Escalated);
+    let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), request.id)
+        .await
+        .unwrap()
+        .request;
+    assert_eq!(after.status, RequestStatus::InApproval);
+    assert_eq!(after.assignee_role_code.as_deref(), Some("owner"));
+    let held = w
+        .rows_containing("audit_events", "approvals.request.timeout_held")
+        .await;
+    assert_eq!(held, 1);
 }

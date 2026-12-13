@@ -1,6 +1,6 @@
 import type { Schemas } from '@datropix/api-client';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { ApiFailureState, DeniedState, EmptyState, LoadingState } from '@/components/states';
+import { ApiFailureState, DeniedState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/field';
@@ -65,6 +65,9 @@ export function SettingsHistory({
   const filterId = useId();
   const [load, setLoad] = useState<Load>({ status: 'idle' });
   const [filter, setFilter] = useState('');
+  // «عرض تغييرات أقدم»: a failure is said, never ignored (the rows already shown stay).
+  const [moreFailure, setMoreFailure] = useState<ApiFailure | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const keySet = useMemo(() => new Set(keys), [keys]);
 
   async function fetchPage(cursor: string | null) {
@@ -79,6 +82,7 @@ export function SettingsHistory({
     if (!open) return;
     let active = true;
     setLoad({ status: 'loading' });
+    setMoreFailure(null);
     void fetchPage(null).then((outcome) => {
       if (!active) return;
       setLoad(
@@ -100,12 +104,18 @@ export function SettingsHistory({
 
   async function loadMore() {
     if (load.status !== 'ready' || !load.cursor) return;
+    setLoadingMore(true);
+    setMoreFailure(null);
     const outcome = await callApi(() =>
       client.GET('/v1/audit/events', {
         params: { query: { entity_type: SETTING_ENTITY, limit: PAGE_SIZE, cursor: load.cursor ?? undefined } },
       }),
     );
-    if (!outcome.ok) return;
+    setLoadingMore(false);
+    if (!outcome.ok) {
+      setMoreFailure(outcome.failure);
+      return;
+    }
     setLoad((prev) =>
       prev.status === 'ready'
         ? {
@@ -181,8 +191,15 @@ export function SettingsHistory({
             ))}
           </ol>
         ) : null}
+        {moreFailure ? <SaveFailureMessage failure={moreFailure} /> : null}
         {load.status === 'ready' && load.more ? (
-          <Button type="button" variant="outline" onClick={() => void loadMore()} className="self-start">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void loadMore()}
+            disabled={loadingMore}
+            className="self-start"
+          >
             {t('settings.history_more')}
           </Button>
         ) : null}

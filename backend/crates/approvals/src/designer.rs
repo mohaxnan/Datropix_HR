@@ -708,6 +708,15 @@ async fn check(
                 format!("chains[{}].condition", chain.id),
             ));
         }
+        // A path stored before T-0160 may still let the clock approve a money request: block.
+        if crate::money::is_money_type(&request_type.code, request_type.module.as_deref()) {
+            for problem in crate::money::step_problems(&chain.steps) {
+                errors.push(issue(
+                    crate::money::NOT_ALLOWED_FOR_MONEY,
+                    format!("chains[{}].{}", chain.id, problem.field),
+                ));
+            }
+        }
         for (i, step) in chain.steps.iter().enumerate() {
             if let (StepActor::Person, Some(member)) = (step.actor, step.membership_id)
                 && !crate::org::is_active_member(tx, member).await?
@@ -870,11 +879,14 @@ pub(crate) async fn resolve_subject(
         .await?;
     match requested {
         Some(subject_ref) if Some(subject_ref) != own => {
-            let subject = engine.org.subject(tx, subject_ref).await?;
+            // The right first, then the lookup; an unknown person answers like one out of reach
+            // (403), so the answer never tells whether an id exists (s383-4).
             caller.grants(tx, REQUEST_SUBMIT_ON_BEHALF).await?;
-            let subject = subject.ok_or_else(|| {
-                AppError::validation(vec![field_error("subject_ref", "NOT_FOUND")])
-            })?;
+            let subject = engine
+                .org
+                .subject(tx, subject_ref)
+                .await?
+                .ok_or(access::AccessDenied)?;
             caller
                 .require_for(tx, REQUEST_SUBMIT_ON_BEHALF, &Target::Subject(subject))
                 .await?;
@@ -1017,6 +1029,20 @@ pub async fn dry_run(
     let eligible =
         audience::subject_admitted(engine, &mut tx, &request_type.audience, subject_ref, today)
             .await?;
+    if !eligible && !input.use_draft {
+        // Not allowed to submit this type: only that, never its path or approvers (s383-3). The
+        // designer's test tab (`use_draft`, `approvals.type.manage`) still sees the path.
+        tx.rollback().await?;
+        return Ok(DryRun {
+            eligible,
+            limit_reached: false,
+            next_allowed_on: None,
+            chain_id: None,
+            chain_name: None,
+            steps: Vec::new(),
+            answer_errors: Vec::new(),
+        });
+    }
     let (limit_reached, next) = limit_state(&mut tx, &request_type, subject_ref, now).await?;
     let fields = if input.use_draft {
         let rows = versions(&mut tx, request_type.id).await?;

@@ -224,7 +224,14 @@ function RuleDialog({
     setErrors(found);
     setFailure(null);
     if (Object.keys(found).length > 0) {
-      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], input[type="checkbox"]')?.focus());
+      // The first invalid field; the flags have no aria-invalid, so their first checkbox only when they are the
+      // problem. (One selector list would match the checkbox first in document order, whatever is invalid.)
+      requestAnimationFrame(() => {
+        const form = formRef.current;
+        const target =
+          form?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? (found.flags ? form?.querySelector<HTMLElement>('input[type="checkbox"]') : null);
+        target?.focus();
+      });
       return;
     }
     setSaving(true);

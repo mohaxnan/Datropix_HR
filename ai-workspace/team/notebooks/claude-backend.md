@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-13 (T-0146 settings hub)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-13 (T-0156 backend speed)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -289,6 +289,9 @@
 - The lints deny unwrap/expect/print outside tests (clippy.toml allows them in #[test]; test helper modules need an explicit allow).
 
 ## 5. Lessons learned
+- 2026-12-13 (T-0156): to speed up an N+1 without changing results, keep the old per-item function as the reference
+  and add a batched one that applies the SAME pure math to rows read in one go; prove it with a DB test that compares
+  both over many varied rows. Do not reuse a "similar" set query (insights::scope_of ≠ subject covers).
 - T-0109 review: never write "shred covers backups" unless the key that unwraps the backup copy is destroyed too.
   A column GRANT is a capability: if a runtime role can UPDATE the column that destroys data, it CAN destroy data
   (H1). Destructive lifecycle steps go through one definer door with the permission check + audit inside it.
@@ -559,7 +562,16 @@
 - `cargo --config 'build.target-dir="…"'` works where env vars / `--target-dir` with env prefixes are refused.
   A full api build exceeds the 10-min background default: give it a long `timeout`.
 
+## 6j. T-0156 Backend speed (2026-12-13, orch) — PR #385 in REVIEW, measurement draft #386
+- Grants: `access::request_cache` (task-local, one request, one principal; api `route_layer`; cleared by role/grant
+  writes). New per-employee loops must use the batched helpers: `leave::balances::balances_of`,
+  `leave::payroll::annual_available_for`, `people::directory::{employee_facts_of, subjects_of}`.
+- Payslip PDF: `payslip_pdf::prepare` (tx) + `Prepared::render` (no tx). Typst memo `evict(10)`.
+- Session merge (item 1 session part) NOT done: needs claude-db definer fn + migration.
+- Bench: `DEMO_EMPLOYEE_COUNT` (demo-seed-people), CI only.
+
 ## 7. Next steps (ordered)
+- T-0156: answer the #385 review; get #386 (measurement) closed by orch after the numbers are in the card.
 - T-0130 in REVIEW (claude-qa fast lane; claude-db sign-off on 0028 + db registry; claude-qa isolation registry;
   devops on drill seed). First thing next session: CI DB-test result of the PR (alerts, today notify, approvals,
   custody tests were compiled only locally — Docker down).
@@ -640,6 +652,18 @@
   via the new generic `approvals::CancelGuard` hook (`Approvals::with_cancel_guard`), implemented in discipline,
   wired in `bins/api/src/routes/approvals.rs::cancel_guards()`. A new module-specific cancel rule = one more
   guard in that list (never a type-code check inside approvals).
+
+## 7f. 2026-12-13 — T-0160 (no automatic approval of money; s383 follow-ups) in REVIEW
+- Branch task/T-0160-approvals-no-auto-money, worktree C:\dev\Datropix_HR\.claude\worktrees\be-t0160.
+- `approvals::money` = THE list of money types (payroll_run, loan, eos_settlement + modules payroll/loans/eos) and of
+  the other built-ins. `ensure_builtin_type` refuses an unclassified built-in → a NEW module's type must be added
+  there (money or `OTHER_BUILTIN_TYPES`), and to `bins/api/tests/money_types.rs`.
+- Rule checked in `config::validate_chain` (now takes the type), designer create-from-copy, publish check, and at run
+  time in `timeout::handle` (escalate + audit `approvals.request.timeout_held`).
+- On-behalf subject: right first, unknown id → 403 (`access::AccessDenied`) in designer + requests.
+- Lesson: PowerShell refused cargo/npm/gh here, but the Bash tool ran them (single commands, no env-var prefix, no
+  `cd &&`; use `-j 1` instead of CARGO_BUILD_JOBS, `git -C <path>`).
+- Lesson (s383-9): a CSS selector LIST in `querySelector` matches in document order, not in list order.
 
 ## 8. Messages from orch
 - 2026-12-12 — extend T-0136 / PR #353: block self-record + self-cancel of one's own penalty on every path

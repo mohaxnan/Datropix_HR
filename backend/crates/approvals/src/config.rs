@@ -542,6 +542,10 @@ pub async fn create_type(
             )
             .await?;
         }
+        // A copied path keeps no automatic approval on a money type (T-0160).
+        for chain in &chains {
+            crate::money::check_steps(&created.code, created.module.as_deref(), &chain.steps)?;
+        }
         insert_chains_with_fallback(&mut tx, created.id, &chains).await?;
         created = find_type(&mut tx, created.id)
             .await?
@@ -1035,7 +1039,17 @@ pub struct BuiltinType {
 /// the owning module needs it (idempotent, safe under concurrency: the unique code decides). An
 /// existing type is never touched — the company edits it like any other (`approvals.type.manage`).
 pub async fn ensure_builtin_type(tx: &mut TenantTx, builtin: &BuiltinType) -> Result<(), AppError> {
+    // Every built-in type is classified money / not money in `crate::money` (T-0160).
+    if !crate::money::is_classified_builtin(builtin.code) {
+        tracing::error!(
+            code = builtin.code,
+            "built-in request type missing from approvals::money (money or not?)"
+        );
+        return Err(AppError::internal());
+    }
     validate_steps(&builtin.default_steps)?;
+    let path = &builtin.default_steps;
+    crate::money::check_steps(builtin.code, Some(builtin.module), path)?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let created: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module) \
@@ -1142,10 +1156,10 @@ pub async fn create_chain(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
-    find_type(&mut tx, request_type_id)
+    let request_type = find_type(&mut tx, request_type_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    validate_chain(&mut tx, input).await?;
+    validate_chain(&mut tx, &request_type, input).await?;
     let row = sqlx::query(concat!("INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1187,7 +1201,6 @@ pub async fn update_chain(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
-    validate_chain(&mut tx, input).await?;
     let before = sqlx::query(concat!(
         "SELECT ",
         chain_columns!(),
@@ -1202,6 +1215,10 @@ pub async fn update_chain(
     .map(to_chain)
     .transpose()?
     .ok_or_else(AppError::not_found)?;
+    let request_type = find_type(&mut tx, before.request_type_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    validate_chain(&mut tx, &request_type, input).await?;
     let row = sqlx::query(concat!("UPDATE approval_chains SET name = $3, priority = $4, condition = $5, steps = $6, active = $7, \
          version = version + 1 WHERE tenant_id = $1 AND id = $2 RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1267,7 +1284,11 @@ pub(crate) fn candidate(chain: &Chain) -> ChainCandidate {
     }
 }
 
-async fn validate_chain(tx: &mut TenantTx, input: &ChainInput) -> Result<(), AppError> {
+async fn validate_chain(
+    tx: &mut TenantTx,
+    request_type: &RequestType,
+    input: &ChainInput,
+) -> Result<(), AppError> {
     let mut problems = Vec::new();
     let name = input.name.trim();
     if name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control) {
@@ -1283,6 +1304,10 @@ async fn validate_chain(tx: &mut TenantTx, input: &ChainInput) -> Result<(), App
     }
     if let Err(error) = validate_steps(&input.steps) {
         problems.extend(error.details);
+    }
+    // Payroll, loans, end of service: a timeout never approves (T-0160).
+    if crate::money::is_money_type(&request_type.code, request_type.module.as_deref()) {
+        problems.extend(crate::money::step_problems(&input.steps));
     }
     if !problems.is_empty() {
         return Err(AppError::validation(problems));

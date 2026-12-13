@@ -58,6 +58,13 @@
   pre-session CSRF token kept in sessionStorage 10 min), `/auth/choose-company` (switch, REDIRECT step-up),
   `/auth/signed-out` (+ `?reason=expired`), AccountMenu (company, switch, Keycloak account links from
   `WEB_IDP_ACCOUNT_URL`, sign out). i18n namespace `auth`. Test helpers: `testSession()`, fakeApi records headers.
+- 2026-12-13, T-0158 IN REVIEW (branch `task/T-0158-settings-follow-up`, worktree `.claude/worktrees/web-t0158`):
+  settings follow-up. Web: read-only keys as text (focusable group box), Ramadan dates table
+  (`settings/RamadanRanges.tsx`, model helpers `ramadanRows/ramadanProblems` in settingsModel), special-cases
+  link in «قواعد الحضور», popular suggestions (`popularSections`), denied deep link (client read-right check),
+  failed older-history line, hide copy. Backend (orch-named): `SettingRights::can_change_key` + `PAY_AFFECTING_KEYS`,
+  notify key → ATTENDANCE, setup step on `attendance::patterns::list`, changer names need `people.employee.read`.
+  NO local test run: cargo/npm need approval in non-interactive sessions and the worktree has no node_modules.
 - Known gaps: router is home-made (ADR for a library — the T-0095 brief asked for react-router, CONFLICT noted in the
   card D1); no dark toggle UI; permissions unknown until the session exposes them; T-0095 E2E vs local Keycloak open.
 - 2026-12-13, T-0095 PART A IN REVIEW (card ACTIVE, Part B waits T-0093): Keycloak login theme as code at

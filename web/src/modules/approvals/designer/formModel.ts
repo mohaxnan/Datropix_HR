@@ -354,6 +354,38 @@ export function initialValues(fields: readonly FormField[]): FormValues {
   return values;
 }
 
+/** Stored answers → form values, to correct a RETURNED request (the inverse of {@link toAnswers}). */
+export function valuesFromAnswers(fields: readonly FormField[], answers: Record<string, unknown> | null | undefined): FormValues {
+  const values = initialValues(fields);
+  if (!answers) return values;
+  for (const field of fields) {
+    const key = field.key;
+    if (!key || !(key in answers)) continue;
+    const answer = answers[key];
+    switch (field.field_type) {
+      case 'NUMBER':
+      case 'AMOUNT':
+        if (typeof answer === 'number') values[key] = formatUnits(answer, unitDecimals(field));
+        break;
+      case 'YES_NO':
+        if (typeof answer === 'boolean') values[key] = answer;
+        break;
+      case 'MULTI_CHOICE':
+        if (Array.isArray(answer)) values[key] = answer.filter((code): code is string => typeof code === 'string');
+        break;
+      case 'DATE_RANGE':
+        if (answer && typeof answer === 'object' && !Array.isArray(answer)) {
+          const range = answer as { from?: unknown; to?: unknown };
+          values[key] = { from: typeof range.from === 'string' ? range.from : '', to: typeof range.to === 'string' ? range.to : '' };
+        }
+        break;
+      default:
+        if (typeof answer === 'string') values[key] = answer;
+    }
+  }
+  return values;
+}
+
 /** True when the field's «يظهر فقط إذا» rule holds (or it has none). A hidden trigger hides its dependants. */
 export function isVisible(field: FormField, fields: readonly FormField[], values: FormValues, depth = 0): boolean {
   const rule: ShowIf | null | undefined = field.show_if;
