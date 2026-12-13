@@ -22,7 +22,8 @@
     "./me": "./src/me.ts",
     "./reports": "./src/reports.ts",
     "./roles": "./src/roles.ts",
-    "./schedule": "./src/schedule.ts"
+    "./schedule": "./src/schedule.ts",
+    "./tasks": "./src/tasks.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

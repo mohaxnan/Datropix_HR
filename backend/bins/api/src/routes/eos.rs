@@ -31,7 +31,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     }
 }
 
-fn module(state: &AppState) -> Eos {
+pub(crate) fn module(state: &AppState) -> Eos {
     Eos::new(state.database.clone(), Arc::new(SystemClock))
 }
 

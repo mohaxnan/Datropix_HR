@@ -162,6 +162,26 @@ fn registry(database: &db::Database, web_origin: &str) -> Result<Registry, JobsE
         today::generate::GenerateHandler::new(Arc::new(kernel::SystemClock)),
         JobOptions::default(),
     )?;
+    // Tasks (T-0148): the rule engine + proof matcher on approvals decisions and record state
+    // changes (idempotent), and the hourly per-company job (series, reminders, overdue, escalation).
+    registry.register_job(
+        tasks::engine::APPLY_JOB,
+        tasks::engine::ApplyHandler::new(Arc::new(kernel::SystemClock)),
+        JobOptions::default(),
+    )?;
+    for event in [
+        approvals::REQUEST_APPROVED,
+        approvals::REQUEST_REJECTED,
+        approvals::REQUEST_CANCELLED,
+        tasks::engine::RECORD_STATE_CHANGED,
+    ] {
+        registry.subscribe(event, tasks::engine::APPLY_JOB, Retry::UpTo(10))?;
+    }
+    registry.register_job(
+        tasks::daily::DAILY_JOB,
+        tasks::daily::DailyHandler::new(Arc::new(kernel::SystemClock)),
+        JobOptions::default(),
+    )?;
     Ok(registry)
 }
 

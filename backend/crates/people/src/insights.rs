@@ -394,6 +394,36 @@ pub async fn employee_refs(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<Employ
         .map_err(query_failed("read employee ref"))
 }
 
+/// The ids of employees (any status) whose code or any Arabic / English name part contains `text`
+/// (case-insensitive), at most `limit` (card T-0148: the tasks search by the employee concerned).
+/// No permission check: the caller only uses the ids to filter rows the reader may already see.
+pub async fn ids_matching_name(
+    tx: &mut TenantTx,
+    text: &str,
+    limit: i64,
+) -> Result<Vec<Uuid>, AppError> {
+    let escaped: String = text
+        .chars()
+        .flat_map(|c| match c {
+            '%' | '_' | '\\' => vec!['\\', c],
+            other => vec![other],
+        })
+        .collect();
+    sqlx::query_scalar(
+        "SELECT id FROM employees WHERE tenant_id = $1 AND ( \
+           employee_code ILIKE $2 \
+           OR concat_ws(' ', first_name_ar, second_name_ar, third_name_ar, family_name_ar) ILIKE $2 \
+           OR concat_ws(' ', first_name_en, second_name_en, third_name_en, family_name_en) ILIKE $2) \
+         ORDER BY employee_code LIMIT $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(format!("%{escaped}%"))
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("search employee names"))
+}
+
 /// The display refs of the people behind `refs` (card T-0140): each reference is an employee id
 /// or a membership id of this company (approvals subjects are either); keyed by the reference
 /// given. References without an employee record are left out. No permission check: the caller

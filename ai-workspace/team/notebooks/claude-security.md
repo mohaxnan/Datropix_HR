@@ -660,3 +660,14 @@
   without control chars; React renders text only. T-0116 s383-1..9.
 - Checklist for designer-style features: every read path of free-text columns, facts derived from them, timeout
   actions per money module, dry run eligibility leak, lookup-before-permission oracle.
+
+## 7z9. 2026-12-14 — PR #389 T-0148 A1 + A2 + W1 tasks module (fast lane, single reviewer + merger)
+- APPROVE @ 3f4fbfa4 (ci-gate green); merged locally with builder commit dd05bb11 (ai-workspace only). Static only.
+  0035: 8 tables RLS + FORCE + column grants, origin frozen by trigger. Read = assignee / creator / pool holder /
+  read|manage covering subject, else 404. Record facts via each module's `get` with the caller's rights. Rule P
+  holds in API + DB CHECK; tasks crate writes only task_* tables. Mentions grant nothing. Report = require (company).
+  T-0116 s389-1..12. Detail: private `2026-12-14_0030_PR389-T0148-detail.md`.
+- Lesson: `Caller::require` = Target::Tenant (company-wide); `grants` = any scope. Check which one a "reach ALL"
+  endpoint uses before flagging it.
+- Checklist for task/workflow modules: who can shrink a proof checklist, who escalations notify, D6 on templates /
+  rules / repeats, existence oracle in assignee / mention checks.

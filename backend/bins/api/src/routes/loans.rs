@@ -43,7 +43,7 @@ fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
 }
 
 /// The module with payroll's locked months (T-0154: a schedule change never lands in one).
-fn module(state: &AppState) -> Loans {
+pub(crate) fn module(state: &AppState) -> Loans {
     Loans::new(state.database.clone(), Arc::new(SystemClock))
         .with_payroll_months(Arc::new(payroll::time_locks::LockedMonths))
 }

@@ -30,10 +30,12 @@ import {
   KeyRoundIcon,
   UserRoundIcon,
   CalendarRangeIcon,
+  ListTodoIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { useSelfServiceOnly } from '@/lib/selfService';
+import { TaskNavBadge } from '@/modules/tasks/TaskNavBadge';
 import { mayListRoute } from '../routePermissions';
 import { Link, isCurrentPath } from '../router';
 
@@ -52,7 +54,18 @@ export const navItemVariants = cva(
 );
 
 /** `exact`: current only on that very path (a parent path like `/me` would also match `/me/payslips`). */
-type NavItem = { href: string; labelKey: string; icon: LucideIcon; exact?: boolean; also?: readonly string[] };
+type NavItem = {
+  href: string;
+  labelKey: string;
+  icon: LucideIcon;
+  exact?: boolean;
+  also?: readonly string[];
+  /** A live count after the label (the tasks badge, T-0148). */
+  badge?: 'tasks';
+};
+
+/** «المهام» (T-0148 W1): everyone has tasks (assigned to him or given by him); badge = overdue + due today. */
+const TASKS_ITEM: NavItem = { href: '/tasks', labelKey: 'nav.tasks', icon: ListTodoIcon, badge: 'tasks' };
 
 /** Pages opened from the settings hub that live outside `/admin/settings` (the menu marks «الإعدادات»). */
 const SETTINGS_AREA = [
@@ -86,7 +99,7 @@ const SELF_SERVICE_GROUP: NavGroup = {
  * screens only — no company lists or admin pages he could only open to a "denied" state.
  */
 const SELF_SERVICE_NAV: NavGroup[] = [
-  { items: [{ href: '/', labelKey: 'nav.me.home', icon: HomeIcon }] },
+  { items: [{ href: '/', labelKey: 'nav.me.home', icon: HomeIcon }, TASKS_ITEM] },
   {
     labelKey: 'nav.me.group',
     items: [
@@ -111,7 +124,7 @@ const SELF_SERVICE_NAV: NavGroup[] = [
  * (ux/README §2).
  */
 const NAV_GROUPS: NavGroup[] = [
-  { items: [{ href: '/', labelKey: 'nav.home', icon: HomeIcon }] },
+  { items: [{ href: '/', labelKey: 'nav.home', icon: HomeIcon }, TASKS_ITEM] },
   SELF_SERVICE_GROUP,
   {
     labelKey: 'nav.people.group',
@@ -199,7 +212,7 @@ export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
               </p>
             ) : null}
             <ul aria-labelledby={headingId} className="flex flex-col gap-1">
-              {group.items.map(({ href, labelKey, icon: Icon, exact, also }) => {
+              {group.items.map(({ href, labelKey, icon: Icon, exact, also, badge }) => {
                 const current = exact
                   ? currentPath.replace(/\/+$/, '') === href
                   : isCurrentPath(href, currentPath) || (also ?? []).some((path) => isCurrentPath(path, currentPath));
@@ -213,6 +226,12 @@ export function NavLinks({ currentPath, onNavigate }: NavLinksProps) {
                     >
                       <Icon className="size-4" aria-hidden="true" />
                       {t(labelKey)}
+                      {badge === 'tasks' ? (
+                        <>
+                          {' '}
+                          <TaskNavBadge />
+                        </>
+                      ) : null}
                     </Link>
                   </li>
                 );

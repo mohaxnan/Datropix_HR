@@ -22,6 +22,7 @@ mod check;
 mod cursor;
 pub mod editor;
 pub mod effective;
+pub mod pools;
 pub mod registry;
 pub mod request_cache;
 pub mod roles;

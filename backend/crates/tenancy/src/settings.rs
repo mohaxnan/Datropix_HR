@@ -206,7 +206,20 @@ fn boolean(value: &Value) -> Result<(), &'static str> {
 }
 
 /// Every known setting, in display order.
-pub const SETTINGS: [SettingDef; 36] = [
+/// Tasks (T-0148, spec 11 §5): days before the due date of the "due soon" reminder (0 = none).
+pub const TASKS_REMIND_BEFORE_DAYS: &str = "tasks.remind_before_days";
+pub const TASKS_REMIND_BEFORE_DAYS_RANGE: (i64, i64) = (0, 7);
+/// Tasks: the overdue reminder repeats every N days after day 1.
+pub const TASKS_OVERDUE_REPEAT_DAYS: &str = "tasks.overdue_repeat_days";
+pub const TASKS_OVERDUE_REPEAT_DAYS_RANGE: (i64, i64) = (1, 14);
+/// Tasks: overdue days before the escalation (0 = off).
+pub const TASKS_ESCALATE_AFTER_DAYS: &str = "tasks.escalate_after_days";
+pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
+/// Tasks: a repeating task's next occurrence is created this many days before its due date.
+pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
+pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
+
+pub const SETTINGS: [SettingDef; 40] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -370,6 +383,46 @@ pub const SETTINGS: [SettingDef; 36] = [
         value_type: ValueType::StringList,
         default: || json!([]),
         check: check_disabled_kinds,
+    },
+    SettingDef {
+        key: TASKS_REMIND_BEFORE_DAYS,
+        group: SettingGroup::Alerts,
+        value_type: ValueType::Integer,
+        default: || json!(1),
+        check: |v| {
+            let (min, max) = TASKS_REMIND_BEFORE_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: TASKS_OVERDUE_REPEAT_DAYS,
+        group: SettingGroup::Alerts,
+        value_type: ValueType::Integer,
+        default: || json!(3),
+        check: |v| {
+            let (min, max) = TASKS_OVERDUE_REPEAT_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: TASKS_ESCALATE_AFTER_DAYS,
+        group: SettingGroup::Alerts,
+        value_type: ValueType::Integer,
+        default: || json!(3),
+        check: |v| {
+            let (min, max) = TASKS_ESCALATE_AFTER_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: TASKS_REPEAT_LEAD_DAYS,
+        group: SettingGroup::Alerts,
+        value_type: ValueType::Integer,
+        default: || json!(3),
+        check: |v| {
+            let (min, max) = TASKS_REPEAT_LEAD_DAYS_RANGE;
+            int_in(v, min, max)
+        },
     },
     SettingDef {
         key: DISCIPLINE_STATEMENT_WINDOW_DAYS,
@@ -588,6 +641,11 @@ pub struct CompanySettings {
     pub notify_on_publish: bool,
     /// The settings-hub setup checklist is hidden (T-0146).
     pub setup_checklist_hidden: bool,
+    /// Tasks reminders and repeat lead time (T-0148).
+    pub tasks_remind_before_days: u16,
+    pub tasks_overdue_repeat_days: u16,
+    pub tasks_escalate_after_days: u16,
+    pub tasks_repeat_lead_days: u16,
 }
 
 /// The company loan policy (card T-0154, spec 13 §9), defaults filled in. Money in halalas.
@@ -711,6 +769,12 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
             .unwrap_or_default(),
         notify_on_publish: get(NOTIFY_ON_PUBLISH).as_bool().unwrap_or(true),
         setup_checklist_hidden: get(SETUP_CHECKLIST_HIDDEN).as_bool().unwrap_or(false),
+        tasks_remind_before_days: u16::try_from(int(TASKS_REMIND_BEFORE_DAYS)).unwrap_or(1),
+        tasks_overdue_repeat_days: u16::try_from(int(TASKS_OVERDUE_REPEAT_DAYS))
+            .unwrap_or(3)
+            .max(1),
+        tasks_escalate_after_days: u16::try_from(int(TASKS_ESCALATE_AFTER_DAYS)).unwrap_or(3),
+        tasks_repeat_lead_days: u16::try_from(int(TASKS_REPEAT_LEAD_DAYS)).unwrap_or(3),
     })
 }
 

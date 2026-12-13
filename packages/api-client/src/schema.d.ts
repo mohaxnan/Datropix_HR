@@ -2778,6 +2778,451 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/task-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. The seeded rules are created on first use; `events` is the event catalog. */
+        get: operations["listTaskRules"];
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. Applies to new events only. Audited. */
+        post: operations["createTaskRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `tasks.rule.manage`; the event code of a rule never changes and the proof of an event with a record state cannot be turned off (D1). 409 STATE_CHANGED when `version` is stale. Applies to new events only. Audited. */
+        put: operations["updateTaskRule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-series/{series_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The creator stops future occurrences; existing ones stay. */
+        post: operations["stopTaskSeries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.task.create` (read) or `tasks.template.manage`. The seeded templates are created on first use. */
+        get: operations["listTaskTemplates"];
+        put?: never;
+        /** @description Needs `tasks.template.manage`. Audited. */
+        post: operations["createTaskTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `tasks.template.manage`; 409 STATE_CHANGED when `version` is stale. Audited. */
+        put: operations["updateTaskTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/task-templates/{template_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.template.manage`. Existing tasks keep it. Audited. */
+        post: operations["archiveTaskTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description MINE (default) = tasks assigned to me plus the pool tasks of roles I hold; GIVEN = manual tasks I created; ALL = tasks of people in my `tasks.task.read` reach (403 without it). Open states only unless `state` or `include_closed` is given. Newest first. Each item keeps the four people apart (spec 11 Rule S). */
+        get: operations["listTasks"];
+        put?: never;
+        /** @description A manual task (needs `tasks.task.create`). Assignment limits (D6) are checked on the server: anyone may assign to himself; without `tasks.task.create_any` only to his own team and his direct manager (422 `assignee_membership_id` OUT_OF_REACH); role pools need `tasks.task.create_any`. `close_on_record` makes it record-proven (Rule P). With `repeat` the task is the first occurrence of a series. */
+        post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Readable by the assignee, the creator, members of the pool role, or `tasks.task.read` reach on the subject; 404 otherwise. The linked record's facts only when the caller may read that record (D3). */
+        get: operations["getTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description The creator edits an open manual task (all fields replaced). 409 STATE_CHANGED when `version` is stale. */
+        patch: operations["updateTask"];
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The creator cancels his manual task, `tasks.task.manage` any task in reach; `reason` required. */
+        post: operations["cancelTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description The creator or the assignee replaces the checklist of an open task (add, edit, reorder, remove); items keep their tick when their `id` is sent. */
+        put: operations["replaceTaskChecklist"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/checklist/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description The assignee or the creator ticks / unticks one item. In CHECKLIST proof mode the last tick closes the task (closed_as CHECKLIST). */
+        patch: operations["tickTaskChecklistItem"];
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/close-unproven": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.task.close_unproven` covering the subject. Closes a record-proven task without its proof; `reason` 10–500 characters required. The task keeps the UNPROVEN mark forever; the act is audited. */
+        post: operations["closeTaskUnproven"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTaskComments"];
+        put?: never;
+        /** @description Any reader of the task. Mentioned people who can read the task get TASK_MENTION (never the text). */
+        post: operations["addTaskComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/comments/{comment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description The author deletes his own comment; its text is erased and a placeholder stays. */
+        delete: operations["deleteTaskComment"];
+        options?: never;
+        head?: never;
+        /** @description The author edits his own comment within 15 minutes (409 EDIT_WINDOW_PASSED). */
+        patch: operations["editTaskComment"];
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The assignee marks a SELF-proof task done. 409 NEEDS_PROOF for a record-proven task (it closes by its record), 409 NEEDS_CHECKLIST for a checklist task (it closes on the last tick). */
+        post: operations["completeTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTaskEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description To a person (`assignee_membership_id`) or back to / into a role pool (`pool_role_id`), exactly one. The creator and `tasks.task.manage` may; the assignee may hand it back to its pool or pass it on when the task allows it (D5). */
+        post: operations["reassignTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The creator or `tasks.task.manage` reminds the assignee; once per 24 hours (409 REMINDED_RECENTLY). */
+        post: operations["remindTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The creator or `tasks.task.manage` reopens a task closed by hand (SELF, CHECKLIST, UNPROVEN, MANUAL cancel) within 30 days; `reason` required. A task proven by its record never reopens (409 NOT_REOPENABLE). */
+        post: operations["reopenTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The assignee starts (or resumes from WAITING) the task. */
+        post: operations["startTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A member of the pool role takes the task; 409 STATE_CHANGED when someone took it first. */
+        post: operations["takeTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{task_id}/wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The assignee waits for someone else; `reason` 1–300 characters required. */
+        post: operations["waitTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/assignees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Whom the caller may give a task to (D6), by name: himself, his direct manager, his own team and — with `tasks.task.create_any` — every active employee with a user that grant covers (at most 50, himself first); `roles` only when he may use role pools (`tasks.task.create_any` or `tasks.task.manage`). For the new-task and reassign pickers and the @mention candidates. */
+        get: operations["listTaskAssignees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description One action on up to 100 tasks; each task is checked on its own (the same rules as the single action). */
+        post: operations["bulkUpdateTasks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.task.read` with scope ALL. Default period = this month; at most 366 days. */
+        get: operations["getTaskReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTaskSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tenancy/company-profile": {
         parameters: {
             query?: never;
@@ -6243,6 +6688,31 @@ export interface components {
             items: components["schemas"]["MyViolation"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description Exactly one of `assignee_membership_id` / `pool_role_id`. `close_on_record` (needs `record` of a type with a target state) = RECORD proof; else `checklist_closes` (needs at least one item) = CHECKLIST; else SELF. `repeat` needs `due_on`. */
+        NewTaskInput: {
+            /** Format: uuid */
+            assignee_membership_id?: string | null;
+            /** @description 0–50 items, each 1–200 characters. */
+            checklist?: string[];
+            checklist_closes?: boolean;
+            close_on_record?: boolean;
+            /** @description Up to 4000 characters. */
+            details?: string | null;
+            due_at?: components["schemas"]["Timestamp"] | null;
+            /** @description Not in the past (company timezone). */
+            due_on?: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            pool_role_id?: string | null;
+            priority?: components["schemas"]["TaskPriority"] | null;
+            record?: components["schemas"]["TaskRecordLink"] | null;
+            repeat?: components["schemas"]["TaskRepeatInput"] | null;
+            /** Format: uuid */
+            subject_employee_id?: string | null;
+            /** Format: uuid */
+            template_id?: string | null;
+            /** @description 3–200 characters. */
+            title: string;
+        };
         Notification: {
             created_at: components["schemas"]["Timestamp"];
             /** @description The employee it is about; null when there is none (or he no longer exists). */
@@ -6271,12 +6741,12 @@ export interface components {
          * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`).
          * @enum {string}
          */
-        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "LOAN";
+        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN";
         /**
          * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED";
         NotificationPage: {
             items: components["schemas"]["Notification"][];
             page: components["schemas"]["PageInfo"];
@@ -6306,6 +6776,8 @@ export interface components {
              * @description PAYSLIP_AVAILABLE: the payroll run of the payslip.
              */
             run_id: string | null;
+            /** @description TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here). */
+            task_number?: string | null;
             /**
              * Format: int32
              * @description Scan alerts: the lead-days threshold reached (0 = the date has come).
@@ -8023,6 +8495,548 @@ export interface components {
              * @description The company to switch to (one of the user's memberships).
              */
             tenant_id: string;
+        };
+        /** @description One task. Four people are kept apart (Rule S): `subject` (the employee it is about), `requester`, `creator` (null = the system, then `rule` names the rule) and `assignee` (null while in the pool `pool_role`). */
+        Task: {
+            actions: components["schemas"]["TaskActions"];
+            assignee: components["schemas"]["TaskMember"] | null;
+            checklist: components["schemas"]["TaskChecklistItem"][];
+            /** Format: int32 */
+            checklist_done: number;
+            /** Format: int32 */
+            checklist_total: number;
+            /** @description The reason of a cancel / a close without proof. */
+            close_reason: string | null;
+            closed_as: components["schemas"]["TaskClosure"] | null;
+            closed_at: components["schemas"]["Timestamp"] | null;
+            closed_by: components["schemas"]["TaskMember"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            creator: components["schemas"]["TaskMember"] | null;
+            details: string | null;
+            due_at: components["schemas"]["Timestamp"] | null;
+            due_on: components["schemas"]["CivilDate"] | null;
+            due_soon: boolean;
+            /** Format: uuid */
+            id: string;
+            in_pool: boolean;
+            last_reminded_at: components["schemas"]["Timestamp"] | null;
+            number: string;
+            /** Format: int32 */
+            overdue_days: number | null;
+            pool_role: components["schemas"]["TaskRoleRef"] | null;
+            priority: components["schemas"]["TaskPriority"];
+            proof_mode: components["schemas"]["TaskProofMode"];
+            proof_state: string | null;
+            reassign_allowed: boolean;
+            record: components["schemas"]["TaskRecordLink"] | null;
+            record_summary: components["schemas"]["TaskRecordSummary"] | null;
+            requester: components["schemas"]["TaskMember"] | null;
+            rule: components["schemas"]["TaskRuleRef"] | null;
+            /** @description The repeat rule of the task's series; absent for a single task. */
+            series?: components["schemas"]["TaskSeries"] | null;
+            /** Format: uuid */
+            series_id: string | null;
+            source: components["schemas"]["TaskSource"];
+            state: components["schemas"]["TaskState"];
+            subject: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            template_id: string | null;
+            title: string;
+            title_key: string | null;
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            version: number;
+            waiting_reason: string | null;
+        };
+        /** @description `reason` where the action needs one; `version` (optional) refuses with 409 STATE_CHANGED when stale. */
+        TaskActionInput: {
+            reason?: string | null;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        /** @description What the caller may do with the task now (the server checks again on every action). */
+        TaskActions: {
+            cancel: boolean;
+            close_unproven: boolean;
+            comment: boolean;
+            done: boolean;
+            edit: boolean;
+            reassign: boolean;
+            remind: boolean;
+            reopen: boolean;
+            start: boolean;
+            stop_repeat: boolean;
+            take: boolean;
+            wait: boolean;
+        };
+        /**
+         * @description PERSON / ROLE (a pool) / SUBJECT_MANAGER (the subject's direct manager) / SUBJECT (the subject himself) / LAST_APPROVER (who approved the request last; rules only).
+         * @enum {string}
+         */
+        TaskAssigneeKind: "PERSON" | "ROLE" | "SUBJECT_MANAGER" | "SUBJECT" | "LAST_APPROVER";
+        /** @description Whom the caller may give a task to (D6). */
+        TaskAssigneeOptions: {
+            people: components["schemas"]["TaskMember"][];
+            roles: components["schemas"]["TaskRoleRef"][];
+        };
+        /** @description PERSON needs `membership_id`, ROLE needs `role_id`; the other kinds need neither. */
+        TaskAssigneeSpec: {
+            kind: components["schemas"]["TaskAssigneeKind"];
+            /** Format: uuid */
+            membership_id?: string | null;
+            /** Format: uuid */
+            role_id?: string | null;
+        };
+        /** @enum {string} */
+        TaskBulkAction: "REASSIGN" | "CHANGE_DUE" | "CANCEL";
+        /** @description REASSIGN needs exactly one of `assignee_membership_id` / `pool_role_id`; CHANGE_DUE `due_on`; CANCEL `reason`. */
+        TaskBulkInput: {
+            action: components["schemas"]["TaskBulkAction"];
+            /** Format: uuid */
+            assignee_membership_id?: string | null;
+            due_on?: components["schemas"]["CivilDate"] | null;
+            /** @description 1–100 task ids. */
+            ids: string[];
+            /** Format: uuid */
+            pool_role_id?: string | null;
+            reason?: string | null;
+        };
+        TaskBulkItem: {
+            /** @description Why it failed (NOT_FOUND, FORBIDDEN, STATE_CHANGED, NOT_ALLOWED, VALIDATION). */
+            code: string | null;
+            /** Format: uuid */
+            id: string;
+            ok: boolean;
+        };
+        TaskBulkResult: {
+            /** Format: int32 */
+            failed_count: number;
+            items: components["schemas"]["TaskBulkItem"][];
+            /** Format: int32 */
+            ok_count: number;
+        };
+        TaskChecklistInput: {
+            /** @description The whole list in order, 0–50 items. */
+            items: components["schemas"]["TaskChecklistItemInput"][];
+        };
+        TaskChecklistItem: {
+            done: boolean;
+            done_at: components["schemas"]["Timestamp"] | null;
+            done_by: components["schemas"]["TaskMember"] | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            position: number;
+            text: string;
+        };
+        TaskChecklistItemInput: {
+            /**
+             * Format: uuid
+             * @description An existing item (keeps its tick); omit for a new one.
+             */
+            id?: string | null;
+            text: string;
+        };
+        TaskChecklistTickInput: {
+            done: boolean;
+        };
+        /**
+         * @description How a closed task closed. DONE: PROVEN (its record reached the target state), CHECKLIST, SELF (the assignee's word), UNPROVEN (override with a reason). CANCELLED: MANUAL, SOURCE_CANCELLED, WINDOW_ENDED.
+         * @enum {string}
+         */
+        TaskClosure: "PROVEN" | "CHECKLIST" | "SELF" | "UNPROVEN" | "MANUAL" | "SOURCE_CANCELLED" | "WINDOW_ENDED";
+        /** @description A comment; `body` is null once deleted (`deleted`). */
+        TaskComment: {
+            author: components["schemas"]["TaskMember"];
+            body: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            deleted: boolean;
+            edited_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            id: string;
+            mentions: string[];
+            own: boolean;
+        };
+        TaskCommentInput: {
+            /** @description 1–2000 characters. */
+            body: string;
+            /** @description Up to 20 memberships of this company. */
+            mentions?: string[];
+        };
+        TaskCommentPage: {
+            items: components["schemas"]["TaskComment"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        TaskCommentUpdateInput: {
+            body: string;
+        };
+        /**
+         * @description AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date (leave start …) ± N days.
+         * @enum {string}
+         */
+        TaskDueKind: "AFTER_EVENT" | "EVENT_DATE";
+        /** @description AFTER_EVENT days 0–365; EVENT_DATE days -365..365 (negative = before the record's date). */
+        TaskDueSpec: {
+            /** Format: int32 */
+            days: number;
+            kind: components["schemas"]["TaskDueKind"];
+        };
+        /** @description One timeline entry. `from_value` / `to_value` hold codes, dates or ids only. */
+        TaskEvent: {
+            actor: components["schemas"]["TaskMember"] | null;
+            at: components["schemas"]["Timestamp"];
+            /** @description The person behind `from_value` (taken, reassigned, returned to the pool); absent otherwise. */
+            from_person?: components["schemas"]["TaskMember"] | null;
+            /** @description The role pool behind `from_value`; absent otherwise. */
+            from_role?: components["schemas"]["TaskRoleRef"] | null;
+            from_value: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["TaskEventKind"];
+            reason: string | null;
+            rule: components["schemas"]["TaskRuleRef"] | null;
+            to_person?: components["schemas"]["TaskMember"] | null;
+            to_role?: components["schemas"]["TaskRoleRef"] | null;
+            to_value: string | null;
+        };
+        /** @description A catalog event. `available` false = no module publishes it yet (a later card); its seeded rule stays off. */
+        TaskEventDef: {
+            available: boolean;
+            code: string;
+            /** Format: int32 */
+            default_due_days: number;
+            proof_mode: components["schemas"]["TaskProofMode"];
+            proof_state: string | null;
+            record_type: components["schemas"]["TaskRecordType"] | null;
+            source: components["schemas"]["TaskSource"];
+            title_key: string;
+        };
+        /** @enum {string} */
+        TaskEventKind: "CREATED" | "ASSIGNED" | "TAKEN" | "REASSIGNED" | "RETURNED_TO_POOL" | "STARTED" | "WAITING" | "DONE" | "REOPENED" | "CANCELLED" | "CLOSED_UNPROVEN" | "PROOF_RECEIVED" | "DUE_CHANGED" | "EDITED" | "CHECKLIST_TICKED" | "CHECKLIST_UNTICKED" | "CHECKLIST_CHANGED" | "REMINDER_SENT" | "ESCALATED" | "SERIES_STOPPED";
+        TaskEventPage: {
+            items: components["schemas"]["TaskEvent"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description A task row. `in_pool` = waiting in the role pool `pool_role` (nobody took it). */
+        TaskListItem: {
+            assignee: components["schemas"]["TaskMember"] | null;
+            /** Format: int32 */
+            checklist_done: number;
+            /** Format: int32 */
+            checklist_total: number;
+            closed_as: components["schemas"]["TaskClosure"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            due_at: components["schemas"]["Timestamp"] | null;
+            due_on: components["schemas"]["CivilDate"] | null;
+            due_soon: boolean;
+            /** Format: uuid */
+            id: string;
+            in_pool: boolean;
+            /** @description `TSK-YYYY-NNNNNN` (shown left-to-right). */
+            number: string;
+            /**
+             * Format: int32
+             * @description Calendar days past the due date in the company's timezone (0 = due today); null when not due or closed.
+             */
+            overdue_days: number | null;
+            pool_role: components["schemas"]["TaskRoleRef"] | null;
+            priority: components["schemas"]["TaskPriority"];
+            proof_mode: components["schemas"]["TaskProofMode"];
+            proof_state: string | null;
+            record: components["schemas"]["TaskRecordLink"] | null;
+            /** Format: uuid */
+            series_id: string | null;
+            source: components["schemas"]["TaskSource"];
+            state: components["schemas"]["TaskState"];
+            subject: components["schemas"]["EmployeeRef"] | null;
+            title: string;
+            /** @description Copy key of a seeded automatic title (`tasks.auto.loan_disburse`); the UI renders it when set. */
+            title_key: string | null;
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            version: number;
+            waiting_reason: string | null;
+        };
+        /** @description A person of this company (a membership) and, when linked, his employee record. */
+        TaskMember: {
+            employee: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            membership_id: string;
+        };
+        TaskPage: {
+            items: components["schemas"]["TaskListItem"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        TaskPriority: "LOW" | "NORMAL" | "HIGH" | "URGENT";
+        /**
+         * @description RECORD = closes only when the linked record reaches `proof_state` (Rule P, never by hand); CHECKLIST = closes on the last checklist tick; SELF = the assignee marks it done.
+         * @enum {string}
+         */
+        TaskProofMode: "RECORD" | "CHECKLIST" | "SELF";
+        /** @description Exactly one of `assignee_membership_id` / `pool_role_id`; `reason` 0–300 characters. */
+        TaskReassignInput: {
+            /** Format: uuid */
+            assignee_membership_id?: string | null;
+            /** Format: uuid */
+            pool_role_id?: string | null;
+            reason?: string | null;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        /** @description One key fact of the linked record (`code` names it for the UI); exactly one value is set. */
+        TaskRecordFact: {
+            code: string;
+            date: components["schemas"]["CivilDate"] | null;
+            money: components["schemas"]["Money"] | null;
+            text: string | null;
+        };
+        TaskRecordLink: {
+            /** Format: uuid */
+            id: string;
+            type: components["schemas"]["TaskRecordType"];
+        };
+        /** @description The linked record as the caller may see it. `access` false = outside the caller's permissions: state, number and facts are null / empty (D3). */
+        TaskRecordSummary: {
+            access: boolean;
+            facts: components["schemas"]["TaskRecordFact"][];
+            /** Format: uuid */
+            id: string;
+            number: string | null;
+            state: string | null;
+            type: components["schemas"]["TaskRecordType"];
+        };
+        /**
+         * @description The kind of record a task is linked to.
+         * @enum {string}
+         */
+        TaskRecordType: "REQUEST" | "LEAVE_REQUEST" | "LOAN" | "CUSTODY_ASSIGNMENT" | "LETTER" | "VIOLATION" | "PAYROLL_RUN" | "EOS_SETTLEMENT" | "IDENTITY_DOCUMENT" | "EMPLOYEE";
+        /** @enum {string} */
+        TaskRepeatEnd: "NEVER" | "AFTER_COUNT" | "ON_DATE";
+        /** @enum {string} */
+        TaskRepeatFrequency: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY" | "EVERY_N_DAYS";
+        /** @description WEEKLY needs `weekdays` (1 = Monday … 7 = Sunday), MONTHLY `month_day` (1–31; short months use their last day), EVERY_N_DAYS `interval_days` (1–365). Ends NEVER (default), AFTER_COUNT (`ends_after` 1–500) or ON_DATE. */
+        TaskRepeatInput: {
+            ends?: components["schemas"]["TaskRepeatEnd"] | null;
+            /** Format: int32 */
+            ends_after?: number | null;
+            ends_on?: components["schemas"]["CivilDate"] | null;
+            frequency: components["schemas"]["TaskRepeatFrequency"];
+            /** Format: int32 */
+            interval_days?: number | null;
+            /** Format: int32 */
+            month_day?: number | null;
+            weekdays?: number[];
+        };
+        TaskReport: {
+            by_source: components["schemas"]["TaskSourceAverage"][];
+            /** Format: int64 */
+            closed_unproven: number;
+            /** Format: int64 */
+            created: number;
+            /** Format: int64 */
+            done_late: number;
+            /** Format: int64 */
+            done_on_time: number;
+            from: components["schemas"]["CivilDate"];
+            /** Format: int64 */
+            open_overdue: number;
+            to: components["schemas"]["CivilDate"];
+            unproven: components["schemas"]["TaskUnprovenRow"][];
+        };
+        TaskRoleRef: {
+            code: string;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description An automatic task rule. `proof_mode` / `proof_state` are fixed by the event (read-only). */
+        TaskRule: {
+            condition: components["schemas"]["TaskRuleCondition"] | null;
+            enabled: boolean;
+            /** Format: int32 */
+            escalation_days: number | null;
+            /** Format: uuid */
+            escalation_role_id: string | null;
+            event_code: string;
+            /** Format: uuid */
+            id: string;
+            lines: components["schemas"]["TaskRuleLine"][];
+            name_ar: string;
+            name_en: string;
+            proof_mode: components["schemas"]["TaskProofMode"];
+            proof_state: string | null;
+            reassign_allowed: boolean;
+            seeded: boolean;
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description Every non-empty part must match (empty = any). `min_amount` applies to events with an amount. */
+        TaskRuleCondition: {
+            legal_entity_ids?: string[];
+            min_amount?: components["schemas"]["Money"] | null;
+            org_unit_ids?: string[];
+            request_type_codes?: string[];
+        };
+        /** @description `event_code` from the catalog (fixed on update); 1–20 lines; escalation days 1–60; `version` on update. */
+        TaskRuleInput: {
+            condition?: components["schemas"]["TaskRuleCondition"] | null;
+            enabled?: boolean | null;
+            /** Format: int32 */
+            escalation_days?: number | null;
+            /** Format: uuid */
+            escalation_role_id?: string | null;
+            event_code: string;
+            lines: components["schemas"]["TaskRuleLine"][];
+            name_ar: string;
+            name_en: string;
+            reassign_allowed?: boolean | null;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        /** @description One task of a rule (a plan has several). A `template_id` or an inline `title` (3–200). */
+        TaskRuleLine: {
+            assignee: components["schemas"]["TaskAssigneeSpec"];
+            /** @description Plans (exit clearance) — an open task of this line blocks sending the settlement (gate in part A3). */
+            blocks_settlement?: boolean;
+            checklist?: string[];
+            /** @description Plans — create this line only for these contract type codes (empty = any). */
+            contract_types?: string[];
+            details?: string | null;
+            due: components["schemas"]["TaskDueSpec"];
+            priority?: components["schemas"]["TaskPriority"] | null;
+            /** Format: uuid */
+            template_id?: string | null;
+            /** @description Plans — create this line only for these termination reason codes (empty = any). */
+            termination_reasons?: string[];
+            title?: string | null;
+        };
+        TaskRuleList: {
+            events: components["schemas"]["TaskEventDef"][];
+            items: components["schemas"]["TaskRule"][];
+        };
+        TaskRuleRef: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        TaskSeries: {
+            ends: components["schemas"]["TaskRepeatEnd"];
+            /** Format: int32 */
+            ends_after: number | null;
+            ends_on: components["schemas"]["CivilDate"] | null;
+            frequency: components["schemas"]["TaskRepeatFrequency"];
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            interval_days: number | null;
+            /** Format: int32 */
+            month_day: number | null;
+            next_due_on: components["schemas"]["CivilDate"] | null;
+            /** Format: int32 */
+            occurrences: number;
+            stopped_at: components["schemas"]["Timestamp"] | null;
+            weekdays: number[];
+        };
+        /**
+         * @description What opened the task (MANUAL = a person; the others = an automatic rule).
+         * @enum {string}
+         */
+        TaskSource: "MANUAL" | "REQUEST" | "LEAVE" | "LOAN" | "CUSTODY" | "LETTER" | "VIOLATION" | "PAYROLL" | "ONBOARDING" | "OFFBOARDING" | "DOCUMENT";
+        TaskSourceAverage: {
+            /** Format: int64 */
+            average_hours: number;
+            /** Format: int64 */
+            closed: number;
+            source: components["schemas"]["TaskSource"];
+        };
+        /**
+         * @description OPEN (new), IN_PROGRESS, WAITING (reason shown), DONE, CANCELLED.
+         * @enum {string}
+         */
+        TaskState: "OPEN" | "IN_PROGRESS" | "WAITING" | "DONE" | "CANCELLED";
+        /** @description Open-task counts. `all_*` are null without `tasks.task.read`. `nav_badge` = my overdue + due today. */
+        TaskSummary: {
+            /** Format: int64 */
+            all_open: number | null;
+            /** Format: int64 */
+            all_overdue: number | null;
+            /** Format: int64 */
+            all_pool: number | null;
+            /** Format: int64 */
+            given_open: number;
+            /** Format: int64 */
+            mine_due_today: number;
+            /** Format: int64 */
+            mine_open: number;
+            /** Format: int64 */
+            mine_overdue: number;
+            /** Format: int64 */
+            mine_pool: number;
+            /** Format: int64 */
+            nav_badge: number;
+        };
+        TaskTemplate: {
+            archived_at: components["schemas"]["Timestamp"] | null;
+            assignee: components["schemas"]["TaskAssigneeSpec"] | null;
+            checklist: string[];
+            details: string | null;
+            /** Format: int32 */
+            due_offset_days: number | null;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            priority: components["schemas"]["TaskPriority"];
+            seeded: boolean;
+            /** @description Placeholders: {employee}, {record_number}, {date}. */
+            title_pattern: string;
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int64 */
+            used_by_rules: number;
+            /** Format: int64 */
+            used_by_tasks: number;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description Names 1–200, title pattern 3–200, details up to 4000, due offset 0–365, checklist 0–50 items. `version` on update. */
+        TaskTemplateInput: {
+            assignee?: components["schemas"]["TaskAssigneeSpec"] | null;
+            checklist?: string[];
+            details?: string | null;
+            /** Format: int32 */
+            due_offset_days?: number | null;
+            name_ar: string;
+            name_en: string;
+            priority?: components["schemas"]["TaskPriority"] | null;
+            title_pattern: string;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        TaskTemplateList: {
+            items: components["schemas"]["TaskTemplate"][];
+        };
+        TaskUnprovenRow: {
+            closed_at: components["schemas"]["Timestamp"];
+            closed_by: components["schemas"]["TaskMember"] | null;
+            number: string;
+            reason: string | null;
+            /** Format: uuid */
+            task_id: string;
+            title: string;
+        };
+        /** @description The whole editable part of a manual task (absent = null); `version` of the task read. */
+        TaskUpdateInput: {
+            details?: string | null;
+            due_at?: components["schemas"]["Timestamp"] | null;
+            due_on?: components["schemas"]["CivilDate"] | null;
+            priority: components["schemas"]["TaskPriority"];
+            title: string;
+            /** Format: int32 */
+            version: number;
         };
         /** @description The caller's reporting line. */
         TeamList: {
@@ -15177,6 +16191,1104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsSetup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rules and the event catalog. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRuleList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTaskRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRuleInput"];
+            };
+        };
+        responses: {
+            /** @description The new rule. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRule"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTaskRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRuleInput"];
+            };
+        };
+        responses: {
+            /** @description The edited rule. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRule"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    stopTaskSeries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stopped series. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSeries"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskTemplates: {
+        parameters: {
+            query?: {
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Templates by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTemplateList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTaskTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskTemplateInput"];
+            };
+        };
+        responses: {
+            /** @description The new template. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTemplate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTaskTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskTemplateInput"];
+            };
+        };
+        responses: {
+            /** @description The edited template. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTemplate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    archiveTaskTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The archived template. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTemplate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: {
+                assignee_membership_id?: string;
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description OVERDUE, TODAY, THIS_WEEK (today + 6 days) or NONE (no due date), in the company's timezone. */
+                due?: "OVERDUE" | "TODAY" | "THIS_WEEK" | "NONE";
+                due_from?: string;
+                due_to?: string;
+                /** @description Also DONE and CANCELLED tasks (ignored when `state` is given). */
+                include_closed?: boolean;
+                /** @description Tasks whose subject employee works in this legal entity. */
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only tasks waiting in a role pool (nobody took them). */
+                pool_only?: boolean;
+                priority?: "LOW" | "NORMAL" | "HIGH" | "URGENT";
+                proof_mode?: "RECORD" | "CHECKLIST" | "SELF";
+                /** @description Title, task number (`TSK-…`) or subject name; 1–100 characters. */
+                q?: string;
+                record_id?: string;
+                /** @description With `record_id`, the tasks linked to one record (the «المهام المرتبطة» panel). */
+                record_type?: "REQUEST" | "LEAVE_REQUEST" | "LOAN" | "CUSTODY_ASSIGNMENT" | "LETTER" | "VIOLATION" | "PAYROLL_RUN" | "EOS_SETTLEMENT" | "IDENTITY_DOCUMENT" | "EMPLOYEE";
+                source?: "MANUAL" | "REQUEST" | "LEAVE" | "LOAN" | "CUSTODY" | "LETTER" | "VIOLATION" | "PAYROLL" | "ONBOARDING" | "OFFBOARDING" | "DOCUMENT";
+                state?: "OPEN" | "IN_PROGRESS" | "WAITING" | "DONE" | "CANCELLED";
+                subject_employee_id?: string;
+                view?: "MINE" | "GIVEN" | "ALL";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTaskInput"];
+            };
+        };
+        responses: {
+            /** @description The new task; the assignee (or every pool member) is notified (TASK_ASSIGNED). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task with its checklist, linked record summary and the actions the caller may take. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description The edited task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, CANCELLED; the assignee is notified (TASK_CANCELLED). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceTaskChecklist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskChecklistInput"];
+            };
+        };
+        responses: {
+            /** @description The task with the new checklist. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tickTaskChecklistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskChecklistTickInput"];
+            };
+        };
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    closeTaskUnproven: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, DONE (closed_as UNPROVEN). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskComments: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Comments, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCommentPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    addTaskComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskCommentInput"];
+            };
+        };
+        responses: {
+            /** @description The new comment. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskComment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteTaskComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    editTaskComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskCommentUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description The edited comment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskComment"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    completeTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, DONE (closed_as SELF); the creator is notified (TASK_DONE). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskEvents: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The timeline, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskEventPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reassignTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskReassignInput"];
+            };
+        };
+        responses: {
+            /** @description The reassigned task; the new and the old assignee are notified. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remindTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task (`last_reminded_at` set). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reopenTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, OPEN again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    startTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, IN_PROGRESS. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    takeTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, now assigned to the caller. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    waitTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskActionInput"];
+            };
+        };
+        responses: {
+            /** @description The task, WAITING. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskAssignees: {
+        parameters: {
+            query?: {
+                /** @description Name or employee code, 1–100 characters. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people (and role pools) the caller may give a task to. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskAssigneeOptions"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bulkUpdateTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskBulkInput"];
+            };
+        };
+        responses: {
+            /** @description One result per id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBulkResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTaskReport: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Figures of the period and the tasks closed without proof. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTaskSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts for the attention chips, the nav badge and the Today tiles. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSummary"];
                 };
             };
             /** @description Any error, in the standard error format. */

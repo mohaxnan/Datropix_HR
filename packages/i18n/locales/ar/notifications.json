@@ -75,7 +75,17 @@
     "PROBATION_ENDING_TODAY": "تنتهي فترة تجربة {{name}} اليوم ({{date}}).",
     "CUSTODY_UNACKNOWLEDGED": "لم يُؤكَّد استلام عهدة {{name}} {{since}} (سُلّمت في {{date}}).",
     "APPROVAL_PENDING_LONG": "{{type}} لـ{{name}} بانتظار القرار {{since}}.",
-    "UNKNOWN": "لديك إشعار جديد."
+    "UNKNOWN": "لديك إشعار جديد.",
+    "TASK_ASSIGNED": "أُسندت إليك مهمة {{task}}",
+    "TASK_DUE_SOON": "مهمة تستحق قريبًا: {{task}}",
+    "TASK_DUE_TODAY": "مهمة تستحق اليوم: {{task}}",
+    "TASK_OVERDUE": "مهمة متأخرة: {{task}}",
+    "TASK_ESCALATED": "مهمة متأخرة تحتاج متابعتك: {{task}}",
+    "TASK_REMINDER": "تذكير بمهمة: {{task}}",
+    "TASK_MENTION": "أُشير إليك في تعليق على مهمة {{task}}",
+    "TASK_DONE": "أُنجزت مهمة أسندتها: {{task}}",
+    "TASK_REASSIGNED": "أُعيد إسناد مهمة كانت لديك: {{task}}",
+    "TASK_CANCELLED": "أُلغيت مهمة: {{task}}"
   },
   "settings": {
     "title": "إعدادات التنبيهات",

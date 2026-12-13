@@ -67,7 +67,17 @@
     "PROBATION_ENDING_TODAY": "{{name}}'s probation ends today ({{date}}).",
     "CUSTODY_UNACKNOWLEDGED": "{{name}} has not acknowledged custody {{since}} (handed over on {{date}}).",
     "APPROVAL_PENDING_LONG": "{{type}} for {{name}} has been waiting for a decision {{since}}.",
-    "UNKNOWN": "You have a new notification."
+    "UNKNOWN": "You have a new notification.",
+    "TASK_ASSIGNED": "Task {{task}} was assigned to you",
+    "TASK_DUE_SOON": "Task due soon: {{task}}",
+    "TASK_DUE_TODAY": "Task due today: {{task}}",
+    "TASK_OVERDUE": "Overdue task: {{task}}",
+    "TASK_ESCALATED": "An overdue task needs your follow-up: {{task}}",
+    "TASK_REMINDER": "Reminder of task {{task}}",
+    "TASK_MENTION": "You were mentioned on task {{task}}",
+    "TASK_DONE": "A task you assigned is done: {{task}}",
+    "TASK_REASSIGNED": "A task of yours was reassigned: {{task}}",
+    "TASK_CANCELLED": "Task cancelled: {{task}}"
   },
   "settings": {
     "title": "Alert settings",

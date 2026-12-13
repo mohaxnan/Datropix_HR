@@ -26,7 +26,7 @@ pub struct TenantTable {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 62] = [
+pub const TENANT_TABLES: [TenantTable; 70] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -421,6 +421,60 @@ pub const TENANT_TABLES: [TenantTable; 62] = [
                  objection_deadline, answer_due_on) \
                  SELECT tenant_id, id, employee_id, $3, 'Fixture objection', DATE '2026-12-31', DATE '2027-01-15' FROM v",
     },
+    // T-0148 tasks: task numbers / counter years derive from the user id (one per runtime role); a
+    // child's task is created in the same statement.
+    TenantTable {
+        name: "task_checklist_items",
+        insert: "WITH t AS (INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, \
+                 assignee_membership_id, proof_mode) \
+                 VALUES ($1, 'TSK-2001-' || lpad((('x' || left(md5($2::text), 5))::bit(20)::int % 1000000)::text, 6, '0'), \
+                 'Fixture', 'MANUAL', $3, $3, 'SELF') RETURNING tenant_id, id) \
+                 INSERT INTO task_checklist_items (tenant_id, task_id, position, text) SELECT tenant_id, id, 0, 'Fixture' FROM t",
+    },
+    TenantTable {
+        name: "task_comments",
+        insert: "WITH t AS (INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, \
+                 assignee_membership_id, proof_mode) \
+                 VALUES ($1, 'TSK-2002-' || lpad((('x' || left(md5($2::text), 5))::bit(20)::int % 1000000)::text, 6, '0'), \
+                 'Fixture', 'MANUAL', $3, $3, 'SELF') RETURNING tenant_id, id) \
+                 INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body) \
+                 SELECT tenant_id, id, $3, 'Fixture' FROM t",
+    },
+    TenantTable {
+        name: "task_counters",
+        insert: "INSERT INTO task_counters (tenant_id, year, last_value) \
+                 VALUES ($1, 2000 + (('x' || left(md5($2::text), 3))::bit(12)::int % 7999), 1)",
+    },
+    TenantTable {
+        name: "task_events",
+        insert: "WITH t AS (INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, \
+                 assignee_membership_id, proof_mode) \
+                 VALUES ($1, 'TSK-2003-' || lpad((('x' || left(md5($2::text), 5))::bit(20)::int % 1000000)::text, 6, '0'), \
+                 'Fixture', 'MANUAL', $3, $3, 'SELF') RETURNING tenant_id, id) \
+                 INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) SELECT tenant_id, id, 'CREATED', $3 FROM t",
+    },
+    TenantTable {
+        name: "task_rules",
+        insert: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                 VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', 'Fixture', '[{\"title\": \"Fixture\"}]', false)",
+    },
+    TenantTable {
+        name: "task_series",
+        insert: "INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days) \
+                 VALUES ($1, $3, 'DAILY', DATE '2026-12-31', 3)",
+    },
+    TenantTable {
+        name: "task_templates",
+        insert: "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern) \
+                 VALUES ($1, 'قالب', 'Fixture', 'Fixture')",
+    },
+    TenantTable {
+        name: "tasks",
+        insert: "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, \
+                 proof_mode) \
+                 VALUES ($1, 'TSK-2004-' || lpad((('x' || left(md5($2::text), 5))::bit(20)::int % 1000000)::text, 6, '0'), \
+                 'Fixture', 'MANUAL', $3, $3, 'SELF')",
+    },
     // T-0119 today tables: the subject derives from the user id (one alert per runtime role); the
     // receipt's alert is created in the same statement.
     TenantTable {
@@ -750,6 +804,24 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0130: one notification for the owner.
         "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, dedupe_key) \
          VALUES ($1, $3, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'seed')",
+        // T-0148: a template, a rule, a series with its first task, the counter, and the task's
+        // checklist item, comment and timeline event.
+        "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern) VALUES ($1, 'قالب', 'Seed', 'Seed')",
+        "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+         VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', 'Seed', '[{\"title\": \"Seed\"}]', false)",
+        "INSERT INTO task_series (tenant_id, creator_membership_id, frequency, next_due_on, lead_days) \
+         VALUES ($1, $3, 'DAILY', DATE '2026-12-31', 3)",
+        "INSERT INTO task_counters (tenant_id, year, last_value) VALUES ($1, 2026, 1)",
+        "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, proof_mode, \
+         series_id, due_on) \
+         SELECT $1, 'TSK-2026-000001', 'Seed task', 'MANUAL', $3, $3, 'SELF', id, DATE '2026-12-30' \
+         FROM task_series WHERE tenant_id = $1",
+        "INSERT INTO task_checklist_items (tenant_id, task_id, position, text) \
+         SELECT $1, id, 0, 'Seed item' FROM tasks WHERE tenant_id = $1",
+        "INSERT INTO task_comments (tenant_id, task_id, author_membership_id, body) \
+         SELECT $1, id, $3, 'Seed comment' FROM tasks WHERE tenant_id = $1",
+        "INSERT INTO task_events (tenant_id, task_id, kind, actor_membership_id) \
+         SELECT $1, id, 'CREATED', $3 FROM tasks WHERE tenant_id = $1",
     ] {
         sqlx::query(statement)
             .bind(tenant)
