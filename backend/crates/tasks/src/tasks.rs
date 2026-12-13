@@ -31,6 +31,10 @@ pub(crate) const REOPEN_DAYS: i64 = 30;
 /// One manual reminder per task per this many hours.
 pub(crate) const REMIND_HOURS: i64 = 24;
 const Q_MAX: usize = 100;
+/// At most this many employees match a name search.
+const NAME_MATCHES: i64 = 500;
+/// At most this many people in the assignee picker.
+const ASSIGNEES_MAX: usize = 50;
 
 /// The company's zone and today, read once per transaction.
 #[derive(Debug, Clone)]
@@ -172,6 +176,11 @@ pub async fn list(
         None => {}
     }
     let (after_at, after_id) = after.unzip();
+    // The employee-name search only narrows rows the caller already sees (subject shown on them).
+    let named: Vec<Uuid> = match q {
+        Some(q) => people::insights::ids_matching_name(&mut tx, q, NAME_MATCHES).await?,
+        None => Vec::new(),
+    };
     let rows = sqlx::query(concat!(
         "SELECT ",
         task_columns!(),
@@ -191,7 +200,8 @@ pub async fn list(
            AND ($14::uuid[] IS NULL OR t.subject_employee_id = ANY($14)) \
            AND ($15::text IS NULL OR t.proof_mode = $15) \
            AND ($16::text IS NULL OR t.record_type = $16) AND ($17::uuid IS NULL OR t.record_id = $17) \
-           AND ($18::text IS NULL OR t.title ILIKE $18 OR t.number ILIKE $18) \
+           AND ($18::text IS NULL OR t.title ILIKE $18 OR t.number ILIKE $18 \
+                OR t.subject_employee_id = ANY($22)) \
            AND ($19::timestamptz IS NULL OR (t.created_at, t.id) < ($19, $20)) \
          ORDER BY t.created_at DESC, t.id DESC LIMIT $21"
     ))
@@ -216,6 +226,7 @@ pub async fn list(
     .bind(after_at)
     .bind(after_id)
     .bind(i64::from(page.limit) + 1)
+    .bind(&named)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list tasks"))?;
@@ -401,6 +412,10 @@ pub async fn get(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<Task, 
         reach::covers_subject(&mut tx, caller, &close_grants, row.subject_employee_id).await?;
     let day = company_day(&mut tx, module.clock.now()).await?;
     let items = checklist_items(&mut tx, id).await?;
+    let series = match row.series_id {
+        Some(series_id) => crate::series::load_view(&mut tx, series_id).await?,
+        None => None,
+    };
     let (mut people, roles) = row.refs();
     people.extend(items.iter().filter_map(|(_, _, _, _, by)| *by));
     let refs = Refs::load(
@@ -476,6 +491,7 @@ pub async fn get(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<Task, 
         created_at: Timestamp::from_datetime(row.created_at),
         updated_at: Timestamp::from_datetime(row.updated_at),
         version: row.version,
+        series,
     })
 }
 
@@ -809,13 +825,35 @@ pub async fn events(
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let more = rows.len() > limit;
     rows.truncate(limit);
-    let actors: Vec<Uuid> = rows.iter().filter_map(|row| row.2).collect();
+    // Taken / reassigned / returned to the pool carry membership or role ids: show their names
+    // (the people and roles of a task the caller may already read).
+    let moves = |kind: &str| matches!(kind, "TAKEN" | "REASSIGNED" | "RETURNED_TO_POOL");
+    let parse = |value: &Option<String>| value.as_deref().and_then(|v| Uuid::try_parse(v).ok());
+    let mut actors: Vec<Uuid> = rows.iter().filter_map(|row| row.2).collect();
+    let mut moved: Vec<Uuid> = Vec::new();
+    for row in rows.iter().filter(|row| moves(&row.1)) {
+        moved.extend(parse(&row.4));
+        moved.extend(parse(&row.5));
+    }
+    actors.extend(moved.iter().copied());
     let rules: Vec<Uuid> = rows.iter().filter_map(|row| row.3).collect();
-    let refs = Refs::load(&mut tx, &actors, &[], &rules).await?;
+    let refs = Refs::load(&mut tx, &actors, &moved, &rules).await?;
     tx.commit().await?;
+    let person = |value: Option<Uuid>| {
+        value
+            .filter(|id| refs.role(Some(*id)).is_none())
+            .and_then(|id| refs.member(Some(id)))
+    };
+    let role = |value: Option<Uuid>| refs.role(value);
     let items = rows
         .iter()
         .filter_map(|(event_id, kind, actor, rule, from, to, reason, at)| {
+            let named = moves(kind);
+            let (from_id, to_id) = if named {
+                (parse(from), parse(to))
+            } else {
+                (None, None)
+            };
             crate::model::TaskEventKind::from_db(kind).map(|kind| crate::model::TaskEvent {
                 id: *event_id,
                 kind,
@@ -825,6 +863,10 @@ pub async fn events(
                 to_value: to.clone(),
                 reason: reason.clone(),
                 at: Timestamp::from_datetime(*at),
+                from_person: person(from_id),
+                to_person: person(to_id),
+                from_role: role(from_id),
+                to_role: role(to_id),
             })
         })
         .collect();
@@ -836,4 +878,121 @@ pub async fn events(
         _ => PageInfo::last(),
     };
     Ok(crate::model::TaskEventPage { items, page })
+}
+
+// --- whom I may assign to -------------------------------------------------------------------------
+
+/// The people (and pools) the caller may give a task to, by name (D6, the new-task and reassign
+/// pickers, @mention candidates): himself, his direct manager, his own team, and — with
+/// `tasks.task.create_any` — every active employee with a user that grant covers; roles only when he
+/// may use pools (`create_any` or `manage`). `q` narrows by name or code; at most 50 people.
+pub async fn assignees(
+    module: &Tasks,
+    caller: &Caller<'_>,
+    q: Option<&str>,
+) -> Result<crate::model::TaskAssigneeOptions, AppError> {
+    let q = q.map(str::trim).filter(|q| !q.is_empty());
+    if q.is_some_and(|q| q.chars().count() > Q_MAX) {
+        return Err(invalid("q", "TOO_LONG"));
+    }
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::gate(&mut tx, caller).await?;
+    let me = caller.principal.membership_id;
+    let (team, manager) = reach::team_and_manager(&mut tx, caller).await?;
+    let mut memberships: Vec<Uuid> = vec![me];
+    memberships.extend(manager);
+    memberships.extend(
+        people::directory::memberships_of(&mut tx, &team)
+            .await?
+            .into_values(),
+    );
+    let any = reach::grants(&mut tx, caller, crate::TASK_CREATE_ANY).await?;
+    if !any.is_empty() {
+        match people::insights::scope_of(&mut tx, &caller.principal, &any)
+            .await?
+            .ids()
+        {
+            None => memberships.extend(
+                people::directory::active_employees(&mut tx)
+                    .await?
+                    .into_iter()
+                    .filter_map(|employee| employee.membership_id),
+            ),
+            Some(ids) => {
+                memberships.extend(
+                    people::directory::memberships_of(&mut tx, &ids)
+                        .await?
+                        .into_values(),
+                );
+            }
+        }
+    }
+    memberships.sort_unstable();
+    memberships.dedup();
+    let mut active = Vec::with_capacity(memberships.len());
+    for membership in memberships {
+        if access::pools::is_active_member(&mut tx, membership).await? {
+            active.push(membership);
+        }
+    }
+    let manage = reach::grants(&mut tx, caller, crate::TASK_MANAGE).await?;
+    let roles = if any.is_empty() && manage.is_empty() {
+        Vec::new()
+    } else {
+        access::pools::all(&mut tx).await?
+    };
+    let refs = Refs::load(&mut tx, &active, &[], &[]).await?;
+    tx.commit().await?;
+    let needle = q.map(str::to_lowercase);
+    let matches = |member: &crate::model::TaskMember| {
+        let Some(needle) = &needle else {
+            return true;
+        };
+        member.employee.as_ref().is_some_and(|employee| {
+            [
+                &employee.full_name_ar,
+                &employee.full_name_en,
+                &employee.employee_code,
+            ]
+            .iter()
+            .any(|text| text.to_lowercase().contains(needle.as_str()))
+        })
+    };
+    let mut people: Vec<crate::model::TaskMember> = active
+        .into_iter()
+        .filter_map(|id| refs.member(Some(id)))
+        .filter(|member| member.membership_id == me || member.employee.is_some())
+        .filter(matches)
+        .collect();
+    // Myself first, then by name.
+    people.sort_by(|a, b| {
+        (a.membership_id != me)
+            .cmp(&(b.membership_id != me))
+            .then_with(|| {
+                let name = |m: &crate::model::TaskMember| {
+                    m.employee.as_ref().map(|e| e.full_name_ar.clone())
+                };
+                name(a).cmp(&name(b))
+            })
+    });
+    people.truncate(ASSIGNEES_MAX);
+    let roles = roles
+        .into_iter()
+        .filter(|role| {
+            needle.as_ref().is_none_or(|needle| {
+                role.name_ar.to_lowercase().contains(needle.as_str())
+                    || role.name_en.to_lowercase().contains(needle.as_str())
+            })
+        })
+        .map(|role| crate::model::TaskRoleRef {
+            id: role.id,
+            code: role.code,
+            name_ar: role.name_ar,
+            name_en: role.name_en,
+        })
+        .collect();
+    Ok(crate::model::TaskAssigneeOptions { people, roles })
 }

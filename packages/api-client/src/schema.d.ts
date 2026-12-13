@@ -2996,6 +2996,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tasks/assignees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Whom the caller may give a task to (D6), by name: himself, his direct manager, his own team and — with `tasks.task.create_any` — every active employee with a user that grant covers (at most 50, himself first); `roles` only when he may use role pools (`tasks.task.create_any` or `tasks.task.manage`). For the new-task and reassign pickers and the @mention candidates. */
+        get: operations["listTaskAssignees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tasks/bulk": {
         parameters: {
             query?: never;
@@ -8073,6 +8090,8 @@ export interface components {
             record_summary: components["schemas"]["TaskRecordSummary"] | null;
             requester: components["schemas"]["TaskMember"] | null;
             rule: components["schemas"]["TaskRuleRef"] | null;
+            /** @description The repeat rule of the task's series; absent for a single task. */
+            series?: components["schemas"]["TaskSeries"] | null;
             /** Format: uuid */
             series_id: string | null;
             source: components["schemas"]["TaskSource"];
@@ -8113,6 +8132,11 @@ export interface components {
          * @enum {string}
          */
         TaskAssigneeKind: "PERSON" | "ROLE" | "SUBJECT_MANAGER" | "SUBJECT" | "LAST_APPROVER";
+        /** @description Whom the caller may give a task to (D6). */
+        TaskAssigneeOptions: {
+            people: components["schemas"]["TaskMember"][];
+            roles: components["schemas"]["TaskRoleRef"][];
+        };
         /** @description PERSON needs `membership_id`, ROLE needs `role_id`; the other kinds need neither. */
         TaskAssigneeSpec: {
             kind: components["schemas"]["TaskAssigneeKind"];
@@ -8219,12 +8243,18 @@ export interface components {
         TaskEvent: {
             actor: components["schemas"]["TaskMember"] | null;
             at: components["schemas"]["Timestamp"];
+            /** @description The person behind `from_value` (taken, reassigned, returned to the pool); absent otherwise. */
+            from_person?: components["schemas"]["TaskMember"] | null;
+            /** @description The role pool behind `from_value`; absent otherwise. */
+            from_role?: components["schemas"]["TaskRoleRef"] | null;
             from_value: string | null;
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["TaskEventKind"];
             reason: string | null;
             rule: components["schemas"]["TaskRuleRef"] | null;
+            to_person?: components["schemas"]["TaskMember"] | null;
+            to_role?: components["schemas"]["TaskRoleRef"] | null;
             to_value: string | null;
         };
         /** @description A catalog event. `available` false = no module publishes it yet (a later card); its seeded rule stays off. */
@@ -16300,6 +16330,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTaskAssignees: {
+        parameters: {
+            query?: {
+                /** @description Name or employee code, 1–100 characters. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people (and role pools) the caller may give a task to. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskAssigneeOptions"];
                 };
             };
             /** @description Any error, in the standard error format. */

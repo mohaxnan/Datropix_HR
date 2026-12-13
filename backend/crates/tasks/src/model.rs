@@ -379,6 +379,15 @@ pub struct TaskMember {
     pub employee: Option<EmployeeRef>,
 }
 
+/// Whom the caller may give a task to (D6): people (himself, his direct manager, his team, and with
+/// `tasks.task.create_any` everyone it covers) and, when he may use pools, the company roles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TaskAssigneeOptions {
+    pub people: Vec<TaskMember>,
+    pub roles: Vec<TaskRoleRef>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TaskRoleRef {
@@ -623,6 +632,9 @@ pub struct Task {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub version: i32,
+    /// The repeat rule of the task's series (absent for a single task).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series: Option<TaskSeries>,
 }
 
 /// Open-task counts; `all_*` are null without `tasks.task.read`.
@@ -816,6 +828,16 @@ pub struct TaskEvent {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub reason: Option<String>,
     pub at: Timestamp,
+    /// The person / role behind `from_value` / `to_value` when that value is one (taken, reassigned,
+    /// returned to the pool); absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_person: Option<TaskMember>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_person: Option<TaskMember>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_role: Option<TaskRoleRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_role: Option<TaskRoleRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

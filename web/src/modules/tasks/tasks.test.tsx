@@ -20,18 +20,17 @@ const HR = grantedPermissions(['tasks.task.read', 'tasks.task.create', 'tasks.ta
 const LOAN_TASK = taskId(1);
 const CHECKLIST_TASK = taskId(2);
 
-function membersPage(people: ReturnType<typeof createPeopleDb>): Schemas['MemberPage'] {
+/** `GET /v1/tasks/assignees` (D6 list): me and one colleague, no role pools. */
+function assignees(people: ReturnType<typeof createPeopleDb>): Schemas['TaskAssigneeOptions'] {
   const emp = people.employees[0]!;
   const ref = { id: emp.id, employee_code: emp.employee_code, full_name_ar: emp.full_name_ar, full_name_en: emp.full_name_en };
-  const one = (membership_id: string, employee: Schemas['EmployeeRef'] | null): Schemas['Member'] => ({
-    membership_id,
-    user_id: membership_id,
-    status: 'ACTIVE',
-    created_at: '2026-01-01T00:00:00Z',
+  return {
+    people: [
+      { membership_id: MOCK_ME, employee: null },
+      { membership_id: MOCK_OTHER, employee: ref },
+    ],
     roles: [],
-    employee,
-  });
-  return { items: [one(MOCK_ME, null), one(MOCK_OTHER, ref)], page: { has_more: false, next_cursor: null } };
+  };
 }
 
 function mockApi(extra: RequestHandler[] = [], setup?: (db: TasksDb) => void) {
@@ -44,12 +43,7 @@ function mockApi(extra: RequestHandler[] = [], setup?: (db: TasksDb) => void) {
     seen.push({ method: request.method, path: new URL(request.url).pathname, body });
     return undefined;
   });
-  const directory = [
-    http.get('*/v1/access/users', () => HttpResponse.json(membersPage(people))),
-    http.get('*/v1/access/roles', () =>
-      HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'no', request_id: null, details: [] } }, { status: 403 }),
-    ),
-  ];
+  const directory = [http.get('*/v1/tasks/assignees', () => HttpResponse.json(assignees(people)))];
   const client = createMockApiClient([spy, ...extra, ...directory, ...createTasksHandlers(db), ...createPeopleHandlers(people)]);
   return { client, db, people, seen };
 }

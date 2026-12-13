@@ -110,6 +110,13 @@ fn tasks_cases() -> Vec<Case> {
         case("GET", "/v1/tasks", "/v1/tasks?view=MINE", None, EVERYONE),
         case(
             "GET",
+            "/v1/tasks/assignees",
+            "/v1/tasks/assignees",
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
             "/v1/tasks/summary",
             "/v1/tasks/summary",
             None,

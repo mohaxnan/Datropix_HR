@@ -7524,6 +7524,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/tasks/assignees:
+    get:
+      tags: [tasks]
+      operationId: listTaskAssignees
+      description: >-
+        Whom the caller may give a task to (D6), by name: himself, his direct manager, his own team and — with
+        `tasks.task.create_any` — every active employee with a user that grant covers (at most 50, himself first);
+        `roles` only when he may use role pools (`tasks.task.create_any` or `tasks.task.manage`). For the new-task and
+        reassign pickers and the @mention candidates.
+      parameters:
+        - name: q
+          in: query
+          description: Name or employee code, 1–100 characters.
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The people (and role pools) the caller may give a task to.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskAssigneeOptions"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/tasks/report:
     get:
       tags: [tasks]
@@ -17976,6 +18005,19 @@ components:
           oneOf:
             - $ref: "#/components/schemas/EmployeeRef"
             - type: "null"
+    TaskAssigneeOptions:
+      type: object
+      description: Whom the caller may give a task to (D6).
+      required: [people, roles]
+      properties:
+        people:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskMember"
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRoleRef"
     TaskRoleRef:
       type: object
       required: [id, code, name_ar, name_en]
@@ -18319,6 +18361,11 @@ components:
         version:
           type: integer
           format: int32
+        series:
+          description: The repeat rule of the task's series; absent for a single task.
+          oneOf:
+            - $ref: "#/components/schemas/TaskSeries"
+            - type: "null"
     TaskSummary:
       type: object
       description: Open-task counts. `all_*` are null without `tasks.task.read`. `nav_badge` = my overdue + due today.
@@ -18601,6 +18648,24 @@ components:
           type: [string, "null"]
         at:
           $ref: "#/components/schemas/Timestamp"
+        from_person:
+          description: The person behind `from_value` (taken, reassigned, returned to the pool); absent otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        to_person:
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        from_role:
+          description: The role pool behind `from_value`; absent otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/TaskRoleRef"
+            - type: "null"
+        to_role:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRoleRef"
+            - type: "null"
     TaskEventPage:
       type: object
       required: [items, page]

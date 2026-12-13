@@ -14,12 +14,12 @@ use kernel::{CivilDate, PageRequest, SystemClock};
 use serde::{Deserialize, Serialize};
 use tasks::Tasks;
 use tasks::model::{
-    NewTaskInput, Task, TaskActionInput, TaskBulkInput, TaskBulkResult, TaskChecklistInput,
-    TaskChecklistTickInput, TaskComment, TaskCommentInput, TaskCommentPage, TaskCommentUpdateInput,
-    TaskDueFilter, TaskEventPage, TaskPage, TaskPriority, TaskProofMode, TaskReassignInput,
-    TaskRecordFact, TaskRecordLink, TaskRecordSummary, TaskRecordType, TaskReport, TaskRule,
-    TaskRuleInput, TaskRuleList, TaskSeries, TaskSource, TaskState, TaskSummary, TaskTemplate,
-    TaskTemplateInput, TaskTemplateList, TaskUpdateInput, TaskView,
+    NewTaskInput, Task, TaskActionInput, TaskAssigneeOptions, TaskBulkInput, TaskBulkResult,
+    TaskChecklistInput, TaskChecklistTickInput, TaskComment, TaskCommentInput, TaskCommentPage,
+    TaskCommentUpdateInput, TaskDueFilter, TaskEventPage, TaskPage, TaskPriority, TaskProofMode,
+    TaskReassignInput, TaskRecordFact, TaskRecordLink, TaskRecordSummary, TaskRecordType,
+    TaskReport, TaskRule, TaskRuleInput, TaskRuleList, TaskSeries, TaskSource, TaskState,
+    TaskSummary, TaskTemplate, TaskTemplateInput, TaskTemplateList, TaskUpdateInput, TaskView,
 };
 use tasks::records::{RecordFuture, RecordReader};
 use tasks::tasks::TaskFilter;
@@ -319,6 +319,14 @@ pub struct TaskPageQuery {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
+pub struct AssigneeQuery {
+    /// Name or employee code, 1–100 characters.
+    pub q: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
 pub struct TaskReportQuery {
     #[param(value_type = Option<String>, format = Date)]
     pub from: Option<CivilDate>,
@@ -414,6 +422,28 @@ pub async fn get_task_summary(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         tasks::tasks::summary(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/tasks/assignees",
+    tag = "tasks",
+    operation_id = "listTaskAssignees",
+    params(AssigneeQuery),
+    responses(
+        (status = 200, description = "The people (and role pools) the caller may give a task to.", body = TaskAssigneeOptions),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_task_assignees(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<AssigneeQuery>,
+) -> Result<ApiJson<TaskAssigneeOptions>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        tasks::tasks::assignees(&module(&state), &caller, query.q.as_deref()).await?,
     ))
 }
 

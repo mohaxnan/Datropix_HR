@@ -441,6 +441,17 @@ async fn an_approved_loan_opens_one_record_proven_pool_task_that_closes_only_by_
             .iter()
             .any(|e| e.kind == tasks::model::TaskEventKind::ProofReceived)
     );
+    // G5: the take shows the pool role and the person by name, not as ids.
+    let taken = events
+        .items
+        .iter()
+        .find(|e| e.kind == tasks::model::TaskEventKind::Taken)
+        .expect("a TAKEN event");
+    assert_eq!(taken.from_role.as_ref().map(|r| r.id), Some(w.officer_role));
+    assert_eq!(
+        taken.to_person.as_ref().map(|p| p.membership_id),
+        Some(winner.membership_id)
+    );
     // A record-proven task never reopens.
     let reopen = tasks::actions::reopen(
         &w.module,
@@ -614,6 +625,41 @@ async fn an_employee_assigns_only_to_himself_and_his_direct_manager() {
     );
     // GIVEN shows the manual tasks I created; someone else's task is a 404 to me.
     assert_eq!(tasks_of(&w, &w.staff, TaskView::Given).await.len(), 2);
+    // G1: the picker offers exactly whom D6 allows — the employee: himself + his manager, no pools.
+    let options = tasks::tasks::assignees(&w.module, &staff, None)
+        .await
+        .unwrap();
+    let mut people: Vec<Uuid> = options.people.iter().map(|p| p.membership_id).collect();
+    people.sort();
+    let mut expected = vec![w.staff.membership_id, w.manager.membership_id];
+    expected.sort();
+    assert_eq!(people, expected);
+    assert!(options.roles.is_empty());
+    // HR (create_any, company-wide) sees the employees with users and the role pools.
+    let hr = tasks::tasks::assignees(&w.module, &caller(&w.admin), None)
+        .await
+        .unwrap();
+    assert!(
+        hr.people
+            .iter()
+            .any(|p| p.membership_id == w.staff.membership_id)
+    );
+    assert!(hr.roles.iter().any(|r| r.id == w.officer_role));
+    // G9: the list searches the employee concerned by name, within the rows the caller sees.
+    let filter = TaskFilter {
+        view: Some(TaskView::Given),
+        q: Some("STAFF".into()),
+        ..TaskFilter::default()
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    assert!(
+        tasks::tasks::list(&w.module, &caller(&w.manager), filter, &page)
+            .await
+            .unwrap()
+            .items
+            .is_empty(),
+        "the manager's own task has no subject called STAFF"
+    );
     let stranger = member(
         w.db.migrator(),
         w.db.app_user(),
@@ -889,6 +935,14 @@ async fn a_monthly_series_creates_the_next_occurrence_lead_days_early_and_stops(
         .await
         .unwrap();
     assert!(stopped.stopped_at.is_some());
+    // G3: the task page carries the repeat rule.
+    let shown = tasks::tasks::get(&w.module, &caller(&w.staff), first.id)
+        .await
+        .unwrap();
+    let rule = shown.series.expect("series rule on the task");
+    assert_eq!(rule.frequency, TaskRepeatFrequency::Monthly);
+    assert_eq!(rule.month_day, Some(1));
+    assert!(rule.stopped_at.is_some());
     assert_eq!(
         run_daily(&w, Utc.with_ymd_and_hms(2027, 2, 27, 9, 0, 0).unwrap())
             .await

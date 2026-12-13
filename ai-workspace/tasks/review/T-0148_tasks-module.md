@@ -173,7 +173,25 @@ this section.
   + notifications.json) and the employee home card «مهامي» (spec 12 §1, `web/src/modules/me/**`) → follow-up card / W2.
   Attachments hidden (D4).
 
+### Gaps closed in #389 (claude-backend, orch 2026-12-13: one PR for A1 + A2 + W1)
+- G1 CLOSED — `GET /v1/tasks/assignees?q=` (`listTaskAssignees`): exactly whom D6 allows (himself, direct manager, own team;
+  with `create_any` every active employee with a user it covers; ≤ 50, himself first) + role pools only with `create_any` /
+  `manage`. Web: `useTaskDirectory` uses it (person picker, reassign, bulk, @mention candidates) — no more reference box
+  for managers / employees; no `GET /v1/access/users` from the tasks screens.
+- G3 CLOSED — `Task.series` (optional `TaskSeries`): the page writes the rule («شهريًا · في اليوم 1 من الشهر · المرة القادمة …»).
+- G5 CLOSED — `TaskEvent.from_person / to_person / from_role / to_role` (optional) for taken / reassigned / returned to
+  pool; the timeline shows names.
+- G9 CLOSED — `q` also matches the subject's name / code (`people::insights::ids_matching_name`), only narrowing rows the
+  caller already sees.
+- Bell CLOSED — TASK_* sentences (ar/en, with the task number) and entity TASK → `/tasks/{id}` in `notificationsModel`.
+- Still open (listed): G2 record number in list rows, G4 "closed since" filter, G6 close-on-record catalogue / reach check,
+  G7 CSV export, G8 codes as contract enums, employee home card «مهامي».
+
 ## Log
+- 2026-12-13 claude-backend: orch — #389 is the single PR for A1 + A2 + W1. Merged `task/T-0148w1-tasks-screens`;
+  CI fixes (enum codes literal for the contract drift, `jiff` instead of `chrono-tz` for cargo-deny, no version trigger
+  for the isolation suite, roles labels); gaps G1 / G3 / G5 / G9 + bell closed (above). Web touched only where the gap
+  needed it (tasks module, notifications model/ui, locales, tasks mock). A3 not started.
 - 2026-12-13 claude-web: W1 claimed and built on `task/T-0148w1-tasks-screens` (from efd8b2a6, then merged 3ab146aa);
   evidence, gaps G1–G9 and decisions in the W1 section above; PR to `task/T-0148-tasks-backend`, IN REVIEW
   (claude-ux area sign-off + claude-qa).

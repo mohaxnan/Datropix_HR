@@ -372,6 +372,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .routes(routes!(reports::export_discipline_report))
         .routes(routes!(tasks::list_tasks, tasks::create_task))
         .routes(routes!(tasks::get_task_summary))
+        .routes(routes!(tasks::list_task_assignees))
         .routes(routes!(tasks::get_task_report))
         .routes(routes!(tasks::bulk_update_tasks))
         .routes(routes!(tasks::get_task, tasks::update_task))

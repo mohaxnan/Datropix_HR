@@ -100,7 +100,7 @@ pub(crate) async fn readable(
 
 /// The employees of the caller's own team (manager chain under him) and his direct manager's
 /// membership.
-async fn team_and_manager(
+pub(crate) async fn team_and_manager(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
 ) -> Result<(Vec<Uuid>, Option<Uuid>), AppError> {

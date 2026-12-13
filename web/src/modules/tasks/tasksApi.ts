@@ -98,7 +98,6 @@ export const tasksApi = {
   stopSeries: (client: ApiClient, seriesId: string) =>
     client.POST('/v1/task-series/{series_id}/stop', { params: { path: { series_id: seriesId } } }),
   templates: (client: ApiClient) => client.GET('/v1/task-templates'),
-  /** People and roles for the pickers (access module; may be refused → the picker falls back). */
-  users: (client: ApiClient) => client.GET('/v1/access/users', { params: { query: { limit: 200 } } }),
-  roles: (client: ApiClient) => client.GET('/v1/access/roles'),
+  /** Whom the caller may give a task to (D6) — people by name and, when allowed, role pools (G1). */
+  assignees: (client: ApiClient, q?: string) => client.GET('/v1/tasks/assignees', { params: { query: { q } } }),
 };

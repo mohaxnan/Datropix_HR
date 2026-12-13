@@ -200,6 +200,26 @@ fn view(row: &SeriesRow) -> TaskSeries {
     }
 }
 
+/// The series `id` as the task page shows it (no permission check: the caller reads its task).
+pub(crate) async fn load_view(tx: &mut TenantTx, id: Uuid) -> Result<Option<TaskSeries>, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        series_columns!(),
+        " FROM task_series WHERE tenant_id = $1 AND id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read task series"))?;
+    Ok(row
+        .as_ref()
+        .map(to_series)
+        .transpose()
+        .map_err(query_failed("decode task series"))?
+        .map(|series| view(&series)))
+}
+
 /// The creator stops future occurrences (existing ones stay). Idempotent. 404 for anyone else.
 pub async fn stop(module: &Tasks, caller: &Caller<'_>, id: Uuid) -> Result<TaskSeries, AppError> {
     let mut tx = module

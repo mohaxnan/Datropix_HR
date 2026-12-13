@@ -14,7 +14,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * «السجل الزمني» (spec 11 §3.1): who did what and when, oldest first. `from_value` / `to_value` carry
- * codes, dates or ids only (contract): dates and known codes are shown in words, ids as a short reference.
+ * codes, dates or ids only (contract): dates and known codes are shown in words; people and role pools by
+ * name (`from_person` / `to_person` / `from_role` / `to_role`), any other id as a short reference.
  */
 export function TaskTimeline({ taskId, refreshKey }: { taskId: string; refreshKey: number }) {
   const { t, i18n } = useTasksTranslation();
@@ -33,6 +34,13 @@ export function TaskTimeline({ taskId, refreshKey }: { taskId: string; refreshKe
     if (UUID.test(raw)) return t('people.member', { ref: shortRef(raw) });
     const proof = `proof_state.${raw}`;
     return i18n.exists(proof, { ns: 'tasks' }) ? t(proof) : raw;
+  };
+
+  /** A moved-from / moved-to value: the person's or the role's name when the server resolved it (G5). */
+  const side = (raw: string | null, person: TaskEvent['from_person'], role: TaskEvent['from_role']): string => {
+    if (person) return member(person);
+    if (role) return pick(role.name_ar, role.name_en);
+    return value(raw);
   };
 
   const actor = (event: TaskEvent): string => {
@@ -60,7 +68,10 @@ export function TaskTimeline({ taskId, refreshKey }: { taskId: string; refreshKe
             {list.items.map((event) => (
               <li key={event.id} className="flex flex-col gap-0.5 text-sm">
                 <span>
-                  {t(`timeline.kind.${event.kind}`, { from: value(event.from_value), to: value(event.to_value) })}
+                  {t(`timeline.kind.${event.kind}`, {
+                    from: side(event.from_value, event.from_person, event.from_role),
+                    to: side(event.to_value, event.to_person, event.to_role),
+                  })}
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {actor(event)} · {dates.instant(event.at)}

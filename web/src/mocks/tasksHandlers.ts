@@ -21,6 +21,8 @@ export interface TasksDb {
   /** What the mock "server" says about record access (D3): ids the caller may NOT read. */
   hiddenRecords: Set<string>;
   seq: number;
+  /** `GET /v1/tasks/assignees` (D6 list of the mock caller). */
+  assignees: Schemas['TaskAssigneeOptions'];
 }
 
 function addDays(date: string, days: number): string {
@@ -144,10 +146,25 @@ function blankTask(db: TasksDb, n: number, patch: Partial<Task>): Task {
  */
 export function createTasksDb({ people, today }: { people: PeopleDb; today?: string }): TasksDb {
   const day = today ?? people.today;
-  const db: TasksDb = { tasks: [], comments: new Map(), events: new Map(), today: day, hiddenRecords: new Set(), seq: 100 };
+  const db: TasksDb = {
+    tasks: [],
+    comments: new Map(),
+    events: new Map(),
+    today: day,
+    hiddenRecords: new Set(),
+    seq: 100,
+    assignees: { people: [], roles: [] },
+  };
   const ref = (i: number): Schemas['EmployeeRef'] => {
     const e = people.employees[i]!;
     return { id: e.id, employee_code: e.employee_code, full_name_ar: e.full_name_ar, full_name_en: e.full_name_en };
+  };
+  db.assignees = {
+    people: [
+      { membership_id: MOCK_ME, employee: null },
+      { membership_id: MOCK_OTHER, employee: ref(2) },
+    ],
+    roles: [ROLE_FINANCE],
   };
   db.tasks.push(
     blankTask(db, 1, {
@@ -268,6 +285,7 @@ export function createTasksHandlers(db: TasksDb): RequestHandler[] {
   }
 
   return [
+    http.get('*/v1/tasks/assignees', () => HttpResponse.json(db.assignees)),
     http.get('*/v1/tasks/summary', () => {
       const all = db.tasks.map((t) => refresh(db, t));
       const mine = all.filter((t) => visible('MINE', t) && OPEN.includes(t.state));

@@ -45,6 +45,28 @@ type Dialog =
   | { kind: 'confirm-done' }
   | { kind: 'stop-repeat' };
 
+/** The repeat rule in words (G3): «شهريًا · في اليوم 1 · ينتهي بعد 5 مرات», or «تتكرر» when unknown. */
+function useSeriesText() {
+  const { t, i18n } = useTasksTranslation();
+  const dates = useDateFormatters();
+  return (series: Task['series']): string => {
+    if (!series) return t('detail.repeats');
+    // 2024-01-01 is a Monday: ISO weekday n → that date + n − 1.
+    const weekday = (n: number) =>
+      new Intl.DateTimeFormat(i18n.language, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, n)));
+    const parts: string[] = [];
+    if (series.frequency === 'EVERY_N_DAYS' && series.interval_days) parts.push(t('repeat.every_n', { n: series.interval_days }));
+    else parts.push(t(`repeat.${series.frequency}`));
+    if (series.frequency === 'WEEKLY' && series.weekdays.length > 0) parts.push(t('repeat.on_days', { days: series.weekdays.map(weekday).join('، ') }));
+    if (series.frequency === 'MONTHLY' && series.month_day) parts.push(t('repeat.on_day', { day: series.month_day }));
+    if (series.ends === 'AFTER_COUNT' && series.ends_after) parts.push(t('repeat.ends_after', { n: series.ends_after }));
+    if (series.ends === 'ON_DATE' && series.ends_on) parts.push(t('repeat.ends_on_date', { date: dates.civil(series.ends_on) }));
+    if (series.stopped_at) parts.push(t('repeat.stopped'));
+    else if (series.next_due_on) parts.push(t('repeat.next', { date: dates.civil(series.next_due_on) }));
+    return parts.join(' · ');
+  };
+}
+
 /** Copies the task link; returns false when the clipboard is not available. */
 async function copyLink(path: string): Promise<boolean> {
   try {
@@ -83,6 +105,7 @@ export function TaskDetail({
   const assigneeText = useAssigneeText();
   const recordName = useRecordName();
   const directory = useTaskDirectory();
+  const seriesText = useSeriesText();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -354,7 +377,7 @@ export function TaskDetail({
               {task.due_at ? <span className="text-muted-foreground"> · {dates.instant(task.due_at)}</span> : null}
             </Row>
             <Row label={t('detail.priority')}>{t(`priority.${task.priority}`)}</Row>
-            <Row label={t('detail.repeat')}>{task.series_id ? t('detail.repeats') : t('repeat.NONE')}</Row>
+            <Row label={t('detail.repeat')}>{task.series_id ? seriesText(task.series) : t('repeat.NONE')}</Row>
             {task.details ? (
               <Row label={t('detail.description')}>
                 <span className="whitespace-pre-line break-words">{task.details}</span>

@@ -376,7 +376,14 @@
     "end_ON_DATE": "On a date",
     "count": "Number of times",
     "ends_on": "End date",
-    "lead_hint": "Each occurrence is created a few days before it is due; earlier open ones stay open."
+    "lead_hint": "Each occurrence is created a few days before it is due; earlier open ones stay open.",
+    "every_n": "Every {{n}} days",
+    "on_days": "On {{days}}",
+    "on_day": "On day {{day}} of the month",
+    "ends_after": "Ends after {{n}} times",
+    "ends_on_date": "Ends on {{date}}",
+    "stopped": "Repeating stopped",
+    "next": "Next on {{date}}"
   },
   "weekday": {
     "1": "Monday",

@@ -83,6 +83,26 @@ pub async fn names(tx: &mut TenantTx, ids: &[Uuid]) -> Result<HashMap<Uuid, Role
     Ok(out)
 }
 
+/// Every role of this tenant (pool choices), by Arabic name.
+pub async fn all(tx: &mut TenantTx) -> Result<Vec<RoleName>, AppError> {
+    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT id, code, name_ar, name_en FROM roles WHERE tenant_id = $1 ORDER BY name_ar, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list roles"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, code, name_ar, name_en)| RoleName {
+            id,
+            code,
+            name_ar,
+            name_en,
+        })
+        .collect())
+}
+
 /// Whether `membership_id` is an ACTIVE member of this tenant.
 pub async fn is_active_member(tx: &mut TenantTx, membership_id: Uuid) -> Result<bool, AppError> {
     sqlx::query_scalar(
