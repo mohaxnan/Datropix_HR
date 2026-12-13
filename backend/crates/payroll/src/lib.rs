@@ -30,6 +30,7 @@ pub mod payslip_pdf;
 pub mod payslips;
 pub mod reporting;
 pub mod runs;
+pub mod time_locks;
 pub mod wps;
 
 use std::sync::Arc;

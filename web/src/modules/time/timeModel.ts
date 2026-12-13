@@ -1,6 +1,6 @@
 import { addDays, isCivilDate } from '@datropix/date-utils';
 import { weekday } from '@/modules/leave/leaveModel';
-import type { AttendanceDay, AttendanceTotals, CorrectionInput, DayStatus, PunchDirection, ShiftDetails, ShiftInput } from './timeTypes';
+import type { AttendanceDay, AttendanceTotals, CorrectionInput, DayStatus, PunchDirection } from './timeTypes';
 
 /**
  * Pure helpers of the attendance screens (no React): Saudi local time ↔ instants, shift and correction
@@ -57,99 +57,11 @@ export function yesterdayOf(today: string): string {
 
 /** ISO weekdays in the order a Saudi week is shown (Sunday first). 1 = Monday … 7 = Sunday. */
 export const ISO_WEEK_ORDER: readonly number[] = [7, 1, 2, 3, 4, 5, 6];
-/** Sunday–Thursday: the usual Saudi working week (the backend default shift reads the tenant weekend). */
-export const DEFAULT_WORK_DAYS: readonly number[] = [7, 1, 2, 3, 4];
 
 /** ISO weekday of a civil date (1 = Monday … 7 = Sunday). */
 export function isoWeekday(civilDate: string): number {
   const day = weekday(civilDate);
   return day === 0 ? 7 : day;
-}
-
-// --- shift form ----------------------------------------------------------------------------------
-
-export type ShiftFormValues = {
-  code: string;
-  name_ar: string;
-  name_en: string;
-  start_time: string;
-  end_time: string;
-  grace_minutes: string;
-  work_days: number[];
-  is_default: boolean;
-  active: boolean;
-};
-export type ShiftFormField = 'code' | 'name_ar' | 'name_en' | 'start_time' | 'end_time' | 'grace_minutes' | 'work_days';
-
-export const EMPTY_SHIFT_FORM: ShiftFormValues = {
-  code: '',
-  name_ar: '',
-  name_en: '',
-  start_time: '08:00',
-  end_time: '17:00',
-  grace_minutes: '15',
-  work_days: [...DEFAULT_WORK_DAYS],
-  is_default: false,
-  active: true,
-};
-
-export const SHIFT_CODE_RE = /^[A-Z][A-Z0-9_]{0,30}$/;
-export const GRACE_MAX = 240;
-
-export function shiftToForm(shift: ShiftDetails & { code: string }): ShiftFormValues {
-  return {
-    code: shift.code,
-    name_ar: shift.name_ar,
-    name_en: shift.name_en,
-    start_time: shift.start_time,
-    end_time: shift.end_time,
-    grace_minutes: String(shift.grace_minutes),
-    work_days: [...shift.work_days],
-    is_default: shift.is_default,
-    active: shift.active,
-  };
-}
-
-/** The shift ends the next day when its end is at or before its start (contract `ShiftDetails.end_time`). */
-export function isOvernight(start: string, end: string): boolean {
-  return isTimeOfDay(start) && isTimeOfDay(end) && end <= start;
-}
-
-export function validateShiftForm(values: ShiftFormValues, { editing = false } = {}): Errors<ShiftFormField> {
-  const errors: Errors<ShiftFormField> = {};
-  if (!editing) {
-    if (!values.code.trim()) errors.code = REQUIRED;
-    else if (!SHIFT_CODE_RE.test(values.code.trim())) errors.code = 'time:form.codeFormat';
-  }
-  if (!values.name_ar.trim()) errors.name_ar = REQUIRED;
-  if (!values.name_en.trim()) errors.name_en = REQUIRED;
-  if (!values.start_time) errors.start_time = REQUIRED;
-  else if (!isTimeOfDay(values.start_time)) errors.start_time = INVALID;
-  if (!values.end_time) errors.end_time = REQUIRED;
-  else if (!isTimeOfDay(values.end_time)) errors.end_time = INVALID;
-  else if (values.end_time === values.start_time) errors.end_time = 'time:form.sameTimes';
-  const grace = values.grace_minutes.trim();
-  if (!grace) errors.grace_minutes = REQUIRED;
-  else if (!/^\d+$/.test(grace) || Number(grace) > GRACE_MAX) errors.grace_minutes = 'time:form.graceRange';
-  if (values.work_days.length === 0) errors.work_days = 'time:form.noWorkDays';
-  return errors;
-}
-
-export function toShiftDetails(values: ShiftFormValues): ShiftDetails {
-  return {
-    name_ar: values.name_ar.trim(),
-    name_en: values.name_en.trim(),
-    start_time: values.start_time,
-    end_time: values.end_time,
-    grace_minutes: Number(values.grace_minutes.trim()),
-    work_days: [...new Set(values.work_days)].sort((a, b) => a - b),
-    is_default: values.is_default,
-    active: values.active,
-  };
-}
-
-export function toShiftInput(values: ShiftFormValues): ShiftInput {
-  return { code: values.code.trim(), ...toShiftDetails(values) };
 }
 
 // --- punch form ----------------------------------------------------------------------------------

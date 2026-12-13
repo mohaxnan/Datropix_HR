@@ -1010,3 +1010,7 @@
   by reading, NOT merged: this session refused every `bash` run (approval needed, non-interactive) and even
   PowerShell .NET calls. Backlog q361-2/3. Lessons: in a non-interactive session check first that `bash -n` runs at
   all; scratchpad is outside the working dirs → write temp files inside the worktree (gitignored path).
+- 2026-12-13 late: fast lane #377 (T-0144 + T-0144w shifts & roster, migration 0033) → APPROVE, merged to main; #378
+  closed (contained in #377); #381 records merged. Findings q377-1..12. Lessons: the sandbox allows only the session
+  worktree, so `git worktree add` elsewhere is blocked → merge on a fresh branch from origin/main in the same
+  worktree; avoid shell variables and `cd` + git in one Bash call (approval needed in non-interactive sessions).

@@ -224,8 +224,11 @@ pub async fn get_settings(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
 ) -> Result<ApiJson<CompanySettingsResponse>, ApiError> {
-    let settings =
-        tenancy::settings::list_settings(&state.database, &caller(&state, principal)).await?;
+    let settings = settingshub::settings(
+        &crate::routes::settings::hub_module(&state),
+        &caller(&state, principal),
+    )
+    .await?;
     Ok(ApiJson(CompanySettingsResponse { settings }))
 }
 
@@ -246,13 +249,11 @@ pub async fn update_settings(
     Meta(meta): Meta,
     ApiJson(update): ApiJson<CompanySettingsUpdate>,
 ) -> Result<ApiJson<CompanySettingsResponse>, ApiError> {
-    let settings = tenancy::settings::update_settings(
-        &state.database,
-        &caller(&state, principal),
-        &meta,
-        &update.changes,
-    )
-    .await?;
+    let caller = caller(&state, principal);
+    tenancy::settings::update_settings(&state.database, &caller, &meta, &update.changes).await?;
+    // The answer lists only the groups the caller may read, like the GET (T-0146).
+    let settings =
+        settingshub::settings(&crate::routes::settings::hub_module(&state), &caller).await?;
     Ok(ApiJson(CompanySettingsResponse { settings }))
 }
 

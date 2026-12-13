@@ -1,8 +1,8 @@
-//! Shifts and shift assignments. An employee's shift on a date: his own assignment covering the
-//! date, else the assignment of his org unit or the nearest unit above it, else the company's
-//! default shift (the latest `effective_from` wins among assignments of the same level). Shifts are
-//! edited in place: the attendance of past days is computed with the shift as it is now (card
-//! T-0120 D5; versioned shifts are a follow-up).
+//! The T-0120 view of shifts and shift assignments (`/v1/time/shifts`, `/v1/time/shift-assignments`),
+//! kept so the current screens work while the T-0144 pattern / roster API takes over. Shifts are work
+//! patterns ([`crate::patterns`]); resolution lives in [`crate::book`]. T-0144 D4: an edit of the
+//! times applies from tomorrow — past days keep the version they had. The legacy assignment list
+//! shows PUBLISHED rows with a pattern only (drafts and rest days live in the roster).
 
 use std::collections::HashMap;
 
@@ -16,7 +16,11 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::compute::ShiftRule;
+use crate::compute::PatternKind;
+use crate::patterns::{
+    Normalized, PatternRecord, PatternSettings, PeriodRow, RowFlags, insert, load_records,
+    replace_from, set_default,
+};
 use crate::{
     ATTENDANCE_READ, Attendance, SHIFT_MANAGE, ensure_setup, field_error, invalid, query_failed,
 };
@@ -27,12 +31,6 @@ pub const ASSIGNMENT_CREATE: Action = Action::new("time.shift_assignment.create"
 pub const ASSIGNMENT_DELETE: Action = Action::new("time.shift_assignment.delete");
 /// Longest grace (minutes).
 pub const MAX_GRACE_MINUTES: i32 = 240;
-
-macro_rules! shift_columns {
-    () => {
-        "id, code, name_ar, name_en, start_time, end_time, grace_minutes, work_days, is_default, active"
-    };
-}
 
 macro_rules! assignment_columns {
     () => {
@@ -166,7 +164,7 @@ pub struct AssignmentFilter {
 
 // --- shifts ---------------------------------------------------------------------------------------
 
-/// Needs `time.attendance.read` (any scope). Every shift, by code.
+/// Needs `time.attendance.read` (any scope). Every listed pattern in the T-0120 shape, by code.
 pub async fn list(module: &Attendance, caller: &Caller<'_>) -> Result<ShiftList, AppError> {
     let mut tx = module
         .database
@@ -174,25 +172,61 @@ pub async fn list(module: &Attendance, caller: &Caller<'_>) -> Result<ShiftList,
         .await?;
     caller.grants(&mut tx, ATTENDANCE_READ).await?;
     ensure_setup(&mut tx).await?;
-    let rows = sqlx::query(concat!(
-        "SELECT ",
-        shift_columns!(),
-        " FROM time_shifts WHERE tenant_id = $1 ORDER BY code"
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(query_failed("list shifts"))?;
+    let records = load_records(&mut tx, None).await?;
     tx.commit().await?;
-    let items = rows
+    let items = records
         .iter()
+        .filter(|r| !r.is_adhoc)
         .map(to_shift)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(query_failed("read shift"))?;
+        .collect();
     Ok(ShiftList { items })
 }
 
-/// Needs `time.shift.manage` (company-wide). 409 for a code in use. Audited.
+/// The T-0120 shape of a shift: one window on every work day, one grace for both sides, the T-0120
+/// punch window. Other settings are kept from `base` (an edit) or the T-0120 values (a new shift).
+fn legacy_pattern(
+    details: &ShiftDetails,
+    start: NaiveTime,
+    end: NaiveTime,
+    work_days: &[i16],
+    base: Option<&PatternRecord>,
+) -> Normalized {
+    let days: Vec<u8> = work_days
+        .iter()
+        .filter_map(|d| u8::try_from(*d).ok())
+        .collect();
+    let mut settings = base.map_or_else(
+        || PatternSettings::legacy(details.grace_minutes),
+        |b| b.settings,
+    );
+    settings.late_grace_minutes = details.grace_minutes;
+    settings.early_leave_grace_minutes = details.grace_minutes;
+    Normalized {
+        name_ar: details.name_ar.trim().to_owned(),
+        name_en: details.name_en.trim().to_owned(),
+        kind: PatternKind::Fixed,
+        color: base.map(|b| b.color),
+        note: base.and_then(|b| b.note.clone()),
+        periods: days
+            .iter()
+            .map(|d| PeriodRow {
+                weekday: *d,
+                seq: 1,
+                start,
+                end,
+                unpaid_break_minutes: 0,
+            })
+            .collect(),
+        work_days: days,
+        ramadan_periods: base.map(|b| b.ramadan_periods.clone()).unwrap_or_default(),
+        settings,
+        start,
+        end,
+    }
+}
+
+/// Needs `time.shift.manage` (company-wide). 409 for a code in use. Audited. A default shift made
+/// here applies to every day (the T-0120 rule); `/v1/time/patterns` dates it from tomorrow.
 pub async fn create(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -214,36 +248,22 @@ pub async fn create(
         .await?;
     caller.require(&mut tx, SHIFT_MANAGE).await?;
     ensure_setup(&mut tx).await?;
-    if d.is_default {
-        clear_default(&mut tx, None).await?;
-    }
-    let row = sqlx::query(concat!(
-        "INSERT INTO time_shifts (tenant_id, code, name_ar, name_en, start_time, end_time, grace_minutes, work_days, \
-         is_default, active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (tenant_id, code) DO NOTHING \
-         RETURNING ",
-        shift_columns!()
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(&input.code)
-    .bind(d.name_ar.trim())
-    .bind(d.name_en.trim())
-    .bind(start)
-    .bind(end)
-    .bind(d.grace_minutes)
-    .bind(&work_days)
-    .bind(d.is_default)
-    .bind(d.active)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("insert shift"))?;
-    let Some(row) = row else {
+    let n = legacy_pattern(d, start, end, &work_days, None);
+    let flags = RowFlags {
+        active: d.active,
+        ..RowFlags::default()
+    };
+    let Some(id) = insert(&mut tx, &input.code, &n, 1, flags).await? else {
         return Err(AppError {
             code: ErrorCode::Conflict,
             message: "A shift with this code already exists.".to_owned(),
             details: vec![field_error("code", "DUPLICATE")],
         });
     };
-    let created = to_shift(&row).map_err(query_failed("read shift"))?;
+    if d.is_default {
+        set_default(&mut tx, id, None).await?;
+    }
+    let created = find(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     record(
         &mut tx,
         caller,
@@ -259,7 +279,9 @@ pub async fn create(
     Ok(created)
 }
 
-/// Needs `time.shift.manage` (company-wide). Replaces the editable fields. 404 unknown. Audited.
+/// Needs `time.shift.manage` (company-wide). 404 unknown. Audited. T-0144 D4: the new times apply
+/// from tomorrow (the days before keep the old version); a default moves from tomorrow; turning a
+/// shift off applies from tomorrow.
 pub async fn update(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -272,34 +294,49 @@ pub async fn update(
     let Some((start, end, work_days)) = valid.filter(|_| problems.is_empty()) else {
         return Err(AppError::validation(problems));
     };
+    let today = module.today();
+    let tomorrow = today.succ_opt().ok_or_else(AppError::internal)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SHIFT_MANAGE).await?;
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    if input.is_default {
-        clear_default(&mut tx, Some(id)).await?;
+    let base = load_records(&mut tx, Some(id))
+        .await?
+        .pop()
+        .ok_or_else(AppError::not_found)?;
+    if base.kind != PatternKind::Fixed {
+        return Err(invalid("start_time", "OPEN_PATTERN"));
     }
-    let row = sqlx::query(concat!(
-        "UPDATE time_shifts SET name_ar = $3, name_en = $4, start_time = $5, end_time = $6, grace_minutes = $7, \
-         work_days = $8, is_default = $9, active = $10 WHERE tenant_id = $1 AND id = $2 RETURNING ",
-        shift_columns!()
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(id)
-    .bind(input.name_ar.trim())
-    .bind(input.name_en.trim())
-    .bind(start)
-    .bind(end)
-    .bind(input.grace_minutes)
-    .bind(&work_days)
-    .bind(input.is_default)
-    .bind(input.active)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(query_failed("update shift"))?;
-    let updated = to_shift(&row).map_err(query_failed("read shift"))?;
+    let n = legacy_pattern(input, start, end, &work_days, Some(&base));
+    replace_from(&mut tx, &base, &n, base.color, tomorrow).await?;
+    if input.is_default && !base.is_default {
+        set_default(&mut tx, id, Some(tomorrow)).await?;
+    } else if !input.is_default && base.is_default {
+        sqlx::query(
+            "UPDATE time_shifts SET is_default = false, default_until = $3 WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .bind(today)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("clear default shift"))?;
+    }
+    if input.active != base.active {
+        sqlx::query(
+            "UPDATE time_shifts SET active = $3, deactivated_on = $4 WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .bind(input.active)
+        .bind((!input.active).then_some(tomorrow))
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("switch shift"))?;
+    }
+    let updated = find(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     record(
         &mut tx,
         caller,
@@ -373,34 +410,13 @@ pub fn is_shift_code(code: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_')
 }
 
-async fn clear_default(tx: &mut TenantTx, keep: Option<Uuid>) -> Result<(), AppError> {
-    sqlx::query(
-        "UPDATE time_shifts SET is_default = false WHERE tenant_id = $1 AND is_default \
-         AND ($2::uuid IS NULL OR id <> $2)",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(keep)
-    .execute(&mut **tx)
-    .await
-    .map_err(query_failed("clear default shift"))?;
-    Ok(())
-}
-
+/// A listed pattern in the T-0120 shape (none for ad-hoc / frozen rows).
 async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Shift>, AppError> {
-    let row = sqlx::query(concat!(
-        "SELECT ",
-        shift_columns!(),
-        " FROM time_shifts WHERE tenant_id = $1 AND id = $2"
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(query_failed("find shift"))?;
-    row.as_ref()
-        .map(to_shift)
-        .transpose()
-        .map_err(query_failed("read shift"))
+    Ok(load_records(tx, Some(id))
+        .await?
+        .first()
+        .filter(|r| !r.is_adhoc)
+        .map(to_shift))
 }
 
 fn shift_audit(shift: &Shift) -> Value {
@@ -411,28 +427,20 @@ fn shift_audit(shift: &Shift) -> Value {
     })
 }
 
-fn to_shift(row: &sqlx::postgres::PgRow) -> Result<Shift, sqlx::Error> {
-    let start: NaiveTime = row.try_get("start_time")?;
-    let end: NaiveTime = row.try_get("end_time")?;
-    let days: Vec<i16> = row.try_get("work_days")?;
-    let mut work_days: Vec<u8> = days
-        .into_iter()
-        .filter_map(|d| u8::try_from(d).ok())
-        .collect();
-    work_days.sort_unstable();
-    Ok(Shift {
-        id: row.try_get("id")?,
-        code: row.try_get("code")?,
-        name_ar: row.try_get("name_ar")?,
-        name_en: row.try_get("name_en")?,
-        start_time: start.format("%H:%M").to_string(),
-        end_time: end.format("%H:%M").to_string(),
-        overnight: end <= start,
-        grace_minutes: row.try_get("grace_minutes")?,
-        work_days,
-        is_default: row.try_get("is_default")?,
-        active: row.try_get("active")?,
-    })
+fn to_shift(record: &PatternRecord) -> Shift {
+    Shift {
+        id: record.id,
+        code: record.code.clone(),
+        name_ar: record.name_ar.clone(),
+        name_en: record.name_en.clone(),
+        start_time: record.start_time.format("%H:%M").to_string(),
+        end_time: record.end_time.format("%H:%M").to_string(),
+        overnight: record.end_time <= record.start_time,
+        grace_minutes: record.grace_minutes,
+        work_days: record.work_days.clone(),
+        is_default: record.is_default,
+        active: record.active,
+    }
 }
 
 // --- assignments ----------------------------------------------------------------------------------
@@ -456,6 +464,7 @@ pub async fn list_assignments(
         assignment_columns!(),
         " FROM time_shift_assignments WHERE tenant_id = $1 AND ($2::uuid IS NULL OR employee_id = $2) \
            AND ($3::uuid IS NULL OR org_unit_id = $3) AND ($4::uuid IS NULL OR shift_id = $4) \
+           AND status = 'PUBLISHED' AND shift_id IS NOT NULL \
          ORDER BY effective_from DESC, id LIMIT 1000"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -575,7 +584,7 @@ pub async fn delete_assignment(
         .await?;
     caller.require(&mut tx, SHIFT_MANAGE).await?;
     let row = sqlx::query(concat!(
-        "DELETE FROM time_shift_assignments WHERE tenant_id = $1 AND id = $2 RETURNING ",
+        "DELETE FROM time_shift_assignments WHERE tenant_id = $1 AND id = $2 AND shift_id IS NOT NULL RETURNING ",
         assignment_columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -655,215 +664,6 @@ async fn record(
     Ok(())
 }
 
-// --- resolution -----------------------------------------------------------------------------------
+// --- resolution (T-0144: see crate::book) --------------------------------------------------------
 
-#[derive(Debug, Clone, Copy)]
-struct Span {
-    shift_id: Uuid,
-    from: NaiveDate,
-    to: Option<NaiveDate>,
-}
-
-impl Span {
-    fn covers(&self, date: NaiveDate) -> bool {
-        self.from <= date && self.to.is_none_or(|to| date <= to)
-    }
-}
-
-/// Every active shift and assignment of the company, to resolve many employee-days at once.
-#[derive(Debug, Clone, Default)]
-pub struct ShiftBook {
-    shifts: HashMap<Uuid, ShiftRule>,
-    default: Option<Uuid>,
-    by_employee: HashMap<Uuid, Vec<Span>>,
-    by_unit: HashMap<Uuid, Vec<Span>>,
-}
-
-impl ShiftBook {
-    /// The shift of an employee (his org unit chain nearest first) on `date`, with its id.
-    pub fn shift_for(
-        &self,
-        employee_id: Uuid,
-        org_units: &[Uuid],
-        date: NaiveDate,
-    ) -> Option<(Uuid, &ShiftRule)> {
-        let pick = |spans: Option<&Vec<Span>>| {
-            spans?
-                .iter()
-                .filter(|s| s.covers(date) && self.shifts.contains_key(&s.shift_id))
-                .max_by_key(|s| s.from)
-                .map(|s| s.shift_id)
-        };
-        let id = pick(self.by_employee.get(&employee_id))
-            .or_else(|| {
-                org_units
-                    .iter()
-                    .find_map(|unit| pick(self.by_unit.get(unit)))
-            })
-            .or(self.default)?;
-        self.shifts.get(&id).map(|rule| (id, rule))
-    }
-
-    #[cfg(test)]
-    fn insert_for_test(&mut self, id: Uuid, rule: ShiftRule, default: bool) {
-        self.shifts.insert(id, rule);
-        if default {
-            self.default = Some(id);
-        }
-    }
-}
-
-/// Loads the [`ShiftBook`] in the caller's transaction.
-pub async fn load_book(tx: &mut TenantTx) -> Result<ShiftBook, AppError> {
-    let tenant = *tx.tenant().tenant_id.as_uuid();
-    let rows = sqlx::query(concat!(
-        "SELECT ",
-        shift_columns!(),
-        " FROM time_shifts WHERE tenant_id = $1 AND active"
-    ))
-    .bind(tenant)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("load shifts"))?;
-    let mut book = ShiftBook::default();
-    for row in &rows {
-        let start: NaiveTime = row
-            .try_get("start_time")
-            .map_err(query_failed("read shift"))?;
-        let end: NaiveTime = row
-            .try_get("end_time")
-            .map_err(query_failed("read shift"))?;
-        let days: Vec<i16> = row
-            .try_get("work_days")
-            .map_err(query_failed("read shift"))?;
-        let grace: i32 = row
-            .try_get("grace_minutes")
-            .map_err(query_failed("read shift"))?;
-        let id: Uuid = row.try_get("id").map_err(query_failed("read shift"))?;
-        let is_default: bool = row
-            .try_get("is_default")
-            .map_err(query_failed("read shift"))?;
-        if is_default {
-            book.default = Some(id);
-        }
-        book.shifts.insert(
-            id,
-            ShiftRule {
-                start,
-                end,
-                grace_minutes: i64::from(grace),
-                work_days: days
-                    .into_iter()
-                    .filter_map(|d| u8::try_from(d).ok())
-                    .collect(),
-            },
-        );
-    }
-    type Row = (
-        Uuid,
-        Option<Uuid>,
-        Option<Uuid>,
-        NaiveDate,
-        Option<NaiveDate>,
-    );
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT shift_id, employee_id, org_unit_id, effective_from, effective_to \
-             FROM time_shift_assignments WHERE tenant_id = $1",
-    )
-    .bind(tenant)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("load shift assignments"))?;
-    for (shift_id, employee, unit, from, to) in rows {
-        let span = Span { shift_id, from, to };
-        match (employee, unit) {
-            (Some(employee), _) => book.by_employee.entry(employee).or_default().push(span),
-            (None, Some(unit)) => book.by_unit.entry(unit).or_default().push(span),
-            (None, None) => {}
-        }
-    }
-    Ok(book)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rule(h: u32) -> ShiftRule {
-        ShiftRule {
-            start: NaiveTime::from_hms_opt(h, 0, 0).unwrap(),
-            end: NaiveTime::from_hms_opt(h + 8, 0, 0).unwrap(),
-            grace_minutes: 0,
-            work_days: vec![1, 2, 3, 4, 7],
-        }
-    }
-
-    fn date(m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, m, d).unwrap()
-    }
-
-    #[test]
-    fn employee_beats_unit_beats_default_and_latest_from_wins() {
-        let (default, early, late, newer) = (
-            Uuid::now_v7(),
-            Uuid::now_v7(),
-            Uuid::now_v7(),
-            Uuid::now_v7(),
-        );
-        let (employee, unit, parent) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let mut book = ShiftBook::default();
-        book.insert_for_test(default, rule(8), true);
-        book.insert_for_test(early, rule(6), false);
-        book.insert_for_test(late, rule(12), false);
-        book.insert_for_test(newer, rule(9), false);
-        let units = [unit, parent];
-        assert_eq!(
-            book.shift_for(employee, &units, date(11, 1)).unwrap().0,
-            default
-        );
-        book.by_unit.entry(parent).or_default().push(Span {
-            shift_id: early,
-            from: date(1, 1),
-            to: None,
-        });
-        assert_eq!(
-            book.shift_for(employee, &units, date(11, 1)).unwrap().0,
-            early
-        );
-        book.by_employee.entry(employee).or_default().push(Span {
-            shift_id: late,
-            from: date(11, 1),
-            to: Some(date(11, 30)),
-        });
-        book.by_employee.entry(employee).or_default().push(Span {
-            shift_id: newer,
-            from: date(11, 15),
-            to: None,
-        });
-        assert_eq!(
-            book.shift_for(employee, &units, date(10, 31)).unwrap().0,
-            early
-        );
-        assert_eq!(
-            book.shift_for(employee, &units, date(11, 10)).unwrap().0,
-            late
-        );
-        assert_eq!(
-            book.shift_for(employee, &units, date(11, 20)).unwrap().0,
-            newer
-        );
-        assert_eq!(
-            book.shift_for(employee, &units, date(12, 5)).unwrap().0,
-            newer
-        );
-    }
-
-    #[test]
-    fn times_and_codes() {
-        assert_eq!(parse_time("08:30"), NaiveTime::from_hms_opt(8, 30, 0));
-        assert_eq!(parse_time("8:30"), None);
-        assert_eq!(parse_time("24:00"), None);
-        assert!(is_shift_code("NIGHT_2"));
-        assert!(!is_shift_code("night"));
-    }
-}
+pub use crate::book::{ShiftBook, load_book};

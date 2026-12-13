@@ -125,7 +125,14 @@
       "GENERAL": "عام",
       "DATES": "التاريخ والعرض",
       "WORK_DAYS": "أيام العمل",
-      "SECURITY": "الأمان"
+      "SECURITY": "الأمان",
+      "LEAVE": "الإجازات",
+      "TODAY": "لوحة اليوم",
+      "PAYROLL": "الرواتب",
+      "ALERTS": "التنبيهات",
+      "DISCIPLINE": "المخالفات",
+      "ATTENDANCE": "الحضور",
+      "SETUP": "الإعداد"
     },
     "default": "الافتراضي: {{value}}",
     "changed": "مُعدَّل",
@@ -166,7 +173,7 @@
         "desc": "أول يوم في أسبوع العمل."
       },
       "work_weekend_days": {
-        "label": "أيام العطلة الأسبوعية",
+        "label": "أيام الراحة الأسبوعية",
         "desc": "الأيام التي لا تُحسب أيام عمل."
       },
       "work_weekly_hours": {
@@ -188,6 +195,46 @@
       "security_password_min_length": {
         "label": "أقل طول لكلمة المرور",
         "desc": "أقل عدد من الأحرف تقبله كلمة المرور (من 12 إلى 128)."
+      },
+      "leave_annual_carry_over_max_days": {
+        "label": "الحد الأعلى لترحيل الإجازة السنوية (بالأيام)",
+        "desc": "أقصى عدد من أيام الإجازة السنوية غير المستخدمة يُنقل للسنة التالية (0–366)، ويسقط الباقي."
+      },
+      "today_show_birthdays": {
+        "label": "إظهار أعياد الميلاد في لوحة اليوم",
+        "desc": "يعرض أعياد ميلاد الزملاء (اليوم والشهر فقط) في لوحة اليوم."
+      },
+      "payroll_late_deduction": {
+        "label": "الخصم على التأخير",
+        "desc": "هل تُخصم دقائق التأخير بعد السماحية من الراتب."
+      },
+      "payroll_late_allowance_minutes": {
+        "label": "دقائق السماح الشهرية",
+        "desc": "دقائق تأخير يُتجاوز عنها كل شهر قبل أي خصم (0–600)."
+      },
+      "alerts_lead_days": {
+        "label": "أيام التنبيه قبل الانتهاء",
+        "desc": "يُنبَّه فريق الموارد البشرية والمدير قبل انتهاء وثيقة أو عقد أو فترة تجربة بهذه الأيام."
+      },
+      "alerts_custody_ack_days": {
+        "label": "أيام انتظار تأكيد استلام العهدة",
+        "desc": "يُنبَّه فريق الموارد البشرية إذا لم يؤكد الموظف الاستلام بعد هذه الأيام (1–90)."
+      },
+      "alerts_approval_pending_days": {
+        "label": "أيام قبل تذكير المعتمدين",
+        "desc": "يُذكَّر المعتمدون إذا انتظر الطلب هذه الأيام (1–90)."
+      },
+      "alerts_disabled_kinds": {
+        "label": "التنبيهات الموقوفة",
+        "desc": "أنواع التنبيهات التي لا ترسلها الشركة."
+      },
+      "discipline_statement_window_days": {
+        "label": "مهلة إفادة الموظف (بالأيام)",
+        "desc": "الأيام المتاحة للموظف لتقديم إفادته المكتوبة عن مخالفة مسجلة (1–30)."
+      },
+      "setup_checklist_hidden": {
+        "label": "إخفاء قائمة الإعداد",
+        "desc": "يخفي شريط إعداد الشركة في صفحة الإعدادات."
       }
     },
     "value": {
@@ -213,7 +260,11 @@
       },
       "none": "لا شيء",
       "true": "مفعّل",
-      "false": "غير مفعّل"
+      "false": "غير مفعّل",
+      "late": {
+        "NONE": "بلا خصم",
+        "MINUTE_RATE": "خصم بأجر الدقيقة"
+      }
     },
     "weekday": {
       "1": "الاثنين",
@@ -245,6 +296,37 @@
       "Africa_Cairo": "القاهرة",
       "Europe_London": "لندن",
       "UTC": "التوقيت العالمي المنسق"
+    },
+    "back": "الإعدادات",
+    "breadcrumb": "مسار التنقل",
+    "history": "سجل التغييرات",
+    "history_empty": "لا توجد تغييرات مسجلة لهذا القسم بعد.",
+    "history_filter": "الإعداد",
+    "history_all": "كل الإعدادات",
+    "history_more": "عرض تغييرات أقدم",
+    "history_denied": "الاطلاع على السجل يحتاج صلاحية «عرض سجل التدقيق».",
+    "history_line": "{{before}} ← {{after}}",
+    "history_by_system": "النظام",
+    "controlled_by": "يتحكم بهذه الإعدادات من لديه صلاحية: {{permission}}",
+    "readonly_by": "يمكنك الاطلاع فقط. التعديل يحتاج صلاحية «{{permission}}».",
+    "used_by": "تؤثر على: {{list}}",
+    "last_change": "آخر تعديل: {{date}} · {{name}}",
+    "someone": "مستخدم",
+    "links": "قوائم مرتبطة",
+    "no_keys": "لا توجد إعدادات خاصة بهذا القسم بعد. استخدم القوائم المرتبطة أدناه.",
+    "not_found": "صفحة الإعدادات هذه غير موجودة.",
+    "review": {
+      "title": "مراجعة التغييرات",
+      "intro": "ستُحفظ هذه التغييرات وتُسجَّل في سجل التدقيق.",
+      "line": "{{label}}: {{before}} ← {{after}}",
+      "default": "{{value}} (الافتراضي)",
+      "save_zero": "لا تغييرات للحفظ",
+      "save_one": "حفظ تغيير واحد",
+      "save_two": "حفظ تغييرين",
+      "save_few": "حفظ {{count}} تغييرات",
+      "save_many": "حفظ {{count}} تغييرًا",
+      "save_other": "حفظ {{count}} تغيير",
+      "security": "تغييرات الأمان تسري على الجلسات الجديدة وتُطلق تنبيهًا أمنيًا."
     }
   },
   "audit": {
@@ -336,5 +418,297 @@
       "permission": "صلاحية"
     },
     "empty_title": "لا يوجد نشاط"
+  },
+  "hub": {
+    "title": "الإعدادات",
+    "subtitle": "كل إعدادات الشركة في مكان واحد. اكتب كلمة لتجد ما تبحث عنه.",
+    "search": {
+      "label": "البحث في الإعدادات",
+      "placeholder": "ابحث في الإعدادات… مثلاً: أيام الراحة، السماحية، مدة الجلسة",
+      "shortcut": "اضغط / للبحث",
+      "group": {
+        "sections": "أقسام",
+        "settings": "إعدادات"
+      },
+      "none": "لا توجد نتيجة لـ «{{q}}». جرّب كلمة أخرى.",
+      "suggest": "اقتراحات:",
+      "count_zero": "لا نتائج",
+      "count_one": "نتيجة واحدة",
+      "count_two": "نتيجتان",
+      "count_few": "{{count}} نتائج",
+      "count_many": "{{count}} نتيجة",
+      "count_other": "{{count}} نتيجة"
+    },
+    "recent": "آخر ما فتحته",
+    "cluster": {
+      "company": "الشركة والهيكل",
+      "time": "الوقت والحضور والإجازات",
+      "pay": "الرواتب والمستحقات",
+      "processes": "الإجراءات والنماذج",
+      "security": "الأمان والتنبيهات"
+    },
+    "card": {
+      "defaults": "على الإعدادات الافتراضية",
+      "changed_zero": "لا إعدادات معدَّلة",
+      "changed_one": "إعداد واحد معدَّل",
+      "changed_two": "إعدادان معدَّلان",
+      "changed_few": "{{count}} إعدادات معدَّلة",
+      "changed_many": "{{count}} إعدادًا معدَّلًا",
+      "changed_other": "{{count}} إعداد معدَّل",
+      "last_change": "عُدّل {{date}} · {{name}}",
+      "units_zero": "لا وحدات",
+      "units_one": "وحدة واحدة",
+      "units_two": "وحدتان",
+      "units_few": "{{count}} وحدات",
+      "units_many": "{{count}} وحدة",
+      "units_other": "{{count}} وحدة",
+      "positions_zero": "لا مسميات",
+      "positions_one": "مسمى واحد",
+      "positions_two": "مسميان",
+      "positions_few": "{{count}} مسميات",
+      "positions_many": "{{count}} مسمى",
+      "positions_other": "{{count}} مسمى",
+      "view_only": "اطلاع فقط",
+      "open": "فتح"
+    },
+    "section": {
+      "COMPANY": "ملف الشركة والكيانات",
+      "ORG": "الهيكل التنظيمي",
+      "POSITIONS": "المسميات الوظيفية",
+      "GENERAL": "عام والتاريخ",
+      "CALENDAR": "أسبوع العمل والتقويم",
+      "PATTERNS": "أنماط الدوام",
+      "ATTENDANCE": "قواعد الحضور",
+      "LEAVE": "الإجازات",
+      "PAYROLL": "قواعد الرواتب",
+      "PAY_COMPONENTS": "مكوّنات الأجر والتأمينات",
+      "EOS": "نهاية الخدمة",
+      "REQUEST_TYPES": "أنواع الطلبات والموافقات",
+      "DISCIPLINE": "المخالفات والجزاءات",
+      "LETTERS": "قوالب الخطابات",
+      "CUSTODY": "العهد",
+      "USERS": "المستخدمون",
+      "ROLES": "الأدوار والصلاحيات",
+      "SECURITY": "الدخول والأمان",
+      "ALERTS": "التنبيهات",
+      "AUDIT": "سجل التدقيق"
+    },
+    "desc": {
+      "COMPANY": "الاسم والشعار والسجلات، والكيانات النظامية للشركة.",
+      "ORG": "الإدارات والوحدات، ومن يرأس كل واحدة.",
+      "POSITIONS": "المسميات الوظيفية التي يُعيَّن عليها الموظفون.",
+      "GENERAL": "المنطقة الزمنية والعملة واللغة وطريقة عرض التاريخ.",
+      "CALENDAR": "أول يوم في الأسبوع، أيام الراحة، ساعات العمل والعطل الرسمية.",
+      "PATTERNS": "الورديات وأوقات العمل ومن يعمل في كل وردية.",
+      "ATTENDANCE": "كيف يُعامَل التأخير، ودقائق السماح.",
+      "LEAVE": "أنواع الإجازات، ترحيل الرصيد السنوي، والعطل الرسمية.",
+      "PAYROLL": "قواعد المسير، مع روابط نسب التأمينات ونهاية الخدمة.",
+      "PAY_COMPONENTS": "نسب اشتراك التأمينات الاجتماعية حسب النظام والتاريخ.",
+      "EOS": "قواعد مكافأة نهاية الخدمة (المادتان 84 و85) بإصداراتها.",
+      "REQUEST_TYPES": "الطلبات المتاحة ومن يعتمد كل طلب.",
+      "DISCIPLINE": "مهل الإفادة والاعتراض وجدول المخالفات.",
+      "LETTERS": "قوالب الخطابات التي يطلبها الموظفون.",
+      "CUSTODY": "أصول الشركة المسلَّمة للموظفين.",
+      "USERS": "من يستطيع الدخول إلى الشركة.",
+      "ROLES": "ما يراه كل دور وما يستطيع فعله.",
+      "SECURITY": "مدة الجلسة، التحقق بخطوتين، وكلمات المرور.",
+      "ALERTS": "متى تُرسل التذكيرات وما تعرضه لوحة اليوم.",
+      "AUDIT": "كل تغيير مهم: من غيّر، ومتى، وماذا."
+    },
+    "link": {
+      "legal_entities": "الكيانات النظامية",
+      "holidays": "العطل الرسمية",
+      "shifts": "الورديات والحالات الخاصة",
+      "shift_assignments": "توزيع الورديات",
+      "leave_types": "أنواع الإجازات",
+      "gosi_rates": "نسب التأمينات",
+      "eos_rules": "قواعد نهاية الخدمة",
+      "approval_chains": "مسارات الموافقة",
+      "violation_types": "جدول المخالفات",
+      "role_lookup": "من يستطيع ماذا؟",
+      "role_compare": "مقارنة دورين",
+      "alert_schedule": "أيام التنبيه وأنواعه"
+    },
+    "syn": {
+      "COMPANY": "الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة، company profile, logo, commercial registration, unified number, establishment",
+      "ORG": "الأقسام، الإدارات، الهيكل، الوحدات، departments, units, hierarchy, org chart",
+      "POSITIONS": "الوظائف، المسميات، المهن، jobs, job titles",
+      "GENERAL": "المنطقة الزمنية، العملة، اللغة، التقويم، الهجري، الأرقام، time zone, currency, language, calendar, hijri, digits",
+      "CALENDAR": "أسبوع العمل، أيام العمل، التقويم، week, working days, calendar",
+      "PATTERNS": "الدوام، الشفت، الورديات، المناوبات، أوقات العمل، shifts, schedule, roster, working hours",
+      "ATTENDANCE": "التأخير، السماحية، البصمة، الخصم على التأخير، الحضور، late, grace, punch, fingerprint",
+      "LEAVE": "الإجازات، الرصيد، الترحيل، الإجازة السنوية، annual leave, balance, carry over",
+      "PAYROLL": "الرواتب، المسير، الخصومات، البدلات، payroll, salary, deductions, allowances",
+      "PAY_COMPONENTS": "التأمينات، التأمينات الاجتماعية، الاشتراكات، نسب التأمين، gosi, social insurance, contributions",
+      "EOS": "نهاية الخدمة، المكافأة، الاستقالة، مكافأة نهاية الخدمة، end of service, gratuity, resignation, award",
+      "REQUEST_TYPES": "الطلبات، النماذج، مسار الموافقة، الاعتماد، requests, forms, workflow, approvals",
+      "DISCIPLINE": "المخالفات، الجزاءات، الإنذار، الخصم، الاعتراض، penalties, violations, warning, deduction, objection",
+      "LETTERS": "الخطابات، الشهادات، تعريف بالراتب، letters, certificates, salary certificate",
+      "CUSTODY": "العهد، الأصول، الأجهزة، السيارات، فئات العهد، assets, laptop, car, devices",
+      "ROLES": "الصلاحيات، الأدوار، من يرى، permissions, roles, access",
+      "SECURITY": "الأمان، الدخول، كلمة المرور، security, sign in, login, password",
+      "ALERTS": "التنبيهات، الإشعارات، التذكير، notifications, reminders, alerts",
+      "AUDIT": "السجل، التدقيق، من غير، audit, log, history, who changed",
+      "legal_entities": "الكيانات، الفروع، السجلات، entities, branches, commercial registration",
+      "holidays": "العطل الرسمية، الأعياد، اليوم الوطني، يوم التأسيس، public holidays, eid, national day",
+      "shifts": "حالات خاصة، دوام رمضان، special cases, ramadan hours",
+      "shift_assignments": "توزيع الدوام، جدول الدوام، assign shift, roster",
+      "leave_types": "الإجازة المرضية، الأمومة، الحج، الإجازة السنوية، sick leave, maternity, hajj, annual",
+      "gosi_rates": "التأمينات الاجتماعية، gosi, social insurance",
+      "eos_rules": "مكافأة نهاية الخدمة، المادة 84، gratuity, article 84, article 85",
+      "approval_chains": "مسار الموافقة، المعتمدون، سلسلة الموافقات، approvers, chain, workflow",
+      "violation_types": "لائحة الجزاءات، جدول المخالفات، أنواع المخالفات، violation types, penalty table",
+      "role_lookup": "من يستطيع، البحث عن صلاحية، who can, permission lookup",
+      "role_compare": "مقارنة الأدوار، compare roles",
+      "alert_schedule": "انتهاء الإقامة، انتهاء العقد، مواعيد التنبيه، expiry alerts, iqama, contract end"
+    },
+    "key_syn": {
+      "work_weekend_days": "الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة، weekend, days off, rest days",
+      "work_week_start": "بداية الأسبوع، أول يوم، week start, first day",
+      "work_weekly_hours": "ساعات العمل، working hours, hours per week",
+      "payroll_late_deduction": "التأخير، الخصم على التأخير، late, deduction",
+      "payroll_late_allowance_minutes": "السماحية، دقائق السماح، grace, late minutes",
+      "leave_annual_carry_over_max_days": "الترحيل، رصيد الإجازة، carry over, balance",
+      "security_session_idle_minutes": "الجلسة، تسجيل الخروج التلقائي، المهلة، session, timeout, auto sign out",
+      "security_session_absolute_minutes": "الجلسة، المهلة، session, timeout",
+      "security_mfa_policy": "التحقق بخطوتين، رمز التحقق، الحماية، 2fa, mfa, two factor",
+      "security_password_min_length": "كلمة المرور، كلمة السر، password",
+      "alerts_lead_days": "انتهاء، الإقامة، أيام التذكير، expiry, iqama, reminder days",
+      "alerts_custody_ack_days": "العهدة، الاستلام، custody, acknowledgement",
+      "alerts_approval_pending_days": "الطلبات المعلقة، التأخر في الموافقة، pending, waiting, approvals",
+      "alerts_disabled_kinds": "إيقاف التنبيهات، turn off alerts",
+      "today_show_birthdays": "أعياد الميلاد، الميلاد، birthday, birthdays",
+      "discipline_statement_window_days": "الإفادة، مهلة الرد، الدفاع، statement, defence",
+      "general_timezone": "المنطقة الزمنية، التوقيت، time zone, timezone",
+      "general_currency": "العملة، الريال، currency, riyal",
+      "general_default_language": "اللغة، العربية، الإنجليزية، language, arabic, english",
+      "display_calendar": "الهجري، الميلادي، التقويم، hijri, gregorian, calendar",
+      "display_digits": "الأرقام، digits, numbers",
+      "setup_checklist_hidden": "قائمة الإعداد، setup checklist"
+    },
+    "perm": {
+      "platform_company_update": "تعديل ملف الشركة",
+      "platform_settings_update": "تعديل إعدادات الشركة",
+      "people_employee_write": "إضافة الموظفين وتعديلهم",
+      "time_shift_manage": "إدارة الورديات",
+      "leave_type_manage": "إدارة أنواع الإجازات",
+      "payroll_component_manage": "إدارة مكوّنات الأجر",
+      "eos_rule_manage": "إدارة قواعد نهاية الخدمة",
+      "approvals_type_manage": "إدارة أنواع الطلبات",
+      "discipline_rule_manage": "إدارة جدول المخالفات",
+      "letters_template_manage": "إدارة قوالب الخطابات",
+      "custody_asset_manage": "إدارة أصول العهد",
+      "platform_role_manage": "إدارة الأدوار"
+    },
+    "affects": {
+      "weekend_days": "احتساب أيام الإجازة · الدوام الافتراضي · لوحة اليوم",
+      "week_start": "عرض الأسابيع في جدول الدوام والتقارير",
+      "weekly_hours": "احتساب العمل الإضافي وأجر الساعة",
+      "late": "خصم التأخير في مسير الرواتب",
+      "carry_over": "رصيد الإجازة السنوية في بداية السنة",
+      "session": "الجلسات الجديدة لكل المستخدمين",
+      "mfa": "تسجيل الدخول لكل المستخدمين المعنيين",
+      "password": "كلمات المرور الجديدة والمعدَّلة",
+      "alerts": "تنبيهات لوحة اليوم والإشعارات",
+      "today": "لوحة اليوم",
+      "statement_window": "مهلة إفادة الموظف في المخالفات الجديدة فقط",
+      "timezone": "كل الأوقات والتنبيهات في الشركة",
+      "display": "طريقة عرض التواريخ والأرقام للجميع"
+    },
+    "setup": {
+      "title": "إعداد الشركة",
+      "bar": "إعداد الشركة: {{done}} من {{total}} خطوات مكتملة",
+      "continue": "متابعة الإعداد",
+      "hide": "إخفاء القائمة",
+      "hidden": "أُخفيت القائمة. تبقى متاحة هنا في الإعدادات.",
+      "hide_failed": "تعذّر إخفاء القائمة. صاحب الحساب وحده يستطيع إخفاءها.",
+      "intro": "تُحسب كل خطوة من بيانات شركتك، ولا تُعلَّم يدويًا.",
+      "done": "مكتملة",
+      "todo": "لم تكتمل بعد",
+      "open": "فتح",
+      "step": {
+        "COMPANY_PROFILE": "ملف الشركة والكيان النظامي الأول",
+        "WORK_WEEK": "أسبوع العمل وأيام الراحة",
+        "HOLIDAYS": "العطل الرسمية لهذا العام",
+        "ORG_STRUCTURE": "الهيكل التنظيمي",
+        "DEFAULT_PATTERN": "نمط دوام افتراضي",
+        "LEAVE_TYPES": "مراجعة أنواع الإجازات",
+        "PAY_COMPONENTS": "مكوّنات الأجر ونسب التأمينات",
+        "USERS_AND_ROLES": "دعوة المستخدمين وتعيين الأدوار",
+        "ADMIN_MFA": "التحقق بخطوتين لكل المديرين"
+      },
+      "why": {
+        "COMPANY_PROFILE": "تظهر هذه البيانات في الخطابات وقسائم الرواتب والملفات الحكومية.",
+        "WORK_WEEK": "تُحسب أيام الإجازة والدوام من أيام الراحة.",
+        "HOLIDAYS": "لا تُحتسب العطل الرسمية إجازة ولا غيابًا.",
+        "ORG_STRUCTURE": "يعتمد المديرون طلبات وحداتهم ويرون موظفيها.",
+        "DEFAULT_PATTERN": "يُقاس الحضور على نمط دوام.",
+        "LEAVE_TYPES": "تأكد أن القيم النظامية تناسب سياسة شركتك.",
+        "PAY_COMPONENTS": "يحتاج المسير نسب التأمينات الحالية.",
+        "USERS_AND_ROLES": "وزّع العمل: يرى كل شخص ما يسمح به دوره فقط.",
+        "ADMIN_MFA": "المديرون يطّلعون على أكثر البيانات حساسية."
+      }
+    },
+    "gosi": {
+      "title": "نسب التأمينات",
+      "intro": "نسب الاشتراك لكل نظام. النسبة الجديدة إصدار جديد من تاريخ محدد، وتبقى القسائم السابقة على نسبها.",
+      "regime": {
+        "SAUDI_LEGACY": "سعودي (قبل يوليو 2024)",
+        "SAUDI_NEW": "سعودي (النظام الجديد)",
+        "NON_SAUDI": "غير سعودي"
+      },
+      "col": {
+        "regime": "النظام",
+        "from": "يسري من",
+        "employee": "حصة الموظف",
+        "employer": "حصة صاحب العمل",
+        "wage": "أجر الاشتراك",
+        "note": "المصدر"
+      },
+      "wage_range": "من {{min}} إلى {{max}}",
+      "verify": "للتحقق مع التأمينات",
+      "empty": "لا توجد نسب تأمينات بعد. لا يمكن احتساب المسير قبل إضافتها.",
+      "edit_later": "إضافة إصدار جديد للنسب من هذه الشاشة تأتي في تحديث لاحق. تواصل مع مزوّد الخدمة حتى ذلك الحين."
+    },
+    "eos": {
+      "title": "قواعد نهاية الخدمة",
+      "intro": "قواعد المكافأة كبيانات بإصداراتها. يسري الإصدار الجديد على التسويات من تاريخه.",
+      "version": "إصدار يسري من {{date}}",
+      "current": "الساري",
+      "verify": "للتحقق مع المستشار القانوني",
+      "days_per_year": "أيام سنة الخدمة",
+      "first_period": "أول {{years}} سنوات",
+      "rate": "{{percent}} من أجر شهر عن كل سنة",
+      "after": "بعد ذلك",
+      "wage": "أجر المكافأة",
+      "leave_wage": "أجر بدل الإجازة",
+      "leave_days": "أجر اليوم = الأجر الشهري ÷ {{days}}",
+      "tiers": "الاستقالة (المادة 85)",
+      "tier": "من {{years}} سنوات: {{share}} من المكافأة",
+      "tier_exceeding": "أكثر من {{years}} سنوات: {{share}} من المكافأة",
+      "awards": "المكافأة حسب سبب انتهاء العلاقة",
+      "component": {
+        "BASIC": "الأساسي",
+        "HOUSING": "السكن",
+        "OTHER": "البدلات الأخرى"
+      },
+      "reason": {
+        "CONTRACT_END": "انتهاء العقد",
+        "EMPLOYER_TERMINATION": "إنهاء من صاحب العمل",
+        "ART_80_DISMISSAL": "فصل (المادة 80)",
+        "ART_81_EMPLOYEE_EXIT": "ترك العمل (المادة 81)",
+        "RESIGNATION": "استقالة",
+        "RETIREMENT": "تقاعد",
+        "DEATH": "وفاة",
+        "FORCE_MAJEURE": "قوة قاهرة"
+      },
+      "policy": {
+        "FULL": "مكافأة كاملة",
+        "NONE": "بلا مكافأة",
+        "RESIGNATION_TIERS": "حسب شرائح الاستقالة"
+      },
+      "empty": "لا توجد قواعد نهاية خدمة بعد.",
+      "edit_later": "إضافة إصدار جديد للقواعد من هذه الشاشة تأتي في تحديث لاحق."
+    }
   }
 }

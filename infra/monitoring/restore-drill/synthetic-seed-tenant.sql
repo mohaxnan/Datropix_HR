@@ -218,6 +218,12 @@ VALUES (:'tenant'::uuid, 'DEFAULT', 'الدوام الرسمي', 'Standard shift
 INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from)
 SELECT e.tenant_id, s.id, e.id, DATE '2026-01-01'
 FROM employees AS e JOIN time_shifts AS s ON s.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0144 (migration 0033): the default shift's periods and one special case per employee.
+INSERT INTO time_shift_periods (tenant_id, shift_id, weekday, seq, start_time, end_time, ends_next_day)
+SELECT s.tenant_id, s.id, d.day, 1, s.start_time, s.end_time, false
+FROM time_shifts AS s CROSS JOIN LATERAL unnest(s.work_days) AS d(day) WHERE s.tenant_id = :'tenant'::uuid;
+INSERT INTO time_employee_rules (tenant_id, employee_id, punch_exempt, ramadan_reduced, effective_from, reason_code)
+SELECT tenant_id, id, false, true, DATE '2026-02-18', 'ARRANGEMENT' FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source)
 SELECT tenant_id, id, TIMESTAMPTZ '2026-03-03 05:02Z', 'IN', 'IMPORT' FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source)

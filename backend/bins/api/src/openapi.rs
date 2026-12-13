@@ -40,6 +40,7 @@ use crate::routes::health::{HealthResponse, HealthStatus};
     tags(
         (name = "ops", description = "Operational endpoints (health, API description)."),
         (name = "tenancy", description = "Company profile, legal entities, settings and feature flags."),
+        (name = "settings", description = "Settings hub (T-0146) — the sections a user may open and the company setup checklist."),
         (name = "audit", description = "The append-only audit log."),
         (name = "access", description = "Roles, permissions, role assignments and the company's users."),
         (name = "auth", description = "Sign-in through Keycloak, the session, company switch and sign-out."),

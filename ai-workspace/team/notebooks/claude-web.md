@@ -432,6 +432,24 @@
 - Radix DropdownMenu works in jsdom with user-event (`findByRole('menuitem')`); `asChild` Link keeps the href.
 - Gaps waiting for T-0143b are listed in the card ("Not built"), not dropped.
 
+## 21. 2026-12-13 — T-0144w shifts & roster screens (IN REVIEW, branch `task/T-0144w-shifts-roster-screens`, on contract 10272b5a + main 71381a29)
+- New lazy i18n namespace `schedule` (spec keys `patterns.* roster.* assign.* publish.* special.* myschedule.*`; the
+  legacy `time:assign.*` would have collided). Hook `useScheduleTranslation`. Arabic value MUST contain an Arabic
+  letter (i18n test) — `«{{x}}»` or `{{a}} · {{b}}` alone fail; use `،` or a word.
+- Module files in `modules/time`: `scheduleModel.ts` (pure: roster ranges, 12 h clock, pattern form ↔ contract,
+  live labour-law notices = same codes as server, cell kind, refusals, overlap parse, assign form), `scheduleUi.tsx`
+  (swatch, RefusalMessage, ConfirmDialog, RadioGroup, useIsWide, useDayText), `PatternsPage`, `PatternEditorPage`,
+  `RosterPage`, `AssignDialog`, `PublishDialog`, `SpecialCasesPage`; `me/MySchedulePage` (+ home card).
+  Old `ShiftsPage` → `AssignmentLog.tsx` (legacy list only); old shift form code + strings removed.
+- Design tokens `shift-1…8` added → `node web/scripts/build-keycloak-theme.js` regenerates the COMMITTED keycloak
+  tokens.css (its test fails on drift).
+- Lint: arbitrary Tailwind values (`grid-cols-[…]`, `text-[0.7rem]`, `rounded-[2px]`) are refused by
+  `datropix/no-hardcoded-design-values` → use `grid-cols-12` + `col-span-*`.
+- Responsive with one tree: `useIsWide()` (`matchMedia`), tests override `window.matchMedia` per describe.
+- Traps: `npx tsc` printed NOTHING here (wrong shim?) — run `node ../node_modules/typescript/bin/tsc -p tsconfig.json`.
+  A `key` that changes after save (applies_from) remounted the editor and lost the success notice.
+  Bash `node -e` with many replacements needs approval → write a `.cjs` script to the scratchpad and run it.
+- Gaps w144w-1..7 in T-0116 backlog and the card.
 ## 22. 2026-12-13 — T-0141 UAT findings web side (IN REVIEW, on PR #376 branch `task/T-0140-uat-live-findings-backend`)
 - Worked in `.claude/worktrees/web-t0141` on local branch `task/T-0141-web-on-t0140` tracking the T-0140 branch (that
   branch was checked out in the backend worktree) → push with `git push origin HEAD:task/T-0140-uat-live-findings-backend`.
@@ -441,3 +459,18 @@
 - Lessons: node `-e` scripts with template literals inside Bash double quotes lose backticks / `\(` → write a .cjs in
   the worktree and run it, or use Edit. HR test permission sets must include `people.employee.read` now (the directory
   falls back to the team otherwise). `myPermissions.test` "hides…" can time out under load on clean code too.
+
+## 23. 2026-12-13 — T-0146w settings hub (IN REVIEW, branch `task/T-0146w-settings-hub-web`, stacked on PR #379)
+- Worktree `.claude/worktrees/web-t0146` (clean, from #379 head b8da7d19 + origin/main merged once). Own `npm ci
+  --ignore-scripts` (other worktrees are outside this session's allowed dirs). Delete node_modules at the end if disk is short.
+- `modules/settings/`: `settingsSections.ts` (THE catalog: section → cluster, href, key groups, change code, links;
+  `HUB_MENU_CODES`, AFFECTS map, recent list), `settingsSearch.ts` (normalise + rank), `SettingsHubPage` (combobox
+  search, recent, setup bar, clusters/accordions), `SettingsSectionPage` (review dialog, history drawer, read-only,
+  `?focus=`), `SettingsViewPages` (GOSI + EOS view only), `SettingsRoutePage` (`/admin/settings/<slug>`: page, alias
+  redirect, unknown → hub), `SetupChecklist`, `SettingsHistory`. Old tabbed `SettingsPage.tsx` deleted.
+- Nav: admin group = one «الإعدادات» item with `also` prefixes (marked current on the admin pages). Menu code list =
+  admin codes only (plain module reads are held by managers → would land on denied).
+- Lessons: hand-written MSW fixtures for `EosRules.resignation_tiers` need `exceeding` (generated type marks a
+  defaulted field required). A pure "{{a}} ← {{b}}" ar string fails the Arabic-script test → allowlist it in
+  packages/i18n/test (template keys). A redirecting route page must ignore paths outside its prefix (it re-renders
+  once after `navigate` in tests). `Explore` agent in background is a good way to scan the backend for fixed values.

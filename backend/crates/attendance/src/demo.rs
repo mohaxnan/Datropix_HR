@@ -13,12 +13,11 @@ use std::sync::Arc;
 
 use access::{Caller, Principal, RoleAccess};
 use audit::RequestMeta;
-use chrono::{Datelike, Duration, Months, NaiveDate, NaiveTime};
+use chrono::{Datelike, Duration, Months, NaiveDate};
 use db::{Database, TenantTx};
 use kernel::{AppError, CivilDate, SystemClock, TenantContext, Timestamp, UserId};
 use uuid::Uuid;
 
-use crate::compute::local_instant;
 use crate::corrections::CorrectionInput;
 use crate::punches::{PunchSource, insert_many};
 use crate::shifts::load_book;
@@ -104,7 +103,7 @@ pub async fn seed_tenant(
         .approved_leave(&mut tx, &ids, from, to)
         .await?;
     let (mut who, mut when, mut direction) = (Vec::new(), Vec::new(), Vec::new());
-    let mut forgotten: Option<(NaiveDate, NaiveTime)> = None;
+    let mut forgotten: Option<(NaiveDate, chrono::DateTime<chrono::Utc>)> = None;
     for (index, employee) in employees.iter().enumerate() {
         let units = match employee.org_unit_id {
             Some(_) => people::directory::subject_of_employee(&mut tx, employee.id)
@@ -147,7 +146,7 @@ pub async fn seed_tenant(
             direction.push("IN");
             let demo_forgets = Some(employee.id) == demo_employee && work_day == 8;
             if demo_forgets {
-                forgotten = Some((date, shift.end));
+                forgotten = Some((date, end));
             } else if !roll.is_multiple_of(29) {
                 let leave = if roll.is_multiple_of(13) {
                     end - Duration::minutes(i64::from(20 + roll % 40)) + jitter
@@ -178,7 +177,7 @@ pub async fn seed_tenant(
             employee_id: None,
             work_date: CivilDate::from_naive(date),
             check_in_at: None,
-            check_out_at: Some(Timestamp::from_datetime(local_instant(date, end))),
+            check_out_at: Some(Timestamp::from_datetime(end)),
             reason: "Forgot to check out (synthetic demo)".to_owned(),
         };
         crate::corrections::submit(&module, &caller, &RequestMeta::default(), &input).await?;

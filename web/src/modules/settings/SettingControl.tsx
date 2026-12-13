@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
@@ -41,6 +41,10 @@ interface SettingControlProps {
   errorCode?: string;
   onChange: (value: unknown) => void;
   onRestoreDefault: () => void;
+  /** Extra lines under the default ("affects", last change — spec 08 §2.2); part of the description. */
+  details?: ReactNode;
+  /** Brief highlight after arriving from search (a ring, no motion). */
+  highlighted?: boolean;
 }
 
 /** One setting: label, description, control, default, "changed" marker and restore (ux/02 §4). */
@@ -53,16 +57,25 @@ export function SettingControl({
   errorCode,
   onChange,
   onRestoreDefault,
+  details,
+  highlighted = false,
 }: SettingControlProps) {
   const { t, i18n } = useAdminTranslation();
   const id = useId();
   const descId = `${id}-desc`;
   const metaId = `${id}-meta`;
   const errorId = `${id}-error`;
+  const detailsId = `${id}-details`;
   const known = i18nKeyOf(setting.key);
   const label = t(`settings.key.${known}.label`, { defaultValue: setting.key });
   const description = t(`settings.key.${known}.desc`, { defaultValue: '' });
-  const describedBy = [description ? descId : null, metaId, errorCode ? errorId : null].filter(Boolean).join(' ');
+  const describedBy = [description ? descId : null, metaId, details ? detailsId : null, errorCode ? errorId : null]
+    .filter(Boolean)
+    .join(' ');
+  const boxClasses = cn(
+    'flex flex-col gap-2 rounded-input border-b border-border pb-6 last:border-b-0',
+    highlighted && 'ring-2 ring-ring ring-offset-4 ring-offset-background',
+  );
   const invalid = errorCode ? true : undefined;
   const common = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid, disabled: readOnly };
   const radioLike = (CHOICES[setting.key]?.values.length ?? 0) > 1;
@@ -98,6 +111,11 @@ export function SettingControl({
           </Button>
         ) : null}
       </div>
+      {details ? (
+        <div id={detailsId} className="flex flex-col gap-1 text-xs text-muted-foreground">
+          {details}
+        </div>
+      ) : null}
       {errorCode ? (
         <p id={errorId} className="text-xs font-medium text-danger-fg">
           {t(`settings.error.${errorCode}`, { defaultValue: t('settings.error.generic') })}
@@ -109,7 +127,7 @@ export function SettingControl({
   if (groupLike) {
     return (
       <fieldset
-        className="flex flex-col gap-2 border-b border-border pb-6 last:border-b-0"
+        className={boxClasses}
         aria-describedby={describedBy}
         aria-invalid={invalid}
         data-setting={setting.key}
@@ -120,7 +138,7 @@ export function SettingControl({
     );
   }
   return (
-    <div className="flex flex-col gap-2 border-b border-border pb-6 last:border-b-0" data-setting={setting.key}>
+    <div className={boxClasses} data-setting={setting.key}>
       <label htmlFor={id} className="font-medium">
         {label}
       </label>

@@ -1,0 +1,557 @@
+import type { Schemas } from '@datropix/api-client';
+import { adminResources } from '@datropix/i18n/admin';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ROUTE_PERMISSIONS } from '@/app/routePermissions';
+import { allSettings, auditEvent, fields } from '@/test/adminFixtures';
+import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
+import { integerInput } from './SettingControl';
+import { historyRows } from './SettingsHistory';
+import { SettingsHubPage } from './SettingsHubPage';
+import { SettingsRoutePage } from './SettingsRoutePage';
+import { SettingsSectionPage } from './SettingsSectionPage';
+import { EosRulesPage, GosiRatesPage, percentOf } from './SettingsViewPages';
+import { changesFor, errorsByKey, i18nKeyOf, weekdaysFrom } from './settingsModel';
+import { buildIndex, normalize, search } from './settingsSearch';
+import { HUB_MENU_CODES, SECTIONS, sectionBySlug, sectionOfGroup } from './settingsSections';
+
+type SettingView = Schemas['SettingView'];
+type HubSection = Schemas['HubSection'];
+
+function patchedSettings(base: SettingView[], changes: Array<{ key: string; value?: unknown }>): SettingView[] {
+  return base.map((s) => {
+    const change = changes.find((c) => c.key === s.key);
+    if (!change) return s;
+    const value = change.value ?? s.default_value;
+    return { ...s, value, is_default: change.value === null || change.value === undefined };
+  });
+}
+
+function api(overrides: Parameters<typeof fakeApi>[0] = {}, settings: SettingView[] = allSettings()) {
+  return fakeApi({
+    'GET /v1/tenancy/settings': () => jsonResponse(200, { settings }),
+    'PATCH /v1/tenancy/settings': (request) => {
+      const changes = (request.body as { changes: Array<{ key: string; value?: unknown }> }).changes;
+      return jsonResponse(200, { settings: patchedSettings(settings, changes) });
+    },
+    ...overrides,
+  });
+}
+
+const def = (slug: string) => {
+  const found = sectionBySlug(slug);
+  if (!found) throw new Error(slug);
+  return found;
+};
+
+function hubSection(section: HubSection['section'], extra: Partial<HubSection> = {}): HubSection {
+  return {
+    section,
+    can_change: true,
+    changed_count: null,
+    last_changed_at: null,
+    last_changed_by: null,
+    list_count: null,
+    ...extra,
+  };
+}
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/');
+  window.localStorage.clear();
+});
+
+describe('section page (spec 08 §2.2)', () => {
+  it('shows its keys with default, "changed", "affects" and the last change (name + date)', async () => {
+    const settings = allSettings().map((s) =>
+      s.key === 'work.weekly_hours'
+        ? {
+            ...s,
+            changed_at: '2026-12-03T07:00:00Z',
+            changed_by: { membership_id: '11111111-1111-4111-8111-111111111111', display_name_ar: 'سارة', display_name_en: 'Sara' },
+          }
+        : s,
+    );
+    const { client } = api({}, settings);
+    renderScreen(<SettingsSectionPage def={def('calendar')} />, { client, locale: 'en' });
+    const hours = await screen.findByLabelText('Weekly working hours');
+    expect(hours).toHaveValue('40');
+    expect(hours).toHaveAccessibleDescription(/Default: 48/);
+    expect(hours).toHaveAccessibleDescription(/Affects: overtime and hourly wage calculations/);
+    expect(hours).toHaveAccessibleDescription(/Last changed: .* · Sara/);
+    expect(screen.getByRole('heading', { level: 1, name: 'Work week and calendar' })).toBeInTheDocument();
+    // Only this section's keys.
+    expect(screen.queryByLabelText('Time zone')).not.toBeInTheDocument();
+    expect(screen.getByText('Changed by people with: Change company settings')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Public holidays' })).toHaveAttribute('href', '/admin/leave?tab=holidays');
+  });
+
+  it('reviews every change before → after, then saves all at once', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('calendar')} />, { client, locale: 'en' });
+    const group = await screen.findByRole('group', { name: 'Weekend days' });
+    // Week starts on Sunday (7) → Sunday first.
+    expect(within(group).getAllByRole('button').map((c) => c.textContent)).toEqual([
+      'Sunday',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+    ]);
+    await user.click(within(group).getByRole('button', { name: 'Saturday' }));
+    await user.click(screen.getByRole('button', { name: 'Restore default: Weekly working hours' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Review changes' });
+    expect(within(dialog).getByText('Weekend days: Friday, Saturday (default) → Friday')).toBeInTheDocument();
+    expect(within(dialog).getByText('Weekly working hours: 40 → 48 (default)')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(requests.some((r) => r.method === 'PATCH')).toBe(false);
+    await user.click(within(dialog).getByRole('button', { name: 'Save 2 changes' }));
+    await screen.findByText('Settings saved.');
+    expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({
+      changes: [
+        { key: 'work.weekend_days', value: [5] },
+        { key: 'work.weekly_hours', value: null },
+      ],
+    });
+  });
+
+  it('security changes say they raise a security alert; Cancel sends nothing', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('security')} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('radio', { name: 'All users' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Review changes' });
+    expect(within(dialog).getByText(/raise a security alert/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(requests.some((r) => r.method === 'PATCH')).toBe(false);
+  });
+
+  it('shows a server field error under the right setting and keeps the value', async () => {
+    const { client } = api({
+      'PATCH /v1/tenancy/settings': () =>
+        errorResponse(400, 'VALIDATION_FAILED', [{ field: 'changes[0].value', code: 'OUT_OF_RANGE' }]),
+    });
+    const { user } = renderScreen(<SettingsSectionPage def={def('calendar')} />, { client, locale: 'en' });
+    const hours = await screen.findByLabelText('Weekly working hours');
+    await user.clear(hours);
+    await user.type(hours, '60');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Save 1 change' }));
+    await waitFor(() => expect(hours).toHaveAttribute('aria-invalid', 'true'));
+    expect(hours).toHaveAccessibleDescription(/outside the allowed range/);
+    expect(hours).toHaveValue('60');
+    expect(screen.getByRole('alert')).toHaveTextContent('Not saved');
+  });
+
+  it('discard drops the drafts', async () => {
+    const { client } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('general')} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('radio', { name: 'Hijri first' }));
+    expect(screen.getByText('You have unsaved changes in this group.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.getByRole('radio', { name: 'Both' })).toBeChecked();
+  });
+
+  it('read-only when the caller may not change the keys: disabled controls, the needed permission named', async () => {
+    const settings = allSettings().map((s) => ({ ...s, can_change: false }));
+    const { client } = api({}, settings);
+    renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });
+    expect(await screen.findByLabelText('Grace minutes per month')).toBeDisabled();
+    expect(screen.getByText('View only. Changing needs the "Manage shifts" permission.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+  });
+
+  it('a section without keys of its own explains it and shows its lists', async () => {
+    const { client } = api();
+    renderScreen(<SettingsSectionPage def={def('payroll')} />, { client, locale: 'en' });
+    expect(await screen.findByText(/no settings of its own yet/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'GOSI rates' })).toHaveAttribute('href', '/admin/settings/pay-components');
+  });
+
+  it('arriving from search focuses the setting control', async () => {
+    window.history.replaceState(null, '', '/admin/settings/leave?focus=leave.annual_carry_over_max_days');
+    const { client } = api();
+    renderScreen(<SettingsSectionPage def={def('leave')} />, { client, locale: 'en' });
+    const field = await screen.findByLabelText('Annual leave carried over (max days)');
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  it('the history drawer lists only this section\'s changes, newest first', async () => {
+    const events = [
+      auditEvent({
+        id: 'e1',
+        action: 'tenancy.setting.update',
+        entity_type: 'tenant_setting',
+        before: fields({ 'work.weekly_hours': 48 }),
+        after: fields({ 'work.weekly_hours': 40 }),
+      }),
+      auditEvent({
+        id: 'e2',
+        action: 'tenancy.setting.update',
+        entity_type: 'tenant_setting',
+        before: fields({ 'general.timezone': 'Asia/Riyadh' }),
+        after: fields({ 'general.timezone': 'Asia/Dubai' }),
+      }),
+    ];
+    const { client, requests } = api({
+      'GET /v1/audit/events': () => jsonResponse(200, { items: events, page: { next_cursor: null } }),
+    });
+    const { user } = renderScreen(<SettingsSectionPage def={def('calendar')} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Change history' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Change history' });
+    expect(await within(drawer).findByText('48 → 40')).toBeInTheDocument();
+    expect(within(drawer).queryByText(/Asia\/Dubai/)).not.toBeInTheDocument();
+    expect(requests.find((r) => r.path === '/v1/audit/events')?.query.get('entity_type')).toBe('tenant_setting');
+  });
+
+  it('the history drawer says when the audit log may not be read', async () => {
+    const { client } = api({ 'GET /v1/audit/events': () => errorResponse(403, 'FORBIDDEN') });
+    const { user } = renderScreen(<SettingsSectionPage def={def('calendar')} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Change history' }));
+    expect(await screen.findByText(/needs the "View audit log" permission/)).toBeInTheDocument();
+  });
+
+  it('shows denied on 403 and error with retry on 503', async () => {
+    const denied = api({ 'GET /v1/tenancy/settings': () => errorResponse(403, 'FORBIDDEN') });
+    const first = renderScreen(<SettingsSectionPage def={def('general')} />, { client: denied.client, locale: 'en' });
+    expect(await screen.findByRole('heading', { name: "You don't have access to this page" })).toBeInTheDocument();
+    first.unmount();
+    const down = api({ 'GET /v1/tenancy/settings': () => errorResponse(503, 'SERVICE_UNAVAILABLE') });
+    renderScreen(<SettingsSectionPage def={def('general')} />, { client: down.client, locale: 'en' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('temporarily unavailable');
+  });
+
+  it('renders Arabic in RTL with the breadcrumb back to the hub', async () => {
+    const { client } = api();
+    renderScreen(<SettingsSectionPage def={def('general')} />, { client });
+    expect(await screen.findByRole('heading', { level: 1, name: 'عام والتاريخ' })).toBeInTheDocument();
+    const crumbs = screen.getByRole('navigation', { name: 'مسار التنقل' });
+    expect(within(crumbs).getByRole('link', { name: 'الإعدادات' })).toHaveAttribute('href', '/admin/settings');
+    const zone = screen.getByLabelText('المنطقة الزمنية');
+    expect(within(zone).getByRole('option', { name: 'الرياض (Asia/Riyadh)' })).toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute('dir', 'rtl');
+  });
+});
+
+const HUB_SECTIONS: HubSection[] = [
+  hubSection('COMPANY'),
+  hubSection('ORG', { list_count: 14 }),
+  hubSection('POSITIONS', { list_count: 1 }),
+  hubSection('GENERAL', { changed_count: 0 }),
+  hubSection('CALENDAR', {
+    changed_count: 2,
+    last_changed_at: '2026-12-03T07:00:00Z',
+    last_changed_by: { membership_id: '11111111-1111-4111-8111-111111111111', display_name_ar: 'سارة', display_name_en: 'Sara' },
+  }),
+  hubSection('PAYROLL', { changed_count: 0, can_change: false }),
+  hubSection('USERS'), // no list page yet → never shown
+  hubSection('SECURITY', { changed_count: 1 }),
+];
+
+function hubApi(overrides: Parameters<typeof fakeApi>[0] = {}) {
+  return api({
+    'GET /v1/settings/hub': () => jsonResponse(200, { sections: HUB_SECTIONS }),
+    'GET /v1/settings/setup': () =>
+      jsonResponse(200, {
+        hidden: false,
+        steps: [
+          { step: 'COMPANY_PROFILE', section: 'COMPANY', done: true },
+          { step: 'WORK_WEEK', section: 'CALENDAR', done: true },
+          { step: 'HOLIDAYS', section: 'CALENDAR', done: false },
+        ],
+      }),
+    ...overrides,
+  });
+}
+
+describe('settings hub (spec 08 §1)', () => {
+  it('shows only the sections the server lists, per cluster, with their status lines', async () => {
+    const { client } = hubApi();
+    renderScreen(<SettingsHubPage />, { client, locale: 'en' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    const company = await screen.findByRole('region', { name: 'Company and structure' });
+    expect(within(company).getByRole('link', { name: /Org structure.*14 units/ })).toHaveAttribute('href', '/people/org');
+    expect(within(company).getByRole('link', { name: /Job titles.*1 job title/ })).toBeInTheDocument();
+    const time = screen.getByRole('region', { name: 'Time, attendance and leave' });
+    expect(within(time).getByRole('link', { name: /General and dates.*On default settings/ })).toBeInTheDocument();
+    expect(within(time).getByRole('link', { name: /Work week and calendar.*2 settings changed.*Sara/ })).toHaveAttribute(
+      'href',
+      '/admin/settings/calendar',
+    );
+    expect(screen.getByRole('link', { name: /Payroll rules.*View only/ })).toBeInTheDocument();
+    // Not listed by the server, or no page yet → no card, no count.
+    expect(screen.queryByRole('link', { name: /Users/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Roles and permissions/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Processes and templates' })).not.toBeInTheDocument();
+  });
+
+  it('the setup bar opens the checklist; each step is ticked by the server and links to its section', async () => {
+    const { client, requests } = hubApi();
+    const { user } = renderScreen(<SettingsHubPage />, { client, locale: 'en' });
+    expect(await screen.findByText('Company setup: 2 of 3 steps done')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Continue setup' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Company setup' });
+    expect(within(drawer).getByText("This year's public holidays")).toHaveTextContent('(Not done yet)');
+    expect(within(drawer).getByText('Work week and rest days')).toHaveTextContent('(Done)');
+    expect(within(drawer).getByRole('link', { name: "Open: This year's public holidays" })).toHaveAttribute(
+      'href',
+      '/admin/settings/calendar',
+    );
+    await user.click(within(drawer).getByRole('button', { name: 'Hide checklist' }));
+    expect(await screen.findByText(/The checklist is hidden/)).toBeInTheDocument();
+    expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({
+      changes: [{ key: 'setup.checklist_hidden', value: true }],
+    });
+    expect(screen.queryByText('Company setup: 2 of 3 steps done')).not.toBeInTheDocument();
+  });
+
+  it('no setup bar when the checklist is denied (not owner / HR admin)', async () => {
+    const { client } = hubApi({ 'GET /v1/settings/setup': () => errorResponse(403, 'FORBIDDEN') });
+    renderScreen(<SettingsHubPage />, { client, locale: 'en' });
+    await screen.findByRole('region', { name: 'Company and structure' });
+    expect(screen.queryByRole('button', { name: 'Continue setup' })).not.toBeInTheDocument();
+  });
+
+  it('typing «الويكند» shows «أيام الراحة الأسبوعية» first; Enter opens the calendar section on that key (§9 check 1)', async () => {
+    const { client } = hubApi();
+    const { user } = renderScreen(<SettingsHubPage />, { client });
+    const box = await screen.findByRole('combobox', { name: 'البحث في الإعدادات' });
+    await screen.findByRole('region', { name: 'الشركة والهيكل' });
+    await user.type(box, 'الويكند');
+    const options = await screen.findAllByRole('option');
+    expect(options[0]).toHaveTextContent('أيام الراحة الأسبوعية');
+    expect(options[0]).toHaveTextContent('أسبوع العمل والتقويم › أيام العمل');
+    expect(box).toHaveAttribute('aria-activedescendant', options[0]?.id);
+    await user.keyboard('{Enter}');
+    expect(`${window.location.pathname}${window.location.search}`).toBe(
+      '/admin/settings/calendar?focus=work.weekend_days',
+    );
+  });
+
+  it('search folds letter forms and finds English words too; arrows move; nothing found suggests sections', async () => {
+    const { client } = hubApi();
+    const { user } = renderScreen(<SettingsHubPage />, { client, locale: 'en' });
+    const box = await screen.findByRole('combobox', { name: 'Search settings' });
+    await screen.findByRole('region', { name: 'Company and structure' });
+    await user.type(box, 'session');
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(
+      expect.arrayContaining([expect.stringContaining('Inactivity timeout (minutes)')]),
+    );
+    await user.keyboard('{ArrowDown}');
+    expect(box).toHaveAttribute('aria-activedescendant', options[1]?.id);
+    await user.clear(box);
+    await user.type(box, 'zzzz');
+    expect(await screen.findByText('Nothing found for "zzzz". Try another word.')).toBeInTheDocument();
+    expect(screen.getByText('Suggestions:')).toBeInTheDocument();
+    // Keys of sections the caller cannot see are not searchable.
+    await user.clear(box);
+    await user.type(box, 'grace');
+    expect(screen.queryByText('Grace minutes per month')).not.toBeInTheDocument();
+  });
+
+  it('«/» focuses the search box, not while typing elsewhere', async () => {
+    const { client } = hubApi();
+    const { user } = renderScreen(<SettingsHubPage />, { client, locale: 'en' });
+    const box = await screen.findByRole('combobox', { name: 'Search settings' });
+    await screen.findByRole('region', { name: 'Company and structure' });
+    await user.keyboard('/');
+    expect(box).toHaveFocus();
+    expect(box).toHaveValue('');
+  });
+
+  it('remembers recently opened sections (this browser only)', async () => {
+    window.localStorage.setItem('datropix.settings.recent', JSON.stringify(['SECURITY', 'ROLES', 'nonsense']));
+    const { client } = hubApi();
+    renderScreen(<SettingsHubPage />, { client, locale: 'en' });
+    const recent = await screen.findByRole('navigation', { name: 'Recently opened:' });
+    // ROLES is not visible to this caller → left out.
+    expect(within(recent).getAllByRole('link').map((a) => a.textContent)).toEqual(['Sign-in and security']);
+  });
+
+  it('denied when the caller may open no section', async () => {
+    const { client } = hubApi({ 'GET /v1/settings/hub': () => errorResponse(403, 'FORBIDDEN') });
+    renderScreen(<SettingsHubPage />, { client, locale: 'en' });
+    expect(await screen.findByRole('heading', { name: "You don't have access to this page" })).toBeInTheDocument();
+  });
+});
+
+describe('addresses (spec 08 §4)', () => {
+  it('a section that lives elsewhere redirects; an unknown slug goes back to the hub', async () => {
+    const { client } = api();
+    window.history.replaceState(null, '', '/admin/settings/roles');
+    const first = renderScreen(<SettingsRoutePage />, { client, locale: 'en' });
+    await waitFor(() => expect(window.location.pathname).toBe('/admin/roles'));
+    first.unmount();
+    window.history.replaceState(null, '', '/admin/settings/nope');
+    renderScreen(<SettingsRoutePage />, { client, locale: 'en' });
+    await waitFor(() => expect(window.location.pathname).toBe('/admin/settings'));
+  });
+
+  it('opens a key section by its slug', async () => {
+    const { client } = api();
+    window.history.replaceState(null, '', '/admin/settings/discipline');
+    renderScreen(<SettingsRoutePage />, { client, locale: 'en' });
+    expect(await screen.findByLabelText("Days for the employee's statement")).toHaveValue('5');
+    expect(screen.getByRole('link', { name: 'Violations table' })).toHaveAttribute('href', '/discipline/table');
+  });
+});
+
+describe('rules views', () => {
+  it('GOSI rates: one card per regime version, shares in percent, the "check" badge', async () => {
+    const { client } = api({
+      'GET /v1/payroll/gosi-rates': () =>
+        jsonResponse(200, {
+          items: [
+            {
+              id: 'g1',
+              regime: 'SAUDI_NEW',
+              effective_from: '2024-07-03',
+              employee_rate_bp: 975,
+              employer_rate_bp: 1175,
+              min_wage: 150000,
+              max_wage: 4500000,
+              needs_verification: true,
+              note: null,
+              created_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+        }),
+    });
+    await act(async () => {
+      renderScreen(<GosiRatesPage def={def('pay-components')} />, { client, locale: 'en' });
+    });
+    expect(await screen.findByText('Saudi (new system)')).toBeInTheDocument();
+    expect(screen.getByText('9.75 %')).toBeInTheDocument();
+    expect(screen.getByText('11.75 %')).toBeInTheDocument();
+    expect(screen.getByText('Check with GOSI')).toBeInTheDocument();
+  });
+
+  it('EOS rules: newest version first, the one in force marked', async () => {
+    const rules = {
+      days_per_year: 365,
+      first_years: 5,
+      first_rate_bp: 5000,
+      after_rate_bp: 10000,
+      wage_components: ['BASIC', 'HOUSING'],
+      leave_wage_components: ['BASIC'],
+      leave_days_per_month: 30,
+      resignation_tiers: [
+        { min_years: 2, numerator: 1, denominator: 3 },
+        { min_years: 5, numerator: 2, denominator: 3, exceeding: true },
+      ],
+      awards: { RESIGNATION: 'RESIGNATION_TIERS', ART_80_DISMISSAL: 'NONE' },
+    };
+    const { client } = api({
+      'GET /v1/eos/rules': () =>
+        jsonResponse(200, {
+          items: [
+            { id: 'v1', effective_from: '2020-01-01', rules, needs_verification: true, created_at: '2026-01-01T00:00:00Z' },
+            { id: 'v2', effective_from: '2099-01-01', rules, needs_verification: false, created_at: '2026-01-01T00:00:00Z' },
+          ],
+        }),
+    });
+    renderScreen(<EosRulesPage def={def('eos')} />, { client, locale: 'en' });
+    const versions = await screen.findAllByRole('heading', { level: 3 });
+    expect(versions[0]).toHaveTextContent('2099');
+    expect(screen.getAllByText('In force')).toHaveLength(1);
+    expect(screen.getAllByText('More than 5 years: 2/3 of the award')).toHaveLength(2);
+    expect(screen.getAllByText('By resignation tiers')).toHaveLength(2);
+  });
+});
+
+describe('search index and catalog', () => {
+  it('normalises Arabic letter forms, tashkeel and tatweel (spec 08 §6.2)', () => {
+    expect(normalize('الإجـازة السَّنويّة')).toBe('الاجازه السنويه');
+    expect(normalize('مُستوى')).toBe('مستوي');
+    expect(normalize('Session')).toBe('session');
+  });
+
+  it('ranks a label match before a synonym match', () => {
+    const index = buildIndex([
+      { id: 'a', kind: 'setting', label: 'Other', breadcrumb: '', href: '/a', words: 'weekend' },
+      { id: 'b', kind: 'setting', label: 'Weekend days', breadcrumb: '', href: '/b', words: '' },
+    ]);
+    expect(search(index, 'weekend').map((e) => e.id)).toEqual(['b', 'a']);
+    expect(search(index, '  ')).toEqual([]);
+  });
+
+  it('every key the server returns has an Arabic and English label, description and search words (§9 check 7)', () => {
+    for (const { key, group } of allSettings()) {
+      if (group === 'SETUP') continue; // changed from the checklist drawer, not a section page
+      const known = i18nKeyOf(key);
+      for (const locale of ['ar', 'en'] as const) {
+        const strings = adminResources[locale] as unknown as {
+          settings: { key: Record<string, { label?: string; desc?: string }> };
+          hub: { key_syn: Record<string, string> };
+        };
+        expect(strings.settings.key[known]?.label, `${locale} ${key} label`).toBeTruthy();
+        expect(strings.settings.key[known]?.desc, `${locale} ${key} desc`).toBeTruthy();
+        expect(strings.hub.key_syn[known], `${locale} ${key} search`).toBeTruthy();
+      }
+      expect(sectionOfGroup(group), `${key} has a section`).toBeDefined();
+    }
+  });
+
+  it('every section has copy in both languages, and the menu entry needs exactly the sections\' read codes', () => {
+    for (const { section } of SECTIONS) {
+      for (const locale of ['ar', 'en'] as const) {
+        const hub = (adminResources[locale] as unknown as { hub: Record<string, Record<string, string>> }).hub;
+        expect(hub.section?.[section], `${locale} ${section}`).toBeTruthy();
+        expect(hub.desc?.[section], `${locale} ${section} desc`).toBeTruthy();
+      }
+    }
+    expect([...(ROUTE_PERMISSIONS['/admin/settings'] ?? [])].sort()).toEqual([...HUB_MENU_CODES].sort());
+  });
+
+  it('history rows keep only the given keys', () => {
+    const rows = historyRows(
+      [auditEvent({ id: 'x', before: fields({ a: 1, b: 2 }), after: fields({ a: 3, b: 4 }) })],
+      new Set(['a']),
+    );
+    expect(rows.map((r) => [r.key, r.before, r.after])).toEqual([['a', 1, 3]]);
+  });
+
+  it('percentOf shows basis points as a percentage', () => {
+    expect(percentOf(975)).toBe('9.75 %');
+    expect(percentOf(1000)).toBe('10 %');
+  });
+});
+
+describe('integer setting input', () => {
+  it('converts Arabic-Indic digits to a number; other text is kept for the server to reject (QA #187 F5)', () => {
+    expect(integerInput('٤٠')).toBe(40);
+    expect(integerInput(' ۴۵ ')).toBe(45);
+    expect(integerInput('40')).toBe(40);
+    expect(integerInput('')).toBe('');
+    expect(integerInput('4.5')).toBe('4.5');
+  });
+});
+
+describe('settings model', () => {
+  it('only real changes are sent', () => {
+    const settings = allSettings();
+    expect(changesFor(settings, { 'general.timezone': { value: 'Asia/Riyadh' } })).toEqual([]);
+    expect(changesFor(settings, { 'general.timezone': { value: null } })).toEqual([]); // already default
+    expect(changesFor(settings, { 'work.weekly_hours': { value: null } })).toEqual([
+      { key: 'work.weekly_hours', value: null },
+    ]);
+  });
+
+  it('maps changes[i] errors back to keys', () => {
+    const changes = [{ key: 'a', value: 1 }, { key: 'b', value: 2 }];
+    expect(errorsByKey([{ field: 'changes[1].value', code: 'INCONSISTENT' }, { field: 'x', code: 'Y' }], changes)).toEqual({
+      b: 'INCONSISTENT',
+    });
+  });
+
+  it('orders weekdays from the week start', () => {
+    expect(weekdaysFrom(1)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(weekdaysFrom(6)).toEqual([6, 7, 1, 2, 3, 4, 5]);
+    expect(weekdaysFrom(99)[0]).toBe(7);
+  });
+});
